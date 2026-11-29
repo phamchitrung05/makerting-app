@@ -8,6 +8,7 @@ export {}
 declare global {
   const $api: typeof import('./resources/js/utils/api.js')['$api']
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']
+  const DNA_VALUE_LABELS: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['DNA_VALUE_LABELS']
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
@@ -19,15 +20,18 @@ declare global {
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
   const avatarText: typeof import('./resources/js/@core/utils/formatters.js')['avatarText']
   const betweenValidator: typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']
+  const buildClientPromptPreview: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
   const computedInject: typeof import('@vueuse/core')['computedInject']
   const computedWithControl: typeof import('@vueuse/core')['computedWithControl']
+  const confidenceToPercent: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['confidenceToPercent']
   const confirmedValidator: typeof import('./resources/js/@core/utils/validators.js')['confirmedValidator']
   const controlledComputed: typeof import('@vueuse/core')['controlledComputed']
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
   const createApp: typeof import('vue')['createApp']
+  const createEmptyDna: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']
   const createEventHook: typeof import('@vueuse/core')['createEventHook']
   const createGenericProjection: typeof import('@vueuse/math')['createGenericProjection']
   const createGlobalState: typeof import('@vueuse/core')['createGlobalState']
@@ -48,6 +52,10 @@ declare global {
   const definePage: typeof import('unplugin-vue-router/runtime')['definePage']
   const defineStore: typeof import('pinia')['defineStore']
   const deriveAspectRatio: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['deriveAspectRatio']
+  const dnaFieldLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldLabel']
+  const dnaFieldOptions: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldOptions']
+  const dnaSectionLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']
+  const dnaValueLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaValueLabel']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const emailValidator: typeof import('./resources/js/@core/utils/validators.js')['emailValidator']
@@ -65,8 +73,10 @@ declare global {
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const h: typeof import('vue')['h']
+  const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
   const htmlToText: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['htmlToText']
+  const hydrateDnaFromApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
@@ -147,6 +157,7 @@ declare global {
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
   const rgbaToHex: typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']
+  const serializeDnaForApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['serializeDnaForApi']
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
   const shallowReactive: typeof import('vue')['shallowReactive']
@@ -164,6 +175,7 @@ declare global {
   const toReactive: typeof import('@vueuse/core')['toReactive']
   const toRef: typeof import('vue')['toRef']
   const toRefs: typeof import('vue')['toRefs']
+  const toSlugFallback: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['toSlugFallback']
   const toValue: typeof import('vue')['toValue']
   const triggerRef: typeof import('vue')['triggerRef']
   const tryOnBeforeMount: typeof import('@vueuse/core')['tryOnBeforeMount']
@@ -355,6 +367,7 @@ declare global {
   const useVModels: typeof import('@vueuse/core')['useVModels']
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
+  const useVisualStyleStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualStyle.js')['useVisualStyleStore']
   const useWakeLock: typeof import('@vueuse/core')['useWakeLock']
   const useWebNotification: typeof import('@vueuse/core')['useWebNotification']
   const useWebSocket: typeof import('@vueuse/core')['useWebSocket']
@@ -406,15 +419,18 @@ declare module 'vue' {
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
     readonly avatarText: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['avatarText']>
     readonly betweenValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']>
+    readonly buildClientPromptPreview: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
     readonly computedEager: UnwrapRef<typeof import('@vueuse/core')['computedEager']>
     readonly computedInject: UnwrapRef<typeof import('@vueuse/core')['computedInject']>
     readonly computedWithControl: UnwrapRef<typeof import('@vueuse/core')['computedWithControl']>
+    readonly confidenceToPercent: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['confidenceToPercent']>
     readonly confirmedValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['confirmedValidator']>
     readonly controlledComputed: UnwrapRef<typeof import('@vueuse/core')['controlledComputed']>
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
+    readonly createEmptyDna: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']>
     readonly createEventHook: UnwrapRef<typeof import('@vueuse/core')['createEventHook']>
     readonly createGenericProjection: UnwrapRef<typeof import('@vueuse/math')['createGenericProjection']>
     readonly createGlobalState: UnwrapRef<typeof import('@vueuse/core')['createGlobalState']>
@@ -435,6 +451,10 @@ declare module 'vue' {
     readonly definePage: UnwrapRef<typeof import('unplugin-vue-router/runtime')['definePage']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
     readonly deriveAspectRatio: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['deriveAspectRatio']>
+    readonly dnaFieldLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldLabel']>
+    readonly dnaFieldOptions: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldOptions']>
+    readonly dnaSectionLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']>
+    readonly dnaValueLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaValueLabel']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly emailValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['emailValidator']>
@@ -452,12 +472,12 @@ declare module 'vue' {
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
+    readonly hasCoreDnaValues: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']>
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
-    readonly htmlToText: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['htmlToText']>
+    readonly hydrateDnaFromApi: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
-    readonly inspectCustomLength: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['inspectCustomLength']>
     readonly integerValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['integerValidator']>
     readonly isConflictError: UnwrapRef<typeof import('./resources/js/utils/api.js')['isConflictError']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
@@ -484,7 +504,6 @@ declare module 'vue' {
     readonly mapStores: UnwrapRef<typeof import('pinia')['mapStores']>
     readonly mapWritableState: UnwrapRef<typeof import('pinia')['mapWritableState']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
-    readonly mergeRuleEdits: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['mergeRuleEdits']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
     readonly onActivated: UnwrapRef<typeof import('vue')['onActivated']>
     readonly onBeforeMount: UnwrapRef<typeof import('vue')['onBeforeMount']>
@@ -534,6 +553,7 @@ declare module 'vue' {
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
     readonly rgbaToHex: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']>
+    readonly serializeDnaForApi: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['serializeDnaForApi']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
@@ -543,7 +563,6 @@ declare module 'vue' {
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
     readonly templateRef: UnwrapRef<typeof import('@vueuse/core')['templateRef']>
-    readonly textToHtml: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['textToHtml']>
     readonly throttledRef: UnwrapRef<typeof import('@vueuse/core')['throttledRef']>
     readonly throttledWatch: UnwrapRef<typeof import('@vueuse/core')['throttledWatch']>
     readonly thumbOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['thumbOf']>
@@ -551,6 +570,7 @@ declare module 'vue' {
     readonly toReactive: UnwrapRef<typeof import('@vueuse/core')['toReactive']>
     readonly toRef: UnwrapRef<typeof import('vue')['toRef']>
     readonly toRefs: UnwrapRef<typeof import('vue')['toRefs']>
+    readonly toSlugFallback: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['toSlugFallback']>
     readonly toValue: UnwrapRef<typeof import('vue')['toValue']>
     readonly triggerRef: UnwrapRef<typeof import('vue')['triggerRef']>
     readonly tryOnBeforeMount: UnwrapRef<typeof import('@vueuse/core')['tryOnBeforeMount']>
@@ -742,6 +762,7 @@ declare module 'vue' {
     readonly useVModels: UnwrapRef<typeof import('@vueuse/core')['useVModels']>
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
+    readonly useVisualStyleStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualStyle.js')['useVisualStyleStore']>
     readonly useWakeLock: UnwrapRef<typeof import('@vueuse/core')['useWakeLock']>
     readonly useWebNotification: UnwrapRef<typeof import('@vueuse/core')['useWebNotification']>
     readonly useWebSocket: UnwrapRef<typeof import('@vueuse/core')['useWebSocket']>
@@ -750,7 +771,6 @@ declare module 'vue' {
     readonly useWindowFocus: UnwrapRef<typeof import('@vueuse/core')['useWindowFocus']>
     readonly useWindowScroll: UnwrapRef<typeof import('@vueuse/core')['useWindowScroll']>
     readonly useWindowSize: UnwrapRef<typeof import('@vueuse/core')['useWindowSize']>
-    readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>

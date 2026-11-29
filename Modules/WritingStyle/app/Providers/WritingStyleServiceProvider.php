@@ -2,60 +2,43 @@
 
 namespace Modules\WritingStyle\Providers;
 
-use Nwidart\Modules\Support\ModuleServiceProvider;
-use Illuminate\Console\Scheduling\Schedule;
-use Modules\WritingStyle\Contracts\WritingStyleCompilerContract;
-use Modules\WritingStyle\Services\WritingProfileSnapshotService;
-use Modules\WritingStyle\TaskCenter\WritingProfileAnalyzeAdapter;
-use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\Identity\Registries\PermissionRegistry;
-use Modules\Core\Registries\SlugRegistry;
-use Modules\WritingStyle\Models\WritingProfile;
+use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Đăng ký compiler, CLI và các registry của module WritingStyle.
+ * CHỨC NĂNG FILE: Service Provider khởi động của module WritingStyle.
  * =====================================================================
  *
- * Phân tích bài mẫu trích xuất 16 quy tắc văn phong, kiểm chứng trích dẫn và xuất snapshot không đạo văn.
- *
- * Provider do nwidart/laravel-modules sinh và quản lý: gom các provider con
- * (Event, Route) và là nơi đăng ký binding, registry, event listener của module.
- *
- * =====================================================================
+ * Khung module sạch sau khi reset toàn bộ mã nguồn cũ. Chịu trách nhiệm
+ * nạp các provider con (`EventServiceProvider`, `RouteServiceProvider`)
+ * và giữ khai báo nhóm quyền chuẩn của module trong `PermissionRegistry`.
+ * Các binding Agent, Compiler, SlugRegistry và TaskRunAdapterRegistry
+ * sẽ được đăng ký lại khi xây dựng kiến trúc mới.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - register(): Đăng ký binding compiler và command đánh giá khi chạy console.
- * - boot(): Đăng ký adapter TaskCenter, alias slug và quyền module.
+ * - register(): Gọi parent::register() khởi tạo container cho module.
+ * - boot(): Nạp tài nguyên module và đăng ký nhóm quyền trong PermissionRegistry.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Container, module config và registry dùng chung.
- * - OUTPUT: Binding compiler, command eval và các adapter/permission/slug registry.
- *
- * BỐI CẢNH SỬ DỤNG: Laravel Modules gọi provider trong quá trình khởi động ứng dụng.
+ * - INPUT : Cấu hình module và container ứng dụng.
+ * - OUTPUT: Đăng ký provider con và quyền module vào ứng dụng.
  * =====================================================================
  */
 class WritingStyleServiceProvider extends ModuleServiceProvider
 {
     /**
-     * The name of the module.
+     * Tên module PascalCase.
      */
     protected string $name = 'WritingStyle';
 
     /**
-     * The lowercase version of the module name.
+     * Tên alias chữ thường cho config/view (`writingstyle`).
      */
     protected string $nameLower = 'writingstyle';
 
     /**
-     * Command classes to register.
-     *
-     * @var string[]
-     */
-    // protected array $commands = [];
-
-    /**
-     * Provider classes to register.
+     * Danh sách provider con của module.
      *
      * @var string[]
      */
@@ -66,76 +49,33 @@ class WritingStyleServiceProvider extends ModuleServiceProvider
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đăng ký binding compiler và command đánh giá khi chạy console
+     * CHỨC NĂNG: Đăng ký binding dịch vụ của module vào container
      * =====================================================================
      *
-     * Chi tiết triển khai:
-     * =====================================================================
-     * CHỨC NĂNG: Đăng ký binding container của module.
-     * =====================================================================
-     * Bind WritingStyleCompilerContract -> WritingProfileSnapshotService
-     * (compiler duy nhất cấp DNA văn phong đã strip evidence cho AI).
-     * =====================================================================
-     *
-     * INPUT:
-     * - Không có tham số; sử dụng state hoặc config của lớp.
-     *
-     * OUTPUT:
-     * - void
-     *
-     * SIDE EFFECT:
-     * - Thay đổi container và danh sách command trong ứng dụng.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Lỗi container/provider có thể truyền lên. Không mở transaction.
+     * INPUT: Không có tham số.
+     * OUTPUT: void.
+     * SIDE EFFECT: Gọi parent::register().
      * =====================================================================
      */
     public function register(): void
     {
         parent::register();
-
-        $this->app->bind(WritingStyleCompilerContract::class, WritingProfileSnapshotService::class);
-        if ($this->app->runningInConsole()) {
-            $this->commands([\Modules\WritingStyle\Console\EvaluateWritingPrompt::class]);
-        }
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đăng ký adapter TaskCenter, alias slug và quyền module
+     * CHỨC NĂNG: Khởi động module và giữ khai báo quyền trong PermissionRegistry
      * =====================================================================
      *
-     * Chi tiết triển khai:
-     * =====================================================================
-     * CHỨC NĂNG: Đăng ký adapter TaskCenter để popup hiển thị task.
-     * =====================================================================
-     *
-     * INPUT:
-     * - Không có tham số; sử dụng state hoặc config của lớp.
-     *
-     * OUTPUT:
-     * - void
-     *
-     * SIDE EFFECT:
-     * - Cập nhật registry trong bộ nhớ; parent provider khởi tạo tài nguyên module.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Lỗi registry/provider có thể truyền lên. Không mở transaction.
+     * INPUT: Không có tham số.
+     * OUTPUT: void.
+     * SIDE EFFECT: Đăng ký nhóm quyền `writingstyle` vào PermissionRegistry.
      * =====================================================================
      */
     public function boot(): void
     {
         parent::boot();
 
-        $this->app->make(TaskRunAdapterRegistry::class)->register(new WritingProfileAnalyzeAdapter());
-
-        // Đăng ký alias morph 'writing_profile' -> WritingProfile::class cho SlugRegistry
-        // (dùng khi SlugService::preview/suggest resolve sluggable_type sang model thật).
-        /** @var SlugRegistry $slugs */
-        $slugs = $this->app->make(SlugRegistry::class);
-        $slugs->register('writing_profile', WritingProfile::class);
-
-        // Đăng ký quyền module writing-style (writing.profile.* + writing.evaluate).
         $this->app->make(PermissionRegistry::class)->registerModule('writingstyle', [
             'label' => 'DNA Văn phong',
             'permissions' => [
@@ -146,14 +86,4 @@ class WritingStyleServiceProvider extends ModuleServiceProvider
             ],
         ]);
     }
-
-    /**
-     * Define module schedules.
-     *
-     * @param $schedule
-     */
-    // protected function configureSchedules(Schedule $schedule): void
-    // {
-    //     $schedule->command('inspire')->hourly();
-    // }
 }

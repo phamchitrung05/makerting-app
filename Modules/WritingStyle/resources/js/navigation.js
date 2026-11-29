@@ -1,24 +1,25 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Khai báo mục menu Sidebar cho module WritingStyle.
+ * CHỨC NĂNG FILE: Khai báo nhóm header và mục menu Sidebar cho WritingStyle.
  * =====================================================================
- * Nhóm header 'DNA Content' gom các công cụ "bộ gen" (văn phong, sau này
- * motif/visual DNA) — hiện chỉ có Writing Profiles.
- * CÁC HÀM/METHOD TRONG FILE: export order + default mảng nav item.
- * INPUT/OUTPUT: mảng nav item cho VerticalNav/HorizontalNav.
- * SIDE EFFECT: được navigation/vertical|horizontal/index.js gom lúc build.
+ * Đặt tiêu đề phân nhóm 'MODULE' ở order = 62 (ngay trước VisualStyle
+ * order = 63) cùng mục điều hướng 'Writing Profile' trỏ về trang danh sách.
+ *
+ * CÁC HÀM/METHOD TRONG FILE: export order, position và default mảng nav item.
+ * INPUT/OUTPUT CỦA FILE (tổng thể):
+ * - INPUT : Không có.
+ * - OUTPUT: Mảng nav item cho VerticalNav/HorizontalNav.
  * =====================================================================
  */
 export const order = 62
 
-// Ghim lên đầu sidebar (cùng nhóm top với Blog/Media/Taxonomy).
+// Ghim lên đầu sidebar (cùng nhóm top với Blog/Media/Taxonomy/VisualStyle).
 export const position = 'top'
 
 export default [
-  // Header title phân nhóm.
-  { heading: 'DNA Content' },
+  { heading: 'MODULE' },
   {
-    title: 'Writing Profiles',
+    title: 'Writing Profile',
     icon: { icon: 'tabler-dna' },
     to: 'admin-writing-style-writing-profiles-list',
   },

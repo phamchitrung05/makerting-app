@@ -1,0 +1,28 @@
+{
+    "name": "makerting/aiagentstudio",
+    "description": "Tầng 3 — Xưởng điều phối AI Agent trên nền laravel/ai.",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\AiAgentStudio\\": "app/",
+            "Modules\\AiAgentStudio\\Database\\Factories\\": "database/factories/",
+            "Modules\\AiAgentStudio\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\AiAgentStudio\\Tests\\": "tests/"
+        }
+    }
+}

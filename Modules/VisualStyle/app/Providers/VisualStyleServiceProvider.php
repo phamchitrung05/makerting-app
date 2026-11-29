@@ -9,8 +9,20 @@ use Modules\VisualStyle\Services\VisualStyleSnapshotService;
 use Modules\VisualStyle\TaskCenter\VisualStyleAnalyzeAdapter;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Media\Models\MediaAsset;
+use Modules\Media\Registries\MediaSlotRegistry;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Taxonomy\Registries\TaxonomyRegistry;
+use Modules\Core\Contracts\AgentSkillRegistryContract;
+use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
+use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
+use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
+use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
+use Modules\VisualStyle\Ai\Tools\GenerateImageFromDnaTool;
+use Modules\VisualStyle\Ai\Tools\GetVisualStyleDnaTool;
+use Modules\VisualStyle\Ai\Tools\ListVisualStylesTool;
+use Modules\VisualStyle\Ai\Tools\PreviewDnaPromptTool;
 
 /**
  * =====================================================================
@@ -140,6 +152,16 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         $taxonomy = $this->app->make(TaxonomyRegistry::class);
         $taxonomy->register('visual_style', VisualStyle::class);
 
+        // MediaSlotRegistry: chuẩn hóa slot ảnh tham chiếu DNA (1 ảnh public).
+        /** @var MediaSlotRegistry $mediaSlots */
+        $mediaSlots = $this->app->make(MediaSlotRegistry::class);
+        $mediaSlots->register('visual_style.reference', [
+            'allowedKinds' => [MediaAsset::KIND_IMAGE],
+            'maxItems' => 1,
+            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
+            'label' => 'Ảnh tham chiếu DNA',
+        ]);
+
         // PermissionRegistry: quyền module visual-style (xem/tạo-sửa/xóa + sinh).
         $this->app->make(PermissionRegistry::class)->registerModule('visualstyle', [
             'label' => 'DNA Ảnh',
@@ -150,6 +172,28 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
                 'visual.generate'     => 'Sinh ảnh từ DNA',
             ],
         ]);
+
+        // Đăng ký Tool vào Tầng 3 (AiAgentStudio) qua contract ở Tầng 0.
+        if ($this->app->bound(AgentToolRegistryContract::class)) {
+            $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
+            $toolRegistry->register(new ListVisualStylesTool());
+            $toolRegistry->register(new GetVisualStyleDnaTool());
+            $toolRegistry->register(new PreviewDnaPromptTool());
+            $toolRegistry->register(new GenerateImageFromDnaTool());
+        }
+
+        // Đăng ký Skill chuyên môn của VisualStyle vào AiAgentStudio qua Tầng 0.
+        if ($this->app->bound(AgentSkillRegistryContract::class)) {
+            $skillRegistry = $this->app->make(AgentSkillRegistryContract::class);
+            $skillRegistry->register(new LandscapePhotographySkill());
+        }
+
+        // Đăng ký Agent Preset mẫu của VisualStyle vào AiAgentStudio.
+        if (class_exists(AgentPresetRegistry::class) && $this->app->bound(AgentPresetRegistry::class)) {
+            $presetRegistry = $this->app->make(AgentPresetRegistry::class);
+            $presetRegistry->register(new VisualStyleDnaAnalyzerPreset());
+            $presetRegistry->register(new VisualStyleArtDirectorPreset());
+        }
     }
 
     /**

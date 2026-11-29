@@ -16,23 +16,25 @@ use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
  * CHỨC NĂNG FILE: Job giải mã DNA ảnh trên queue `ai-media`.
  * =====================================================================
  *
- * Dispatch từ ImageDnaAnalyzeController (T7): bản ghi VisualStyle
- * (status=analyzing) + SystemTaskRun (queued) đã tạo sẵn — job chỉ chạy
- * Vision Analyzer và đồng bộ trạng thái 2 bên (`visual_styles.status` +
- * `system_task_runs`).
+ * Hỗ trợ 2 chế độ:
+ * 1. Stateless (`visualStyleId = null`, có `referenceMediaId`): dùng cho
+ *    trang Tạo Visual Style — KHÔNG tạo bản ghi `visual_styles` rác trong DB;
+ *    kết quả `dna_json` + `analysis_meta_json` lưu vào `system_task_runs.meta_json`
+ *    để FE poll. Chỉ khi người dùng bấm "Lưu hồ sơ" mới ghi bảng `visual_styles`.
+ * 2. Gắn hồ sơ có sẵn (`visualStyleId !== null`): dùng khi giải mã lại 1
+ *    VisualStyle đã lưu — đồng bộ `visual_styles.status` + `system_task_runs`.
  *
- * Mô hình trạng thái MIRROR WritingStyle: lỗi TẠM THỜI (network/timeout/
- * rate_limit/provider_error) giữ `analyzing` + ném lại để worker retry;
- * hook failed() (hết lượt tries) mới chốt `failed` vĩnh viễn.
+ * Lỗi tạm thời (network/timeout/rate_limit/provider_error) giữ trạng thái
+ * đang chạy và ném lại để worker retry; hook failed() chốt thất bại cuối cùng.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): gắn queue ai-media và yêu cầu dispatch sau commit.
- * - handle(): markRunning -> analyzer->analyzeMedia -> hoàn tất/fail task run.
- * - failed(): chốt trạng thái khi job hết lượt thử hoặc bị lỗi cuối cùng.
+ * - __construct(): gắn queue ai-media, timeout/tries và afterCommit().
+ * - handle(): markRunning -> analyzer->analyzeMedia -> complete/fail.
+ * - failed(): chốt trạng thái thất bại khi job hết lượt retry.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : visualStyleId + taskRunId.
- * - OUTPUT: không — cập nhật VisualStyle + SystemTaskRun.
+ * - INPUT : ?visualStyleId, taskRunId, ?referenceMediaId.
+ * - OUTPUT: void — ghi kết quả vào SystemTaskRun (và VisualStyle nếu có).
  * =====================================================================
  */
 class AnalyzeVisualStyleJob implements ShouldQueue
@@ -47,126 +49,138 @@ class AnalyzeVisualStyleJob implements ShouldQueue
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Khởi tạo job với style id và task run id
+     * CHỨC NĂNG: Khởi tạo job với ?visualStyleId, taskRunId và ?referenceMediaId
      * =====================================================================
      *
      * INPUT:
-     * - int $visualStyleId — id VisualStyle đang status=analyzing.
+     * - ?int $visualStyleId — null nếu giải mã nháp chưa lưu DB; >0 nếu gắn style có sẵn.
      * - string $taskRunId — UUID SystemTaskRun đã tạo.
+     * - ?int $referenceMediaId — media_asset_id ảnh tham chiếu (bắt buộc khi visualStyleId=null).
      *
      * OUTPUT:
      * - instance cấu hình queue/timeout/afterCommit.
-     *
-     * SIDE EFFECT:
-     * - Đọc config visualstyle.analysis.job để set timeout/tries; đăng ký
-     *   chạy SAU khi transaction tạo style + taskRun commit (tránh worker
-     *   đọc bản ghi trước khi ghi xuống DB).
      * =====================================================================
      */
     public function __construct(
-        public readonly int $visualStyleId,
+        public readonly ?int $visualStyleId,
         public readonly string $taskRunId,
+        public readonly ?int $referenceMediaId = null,
     ) {
         $this->timeout = (int) config('visualstyle.analysis.job.timeout', 300);
         $this->tries = (int) config('visualstyle.analysis.job.tries', 2);
 
-        // Chạy SAU khi transaction tạo style + taskRun đã commit —
-        // tránh worker đọc bản ghi trước khi ghi xuống DB.
         $this->afterCommit();
         $this->onQueue('ai-media');
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Chạy Vision Analyzer + đồng bộ SystemTaskRun
+     * CHỨC NĂNG: Chạy Vision Analyzer và đồng bộ SystemTaskRun (+ VisualStyle nếu có)
      * =====================================================================
      *
      * INPUT: TaskTrackerContract + VisualStyleAnalyzerService (DI container).
-     *
-     * OUTPUT: void — cập nhật VisualStyle (dna_json/status/analyzed_at +
-     *         schema_version + diagnostics) và task run.
-     *
-     * SIDE EFFECT:
-     * - CLI bỏ giới hạn thời gian PHP của tiến trình (giống job WritingStyle).
-     * - Ghi dna_json + compiled diagnostics vào visual_styles; gọi tracker
-     *   complete/fail.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Lỗi transient của analyzer giữ style `analyzing` rồi NÉM LẠI —
-     *   exception thoát khỏi handle() để worker retry; khi hết lượt, hook
-     *   failed() bên dưới chốt `failed`. KHÔNG bắt lỗi ở đây.
+     * OUTPUT: void.
      * =====================================================================
      */
     public function handle(
         TaskTrackerContract $tracker,
         VisualStyleAnalyzerService $analyzer,
     ): void {
-        // max_execution_time là đồng hồ của cả process, không phải riêng job.
         if (function_exists('set_time_limit')) {
             @set_time_limit(PHP_SAPI === 'cli' ? 0 : (int) $this->timeout);
         }
 
-        $style = VisualStyle::find($this->visualStyleId);
-        if ($style === null) {
-            $tracker->fail($this->taskRunId, 'visual_style_not_found', 'Không tìm thấy Visual Style');
-            return;
+        $style = null;
+        if ($this->visualStyleId !== null) {
+            $style = VisualStyle::find($this->visualStyleId);
+            if ($style === null) {
+                $tracker->fail($this->taskRunId, 'visual_style_not_found', 'Không tìm thấy Visual Style');
+
+                return;
+            }
         }
 
-        // start() phải chịu được taskRun chưa ghi vào DB (đơn vị test chưa
-        // tạo record). Lỗi start KHÔNG chặn job — style vẫn markAnalyzing
-        // và job chạy tiếp; tracker fail/complete vẫn tự tạo record qua
-        // CreateTaskRunDto nếu provider cần.
         try {
             $tracker->start($this->taskRunId);
         } catch (\Throwable) {
-            // nuốt — start chỉ là update status; job chạy bình thường.
+            // start chỉ là cập nhật status; job chạy bình thường.
         }
-        $style->markAnalyzing();
 
-        if (empty($style->reference_media_id)) {
+        if ($style !== null) {
+            $style->markAnalyzing();
+        }
+
+        $mediaAssetId = $this->referenceMediaId ?? $style?->reference_media_id;
+        if (empty($mediaAssetId)) {
             $code = 'reference_media_missing';
-            $style->markFailed();
-            $tracker->fail($this->taskRunId, $code, 'Visual Style chưa gắn ảnh tham chiếu');
+            $message = 'Visual Style chưa gắn ảnh tham chiếu';
+            if ($style !== null) {
+                $this->recordStyleFailure($style, $code, $message, null);
+            }
+            $tracker->fail($this->taskRunId, $code, $message);
+
             return;
         }
 
         try {
-            $out = $analyzer->analyzeMedia((int) $style->reference_media_id, $style->created_by ? null : null);
+            $out = $analyzer->analyzeMedia((int) $mediaAssetId, null);
 
             $dna = $out['dna']->toArray();
             $diagnostics = $out['diagnostics'];
 
-            $style->forceFill([
-                'dna_json'         => $dna,
-                'schema_version'   => '1.0',
-                'analysis_meta_json' => $diagnostics,
-            ]);
-            $style->markAnalyzed();
+            if ($style !== null) {
+                $freshStyle = VisualStyle::find($this->visualStyleId);
+                if ($freshStyle === null || $this->isStaleForStyle($freshStyle, (int) $mediaAssetId)) {
+                    $tracker->complete($this->taskRunId, [
+                        'visual_style_id'    => $this->visualStyleId,
+                        'reference_media_id' => (int) $mediaAssetId,
+                        'skipped'            => true,
+                        'reason'             => $freshStyle === null ? 'visual_style_deleted' : 'stale_reference_media',
+                    ]);
 
-            // Ghi provenance: DNA do AI tạo (ai_run_id để truy vết) —
-            // dùng AiProvenance::record (không setAttribute; chỉ lưu hash).
-            if (! empty($diagnostics['ai_run_id']) && $style->dna_json !== null) {
-                try {
-                    $run = \Modules\CoreAi\Models\AiRun::find($diagnostics['ai_run_id']);
-                    if ($run !== null) {
-                        \Modules\CoreAi\Models\AiProvenance::record(
-                            $style,
-                            'dna_json',
-                            json_encode($dna),
-                            $run,
-                            $style->created_by,
-                        );
+                    return;
+                }
+
+                $diagnostics['last_task_run_id'] = $this->taskRunId;
+
+                $freshStyle->forceFill([
+                    'dna_json'           => $dna,
+                    'schema_version'     => '1.0',
+                    'analysis_meta_json' => $diagnostics,
+                ]);
+                $freshStyle->markAnalyzed();
+
+                if (! empty($diagnostics['ai_run_id']) && $freshStyle->dna_json !== null) {
+                    try {
+                        $run = \Modules\CoreAi\Models\AiRun::find($diagnostics['ai_run_id']);
+                        if ($run !== null) {
+                            \Modules\CoreAi\Models\AiProvenance::record(
+                                $freshStyle,
+                                'dna_json',
+                                json_encode($dna),
+                                $run,
+                                $freshStyle->created_by,
+                            );
+                        }
+                    } catch (\Throwable) {
+                        // Provenance không chặn nghiệp vụ.
                     }
-                } catch (\Throwable) {
-                    // Provenance không chặn nghiệp vụ — bỏ qua khi lỗi.
                 }
             }
 
-            $tracker->complete($this->taskRunId, [
-                'visual_style_id' => $style->id,
-                'confidence'      => $dna['confidence'] ?? null,
-                'model'           => $diagnostics['model'],
-            ]);
+            $meta = [
+                'reference_media_id' => (int) $mediaAssetId,
+                'dna_json'           => $dna,
+                'analysis_meta_json' => $diagnostics,
+                'confidence'         => $dna['confidence'] ?? null,
+                'model'              => $diagnostics['model'] ?? null,
+            ];
+
+            if ($style !== null) {
+                $meta['visual_style_id'] = $style->id;
+            }
+
+            $tracker->complete($this->taskRunId, $meta);
         } catch (\Throwable $e) {
             $transient = [
                 'network',
@@ -179,11 +193,12 @@ class AnalyzeVisualStyleJob implements ShouldQueue
                 : 'analyzer_error';
 
             if (in_array($code, $transient, true)) {
-                // Giữ status=analyzing, ném lại để worker retry.
                 throw $e;
             }
 
-            $style->markFailed();
+            if ($style !== null) {
+                $this->recordStyleFailure($style, $code, $e->getMessage(), (int) $mediaAssetId);
+            }
             $tracker->fail($this->taskRunId, $code, $e->getMessage());
         }
     }
@@ -192,30 +207,27 @@ class AnalyzeVisualStyleJob implements ShouldQueue
      * =====================================================================
      * CHỨC NĂNG: Hook khi job hết lượt retry ($tries) mà vẫn lỗi
      * =====================================================================
-     * Được gọi sau lần chạy CUỐI. Đây là nơi DUY NHẤT chốt `failed` cho lỗi
-     * tạm thời: handle() chỉ ném lại giữ `analyzing`, nên nếu hook này không
-     * chốt thì style sẽ treo mãi ở `analyzing` và FE poll tới timeout.
-     *
-     * INPUT: ?Throwable $e — lỗi của lần chạy cuối.
+     * INPUT: ?Throwable $e.
      * OUTPUT: void.
-     * SIDE EFFECT: markFailed trên VisualStyle (nếu chưa kết thúc)
-     *              + fail SystemTaskRun.
-     * EXCEPTION: nuốt mọi Throwable — hook không được gây lỗi thêm.
      * =====================================================================
      */
     public function failed(?\Throwable $e = null): void
     {
         $message = $e?->getMessage() ?? 'Job hết lượt retry';
+        $code = $e instanceof \Modules\CoreAi\Exceptions\AiGatewayException
+            ? $e->errorCode()
+            : 'job_failed';
 
-        try {
-            $style = VisualStyle::find($this->visualStyleId);
+        if ($this->visualStyleId !== null) {
+            try {
+                $style = VisualStyle::find($this->visualStyleId);
 
-            // Chỉ chốt khi chưa kết thúc — không ghi đè trạng thái đã xong.
-            if ($style !== null && ! in_array($style->status, ['failed', 'archived', 'active'], true)) {
-                $style->markFailed();
+                if ($style !== null && ! in_array($style->status, ['failed', 'archived', 'active'], true)) {
+                    $this->recordStyleFailure($style, $code, $message, $this->referenceMediaId);
+                }
+            } catch (\Throwable) {
+                // nuốt — vẫn phải cố fail taskRun bên dưới.
             }
-        } catch (\Throwable) {
-            // nuốt — vẫn phải cố fail taskRun bên dưới.
         }
 
         try {
@@ -227,5 +239,63 @@ class AnalyzeVisualStyleJob implements ShouldQueue
         } catch (\Throwable) {
             // nuốt — không để hook failed gây thêm lỗi.
         }
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra job hiện tại có bị lạc hậu so với hồ sơ mới nhất không
+     * =====================================================================
+     * Chặn race condition: nếu ảnh tham chiếu đã đổi hoặc có task run mới hơn
+     * đang chạy (hoặc hồ sơ đã archived), job cũ không được ghi đè kết quả.
+     *
+     * INPUT: VisualStyle $style, ?int $mediaAssetId.
+     * OUTPUT: bool — true nếu job đã lạc hậu và cần bỏ qua ghi vào visual_styles.
+     * =====================================================================
+     */
+    protected function isStaleForStyle(VisualStyle $style, ?int $mediaAssetId): bool
+    {
+        if ($style->status === 'archived') {
+            return true;
+        }
+
+        if ($mediaAssetId !== null && $style->reference_media_id !== null && (int) $style->reference_media_id !== $mediaAssetId) {
+            return true;
+        }
+
+        $activeRunId = is_array($style->analysis_meta_json)
+            ? ($style->analysis_meta_json['active_task_run_id'] ?? null)
+            : null;
+
+        if (is_string($activeRunId) && $activeRunId !== '' && $activeRunId !== $this->taskRunId) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Ghi lý do lỗi thật vào visual_styles.analysis_meta_json và đánh dấu failed
+     * =====================================================================
+     * INPUT: VisualStyle $style, string $code, string $message, ?int $expectedMediaId.
+     * OUTPUT: void.
+     * =====================================================================
+     */
+    protected function recordStyleFailure(VisualStyle $style, string $code, string $message, ?int $expectedMediaId): void
+    {
+        $fresh = VisualStyle::find($style->id);
+        if ($fresh === null || $this->isStaleForStyle($fresh, $expectedMediaId)) {
+            return;
+        }
+
+        $meta = is_array($fresh->analysis_meta_json) ? $fresh->analysis_meta_json : [];
+        unset($meta['active_task_run_id']);
+        $meta['last_error_code'] = $code;
+        $meta['last_error'] = $message;
+        $meta['last_failed_at'] = now()->toIso8601String();
+        $meta['last_task_run_id'] = $this->taskRunId;
+
+        $fresh->forceFill(['analysis_meta_json' => $meta]);
+        $fresh->markFailed();
     }
 }

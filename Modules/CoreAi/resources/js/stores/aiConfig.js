@@ -31,6 +31,7 @@ const DEFAULT_STYLE = { icon: 'tabler-server', bg: '#eef2ff', color: '#4285F4' }
 const CAP_LABEL = {
   'text_generation': 'Văn bản (LLM)',
   'structured_output': 'Văn bản (LLM)',
+  'tool_calling': 'Văn bản (LLM)',
   'vision': 'Hình ảnh',
   'image_generation': 'Hình ảnh',
   'tts': 'Âm thanh',

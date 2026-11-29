@@ -29,6 +29,16 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [];
 
     /**
+     * Subscriber tự động ghi telemetry từ event của `laravel/ai` vào
+     * `ai_runs`, `ai_run_steps`, `ai_usage_logs`.
+     *
+     * @var array<int, class-string>
+     */
+    protected $subscribe = [
+        \Modules\CoreAi\Listeners\LaravelAiTelemetrySubscriber::class,
+    ];
+
+    /**
      * Indicates if events should be discovered.
      *
      * @var bool

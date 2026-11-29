@@ -6,10 +6,10 @@
   Render từng hồ sơ DNA thị giác với ảnh đại diện tỷ lệ vuông 1:1 tối ưu
   cho lưới 6 cột:
   - Ảnh thumbnail vuông `aspect-ratio="1"` đi kèm badge trạng thái nổi
-    góc trên trái và nút menu thao tác nền `surface` góc trên phải.
+  góc trên trái và nút menu thao tác nền `surface` góc trên phải.
   - Phần thân gọn (`pa-3`) cân đối chiều cao gồm tên phong cách + phiên bản,
-    dòng ánh sáng & ống kính, dải Color Swatches (`paletteHex`) + tỷ lệ
-    khung hình, tag phân loại, thanh độ tin cậy và chân thẻ.
+  dòng ánh sáng & ống kính, dải Color Swatches (`paletteHex`) + tỷ lệ
+  khung hình, tag phân loại, thanh độ tin cậy và chân thẻ.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - statusMeta(): Ánh xạ status sang nhãn tiếng Việt và màu semantic.
@@ -37,7 +37,7 @@ const emit = defineEmits([
   'preview',
   'edit',
   'duplicate',
-  'toggle-archive',
+  'toggleArchive',
   'delete',
 ])
 
@@ -156,7 +156,7 @@ const visibleTags = computed(() => {
             <VListItem
               :prepend-icon="styleItem.status === 'archived' ? 'tabler-refresh' : 'tabler-archive'"
               :title="styleItem.status === 'archived' ? 'Khôi phục từ lưu trữ' : 'Chuyển vào lưu trữ'"
-              @click="emit('toggle-archive', styleItem)"
+              @click="emit('toggleArchive', styleItem)"
             />
             <VDivider class="my-1" />
             <VListItem
@@ -191,18 +191,26 @@ const visibleTags = computed(() => {
           size="13"
           class="me-1"
         />
-        {{ styleItem.dna.lighting.toneLabel }} • {{ styleItem.dna.camera.lensLabel }}
+        {{ styleItem.dna?.lighting?.toneLabel || 'Chưa chọn ánh sáng' }} • {{ styleItem.dna?.camera?.lensLabel || 'Chưa chọn ống kính' }}
       </div>
 
       <div class="border rounded pa-2 d-flex align-center justify-space-between gap-2 mb-2">
         <div class="d-flex align-center gap-1">
+          <template v-if="styleItem.dna?.colorMood?.paletteHex?.length">
+            <span
+              v-for="hex in styleItem.dna.colorMood.paletteHex"
+              :key="hex"
+              class="palette-swatch"
+              :title="hex"
+              :style="{ backgroundColor: hex }"
+            />
+          </template>
           <span
-            v-for="hex in styleItem.dna.colorMood.paletteHex"
-            :key="hex"
-            class="palette-swatch"
-            :title="hex"
-            :style="{ backgroundColor: hex }"
-          />
+            v-else
+            class="text-caption text-disabled"
+          >
+            Chưa có bảng màu
+          </span>
         </div>
 
         <VChip
@@ -264,7 +272,7 @@ const visibleTags = computed(() => {
               size="13"
               class="me-1"
             />
-            {{ styleItem.shotsCount }} góc
+            {{ styleItem.shotsCount }} định dạng
           </span>
           <span class="text-truncate ms-2">
             {{ styleItem.updatedAt }}

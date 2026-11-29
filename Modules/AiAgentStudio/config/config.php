@@ -1,0 +1,17 @@
+<?php
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Cấu hình chung module AiAgentStudio (Tầng 3).
+ * =====================================================================
+ * Truy cập qua `config('aiagentstudio.*')` (alias module = 'aiagentstudio').
+ * =====================================================================
+ */
+return [
+    'name' => 'AiAgentStudio',
+    'default_queue' => env('AI_AGENT_QUEUE', 'ai-agent'),
+    'default_max_steps' => 6,
+    'max_steps_limit' => 15,
+    'default_max_tokens' => 4096,
+    'default_temperature' => 0.40,
+];

@@ -3,7 +3,10 @@
 namespace Modules\Media\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Media\Ai\Tools\GenerateDirectAiImageTool;
+use Modules\Media\Ai\Tools\SearchMediaAssetsTool;
 use Modules\Media\Console\Commands\CleanupAiPreviewsCommand;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Media\Models\MediaAsset;
@@ -158,6 +161,12 @@ class MediaServiceProvider extends ModuleServiceProvider
                 'media.manage' => 'Tải lên/sửa/xóa media',
             ],
         ]);
+
+        if ($this->app->bound(AgentToolRegistryContract::class)) {
+            $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
+            $toolRegistry->register(new SearchMediaAssetsTool());
+            $toolRegistry->register(new GenerateDirectAiImageTool());
+        }
     }
 
     /**

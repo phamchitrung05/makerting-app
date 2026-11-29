@@ -375,6 +375,8 @@ class AnalyzeVisualStyleJobTest extends TestCase
 
         $style->refresh();
         $this->assertSame('failed', $style->status);
+        $this->assertSame('analyzer_error', $style->analysis_meta_json['last_error_code'] ?? null);
+        $this->assertSame('Lỗi vĩnh viễn', $style->analysis_meta_json['last_error'] ?? null);
         $this->assertTrue(collect($spy->calls)->contains(fn ($c) => $c[0] === 'fail' && $c[2] === 'analyzer_error'));
     }
 
@@ -408,6 +410,8 @@ class AnalyzeVisualStyleJobTest extends TestCase
 
         $style->refresh();
         $this->assertSame('failed', $style->status);
+        $this->assertSame('rate_limit', $style->analysis_meta_json['last_error_code'] ?? null);
+        $this->assertSame('Rate limit', $style->analysis_meta_json['last_error'] ?? null);
         $this->assertTrue(collect($spy->calls)->contains(fn ($c) => $c[0] === 'fail' && $c[2] === 'job_failed'));
     }
 
@@ -441,5 +445,51 @@ class AnalyzeVisualStyleJobTest extends TestCase
         $style->refresh();
         $this->assertSame('failed', $style->status);
         $this->assertTrue(collect($spy->calls)->contains(fn ($c) => $c[0] === 'fail' && $c[2] === 'reference_media_missing'));
+    }
+
+    public function test_stale_job_does_not_overwrite_newer_reference_media_dna(): void
+    {
+        $spy = $this->trackerSpy();
+        $this->fakeGateway($this->dnaPayload());
+        $oldAsset = $this->makeImageAsset();
+        $newAsset = $this->makeImageAsset();
+
+        $style = VisualStyle::create([
+            'name'               => 'Race Guard Style',
+            'status'             => 'analyzed',
+            'reference_media_id' => $newAsset->id,
+            'dna_json'           => ['composition' => ['camera_angle' => 'high_angle']],
+            'analysis_meta_json' => ['active_task_run_id' => 'newer-run-uuid'],
+        ]);
+
+        // Job cũ đang chạy cho $oldAsset hoàn tất muộn -> không được ghi đè dna_json của $newAsset.
+        $staleJob = new AnalyzeVisualStyleJob($style->id, 'old-run-uuid', $oldAsset->id);
+        $staleJob->handle(app(TaskTrackerContract::class), app(\Modules\VisualStyle\Services\VisualStyleAnalyzerService::class));
+
+        $style->refresh();
+        $this->assertSame($newAsset->id, $style->reference_media_id);
+        $this->assertSame('high_angle', $style->dna_json['composition']['camera_angle']);
+
+        $complete = collect($spy->calls)->first(fn ($c) => $c[0] === 'complete');
+        $this->assertNotNull($complete);
+        $this->assertTrue($complete[2]['skipped'] ?? false);
+        $this->assertSame('stale_reference_media', $complete[2]['reason'] ?? null);
+    }
+
+    public function test_stateless_job_completes_task_run_with_dna_without_creating_visual_style(): void
+    {
+        $spy = $this->trackerSpy();
+        $this->fakeGateway($this->dnaPayload());
+        $asset = $this->makeImageAsset();
+
+        $job = new AnalyzeVisualStyleJob(null, 'stateless-run-uuid', $asset->id);
+        $job->handle(app(TaskTrackerContract::class), app(\Modules\VisualStyle\Services\VisualStyleAnalyzerService::class));
+
+        $this->assertSame(0, VisualStyle::query()->count());
+        $complete = collect($spy->calls)->first(fn ($c) => $c[0] === 'complete');
+        $this->assertNotNull($complete);
+        $this->assertSame($asset->id, $complete[2]['reference_media_id']);
+        $this->assertIsArray($complete[2]['dna_json']);
+        $this->assertArrayNotHasKey('visual_style_id', $complete[2]);
     }
 }

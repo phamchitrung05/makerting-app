@@ -35,6 +35,20 @@ return [
     'ai_preview_ttl_minutes' => (int) env('MEDIA_AI_PREVIEW_TTL_MINUTES', 60),
 
     /*
+     * Danh sách tỷ lệ khung hình dùng chung cho:
+     * - Dialog tạo ảnh AI trên Frontend (qua GET /api/v1/admin/media/ai-image/models)
+     * - Validate FormRequest (GenerateAiImageRequest, SuggestAiImagePromptRequest)
+     * - Tool AI Agent media.generate_image (GenerateDirectAiImageTool)
+     */
+    'aspect_ratios' => [
+        ['value' => '1:1', 'label' => 'Vuông', 'res' => '1024 x 1024 px', 'box_width' => 16, 'box_height' => 16],
+        ['value' => '4:3', 'label' => 'Ngang', 'res' => '1152 x 864 px', 'box_width' => 18, 'box_height' => 14],
+        ['value' => '3:4', 'label' => 'Dọc', 'res' => '864 x 1152 px', 'box_width' => 14, 'box_height' => 18],
+        ['value' => '16:9', 'label' => 'Ngang rộng', 'res' => '1344 x 768 px', 'box_width' => 20, 'box_height' => 12],
+        ['value' => '9:16', 'label' => 'Dọc dài', 'res' => '768 x 1344 px', 'box_width' => 12, 'box_height' => 20],
+    ],
+
+    /*
      * Danh sách phần mở rộng (đuôi tệp) được phép tải lên, phân theo kind.
      * ScanMediaSecurityAction đọc trực tiếp khóa này khi kiểm tra tệp upload;
      * có thể bật/tắt nhanh từng định dạng hoặc từng nhóm loại tệp tại đây.

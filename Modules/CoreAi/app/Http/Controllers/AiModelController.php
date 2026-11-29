@@ -94,6 +94,7 @@ class AiModelController extends Controller
         $options = [
             ['value' => AiModel::CAP_TEXT_GENERATION, 'label' => 'Sinh văn bản', 'icon' => 'tabler-file-text', 'color' => 'primary'],
             ['value' => AiModel::CAP_STRUCTURED_OUTPUT, 'label' => 'Xuất có cấu trúc (JSON)', 'icon' => 'tabler-braces', 'color' => 'info'],
+            ['value' => AiModel::CAP_TOOL_CALLING, 'label' => 'Gọi công cụ (Agent Tool)', 'icon' => 'tabler-tool', 'color' => 'primary'],
             ['value' => AiModel::CAP_VISION, 'label' => 'Hiểu ảnh (Vision)', 'icon' => 'tabler-eye', 'color' => 'success'],
             ['value' => AiModel::CAP_IMAGE_GENERATION, 'label' => 'Sinh ảnh', 'icon' => 'tabler-photo', 'color' => 'warning'],
             ['value' => AiModel::CAP_TTS, 'label' => 'Chuyển chữ thành giọng (TTS)', 'icon' => 'tabler-microphone', 'color' => 'error'],

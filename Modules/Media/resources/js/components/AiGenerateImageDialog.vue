@@ -62,13 +62,12 @@ const POLL_INTERVAL_MS = 1500
 const MAX_POLL_ATTEMPTS = 240
 const MAX_POLL_ERRORS = 3
 
-const aspectRatios = [
+// Fallback tối thiểu trước khi API GET /ai-image/models nạp cấu hình config('media.aspect_ratios').
+const FALLBACK_ASPECT_RATIOS = [
   { value: '1:1', label: 'Vuông', res: '1024 x 1024 px', boxWidth: 16, boxHeight: 16 },
-  { value: '4:3', label: 'Ngang', res: '1152 x 864 px', boxWidth: 18, boxHeight: 14 },
-  { value: '3:4', label: 'Dọc', res: '864 x 1152 px', boxWidth: 14, boxHeight: 18 },
-  { value: '16:9', label: 'Ngang rộng', res: '1344 x 768 px', boxWidth: 20, boxHeight: 12 },
-  { value: '9:16', label: 'Dọc dài', res: '768 x 1344 px', boxWidth: 12, boxHeight: 20 },
 ]
+
+const aspectRatios = ref([...FALLBACK_ASPECT_RATIOS])
 
 const visualStyles = [
   {
@@ -157,9 +156,9 @@ const hasNoAvailableModel = computed(() => (
 ))
 
 const currentResolutionText = computed(() => {
-  const found = aspectRatios.find(item => item.value === selectedRatio.value)
+  const found = aspectRatios.value.find(item => item.value === selectedRatio.value)
 
-  return found ? found.res : '1024 x 1024 px'
+  return found?.res || '1024 x 1024 px'
 })
 
 const selectedModelTitle = computed(() => {
@@ -237,6 +236,26 @@ async function loadAiModels({ force = false } = {}) {
   try {
     const data = await mediaApi.aiImageModels()
     const list = Array.isArray(data?.models) ? data.models : []
+
+    const ratioList = Array.isArray(data?.aspect_ratios)
+      ? data.aspect_ratios
+        .filter(item => item && typeof item.value === 'string' && item.value.trim() !== '')
+        .map(item => ({
+          value: item.value.trim(),
+          label: item.label || item.value.trim(),
+          res: item.res || '',
+          boxWidth: Number(item.box_width ?? item.boxWidth ?? 16) || 16, // eslint-disable-line camelcase
+          boxHeight: Number(item.box_height ?? item.boxHeight ?? 16) || 16, // eslint-disable-line camelcase
+        }))
+      : []
+
+    if (ratioList.length > 0) {
+      aspectRatios.value = ratioList
+      if (props.initialAspectRatio && ratioList.some(r => r.value === props.initialAspectRatio))
+        selectedRatio.value = props.initialAspectRatio
+      else if (!ratioList.some(r => r.value === selectedRatio.value))
+        selectedRatio.value = ratioList[0].value
+    }
 
     aiModels.value = list
     defaultModelId.value = data?.default_model_id ?? null
@@ -793,7 +812,7 @@ function resetAfterLeave() {
   promptText.value = ''
   aiPromptText.value = ''
   promptError.value = ''
-  selectedRatio.value = '1:1'
+  selectedRatio.value = aspectRatios.value[0]?.value || '1:1'
   selectedStyle.value = 'watercolor'
   selectedModel.value = pickDefaultModelId(aiModels.value, defaultModelId.value)
   batchCount.value = 4
@@ -809,7 +828,7 @@ watch(isOpen, open => {
       aiPromptText.value = props.initialPrompt
     if (props.initialStyle && visualStyles.some(s => s.value === props.initialStyle))
       selectedStyle.value = props.initialStyle
-    if (props.initialAspectRatio && aspectRatios.some(r => r.value === props.initialAspectRatio))
+    if (props.initialAspectRatio && aspectRatios.value.some(r => r.value === props.initialAspectRatio))
       selectedRatio.value = props.initialAspectRatio
 
     loadAiModels()

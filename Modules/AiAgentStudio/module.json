@@ -1,0 +1,11 @@
+{
+    "name": "AiAgentStudio",
+    "alias": "aiagentstudio",
+    "description": "Tầng 3 — Xưởng điều phối AI Agent trên nền laravel/ai, quản lý hồ sơ Agent, Tool Registry và lịch sử thực thi.",
+    "keywords": [],
+    "priority": 25,
+    "providers": [
+        "Modules\\AiAgentStudio\\Providers\\AiAgentStudioServiceProvider"
+    ],
+    "files": []
+}

@@ -86,6 +86,7 @@ class VisualPromptBuilder
         ?VisualStyleShot $shot = null,
         array $userVars = [],
         ?string $purpose = null,
+        bool $persistPreview = true,
     ): CompiledImagePromptDto {
         if (! $style->isUsable()) {
             throw new \InvalidArgumentException('Visual Style chưa đủ điều kiện sinh ảnh (chưa có DNA hoặc đang tắt).');
@@ -161,7 +162,9 @@ class VisualPromptBuilder
         }
 
         // Lưu preview (không chứa binary) — phục vụ UI preview trước khi sinh.
-        $style->forceFill(['compiled_prompt_preview' => $prompt])->save();
+        if ($persistPreview) {
+            $style->forceFill(['compiled_prompt_preview' => $prompt])->save();
+        }
 
         return new CompiledImagePromptDto(
             prompt:           $prompt,

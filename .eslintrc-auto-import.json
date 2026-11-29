@@ -387,6 +387,19 @@
     "KIND_ICONS": true,
     "KIND_LABELS": true,
     "kindMeta": true,
-    "inspectCustomLength": true
+    "inspectCustomLength": true,
+    "DNA_VALUE_LABELS": true,
+    "buildClientPromptPreview": true,
+    "confidenceToPercent": true,
+    "createEmptyDna": true,
+    "dnaFieldOptions": true,
+    "dnaValueLabel": true,
+    "hydrateDnaFromApi": true,
+    "serializeDnaForApi": true,
+    "toSlugFallback": true,
+    "useVisualStyleStore": true,
+    "dnaFieldLabel": true,
+    "dnaSectionLabel": true,
+    "hasCoreDnaValues": true
   }
 }

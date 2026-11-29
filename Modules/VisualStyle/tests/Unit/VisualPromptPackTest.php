@@ -248,14 +248,25 @@ class VisualPromptPackTest extends TestCase
         );
         $this->assertFalse($schema['additionalProperties']);
 
-        // composition.camera_angle là enum có null.
+        // composition.camera_angle là enum bắt buộc (không null).
         $angle = $schema['properties']['composition']['properties']['camera_angle'];
+        $this->assertSame('string', $angle['type']);
         $this->assertContains('low_angle', $angle['enum']);
-        $this->assertContains(null, $angle['enum']);
+        $this->assertNotContains(null, $angle['enum']);
 
-        // color_mood.palette_hex là mảng hex pattern.
+        // Trường mới negative_space & shadow_style có mặt và bắt buộc trong schema.
+        $negSpace = $schema['properties']['composition']['properties']['negative_space'];
+        $this->assertSame('string', $negSpace['type']);
+        $this->assertContains('generous', $negSpace['enum']);
+
+        $shadowStyle = $schema['properties']['lighting']['properties']['shadow_style'];
+        $this->assertSame('string', $shadowStyle['type']);
+        $this->assertContains('soft', $shadowStyle['enum']);
+
+        // color_mood.palette_hex là mảng hex pattern tối thiểu 3 màu.
         $palette = $schema['properties']['color_mood']['properties']['palette_hex'];
         $this->assertSame('array', $palette['type']);
+        $this->assertSame(3, $palette['minItems']);
         $this->assertSame('#[0-9A-Fa-f]{6}', str_replace(['^', '$'], '', $palette['items']['pattern']));
 
         // confidence number 0..1.

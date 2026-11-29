@@ -100,6 +100,55 @@ class ModelResolver
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Chọn cặp provider+model cho AI Agent (ưu tiên tool_calling,
+     * tự lùi về structured_output / text_generation nếu chưa cấu hình).
+     * =====================================================================
+     *
+     * INPUT:
+     * - ?string $providerKey : Gợi ý key provider (null = tự chọn).
+     * - ?string $modelId     : Gợi ý remote_model_id (null = tự chọn).
+     * - bool $structured     : Agent có yêu cầu xuất JSON Schema không.
+     *
+     * OUTPUT: AiResolvedModelDto — cặp provider+model+apiKey(index 0).
+     *
+     * SIDE EFFECT: SELECT ai_models + ai_providers + giải mã key.
+     *
+     * EXCEPTION/TRANSACTION:
+     * - AiGatewayException::unsupported hoặc auth khi không có model/key.
+     * =====================================================================
+     */
+    public function resolveForAgent(
+        ?string $providerKey = null,
+        ?string $modelId = null,
+        bool $structured = false,
+    ): AiResolvedModelDto {
+        $capabilities = $structured
+            ? [AiModel::CAP_TOOL_CALLING, AiModel::CAP_STRUCTURED_OUTPUT, AiModel::CAP_TEXT_GENERATION]
+            : [AiModel::CAP_TOOL_CALLING, AiModel::CAP_TEXT_GENERATION, AiModel::CAP_STRUCTURED_OUTPUT];
+
+        $lastException = null;
+
+        foreach ($capabilities as $capability) {
+            try {
+                return $this->resolve($capability, $providerKey, $modelId);
+            } catch (AiGatewayException $e) {
+                $lastException = $e;
+
+                // Nếu lỗi thiếu API key thì ném ngay, không cần thử fallback capability.
+                if ($e->errorCode() === 'auth') {
+                    throw $e;
+                }
+            }
+        }
+
+        throw $lastException ?? AiGatewayException::unsupported(
+            'không có model khả dụng cho AI Agent',
+            ['provider_key' => $providerKey, 'model_id' => $modelId, 'structured' => $structured]
+        );
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Lấy danh sách mọi ứng viên usable theo capability (+ hint).
      * =====================================================================
      * INPUT: capability + ?providerKey + ?modelId.
@@ -142,7 +191,7 @@ class ModelResolver
      * =====================================================================
      * CHỨC NĂNG: Thử lấy model mặc định từ AiSettings khi caller không chỉ định.
      * =====================================================================
-     * INPUT: capability. OUTPUT: ?AiModel (nếu đã cấu hình và usable).
+     * INPUT: capability. OUTPUT: ?AiModel (nếu đã cấu hình, usable và đúng capability).
      * =====================================================================
      */
     protected function resolveDefaultModel(string $capability): ?AiModel
@@ -150,14 +199,16 @@ class ModelResolver
         try {
             $settings = app(\Modules\CoreAi\Settings\AiSettings::class);
             $defaultId = match ($capability) {
-                AiModel::CAP_TEXT_GENERATION, AiModel::CAP_STRUCTURED_OUTPUT => $settings->default_text_model_id,
+                AiModel::CAP_TEXT_GENERATION,
+                AiModel::CAP_STRUCTURED_OUTPUT,
+                AiModel::CAP_TOOL_CALLING => $settings->default_text_model_id,
                 AiModel::CAP_IMAGE_GENERATION => $settings->default_image_model_id,
                 default => null,
             };
 
             if ($defaultId !== null) {
                 $model = AiModel::query()->usable()->with('provider')->find($defaultId);
-                if ($model !== null) {
+                if ($model !== null && $model->hasCapability($capability)) {
                     return $model;
                 }
             }

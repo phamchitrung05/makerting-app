@@ -5,6 +5,7 @@ namespace Modules\Media\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use Modules\Media\Support\MediaMetadataHelper;
 
 /**
  * =====================================================================
@@ -68,7 +69,7 @@ class SuggestAiImagePromptRequest extends FormRequest
                 'max:10240',
             ],
             'style' => ['nullable', 'string', Rule::in($allowedStyles)],
-            'aspect_ratio' => ['nullable', 'string', Rule::in(GenerateAiImageRequest::ASPECT_RATIOS)],
+            'aspect_ratio' => ['nullable', 'string', Rule::in(MediaMetadataHelper::aspectRatioValues())],
         ];
     }
 

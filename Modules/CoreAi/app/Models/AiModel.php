@@ -38,6 +38,7 @@ class AiModel extends Model
 
     public const CAP_TEXT_GENERATION = 'text_generation';
     public const CAP_STRUCTURED_OUTPUT = 'structured_output';
+    public const CAP_TOOL_CALLING = 'tool_calling';
     public const CAP_VISION = 'vision';
     public const CAP_IMAGE_GENERATION = 'image_generation';
     public const CAP_TTS = 'tts';
@@ -45,6 +46,7 @@ class AiModel extends Model
     public const CAPABILITIES = [
         self::CAP_TEXT_GENERATION,
         self::CAP_STRUCTURED_OUTPUT,
+        self::CAP_TOOL_CALLING,
         self::CAP_VISION,
         self::CAP_IMAGE_GENERATION,
         self::CAP_TTS,

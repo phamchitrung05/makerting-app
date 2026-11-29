@@ -115,31 +115,35 @@ class VisualStyleDnaDefinition
 
             foreach ($def['fields'] ?? [] as $name => $meta) {
                 $values = (array) ($meta['values'] ?? []);
+                $description = trim((string) ($meta['hint'] ?? ''));
 
                 if ($name === 'palette_hex') {
-                    // Mảng mã hex — items pattern #RRGGBB, tối đa 6.
-                    $props[$name] = [
-                        'type'  => 'array',
-                        'items' => ['type' => 'string', 'pattern' => '^#[0-9A-Fa-f]{6}$'],
-                        'minItems' => 0,
+                    // Mảng mã hex — bắt buộc 3–6 mã #RRGGBB khi AI giải mã.
+                    $fieldSchema = [
+                        'type'     => 'array',
+                        'items'    => ['type' => 'string', 'pattern' => '^#[0-9A-Fa-f]{6}$'],
+                        'minItems' => 3,
                         'maxItems' => 6,
                     ];
-
-                    continue;
+                } elseif ($values === []) {
+                    // Field tự do (vd backdrop) — bắt buộc chuỗi không rỗng khi AI giải mã.
+                    $fieldSchema = [
+                        'type'      => 'string',
+                        'minLength' => 1,
+                    ];
+                } else {
+                    // Field enum — bắt buộc chọn đúng 1 giá trị trong danh sách (không trả null).
+                    $fieldSchema = [
+                        'type' => 'string',
+                        'enum' => $values,
+                    ];
                 }
 
-                if ($values === []) {
-                    // Field tự do — chuỗi hoặc null.
-                    $props[$name] = ['type' => ['string', 'null']];
-
-                    continue;
+                if ($description !== '') {
+                    $fieldSchema['description'] = $description;
                 }
 
-                // Field enum — string trong values hoặc null (không đoán).
-                $props[$name] = [
-                    'type' => ['string', 'null'],
-                    'enum' => array_merge($values, [null]),
-                ];
+                $props[$name] = $fieldSchema;
             }
 
             $sections[$section] = self::buildSchemaObject($props);
@@ -147,12 +151,35 @@ class VisualStyleDnaDefinition
 
         return self::buildSchemaObject(array_merge($sections, [
             'subject_rules'       => self::buildSchemaObject([
-                'preserve'  => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 12],
-                'forbidden' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 12],
+                'preserve'  => [
+                    'type'        => 'array',
+                    'items'       => ['type' => 'string'],
+                    'maxItems'    => 12,
+                    'description' => 'Các cụm ngắn tiếng Việt mô tả đặc điểm cần bảo toàn cho chủ thể mới (vd: Giữ đúng dáng sản phẩm, Giữ rõ logo, Kết cấu da tự nhiên).',
+                ],
+                'forbidden' => [
+                    'type'        => 'array',
+                    'items'       => ['type' => 'string'],
+                    'maxItems'    => 12,
+                    'description' => 'Các cụm ngắn tiếng Việt mô tả lỗi/yếu tố cấm xuất hiện (vd: Không watermark, Không biến dạng bàn tay, Không nền rối).',
+                ],
             ]),
-            'style_constraints'   => ['type' => 'string'],
-            'confidence'          => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
-            'taxonomy_suggestion' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 5],
+            'style_constraints'   => [
+                'type'        => 'string',
+                'description' => '2-3 câu tiếng Việt súc tích (<= 450 ký tự) mô tả chất liệu bề mặt, xử lý sáng tối, mức độ chi tiết và sắc thái thị giác mà không nhắc tới chủ thể ảnh mẫu.',
+            ],
+            'confidence'          => [
+                'type'        => 'number',
+                'minimum'     => 0,
+                'maximum'     => 1,
+                'description' => 'Điểm độ tin cậy trung thực từ 0.0 đến 1.0 theo độ rõ nét, tính đồng nhất phong cách và tỷ lệ trường không null.',
+            ],
+            'taxonomy_suggestion' => [
+                'type'        => 'array',
+                'items'       => ['type' => 'string'],
+                'maxItems'    => 5,
+                'description' => 'Tối đa 5 nhãn tiếng Việt ngắn gọn phân loại phong cách này.',
+            ],
         ]));
     }
 
@@ -374,6 +401,43 @@ class VisualStyleDnaDefinition
         ), 0, 5);
 
         return $clean;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra DNA có ít nhất 1 thông số trong 5 phân vùng lõi không.
+     * =====================================================================
+     * Dùng để chặn kích hoạt (`status = active`) khi cả 5 phân vùng DNA
+     * (`composition`, `camera`, `lighting`, `environment`, `color_mood`)
+     * đều hoàn toàn rỗng.
+     *
+     * INPUT: ?array $dna.
+     * OUTPUT: bool — true nếu có ít nhất 1 trường khác rỗng.
+     * =====================================================================
+     */
+    public static function hasCoreDna(?array $dna): bool
+    {
+        if (! is_array($dna) || $dna === []) {
+            return false;
+        }
+
+        foreach (self::sections() as $section) {
+            $group = $dna[$section] ?? null;
+            if (! is_array($group)) {
+                continue;
+            }
+
+            foreach ($group as $value) {
+                if (is_array($value) && array_filter($value, static fn ($v) => is_string($v) && trim($v) !== '') !== []) {
+                    return true;
+                }
+                if (is_string($value) && trim($value) !== '') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

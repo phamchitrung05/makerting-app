@@ -23,6 +23,7 @@ use Modules\Media\Http\Resources\MediaAssetResource;
 use Modules\Media\Jobs\GenerateAiImageJob;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Services\AiImagePreviewStore;
+use Modules\Media\Support\MediaMetadataHelper;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -99,6 +100,7 @@ class MediaAiImageController extends Controller
         return BaseResponse::success([
             'models' => $items,
             'default_model_id' => $validDefaultId,
+            'aspect_ratios' => MediaMetadataHelper::aspectRatioOptions(),
         ], 'Lấy danh sách model AI tạo ảnh thành công.');
     }
 

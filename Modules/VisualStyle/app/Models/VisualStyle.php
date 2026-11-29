@@ -154,6 +154,23 @@ class VisualStyle extends Model
         });
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Chỉ tự sinh slug khi model chưa có primary slug (lúc tạo mới)
+     * =====================================================================
+     *
+     * Giống WritingProfile: đổi `name` lúc cập nhật KHÔNG tự ghi đè slug đã tồn
+     * tại. Muốn đổi slug phải gọi syncSlug() tường minh khi người dùng sửa ô Slug.
+     *
+     * INPUT: không.
+     * OUTPUT: bool — true nếu chưa có slug primary.
+     * =====================================================================
+     */
+    protected function shouldSyncSlug(): bool
+    {
+        return $this->slugs()->where('is_primary', true)->doesntExist();
+    }
+
     /* =====================================================================
      * QUAN HỆ
      * ===================================================================== */

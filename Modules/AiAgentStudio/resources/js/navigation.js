@@ -1,0 +1,28 @@
+/*
+ * =====================================================================
+ * CHỨC NĂNG FILE: Khai báo nhóm header và mục menu Sidebar cho AiAgentStudio.
+ * =====================================================================
+ * Đặt tiêu đề phân nhóm 'AI AGENT' ở order = 64 (ngay sau nhóm 'MODULE' của
+ * WritingStyle/VisualStyle và trước nhóm 'SYSTEM' ở order = 65), kèm mục
+ * menu 'Agent' trỏ tới route `admin-ai-agent-studio-agents-list` khớp với
+ * `StudioAgentTaskAdapter::detailRoute()`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE: export order, position và default mảng nav item.
+ * INPUT/OUTPUT CỦA FILE (tổng thể):
+ * - INPUT : Không có.
+ * - OUTPUT: Mảng nav item cho VerticalNav/HorizontalNav.
+ * =====================================================================
+ */
+export const order = 64
+
+// Ghim lên đầu sidebar (cùng nhóm top với Blog/MODULE/SYSTEM/Media).
+export const position = 'top'
+
+export default [
+  { heading: 'AI AGENT' },
+  {
+    title: 'Agent',
+    icon: { icon: 'tabler-robot' },
+    to: 'admin-ai-agent-studio-agents-list',
+  },
+]

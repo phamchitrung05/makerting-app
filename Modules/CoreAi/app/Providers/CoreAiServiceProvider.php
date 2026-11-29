@@ -82,6 +82,15 @@ class CoreAiServiceProvider extends ModuleServiceProvider
         $this->app->singleton(AiDriverRegistry::class, fn () => new AiDriverRegistry());
         $this->app->singleton(AiProviderClient::class, fn () => new AiProviderClient());
         $this->app->singleton(ModelResolver::class, fn () => new ModelResolver());
+        $this->app->singleton(\Modules\CoreAi\Services\LaravelAiTelemetryContext::class, fn () => new \Modules\CoreAi\Services\LaravelAiTelemetryContext());
+        $this->app->singleton(
+            \Modules\CoreAi\Services\LaravelAiProviderBridge::class,
+            fn ($app) => new \Modules\CoreAi\Services\LaravelAiProviderBridge(
+                $app->make(ModelResolver::class),
+                $app->make(AiProviderClient::class),
+                $app->make(\Modules\CoreAi\Services\LaravelAiTelemetryContext::class),
+            )
+        );
 
         // Cổng gọi AI duy nhất — mọi module nghiệp vụ inject contract này.
         $this->app->singleton(

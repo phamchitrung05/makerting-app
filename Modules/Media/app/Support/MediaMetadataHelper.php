@@ -157,4 +157,88 @@ final class MediaMetadataHelper
 
         return $normalized;
     }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đọc danh sách tỷ lệ khung hình chuẩn từ `config('media.aspect_ratios')`.
+     * =====================================================================
+     * Dùng chung làm nguồn duy nhất cho UI Dialog (qua API), FormRequest và
+     * Tool `media.generate_image`. Fallback an toàn về `1:1` nếu config trống.
+     *
+     * @return list<array{value: string, label: string, res: string, box_width: int, box_height: int}>
+     */
+    public static function aspectRatioOptions(): array
+    {
+        $configured = config('media.aspect_ratios', []);
+        $options = [];
+        $seen = [];
+
+        if (is_array($configured)) {
+            foreach ($configured as $item) {
+                if (is_string($item)) {
+                    $value = trim($item);
+                    if ($value === '' || isset($seen[$value])) {
+                        continue;
+                    }
+                    $seen[$value] = true;
+                    $options[] = [
+                        'value' => $value,
+                        'label' => $value,
+                        'res' => '',
+                        'box_width' => 16,
+                        'box_height' => 16,
+                    ];
+
+                    continue;
+                }
+
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $value = trim((string) ($item['value'] ?? ''));
+                if ($value === '' || isset($seen[$value])) {
+                    continue;
+                }
+                $seen[$value] = true;
+
+                $options[] = [
+                    'value' => $value,
+                    'label' => trim((string) ($item['label'] ?? $value)) ?: $value,
+                    'res' => trim((string) ($item['res'] ?? '')),
+                    'box_width' => max(8, (int) ($item['box_width'] ?? 16)),
+                    'box_height' => max(8, (int) ($item['box_height'] ?? 16)),
+                ];
+            }
+        }
+
+        if ($options === []) {
+            return [
+                ['value' => '1:1', 'label' => 'Vuông', 'res' => '1024 x 1024 px', 'box_width' => 16, 'box_height' => 16],
+            ];
+        }
+
+        return $options;
+    }
+
+    /**
+     * CHỨC NĂNG: Trả danh sách mã tỷ lệ khung hình hợp lệ từ config `media.aspect_ratios`.
+     *
+     * @return list<string>
+     */
+    public static function aspectRatioValues(): array
+    {
+        return array_values(array_map(
+            static fn (array $item): string => $item['value'],
+            self::aspectRatioOptions()
+        ));
+    }
+
+    /**
+     * CHỨC NĂNG: Trả tỷ lệ khung hình mặc định (phần tử đầu tiên trong config).
+     */
+    public static function defaultAspectRatio(): string
+    {
+        return self::aspectRatioValues()[0] ?? '1:1';
+    }
 }

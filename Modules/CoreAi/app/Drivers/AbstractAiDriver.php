@@ -240,6 +240,7 @@ abstract class AbstractAiDriver implements AiProviderDriverContract
         $texty = $caps === []
             || in_array('text_generation', $caps, true)
             || in_array('structured_output', $caps, true)
+            || in_array('tool_calling', $caps, true)
             || (in_array('vision', $caps, true)
                 && ! in_array('image_generation', $caps, true)
                 && ! in_array('tts', $caps, true)

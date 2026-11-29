@@ -400,4 +400,17 @@ class AiProviderClient extends SafeRemoteFetcher
 
         return null;
     }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra URL endpoint hợp lệ và an toàn chống SSRF.
+     * =====================================================================
+     * INPUT: string $url. OUTPUT: array kết quả parse_url đã chuẩn hóa.
+     * EXCEPTION: RemoteFetchException nếu scheme/host/IP thuộc vùng cấm.
+     * =====================================================================
+     */
+    public function validateEndpointUrl(string $url): array
+    {
+        return $this->assertUrlAllowed($url);
+    }
 }

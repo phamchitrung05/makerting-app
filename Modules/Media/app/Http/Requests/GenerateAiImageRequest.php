@@ -4,6 +4,7 @@ namespace Modules\Media\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Modules\Media\Support\MediaMetadataHelper;
 
 /**
  * =====================================================================
@@ -21,8 +22,6 @@ use Illuminate\Validation\Rule;
  */
 class GenerateAiImageRequest extends FormRequest
 {
-    public const ASPECT_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];
-
     public const COUNTS = [1, 2, 4];
 
     /**
@@ -91,7 +90,7 @@ class GenerateAiImageRequest extends FormRequest
             'prompt' => ['required', 'string', 'max:2000'],
             'description' => ['nullable', 'string', 'max:1000'],
             'style' => ['nullable', 'string', 'max:100'],
-            'aspect_ratio' => ['required', 'string', Rule::in(self::ASPECT_RATIOS)],
+            'aspect_ratio' => ['required', 'string', Rule::in(MediaMetadataHelper::aspectRatioValues())],
             'ai_model_id' => ['nullable', 'integer', 'exists:ai_models,id'],
             'model_label' => ['nullable', 'string', 'max:120'],
             'count' => ['required', 'integer', Rule::in(self::COUNTS)],
@@ -117,7 +116,7 @@ class GenerateAiImageRequest extends FormRequest
             'prompt.max' => 'Prompt không được vượt quá 2000 ký tự.',
             'description.max' => 'Mô tả hình ảnh không được vượt quá 1000 ký tự.',
             'aspect_ratio.required' => 'Vui lòng chọn tỉ lệ khung hình.',
-            'aspect_ratio.in' => 'Tỉ lệ khung hình chỉ hỗ trợ 1:1, 4:3, 3:4, 16:9 hoặc 9:16.',
+            'aspect_ratio.in' => 'Tỉ lệ khung hình chỉ hỗ trợ: ' . implode(', ', MediaMetadataHelper::aspectRatioValues()) . '.',
             'ai_model_id.exists' => 'Model AI được chọn không tồn tại trong hệ thống.',
             'count.required' => 'Vui lòng chọn số lượng ảnh cần tạo.',
             'count.in' => 'Số lượng ảnh chỉ hỗ trợ 1, 2 hoặc 4.',

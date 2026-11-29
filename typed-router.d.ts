@@ -20,6 +20,9 @@ declare module 'vue-router/auto-routes' {
   export interface RouteNamedMap {
     '$error': RouteRecordInfo<'$error', '/:error(.*)', { error: ParamValue<true> }, { error: ParamValue<false> }>,
     'access-control': RouteRecordInfo<'access-control', '/access-control', Record<never, never>, Record<never, never>>,
+    'admin-ai-agent-studio-agents-create': RouteRecordInfo<'admin-ai-agent-studio-agents-create', '/admin/ai-agent-studio/agents/create', Record<never, never>, Record<never, never>>,
+    'admin-ai-agent-studio-agents-edit-id': RouteRecordInfo<'admin-ai-agent-studio-agents-edit-id', '/admin/ai-agent-studio/agents/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    'admin-ai-agent-studio-agents-list': RouteRecordInfo<'admin-ai-agent-studio-agents-list', '/admin/ai-agent-studio/agents/list', Record<never, never>, Record<never, never>>,
     'admin-blog-ai-writer': RouteRecordInfo<'admin-blog-ai-writer', '/admin/blog/ai-writer', Record<never, never>, Record<never, never>>,
     'admin-blog-posts': RouteRecordInfo<'admin-blog-posts', '/admin/blog/posts', Record<never, never>, Record<never, never>>,
     'admin-identity-channel-groups': RouteRecordInfo<'admin-identity-channel-groups', '/admin/identity/channel-groups', Record<never, never>, Record<never, never>>,
@@ -37,7 +40,6 @@ declare module 'vue-router/auto-routes' {
     'admin-visual-style-visual-styles-create': RouteRecordInfo<'admin-visual-style-visual-styles-create', '/admin/visual-style/visual-styles/create', Record<never, never>, Record<never, never>>,
     'admin-visual-style-visual-styles-list': RouteRecordInfo<'admin-visual-style-visual-styles-list', '/admin/visual-style/visual-styles/list', Record<never, never>, Record<never, never>>,
     'admin-writing-style-writing-profiles-create': RouteRecordInfo<'admin-writing-style-writing-profiles-create', '/admin/writing-style/writing-profiles/create', Record<never, never>, Record<never, never>>,
-    'admin-writing-style-writing-profiles-edit-id': RouteRecordInfo<'admin-writing-style-writing-profiles-edit-id', '/admin/writing-style/writing-profiles/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-writing-style-writing-profiles-list': RouteRecordInfo<'admin-writing-style-writing-profiles-list', '/admin/writing-style/writing-profiles/list', Record<never, never>, Record<never, never>>,
     'apps-academy-course-details': RouteRecordInfo<'apps-academy-course-details', '/apps/academy/course-details', Record<never, never>, Record<never, never>>,
     'apps-academy-dashboard': RouteRecordInfo<'apps-academy-dashboard', '/apps/academy/dashboard', Record<never, never>, Record<never, never>>,

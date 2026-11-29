@@ -142,7 +142,7 @@ class VisualStyleAnalyzerService
         $userPayload = [
             'task'            => 'analyze_reference_image',
             'channel_group_id'=> $channelGroupId,
-            'instructions'    => 'Điền đầy đủ 5 nhóm DNA của ảnh này theo schema. Trường không đoán được trả null.',
+            'instructions'    => 'Bắt buộc điền đầy đủ giá trị cho tất cả các trường trong 5 nhóm DNA theo schema, không để trống hay trả null.',
         ];
         $userPrompt = VisualPromptPack::json($userPayload);
 
