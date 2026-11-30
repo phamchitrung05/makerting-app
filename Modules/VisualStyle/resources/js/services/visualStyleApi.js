@@ -80,27 +80,4 @@ export const visualStyleApi = {
       method: 'DELETE',
     })
   },
-
-  /* Biên dịch trước Prompt 7 lớp cho Phòng thử DNA (không tốn AI). */
-  previewPrompt(id, payload) {
-    return $api(`${BASE}/${id}/preview-prompt`, {
-      method: 'POST',
-      body: payload,
-    })
-  },
-
-  /* Gửi yêu cầu sinh ảnh thử từ DNA lên queue ai-media (202). */
-  generateImage(id, payload) {
-    return $api(`${BASE}/${id}/generate`, {
-      method: 'POST',
-      body: payload,
-    })
-  },
-
-  /* Đọc trạng thái & kết quả ảnh đã sinh theo task_run_id (FE poll). */
-  generationStatus(taskRunId, opts = {}) {
-    return $api(`${BASE}/generations/${taskRunId}`, {
-      signal: opts.signal,
-    })
-  },
 }

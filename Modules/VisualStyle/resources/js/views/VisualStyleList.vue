@@ -8,10 +8,10 @@
   - Page Header chuẩn Vuexy kèm nút CTA Tạo Visual Style.
   - Hàng 4 thẻ KPI tổng quan và số lượng từng tab trạng thái từ `status_counts` server.
   - Bộ lọc server-side: tab trạng thái, tìm kiếm (debounce 350ms), tỷ lệ khung hình,
-  nhóm ánh sáng (đọc động từ `v1.php`) và sắp xếp.
+  nhóm ánh sáng (đọc động từ `config/dna_field.php`) và sắp xếp.
   - Lưới 6 cột thẻ `VisualDnaCard` kèm skeleton khi tải, trạng thái lỗi/rỗng và
   `TablePagination` server-side.
-  - Hộp thoại xem chi tiết 5 phân vùng DNA + quy tắc chủ thể + shots + prompt 7 lớp,
+  - Hộp thoại xem chi tiết 5 phân vùng DNA + quy tắc chủ thể + shots + tóm tắt DNA,
   cùng thao tác thật: Nhân bản (`POST /styles`), Lưu trữ/Khôi phục (`PUT /styles/{id}`)
   và Xóa (`DELETE /styles/{id}` có hộp thoại xác nhận).
 
@@ -19,7 +19,7 @@
   - mapStyleToCard(): Chuyển VisualStyleResource sang model hiển thị cho Card & Preview.
   - loadStyles(): Gọi API danh sách có AbortController hủy request cũ.
   - resetFilters(): Đưa toàn bộ bộ lọc và trang hiện tại về mặc định.
-  - openPreview(): Mở hộp thoại xem chi tiết 5 phân vùng DNA và prompt 7 lớp.
+  - openPreview(): Mở hộp thoại xem chi tiết 5 phân vùng DNA của thẻ được chọn.
   - handleDuplicate(): Nhân bản hồ sơ thành bản nháp mới qua `POST /styles`.
   - handleToggleArchive(): Chuyển đổi lưu trữ / khôi phục qua `PUT /styles/{id}`.
   - openDeleteDialog() & confirmDelete(): Xác nhận và xóa hồ sơ qua `DELETE /styles/{id}`.
@@ -144,6 +144,7 @@ function mapStyleToCard(raw) {
   ].filter(Boolean)
 
   const cameraParts = [
+    dnaValueLabel('camera', 'photography_style', dna.camera?.photography_style, fields),
     dnaValueLabel('camera', 'shot_medium', dna.camera?.shot_medium, fields),
     dnaValueLabel('camera', 'lens_type', dna.camera?.lens_type, fields),
     dnaValueLabel('camera', 'perspective', dna.camera?.perspective, fields),
@@ -162,6 +163,7 @@ function mapStyleToCard(raw) {
   ].filter(Boolean)
 
   const colorParts = [
+    dnaValueLabel('color_mood', 'color_aesthetic', dna.color_mood?.color_aesthetic, fields),
     dnaValueLabel('color_mood', 'temperature', dna.color_mood?.temperature, fields),
     dnaValueLabel('color_mood', 'contrast', dna.color_mood?.contrast, fields),
     dnaValueLabel('color_mood', 'grade', dna.color_mood?.grade, fields),
@@ -378,7 +380,7 @@ function resetFilters() {
 }
 
 /*
- * CHỨC NĂNG: Mở hộp thoại xem trước chi tiết 5 phân vùng DNA và prompt 7 lớp của thẻ được chọn.
+ * CHỨC NĂNG: Mở hộp thoại xem trước chi tiết 5 phân vùng DNA của thẻ được chọn.
  * INPUT: item (Object card Visual Style).
  * OUTPUT: void.
  */
@@ -577,7 +579,7 @@ onBeforeUnmount(() => {
           Visual Styles
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Quản lý hồ sơ DNA phong cách thị giác 5 phân vùng cho phân tích ảnh và biên dịch prompt 7 lớp
+          Quản lý hồ sơ DNA phong cách thị giác 5 phân vùng phục vụ phân tích ảnh và điều phối sinh ảnh qua AI Agent
         </div>
       </div>
 
@@ -843,12 +845,11 @@ onBeforeUnmount(() => {
       />
     </VCard>
 
-    <!-- Hộp thoại xem chi tiết Visual Style & Phòng thử DNA (chuẩn AppDialogLayout) -->
+    <!-- Hộp thoại xem chi tiết Visual Style (chuẩn AppDialogLayout) -->
     <VisualStyleDetailDialog
       v-model="previewDialog"
       :style-item="activePreviewItem"
       :dna-fields="dnaFields"
-      :aspect-ratios="rawAspectRatios"
       @edit="handleEditStyle"
     />
 

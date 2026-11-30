@@ -121,10 +121,20 @@ class ModelResolver
         ?string $providerKey = null,
         ?string $modelId = null,
         bool $structured = false,
+        bool $requiresVision = false,
     ): AiResolvedModelDto {
-        $capabilities = $structured
-            ? [AiModel::CAP_TOOL_CALLING, AiModel::CAP_STRUCTURED_OUTPUT, AiModel::CAP_TEXT_GENERATION]
-            : [AiModel::CAP_TOOL_CALLING, AiModel::CAP_TEXT_GENERATION, AiModel::CAP_STRUCTURED_OUTPUT];
+        if ($requiresVision) {
+            $capabilities = [
+                AiModel::CAP_VISION,
+                AiModel::CAP_TOOL_CALLING,
+                AiModel::CAP_STRUCTURED_OUTPUT,
+                AiModel::CAP_TEXT_GENERATION,
+            ];
+        } else {
+            $capabilities = $structured
+                ? [AiModel::CAP_TOOL_CALLING, AiModel::CAP_STRUCTURED_OUTPUT, AiModel::CAP_TEXT_GENERATION]
+                : [AiModel::CAP_TOOL_CALLING, AiModel::CAP_TEXT_GENERATION, AiModel::CAP_STRUCTURED_OUTPUT];
+        }
 
         $lastException = null;
 

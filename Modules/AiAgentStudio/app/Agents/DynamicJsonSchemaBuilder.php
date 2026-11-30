@@ -3,6 +3,9 @@
 namespace Modules\AiAgentStudio\Agents;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\IntegerType;
+use Illuminate\JsonSchema\Types\NumberType;
+use Illuminate\JsonSchema\Types\StringType;
 use Illuminate\JsonSchema\Types\Type;
 
 /**
@@ -94,6 +97,27 @@ class DynamicJsonSchemaBuilder
 
         if (isset($spec['enum']) && is_array($spec['enum']) && $spec['enum'] !== []) {
             $type->enum($spec['enum']);
+        }
+
+        if ($type instanceof StringType) {
+            if (isset($spec['minLength']) && is_numeric($spec['minLength'])) {
+                $type->min((int) $spec['minLength']);
+            }
+            if (isset($spec['maxLength']) && is_numeric($spec['maxLength'])) {
+                $type->max((int) $spec['maxLength']);
+            }
+            if (isset($spec['pattern']) && is_string($spec['pattern']) && $spec['pattern'] !== '') {
+                $type->pattern($spec['pattern']);
+            }
+        }
+
+        if ($type instanceof NumberType || $type instanceof IntegerType) {
+            if (isset($spec['minimum']) && is_numeric($spec['minimum'])) {
+                $type->min($spec['minimum'] + 0);
+            }
+            if (isset($spec['maximum']) && is_numeric($spec['maximum'])) {
+                $type->max($spec['maximum'] + 0);
+            }
         }
 
         if ($nullable) {

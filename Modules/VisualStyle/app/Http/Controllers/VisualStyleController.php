@@ -13,7 +13,6 @@ use Modules\VisualStyle\Http\Requests\UpdateVisualStyleRequest;
 use Modules\VisualStyle\Http\Resources\VisualStyleResource;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleShot;
-use Modules\VisualStyle\Services\VisualPromptBuilder;
 use Modules\VisualStyle\Services\VisualPromptPack;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
 
@@ -32,7 +31,6 @@ use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
  * - DELETE /styles/{id}    : Xóa cứng hồ sơ, giải phóng slug & detach media.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): Tiêm VisualPromptBuilder.
  * - options(): Xuất cấu hình schema DNA và presets góc chụp cho UI.
  * - index(): Lọc và phân trang danh sách Visual Style.
  * - store(): Tạo mới Visual Style + sync slug, taxonomy, media slot, shots.
@@ -41,7 +39,6 @@ use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
  * - destroy(): Xóa Visual Style, gỡ media usages và giải phóng slug.
  * - syncTaxonomy(): Đồng bộ category/tag/new_tags khi request có truyền.
  * - syncShots(): Đồng bộ danh sách góc chụp con theo mã `code`.
- * - refreshPromptPreview(): Cập nhật `compiled_prompt_preview` nếu style usable.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Request / FormRequest đã validate + VisualStyle route binding.
@@ -50,13 +47,6 @@ use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
  */
 class VisualStyleController extends Controller
 {
-    /**
-     * CHỨC NĂNG: Khởi tạo controller với VisualPromptBuilder.
-     * INPUT: VisualPromptBuilder $promptBuilder. OUTPUT: void.
-     */
-    public function __construct(
-        protected readonly VisualPromptBuilder $promptBuilder,
-    ) {}
 
     /**
      * =====================================================================
@@ -70,7 +60,7 @@ class VisualStyleController extends Controller
      * - \Illuminate\Http\JsonResponse: 200 BaseResponse::success
      *
      * SIDE EFFECT:
-     * - Đọc cấu hình VisualPromptPack và file prompts/presets.json.
+     * - Đọc cấu hình VisualPromptPack / config visualstyle.
      *
      * EXCEPTION/TRANSACTION:
      * - Không mở transaction.
@@ -78,11 +68,6 @@ class VisualStyleController extends Controller
      */
     public function options()
     {
-        $presetsPath = dirname(__DIR__, 3) . '/prompts/presets.json';
-        $presetsRaw = is_file($presetsPath)
-            ? json_decode((string) file_get_contents($presetsPath), true)
-            : [];
-
         $statuses = array_map(
             static fn (VisualStyleStatus $status) => [
                 'value' => $status->value,
@@ -97,9 +82,7 @@ class VisualStyleController extends Controller
             'dna_fields'               => VisualPromptPack::dict('dna_fields'),
             'subject_rule_suggestions' => VisualPromptPack::dict('subject_rule_suggestions'),
             'aspect_ratios'            => VisualStyleDnaDefinition::aspectRatios(),
-            'shot_presets'             => is_array($presetsRaw['shot_presets'] ?? null)
-                ? $presetsRaw['shot_presets']
-                : [],
+            'shot_presets'             => VisualPromptPack::shotPresets(),
             'statuses'                 => $statuses,
             'empty_dna'                => VisualStyleDnaDefinition::emptyDna(),
         ], 'Lấy cấu hình Visual Style thành công');
@@ -310,8 +293,6 @@ class VisualStyleController extends Controller
                 $this->syncShots($style, $data['shots']);
             }
 
-            $this->refreshPromptPreview($style);
-
             return $style->fresh(['referenceMedia', 'categories', 'tags', 'shots']);
         });
 
@@ -434,8 +415,6 @@ class VisualStyleController extends Controller
                 $this->syncShots($locked, $data['shots']);
             }
 
-            $this->refreshPromptPreview($locked);
-
             return $locked->fresh(['referenceMedia', 'categories', 'tags', 'shots']);
         });
 
@@ -485,6 +464,9 @@ class VisualStyleController extends Controller
         if (array_key_exists('category_ids', $data)) {
             $payload['categories'] = $data['category_ids'] ?? [];
         }
+        if (array_key_exists('new_categories', $data)) {
+            $payload['new_categories'] = $data['new_categories'] ?? [];
+        }
         if (array_key_exists('tag_ids', $data)) {
             $payload['tags'] = $data['tag_ids'] ?? [];
         }
@@ -532,27 +514,5 @@ class VisualStyleController extends Controller
         }
 
         $style->shots()->whereNotIn('code', $keptCodes)->delete();
-    }
-
-    /**
-     * CHỨC NĂNG: Cập nhật `compiled_prompt_preview` nếu style đã ở trạng thái usable.
-     * INPUT: VisualStyle $style. OUTPUT: void.
-     */
-    protected function refreshPromptPreview(VisualStyle $style): void
-    {
-        if (! $style->isUsable()) {
-            return;
-        }
-
-        try {
-            $firstShot = $style->shots()->active()->first();
-            $this->promptBuilder->build(
-                $style,
-                $firstShot,
-                ['subject' => $style->name],
-            );
-        } catch (\Throwable) {
-            // Không chặn lưu hồ sơ nếu preview prompt gặp ngoại lệ phụ.
-        }
     }
 }

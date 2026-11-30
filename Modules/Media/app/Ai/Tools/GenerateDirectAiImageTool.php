@@ -125,6 +125,13 @@ class GenerateDirectAiImageTool implements StudioToolContract
                     'prompt' => $schema->string()
                         ->required()
                         ->description('Mô tả chi tiết hình ảnh cần tạo (chủ thể, bố cục, phong cách, ánh sáng, màu sắc).'),
+                    'negative_prompt' => $schema->string()
+                        ->description('Các chi tiết cần tránh xuất hiện trong ảnh bằng tiếng Anh (tùy chọn, vd: lấy từ negative_prompt của Visual Style).'),
+                    'visual_style_id' => $schema->integer()
+                        ->min(1)
+                        ->description('ID Visual Style được áp dụng (tùy chọn, dùng gắn metadata truy vết).'),
+                    'shot_code' => $schema->string()
+                        ->description('Mã góc chụp shot của Visual Style (tùy chọn, dùng gắn metadata truy vết).'),
                     'title' => $schema->string()
                         ->description('Tiêu đề ngắn gọn để lưu vào thư viện Media (mặc định rút gọn từ prompt).'),
                     'aspect_ratio' => $schema->string()
@@ -189,6 +196,12 @@ class GenerateDirectAiImageTool implements StudioToolContract
             $folder = 'ai-generated';
         }
 
+        $negativePrompt = trim((string) ($args['negative_prompt'] ?? ''));
+        $visualStyleId = isset($args['visual_style_id']) && is_numeric($args['visual_style_id']) && (int) $args['visual_style_id'] > 0
+            ? (int) $args['visual_style_id']
+            : null;
+        $shotCode = trim((string) ($args['shot_code'] ?? ''));
+
         $referenceMediaId = isset($args['reference_media_id']) && is_numeric($args['reference_media_id'])
             ? (int) $args['reference_media_id']
             : null;
@@ -201,7 +214,7 @@ class GenerateDirectAiImageTool implements StudioToolContract
 
         $response = $gateway->generateImage(new AiImageRequest(
             prompt: $prompt,
-            negativePrompt: null,
+            negativePrompt: $negativePrompt !== '' ? $negativePrompt : null,
             aspectRatio: $aspectRatio,
             referenceImages: $referenceImages,
             options: [],
@@ -242,12 +255,15 @@ class GenerateDirectAiImageTool implements StudioToolContract
 
         $meta = array_filter([
             'prompt' => $prompt,
+            'negative_prompt' => $negativePrompt !== '' ? $negativePrompt : null,
             'revised_prompt' => $response->revisedPrompt,
             'aspect_ratio' => $aspectRatio,
             'provider' => $response->providerKey,
             'model' => $response->remoteModelId,
             'ai_run_id' => $aiRunId,
             'reference_media_id' => $referenceMediaId,
+            'visual_style_id' => $visualStyleId,
+            'shot_code' => $shotCode !== '' ? $shotCode : null,
         ], static fn ($value): bool => $value !== null && $value !== '');
 
         $asset = $this->storeGeneratedMedia()->executeContent($binary, new StoreGeneratedMediaDto(

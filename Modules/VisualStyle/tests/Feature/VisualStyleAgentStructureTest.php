@@ -5,9 +5,8 @@ namespace Modules\VisualStyle\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
+use Illuminate\JsonSchema\Types\NumberType;
 use Laravel\Ai\Tools\Request as ToolRequest;
-use Mockery;
 use Modules\AiAgentStudio\Agents\DynamicJsonSchemaBuilder;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Models\AiAgent;
@@ -19,13 +18,7 @@ use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
-use Modules\CoreAi\Contracts\CoreAiGatewayContract;
-use Modules\CoreAi\DTOs\AiImageRequest;
-use Modules\CoreAi\DTOs\AiImageResponse;
-use Modules\CoreAi\Models\AiRun;
 use Modules\Identity\Models\User;
-use Modules\Media\Models\MediaAsset;
-use Modules\Media\Tests\Concerns\UsesIsolatedMediaDisks;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
@@ -42,25 +35,23 @@ use Tests\TestCase;
  * =====================================================================
  *
  * Kiểm chứng:
- * - `VisualStyleServiceProvider` đăng ký đủ 4 Tools vào `AgentToolRegistryContract`
- *   và 2 Agent Presets vào `AgentPresetRegistry`.
+ * - `VisualStyleServiceProvider` đăng ký đủ 2 Tools (`list_active`, `get_dna`)
+ *   vào `AgentToolRegistryContract` và 2 Agent Presets vào `AgentPresetRegistry`.
  * - `AgentPresetSyncService::syncAll()` tạo được hồ sơ `ai_agents` hoàn chỉnh;
- *   `output_schema_json` của `visual_style.dna_analyzer` dựng sạch qua
- *   `DynamicJsonSchemaBuilder::build()`.
- * - Các Tool `list_active`, `get_dna`, `preview_prompt`, `generate_image`
- *   trả JSON đúng hợp đồng và bị chặn an toàn bởi `AuthorizedSdkToolWrapper`
- *   khi user thiếu quyền Spatie tương ứng.
+ *   `visual_style.art_director` dùng tool `media.generate_image` thống nhất
+ *   từ `Modules/Media`, và `output_schema_json` của `visual_style.dna_analyzer`
+ *   dựng sạch qua `DynamicJsonSchemaBuilder::build()`.
+ * - Các Tool `list_active`, `get_dna` trả JSON đúng hợp đồng và bị chặn an toàn
+ *   bởi `AuthorizedSdkToolWrapper` khi user thiếu quyền Spatie tương ứng.
  * =====================================================================
  */
 class VisualStyleAgentStructureTest extends TestCase
 {
     use RefreshDatabase;
-    use UsesIsolatedMediaDisks;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->setUpIsolatedMediaDisks();
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
@@ -68,16 +59,9 @@ class VisualStyleAgentStructureTest extends TestCase
             'visual.style.view',
             'visual.style.create',
             'visual.style.manage',
-            'visual.generate',
         ] as $perm) {
             Permission::findOrCreate($perm, 'admin');
         }
-    }
-
-    protected function tearDown(): void
-    {
-        $this->tearDownIsolatedMediaDisks();
-        parent::tearDown();
     }
 
     private function makeUser(array $perms = []): User
@@ -108,14 +92,14 @@ class VisualStyleAgentStructureTest extends TestCase
                 'negative_space' => 'balanced',
             ],
             'camera' => [
-                'lens_type' => 'standard_50',
-                'shot_medium' => 'photo',
-                'perspective' => 'natural',
+                'lens_type' => '50mm',
+                'shot_medium' => 'photograph',
+                'perspective' => 'medium',
             ],
             'lighting' => [
-                'tone' => 'warm_cinematic',
-                'key_light' => 'side_45',
-                'shadow_style' => 'soft_gradual',
+                'tone' => 'warm_golden',
+                'key_light' => 'rim_light',
+                'shadow_style' => 'soft',
             ],
             'environment' => [
                 'setting' => 'interior',
@@ -132,7 +116,7 @@ class VisualStyleAgentStructureTest extends TestCase
                 'preserve' => ['Giữ đúng dáng sản phẩm'],
                 'forbidden' => ['Không watermark'],
             ],
-            'style_constraints' => 'Chất ảnh film mềm mại, ánh sáng nghiêng 45 độ, tương phản ấm áp.',
+            'style_constraints' => 'Chất ảnh film mềm mại, ánh sáng ấm áp, tương phản vừa.',
             'confidence' => 0.92,
             'taxonomy_suggestion' => ['Điện ảnh ấm'],
         ];
@@ -146,14 +130,15 @@ class VisualStyleAgentStructureTest extends TestCase
         foreach ([
             'visual_style.list_active' => 'visual.style.view',
             'visual_style.get_dna' => 'visual.style.view',
-            'visual_style.preview_prompt' => 'visual.style.view',
-            'visual_style.generate_image' => 'visual.generate',
         ] as $key => $permission) {
             $this->assertTrue($toolRegistry->has($key), "Thiếu tool {$key}");
             $tool = $toolRegistry->get($key);
             $this->assertSame('visualstyle', $tool->module());
             $this->assertSame($permission, $tool->requiredPermission());
         }
+
+        $this->assertFalse($toolRegistry->has('visual_style.preview_prompt'));
+        $this->assertFalse($toolRegistry->has('visual_style.generate_image'));
 
         /** @var AgentSkillRegistryContract $skillRegistry */
         $skillRegistry = app(AgentSkillRegistryContract::class);
@@ -197,6 +182,9 @@ class VisualStyleAgentStructureTest extends TestCase
 
         $artDirector = AiAgent::query()->where('code', VisualStyleArtDirectorPreset::CODE)->firstOrFail();
         $this->assertContains(LandscapePhotographySkill::CODE, $artDirector->enabledSkills());
+        $this->assertContains('media.generate_image', $artDirector->enabledTools());
+        $this->assertNotContains('visual_style.generate_image', $artDirector->enabledTools());
+        $this->assertNotContains('visual_style.preview_prompt', $artDirector->enabledTools());
         $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', LandscapePhotographySkill::CODE)->first());
 
         $analyzer = AiAgent::query()->where('code', VisualStyleDnaAnalyzerPreset::CODE)->firstOrFail();
@@ -204,6 +192,16 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertArrayHasKey('composition', $schemaFields);
         $this->assertArrayHasKey('color_mood', $schemaFields);
         $this->assertArrayHasKey('confidence', $schemaFields);
+
+        // Kiểm chứng DynamicJsonSchemaBuilder giữ nguyên pattern/minLength/minimum/maximum cho Agent.
+        $confidenceSchema = $schemaFields['confidence']->toArray();
+        $this->assertInstanceOf(NumberType::class, $schemaFields['confidence']);
+        $this->assertSame(0, $confidenceSchema['minimum']);
+        $this->assertSame(1, $confidenceSchema['maximum']);
+        $envProps = $schemaFields['environment']->toArray()['properties'] ?? [];
+        $this->assertSame(1, $envProps['backdrop']['minLength'] ?? null);
+        $colorProps = $schemaFields['color_mood']->toArray()['properties'] ?? [];
+        $this->assertSame('^#[0-9A-Fa-f]{6}$', $colorProps['palette_hex']['items']['pattern'] ?? null);
     }
 
     public function test_list_get_dna_and_preview_tools_work_and_respect_permissions(): void
@@ -255,79 +253,7 @@ class VisualStyleAgentStructureTest extends TestCase
         $dnaWrapper = new AuthorizedSdkToolWrapper($registry->get('visual_style.get_dna'), $viewerCtx, new ToolTraceCollector());
         $dnaOut = json_decode((string) $dnaWrapper->handle(new ToolRequest(['visual_style_id' => $activeStyle->id])), true);
         $this->assertTrue($dnaOut['ok']);
-        $this->assertSame('photo', $dnaOut['visual_style']['dna']['camera']['shot_medium']);
+        $this->assertSame('photograph', $dnaOut['visual_style']['dna']['camera']['shot_medium']);
         $this->assertSame('blurry, watermark', $dnaOut['visual_style']['negative_prompt']);
-
-        $previewWrapper = new AuthorizedSdkToolWrapper($registry->get('visual_style.preview_prompt'), $viewerCtx, new ToolTraceCollector());
-        $previewOut = json_decode((string) $previewWrapper->handle(new ToolRequest([
-            'visual_style_id' => $activeStyle->id,
-            'subject' => 'A ceramic espresso cup',
-            'shot_code' => 'hero',
-        ])), true);
-        $this->assertTrue($previewOut['ok']);
-        $this->assertSame('16:9', $previewOut['aspect_ratio']);
-        $this->assertStringContainsString('A ceramic espresso cup', $previewOut['prompt']);
-        $this->assertNull($activeStyle->fresh()->compiled_prompt_preview);
-    }
-
-    public function test_generate_image_from_dna_tool_enforces_permission_and_stores_media(): void
-    {
-        $style = VisualStyle::query()->create([
-            'name' => 'Studio Minimal',
-            'dna_json' => $this->sampleDna(),
-            'status' => VisualStyleStatus::Active->value,
-            'is_enabled' => true,
-        ]);
-
-        /** @var AgentToolRegistryContract $registry */
-        $registry = app(AgentToolRegistryContract::class);
-        $tool = $registry->get('visual_style.generate_image');
-
-        $viewerOnly = $this->makeUser(['visual.style.view']);
-        $deniedWrapper = new AuthorizedSdkToolWrapper($tool, new AgentExecutionContext(userId: $viewerOnly->id), new ToolTraceCollector());
-        $denied = json_decode((string) $deniedWrapper->handle(new ToolRequest([
-            'visual_style_id' => $style->id,
-            'subject' => 'A glass bottle',
-        ])), true);
-        $this->assertFalse($denied['ok']);
-        $this->assertSame('permission_denied', $denied['error']);
-
-        $pngBinary = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
-        $fakeRun = new AiRun([
-            'id' => (string) Str::uuid(),
-            'module' => 'visual-style',
-            'operation' => 'generate-image',
-            'status' => 'ready',
-        ]);
-
-        $mockGateway = Mockery::mock(CoreAiGatewayContract::class);
-        $mockGateway->shouldReceive('generateImage')
-            ->once()
-            ->withArgs(fn (AiImageRequest $req): bool => $req->aspectRatio === '9:16'
-                && str_contains($req->prompt, 'Minimal ceramic vase'))
-            ->andReturn(new AiImageResponse(
-                images: [['mime' => 'image/png', 'data' => $pngBinary]],
-                revisedPrompt: 'Minimal ceramic vase, warm cinematic lighting',
-                providerKey: 'gemini',
-                remoteModelId: 'imagen-3',
-            ));
-        $mockGateway->shouldReceive('lastRun')->andReturn($fakeRun);
-        $this->app->instance(CoreAiGatewayContract::class, $mockGateway);
-
-        $generator = $this->makeUser(['visual.generate']);
-        $wrapper = new AuthorizedSdkToolWrapper($tool, new AgentExecutionContext(userId: $generator->id), new ToolTraceCollector());
-        $result = json_decode((string) $wrapper->handle(new ToolRequest([
-            'visual_style_id' => $style->id,
-            'subject' => 'Minimal ceramic vase',
-            'aspect_ratio' => '9:16',
-        ])), true);
-
-        $this->assertTrue($result['ok']);
-        $this->assertSame('9:16', $result['aspect_ratio']);
-        $this->assertGreaterThan(0, (int) $result['media_asset_id']);
-
-        $asset = MediaAsset::query()->find($result['media_asset_id']);
-        $this->assertNotNull($asset);
-        $this->assertSame('visual_style.generate', $asset->mediaFile()?->getCustomProperty('ai_generation')['source'] ?? null);
     }
 }

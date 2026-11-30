@@ -5,8 +5,8 @@
   =====================================================================
 
   Hai chế độ:
-  - type="category" : VSelect chọn từ /categories/options (lọc scope).
-  - type="tag"      : VCombobox chọn từ /tags/options + gõ tên mới
+  - type="category" : AppSelect chọn từ /categories/options (lọc scope).
+  - type="tag"      : AppCombobox chọn từ /tags/options + gõ tên mới
   (enter) để tạo Tag tức thì — phục vụ "thêm nhanh Tag do AI gợi ý".
 
   model-value nhận/trả mảng id number[] cho categories (multi), hoặc
@@ -150,13 +150,13 @@ onMounted(loadOptions)
     />
 
     <!-- ===== Tag ===== -->
-    <VCombobox
+    <AppCombobox
       v-else
       v-model="inner"
       :items="items"
       item-title="name"
       item-value="id"
-      :label="label || 'Thẻ'"
+      :label="label || 'Thẻ phân loại'"
       :multiple="multiple"
       :loading="loading"
       chips

@@ -19,18 +19,16 @@ use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
-use Modules\VisualStyle\Ai\Tools\GenerateImageFromDnaTool;
 use Modules\VisualStyle\Ai\Tools\GetVisualStyleDnaTool;
 use Modules\VisualStyle\Ai\Tools\ListVisualStylesTool;
-use Modules\VisualStyle\Ai\Tools\PreviewDnaPromptTool;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Service Provider khởi động của module VisualStyle (Tầng 2).
  * =====================================================================
  *
- * Giải mã ảnh thành DNA nhiếp ảnh 5 nhóm + góc chụp, ghép prompt 7 lớp
- * sinh ảnh đồng bộ thương hiệu và lưu thẳng vào Modules/Media.
+ * Giải mã ảnh thành DNA nhiếp ảnh 5 nhóm + góc chụp, cung cấp hồ sơ
+ * phong cách cho AI Agent điều phối sinh ảnh và lưu thẳng vào Modules/Media.
  *
  * Provider do nwidart/laravel-modules sinh và quản lý: gom các provider con
  * (Event, Route) và là nơi đăng ký binding, registry, event listener của module.
@@ -162,14 +160,13 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
             'label' => 'Ảnh tham chiếu DNA',
         ]);
 
-        // PermissionRegistry: quyền module visual-style (xem/tạo-sửa/xóa + sinh).
+        // PermissionRegistry: quyền module visual-style (xem/tạo-sửa/xóa).
         $this->app->make(PermissionRegistry::class)->registerModule('visualstyle', [
             'label' => 'DNA Ảnh',
             'permissions' => [
                 'visual.style.view'   => 'Xem DNA ảnh',
                 'visual.style.create' => 'Tạo/sửa DNA ảnh',
                 'visual.style.manage' => 'Xóa DNA ảnh',
-                'visual.generate'     => 'Sinh ảnh từ DNA',
             ],
         ]);
 
@@ -178,8 +175,6 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
             $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
             $toolRegistry->register(new ListVisualStylesTool());
             $toolRegistry->register(new GetVisualStyleDnaTool());
-            $toolRegistry->register(new PreviewDnaPromptTool());
-            $toolRegistry->register(new GenerateImageFromDnaTool());
         }
 
         // Đăng ký Skill chuyên môn của VisualStyle vào AiAgentStudio qua Tầng 0.

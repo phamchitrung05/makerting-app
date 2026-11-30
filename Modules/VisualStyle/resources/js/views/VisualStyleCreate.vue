@@ -13,8 +13,7 @@
   bấm "Giải mã DNA" gọi `POST /styles/analyze` (202, stateless) và poll
   `GET /styles/analyses/{taskRunId}` — chỉ ghi bảng `visual_styles` khi bấm Lưu.
   - Card 3: Cấu hình đầy đủ 5 nhóm DNA và tab Quy tắc chủ thể.
-  - Card 4: Bộ góc chụp `shots` nạp từ cấu hình chuẩn của Backend.
-  - Cột phải: Thẻ xem trước `VisualDnaCard`, preview Prompt 7 lớp và nút Lưu.
+  - Cột phải: Thẻ xem trước `VisualDnaCard`, tóm tắt DNA tham chiếu và nút Lưu.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Route `/admin/visual-style/visual-styles/create`.
@@ -54,15 +53,6 @@ const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const POLL_INTERVAL_MS = 2000
 const POLL_MAX_ATTEMPTS = 90 // ~3 phút
 
-const DEFAULT_SHOT_PRESETS = [
-  { code: 'hero', name: 'Hero — Ảnh chủ đạo', description: 'Ảnh chính đại diện thương hiệu, giữ trọn DNA gốc', suggested_aspect_ratio: '16:9', sort_order: 0, prompt_suffix: '', enabled: true },
-  { code: 'thumbnail', name: 'Thumbnail — Ảnh bìa', description: 'Ảnh bìa bài viết/video: tương phản cao, chủ thể nổi bật', suggested_aspect_ratio: '16:9', sort_order: 10, prompt_suffix: '', enabled: true },
-  { code: 'social_feed', name: 'Social Feed — Ảnh đăng mạng xã hội', description: 'Tỷ lệ dọc nhẹ cho Facebook/Instagram feed', suggested_aspect_ratio: '4:5', sort_order: 20, prompt_suffix: '', enabled: true },
-  { code: 'story', name: 'Story — Ảnh dọc màn hình', description: '9:16 cho Reels/Shorts/TikTok', suggested_aspect_ratio: '9:16', sort_order: 30, prompt_suffix: '', enabled: false },
-  { code: 'b_roll', name: 'B-Roll — Ảnh nền phụ', description: 'Chi tiết cận cảnh hỗ trợ kể chuyện, bokeh hậu cảnh', suggested_aspect_ratio: '16:9', sort_order: 40, prompt_suffix: '', enabled: false },
-]
-
-const COLOR_HEX_SUGGESTIONS = ['#0F172A', '#1E3A8A', '#38BDF8', '#F59E0B', '#EC4899', '#10B981', '#F8FAFC']
 const DEFAULT_PRESERVE_SUGGESTIONS = ['Giữ rõ logo', 'Giữ nét khuôn mặt', 'Giữ đúng dáng sản phẩm', 'Chữ sắc nét', 'Màu sắc thương hiệu', 'Chất liệu bề mặt']
 const DEFAULT_FORBIDDEN_SUGGESTIONS = ['Không watermark', 'Không biến dạng bàn tay', 'Không thừa ngón tay', 'Không chữ lỗi hoặc mờ', 'Không nền rối', 'Không da nhựa giả tạo']
 
@@ -98,16 +88,15 @@ const form = reactive({
   description: '',
   referenceMediaId: null,
   categoryIds: [],
+  newCategories: [],
   tagIds: [],
   newTags: [],
   negativePrompt: '',
   isActive: true,
   dna: createEmptyDna(),
-  shotPresets: DEFAULT_SHOT_PRESETS.map(item => ({ ...item })),
 })
 
 const dnaFields = computed(() => store.options?.dna_fields || {})
-const aspectRatioOptions = computed(() => store.options?.aspect_ratios || ['16:9', '9:16', '1:1', '4:5'])
 const preserveSuggestions = computed(() => store.options?.subject_rule_suggestions?.preserve || DEFAULT_PRESERVE_SUGGESTIONS)
 const forbiddenSuggestions = computed(() => store.options?.subject_rule_suggestions?.forbidden || DEFAULT_FORBIDDEN_SUGGESTIONS)
 
@@ -121,6 +110,7 @@ const compositionNegativeSpaceOptions = computed(() => dnaFieldOptions(dnaFields
 
 const cameraLensOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'lens_type'))
 const cameraMediumOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'shot_medium'))
+const cameraPhotographyStyleOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'photography_style'))
 const cameraPerspectiveOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'perspective'))
 
 const lightingToneOptions = computed(() => dnaFieldOptions(dnaFields.value, 'lighting', 'tone'))
@@ -133,12 +123,7 @@ const environmentAtmosphereOptions = computed(() => dnaFieldOptions(dnaFields.va
 const colorTemperatureOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'temperature'))
 const colorContrastOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'contrast'))
 const colorGradeOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'grade'))
-
-const enabledShots = computed(() => form.shotPresets.filter(shot => shot.enabled))
-
-const activeAspectRatios = computed(() => {
-  return [...new Set(enabledShots.value.map(shot => shot.suggested_aspect_ratio).filter(Boolean))]
-})
+const colorAestheticOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'color_aesthetic'))
 
 const hasAnyCoreDna = computed(() => {
   const sections = ['composition', 'camera', 'lighting', 'environment', 'color_mood']
@@ -166,6 +151,10 @@ const hasUnsavedChanges = computed(() => {
     || form.slug.trim()
     || form.description.trim()
     || form.referenceMediaId
+    || form.categoryIds.length
+    || form.newCategories.length
+    || form.tagIds.length
+    || form.newTags.length
     || form.negativePrompt.trim()
     || completedTaskRunId.value
     || hasAnyCoreDna.value
@@ -198,9 +187,9 @@ const previewCardItem = computed(() => ({
   version: 1,
   status: previewStatus.value,
   confidence: confidenceToPercent(form.dna.confidence),
-  shotsCount: enabledShots.value.length,
-  aspectRatios: activeAspectRatios.value,
-  taxonomyTags: form.newTags.slice(0, 2),
+  shotsCount: 0,
+  aspectRatios: [],
+  taxonomyTags: [...form.newCategories, ...form.newTags].slice(0, 2),
   accentColor: 'primary',
   icon: 'tabler-photo-spark',
   updatedAt: analyzeStatus.value === 'analyzed' ? 'Đã giải mã DNA' : 'Xem trước',
@@ -230,26 +219,15 @@ const flatValidationErrors = computed(() => {
 })
 
 /*
- * CHỨC NĂNG: Nạp cấu hình options từ Backend và đổ bộ shot presets chuẩn vào form.
+ * CHỨC NĂNG: Nạp cấu hình options từ Backend (dna_fields, gợi ý quy tắc chủ thể).
  * INPUT: không.
  * OUTPUT: Promise<void>.
  */
 async function initOptions() {
   try {
-    const data = await store.fetchOptions()
-    if (Array.isArray(data?.shot_presets) && data.shot_presets.length) {
-      form.shotPresets = data.shot_presets.map((preset, idx) => ({
-        code: preset.code,
-        name: preset.name,
-        description: preset.description || '',
-        suggested_aspect_ratio: preset.suggested_aspect_ratio || '16:9',
-        sort_order: preset.sort_order ?? idx * 10,
-        prompt_suffix: preset.prompt_suffix || '',
-        enabled: ['hero', 'thumbnail', 'social_feed'].includes(preset.code),
-      }))
-    }
+    await store.fetchOptions()
   } catch {
-    // Fallback sang bộ enum & shot preset mặc định cục bộ khi không tải được options.
+    // Fallback sang cấu hình mặc định cục bộ khi không tải được options.
   }
 }
 
@@ -408,8 +386,16 @@ function applyAnalysisResult(analysis) {
   if (!analysis)
     return
 
-  if (analysis.dna_json)
+  if (analysis.dna_json) {
     form.dna = hydrateDnaFromApi(analysis.dna_json)
+
+    const summary = typeof analysis.dna_json.style_summary === 'string'
+      ? analysis.dna_json.style_summary.trim()
+      : ''
+
+    if (!form.description.trim() && summary)
+      form.description = summary
+  }
 
   analysisMeta.value = analysis.analysis_meta_json || null
 }
@@ -518,20 +504,20 @@ async function startVisionAnalyze() {
 }
 
 /*
- * CHỨC NĂNG: Bật/tắt 1 tag gợi ý từ AI vào danh sách `form.newTags` (tạo tự động lúc lưu).
- * INPUT: tagName (string).
+ * CHỨC NĂNG: Bật/tắt 1 mục taxonomy gợi ý từ AI (`newCategories` hoặc `newTags`) để tự động tạo/gắn lúc lưu.
+ * INPUT: bucketKey ('newCategories' | 'newTags'), itemName (string).
  * OUTPUT: void.
  */
-function toggleSuggestedTag(tagName) {
-  const clean = String(tagName || '').trim()
+function toggleSuggestedTaxonomy(bucketKey, itemName) {
+  const clean = String(itemName || '').trim()
   if (!clean)
     return
 
-  if (form.newTags.includes(clean)) {
-    form.newTags = form.newTags.filter(item => item !== clean)
-  } else {
-    form.newTags = [...form.newTags, clean]
-  }
+  const current = Array.isArray(form[bucketKey]) ? form[bucketKey] : []
+
+  form[bucketKey] = current.includes(clean)
+    ? current.filter(item => item !== clean)
+    : [...current, clean]
 }
 
 /*
@@ -628,17 +614,9 @@ async function handleSaveStyle() {
     status: targetStatus,
     is_enabled: true,
     category_ids: form.categoryIds,
+    new_categories: form.newCategories,
     tag_ids: form.tagIds,
     new_tags: form.newTags,
-    shots: enabledShots.value.map((shot, idx) => ({
-      code: shot.code,
-      name: shot.name,
-      description: shot.description || null,
-      suggested_aspect_ratio: shot.suggested_aspect_ratio || '16:9',
-      prompt_suffix: shot.prompt_suffix?.trim() || null,
-      sort_order: shot.sort_order ?? idx * 10,
-      is_active: true,
-    })),
   }
 
   try {
@@ -745,7 +723,7 @@ onBeforeUnmount(() => {
       @submit.prevent="handleSaveStyle"
     >
       <VRow>
-        <!-- Cột trái: Thông tin, Nguồn ảnh, 5 Phân vùng DNA & Bộ góc chụp -->
+        <!-- Cột trái: Thông tin, Nguồn ảnh & 5 Phân vùng DNA -->
         <VCol
           cols="12"
           lg="8"
@@ -783,15 +761,6 @@ onBeforeUnmount(() => {
                   cols="12"
                   md="6"
                 >
-                  <TaxonomyField
-                    v-model="form.categoryIds"
-                    type="category"
-                    scope="visual_style"
-                    label="Danh mục"
-                  />
-                </VCol>
-
-                <VCol cols="12">
                   <SlugField
                     v-model="form.slug"
                     label="Slug định danh"
@@ -808,17 +777,59 @@ onBeforeUnmount(() => {
                   />
                 </VCol>
 
-                <VCol cols="12">
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <TaxonomyField
+                    v-model="form.categoryIds"
+                    type="category"
+                    scope="visual_style"
+                    label="Danh mục (Category)"
+                  />
+
+                  <div
+                    v-if="form.dna.category_suggestions?.length"
+                    class="mt-3"
+                  >
+                    <div class="text-caption text-medium-emphasis mb-1">
+                      Gợi ý danh mục từ AI Vision (bấm để gắn kèm khi lưu):
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                      <VChip
+                        v-for="cat in form.dna.category_suggestions"
+                        :key="cat"
+                        size="small"
+                        :color="form.newCategories.includes(cat) ? 'primary' : 'info'"
+                        :variant="form.newCategories.includes(cat) ? 'flat' : 'tonal'"
+                        class="cursor-pointer"
+                        @click="toggleSuggestedTaxonomy('newCategories', cat)"
+                      >
+                        <VIcon
+                          :icon="form.newCategories.includes(cat) ? 'tabler-check' : 'tabler-sparkles'"
+                          size="14"
+                          class="me-1"
+                        />
+                        {{ cat }}
+                      </VChip>
+                    </div>
+                  </div>
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
                   <TaxonomyField
                     v-model="form.tagIds"
                     type="tag"
                     scope="visual_style"
-                    label="Thẻ phân loại (gõ tên mới + Enter để tạo nhanh)"
+                    label="Thẻ phân loại (Tag — gõ tên mới + Enter để tạo nhanh)"
                     allow-create
                   />
 
                   <div
-                    v-if="form.dna.taxonomy_suggestion?.length"
+                    v-if="form.dna.tag_suggestions?.length"
                     class="mt-3"
                   >
                     <div class="text-caption text-medium-emphasis mb-1">
@@ -826,13 +837,13 @@ onBeforeUnmount(() => {
                     </div>
                     <div class="d-flex flex-wrap gap-2">
                       <VChip
-                        v-for="tag in form.dna.taxonomy_suggestion"
+                        v-for="tag in form.dna.tag_suggestions"
                         :key="tag"
                         size="small"
                         :color="form.newTags.includes(tag) ? 'primary' : 'info'"
                         :variant="form.newTags.includes(tag) ? 'flat' : 'tonal'"
                         class="cursor-pointer"
-                        @click="toggleSuggestedTag(tag)"
+                        @click="toggleSuggestedTaxonomy('newTags', tag)"
                       >
                         <VIcon
                           :icon="form.newTags.includes(tag) ? 'tabler-check' : 'tabler-sparkles'"
@@ -959,7 +970,7 @@ onBeforeUnmount(() => {
           </VCard>
 
           <!-- Card 3: 5 Phân vùng DNA thị giác + Quy tắc chủ thể -->
-          <VCard class="mb-6">
+          <VCard>
             <VCardItem>
               <VCardTitle class="text-subtitle-1 font-weight-medium">
                 Cấu hình 5 Phân vùng DNA thị giác
@@ -987,7 +998,7 @@ onBeforeUnmount(() => {
                   4. {{ sectionLabel('environment', 'Bối cảnh') }}
                 </VTab>
                 <VTab value="color_mood">
-                  5. {{ sectionLabel('color_mood', 'Màu sắc') }}
+                  5. {{ sectionLabel('color_mood', 'Màu sắc & Hơi hướng ảnh') }}
                 </VTab>
                 <VTab value="rules">
                   6. Quy tắc chủ thể
@@ -1060,7 +1071,19 @@ onBeforeUnmount(() => {
                   <VRow>
                     <VCol
                       cols="12"
-                      md="4"
+                      md="6"
+                    >
+                      <AppSelect
+                        v-model="form.dna.camera.photography_style"
+                        :label="fieldLabel('camera', 'photography_style', 'Thể loại nhiếp ảnh')"
+                        :items="cameraPhotographyStyleOptions"
+                        clearable
+                        placeholder="Du lịch di sản / Đường phố / Sản phẩm"
+                      />
+                    </VCol>
+                    <VCol
+                      cols="12"
+                      md="6"
                     >
                       <AppSelect
                         v-model="form.dna.camera.shot_medium"
@@ -1072,7 +1095,7 @@ onBeforeUnmount(() => {
                     </VCol>
                     <VCol
                       cols="12"
-                      md="4"
+                      md="6"
                     >
                       <AppSelect
                         v-model="form.dna.camera.lens_type"
@@ -1084,7 +1107,7 @@ onBeforeUnmount(() => {
                     </VCol>
                     <VCol
                       cols="12"
-                      md="4"
+                      md="6"
                     >
                       <AppSelect
                         v-model="form.dna.camera.perspective"
@@ -1097,7 +1120,7 @@ onBeforeUnmount(() => {
                   </VRow>
 
                   <div class="text-caption text-medium-emphasis mt-3">
-                    Ống kính và khoảng cách chụp là mặc định của DNA — có thể bỏ trống hoặc chọn ghi đè khi tạo ảnh mới.
+                    Thể loại, ống kính và khoảng cách chụp là mặc định của DNA — có thể bỏ trống hoặc chọn ghi đè khi tạo ảnh mới.
                   </div>
                 </VWindowItem>
 
@@ -1186,7 +1209,19 @@ onBeforeUnmount(() => {
                   <VRow>
                     <VCol
                       cols="12"
-                      md="4"
+                      md="6"
+                    >
+                      <AppSelect
+                        v-model="form.dna.color_mood.color_aesthetic"
+                        :label="fieldLabel('color_mood', 'color_aesthetic', 'Hơi hướng màu ảnh')"
+                        :items="colorAestheticOptions"
+                        clearable
+                        placeholder="Cổ kính hoài niệm / Phim cổ điển / Hiện đại"
+                      />
+                    </VCol>
+                    <VCol
+                      cols="12"
+                      md="6"
                     >
                       <AppSelect
                         v-model="form.dna.color_mood.temperature"
@@ -1198,7 +1233,7 @@ onBeforeUnmount(() => {
                     </VCol>
                     <VCol
                       cols="12"
-                      md="4"
+                      md="6"
                     >
                       <AppSelect
                         v-model="form.dna.color_mood.contrast"
@@ -1210,7 +1245,7 @@ onBeforeUnmount(() => {
                     </VCol>
                     <VCol
                       cols="12"
-                      md="4"
+                      md="6"
                     >
                       <AppSelect
                         v-model="form.dna.color_mood.grade"
@@ -1243,7 +1278,7 @@ onBeforeUnmount(() => {
                       <div class="text-caption text-medium-emphasis mb-2">
                         Bảng màu hiện tại ({{ form.dna.color_mood.palette_hex.length }}/6 — bấm × để gỡ):
                       </div>
-                      <div class="d-flex flex-wrap gap-2 mb-3">
+                      <div class="d-flex flex-wrap gap-2">
                         <VChip
                           v-for="hex in form.dna.color_mood.palette_hex"
                           :key="hex"
@@ -1265,27 +1300,6 @@ onBeforeUnmount(() => {
                         >
                           Chưa chọn mã màu nào
                         </span>
-                      </div>
-
-                      <div class="text-caption text-medium-emphasis mb-2">
-                        Gợi ý mã màu nhanh:
-                      </div>
-                      <div class="d-flex flex-wrap gap-2">
-                        <VChip
-                          v-for="hex in COLOR_HEX_SUGGESTIONS"
-                          :key="hex"
-                          size="x-small"
-                          variant="tonal"
-                          color="primary"
-                          class="cursor-pointer"
-                          @click="addPaletteHex(hex)"
-                        >
-                          <span
-                            class="hex-dot me-1"
-                            :style="{ backgroundColor: hex }"
-                          />
-                          + {{ hex }}
-                        </VChip>
                       </div>
                     </VCol>
                   </VRow>
@@ -1335,80 +1349,6 @@ onBeforeUnmount(() => {
               </VWindow>
             </VCardText>
           </VCard>
-
-          <!-- Card 4: Định dạng theo kênh (Shot Presets từ Backend presets.json) -->
-          <VCard>
-            <VCardItem>
-              <VCardTitle class="text-subtitle-1 font-weight-medium">
-                Định dạng theo kênh (Shot Presets)
-              </VCardTitle>
-              <VCardSubtitle class="text-body-2">
-                Thiết lập sẵn tỷ lệ khung hình và hậu tố prompt cho từng vị trí đăng (Hero, Thumbnail, Social Feed, Story, B-Roll) — có thể bổ sung thêm sau
-              </VCardSubtitle>
-            </VCardItem>
-
-            <VCardText>
-              <VRow>
-                <VCol
-                  v-for="shot in form.shotPresets"
-                  :key="shot.code"
-                  cols="12"
-                  md="6"
-                >
-                  <div class="border rounded pa-3 d-flex flex-column gap-3 h-100">
-                    <div class="d-flex align-start justify-space-between gap-3">
-                      <div>
-                        <div class="d-flex align-center gap-2 mb-1 flex-wrap">
-                          <span class="text-body-2 font-weight-medium">
-                            {{ shot.name }}
-                          </span>
-                          <VChip
-                            size="x-small"
-                            variant="tonal"
-                            color="secondary"
-                          >
-                            {{ shot.code }}
-                          </VChip>
-                        </div>
-                        <div class="text-caption text-medium-emphasis">
-                          {{ shot.description }}
-                        </div>
-                      </div>
-
-                      <VSwitch
-                        v-model="shot.enabled"
-                        color="primary"
-                        inset
-                        hide-details
-                      />
-                    </div>
-
-                    <VRow
-                      v-if="shot.enabled"
-                      dense
-                    >
-                      <VCol cols="5">
-                        <AppSelect
-                          v-model="shot.suggested_aspect_ratio"
-                          label="Tỷ lệ"
-                          :items="aspectRatioOptions"
-                          density="compact"
-                        />
-                      </VCol>
-                      <VCol cols="7">
-                        <AppTextField
-                          v-model="shot.prompt_suffix"
-                          label="Prompt bổ sung cho định dạng (tùy chọn)"
-                          placeholder="Ví dụ: tương phản cao, lấy nét sắc nét..."
-                          density="compact"
-                        />
-                      </VCol>
-                    </VRow>
-                  </div>
-                </VCol>
-              </VRow>
-            </VCardText>
-          </VCard>
         </VCol>
 
         <!-- Cột phải: Thẻ xem trước trực tiếp & Xuất bản -->
@@ -1428,14 +1368,14 @@ onBeforeUnmount(() => {
           <VCard class="mt-6">
             <VCardItem>
               <VCardTitle class="text-subtitle-1 font-weight-medium">
-                Prompt 7 lớp &amp; Xuất bản
+                Tóm tắt DNA &amp; Xuất bản
               </VCardTitle>
             </VCardItem>
 
             <VCardText>
               <div class="border rounded pa-3 mb-4">
                 <div class="text-caption text-medium-emphasis mb-1">
-                  Preview chuỗi Prompt 7 lớp:
+                  Xem trước tóm tắt DNA 5 phân vùng:
                 </div>
                 <div class="text-body-2">
                   {{ compiledPromptPreview }}

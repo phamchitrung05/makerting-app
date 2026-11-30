@@ -21,7 +21,7 @@ use Modules\VisualStyle\Enums\VisualStyleStatus;
  * AI, gồm `dna_json` 5 nhóm enum bắt buộc (composition, camera, lighting,
  * environment, color_mood) + `subject_rules` + `style_constraints` +
  * `confidence` + `taxonomy_suggestion`. Kèm `compiled_prompt_preview`
- * (prompt 7 lớp đã ghép), `negative_prompt` và `reference_media_id` trỏ tới
+ * (tóm tắt tham chiếu tùy chọn), `negative_prompt` và `reference_media_id` trỏ tới
  * MediaAsset ảnh mẫu.
  *
  * `version` tăng mỗi lần sửa; `status` theo vòng đời draft→analyzing→

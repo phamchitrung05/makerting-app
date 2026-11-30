@@ -18,8 +18,9 @@ use Modules\VisualStyle\Enums\ShotAspectRatio;
  * - `emptyDna()`      — DNA rỗng chuẩn (từng nhóm null) cho form tạo tay.
  * - `fieldValues()`   — enum giá trị cho phép của 1 field trong nhóm.
  *
- * Câu chữ/mô tả nhóm đọc từ prompt pack (`v1.dna_fields`) — pack là nguồn
- * duy nhất của định nghĩa enum; class này chỉ lắp schema + validate.
+ * Câu chữ/mô tả nhóm đọc từ `config('visualstyle.dna_field')` (qua
+ * `VisualPromptPack::dnaFields()` / `dict('dna_fields')`) — nguồn duy nhất của
+ * định nghĩa enum; class này chỉ lắp schema + validate.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : mảng dna_json (từ AI hoặc form người dùng).
@@ -168,17 +169,27 @@ class VisualStyleDnaDefinition
                 'type'        => 'string',
                 'description' => '2-3 câu tiếng Việt súc tích (<= 450 ký tự) mô tả chất liệu bề mặt, xử lý sáng tối, mức độ chi tiết và sắc thái thị giác mà không nhắc tới chủ thể ảnh mẫu.',
             ],
-            'confidence'          => [
+            'style_summary'       => [
+                'type'        => 'string',
+                'description' => '1-2 câu tiếng Việt (<= 300 ký tự) mô tả tổng quan tinh thần hình ảnh và bối cảnh/ngành hàng phù hợp cho ô "Mô tả tổng quan phong cách", không nhắc chủ thể cụ thể trên ảnh mẫu.',
+            ],
+            'confidence'           => [
                 'type'        => 'number',
                 'minimum'     => 0,
                 'maximum'     => 1,
                 'description' => 'Điểm độ tin cậy trung thực từ 0.0 đến 1.0 theo độ rõ nét, tính đồng nhất phong cách và tỷ lệ trường không null.',
             ],
-            'taxonomy_suggestion' => [
+            'category_suggestions' => [
+                'type'        => 'array',
+                'items'       => ['type' => 'string'],
+                'maxItems'    => 3,
+                'description' => '1-3 tên danh mục lớn tiếng Việt phân loại phong cách (ưu tiên chọn từ available_categories nếu khớp, có thể đề xuất danh mục mới nếu chưa có).',
+            ],
+            'tag_suggestions'      => [
                 'type'        => 'array',
                 'items'       => ['type' => 'string'],
                 'maxItems'    => 5,
-                'description' => 'Tối đa 5 nhãn tiếng Việt ngắn gọn phân loại phong cách này.',
+                'description' => 'Tối đa 5 thẻ từ khóa chi tiết bằng tiếng Việt mô tả chất liệu, không khí hoặc ngữ cảnh (ưu tiên chọn từ available_tags nếu khớp, có thể đề xuất thẻ mới).',
             ],
         ]));
     }
@@ -298,7 +309,10 @@ class VisualStyleDnaDefinition
 
         $dna['subject_rules'] = ['preserve' => [], 'forbidden' => []];
         $dna['style_constraints'] = '';
+        $dna['style_summary'] = '';
         $dna['confidence'] = null;
+        $dna['category_suggestions'] = [];
+        $dna['tag_suggestions'] = [];
         $dna['taxonomy_suggestion'] = [];
 
         return $dna;
@@ -389,18 +403,53 @@ class VisualStyleDnaDefinition
             ? mb_substr(trim($constraints), 0, 500)
             : '';
 
+        $summary = $dna['style_summary'] ?? '';
+        $clean['style_summary'] = is_string($summary)
+            ? mb_substr(trim($summary), 0, 500)
+            : '';
+
         $confidence = $dna['confidence'] ?? null;
         $clean['confidence'] = is_numeric($confidence)
             ? round((float) min(max((float) $confidence, 0.0), 1.0), 2)
             : null;
 
-        $suggestion = $dna['taxonomy_suggestion'] ?? [];
-        $clean['taxonomy_suggestion'] = array_slice(array_filter(
-            is_array($suggestion) ? $suggestion : [],
-            static fn ($t) => is_string($t) && trim($t) !== '',
-        ), 0, 5);
+        $clean['category_suggestions'] = self::cleanStringList($dna['category_suggestions'] ?? [], 3);
+        $clean['tag_suggestions'] = self::cleanStringList($dna['tag_suggestions'] ?? [], 5);
+
+        $legacySuggestions = self::cleanStringList($dna['taxonomy_suggestion'] ?? [], 5);
+        $clean['taxonomy_suggestion'] = $legacySuggestions !== []
+            ? $legacySuggestions
+            : array_slice(array_values(array_unique(array_merge(
+                $clean['category_suggestions'],
+                $clean['tag_suggestions'],
+            ))), 0, 5);
 
         return $clean;
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc mảng chuỗi non-empty, trim khoảng trắng và giới hạn độ dài.
+     *
+     * @return list<string>
+     */
+    private static function cleanStringList(mixed $items, int $limit): array
+    {
+        $out = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            if (! is_string($item)) {
+                continue;
+            }
+            $trimmed = trim($item);
+            if ($trimmed === '' || in_array($trimmed, $out, true)) {
+                continue;
+            }
+            $out[] = $trimmed;
+            if (count($out) >= $limit) {
+                break;
+            }
+        }
+
+        return $out;
     }
 
     /**

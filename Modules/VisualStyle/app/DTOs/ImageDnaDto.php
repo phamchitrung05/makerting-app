@@ -35,8 +35,11 @@ final readonly class ImageDnaDto
         public ?array $colorMood = null,
         public array $subjectRules = [],
         public string $styleConstraints = '',
+        public string $styleSummary = '',
         public ?float $confidence = null,
         public array $taxonomySuggestion = [],
+        public array $categorySuggestions = [],
+        public array $tagSuggestions = [],
     ) {}
 
     /**
@@ -50,18 +53,25 @@ final readonly class ImageDnaDto
     public static function fromArray(array $dna): self
     {
         return new self(
-            composition:        is_array($dna['composition'] ?? null) ? $dna['composition'] : null,
-            camera:             is_array($dna['camera'] ?? null) ? $dna['camera'] : null,
-            lighting:           is_array($dna['lighting'] ?? null) ? $dna['lighting'] : null,
-            environment:        is_array($dna['environment'] ?? null) ? $dna['environment'] : null,
-            colorMood:          is_array($dna['color_mood'] ?? null) ? $dna['color_mood'] : null,
-            subjectRules:       is_array($dna['subject_rules'] ?? null) ? $dna['subject_rules'] : [],
-            styleConstraints:   (string) ($dna['style_constraints'] ?? ''),
-            confidence:         isset($dna['confidence']) && is_numeric($dna['confidence'])
+            composition:         is_array($dna['composition'] ?? null) ? $dna['composition'] : null,
+            camera:              is_array($dna['camera'] ?? null) ? $dna['camera'] : null,
+            lighting:            is_array($dna['lighting'] ?? null) ? $dna['lighting'] : null,
+            environment:         is_array($dna['environment'] ?? null) ? $dna['environment'] : null,
+            colorMood:           is_array($dna['color_mood'] ?? null) ? $dna['color_mood'] : null,
+            subjectRules:        is_array($dna['subject_rules'] ?? null) ? $dna['subject_rules'] : [],
+            styleConstraints:    (string) ($dna['style_constraints'] ?? ''),
+            styleSummary:        (string) ($dna['style_summary'] ?? ''),
+            confidence:          isset($dna['confidence']) && is_numeric($dna['confidence'])
                                     ? (float) $dna['confidence']
                                     : null,
-            taxonomySuggestion: is_array($dna['taxonomy_suggestion'] ?? null)
+            taxonomySuggestion:  is_array($dna['taxonomy_suggestion'] ?? null)
                                     ? $dna['taxonomy_suggestion']
+                                    : [],
+            categorySuggestions: is_array($dna['category_suggestions'] ?? null)
+                                    ? $dna['category_suggestions']
+                                    : [],
+            tagSuggestions:      is_array($dna['tag_suggestions'] ?? null)
+                                    ? $dna['tag_suggestions']
                                     : [],
         );
     }
@@ -76,15 +86,18 @@ final readonly class ImageDnaDto
     public function toArray(): array
     {
         return [
-            'composition'         => $this->composition,
-            'camera'              => $this->camera,
-            'lighting'            => $this->lighting,
-            'environment'         => $this->environment,
-            'color_mood'          => $this->colorMood,
-            'subject_rules'       => $this->subjectRules,
-            'style_constraints'   => $this->styleConstraints,
-            'confidence'          => $this->confidence,
-            'taxonomy_suggestion' => $this->taxonomySuggestion,
+            'composition'          => $this->composition,
+            'camera'               => $this->camera,
+            'lighting'             => $this->lighting,
+            'environment'          => $this->environment,
+            'color_mood'           => $this->colorMood,
+            'subject_rules'        => $this->subjectRules,
+            'style_constraints'    => $this->styleConstraints,
+            'style_summary'        => $this->styleSummary,
+            'confidence'           => $this->confidence,
+            'category_suggestions' => $this->categorySuggestions,
+            'tag_suggestions'      => $this->tagSuggestions,
+            'taxonomy_suggestion'  => $this->taxonomySuggestion,
         ];
     }
 

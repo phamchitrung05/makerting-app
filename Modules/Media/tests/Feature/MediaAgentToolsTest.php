@@ -283,12 +283,15 @@ class MediaAgentToolsTest extends TestCase
 
         $res = json_decode((string) $okWrapper->handle(new ToolRequest([
             'prompt' => 'Banner kem chống nắng tối giản',
+            'negative_prompt' => 'blurry, watermark',
             'title' => 'Banner Kem Chống Nắng',
             'aspect_ratio' => '16:9',
             'folder' => 'blog/banners',
             'alt_text' => 'Ảnh bìa kem chống nắng',
             'tags' => ['skincare', 'banner'],
             'reference_media_id' => $refGroupA->id,
+            'visual_style_id' => 12,
+            'shot_code' => 'hero',
         ])), true);
 
         $this->assertTrue($res['ok']);
@@ -301,18 +304,23 @@ class MediaAgentToolsTest extends TestCase
         $this->assertSame(40, $res['width']);
         $this->assertSame(20, $res['height']);
 
-        // Đảm bảo attachment ảnh tham chiếu đã được đọc & truyền vào CoreAiGateway.
+        // Đảm bảo attachment ảnh tham chiếu + negative_prompt đã được truyền vào CoreAiGateway.
         $this->assertInstanceOf(AiImageRequest::class, $capturedRequest);
         $this->assertTrue($capturedRequest->hasReferences());
         $this->assertSame('16:9', $capturedRequest->aspectRatio);
+        $this->assertSame('blurry, watermark', $capturedRequest->negativePrompt);
 
         // Kiểm tra DB MediaAsset + AiProvenance.
         $savedAsset = MediaAsset::query()->find($res['media_asset_id']);
         $this->assertNotNull($savedAsset);
+        $aiMeta = $savedAsset->mediaFile()?->getCustomProperty('ai_generation') ?? [];
+        $this->assertSame('agent_tool', $aiMeta['source'] ?? null);
+        $this->assertSame(12, $aiMeta['visual_style_id'] ?? null);
+        $this->assertSame('hero', $aiMeta['shot_code'] ?? null);
+        $this->assertSame('blurry, watermark', $aiMeta['negative_prompt'] ?? null);
         $this->assertSame($groupA->id, $savedAsset->channel_group_id);
         $this->assertSame($manager->id, $savedAsset->created_by);
         $this->assertSame(['skincare', 'banner'], $savedAsset->tags);
-        $this->assertSame('agent_tool', $savedAsset->mediaFile()?->getCustomProperty('ai_generation')['source'] ?? null);
         $this->assertTrue(AiProvenance::query()
             ->where('target_type', MediaAsset::class)
             ->where('target_id', $savedAsset->id)

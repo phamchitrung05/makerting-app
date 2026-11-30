@@ -157,8 +157,10 @@ class ListVisualStylesTool implements StudioToolContract
                     'has_reference_media' => $style->reference_media_id !== null,
                     'summary' => [
                         'shot_medium' => $dna['camera']['shot_medium'] ?? null,
+                        'photography_style' => $dna['camera']['photography_style'] ?? null,
                         'lighting_tone' => $dna['lighting']['tone'] ?? null,
                         'color_grade' => $dna['color_mood']['grade'] ?? null,
+                        'color_aesthetic' => $dna['color_mood']['color_aesthetic'] ?? null,
                         'color_temperature' => $dna['color_mood']['temperature'] ?? null,
                         'palette_hex' => $dna['color_mood']['palette_hex'] ?? [],
                     ],

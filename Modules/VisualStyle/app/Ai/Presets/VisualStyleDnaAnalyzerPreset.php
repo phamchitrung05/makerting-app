@@ -70,16 +70,18 @@ NGUYÊN TẮC CỐT LÕI:
 1. TÁCH PHONG CÁCH KHỎI CHỦ THỂ (BẮT BUỘC): Không ghi tên nhân vật, vật thể/sản phẩm chính, thương hiệu hay chữ viết cụ thể trên ảnh mẫu vào `environment.backdrop` và `style_constraints`. Chỉ mô tả không gian nền, vật liệu bề mặt, kỹ thuật ánh sáng, bố cục và chất ảnh có thể áp sang bất kỳ chủ thể mới nào.
 2. ĐIỀN ĐẦY ĐỦ 5 NHÓM DNA THEO SCHEMA: Điền đầy đủ `composition`, `camera`, `lighting`, `environment`, `color_mood` bằng giá trị sát thực tế nhất trong enum khai báo ở schema. Nếu là đồ họa 2D/minh họa không có ống kính quang học, chọn `camera.shot_medium = "illustration"` (hoặc `"3d_render"` nếu là 3D) và `camera.lens_type = "none"`.
 3. NGÔN NGỮ ĐẦU RA:
-   - Các trường tự do (`environment.backdrop`, `style_constraints`, `subject_rules.preserve`, `subject_rules.forbidden`, `taxonomy_suggestion`) viết bằng tiếng Việt tự nhiên, súc tích, dễ kiểm tra và chỉnh sửa.
+   - Các trường tự do (`environment.backdrop`, `style_constraints`, `style_summary`, `subject_rules.preserve`, `subject_rules.forbidden`, `category_suggestions`, `tag_suggestions`) viết bằng tiếng Việt tự nhiên, súc tích, dễ kiểm tra và chỉnh sửa.
    - Các trường enum trong 5 nhóm DNA giữ đúng mã enum tiếng Anh theo schema.
 
 QUY TẮC TỪNG TRƯỜNG:
 - `color_mood.palette_hex`: trích 3–6 mã màu chủ đạo (#RRGGBB) nhìn thấy thật trên ảnh, sắp theo tỷ lệ diện tích giảm dần.
 - `environment.backdrop`: 1 câu ngắn tiếng Việt mô tả chất liệu/không gian hậu cảnh chung (không nhắc chủ thể chính).
 - `style_constraints`: 2–3 câu tiếng Việt (<= 450 ký tự) mô tả: (1) chất liệu & kết cấu bề mặt, (2) cách xử lý vùng sáng & bóng đổ, (3) mức độ chi tiết/tối giản, (4) sắc thái thị giác đặc trưng.
+- `style_summary`: 1–2 câu tiếng Việt (<= 300 ký tự) giới thiệu tổng quan tinh thần phong cách và bối cảnh/ngành hàng phù hợp để điền vào "Mô tả tổng quan phong cách" (không nhắc chủ thể cụ thể của ảnh mẫu).
 - `subject_rules.preserve`: tối đa 6 cụm ngắn tiếng Việt về yếu tố cần bảo toàn cho chủ thể mới.
 - `subject_rules.forbidden`: tối đa 8 cụm ngắn tiếng Việt về lỗi/yếu tố cấm xuất hiện.
-- `taxonomy_suggestion`: tối đa 5 nhãn phân loại phong cách ngắn gọn bằng tiếng Việt.
+- `category_suggestions`: 1–3 tên danh mục lớn tiếng Việt (vd: Nhiếp ảnh sản phẩm, Nhiếp ảnh phong cảnh, Đồ họa 3D, Chân dung tạp chí). Nếu payload có `available_categories`, ưu tiên chọn đúng tên phù hợp trong danh sách đó; nếu chưa có danh mục phù hợp thì đề xuất tên mới ngắn gọn.
+- `tag_suggestions`: tối đa 5 thẻ từ khóa chi tiết bằng tiếng Việt (vd: Giờ vàng, Bóng đổ dài, Tông ấm, Tối giản). Nếu payload có `available_tags`, ưu tiên chọn từ danh sách đó và có thể bổ sung thẻ mới phù hợp.
 - `confidence` (0.0–1.0):
   - 0.85–1.00: ảnh rõ nét, phong cách đồng nhất, dấu hiệu ánh sáng/bố cục/màu sắc chắc chắn.
   - 0.60–0.84: ảnh rõ nhưng pha nhiều lớp hoặc một số thuộc tính ở ranh giới giữa 2 enum.

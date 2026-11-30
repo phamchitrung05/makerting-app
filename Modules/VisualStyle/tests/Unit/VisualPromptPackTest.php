@@ -5,8 +5,6 @@ namespace Modules\VisualStyle\Tests\Unit;
 use Illuminate\Validation\ValidationException;
 use Modules\CoreAi\DTOs\AiStructuredResponse;
 use Modules\CoreAi\Exceptions\AiGatewayException;
-use Modules\VisualStyle\DTOs\CompiledImagePromptDto;
-use Modules\VisualStyle\DTOs\GenerationResultDto;
 use Modules\VisualStyle\DTOs\ImageDnaDto;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
 use Modules\VisualStyle\Services\VisualPromptPack;
@@ -20,15 +18,11 @@ use Tests\TestCase;
  * PHPUnit chạy các ca hồi quy với fixture/mock trong môi trường kiểm thử.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - setUp(): Khởi tạo test và bật cấu hình prompt V1 trong ứng dụng kiểm thử.
- * - test_pack_resolves_current_version_and_caps(): Pack resolve đúng v1 và
- *   4 capabilities đọc qua cap() đúng.
- * - test_role_reads_analyzer_and_builder_prompts(): 2 vai trò system prompt
- *   không rỗng, role lạ trả rỗng.
- * - test_specialties_overlay_deep_merges_for_purpose(): Overlay specialty
- *   đè prompt_builder và giữ nguyên phần còn lại của pack.
+ * - setUp(): Khởi tạo cấu hình schema version 1 trong ứng dụng kiểm thử.
+ * - test_pack_resolves_current_version_and_caps(): Config hợp nhất trả đúng
+ *   version, giới hạn max_context_chars và gợi ý quy tắc chủ thể.
  * - test_dna_sections_and_aspect_ratios_match_pack(): dnaSections +
- *   aspectRatios mirror pack đúng thứ tự.
+ *   aspectRatios + dnaFields đọc chuẩn từ config/config.php & dna_field.php.
  * - test_schema_builds_strict_object_with_five_sections(): JSON Schema strict
  *   đủ 5 nhóm + required + additionalProperties false + enum + palette_hex.
  * - test_validate_dna_accepts_full_dna(): DNA đủ 5 nhóm hợp lệ → 0 lỗi.
@@ -43,8 +37,6 @@ use Tests\TestCase;
  *   ký tự ném ValidationException.
  * - test_require_complete_rejects_truncated_output(): finish_reason=length
  *   ném AiGatewayException; finish_reason=stop đi qua.
- * - test_compiled_and_generation_dtos_serialize(): CompiledImagePromptDto +
- *   GenerationResultDto serialize key snake_case.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Config visualstyle + fixtures DNA trong bộ nhớ.
@@ -77,131 +69,40 @@ class VisualPromptPackTest extends TestCase
     {
         parent::setUp();
         config(['visualstyle.prompt_version' => 1]);
-        VisualPromptPack::flush();
     }
 
-    /* =====================================================================
-     * PACK RESOLVE
-     * ===================================================================== */
-
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Pack resolve đúng v1 và capabilities đọc qua cap()
-     * =====================================================================
-     *
-     * INPUT:
-     * - Config visualstyle.prompt_version = 1 (setUp).
-     *
-     * OUTPUT:
-     * - void; assertions pack_version = 1, 4 capabilities đúng, limit/temperature.
-     *
-     * SIDE EFFECT:
-     * - Đọc config + cache pack trong process.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - AssertionFailedError nếu sai. Không mở transaction.
-     * =====================================================================
+     * CHỨC NĂNG: Config hợp nhất đọc đúng version, giới hạn context, gợi ý chủ thể và shot_presets
+     * (không còn phụ thuộc thư mục prompts/).
      */
     public function test_pack_resolves_current_version_and_caps(): void
     {
-        $pack = VisualPromptPack::resolve();
-
-        $this->assertSame(1, $pack['pack_version']);
-        $this->assertTrue(VisualPromptPack::cap('structured_analysis'));
-        $this->assertTrue(VisualPromptPack::cap('seven_layer_prompt'));
-        $this->assertTrue(VisualPromptPack::cap('shot_overrides'));
-        $this->assertTrue(VisualPromptPack::cap('reference_image'));
-        $this->assertFalse(VisualPromptPack::cap('nonexistent'));
+        $this->assertNull(config('visualstyle.v1'));
+        $this->assertDirectoryDoesNotExist(module_path('VisualStyle', 'prompts'));
         $this->assertSame(1, VisualPromptPack::version());
         $this->assertSame(40000, VisualPromptPack::limit('max_context_chars'));
-        $this->assertSame(0.2, VisualPromptPack::temperature('analyzer'));
-        $this->assertSame(0.4, VisualPromptPack::temperature('prompt_builder'));
-        $this->assertSame(0.7, VisualPromptPack::temperature('image'));
+
+        $suggestions = VisualPromptPack::dict('subject_rule_suggestions');
+        $this->assertIsArray($suggestions);
+        $this->assertNotEmpty($suggestions['preserve'] ?? []);
+        $this->assertNotEmpty($suggestions['forbidden'] ?? []);
+
+        $shots = VisualPromptPack::shotPresets();
+        $this->assertCount(5, $shots);
+        $this->assertSame('hero', $shots[0]['code'] ?? null);
+        $this->assertSame($shots, config('visualstyle.shot_presets'));
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: 2 vai trò system prompt không rỗng, role lạ trả rỗng
+     * CHỨC NĂNG: dnaSections + aspectRatios + dnaFields đọc chuẩn từ config
      * =====================================================================
      *
      * INPUT:
-     * - Config pack v1 với prompts.analyzer + prompts.prompt_builder.
+     * - Config visualstyle.dna_sections, aspect_ratios, dna_field.
      *
      * OUTPUT:
-     * - void; assertions role() đọc đúng, role lạ rỗng.
-     *
-     * SIDE EFFECT:
-     * - Đọc config trong bộ nhớ.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - AssertionFailedError nếu sai. Không mở transaction.
-     * =====================================================================
-     */
-    public function test_role_reads_analyzer_and_builder_prompts(): void
-    {
-        $analyzer = VisualPromptPack::role('analyzer');
-        $builder = VisualPromptPack::role('prompt_builder');
-
-        $this->assertNotSame('', $analyzer);
-        $this->assertNotSame('', $builder);
-        $this->assertStringContainsString('DNA nhiếp ảnh', $analyzer);
-        // prompt_builder là frame instruction ngắn cho prompt ảnh (tiếng Anh).
-        $this->assertStringContainsString('photograph', $builder);
-        $this->assertSame('', VisualPromptPack::role('writer'));
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Overlay specialty đè prompt_builder và giữ phần còn lại
-     * =====================================================================
-     *
-     * INPUT:
-     * - Config runtime specialties.thumbnail với prompts.prompt_builder riêng.
-     *
-     * OUTPUT:
-     * - void; assertions purpose='thumbnail' đọc prompt đè + analyzer giữ nguyên
-     *   + purpose=null đọc prompt base.
-     *
-     * SIDE EFFECT:
-     * - Ghi config runtime + xóa cache pack (flush trong setUp).
-     *
-     * EXCEPTION/TRANSACTION:
-     * - AssertionFailedError nếu sai. Không mở transaction.
-     * =====================================================================
-     */
-    public function test_specialties_overlay_deep_merges_for_purpose(): void
-    {
-        config([
-            'visualstyle.v1.specialties.thumbnail' => [
-                'prompts' => ['prompt_builder' => 'PROMPT THUMBNAIL RIÊNG'],
-            ],
-        ]);
-        VisualPromptPack::flush();
-
-        // Có purpose → prompt_builder bị đè, analyzer giữ nguyên.
-        $this->assertSame('PROMPT THUMBNAIL RIÊNG', VisualPromptPack::role('prompt_builder', 'thumbnail'));
-        $this->assertSame(VisualPromptPack::role('analyzer'), VisualPromptPack::role('analyzer', 'thumbnail'));
-
-        // Không purpose → prompt base.
-        $this->assertStringNotContainsString('PROMPT THUMBNAIL RIÊNG', VisualPromptPack::role('prompt_builder'));
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: dnaSections + aspectRatios mirror pack đúng thứ tự
-     * =====================================================================
-     *
-     * INPUT:
-     * - Config pack v1 với dna_sections + aspect_ratios.
-     *
-     * OUTPUT:
-     * - void; assertions khớp danh sách spec.
-     *
-     * SIDE EFFECT:
-     * - Đọc config trong bộ nhớ.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - AssertionFailedError nếu sai. Không mở transaction.
+     * - void; assertions khớp danh sách chuẩn.
      * =====================================================================
      */
     public function test_dna_sections_and_aspect_ratios_match_pack(): void
@@ -211,6 +112,15 @@ class VisualPromptPackTest extends TestCase
             VisualPromptPack::dnaSections(),
         );
         $this->assertSame(['16:9', '9:16', '1:1', '4:5'], VisualPromptPack::aspectRatios());
+
+        $dnaFields = VisualPromptPack::dnaFields();
+        $this->assertIsArray($dnaFields);
+        $this->assertSame(
+            ['composition', 'camera', 'lighting', 'environment', 'color_mood'],
+            array_keys($dnaFields),
+        );
+        $this->assertSame($dnaFields, config('visualstyle.dna_field'));
+        $this->assertSame($dnaFields, VisualPromptPack::dict('dna_fields'));
     }
 
     /* =====================================================================
@@ -243,7 +153,7 @@ class VisualPromptPackTest extends TestCase
         $this->assertSame('object', $schema['type']);
         $this->assertSame(
             ['composition', 'camera', 'lighting', 'environment', 'color_mood',
-                'subject_rules', 'style_constraints', 'confidence', 'taxonomy_suggestion'],
+                'subject_rules', 'style_constraints', 'style_summary', 'confidence', 'category_suggestions', 'tag_suggestions'],
             $schema['required'],
         );
         $this->assertFalse($schema['additionalProperties']);
@@ -262,6 +172,18 @@ class VisualPromptPackTest extends TestCase
         $shadowStyle = $schema['properties']['lighting']['properties']['shadow_style'];
         $this->assertSame('string', $shadowStyle['type']);
         $this->assertContains('soft', $shadowStyle['enum']);
+
+        // Trường mới photography_style, color_aesthetic & environment.setting heritage có mặt trong schema.
+        $photoStyle = $schema['properties']['camera']['properties']['photography_style'];
+        $this->assertSame('string', $photoStyle['type']);
+        $this->assertContains('travel_heritage', $photoStyle['enum']);
+
+        $setting = $schema['properties']['environment']['properties']['setting'];
+        $this->assertContains('heritage', $setting['enum']);
+
+        $colorAesthetic = $schema['properties']['color_mood']['properties']['color_aesthetic'];
+        $this->assertSame('string', $colorAesthetic['type']);
+        $this->assertContains('ancient_nostalgic', $colorAesthetic['enum']);
 
         // color_mood.palette_hex là mảng hex pattern tối thiểu 3 màu.
         $palette = $schema['properties']['color_mood']['properties']['palette_hex'];
@@ -383,6 +305,7 @@ class VisualPromptPackTest extends TestCase
             'color_mood'  => ['palette_hex' => ['#AABBCC', 'bad', '#DDEEFF'], 'temperature' => 'cool', 'contrast' => 'low', 'grade' => 'desaturated'],
             'subject_rules' => ['preserve' => ['face', 123], 'forbidden' => []],
             'style_constraints' => str_repeat('mô tả dài ', 80),
+            'style_summary' => '  ' . str_repeat('tổng quan ', 80),
             'confidence' => 1.8,
             'taxonomy_suggestion' => ['Tag 1', '', 'Tag 2'],
         ];
@@ -397,9 +320,10 @@ class VisualPromptPackTest extends TestCase
         // palette lọc hex hợp lệ, uppercase.
         $this->assertSame(['#AABBCC', '#DDEEFF'], $clean['color_mood']['palette_hex']);
 
-        // confidence kẹp 1.0; style_constraints cắt 500 ký tự; suggestion lọc rỗng.
+        // confidence kẹp 1.0; style_constraints & style_summary cắt 500 ký tự; suggestion lọc rỗng.
         $this->assertSame(1.0, $clean['confidence']);
         $this->assertLessThanOrEqual(500, mb_strlen($clean['style_constraints']));
+        $this->assertLessThanOrEqual(500, mb_strlen($clean['style_summary']));
         $this->assertSame(['Tag 1', 'Tag 2'], $clean['taxonomy_suggestion']);
         // preserve lọc giá trị không phải string.
         $this->assertSame(['face'], $clean['subject_rules']['preserve']);
@@ -472,6 +396,7 @@ class VisualPromptPackTest extends TestCase
             'color_mood'  => ['palette_hex' => ['#FFFFFF'], 'temperature' => 'neutral', 'contrast' => 'muted', 'grade' => 'pastel'],
             'subject_rules'      => ['preserve' => ['product_shape'], 'forbidden' => ['extra_fingers']],
             'style_constraints'  => 'Sạch, sáng, tối giản.',
+            'style_summary'      => 'Phong cách studio tối giản cho thương mại điện tử.',
             'confidence'         => 0.9,
             'taxonomy_suggestion'=> ['Bán lẻ'],
         ];
@@ -482,6 +407,7 @@ class VisualPromptPackTest extends TestCase
         $this->assertSame($dna['composition'], $out['composition']);
         $this->assertSame($dna['color_mood'], $out['color_mood']);
         $this->assertSame($dna['subject_rules'], $out['subject_rules']);
+        $this->assertSame($dna['style_summary'], $out['style_summary']);
         $this->assertSame(0.9, $out['confidence']);
         $this->assertSame($dna['taxonomy_suggestion'], $out['taxonomy_suggestion']);
         $this->assertSame($dna['composition'], $dto->group('composition'));
@@ -559,53 +485,5 @@ class VisualPromptPackTest extends TestCase
         } catch (AiGatewayException $e) {
             $this->assertSame('truncated_output', $e->errorCode());
         }
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: CompiledImagePromptDto + GenerationResultDto serialize đúng
-     * =====================================================================
-     *
-     * INPUT:
-     * - 2 DTO mẫu.
-     *
-     * OUTPUT:
-     * - void; assertions key snake_case, binary không xuất hiện trong serialize.
-     *
-     * SIDE EFFECT:
-     * - Dựng DTO trong bộ nhớ.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - AssertionFailedError nếu sai. Không mở transaction.
-     * =====================================================================
-     */
-    public function test_compiled_and_generation_dtos_serialize(): void
-    {
-        $compiled = new CompiledImagePromptDto(
-            prompt: 'A product on a table, low angle...',
-            negativePrompt: 'watermark, deformed_hands',
-            aspectRatio: '16:9',
-            referenceImages: [['mime' => 'image/png', 'data' => 'BASE64-X']],
-            layers: ['1_subject' => 'product', '2_style' => 'cinematic'],
-            purpose: 'thumbnail',
-        );
-
-        $arr = $compiled->toArray();
-        $this->assertSame('16:9', $arr['aspect_ratio']);
-        $this->assertSame(1, $arr['reference_count']); // binary không xuất hiện
-        $this->assertArrayNotHasKey('referenceImages', $arr);
-        $this->assertSame('thumbnail', $arr['purpose']);
-
-        $result = new GenerationResultDto(
-            mediaAssetId: 42,
-            previewUrl: 'http://localhost/media/42',
-            promptUsed: 'A product...',
-            aspectRatio: '16:9',
-            aiRunId: 'run-uuid-1',
-        );
-
-        $res = $result->toArray();
-        $this->assertSame(42, $res['media_asset_id']);
-        $this->assertSame('run-uuid-1', $res['ai_run_id']);
     }
 }

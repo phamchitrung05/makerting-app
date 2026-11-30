@@ -25,8 +25,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * - INPUT : Thuộc tính visual_style_shots và quan hệ Eloquent.
  * - OUTPUT: Model + scope + helper override.
  *
- * BỐI CẢNH SỬ DỤNG: VisualPromptBuilder đọc shot để lắp prompt 7 lớp và
- * sinh ảnh đúng tỷ lệ; controller CRUD quản lý shots theo style.
+ * BỐI CẢNH SỬ DỤNG: AI Agent `visual_style.art_director` đọc thông tin shot
+ * để áp dụng góc chụp/tỷ lệ khi sinh ảnh qua `media.generate_image`; controller
+ * CRUD quản lý shots theo style.
  * =====================================================================
  */
 class VisualStyleShot extends Model

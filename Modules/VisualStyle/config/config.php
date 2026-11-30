@@ -2,41 +2,28 @@
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Cấu hình chung module VisualStyle + chuyển phiên bản prompt.
+ * CHỨC NĂNG FILE: Cấu hình chung module VisualStyle.
  * =====================================================================
- * Giải mã ảnh thành DNA nhiếp ảnh 5 nhóm + góc chụp, ghép prompt 7 lớp
- * sinh ảnh đồng bộ thương hiệu. File này chỉ giữ SETUP CHUNG — toàn bộ
- * câu chữ prompt của từng phiên bản nằm gọn trong thư mục prompts/:
+ * Khai báo danh mục 5 nhóm DNA (`dna_sections`), tỷ lệ khung hình hỗ trợ
+ * (`aspect_ratios`), gợi ý quy tắc chủ thể (`subject_rule_suggestions`),
+ * cùng cấu hình giải mã Vision AI (`analysis`).
  *
- *   prompts/v1.php   → Prompt Pack V1 (đang dùng)
- *   prompts/v2.php   → (tương lai — copy v1.php, đổi pack_version, chỉnh chữ)
- *
- * Chọn phiên bản chạy bằng env VISUAL_STYLE_PROMPT_VERSION; bảng
- * `prompt_packs` map số phiên bản → key config. Code đọc pack qua
- * Modules\VisualStyle\Services\VisualPromptPack (một cửa, rẽ nhánh theo
- * capabilities). Truy cập bằng config('visualstyle.*')
- * (alias module = 'visualstyle').
+ * Định nghĩa chi tiết từng field của 5 nhóm DNA nằm tách riêng trong
+ * `config/dna_field.php` (`config('visualstyle.dna_field')`). Phần prompt
+ * hệ thống AI (`visual_style.dna_analyzer`, `visual_style.art_director`) được
+ * quản lý tập trung tại `Modules/AiAgentStudio`.
  * =====================================================================
  */
 
 return [
     'name' => 'VisualStyle',
 
-    /* ---------------------------------------------------------------------
-     * CHUYỂN PHIÊN BẢN PROMPT (Prompt Pack).
-     * `prompt_version` — số phiên bản hiện hành (env, mặc định 1).
-     * `prompt_packs`   — map số phiên bản → key config nạp từ prompts/.
-     * --------------------------------------------------------------------- */
+    /* Phiên bản schema DNA trả về trong API `/styles/options`. */
     'prompt_version' => (int) env('VISUAL_STYLE_PROMPT_VERSION', 1),
-    'prompt_packs' => [
-        1 => 'v1',
-        // 2 => 'v2',  // bỏ comment khi tạo prompts/v2.php
-    ],
-    'v1' => require __DIR__.'/../prompts/v1.php',
 
     /* ---------------------------------------------------------------------
-     * 5 NHÓM DNA BẮT BUỘC — mirror pack (dùng khi pack chưa nạp được).
-     * Định nghĩa chi tiết từng nhóm nằm trong prompt pack (v1.dna_fields).
+     * 5 NHÓM DNA BẮT BUỘC — định nghĩa chi tiết từng field nằm tại
+     * config/dna_field.php (`config('visualstyle.dna_field')`).
      * --------------------------------------------------------------------- */
     'dna_sections' => [
         'composition',
@@ -47,22 +34,49 @@ return [
     ],
 
     /* ---------------------------------------------------------------------
-     * TỶ LỆ KHUNG HÌNH HỖ TRỢ — mirror pack. Đồng bộ enum ShotAspectRatio.
+     * TỶ LỆ KHUNG HÌNH HỖ TRỢ — đồng bộ enum ShotAspectRatio.
      * --------------------------------------------------------------------- */
     'aspect_ratios' => ['16:9', '9:16', '1:1', '4:5'],
 
-    /* Giới hạn kích thước ảnh tham chiếu nạp vào Vision (base64) — byte.
-     * Vượt giới hạn nén lại hoặc từ chối (bảo vệ context + chi phí). */
+    /* ---------------------------------------------------------------------
+     * GỢI Ý NHANH CHO TAB QUY TẮC CHỦ THỂ (tiếng Việt — trả qua /styles/options).
+     * --------------------------------------------------------------------- */
+    'subject_rule_suggestions' => [
+        'preserve' => [
+            'Giữ rõ logo',
+            'Giữ nét khuôn mặt',
+            'Giữ đúng dáng sản phẩm',
+            'Chữ sắc nét',
+            'Màu sắc thương hiệu',
+            'Chất liệu bề mặt',
+        ],
+        'forbidden' => [
+            'Không watermark',
+            'Không biến dạng bàn tay',
+            'Không thừa ngón tay',
+            'Không chữ lỗi hoặc mờ',
+            'Không nền rối',
+            'Không da nhựa giả tạo',
+        ],
+    ],
+
+    /* ---------------------------------------------------------------------
+     * GỢI Ý GÓC CHỤP MẶC ĐỊNH THEO KÊNH đã tách sang config/shot_presets.php
+     * (`config('visualstyle.shot_presets')`).
+     * --------------------------------------------------------------------- */
+
+    /* Giới hạn kích thước ảnh tham chiếu và context nạp vào Vision Agent. */
     'analysis' => [
         'max_reference_bytes' => 8 * 1024 * 1024, // 8 MB
-        'retention_days'      => 0, // dna lưu vĩnh viễn trên visual_styles
+        'max_context_chars'   => 40000,           // giới hạn ký tự đầu vào Agent
+        'retention_days'      => 0,               // dna lưu vĩnh viễn trên visual_styles
         'job' => [
             'timeout' => 300,
             'tries'   => 2,
         ],
     ],
 
-    /* Giới hạn sinh ảnh (mặc định dùng pack limits cho prompt). */
+    /* Cấu hình mặc định khi tạo tài nguyên hiển thị cho Visual Style. */
     'generation' => [
         'default_aspect_ratio' => '16:9',
         'folder'               => 'root',

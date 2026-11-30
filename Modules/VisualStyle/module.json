@@ -1,7 +1,7 @@
 {
     "name": "VisualStyle",
     "alias": "visualstyle",
-    "description": "Giải mã ảnh thành DNA nhiếp ảnh 5 nhóm + góc chụp, ghép prompt 7 lớp sinh ảnh đồng bộ thương hiệu.",
+    "description": "Giải mã ảnh thành DNA phong cách 5 nhóm + góc chụp cho AI Agent điều phối sinh ảnh đồng bộ thương hiệu.",
     "keywords": [],
     "priority": 30,
     "providers": [

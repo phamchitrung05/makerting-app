@@ -2,69 +2,49 @@
 
 namespace Modules\VisualStyle\Services;
 
+use Illuminate\Support\Facades\Auth;
+use Laravel\Ai\Contracts\Files\StorableFile;
+use Laravel\Ai\Files\Base64Image;
+use Laravel\Ai\Files\File;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
+use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
+use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
+use Modules\AiAgentStudio\Services\AgentPresetSyncService;
+use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\CoreAi\Models\AiRun;
 use Modules\Media\Contracts\MediaUsageServiceContract;
-use Modules\CoreAi\Contracts\CoreAiGatewayContract;
-use Modules\CoreAi\DTOs\AiStructuredRequest;
-use Modules\CoreAi\DTOs\AiStructuredResponse;
+use Modules\Taxonomy\Models\Category;
+use Modules\Taxonomy\Models\Tag;
+use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\DTOs\ImageDnaDto;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Vision Analyzer — giải mã ảnh tham chiếu thành DNA 5 nhóm.
+ * CHỨC NĂNG FILE: Vision Analyzer — giải mã ảnh tham chiếu qua AI Agent
+ * (`visual_style.dna_analyzer`) thành DNA 5 nhóm.
  * =====================================================================
  *
  * Nhận `media_asset_id` của ảnh tham chiếu:
  *   1. Đọc stream qua `MediaUsageServiceContract::openReadStream` (không
  *      ghép đường dẫn disk — chuẩn giao tiếp liên module §4.1.3).
- *   2. Base64 hóa thành attachment Vision.
- *   3. Gọi `CoreAiGatewayContract::executeStructured` với system prompt từ
- *      `VisualPromptPack::role('analyzer')` + JSON Schema strict của
- *      `VisualStyleDnaDefinition::schema()`.
- *   4. Kiểm tra hoàn tất đầu ra (`requireComplete`), chuẩn hóa DNA
- *      (`normalizeDna`), lọc taxonomy_suggestion theo scope 'visual_style'.
- *   5. Trả `ImageDnaDto` + diagnostics (model, tokens, ai_run_id).
- *
- * Service chạy ĐỒNG BỘ — queue job (T4) mới dispatch nó. KHÔNG tự ghi
- * `visual_styles` (caller quyết định), KHÔNG gọi AI provider trực tiếp.
- *
- * CÁC HÀM/METHOD TRONG FILE:
- * - analyzeMedia(): Analyze từ media_asset_id → ImageDnaDto + diagnostics.
- * - analyzeDna(): Analyze từ attachment có sẵn (đơn vị test/nội bộ).
- * - buildAttachment(): stream → base64 attachment chuẩn Vision.
- * - filterTaxonomySuggestion(): lọc tag/category thuộc scope visual_style.
- *
- * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : MediaAsset id (hoặc attachment), channel_group_id tùy chọn.
- * - OUTPUT: ImageDnaDto + diagnostics array — không ghi DB.
- *
- * BỐI CẢNH SỬ DỤNG: AnalyzeVisualStyleJob gọi analyzeMedia(); test mock
- * gateway gọi analyzeDna().
+ *   2. Đóng gói `Laravel\Ai\Files\Base64Image` làm attachment Vision.
+ *   3. Bảo đảm System Agent `visual_style.dna_analyzer` đã đồng bộ trong
+ *      bảng `ai_agents` (tôn trọng prompt/model Admin đã chỉnh trên Studio).
+ *   4. Gọi `AgentStudioRunner::runSync()` để chạy Vision AI + Structured
+ *      Output theo schema của `VisualStyleDnaDefinition::schema()`.
+ *   5. Chuẩn hóa DNA (`normalizeDna`), lọc taxonomy_suggestion theo scope
+ *      'visual_style' và trả `ImageDnaDto` + diagnostics.
  * =====================================================================
  */
 class VisualStyleAnalyzerService
 {
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Khởi tạo service với gateway AI và media usage service
-     * =====================================================================
-     *
-     * INPUT:
-     * - CoreAiGatewayContract $ai — cổng gọi AI duy nhất (module 8).
-     * - MediaUsageServiceContract $media — đọc stream file tham chiếu.
-     *
-     * OUTPUT:
-     * - Instance giữ các dependency theo chữ ký.
-     *
-     * SIDE EFFECT:
-     * - Gán thuộc tính trong bộ nhớ; không gọi AI hoặc ghi DB.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Không có.
-     * =====================================================================
-     */
     public function __construct(
-        protected readonly CoreAiGatewayContract $ai,
+        protected readonly AgentStudioRunner $runner,
         protected readonly MediaUsageServiceContract $media,
+        protected readonly AgentPresetRegistry $presetRegistry,
+        protected readonly AgentPresetSyncService $presetSync,
     ) {}
 
     /**
@@ -72,119 +52,176 @@ class VisualStyleAnalyzerService
      * CHỨC NĂNG: Giải mã ảnh tham chiếu (media_asset_id) thành DNA 5 nhóm
      * =====================================================================
      *
-     * Chi tiết triển khai:
-     * =====================================================================
-     * 1. Đọc stream file ảnh qua openReadStream → base64 attachment.
-     * 2. Gọi analyzeDna() — phần lõi dùng chung với test.
-     * 3. Đọc max_reference_bytes từ config('visualstyle.analysis') để chặn
-     *    ảnh quá lớn trước khi base64 (bảo vệ context + chi phí AI).
-     * =====================================================================
-     *
      * INPUT:
      * - int $mediaAssetId — MediaAsset ảnh tham chiếu (slot visual_style.reference).
-     * - ?int $channelGroupId — ngữ cảnh nhóm kênh (chỉ dùng cho audit).
+     * - ?int $channelGroupId — ngữ cảnh nhóm kênh.
+     * - ?int $userId — người khởi tạo (tùy chọn).
      *
      * OUTPUT:
-     * - array{dna: ImageDnaDto, diagnostics: array{ai_run_id, model, tokens, provider}}
-     *
-     * SIDE EFFECT:
-     * - Đọc file media; gọi gateway AI (ghi AiRun/AiUsageLog phía CoreAi).
-     *
-     * EXCEPTION/TRANSACTION:
-     * - RuntimeException khi asset không có file/disk đọc lỗi.
-     * - AiGatewayException/AiValidationException khi provider lỗi hoặc JSON
-     *   không khớp schema. Không mở transaction.
+     * - array{dna: ImageDnaDto, diagnostics: array}
      * =====================================================================
      */
-    public function analyzeMedia(int $mediaAssetId, ?int $channelGroupId = null): array
+    public function analyzeMedia(int $mediaAssetId, ?int $channelGroupId = null, ?int $userId = null): array
     {
         $attachment = $this->buildAttachment($mediaAssetId);
 
-        return $this->analyzeDna($attachment, $channelGroupId);
+        return $this->analyzeDna($attachment, $channelGroupId, $userId);
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Lõi giải mã — gọi Vision AI qua gateway với schema strict
-     * =====================================================================
-     *
-     * Chi tiết triển khai:
-     * =====================================================================
-     * - System prompt: VisualPromptPack::role('analyzer') (temperature 0.2).
-     * - User prompt: JSON-encoded task description kèm channelGroupId ngữ cảnh.
-     * - Schema: VisualStyleDnaDefinition::schema() — 5 nhóm + phụ trợ.
-     * - requireComplete: chặn output bị cắt coi như kết quả.
-     * - normalizeDna: lọc key lạ/giá trị sai enum → chỉ lưu phần hợp lệ.
-     * - filterTaxonomySuggestion: chỉ nhận tag/category có thật thuộc scope
-     *   'visual_style' (không tự tạo taxonomy).
+     * CHỨC NĂNG: Lõi giải mã — gọi Agent `visual_style.dna_analyzer` với schema strict
      * =====================================================================
      *
      * INPUT:
-     * - array $attachment — ['mime' => ..., 'data' => base64].
+     * - array{mime?: string, data: string}|Base64Image|File $attachment — ảnh đầu vào.
      * - ?int $channelGroupId — ngữ cảnh nhóm kênh.
+     * - ?int $userId — người khởi tạo (tùy chọn).
      *
      * OUTPUT:
-     * - array{dna: ImageDnaDto, diagnostics: array} như analyzeMedia.
-     *
-     * SIDE EFFECT:
-     * - Gọi gateway (ghi AiRun + AiUsageLog phía CoreAi).
+     * - array{dna: ImageDnaDto, diagnostics: array}
      *
      * EXCEPTION/TRANSACTION:
-     * - AiGatewayException khi bị cắt/truncated_output; AiValidationException
-     *   khi JSON không khớp schema. Không mở transaction.
+     * - AiGatewayException khi Agent tắt / thiếu model Vision / đầu ra JSON không hợp lệ.
      * =====================================================================
      */
-    public function analyzeDna(array $attachment, ?int $channelGroupId = null): array
+    public function analyzeDna(array|Base64Image|File $attachment, ?int $channelGroupId = null, ?int $userId = null): array
     {
-        $system = VisualPromptPack::role('analyzer');
-        $temperature = VisualPromptPack::temperature('analyzer');
+        $agent = $this->ensureAnalyzerAgent();
+
+        $availableCategories = $this->listAvailableTaxonomyNames(Category::class);
+        $availableTags = $this->listAvailableTaxonomyNames(Tag::class);
 
         $userPayload = [
-            'task'            => 'analyze_reference_image',
-            'channel_group_id'=> $channelGroupId,
-            'instructions'    => 'Bắt buộc điền đầy đủ giá trị cho tất cả các trường trong 5 nhóm DNA theo schema, không để trống hay trả null.',
+            'task' => 'analyze_reference_image',
+            'channel_group_id' => $channelGroupId,
+            'available_categories' => $availableCategories,
+            'available_tags' => $availableTags,
+            'instructions' => 'Analyze the attached reference image and return complete JSON DNA covering all 5 sections plus style_summary, category_suggestions, and tag_suggestions strictly matching the configured schema.',
         ];
         $userPrompt = VisualPromptPack::json($userPayload);
 
-        VisualPromptPack::checkContext($system, $userPrompt);
+        VisualPromptPack::checkContext((string) $agent->system_prompt, $userPrompt);
 
-        $request = new AiStructuredRequest(
-            messages: [
-                ['role' => 'system', 'content' => $system],
-                ['role' => 'user', 'content' => $userPrompt],
-            ],
-            schema: VisualStyleDnaDefinition::schema(),
-            attachments: [$attachment],
-            options: ['temperature' => $temperature],
-            module: 'visual-style',
+        $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
+        $sdkAttachment = $this->toSdkAttachment($attachment);
+
+        $startedAt = microtime(true);
+        $result = $this->runner->runSync(new AgentRunInputDto(
+            agentCodeOrId: $agent->code,
+            prompt: $userPrompt,
+            attachments: [$sdkAttachment],
+            context: new AgentExecutionContext(
+                userId: is_numeric($resolvedUserId) ? (int) $resolvedUserId : null,
+                channelGroupId: $channelGroupId,
+            ),
             operation: 'analyze-dna',
-        );
+        ));
+        $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
-        /** @var AiStructuredResponse $response */
-        $response = $this->ai->executeStructured($request);
-        VisualPromptPack::requireComplete($response);
+        $raw = is_array($result->structuredData) ? $result->structuredData : [];
+        if ($raw === [] && trim($result->text) !== '') {
+            $decoded = json_decode($result->text, true);
+            if (is_array($decoded)) {
+                $raw = $decoded;
+            }
+        }
 
-        $raw = is_array($response->data ?? null) ? $response->data : [];
+        if ($raw === []) {
+            throw AiGatewayException::withCode(
+                'truncated_output',
+                'Agent giải mã DNA không trả về dữ liệu JSON hợp lệ.'
+            );
+        }
+
         $normalized = VisualStyleDnaDefinition::normalizeDna($raw);
+        $normalized['category_suggestions'] = $this->normalizeTaxonomyBucket(
+            is_array($normalized['category_suggestions'] ?? null) ? $normalized['category_suggestions'] : [],
+            Category::class,
+            3,
+        );
+        $normalized['tag_suggestions'] = $this->normalizeTaxonomyBucket(
+            is_array($normalized['tag_suggestions'] ?? null) ? $normalized['tag_suggestions'] : [],
+            Tag::class,
+            5,
+        );
         $normalized['taxonomy_suggestion'] = $this->filterTaxonomySuggestion(
             is_array($normalized['taxonomy_suggestion'] ?? null) ? $normalized['taxonomy_suggestion'] : [],
         );
 
+        $aiRun = $result->aiRunId ? AiRun::query()->find($result->aiRunId) : null;
+        $aiDiagnostics = is_array($aiRun?->diagnostics_json) ? $aiRun->diagnostics_json : [];
+        $aiSnapshot = is_array($aiRun?->connection_snapshot_json) ? $aiRun->connection_snapshot_json : [];
+
         $diagnostics = [
-            'ai_run_id' => $this->ai->lastRun()?->id,
-            'model'     => $response->remoteModelId,
-            'provider'  => $response->providerKey,
-            'tokens'    => [
-                'input'  => $response->usage['input_tokens'] ?? $response->usage['prompt_tokens'] ?? null,
-                'output' => $response->usage['output_tokens'] ?? $response->usage['completion_tokens'] ?? null,
+            'ai_run_id' => $result->aiRunId,
+            'execution_id' => $result->executionId,
+            'agent_code' => $result->agentCode,
+            'model' => $aiDiagnostics['model']
+                ?? $aiSnapshot['remote_model_id']
+                ?? $agent->model?->remote_model_id,
+            'provider' => $aiDiagnostics['provider']
+                ?? $aiSnapshot['provider_key']
+                ?? $agent->provider?->key,
+            'tokens' => [
+                'input' => $result->usage['input_tokens'] ?? null,
+                'output' => $result->usage['output_tokens'] ?? null,
             ],
-            'latency_ms' => $response->latencyMs,
+            'latency_ms' => $aiDiagnostics['latency_ms'] ?? $elapsedMs,
         ];
 
         return [
-            'dna'         => ImageDnaDto::fromArray($normalized),
+            'dna' => ImageDnaDto::fromArray($normalized),
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Bảo đảm System Agent `visual_style.dna_analyzer` tồn tại trong DB
+     * (tôn trọng prompt/model Admin đã chỉnh sửa trong AiAgentStudio).
+     */
+    protected function ensureAnalyzerAgent(): AiAgent
+    {
+        $existing = AiAgent::query()->where('code', VisualStyleDnaAnalyzerPreset::CODE)->first();
+        if ($existing !== null) {
+            if ($existing->output_schema_json === null) {
+                $preset = $this->presetRegistry->get(VisualStyleDnaAnalyzerPreset::CODE);
+                if ($preset !== null) {
+                    return $this->presetSync->syncOne($preset, overwriteCustomized: false);
+                }
+            }
+
+            $latestSchema = VisualStyleDnaDefinition::schema();
+            if ($existing->output_schema_json !== $latestSchema) {
+                $existing->forceFill([
+                    'output_schema_json' => $latestSchema,
+                ])->save();
+            }
+
+            return $existing;
+        }
+
+        $preset = $this->presetRegistry->get(VisualStyleDnaAnalyzerPreset::CODE);
+        if ($preset !== null) {
+            return $this->presetSync->syncOne($preset, overwriteCustomized: false);
+        }
+
+        return $this->runner->resolveAgent(VisualStyleDnaAnalyzerPreset::CODE);
+    }
+
+    /**
+     * CHỨC NĂNG: Chuyển attachment mảng `['mime','data']` sang `Laravel\Ai\Files\Base64Image`.
+     */
+    protected function toSdkAttachment(array|Base64Image|File $attachment): Base64Image|File|StorableFile
+    {
+        if ($attachment instanceof Base64Image || $attachment instanceof File) {
+            return $attachment;
+        }
+
+        $data = (string) ($attachment['data'] ?? '');
+        $mime = ! empty($attachment['mime']) ? (string) $attachment['mime'] : 'image/png';
+
+        return new Base64Image($data, $mime);
     }
 
     /**
@@ -282,6 +319,99 @@ class VisualStyleAnalyzerService
      * - Không mở transaction.
      * =====================================================================
      */
+    /**
+     * CHỨC NĂNG: Liệt kê tên Category hoặc Tag khả dụng trong scope `visual_style` / dùng chung (`null`)
+     * để truyền ngữ cảnh cho Vision AI ưu tiên tái sử dụng taxonomy sẵn có.
+     *
+     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $modelClass
+     * @return list<string>
+     */
+    protected function listAvailableTaxonomyNames(string $modelClass): array
+    {
+        return $modelClass::query()
+            ->where(function ($q) {
+                $q->whereNull('scope')->orWhere('scope', 'visual_style');
+            })
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->limit(100)
+            ->pluck('name')
+            ->filter(static fn ($name) => is_string($name) && trim($name) !== '')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa danh sách gợi ý Category hoặc Tag do Vision AI đề xuất:
+     * - Khớp hoa/thường theo bản ghi hiện có trong scope `visual_style` hoặc `null`.
+     * - Loại bỏ tên chỉ thuộc scope module khác (tránh rò taxonomy chéo module).
+     * - Giữ lại gợi ý mới hợp lệ (không cắt rỗng khi DB chưa có dữ liệu), khử trùng và giới hạn số lượng.
+     *
+     * @param  array<int, mixed>  $suggestions
+     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $modelClass
+     * @return list<string>
+     */
+    protected function normalizeTaxonomyBucket(array $suggestions, string $modelClass, int $limit): array
+    {
+        $cleaned = array_values(array_filter(
+            array_map(static fn ($t) => is_string($t) ? trim($t) : '', $suggestions),
+            static fn ($t) => $t !== '',
+        ));
+
+        if ($cleaned === [] || $limit <= 0) {
+            return [];
+        }
+
+        $inScopeMap = [];
+        $inScopeNames = $modelClass::query()
+            ->where(function ($q) {
+                $q->whereNull('scope')->orWhere('scope', 'visual_style');
+            })
+            ->pluck('name');
+        foreach ($inScopeNames as $name) {
+            if (is_string($name) && trim($name) !== '') {
+                $inScopeMap[mb_strtolower(trim($name))] = trim($name);
+            }
+        }
+
+        $otherScopeMap = [];
+        $otherScopeNames = $modelClass::query()
+            ->whereNotNull('scope')
+            ->where('scope', '!=', 'visual_style')
+            ->pluck('name');
+        foreach ($otherScopeNames as $name) {
+            if (is_string($name) && trim($name) !== '') {
+                $otherScopeMap[mb_strtolower(trim($name))] = true;
+            }
+        }
+
+        $result = [];
+        $seen = [];
+        foreach ($cleaned as $item) {
+            $low = mb_strtolower($item);
+            if (isset($seen[$low])) {
+                continue;
+            }
+
+            if (isset($inScopeMap[$low])) {
+                $result[] = $inScopeMap[$low];
+                $seen[$low] = true;
+            } elseif (! isset($otherScopeMap[$low])) {
+                $result[] = $item;
+                $seen[$low] = true;
+            }
+
+            if (count($result) >= $limit) {
+                break;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * CHỨC NĂNG: Giữ lại `taxonomy_suggestion` khớp DB để tương thích ngược schema cũ.
+     */
     protected function filterTaxonomySuggestion(array $suggestions): array
     {
         $suggestions = array_values(array_filter(
@@ -295,25 +425,8 @@ class VisualStyleAnalyzerService
 
         $lower = array_map('mb_strtolower', $suggestions);
 
-        // Category: scope 'visual_style' + scope dùng chung (NULL).
-        $categoryNames = \Modules\Taxonomy\Models\Category::query()
-            ->where(function ($q) {
-                $q->whereNull('scope')->orWhere('scope', 'visual_style');
-            })
-            ->get(['name'])
-            ->pluck('name')
-            ->map(static fn ($n) => mb_strtolower($n))
-            ->all();
-
-        // Tag: scope 'visual_style' + scope dùng chung (NULL).
-        $tagNames = \Modules\Taxonomy\Models\Tag::query()
-            ->where(function ($q) {
-                $q->whereNull('scope')->orWhere('scope', 'visual_style');
-            })
-            ->get(['name'])
-            ->pluck('name')
-            ->map(static fn ($n) => mb_strtolower($n))
-            ->all();
+        $categoryNames = array_map('mb_strtolower', $this->listAvailableTaxonomyNames(Category::class));
+        $tagNames = array_map('mb_strtolower', $this->listAvailableTaxonomyNames(Tag::class));
 
         $known = array_flip(array_merge($categoryNames, $tagNames));
 

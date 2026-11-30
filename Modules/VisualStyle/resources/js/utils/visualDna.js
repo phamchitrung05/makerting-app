@@ -1,11 +1,11 @@
 /* eslint-disable camelcase */
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Bộ tiện ích chuẩn hóa, đọc nhãn từ Backend (`v1.php`)
+ * CHỨC NĂNG FILE: Bộ tiện ích chuẩn hóa, đọc nhãn từ Backend (`config/dna_field.php`)
  * và preview cho DNA ảnh 5 nhóm của module VisualStyle.
  * =====================================================================
  *
- * Nguồn dữ liệu duy nhất (Single Source of Truth) nằm ở Backend `prompts/v1.php`
+ * Nguồn dữ liệu duy nhất (Single Source of Truth) nằm ở Backend `config/dna_field.php`
  * (`dna_fields` trả qua `GET /v1/admin/visual-style/styles/options`):
  * - `dnaSectionLabel()`          : đọc tên nhóm DNA từ Backend, có fallback.
  * - `dnaFieldLabel()`            : đọc tên field DNA từ Backend, có fallback.
@@ -15,7 +15,7 @@
  * - `hydrateDnaFromApi()`        : nạp `dna_json` từ API vào form (xử lý null/partial an toàn).
  * - `serializeDnaForApi()`       : chuẩn hóa DNA từ form thành payload sạch gửi Backend.
  * - `confidenceToPercent()`      : quy đổi confidence (0..1 hoặc 0..100) sang % (0..100).
- * - `buildClientPromptPreview()` : ghép chuỗi xem trước Prompt 7 lớp khi chỉnh tay.
+ * - `buildClientPromptPreview()` : ghép chuỗi tóm tắt DNA 5 phân vùng khi chỉnh tay.
  * - `toSlugFallback()`           : chuẩn hóa chuỗi tiếng Việt sang slug kebab-case dự phòng.
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
@@ -85,6 +85,7 @@ export function createEmptyDna() {
     camera: {
       lens_type: null,
       shot_medium: null,
+      photography_style: null,
       perspective: null,
     },
     lighting: {
@@ -102,13 +103,17 @@ export function createEmptyDna() {
       temperature: null,
       contrast: null,
       grade: null,
+      color_aesthetic: null,
     },
     subject_rules: {
       preserve: [],
       forbidden: [],
     },
     style_constraints: '',
+    style_summary: '',
     confidence: null,
+    category_suggestions: [],
+    tag_suggestions: [],
     taxonomy_suggestion: [],
   }
 }
@@ -140,6 +145,7 @@ export function hydrateDnaFromApi(raw) {
     camera: {
       lens_type: raw.camera?.lens_type ?? null,
       shot_medium: raw.camera?.shot_medium ?? null,
+      photography_style: raw.camera?.photography_style ?? null,
       perspective: raw.camera?.perspective ?? null,
     },
     lighting: {
@@ -157,6 +163,7 @@ export function hydrateDnaFromApi(raw) {
       temperature: raw.color_mood?.temperature ?? null,
       contrast: raw.color_mood?.contrast ?? null,
       grade: raw.color_mood?.grade ?? null,
+      color_aesthetic: raw.color_mood?.color_aesthetic ?? null,
     },
     subject_rules: {
       preserve: Array.isArray(raw.subject_rules?.preserve)
@@ -167,9 +174,18 @@ export function hydrateDnaFromApi(raw) {
         : [],
     },
     style_constraints: typeof raw.style_constraints === 'string' ? raw.style_constraints : '',
+    style_summary: typeof raw.style_summary === 'string' ? raw.style_summary : '',
     confidence: raw.confidence !== undefined && raw.confidence !== null && !Number.isNaN(Number(raw.confidence))
       ? Number(raw.confidence)
       : null,
+    category_suggestions: Array.isArray(raw.category_suggestions)
+      ? raw.category_suggestions.filter(v => typeof v === 'string' && v.trim())
+      : [],
+    tag_suggestions: Array.isArray(raw.tag_suggestions)
+      ? raw.tag_suggestions.filter(v => typeof v === 'string' && v.trim())
+      : (Array.isArray(raw.taxonomy_suggestion)
+        ? raw.taxonomy_suggestion.filter(v => typeof v === 'string' && v.trim())
+        : []),
     taxonomy_suggestion: Array.isArray(raw.taxonomy_suggestion)
       ? raw.taxonomy_suggestion.filter(v => typeof v === 'string' && v.trim())
       : [],
@@ -196,6 +212,7 @@ export function serializeDnaForApi(formDna) {
 
   const backdrop = String(dna.environment?.backdrop || '').trim()
   const constraints = String(dna.style_constraints || '').trim()
+  const summary = String(dna.style_summary || '').trim()
 
   return {
     composition: {
@@ -207,6 +224,7 @@ export function serializeDnaForApi(formDna) {
     camera: {
       lens_type: cleanEnum(dna.camera?.lens_type),
       shot_medium: cleanEnum(dna.camera?.shot_medium),
+      photography_style: cleanEnum(dna.camera?.photography_style),
       perspective: cleanEnum(dna.camera?.perspective),
     },
     lighting: {
@@ -224,15 +242,19 @@ export function serializeDnaForApi(formDna) {
       temperature: cleanEnum(dna.color_mood?.temperature),
       contrast: cleanEnum(dna.color_mood?.contrast),
       grade: cleanEnum(dna.color_mood?.grade),
+      color_aesthetic: cleanEnum(dna.color_mood?.color_aesthetic),
     },
     subject_rules: {
       preserve: cleanList(dna.subject_rules?.preserve).slice(0, 12),
       forbidden: cleanList(dna.subject_rules?.forbidden).slice(0, 12),
     },
     style_constraints: constraints,
+    style_summary: summary,
     confidence: dna.confidence !== null && dna.confidence !== undefined
       ? Math.min(1, Math.max(0, Number(dna.confidence)))
       : null,
+    category_suggestions: cleanList(dna.category_suggestions).slice(0, 3),
+    tag_suggestions: cleanList(dna.tag_suggestions).slice(0, 5),
     taxonomy_suggestion: cleanList(dna.taxonomy_suggestion).slice(0, 5),
   }
 }
@@ -279,9 +301,9 @@ export function confidenceToPercent(confidence) {
 }
 
 /*
- * CHỨC NĂNG: Ghép chuỗi xem trước Prompt 7 lớp đọc tự nhiên từ dữ liệu form hiện tại.
+ * CHỨC NĂNG: Ghép chuỗi tóm tắt DNA 5 phân vùng đọc tự nhiên từ dữ liệu form hiện tại.
  * INPUT: dna (Object), styleName (string), negativePrompt (string), dnaFields (Object|null).
- * OUTPUT: string mô tả prompt xem trước.
+ * OUTPUT: string mô tả tóm tắt xem trước.
  */
 export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '', dnaFields = null) {
   const parts = []
@@ -297,6 +319,7 @@ export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '
     parts.push(`${dnaSectionLabel(dnaFields, 'composition', 'Bố cục')}: ${comp.join(', ')}`)
 
   const cam = [
+    dnaValueLabel('camera', 'photography_style', dna?.camera?.photography_style, dnaFields),
     dnaValueLabel('camera', 'shot_medium', dna?.camera?.shot_medium, dnaFields),
     dnaValueLabel('camera', 'lens_type', dna?.camera?.lens_type, dnaFields),
     dnaValueLabel('camera', 'perspective', dna?.camera?.perspective, dnaFields),
@@ -326,6 +349,7 @@ export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '
   const palette = Array.isArray(dna?.color_mood?.palette_hex) ? dna.color_mood.palette_hex : []
 
   const color = [
+    dnaValueLabel('color_mood', 'color_aesthetic', dna?.color_mood?.color_aesthetic, dnaFields),
     dnaValueLabel('color_mood', 'temperature', dna?.color_mood?.temperature, dnaFields),
     dnaValueLabel('color_mood', 'contrast', dna?.color_mood?.contrast, dnaFields),
     dnaValueLabel('color_mood', 'grade', dna?.color_mood?.grade, dnaFields),
@@ -333,7 +357,7 @@ export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '
   ].filter(Boolean)
 
   if (color.length)
-    parts.push(`${dnaSectionLabel(dnaFields, 'color_mood', 'Màu sắc')}: ${color.join(', ')}`)
+    parts.push(`${dnaSectionLabel(dnaFields, 'color_mood', 'Màu sắc & Hơi hướng ảnh')}: ${color.join(', ')}`)
 
   const constraints = String(dna?.style_constraints || '').trim()
   if (constraints)

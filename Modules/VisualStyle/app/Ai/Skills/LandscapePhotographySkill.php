@@ -71,18 +71,18 @@ class LandscapePhotographySkill implements StudioSkillContract
 - **Độ sâu trường ảnh (`deep`):** Phong cảnh chuẩn ưu tiên sắc nét sâu từ tiền cảnh tới vô cực (khẩu độ giả lập f/8 – f/16), chỉ dùng `shallow_dof` khi nhấn chi tiết thiên nhiên cận cảnh.
 
 ## 2. Ánh sáng & Thời khắc (Lighting & Time of Day)
-- **Golden Hour (Giờ vàng — bình minh / hoàng hôn):** Ánh sáng xiên góc thấp (`side_45` hoặc `rim_backlight`), tạo bóng đổ dài nổi khối địa hình, sắc ấm vàng cam dịu.
-- **Blue Hour (Giờ xanh — trước bình minh / sau hoàng hôn):** Bầu trời xanh lam trầm dịu, cân bằng hài hòa với ánh đèn phố/nhà gỗ ấm (`warm` + `cool` contrast).
-- **Dramatic / Stormy Light (`dramatic_rim` / `high_contrast`):** Tia nắng xuyên mây (crepuscular rays / God rays) chiếu rọi có chọn lọc lên sườn núi hoặc mặt biển.
+- **Golden Hour (Giờ vàng — bình minh / hoàng hôn, `warm_golden`):** Ánh sáng xiên góc thấp (`natural` hoặc `backlight` / `rim_light`), tạo bóng đổ dài nổi khối địa hình (`long_cast`), sắc ấm vàng cam dịu.
+- **Blue Hour (Giờ xanh — trước bình minh / sau hoàng hôn, `moody_cinematic`):** Bầu trời xanh lam trầm dịu, cân bằng hài hòa với ánh đèn phố/nhà gỗ ấm (`warm` + `cool` contrast).
+- **Dramatic / Stormy Light (`rim_light` / `hard_dramatic`):** Tia nắng xuyên mây (crepuscular rays / God rays) chiếu rọi có chọn lọc lên sườn núi hoặc mặt biển.
 - **Soft Overcast (`soft_diffused`):** Mây phủ nhẹ giúp màu lá xanh và đá ẩm bão hòa tự nhiên, không cháy sáng.
 
 ## 3. Khí quyển & Lớp không gian (Atmosphere)
 - Tận dụng **Atmospheric Perspective**: các lớp núi/đồi càng xa càng nhạt và ngả lam/xám nhẹ nhờ `haze`, `volumetric_fog` hoặc sương sớm là mặt nước để tách lớp chiều sâu 3D tự nhiên.
 
 ## 4. Ống kính & Kỹ thuật màn trập (Camera & Optics)
-- **`wide_angle` (14–24mm):** Mở rộng không gian hùng vĩ, phóng đại tiền cảnh gần sát mặt đất, phù hợp `low_angle` hoặc `eye_level`.
-- **`standard_50` / 35mm:** Góc nhìn chân thực, cân bằng giữa chủ thể kiến trúc và cảnh quan xung quanh.
-- **`telephoto` (70–200mm):** Nén phối cảnh (compression), làm dãy núi phía sau trông đồ sộ ngay sát chủ thể trung cảnh, cô lập chi tiết ánh sáng trên đỉnh đồi.
+- **`24mm` (Góc rộng):** Mở rộng không gian hùng vĩ, phóng đại tiền cảnh gần sát mặt đất, phù hợp `low_angle` hoặc `eye_level`.
+- **`35mm` / `50mm`:** Góc nhìn chân thực, cân bằng giữa chủ thể kiến trúc và cảnh quan xung quanh.
+- **`85mm` / `135mm` (Tele nén nền):** Nén phối cảnh (compression), làm dãy núi phía sau trông đồ sộ ngay sát chủ thể trung cảnh, cô lập chi tiết ánh sáng trên đỉnh đồi.
 - **Long exposure (phơi sáng dài):** Khi có thác nước, sóng biển hoặc mây trôi nhanh — mô tả mặt nước mịn như lụa, giữ đá tiền cảnh sắc nét.
 
 ## 5. Màu sắc & Kiểm soát chất ảnh (Color Mood & Anti-Artificial Rules)

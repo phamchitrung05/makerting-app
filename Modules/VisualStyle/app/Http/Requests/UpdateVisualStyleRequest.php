@@ -65,6 +65,8 @@ class UpdateVisualStyleRequest extends FormRequest
             'is_enabled'                       => ['sometimes', 'boolean'],
             'category_ids'                     => ['sometimes', 'nullable', 'array'],
             'category_ids.*'                   => ['integer', 'exists:categories,id'],
+            'new_categories'                   => ['sometimes', 'nullable', 'array'],
+            'new_categories.*'                 => ['string', 'max:100'],
             'tag_ids'                          => ['sometimes', 'nullable', 'array'],
             'tag_ids.*'                        => ['integer', 'exists:tags,id'],
             'new_tags'                         => ['sometimes', 'nullable', 'array'],

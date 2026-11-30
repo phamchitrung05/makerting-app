@@ -66,6 +66,8 @@ class StoreVisualStyleRequest extends FormRequest
             'is_enabled'                       => ['nullable', 'boolean'],
             'category_ids'                     => ['nullable', 'array'],
             'category_ids.*'                   => ['integer', 'exists:categories,id'],
+            'new_categories'                   => ['nullable', 'array'],
+            'new_categories.*'                 => ['string', 'max:100'],
             'tag_ids'                          => ['nullable', 'array'],
             'tag_ids.*'                        => ['integer', 'exists:tags,id'],
             'new_tags'                         => ['nullable', 'array'],

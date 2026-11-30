@@ -14,7 +14,6 @@ use Modules\Taxonomy\Models\Category;
 use Modules\Taxonomy\Models\Tag;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Jobs\AnalyzeVisualStyleJob;
-use Modules\VisualStyle\Jobs\GenerateVisualStyleImageJob;
 use Modules\VisualStyle\Models\VisualStyle;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
@@ -54,7 +53,6 @@ class VisualStyleApiTest extends TestCase
             'visual.style.view',
             'visual.style.create',
             'visual.style.manage',
-            'visual.generate',
         ] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'admin']);
         }
@@ -64,7 +62,7 @@ class VisualStyleApiTest extends TestCase
      * CHỨC NĂNG: Tạo user admin có tập quyền chỉ định.
      * INPUT: string[] $perms. OUTPUT: User.
      */
-    private function admin(array $perms = ['visual.style.view', 'visual.style.create', 'visual.style.manage', 'visual.generate']): User
+    private function admin(array $perms = ['visual.style.view', 'visual.style.create', 'visual.style.manage']): User
     {
         static $seq = 0;
         $seq++;
@@ -181,6 +179,8 @@ class VisualStyleApiTest extends TestCase
         );
         $this->assertNotEmpty($data['shot_presets']);
         $this->assertSame('hero', $data['shot_presets'][0]['code']);
+        $this->assertNotEmpty($data['subject_rule_suggestions']['preserve'] ?? []);
+        $this->assertNotEmpty($data['subject_rule_suggestions']['forbidden'] ?? []);
         $this->assertArrayHasKey('empty_dna', $data);
     }
 
@@ -358,6 +358,7 @@ class VisualStyleApiTest extends TestCase
                 'status'             => VisualStyleStatus::Active->value,
                 'is_enabled'         => true,
                 'category_ids'       => [$cat->id],
+                'new_categories'     => ['Nhiếp ảnh sản phẩm'],
                 'tag_ids'            => [$tag->id],
                 'new_tags'           => ['Editorial Dark'],
                 'shots'              => [
@@ -386,11 +387,14 @@ class VisualStyleApiTest extends TestCase
             ->assertJsonPath('data.status', VisualStyleStatus::Active->value)
             ->assertJsonPath('data.version', 1)
             ->assertJsonPath('data.dna_json.color_mood.palette_hex', ['#0F172A', '#38BDF8', '#F59E0B'])
-            ->assertJsonCount(1, 'data.categories')
+            ->assertJsonCount(2, 'data.categories')
             ->assertJsonCount(2, 'data.tags')
             ->assertJsonCount(2, 'data.shots');
 
-        $this->assertNotEmpty($res->json('data.compiled_prompt_preview'));
+        $this->assertDatabaseHas('categories', [
+            'scope' => 'visual_style',
+            'name' => 'Nhiếp ảnh sản phẩm',
+        ]);
     }
 
     public function test_store_rejects_invalid_dna_enum_and_duplicate_shot_codes_with_422(): void
@@ -451,14 +455,16 @@ class VisualStyleApiTest extends TestCase
             ->assertJsonCount(1, 'data.shots')
             ->assertJsonPath('data.shots.0.name', 'Hero Updated');
 
-        // Gửi slug mới tường minh -> slug được cập nhật.
+        // Gửi slug mới tường minh + new_categories -> slug và danh mục mới được cập nhật.
         $this->withHeaders($this->token($admin))
             ->putJson("/api/v1/admin/visual-style/styles/{$styleId}", [
-                'slug' => 'studio-minimal-v2',
+                'slug'           => 'studio-minimal-v2',
+                'new_categories' => ['Phong cách tối giản'],
             ])
             ->assertOk()
             ->assertJsonPath('data.slug', 'studio-minimal-v2')
-            ->assertJsonPath('data.version', 3);
+            ->assertJsonPath('data.version', 3)
+            ->assertJsonCount(1, 'data.categories');
     }
 
     public function test_store_rejects_active_status_when_dna_is_empty_but_allows_draft(): void
@@ -591,84 +597,6 @@ class VisualStyleApiTest extends TestCase
             ])
             ->assertStatus(201)
             ->assertJsonPath('data.slug', 'temp-style');
-    }
-
-    public function test_dna_lab_preview_prompt_and_generate_queue_flow(): void
-    {
-        Queue::fake();
-
-        $admin = $this->admin(['visual.style.view', 'visual.style.create', 'visual.generate']);
-        $viewerOnly = $this->admin(['visual.style.view']);
-
-        $created = $this->withHeaders($this->token($admin))
-            ->postJson('/api/v1/admin/visual-style/styles', [
-                'name'     => 'Lab Style',
-                'dna_json' => $this->validDna(),
-                'status'   => VisualStyleStatus::Active->value,
-                'shots'    => [
-                    [
-                        'code'                   => 'thumbnail',
-                        'name'                   => 'Thumbnail — Ảnh bìa',
-                        'suggested_aspect_ratio' => '16:9',
-                        'prompt_suffix'          => 'tương phản mạnh, chủ thể nổi bật',
-                    ],
-                ],
-            ])
-            ->assertStatus(201);
-
-        $styleId = (int) $created->json('data.id');
-        $shotId = (int) $created->json('data.shots.0.id');
-        $originalPreview = $created->json('data.compiled_prompt_preview');
-
-        // 1. Preview Prompt 7 lớp đồng bộ, không ghi đè compiled_prompt_preview gốc.
-        $this->app['auth']->forgetGuards();
-        $this->withHeaders($this->token($viewerOnly))
-            ->postJson("/api/v1/admin/visual-style/styles/{$styleId}/preview-prompt", [
-                'subject'      => 'Ly cà phê sữa đá trên bàn gỗ',
-                'shot_id'      => $shotId,
-                'aspect_ratio' => '4:5',
-                'instructions' => 'chừa khoảng trống bên phải',
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.aspect_ratio', '4:5')
-            ->assertJsonPath('data.layers.5_user_instructions', 'chừa khoảng trống bên phải');
-
-        $this->assertSame($originalPreview, VisualStyle::find($styleId)?->compiled_prompt_preview);
-
-        // 2. Thiếu quyền visual.generate bị chặn 403.
-        $this->app['auth']->forgetGuards();
-        $this->withHeaders($this->token($viewerOnly))
-            ->postJson("/api/v1/admin/visual-style/styles/{$styleId}/generate", [
-                'subject' => 'Ly cà phê sữa đá trên bàn gỗ',
-            ])
-            ->assertForbidden();
-
-        // 3. Có quyền visual.generate → 202 + đẩy GenerateVisualStyleImageJob lên queue ai-media.
-        $this->app['auth']->forgetGuards();
-        $gen = $this->withHeaders($this->token($admin))
-            ->postJson("/api/v1/admin/visual-style/styles/{$styleId}/generate", [
-                'subject'      => 'Ly cà phê sữa đá trên bàn gỗ',
-                'shot_id'      => $shotId,
-                'aspect_ratio' => '16:9',
-            ])
-            ->assertStatus(202)
-            ->assertJsonPath('data.visual_style_id', $styleId)
-            ->assertJsonPath('data.status', SystemTaskRun::STATUS_QUEUED);
-
-        $taskRunId = (string) $gen->json('data.task_run_id');
-
-        Queue::assertPushedOn('ai-media', GenerateVisualStyleImageJob::class, function (GenerateVisualStyleImageJob $job) use ($styleId, $shotId, $taskRunId) {
-            return $job->visualStyleId === $styleId
-                && $job->shotId === $shotId
-                && $job->taskRunId === $taskRunId;
-        });
-
-        // 4. Poll trạng thái sinh ảnh qua GET /styles/generations/{taskRun}.
-        $this->withHeaders($this->token($admin))
-            ->getJson("/api/v1/admin/visual-style/styles/generations/{$taskRunId}")
-            ->assertOk()
-            ->assertJsonPath('data.task_run_id', $taskRunId)
-            ->assertJsonPath('data.status', SystemTaskRun::STATUS_QUEUED);
     }
 
     public function test_permissions_return_403_when_missing(): void

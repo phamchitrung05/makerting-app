@@ -76,8 +76,9 @@ class LaravelAiProviderBridge
         ?string $providerKey = null,
         ?string $modelId = null,
         bool $structured = false,
+        bool $requiresVision = false,
     ): AiResolvedModelDto {
-        return $this->resolver->resolveForAgent($providerKey, $modelId, $structured);
+        return $this->resolver->resolveForAgent($providerKey, $modelId, $structured, $requiresVision);
     }
 
     /**
@@ -183,16 +184,17 @@ class LaravelAiProviderBridge
     ): AgentResponse {
         $structured = (bool) ($options['structured'] ?? ($agent instanceof HasStructuredOutput));
 
+        $attachments = is_array($options['attachments'] ?? null) ? $options['attachments'] : [];
         $resolved = ($options['resolved'] ?? null) instanceof AiResolvedModelDto
             ? $options['resolved']
             : $this->resolveForAgent(
                 providerKey: $options['providerKey'] ?? $options['provider_key'] ?? null,
                 modelId: $options['modelId'] ?? $options['model_id'] ?? null,
                 structured: $structured,
+                requiresVision: (bool) ($options['requiresVision'] ?? $attachments !== []),
             );
 
         $keys = $this->extractKeys($resolved);
-        $attachments = is_array($options['attachments'] ?? null) ? $options['attachments'] : [];
         $timeout = $options['timeout'] ?? ($resolved->provider->request_timeout ? (int) $resolved->provider->request_timeout : null);
 
         $scope = [

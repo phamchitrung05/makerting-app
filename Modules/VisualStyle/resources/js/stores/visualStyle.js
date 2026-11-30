@@ -217,33 +217,6 @@ export const useVisualStyleStore = defineStore('visualStyle', () => {
     setAnalyzing(numId, false)
   }
 
-  /*
-   * CHỨC NĂNG: Biên dịch trước Prompt 7 lớp cho Phòng thử DNA.
-   * INPUT: id (number|string), payload ({ subject, shot_id?, aspect_ratio?, instructions?, purpose? }).
-   * OUTPUT: Promise<{ prompt, negative_prompt, aspect_ratio, layers, has_reference_image }>.
-   */
-  async function previewPrompt(id, payload) {
-    return visualStyleApi.previewPrompt(id, payload)
-  }
-
-  /*
-   * CHỨC NĂNG: Đẩy yêu cầu sinh ảnh thử từ DNA lên queue ai-media (202).
-   * INPUT: id (number|string), payload ({ subject, shot_id?, aspect_ratio?, instructions?, purpose? }).
-   * OUTPUT: Promise<{ task_run_id, visual_style_id, status }>.
-   */
-  async function generateImage(id, payload) {
-    return visualStyleApi.generateImage(id, payload)
-  }
-
-  /*
-   * CHỨC NĂNG: Đọc trạng thái và kết quả ảnh đã sinh theo task_run_id.
-   * INPUT: taskRunId (string UUID), opts ({ signal? }).
-   * OUTPUT: Promise<Object>.
-   */
-  async function fetchGenerationStatus(taskRunId, opts = {}) {
-    return visualStyleApi.generationStatus(taskRunId, opts)
-  }
-
   return {
     options,
     optionsLoaded,
@@ -263,8 +236,5 @@ export const useVisualStyleStore = defineStore('visualStyle', () => {
     createStyle,
     updateStyle,
     deleteStyle,
-    previewPrompt,
-    generateImage,
-    fetchGenerationStatus,
   }
 })
