@@ -132,7 +132,28 @@ class LaravelAiProviderBridge
         ];
 
         if ($baseUrl !== '') {
-            $config['url'] = rtrim($baseUrl, '/');
+            $normalizedUrl = rtrim($baseUrl, '/');
+
+            // AnthropicGateway của laravel/ai nối thẳng 'messages' (không có 'v1/'),
+            // trong khi AnthropicDriver cũ cho phép nhập origin (vd https://api.apikey.fan).
+            // Tự bổ sung '/v1' nếu segment cuối chưa là version segment (v1, v1beta...).
+            if ($sdkDriver === 'anthropic') {
+                $path = (string) parse_url($normalizedUrl, PHP_URL_PATH);
+                $segments = array_values(array_filter(explode('/', trim($path, '/')), static fn ($s) => $s !== ''));
+                $lastSegment = $segments !== [] ? (string) end($segments) : '';
+                if ($lastSegment === '' || ! preg_match('/^v\d+[a-z]*$/i', $lastSegment)) {
+                    $normalizedUrl .= '/v1';
+                }
+            }
+
+            $config['url'] = $normalizedUrl;
+        }
+
+        // Các proxy anthropic-compatible thường bỏ qua `output_config.format` (native structured
+        // output mới của Anthropic) khiến model không nhận được schema và tự bịa tên trường.
+        // Tắt cờ này để laravel/ai dùng cơ chế tool `output_structured_data` tương thích phổ quát.
+        if ($provider->driver === AiProvider::DRIVER_ANTHROPIC_COMPATIBLE) {
+            $config['use_native_structured_output'] = false;
         }
 
         if ($runtimeName !== null && $runtimeName !== '') {

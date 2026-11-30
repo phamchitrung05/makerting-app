@@ -149,6 +149,24 @@ export const useVisualStyleStore = defineStore('visualStyle', () => {
   }
 
   /*
+   * CHỨC NĂNG: Gửi kịch bản chạy Phòng thử DNA cho 1 Visual Style (202 Accepted).
+   * INPUT: styleId (number|string), payload ({ subject, aspect_ratio, instructions?, use_reference?, shot_code?, ai_model_id? }).
+   * OUTPUT: Promise<Object> { task_run_id, execution_id, status, visual_style_id, agent_code }.
+   */
+  async function runDnaLab(styleId, payload) {
+    return visualStyleApi.runDnaLab(styleId, payload)
+  }
+
+  /*
+   * CHỨC NĂNG: Poll trạng thái, bước chạy Agent và kết quả ảnh Phòng thử DNA.
+   * INPUT: taskRunId (string UUID), opts ({ signal? }).
+   * OUTPUT: Promise<Object>.
+   */
+  async function fetchDnaLabStatus(taskRunId, opts = {}) {
+    return visualStyleApi.dnaLabStatus(taskRunId, opts)
+  }
+
+  /*
    * CHỨC NĂNG: Đọc chi tiết 1 Visual Style (dùng cho trang Edit).
    * INPUT: id (number|string), opts ({ signal? }).
    * OUTPUT: Promise<Object> chi tiết hồ sơ Visual Style.
@@ -232,6 +250,8 @@ export const useVisualStyleStore = defineStore('visualStyle', () => {
     fetchStyles,
     analyzeImage,
     fetchAnalysisStatus,
+    runDnaLab,
+    fetchDnaLabStatus,
     fetchStyle,
     createStyle,
     updateStyle,

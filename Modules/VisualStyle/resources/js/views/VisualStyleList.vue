@@ -76,10 +76,11 @@ let listController = null
 let searchDebounceTimer = null
 
 const ASPECT_RATIO_LABELS = {
-  '16:9': 'Ngang 16:9 (Thumbnail / Hero)',
-  '9:16': 'Dọc 9:16 (Shorts / Reels)',
-  '1:1': 'Vuông 1:1 (Feed / Avatar)',
-  '4:5': 'Dọc 4:5 (Social Feed)',
+  '1:1': 'Vuông 1:1',
+  '4:3': 'Ngang 4:3',
+  '3:4': 'Dọc 3:4',
+  '16:9': 'Ngang rộng 16:9',
+  '9:16': 'Dọc dài 9:16',
 }
 
 const sortOptions = [
@@ -91,12 +92,24 @@ const sortOptions = [
 const dnaFields = computed(() => store.options?.dna_fields || {})
 
 const rawAspectRatios = computed(() => {
+  const fromMedia = store.options?.image_aspect_ratios
+  if (Array.isArray(fromMedia) && fromMedia.length)
+    return fromMedia.map(item => item.value).filter(Boolean)
+
   return Array.isArray(store.options?.aspect_ratios) && store.options.aspect_ratios.length
     ? store.options.aspect_ratios
-    : ['16:9', '9:16', '1:1', '4:5']
+    : ['1:1', '4:3', '3:4', '16:9', '9:16']
 })
 
 const aspectRatioOptions = computed(() => {
+  const fromMedia = store.options?.image_aspect_ratios
+  if (Array.isArray(fromMedia) && fromMedia.length) {
+    return fromMedia.map(item => ({
+      title: `${item.value} — ${item.label || ASPECT_RATIO_LABELS[item.value] || item.value}`,
+      value: item.value,
+    }))
+  }
+
   return rawAspectRatios.value.map(ratio => ({
     title: ASPECT_RATIO_LABELS[ratio] || ratio,
     value: ratio,
@@ -193,10 +206,13 @@ function mapStyleToCard(raw) {
     thumbnailUrl,
     version: Number(raw.version ?? 1),
     status: raw.status || 'draft',
+    isEnabled: Boolean(raw.is_enabled ?? true),
     confidence: confidenceToPercent(dna.confidence),
     shotsCount: Number(raw.shots_count ?? shots.length),
     shots,
     aspectRatios,
+    categories: categoryNames,
+    tags: tagNames,
     taxonomyTags,
     accentColor: raw.status === 'failed' ? 'error' : 'primary',
     icon: 'tabler-photo-spark',

@@ -7,9 +7,8 @@ namespace Modules\VisualStyle\Enums;
  * CHỨC NĂNG FILE: Enum tỷ lệ khung hình gợi ý của góc chụp (shot).
  * =====================================================================
  *
- * Đọc được đồng bộ từ prompt pack (`aspect_ratios`) qua `values()`; các
- * case cố định phản ánh bộ tỷ lệ hỗ trợ mặc định. Driver sinh ảnh map
- * 'W:H' sang kích thước provider cụ thể.
+ * Đồng bộ với bộ tỷ lệ chuẩn từ module `Media` (`config('media.aspect_ratios')`).
+ * Driver sinh ảnh map 'W:H' sang kích thước provider cụ thể.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : string 'W:H' hoặc case.
@@ -18,10 +17,11 @@ namespace Modules\VisualStyle\Enums;
  */
 enum ShotAspectRatio: string
 {
+    case Square    = '1:1';  // Feed vuông, avatar
+    case Standard  = '4:3';  // Ngang tiêu chuẩn
+    case Feed      = '3:4';  // Facebook/Instagram feed dọc
     case Landscape = '16:9'; // YouTube thumbnail, blog hero
     case Portrait  = '9:16'; // Shorts / TikTok / Reels
-    case Square    = '1:1';  // Feed vuông, avatar
-    case Feed      = '4:5';  // Facebook/Instagram feed dọc nhẹ
 
     /**
      * CHỨC NĂNG: Mảng giá trị chuỗi hợp lệ.
@@ -48,10 +48,11 @@ enum ShotAspectRatio: string
     public function label(): string
     {
         return match ($this) {
-            self::Landscape => 'Ngang 16:9',
-            self::Portrait  => 'Dọc 9:16',
             self::Square    => 'Vuông 1:1',
-            self::Feed      => 'Feed 4:5',
+            self::Standard  => 'Ngang 4:3',
+            self::Feed      => 'Dọc 3:4',
+            self::Landscape => 'Ngang rộng 16:9',
+            self::Portrait  => 'Dọc dài 9:16',
         };
     }
 }

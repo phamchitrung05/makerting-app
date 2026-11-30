@@ -375,6 +375,66 @@ class MediaAgentToolsTest extends TestCase
         $this->assertSame(['1:1', '21:9'], $schema['aspect_ratio']->toArray()['enum'] ?? []);
     }
 
+    public function test_generate_image_tool_supports_model_and_folder_overrides_from_context_or_args(): void
+    {
+        $manager = User::create([
+            'name' => 'Lab Model Manager',
+            'email' => 'lab_model_mgr@makerting.local',
+            'password' => Hash::make('secret123'),
+        ]);
+        $manager->givePermissionTo(['media.manage']);
+
+        /** @var AgentToolRegistryContract $registry */
+        $registry = app(AgentToolRegistryContract::class);
+        $tool = $registry->get('media.generate_image');
+        $this->assertNotNull($tool);
+
+        $pngBinary = $this->createRawPngBinary(32, 32);
+        $captured = [];
+
+        $mockGateway = Mockery::mock(CoreAiGateway::class);
+        $mockGateway->shouldReceive('generateImage')
+            ->once()
+            ->with(Mockery::on(function (AiImageRequest $req) use (&$captured): bool {
+                $captured[] = $req;
+
+                return $req->providerKey === 'APIKEY-IMAGE' && $req->modelId === 'gpt-image-2';
+            }))
+            ->andReturn(new AiImageResponse(
+                images: [['mime' => 'image/png', 'data' => $pngBinary, 'width' => 32, 'height' => 32]],
+                revisedPrompt: 'Clean minimal lab test',
+                remoteModelId: 'gpt-image-2',
+                providerKey: 'APIKEY-IMAGE',
+                latencyMs: 120,
+            ));
+        $mockGateway->shouldReceive('lastRun')->once()->andReturn(null);
+        $this->app->instance(CoreAiGatewayContract::class, $mockGateway);
+
+        $wrapper = new AuthorizedSdkToolWrapper(
+            $tool,
+            new AgentExecutionContext(
+                userId: $manager->id,
+                variables: [
+                    'preferred_image_provider' => 'APIKEY-IMAGE',
+                    'preferred_image_model' => 'gpt-image-2',
+                    'preferred_image_folder' => 'visual-styles/lab',
+                ],
+            ),
+            new ToolTraceCollector(),
+        );
+
+        $out = json_decode((string) $wrapper->handle(new ToolRequest([
+            'prompt' => 'A ceramic espresso cup in warm light',
+            'aspect_ratio' => '16:9',
+        ])), true);
+
+        $this->assertTrue($out['ok']);
+        $this->assertSame('visual-styles/lab', $out['folder']);
+        $this->assertSame('APIKEY-IMAGE', $out['provider']);
+        $this->assertSame('gpt-image-2', $out['model']);
+        $this->assertCount(1, $captured);
+    }
+
     protected function createRawPngBinary(int $width, int $height): string
     {
         $img = imagecreatetruecolor($width, $height);

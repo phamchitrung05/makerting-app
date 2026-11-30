@@ -162,13 +162,15 @@ class VisualStyleApiTest extends TestCase
     {
         $admin = $this->admin(['visual.style.view']);
 
+        $expectedRatios = \Modules\Media\Support\MediaMetadataHelper::aspectRatioValues();
+
         $res = $this->withHeaders($this->token($admin))
             ->getJson('/api/v1/admin/visual-style/styles/options')
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.prompt_version', 1)
             ->assertJsonPath('data.dna_sections', ['composition', 'camera', 'lighting', 'environment', 'color_mood'])
-            ->assertJsonPath('data.aspect_ratios', ['16:9', '9:16', '1:1', '4:5']);
+            ->assertJsonPath('data.aspect_ratios', $expectedRatios);
 
         $data = $res->json('data');
         $this->assertArrayHasKey('composition', $data['dna_fields']);
@@ -179,6 +181,11 @@ class VisualStyleApiTest extends TestCase
         );
         $this->assertNotEmpty($data['shot_presets']);
         $this->assertSame('hero', $data['shot_presets'][0]['code']);
+        $this->assertNotEmpty($data['image_aspect_ratios'] ?? []);
+        $this->assertSame(
+            \Modules\Media\Support\MediaMetadataHelper::aspectRatioValues(),
+            array_column($data['image_aspect_ratios'], 'value'),
+        );
         $this->assertNotEmpty($data['subject_rule_suggestions']['preserve'] ?? []);
         $this->assertNotEmpty($data['subject_rule_suggestions']['forbidden'] ?? []);
         $this->assertArrayHasKey('empty_dna', $data);
@@ -374,7 +381,7 @@ class VisualStyleApiTest extends TestCase
                     [
                         'code'                   => 'social_feed',
                         'name'                   => 'Social Feed',
-                        'suggested_aspect_ratio' => '4:5',
+                        'suggested_aspect_ratio' => '3:4',
                         'sort_order'             => 10,
                         'is_active'              => true,
                     ],

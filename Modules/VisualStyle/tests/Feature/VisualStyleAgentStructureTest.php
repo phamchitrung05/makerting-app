@@ -243,6 +243,13 @@ class VisualStyleAgentStructureTest extends TestCase
         $viewer = $this->makeUser(['visual.style.view']);
         $viewerCtx = new AgentExecutionContext(userId: $viewer->id);
 
+        // Kiểm chứng mọi tool của VisualStyle & Media dựng được JSON Schema an toàn qua SDK wrapper.
+        $schemaFactory = new JsonSchemaTypeFactory();
+        foreach (['visual_style.list_active', 'visual_style.get_dna', 'media.search', 'media.generate_image'] as $toolKey) {
+            $wrapper = new AuthorizedSdkToolWrapper($registry->get($toolKey), $viewerCtx, new ToolTraceCollector());
+            $this->assertIsArray($wrapper->schema($schemaFactory));
+        }
+
         $listWrapper = new AuthorizedSdkToolWrapper($registry->get('visual_style.list_active'), $viewerCtx, new ToolTraceCollector());
         $listed = json_decode((string) $listWrapper->handle(new ToolRequest(['keyword' => 'Coffee'])), true);
         $this->assertTrue($listed['ok']);

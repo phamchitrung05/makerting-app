@@ -152,6 +152,10 @@ class GenerateDirectAiImageTool implements StudioToolContract
                     'reference_media_id' => $schema->integer()
                         ->min(1)
                         ->description('ID ảnh mẫu có sẵn trong Media (tìm qua media.search) để AI tham chiếu khi vẽ.'),
+                    'provider_key' => $schema->string()
+                        ->description('Mã provider tạo ảnh tùy chọn (vd: APIKEY-IMAGE, xpiki, openai; để trống để tự chọn).'),
+                    'model_id' => $schema->string()
+                        ->description('Mã model tạo ảnh tùy chọn (vd: gpt-image-2, flux-schnell-image; để trống để tự chọn).'),
                 ];
             }
         };
@@ -191,9 +195,14 @@ class GenerateDirectAiImageTool implements StudioToolContract
             throw new InvalidArgumentException('Visibility chỉ chấp nhận: ' . implode(', ', MediaAsset::VISIBILITIES));
         }
 
-        $folder = trim((string) ($args['folder'] ?? 'ai-generated'), " \t\n\r\0\x0B/");
+        $defaultFolder = trim((string) $context->variable('preferred_image_folder', 'ai-generated'), " \t\n\r\0\x0B/");
+        if ($defaultFolder === '') {
+            $defaultFolder = 'ai-generated';
+        }
+
+        $folder = trim((string) ($args['folder'] ?? $defaultFolder), " \t\n\r\0\x0B/");
         if ($folder === '') {
-            $folder = 'ai-generated';
+            $folder = $defaultFolder;
         }
 
         $negativePrompt = trim((string) ($args['negative_prompt'] ?? ''));
@@ -201,6 +210,9 @@ class GenerateDirectAiImageTool implements StudioToolContract
             ? (int) $args['visual_style_id']
             : null;
         $shotCode = trim((string) ($args['shot_code'] ?? ''));
+
+        $providerKey = trim((string) ($args['provider_key'] ?? $context->variable('preferred_image_provider', '')));
+        $modelId = trim((string) ($args['model_id'] ?? $context->variable('preferred_image_model', '')));
 
         $referenceMediaId = isset($args['reference_media_id']) && is_numeric($args['reference_media_id'])
             ? (int) $args['reference_media_id']
@@ -218,8 +230,8 @@ class GenerateDirectAiImageTool implements StudioToolContract
             aspectRatio: $aspectRatio,
             referenceImages: $referenceImages,
             options: [],
-            providerKey: null,
-            modelId: null,
+            providerKey: $providerKey !== '' ? $providerKey : null,
+            modelId: $modelId !== '' ? $modelId : null,
             module: 'media',
             operation: 'agent_tool_generate_image',
         ));

@@ -77,13 +77,22 @@ const confidenceColor = computed(() => {
 })
 
 /*
- * CHỨC NĂNG: Giới hạn danh sách nhãn taxonomy hiển thị trên thẻ gọn 6 cột.
- * INPUT: props.styleItem.taxonomyTags.
- * OUTPUT: Mảng tối đa 2 nhãn string.
+ * CHỨC NĂNG: Giới hạn danh sách nhãn taxonomy hiển thị trên thẻ gọn 6 cột,
+ * phân biệt rõ Category (icon folder) và Tag (tiền tố #).
+ * INPUT: props.styleItem.{categories, tags, taxonomyTags}.
+ * OUTPUT: Mảng tối đa 2 nhãn { type: 'category' | 'tag', label: string }.
  */
-const visibleTags = computed(() => {
+const visibleTaxonomy = computed(() => {
+  const hasSplit = Array.isArray(props.styleItem.categories) || Array.isArray(props.styleItem.tags)
+  if (hasSplit) {
+    const cats = (props.styleItem.categories || []).map(label => ({ type: 'category', label }))
+    const tags = (props.styleItem.tags || []).map(label => ({ type: 'tag', label }))
+
+    return [...cats, ...tags].slice(0, 2)
+  }
+
   return Array.isArray(props.styleItem.taxonomyTags)
-    ? props.styleItem.taxonomyTags.slice(0, 2)
+    ? props.styleItem.taxonomyTags.slice(0, 2).map(label => ({ type: 'tag', label }))
     : []
 })
 </script>
@@ -231,17 +240,18 @@ const visibleTags = computed(() => {
       </div>
 
       <div
-        v-if="visibleTags.length"
+        v-if="visibleTaxonomy.length"
         class="d-flex flex-wrap gap-1 mb-3"
       >
         <VChip
-          v-for="tag in visibleTags"
-          :key="tag"
+          v-for="item in visibleTaxonomy"
+          :key="`${item.type}-${item.label}`"
           size="x-small"
           variant="tonal"
           color="secondary"
+          :prepend-icon="item.type === 'category' ? 'tabler-folder' : undefined"
         >
-          #{{ tag }}
+          {{ item.type === 'tag' ? `#${item.label}` : item.label }}
         </VChip>
       </div>
 

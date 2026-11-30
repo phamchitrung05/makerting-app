@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Media\Support\MediaMetadataHelper;
 use Modules\TaskCenter\Models\SystemTaskRun;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Http\Requests\StoreVisualStyleRequest;
@@ -15,6 +16,7 @@ use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleShot;
 use Modules\VisualStyle\Services\VisualPromptPack;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
+use Modules\VisualStyle\Services\VisualStyleLabService;
 
 /**
  * =====================================================================
@@ -76,12 +78,17 @@ class VisualStyleController extends Controller
             VisualStyleStatus::cases(),
         );
 
+        $imageModelsData = app(VisualStyleLabService::class)->usableImageModels();
+
         return BaseResponse::success([
             'prompt_version'           => VisualPromptPack::version(),
             'dna_sections'             => VisualStyleDnaDefinition::sections(),
             'dna_fields'               => VisualPromptPack::dict('dna_fields'),
             'subject_rule_suggestions' => VisualPromptPack::dict('subject_rule_suggestions'),
             'aspect_ratios'            => VisualStyleDnaDefinition::aspectRatios(),
+            'image_aspect_ratios'      => MediaMetadataHelper::aspectRatioOptions(),
+            'image_models'             => $imageModelsData['models'],
+            'default_image_model_id'   => $imageModelsData['default_model_id'],
             'shot_presets'             => VisualPromptPack::shotPresets(),
             'statuses'                 => $statuses,
             'empty_dna'                => VisualStyleDnaDefinition::emptyDna(),

@@ -107,11 +107,15 @@ class VisualPromptPackTest extends TestCase
      */
     public function test_dna_sections_and_aspect_ratios_match_pack(): void
     {
+        $this->assertNull(config('visualstyle.aspect_ratios'));
         $this->assertSame(
             ['composition', 'camera', 'lighting', 'environment', 'color_mood'],
             VisualPromptPack::dnaSections(),
         );
-        $this->assertSame(['16:9', '9:16', '1:1', '4:5'], VisualPromptPack::aspectRatios());
+        $this->assertSame(
+            \Modules\Media\Support\MediaMetadataHelper::aspectRatioValues(),
+            VisualPromptPack::aspectRatios(),
+        );
 
         $dnaFields = VisualPromptPack::dnaFields();
         $this->assertIsArray($dnaFields);

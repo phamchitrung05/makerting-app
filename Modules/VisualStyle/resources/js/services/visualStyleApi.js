@@ -5,13 +5,15 @@
  *
  * Bọc `$api` (ofetch, tự gắn Bearer token và bóc BaseResponse.data) cho
  * các endpoint quản trị Visual Style:
- * - GET    /v1/admin/visual-style/styles/options -> options()
- * - POST   /v1/admin/visual-style/styles/analyze -> analyze()
- * - GET    /v1/admin/visual-style/styles         -> list()
- * - GET    /v1/admin/visual-style/styles/{id}    -> show()
- * - POST   /v1/admin/visual-style/styles         -> create()
- * - PUT    /v1/admin/visual-style/styles/{id}    -> update()
- * - DELETE /v1/admin/visual-style/styles/{id}    -> remove()
+ * - GET    /v1/admin/visual-style/styles/options          -> options()
+ * - POST   /v1/admin/visual-style/styles/analyze          -> analyze()
+ * - POST   /v1/admin/visual-style/styles/{id}/dna-lab     -> runDnaLab()
+ * - GET    /v1/admin/visual-style/styles/dna-lab/{id}     -> dnaLabStatus()
+ * - GET    /v1/admin/visual-style/styles                  -> list()
+ * - GET    /v1/admin/visual-style/styles/{id}             -> show()
+ * - POST   /v1/admin/visual-style/styles                  -> create()
+ * - PUT    /v1/admin/visual-style/styles/{id}             -> update()
+ * - DELETE /v1/admin/visual-style/styles/{id}             -> remove()
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : payload/params/id + AbortSignal tùy chọn cho polling.
@@ -54,6 +56,21 @@ export const visualStyleApi = {
   /* Đọc trạng thái & kết quả DNA của phiên giải mã theo task_run_id (FE poll). */
   analysisStatus(taskRunId, opts = {}) {
     return $api(`${BASE}/analyses/${taskRunId}`, {
+      signal: opts.signal,
+    })
+  },
+
+  /* Gửi kịch bản thử DNA qua Agent visual_style.art_director (202 Accepted). */
+  runDnaLab(styleId, payload) {
+    return $api(`${BASE}/${styleId}/dna-lab`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /* Poll trạng thái & kết quả ảnh của phiên chạy Phòng thử DNA. */
+  dnaLabStatus(taskRunId, opts = {}) {
+    return $api(`${BASE}/dna-lab/${taskRunId}`, {
       signal: opts.signal,
     })
   },

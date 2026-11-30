@@ -165,6 +165,13 @@ class LaravelAiBridgeTest extends TestCase
         $anthropicCompat = $this->createProvider('anth-gw', AiProvider::DRIVER_ANTHROPIC_COMPATIBLE, 'https://gateway.example.com/anthropic');
         $mappedAnth = $bridge->mapProviderConfig($anthropicCompat, 'sk-anth-1');
         $this->assertSame('anthropic', $mappedAnth['driver']);
+        $this->assertSame('https://gateway.example.com/anthropic/v1', $mappedAnth['url']);
+        $this->assertFalse($mappedAnth['use_native_structured_output']);
+
+        $anthropicV1 = $this->createProvider('anth-v1', AiProvider::DRIVER_ANTHROPIC_COMPATIBLE, 'https://gateway.example.com/v1/');
+        $mappedAnthV1 = $bridge->mapProviderConfig($anthropicV1, 'sk-anth-2');
+        $this->assertSame('https://gateway.example.com/v1', $mappedAnthV1['url']);
+        $this->assertFalse($mappedAnthV1['use_native_structured_output']);
 
         // Chặn driver audio/video không dùng cho LLM Agent.
         $eleven = $this->createProvider('eleven', AiProvider::DRIVER_ELEVENLABS, 'https://api.elevenlabs.io/v1');

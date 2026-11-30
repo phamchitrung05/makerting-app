@@ -5,6 +5,7 @@ namespace Modules\VisualStyle\Services;
 use Illuminate\Validation\ValidationException;
 use Modules\CoreAi\DTOs\AiStructuredResponse;
 use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\Media\Support\MediaMetadataHelper;
 
 /**
  * =====================================================================
@@ -12,12 +13,13 @@ use Modules\CoreAi\Exceptions\AiGatewayException;
  * `config/dna_field.php` + tiện ích schema/kiểm tra dữ liệu dùng chung.
  * =====================================================================
  *
- * Toàn bộ cấu hình từ điển DNA đã được đưa về `Modules/VisualStyle/config/`:
+ * Cấu hình từ điển DNA đọc từ `Modules/VisualStyle/config/`:
  *   - `config('visualstyle.dna_sections')`
  *   - `config('visualstyle.dna_field')`
- *   - `config('visualstyle.aspect_ratios')`
  *   - `config('visualstyle.subject_rule_suggestions')`
  *   - `config('visualstyle.analysis.max_context_chars')`
+ * Tỷ lệ khung hình (`aspectRatios()`) đọc tập trung từ `Modules/Media`
+ * (`config('media.aspect_ratios')`) qua `MediaMetadataHelper`.
  *
  * System prompt AI (`visual_style.dna_analyzer`, `visual_style.art_director`)
  * do `Modules/AiAgentStudio` quản lý tập trung; tạo ảnh dùng `media.generate_image`.
@@ -77,12 +79,12 @@ final class VisualPromptPack
     }
 
     /**
-     * CHỨC NĂNG: Danh sách tỷ lệ khung hình hỗ trợ.
-     * OUTPUT: string[] — vd ['16:9','9:16','1:1','4:5'].
+     * CHỨC NĂNG: Danh sách tỷ lệ khung hình hỗ trợ đọc tập trung từ module Media.
+     * OUTPUT: string[] — vd ['1:1','4:3','3:4','16:9','9:16'].
      */
     public static function aspectRatios(): array
     {
-        return (array) config('visualstyle.aspect_ratios', []);
+        return MediaMetadataHelper::aspectRatioValues();
     }
 
     /**

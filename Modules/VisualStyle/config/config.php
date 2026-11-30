@@ -4,9 +4,11 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Cấu hình chung module VisualStyle.
  * =====================================================================
- * Khai báo danh mục 5 nhóm DNA (`dna_sections`), tỷ lệ khung hình hỗ trợ
- * (`aspect_ratios`), gợi ý quy tắc chủ thể (`subject_rule_suggestions`),
- * cùng cấu hình giải mã Vision AI (`analysis`).
+ * Khai báo danh mục 5 nhóm DNA (`dna_sections`), gợi ý quy tắc chủ thể
+ * (`subject_rule_suggestions`), cùng cấu hình giải mã Vision AI (`analysis`).
+ *
+ * Tỷ lệ khung hình (`aspect_ratios`) được đọc tập trung từ module Media
+ * (`config('media.aspect_ratios')`) qua `MediaMetadataHelper`.
  *
  * Định nghĩa chi tiết từng field của 5 nhóm DNA nằm tách riêng trong
  * `config/dna_field.php` (`config('visualstyle.dna_field')`). Phần prompt
@@ -32,11 +34,6 @@ return [
         'environment',
         'color_mood',
     ],
-
-    /* ---------------------------------------------------------------------
-     * TỶ LỆ KHUNG HÌNH HỖ TRỢ — đồng bộ enum ShotAspectRatio.
-     * --------------------------------------------------------------------- */
-    'aspect_ratios' => ['16:9', '9:16', '1:1', '4:5'],
 
     /* ---------------------------------------------------------------------
      * GỢI Ý NHANH CHO TAB QUY TẮC CHỦ THỂ (tiếng Việt — trả qua /styles/options).
@@ -80,6 +77,7 @@ return [
     'generation' => [
         'default_aspect_ratio' => '16:9',
         'folder'               => 'root',
+        'dna_lab_folder'       => env('VISUAL_STYLE_DNA_LAB_FOLDER', 'dna-lab'),
         'visibility'           => 'public',
     ],
 ];

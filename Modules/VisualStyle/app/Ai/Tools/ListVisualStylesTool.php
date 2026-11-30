@@ -75,11 +75,13 @@ class ListVisualStylesTool implements StudioToolContract
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
+        $maxLimit = self::MAX_LIMIT;
 
-        return new class($owner) implements Tool
+        return new class($owner, $maxLimit) implements Tool
         {
             public function __construct(
                 protected ListVisualStylesTool $owner,
+                protected int $maxLimit,
             ) {}
 
             public function description(): Stringable|string
@@ -101,7 +103,7 @@ class ListVisualStylesTool implements StudioToolContract
                         ->description('Bật true để bao gồm cả style ở trạng thái analyzed ngoài active (mặc định false chỉ lấy active).'),
                     'limit' => $schema->integer()
                         ->min(1)
-                        ->max(self::MAX_LIMIT)
+                        ->max($this->maxLimit)
                         ->description('Số lượng style tối đa cần trả về (mặc định 10, tối đa 20).'),
                 ];
             }

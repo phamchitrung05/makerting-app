@@ -5,6 +5,7 @@ namespace Modules\VisualStyle\Providers;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\VisualStyle\Models\VisualStyle;
+use Modules\VisualStyle\Services\VisualStyleLabService;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
 use Modules\VisualStyle\TaskCenter\VisualStyleAnalyzeAdapter;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
@@ -101,6 +102,7 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(VisualStyleSnapshotService::class);
+        $this->app->singleton(VisualStyleLabService::class);
     }
 
     /**

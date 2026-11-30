@@ -29,8 +29,8 @@ return [
     [
         'code'                   => 'social_feed',
         'name'                   => 'Social Feed — Ảnh đăng mạng xã hội',
-        'description'            => 'Tỷ lệ dọc nhẹ cho Facebook/Instagram feed, không khí sáng',
-        'suggested_aspect_ratio' => '4:5',
+        'description'            => 'Tỷ lệ dọc 3:4 cho Facebook/Instagram feed, không khí sáng',
+        'suggested_aspect_ratio' => '3:4',
         'sort_order'             => 20,
     ],
     [

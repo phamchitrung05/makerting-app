@@ -2,8 +2,6 @@
 
 namespace Modules\VisualStyle\Services;
 
-use Modules\VisualStyle\Enums\ShotAspectRatio;
-
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Định nghĩa & tiện ích DNA ảnh 5 nhóm (VisualStyleDnaDefinition).
@@ -171,7 +169,7 @@ class VisualStyleDnaDefinition
             ],
             'style_summary'       => [
                 'type'        => 'string',
-                'description' => '1-2 câu tiếng Việt (<= 300 ký tự) mô tả tổng quan tinh thần hình ảnh và bối cảnh/ngành hàng phù hợp cho ô "Mô tả tổng quan phong cách", không nhắc chủ thể cụ thể trên ảnh mẫu.',
+                'description' => '1-2 câu tiếng Việt (<= 300 ký tự) mô tả tổng quan hình ảnh và bối cảnh/ngành hàng phù hợp cho ô "Mô tả tổng quan phong cách", không nhắc chủ thể cụ thể trên ảnh mẫu.',
             ],
             'confidence'           => [
                 'type'        => 'number',
@@ -498,8 +496,6 @@ class VisualStyleDnaDefinition
      */
     public static function isValidAspectRatio(string $ratio): bool
     {
-        // Ưu tiên enum cố định; pack có thể mở rộng thêm về sau.
-        return ShotAspectRatio::isValid($ratio)
-            || in_array($ratio, self::aspectRatios(), true);
+        return in_array($ratio, self::aspectRatios(), true);
     }
 }
