@@ -1,6 +1,6 @@
 <?php
 
-namespace Modules\VisualStyle\TaskCenter;
+namespace Modules\AiAgentStudio\Adapters;
 
 use Illuminate\Support\Str;
 use Modules\TaskCenter\Adapters\BaseTaskRunAdapter;
@@ -8,33 +8,33 @@ use Modules\TaskCenter\Models\SystemTaskRun;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Adapter định nghĩa tiến trình Phòng thử DNA ảnh
- * (`visualstyle:visual_style.dna_lab`) trong TaskCenter.
+ * CHỨC NĂNG FILE: Adapter định nghĩa tiến trình chạy AI Agent (`ai_agent.run`)
+ * đăng ký vào TaskCenter.
  * =====================================================================
  *
- * Tách riêng tiến trình thử nghiệm sinh ảnh theo DNA của VisualStyle để
- * hiển thị đúng nhãn "Phòng thử DNA ảnh", icon, mẫu tiêu đề "Thử DNA: ..."
- * và 4 bước sinh ảnh thực tế trên Timeline Tree.
+ * Khai báo nhãn, icon, phân nhóm AI, công thức đặt tiêu đề, đường dẫn
+ * mở thẳng trang cấu hình Agent tương ứng và cây bước xử lý mặc định
+ * cho Timeline Tree trên TaskRunDetailDialog.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - module()      : 'visualstyle'.
- * - taskType()    : 'visual_style.dna_lab'.
- * - label()       : 'Phòng thử DNA ảnh'.
- * - icon()        : 'tabler-wand'.
+ * - module()      : 'aiagentstudio'.
+ * - taskType()    : 'ai_agent.run'.
+ * - label()       : 'Chạy AI Agent'.
+ * - icon()        : 'tabler-robot'.
  * - category()    : CATEGORY_AI ('ai').
- * - formatTitle() : 'Thử DNA: {name}'.
- * - detailRoute() : route danh sách Visual Styles.
- * - steps()       : 4 bước biên dịch prompt & sinh ảnh từ hồ sơ DNA.
+ * - formatTitle() : 'Chạy Agent: {agent_name}'.
+ * - detailRoute() : route chỉnh sửa Agent cụ thể hoặc danh sách Agent.
+ * - steps()       : 4 bước vòng đời thực thi AI Agent.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : ngữ cảnh tạo tiến trình hoặc bản ghi SystemTaskRun.
  * - OUTPUT: metadata và cấu trúc Timeline Tree cho TaskCenter.
  * =====================================================================
  */
-class VisualStyleDnaLabAdapter extends BaseTaskRunAdapter
+class StudioAgentTaskCenterAdapter extends BaseTaskRunAdapter
 {
-    public const MODULE = 'visualstyle';
-    public const TASK_TYPE = 'visual_style.dna_lab';
+    public const MODULE = 'aiagentstudio';
+    public const TASK_TYPE = 'ai_agent.run';
 
     /**
      * =====================================================================
@@ -49,7 +49,7 @@ class VisualStyleDnaLabAdapter extends BaseTaskRunAdapter
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Mã loại tác vụ Phòng thử DNA.
+     * CHỨC NĂNG: Mã loại tác vụ chạy Agent.
      * =====================================================================
      * INPUT: không. OUTPUT: string. SIDE EFFECT: không.
      */
@@ -66,18 +66,18 @@ class VisualStyleDnaLabAdapter extends BaseTaskRunAdapter
      */
     public function label(): string
     {
-        return 'Phòng thử DNA ảnh';
+        return 'Chạy AI Agent';
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Icon Tabler đại diện cho Phòng thử DNA.
+     * CHỨC NĂNG: Icon Tabler đại diện cho AI Agent.
      * =====================================================================
      * INPUT: không. OUTPUT: string. SIDE EFFECT: không.
      */
     public function icon(): string
     {
-        return 'tabler-wand';
+        return 'tabler-robot';
     }
 
     /**
@@ -93,36 +93,49 @@ class VisualStyleDnaLabAdapter extends BaseTaskRunAdapter
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Định dạng tiêu đề chuẩn 'Thử DNA: {name}'.
+     * CHỨC NĂNG: Định dạng tiêu đề chuẩn 'Chạy Agent: {tên agent}'.
      * =====================================================================
-     * INPUT: array $context (đọc 'name' | 'visual_style_name' | 'subject' | 'title').
+     * INPUT: array $context (đọc 'agent_name' | 'name' | 'title').
      * OUTPUT: string. SIDE EFFECT: không.
      */
     public function formatTitle(array $context = []): string
     {
-        $name = trim((string) ($context['name'] ?? $context['visual_style_name'] ?? $context['subject'] ?? $context['title'] ?? ''));
+        $name = trim((string) ($context['agent_name'] ?? $context['name'] ?? $context['title'] ?? ''));
 
         if ($name === '') {
             return $this->label();
         }
 
-        return 'Thử DNA: ' . Str::limit($name, 80, '');
+        return 'Chạy Agent: ' . Str::limit($name, 160, '');
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Trả route màn hình danh sách Visual Styles.
+     * CHỨC NĂNG: Trả route chỉnh sửa Agent cụ thể nếu có agent_id, ngược lại
+     * mở danh sách AI Agent.
      * =====================================================================
-     * INPUT: ?SystemTaskRun $task. OUTPUT: string. SIDE EFFECT: không.
+     * INPUT: ?SystemTaskRun $task. OUTPUT: string|array. SIDE EFFECT: không.
      */
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
-        return 'admin-visual-style-visual-styles-list';
+        if ($task !== null) {
+            $meta = is_array($task->meta_json) ? $task->meta_json : [];
+            $agentId = $meta['agent_id'] ?? ($task->taskable_type === 'ai_agent' ? $task->taskable_id : null);
+
+            if ($agentId !== null && is_numeric($agentId)) {
+                return [
+                    'name' => 'admin-ai-agent-studio-agents-edit-id',
+                    'params' => ['id' => (int) $agentId],
+                ];
+            }
+        }
+
+        return 'admin-ai-agent-studio-agents-list';
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Xây dựng 4 bước quy trình sinh ảnh thử nghiệm từ hồ sơ DNA.
+     * CHỨC NĂNG: Xây dựng 4 bước vòng đời thực thi AI Agent cho Timeline Tree.
      * =====================================================================
      * INPUT: SystemTaskRun $task. OUTPUT: array. SIDE EFFECT: không.
      */
@@ -136,73 +149,71 @@ class VisualStyleDnaLabAdapter extends BaseTaskRunAdapter
         $isQueued = $task->status === SystemTaskRun::STATUS_QUEUED;
         $isRunning = $task->status === SystemTaskRun::STATUS_RUNNING;
         [$finishStatus, $finishSubtitle] = $this->resolveFinalizeStep($task);
-
-        $aspectRatio = (string) ($meta['aspect_ratio'] ?? '—');
-        $subject = (string) ($meta['subject'] ?? '');
-        $imageModel = (string) ($meta['preferred_image_model_label'] ?? $meta['preferred_image_model'] ?? 'Mặc định');
+        $agentCode = (string) ($meta['agent_code'] ?? 'studio-agent');
 
         return [
             [
-                'id' => 'brief',
-                'title' => 'Nạp hồ sơ DNA & chủ thể thử nghiệm',
-                'subtitle' => $subject !== '' ? Str::limit($subject, 90) : 'Đã đọc thông số phong cách và tỷ lệ khung hình.',
+                'id' => 'queued',
+                'title' => 'Khởi tạo phiên Agent',
+                'subtitle' => "Xếp hàng thực thi trên queue ai-agent ({$agentCode}).",
                 'status' => 'done',
                 'time' => $this->formatStepTime($task->created_at),
-                'icon' => 'tabler-dna-2',
+                'icon' => 'tabler-inbox',
                 'children' => [
                     [
-                        'id' => 'brief-ratio',
-                        'title' => 'Tỷ lệ ảnh',
-                        'value' => $aspectRatio,
+                        'id' => 'queued-agent',
+                        'title' => 'Mã Agent',
+                        'value' => $agentCode,
                         'status' => 'done',
-                        'time' => '',
+                        'time' => $this->formatStepTime($task->created_at),
                     ],
+                ],
+            ],
+            [
+                'id' => 'prepare',
+                'title' => 'Nạp cấu hình, Skill & Tool',
+                'subtitle' => $isQueued ? 'Chờ worker đồng bộ prompt & quyền gọi tool.' : 'Đã nạp system prompt, kỹ năng và bộ công cụ.',
+                'status' => $isQueued ? 'processing' : 'done',
+                'time' => $this->formatStepTime($task->started_at ?? $task->created_at),
+                'icon' => 'tabler-puzzle',
+                'children' => [
                     [
-                        'id' => 'brief-model',
-                        'title' => 'Mô hình ảnh',
-                        'value' => $imageModel,
-                        'status' => 'done',
+                        'id' => 'prepare-exec',
+                        'title' => 'Phiên thực thi',
+                        'value' => (string) ($meta['execution_id'] ?? $task->id),
+                        'status' => $isQueued ? 'processing' : 'done',
                         'time' => '',
                     ],
                 ],
             ],
             [
-                'id' => 'compile',
-                'title' => 'Art Director Agent biên dịch Prompt',
-                'subtitle' => $isQueued ? 'Đang chờ Agent kết hợp DNA với chủ thể.' : 'Ghép ngữ cảnh 5 phân vùng DNA thành prompt nhiếp ảnh.',
-                'status' => $isQueued ? 'processing' : 'done',
-                'time' => $this->formatStepTime($task->started_at ?? $task->created_at),
-                'icon' => 'tabler-sparkles',
-                'children' => [],
-            ],
-            [
                 'id' => 'execute',
-                'title' => 'Gọi mô hình sinh ảnh & lưu thư mục dna-lab',
-                'subtitle' => (string) ($meta['last_message'] ?? ($isQueued ? 'Chờ gọi tool media.generate_image.' : "Tiến độ đạt {$task->progress}%.")),
+                'title' => 'Suy luận LLM & gọi Tool',
+                'subtitle' => (string) ($meta['last_message'] ?? ($isQueued ? 'Chờ gọi mô hình AI.' : "Đang xử lý ({$task->progress}%).")),
                 'status' => $this->resolveExecuteStatus($task),
                 'time' => $isRunning ? '' : $this->formatStepTime($task->started_at),
-                'icon' => 'tabler-wand',
+                'icon' => 'tabler-robot',
                 'children' => [
                     [
-                        'id' => 'lab-progress',
+                        'id' => 'execute-progress',
                         'title' => 'Tiến độ',
                         'value' => "{$task->progress}%",
                         'status' => $this->resolveExecuteStatus($task),
-                        'time' => '',
+                        'time' => $this->formatStepTime($task->started_at),
                     ],
                 ],
             ],
             [
                 'id' => 'finalize',
-                'title' => 'Hoàn tất & trả kết quả Phòng thử DNA',
+                'title' => 'Tổng hợp phản hồi & lưu nhật ký',
                 'subtitle' => $finishSubtitle,
                 'status' => $finishStatus,
                 'time' => $this->formatStepTime($task->completed_at),
-                'icon' => 'tabler-photo-check',
+                'icon' => 'tabler-circle-check',
                 'children' => [
                     [
-                        'id' => 'lab-result',
-                        'title' => 'Kết quả',
+                        'id' => 'finalize-summary',
+                        'title' => 'Trạng thái cuối',
                         'value' => $finishSubtitle,
                         'status' => $finishStatus,
                         'time' => $this->formatStepTime($task->completed_at),

@@ -1,6 +1,6 @@
 <?php
 
-namespace Modules\AiAgentStudio\TaskCenter;
+namespace Modules\VisualStyle\Adapters;
 
 use Illuminate\Support\Str;
 use Modules\TaskCenter\Adapters\BaseTaskRunAdapter;
@@ -8,33 +8,33 @@ use Modules\TaskCenter\Models\SystemTaskRun;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Adapter định nghĩa tiến trình chạy AI Agent (`ai_agent.run`)
- * đăng ký vào TaskCenter.
+ * CHỨC NĂNG FILE: Adapter định nghĩa tiến trình giải mã DNA ảnh
+ * (`visualstyle:visual_style.analyze`) đăng ký vào TaskCenter.
  * =====================================================================
  *
- * Khai báo nhãn, icon, phân nhóm AI, công thức đặt tiêu đề, đường dẫn
- * mở thẳng trang cấu hình Agent tương ứng và cây bước xử lý mặc định
- * cho Timeline Tree trên TaskRunDetailDialog.
+ * Quy định nhãn, icon, phân nhóm AI, công thức đặt tiêu đề chuẩn
+ * "Giải mã DNA ảnh — {tên}", đường dẫn về danh sách Visual Styles và
+ * 4 bước thực thi chuyên biệt trên Timeline Tree.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - module()      : 'aiagentstudio'.
- * - taskType()    : 'ai_agent.run'.
- * - label()       : 'Chạy AI Agent'.
- * - icon()        : 'tabler-robot'.
+ * - module()      : 'visualstyle'.
+ * - taskType()    : 'visual_style.analyze'.
+ * - label()       : 'Giải mã DNA ảnh'.
+ * - icon()        : 'tabler-photo-spark'.
  * - category()    : CATEGORY_AI ('ai').
- * - formatTitle() : 'Chạy Agent: {agent_name}'.
- * - detailRoute() : route chỉnh sửa Agent cụ thể hoặc danh sách Agent.
- * - steps()       : 4 bước vòng đời thực thi AI Agent.
+ * - formatTitle() : 'Giải mã DNA ảnh — {name}'.
+ * - detailRoute() : route danh sách Visual Styles.
+ * - steps()       : 4 bước giải mã DNA ảnh bằng Vision AI.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : ngữ cảnh tạo tiến trình hoặc bản ghi SystemTaskRun.
  * - OUTPUT: metadata và cấu trúc Timeline Tree cho TaskCenter.
  * =====================================================================
  */
-class StudioAgentTaskAdapter extends BaseTaskRunAdapter
+class VisualStyleAnalyzeTaskCenterAdapter extends BaseTaskRunAdapter
 {
-    public const MODULE = 'aiagentstudio';
-    public const TASK_TYPE = 'ai_agent.run';
+    public const MODULE = 'visualstyle';
+    public const TASK_TYPE = 'visual_style.analyze';
 
     /**
      * =====================================================================
@@ -49,7 +49,7 @@ class StudioAgentTaskAdapter extends BaseTaskRunAdapter
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Mã loại tác vụ chạy Agent.
+     * CHỨC NĂNG: Mã loại tác vụ giải mã DNA ảnh.
      * =====================================================================
      * INPUT: không. OUTPUT: string. SIDE EFFECT: không.
      */
@@ -66,18 +66,18 @@ class StudioAgentTaskAdapter extends BaseTaskRunAdapter
      */
     public function label(): string
     {
-        return 'Chạy AI Agent';
+        return 'Giải mã DNA ảnh';
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Icon Tabler đại diện cho AI Agent.
+     * CHỨC NĂNG: Icon Tabler đại diện cho giải mã DNA ảnh.
      * =====================================================================
      * INPUT: không. OUTPUT: string. SIDE EFFECT: không.
      */
     public function icon(): string
     {
-        return 'tabler-robot';
+        return 'tabler-photo-spark';
     }
 
     /**
@@ -93,49 +93,36 @@ class StudioAgentTaskAdapter extends BaseTaskRunAdapter
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Định dạng tiêu đề chuẩn 'Chạy Agent: {tên agent}'.
+     * CHỨC NĂNG: Định dạng tiêu đề chuẩn 'Giải mã DNA ảnh — {name}'.
      * =====================================================================
-     * INPUT: array $context (đọc 'agent_name' | 'name' | 'title').
+     * INPUT: array $context (đọc 'name' | 'style_name' | 'subject' | 'title').
      * OUTPUT: string. SIDE EFFECT: không.
      */
     public function formatTitle(array $context = []): string
     {
-        $name = trim((string) ($context['agent_name'] ?? $context['name'] ?? $context['title'] ?? ''));
+        $suffix = trim((string) ($context['name'] ?? $context['style_name'] ?? $context['subject'] ?? $context['title'] ?? ''));
 
-        if ($name === '') {
+        if ($suffix === '') {
             return $this->label();
         }
 
-        return 'Chạy Agent: ' . Str::limit($name, 160, '');
+        return 'Giải mã DNA ảnh — ' . Str::limit($suffix, 120, '');
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Trả route chỉnh sửa Agent cụ thể nếu có agent_id, ngược lại
-     * mở danh sách AI Agent.
+     * CHỨC NĂNG: Trả route màn hình danh sách Visual Styles.
      * =====================================================================
-     * INPUT: ?SystemTaskRun $task. OUTPUT: string|array. SIDE EFFECT: không.
+     * INPUT: ?SystemTaskRun $task. OUTPUT: string. SIDE EFFECT: không.
      */
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
-        if ($task !== null) {
-            $meta = is_array($task->meta_json) ? $task->meta_json : [];
-            $agentId = $meta['agent_id'] ?? ($task->taskable_type === 'ai_agent' ? $task->taskable_id : null);
-
-            if ($agentId !== null && is_numeric($agentId)) {
-                return [
-                    'name' => 'admin-ai-agent-studio-agents-edit-id',
-                    'params' => ['id' => (int) $agentId],
-                ];
-            }
-        }
-
-        return 'admin-ai-agent-studio-agents-list';
+        return 'admin-visual-style-visual-styles-list';
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Xây dựng 4 bước vòng đời thực thi AI Agent cho Timeline Tree.
+     * CHỨC NĂNG: Xây dựng 4 bước chuyên biệt của quy trình Giải mã DNA ảnh.
      * =====================================================================
      * INPUT: SystemTaskRun $task. OUTPUT: array. SIDE EFFECT: không.
      */
@@ -148,72 +135,78 @@ class StudioAgentTaskAdapter extends BaseTaskRunAdapter
 
         $isQueued = $task->status === SystemTaskRun::STATUS_QUEUED;
         $isRunning = $task->status === SystemTaskRun::STATUS_RUNNING;
+        $progress = (int) $task->progress;
         [$finishStatus, $finishSubtitle] = $this->resolveFinalizeStep($task);
-        $agentCode = (string) ($meta['agent_code'] ?? 'studio-agent');
+
+        $mediaId = $meta['reference_media_id'] ?? null;
+        $normalizeDone = ! $isQueued && ! $isRunning && $task->status === SystemTaskRun::STATUS_COMPLETED;
+        $normalizeStatus = $normalizeDone
+            ? 'done'
+            : ($isRunning && $progress >= 70 ? 'processing' : 'pending');
 
         return [
             [
-                'id' => 'queued',
-                'title' => 'Khởi tạo phiên Agent',
-                'subtitle' => "Xếp hàng thực thi trên queue ai-agent ({$agentCode}).",
+                'id' => 'source',
+                'title' => 'Đọc ảnh tham chiếu nguồn',
+                'subtitle' => $mediaId ? "Đã xác thực tệp ảnh tham chiếu #{$mediaId}." : 'Tiếp nhận ảnh nguồn từ thư viện Media.',
                 'status' => 'done',
                 'time' => $this->formatStepTime($task->created_at),
-                'icon' => 'tabler-inbox',
-                'children' => [
-                    [
-                        'id' => 'queued-agent',
-                        'title' => 'Mã Agent',
-                        'value' => $agentCode,
+                'icon' => 'tabler-photo',
+                'children' => array_values(array_filter([
+                    $mediaId ? [
+                        'id' => 'source-media',
+                        'title' => 'Media ID',
+                        'value' => '#' . $mediaId,
                         'status' => 'done',
                         'time' => $this->formatStepTime($task->created_at),
-                    ],
-                ],
+                    ] : null,
+                ])),
             ],
             [
-                'id' => 'prepare',
-                'title' => 'Nạp cấu hình, Skill & Tool',
-                'subtitle' => $isQueued ? 'Chờ worker đồng bộ prompt & quyền gọi tool.' : 'Đã nạp system prompt, kỹ năng và bộ công cụ.',
-                'status' => $isQueued ? 'processing' : 'done',
-                'time' => $this->formatStepTime($task->started_at ?? $task->created_at),
-                'icon' => 'tabler-puzzle',
+                'id' => 'execute',
+                'title' => 'Phân tích thị giác (Vision AI)',
+                'subtitle' => (string) ($meta['last_message'] ?? ($isQueued ? 'Đang chờ gọi mô hình Vision AI.' : 'Trích xuất ánh sáng, ống kính, bảng màu và bố cục.')),
+                'status' => $isQueued ? 'pending' : ($isRunning && $progress < 70 ? 'processing' : ($task->status === SystemTaskRun::STATUS_FAILED ? 'error' : 'done')),
+                'time' => $this->formatStepTime($task->started_at),
+                'icon' => 'tabler-eye-spark',
                 'children' => [
                     [
-                        'id' => 'prepare-exec',
-                        'title' => 'Phiên thực thi',
-                        'value' => (string) ($meta['execution_id'] ?? $task->id),
-                        'status' => $isQueued ? 'processing' : 'done',
+                        'id' => 'vision-progress',
+                        'title' => 'Tiến độ phân tích',
+                        'value' => "{$progress}%",
+                        'status' => $this->resolveExecuteStatus($task),
                         'time' => '',
                     ],
                 ],
             ],
             [
-                'id' => 'execute',
-                'title' => 'Suy luận LLM & gọi Tool',
-                'subtitle' => (string) ($meta['last_message'] ?? ($isQueued ? 'Chờ gọi mô hình AI.' : "Đang xử lý ({$task->progress}%).")),
-                'status' => $this->resolveExecuteStatus($task),
-                'time' => $isRunning ? '' : $this->formatStepTime($task->started_at),
-                'icon' => 'tabler-robot',
+                'id' => 'normalize',
+                'title' => 'Chuẩn hóa 5 phân vùng DNA & gợi ý thẻ',
+                'subtitle' => 'Kiểm tra enum schema 5 nhóm nhiếp ảnh và đối chiếu danh mục/thẻ.',
+                'status' => $normalizeStatus,
+                'time' => $normalizeDone ? $this->formatStepTime($task->completed_at) : '—',
+                'icon' => 'tabler-dna-2',
                 'children' => [
                     [
-                        'id' => 'execute-progress',
-                        'title' => 'Tiến độ',
-                        'value' => "{$task->progress}%",
-                        'status' => $this->resolveExecuteStatus($task),
-                        'time' => $this->formatStepTime($task->started_at),
+                        'id' => 'normalize-pack',
+                        'title' => 'Cấu trúc',
+                        'value' => '5 nhóm DNA chuẩn VisualPromptPack',
+                        'status' => $normalizeStatus,
+                        'time' => '',
                     ],
                 ],
             ],
             [
                 'id' => 'finalize',
-                'title' => 'Tổng hợp phản hồi & lưu nhật ký',
+                'title' => 'Hoàn tất & đóng gói hồ sơ',
                 'subtitle' => $finishSubtitle,
                 'status' => $finishStatus,
                 'time' => $this->formatStepTime($task->completed_at),
-                'icon' => 'tabler-circle-check',
+                'icon' => 'tabler-package',
                 'children' => [
                     [
-                        'id' => 'finalize-summary',
-                        'title' => 'Trạng thái cuối',
+                        'id' => 'finalize-result',
+                        'title' => 'Kết quả',
                         'value' => $finishSubtitle,
                         'status' => $finishStatus,
                         'time' => $this->formatStepTime($task->completed_at),

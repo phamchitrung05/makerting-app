@@ -5,8 +5,8 @@ namespace Modules\VisualStyle\Register;
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
-use Modules\VisualStyle\TaskCenter\VisualStyleAnalyzeAdapter;
-use Modules\VisualStyle\TaskCenter\VisualStyleDnaLabAdapter;
+use Modules\VisualStyle\Adapters\VisualStyleAnalyzeTaskCenterAdapter;
+use Modules\VisualStyle\Adapters\VisualStyleDnaLabTaskCenterAdapter;
 
 /**
  * =====================================================================
@@ -14,8 +14,8 @@ use Modules\VisualStyle\TaskCenter\VisualStyleDnaLabAdapter;
  * =====================================================================
  *
  * Đăng ký cả 2 adapter của module:
- * - `VisualStyleAnalyzeAdapter` (`visualstyle:visual_style.analyze`)
- * - `VisualStyleDnaLabAdapter` (`visualstyle:visual_style.dna_lab`)
+ * - `VisualStyleAnalyzeTaskCenterAdapter` (`visualstyle:visual_style.analyze`)
+ * - `VisualStyleDnaLabTaskCenterAdapter` (`visualstyle:visual_style.dna_lab`)
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - register(Container $app): kiểm tra an toàn và đăng ký các adapter.
@@ -44,8 +44,8 @@ class RegisterTaskCenter implements ModuleRegistrarContract
         $registry = $app->make(TaskRunAdapterRegistry::class);
 
         foreach ([
-            new VisualStyleAnalyzeAdapter(),
-            new VisualStyleDnaLabAdapter(),
+            new VisualStyleAnalyzeTaskCenterAdapter(),
+            new VisualStyleDnaLabTaskCenterAdapter(),
         ] as $adapter) {
             if (! $registry->has($adapter->module(), $adapter->taskType())) {
                 $registry->register($adapter);

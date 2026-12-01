@@ -3,7 +3,7 @@
 namespace Modules\AiAgentStudio\Register;
 
 use Illuminate\Contracts\Container\Container;
-use Modules\AiAgentStudio\TaskCenter\StudioAgentTaskAdapter;
+use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 
@@ -12,7 +12,7 @@ use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
  * CHỨC NĂNG FILE: Đăng ký Adapter tiến trình của AiAgentStudio vào TaskCenter.
  * =====================================================================
  *
- * Cắm `StudioAgentTaskAdapter` (`aiagentstudio:ai_agent.run`) vào
+ * Cắm `StudioAgentTaskCenterAdapter` (`aiagentstudio:ai_agent.run`) vào
  * `TaskRunAdapterRegistry` một cách an toàn khi module TaskCenter đang bật.
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -27,7 +27,7 @@ class RegisterTaskCenter implements ModuleRegistrarContract
 {
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đăng ký StudioAgentTaskAdapter vào TaskRunAdapterRegistry.
+     * CHỨC NĂNG: Đăng ký StudioAgentTaskCenterAdapter vào TaskRunAdapterRegistry.
      * =====================================================================
      * INPUT: Container $app. OUTPUT: void.
      * SIDE EFFECT: ghi adapter 'aiagentstudio:ai_agent.run' vào registry.
@@ -40,7 +40,7 @@ class RegisterTaskCenter implements ModuleRegistrarContract
 
         /** @var TaskRunAdapterRegistry $registry */
         $registry = $app->make(TaskRunAdapterRegistry::class);
-        $adapter = new StudioAgentTaskAdapter();
+        $adapter = new StudioAgentTaskCenterAdapter();
 
         if (! $registry->has($adapter->module(), $adapter->taskType())) {
             $registry->register($adapter);

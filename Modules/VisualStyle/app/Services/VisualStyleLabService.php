@@ -13,7 +13,7 @@ use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
-use Modules\AiAgentStudio\TaskCenter\StudioAgentTaskAdapter;
+use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\CoreAi\Models\AiModel;
 use Modules\CoreAi\Models\AiRun;
@@ -23,10 +23,10 @@ use Modules\Media\Models\MediaAsset;
 use Modules\Media\Support\MediaMetadataHelper;
 use Modules\TaskCenter\Models\SystemTaskRun;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
+use Modules\VisualStyle\Adapters\VisualStyleDnaLabTaskCenterAdapter;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
 use Modules\VisualStyle\Models\VisualStyle;
-use Modules\VisualStyle\TaskCenter\VisualStyleDnaLabAdapter;
 use Throwable;
 
 /**
@@ -215,14 +215,14 @@ class VisualStyleLabService
         $meta['input_prompt'] = $prompt;
 
         $labTitle = app(TaskRunAdapterRegistry::class)->formatTitle(
-            VisualStyleDnaLabAdapter::MODULE,
-            VisualStyleDnaLabAdapter::TASK_TYPE,
+            VisualStyleDnaLabTaskCenterAdapter::MODULE,
+            VisualStyleDnaLabTaskCenterAdapter::TASK_TYPE,
             ['name' => $style->name],
         ) ?? ('Thử DNA: ' . Str::limit($style->name, 80, ''));
 
         $taskRun->forceFill([
-            'module'    => VisualStyleDnaLabAdapter::MODULE,
-            'task_type' => VisualStyleDnaLabAdapter::TASK_TYPE,
+            'module'    => VisualStyleDnaLabTaskCenterAdapter::MODULE,
+            'task_type' => VisualStyleDnaLabTaskCenterAdapter::TASK_TYPE,
             'title'     => $labTitle,
             'meta_json' => $meta,
         ])->save();
@@ -248,8 +248,8 @@ class VisualStyleLabService
     {
         $run = SystemTaskRun::query()
             ->whereKey($taskRunId)
-            ->whereIn('module', [VisualStyleDnaLabAdapter::MODULE, 'aiagentstudio'])
-            ->whereIn('task_type', [VisualStyleDnaLabAdapter::TASK_TYPE, StudioAgentTaskAdapter::TASK_TYPE])
+            ->whereIn('module', [VisualStyleDnaLabTaskCenterAdapter::MODULE, 'aiagentstudio'])
+            ->whereIn('task_type', [VisualStyleDnaLabTaskCenterAdapter::TASK_TYPE, StudioAgentTaskCenterAdapter::TASK_TYPE])
             ->first();
 
         if ($run === null) {

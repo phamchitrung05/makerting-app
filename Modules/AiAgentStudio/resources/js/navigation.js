@@ -5,7 +5,7 @@
  * Đặt tiêu đề phân nhóm 'AI AGENT' ở order = 64 (ngay sau nhóm 'MODULE' của
  * WritingStyle/VisualStyle và trước nhóm 'SYSTEM' ở order = 65), kèm mục
  * menu 'Agent' trỏ tới route `admin-ai-agent-studio-agents-list` khớp với
- * `StudioAgentTaskAdapter::detailRoute()`.
+ * `StudioAgentTaskCenterAdapter::detailRoute()`.
  *
  * CÁC HÀM/METHOD TRONG FILE: export order, position và default mảng nav item.
  * INPUT/OUTPUT CỦA FILE (tổng thể):

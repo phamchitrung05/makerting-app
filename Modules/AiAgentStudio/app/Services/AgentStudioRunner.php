@@ -13,7 +13,7 @@ use Modules\AiAgentStudio\Jobs\RunStudioAgentJob;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentExecution;
 use Modules\AiAgentStudio\Models\AiAgentSkill;
-use Modules\AiAgentStudio\TaskCenter\StudioAgentTaskAdapter;
+use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
 use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
@@ -136,15 +136,15 @@ class AgentStudioRunner
         $executionId = (string) Str::uuid();
 
         $title = app(TaskRunAdapterRegistry::class)->formatTitle(
-            StudioAgentTaskAdapter::MODULE,
-            StudioAgentTaskAdapter::TASK_TYPE,
+            StudioAgentTaskCenterAdapter::MODULE,
+            StudioAgentTaskCenterAdapter::TASK_TYPE,
             ['agent_name' => $agent->name],
         ) ?? "Chạy Agent: {$agent->name}";
 
         $taskRun = $this->taskTracker->create(new CreateTaskRunDto(
             dedupeKey: $dedupeKey ?: 'ai_agent_run:' . $agent->code . ':' . $executionId,
-            module: StudioAgentTaskAdapter::MODULE,
-            taskType: StudioAgentTaskAdapter::TASK_TYPE,
+            module: StudioAgentTaskCenterAdapter::MODULE,
+            taskType: StudioAgentTaskCenterAdapter::TASK_TYPE,
             title: $title,
             channelGroupId: $input->context->channelGroupId !== null ? (string) $input->context->channelGroupId : null,
             taskableType: 'ai_agent',

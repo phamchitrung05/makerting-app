@@ -5,7 +5,7 @@
 
   Đóng vai trò bề mặt ghép nối route `/admin/ai-agent-studio/agents/list`
   (tên route tự động: `admin-ai-agent-studio-agents-list`, khớp với
-  `StudioAgentTaskAdapter::detailRoute()`) cho mục menu `Agent` dưới header
+  `StudioAgentTaskCenterAdapter::detailRoute()`) cho mục menu `Agent` dưới header
   `AI AGENT`. Phần giao diện chi tiết tách sang `views/AiAgentList.vue`.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:

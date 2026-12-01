@@ -5,7 +5,7 @@
 
   Đóng vai trò bề mặt ghép nối route `/admin/visual-style/visual-styles/list`
   (tên route tự động: `admin-visual-style-visual-styles-list`, khớp với
-  `VisualStyleAnalyzeAdapter::detailRoute()`). Phần giao diện chi tiết được
+  `VisualStyleAnalyzeTaskCenterAdapter::detailRoute()`). Phần giao diện chi tiết được
   tách sang `views/VisualStyleList.vue` theo chuẩn boundary kiến trúc.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:

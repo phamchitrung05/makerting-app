@@ -22,7 +22,7 @@ use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Registries\AgentToolRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
-use Modules\AiAgentStudio\TaskCenter\StudioAgentTaskAdapter;
+use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
 use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentExecutionContextContract;
@@ -340,7 +340,7 @@ class AiAgentStudioEngineTest extends TestCase
 
         /** @var TaskRunAdapterRegistry $adapters */
         $adapters = app(TaskRunAdapterRegistry::class);
-        $this->assertNotNull($adapters->resolve('aiagentstudio', StudioAgentTaskAdapter::TASK_TYPE));
+        $this->assertNotNull($adapters->resolve('aiagentstudio', StudioAgentTaskCenterAdapter::TASK_TYPE));
 
         $agent = AiAgent::create([
             'code' => 'blog.async_writer',
