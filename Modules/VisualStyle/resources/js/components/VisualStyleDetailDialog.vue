@@ -26,6 +26,7 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useVisualStyleStore } from '../stores/visualStyle'
@@ -52,6 +53,7 @@ const isOpen = defineModel({ type: Boolean, default: false })
 
 const snackbar = useSnackbar()
 const store = useVisualStyleStore()
+const taskCenterStore = useTaskCenterStore()
 
 const STATUS_META_MAP = {
   active: { label: 'Hoạt động', color: 'success' },
@@ -413,6 +415,7 @@ async function handleTriggerLab() {
   try {
     const dispatched = await store.runDnaLab(styleId, payload)
 
+    taskCenterStore.startPolling(4000, false)
     labTaskRunId.value = dispatched.task_run_id || ''
     labStatus.value = dispatched.status || 'queued'
 

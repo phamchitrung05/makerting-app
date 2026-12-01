@@ -22,9 +22,11 @@ use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Support\MediaMetadataHelper;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
 use Modules\VisualStyle\Models\VisualStyle;
+use Modules\VisualStyle\TaskCenter\VisualStyleDnaLabAdapter;
 use Throwable;
 
 /**
@@ -212,8 +214,16 @@ class VisualStyleLabService
         $meta['preferred_image_folder'] = $labFolder;
         $meta['input_prompt'] = $prompt;
 
+        $labTitle = app(TaskRunAdapterRegistry::class)->formatTitle(
+            VisualStyleDnaLabAdapter::MODULE,
+            VisualStyleDnaLabAdapter::TASK_TYPE,
+            ['name' => $style->name],
+        ) ?? ('Thử DNA: ' . Str::limit($style->name, 80, ''));
+
         $taskRun->forceFill([
-            'title'     => 'Thử DNA: ' . Str::limit($style->name, 80, ''),
+            'module'    => VisualStyleDnaLabAdapter::MODULE,
+            'task_type' => VisualStyleDnaLabAdapter::TASK_TYPE,
+            'title'     => $labTitle,
             'meta_json' => $meta,
         ])->save();
 
@@ -238,8 +248,8 @@ class VisualStyleLabService
     {
         $run = SystemTaskRun::query()
             ->whereKey($taskRunId)
-            ->where('module', 'aiagentstudio')
-            ->where('task_type', StudioAgentTaskAdapter::TASK_TYPE)
+            ->whereIn('module', [VisualStyleDnaLabAdapter::MODULE, 'aiagentstudio'])
+            ->whereIn('task_type', [VisualStyleDnaLabAdapter::TASK_TYPE, StudioAgentTaskAdapter::TASK_TYPE])
             ->first();
 
         if ($run === null) {

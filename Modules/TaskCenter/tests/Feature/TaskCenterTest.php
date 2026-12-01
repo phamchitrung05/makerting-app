@@ -156,4 +156,110 @@ class TaskCenterTest extends TestCase
         $this->assertSame('ai_analysis', $meta['label']); // fallback
         $this->assertArrayHasKey('icon', $meta);
     }
+
+    public function test_popup_today_phan_loai_ai_va_normal_loai_bo_ngay_cu(): void
+    {
+        $user = $this->admin(['task-center.view']);
+        $s = app(TaskTrackerService::class);
+
+        $todayAi = $s->create(new CreateTaskRunDto('t-ai-1', 'visualstyle', 'visual_style.analyze', 'AI Task Today'));
+        $s->complete($todayAi->id);
+
+        $todayNormal = $s->create(new CreateTaskRunDto('t-normal-1', 'VideoStudio', 'video_render', 'Normal Task Running'));
+        $s->start($todayNormal->id);
+        $s->progress($todayNormal->id, new TaskProgressUpdateDto(55, 'Đang render'));
+
+        // Task hoàn thành hôm qua theo giờ VN phải bị ẩn khỏi popup hôm nay.
+        $yesterdayDone = $s->create(new CreateTaskRunDto('y-old-1', 'VideoStudio', 'video_render', 'Yesterday Done'));
+        $s->complete($yesterdayDone->id);
+        SystemTaskRun::query()->whereKey($yesterdayDone->id)->update([
+            'created_at' => now('Asia/Ho_Chi_Minh')->subDay()->utc(),
+        ]);
+
+        $res = $this->getJson('/api/v1/admin/task-center/tasks/active', $this->token($user));
+        $res->assertOk()
+            ->assertJsonPath('data.active_count', 1)
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.items.0.id', $todayNormal->id)
+            ->assertJsonPath('data.items.0.category', 'normal')
+            ->assertJsonPath('data.items.1.id', $todayAi->id)
+            ->assertJsonPath('data.items.1.category', 'ai');
+
+        // Endpoint xem chi tiết /tasks/{id}
+        $detail = $this->getJson("/api/v1/admin/task-center/tasks/{$todayNormal->id}", $this->token($user));
+        $detail->assertOk()
+            ->assertJsonPath('data.id', $todayNormal->id)
+            ->assertJsonPath('data.progress', 55)
+            ->assertJsonPath('data.category', 'normal');
+    }
+
+    public function test_base_adapter_format_title_cancellable_visible_va_steps(): void
+    {
+        $user = $this->admin(['task-center.view', 'task-center.manage']);
+        $reg = app(TaskRunAdapterRegistry::class);
+
+        $reg->register(new class extends \Modules\TaskCenter\Adapters\BaseTaskRunAdapter
+        {
+            public function module(): string { return 'custommod'; }
+
+            public function taskType(): string { return 'locked_sync'; }
+
+            public function label(): string { return 'Đồng bộ dữ liệu khóa'; }
+
+            public function category(): string { return self::CATEGORY_AI; }
+
+            public function cancellable(): bool { return false; }
+        });
+
+        $reg->register(new class extends \Modules\TaskCenter\Adapters\BaseTaskRunAdapter
+        {
+            public function module(): string { return 'custommod'; }
+
+            public function taskType(): string { return 'silent_bg'; }
+
+            public function label(): string { return 'Dọn bộ nhớ đệm ngầm'; }
+
+            public function visibleInPanel(): bool { return false; }
+        });
+
+        $tracker = app(TaskTrackerService::class);
+
+        // Để title rỗng -> tự gọi formatTitle() của Adapter + tự nhận category = 'ai'.
+        $lockedTask = $tracker->create(new CreateTaskRunDto(
+            dedupeKey: 'custom-locked-1',
+            module: 'custommod',
+            taskType: 'locked_sync',
+            title: '',
+            meta: ['subject' => 'Chiến dịch Q4'],
+        ));
+        $tracker->start($lockedTask->id);
+
+        $this->assertSame('Đồng bộ dữ liệu khóa — Chiến dịch Q4', $lockedTask->title);
+        $this->assertSame('ai', $lockedTask->meta_json['task_category'] ?? null);
+
+        // Task có visibleInPanel = false không xuất hiện trong /tasks/active.
+        $silentTask = $tracker->create(new CreateTaskRunDto(
+            dedupeKey: 'custom-silent-1',
+            module: 'custommod',
+            taskType: 'silent_bg',
+            title: '',
+        ));
+        $tracker->start($silentTask->id);
+
+        $activeRes = $this->getJson('/api/v1/admin/task-center/tasks/active', $this->token($user));
+        $activeRes->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $lockedTask->id)
+            ->assertJsonPath('data.items.0.ui.cancellable', false);
+
+        // Hủy task có cancellable = false -> 409 Conflict.
+        $this->postJson("/api/v1/admin/task-center/tasks/{$lockedTask->id}/cancel", [], $this->token($user))
+            ->assertStatus(409);
+
+        // Endpoint show() trả kèm steps của Adapter cho Timeline Tree.
+        $showRes = $this->getJson("/api/v1/admin/task-center/tasks/{$lockedTask->id}", $this->token($user));
+        $showRes->assertOk()
+            ->assertJsonPath('data.ui.label', 'Đồng bộ dữ liệu khóa')
+            ->assertJsonCount(4, 'data.steps');
+    }
 }

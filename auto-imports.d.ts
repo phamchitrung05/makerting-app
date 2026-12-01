@@ -7,11 +7,20 @@
 export {}
 declare global {
   const $api: typeof import('./resources/js/utils/api.js')['$api']
+  const ACTIVE_TASK_STATUSES: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']
+  const DEFAULT_TASK_POLL_MS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']
   const DNA_VALUE_LABELS: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['DNA_VALUE_LABELS']
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
+  const TASK_CATEGORY_META_MAP: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']
+  const TASK_GAUGE_TICKS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']
+  const TASK_LOG_SORT_OPTIONS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_LOG_SORT_OPTIONS']
+  const TASK_STATUS_META_MAP: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STATUS_META_MAP']
+  const TASK_STATUS_OPTIONS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STATUS_OPTIONS']
+  const TASK_STEP_STATUS_META: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STEP_STATUS_META']
+  const TASK_TAB_ITEMS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_TAB_ITEMS']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const alphaDashValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']
   const alphaValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']
@@ -21,6 +30,10 @@ declare global {
   const avatarText: typeof import('./resources/js/@core/utils/formatters.js')['avatarText']
   const betweenValidator: typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']
   const buildClientPromptPreview: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']
+  const buildTaskLifecycleSteps: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']
+  const buildTaskLogs: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']
+  const buildTaskStatCards: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']
+  const canCancelTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
@@ -69,9 +82,14 @@ declare global {
   const fmtSize: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']
   const formatDate: typeof import('./resources/js/@core/utils/formatters.js')['formatDate']
   const formatDateToMonthShort: typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']
+  const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
+  const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
+  const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
+  const getTaskCategoryMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']
+  const getTaskStatusMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']
   const h: typeof import('vue')['h']
   const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
@@ -82,6 +100,7 @@ declare global {
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
   const inspectCustomLength: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['inspectCustomLength']
   const integerValidator: typeof import('./resources/js/@core/utils/validators.js')['integerValidator']
+  const isActiveTaskStatus: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['isActiveTaskStatus']
   const isConflictError: typeof import('./resources/js/utils/api.js')['isConflictError']
   const isDefined: typeof import('@vueuse/core')['isDefined']
   const isEmpty: typeof import('./resources/js/@core/utils/helpers.js')['isEmpty']
@@ -153,6 +172,7 @@ declare global {
   const registerPlugins: typeof import('./resources/js/@core/utils/plugins.js')['registerPlugins']
   const requiredValidator: typeof import('./resources/js/@core/utils/validators.js')['requiredValidator']
   const resolveComponent: typeof import('vue')['resolveComponent']
+  const resolveDetailLocation: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['resolveDetailLocation']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
@@ -407,10 +427,19 @@ declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
     readonly $api: UnwrapRef<typeof import('./resources/js/utils/api.js')['$api']>
+    readonly ACTIVE_TASK_STATUSES: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']>
     readonly COOKIE_MAX_AGE_1_YEAR: UnwrapRef<typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']>
+    readonly DEFAULT_TASK_POLL_MS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
+    readonly TASK_CATEGORY_META_MAP: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']>
+    readonly TASK_GAUGE_TICKS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']>
+    readonly TASK_LOG_SORT_OPTIONS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_LOG_SORT_OPTIONS']>
+    readonly TASK_STATUS_META_MAP: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STATUS_META_MAP']>
+    readonly TASK_STATUS_OPTIONS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STATUS_OPTIONS']>
+    readonly TASK_STEP_STATUS_META: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STEP_STATUS_META']>
+    readonly TASK_TAB_ITEMS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_TAB_ITEMS']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly alphaDashValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']>
     readonly alphaValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']>
@@ -420,6 +449,10 @@ declare module 'vue' {
     readonly avatarText: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['avatarText']>
     readonly betweenValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']>
     readonly buildClientPromptPreview: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']>
+    readonly buildTaskLifecycleSteps: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']>
+    readonly buildTaskLogs: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']>
+    readonly buildTaskStatCards: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']>
+    readonly canCancelTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
     readonly computedEager: UnwrapRef<typeof import('@vueuse/core')['computedEager']>
@@ -468,9 +501,14 @@ declare module 'vue' {
     readonly fmtSize: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']>
     readonly formatDate: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDate']>
     readonly formatDateToMonthShort: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']>
+    readonly formatTaskDuration: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']>
+    readonly formatTaskJson: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']>
+    readonly formatTaskTime: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
+    readonly getTaskCategoryMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']>
+    readonly getTaskStatusMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hasCoreDnaValues: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']>
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
@@ -479,6 +517,7 @@ declare module 'vue' {
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly integerValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['integerValidator']>
+    readonly isActiveTaskStatus: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['isActiveTaskStatus']>
     readonly isConflictError: UnwrapRef<typeof import('./resources/js/utils/api.js')['isConflictError']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
     readonly isEmpty: UnwrapRef<typeof import('./resources/js/@core/utils/helpers.js')['isEmpty']>
@@ -549,6 +588,7 @@ declare module 'vue' {
     readonly registerPlugins: UnwrapRef<typeof import('./resources/js/@core/utils/plugins.js')['registerPlugins']>
     readonly requiredValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['requiredValidator']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
+    readonly resolveDetailLocation: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['resolveDetailLocation']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>

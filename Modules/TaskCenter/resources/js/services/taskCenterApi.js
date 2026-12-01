@@ -17,9 +17,14 @@ import { $api } from '@/utils/api'
 const BASE = '/v1/admin/task-center'
 
 export const taskCenterApi = {
-  /* Danh sách task đang queued/running (cho popup). */
+  /* Danh sách task trong ngày (cho popup). */
   activeTasks() {
     return $api(`${BASE}/tasks/active`)
+  },
+
+  /* Chi tiết 1 task kèm thông tin AI execution nếu có. */
+  taskDetail(id) {
+    return $api(`${BASE}/tasks/${id}`)
   },
 
   /* Danh sách task phân trang + filter {status,module,task_type,search}. */

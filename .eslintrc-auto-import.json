@@ -400,6 +400,26 @@
     "useVisualStyleStore": true,
     "dnaFieldLabel": true,
     "dnaSectionLabel": true,
-    "hasCoreDnaValues": true
+    "hasCoreDnaValues": true,
+    "ACTIVE_TASK_STATUSES": true,
+    "DEFAULT_TASK_POLL_MS": true,
+    "TASK_CATEGORY_META_MAP": true,
+    "TASK_STATUS_META_MAP": true,
+    "TASK_STATUS_OPTIONS": true,
+    "TASK_STEP_STATUS_META": true,
+    "TASK_TAB_ITEMS": true,
+    "buildTaskLifecycleSteps": true,
+    "formatTaskDuration": true,
+    "formatTaskJson": true,
+    "formatTaskTime": true,
+    "getTaskCategoryMeta": true,
+    "getTaskStatusMeta": true,
+    "isActiveTaskStatus": true,
+    "TASK_GAUGE_TICKS": true,
+    "TASK_LOG_SORT_OPTIONS": true,
+    "buildTaskLogs": true,
+    "buildTaskStatCards": true,
+    "canCancelTask": true,
+    "resolveDetailLocation": true
   }
 }

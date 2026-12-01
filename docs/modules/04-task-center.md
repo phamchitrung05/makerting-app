@@ -43,7 +43,13 @@ Modules/TaskCenter/
 ├── resources/
 │   └── js/
 │       ├── components/
-│       │   └── SystemTaskQueuePopup.vue
+│       │   ├── SystemTaskQueueDialog.vue
+│       │   └── TaskRunDetailDialog.vue
+│       ├── pages/
+│       │   └── tasks/
+│       │       └── index.vue
+│       ├── utils/
+│       │   └── taskRunUi.js
 │       └── stores/
 │           └── taskCenter.js
 └── routes/
@@ -86,13 +92,13 @@ Modules/TaskCenter/
 
 ## 3. Các Luồng Xử Lý Chính
 
-### 3.1. Luồng Cập Nhật Tiến Trình Từ Worker Lên Popup Admin
+### 3.1. Luồng Cập Nhật Tiến Trình Từ Worker Lên Dialog Admin
 ```mermaid
 sequenceDiagram
     participant Worker as Queue Worker (FFmpeg / AI)
     participant Tracker as TaskTrackerService
     participant DB as Bảng system_task_runs
-    participant UI as Popup SystemTaskQueuePopup (Vue 3)
+    participant UI as Dialog SystemTaskQueueDialog (Vue 3)
 
     Worker->>Tracker: updateProgress($taskId, 45, "Đang ghép audio và phụ đề...")
     Tracker->>DB: UPDATE progress = 45, meta_json

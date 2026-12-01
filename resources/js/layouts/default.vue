@@ -49,8 +49,8 @@ watch([
       </Suspense>
     </RouterView>
 
-    <!-- Khay theo dõi tiến trình ngầm toàn hệ thống (P1-04 TaskCenter) -->
-    <SystemTaskQueuePopup />
+    <!-- Dialog theo dõi tiến trình ngầm toàn hệ thống (P1-04 TaskCenter) -->
+    <SystemTaskQueueDialog />
   </Component>
 </template>
 

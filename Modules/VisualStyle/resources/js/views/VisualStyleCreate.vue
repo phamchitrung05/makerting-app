@@ -27,6 +27,7 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import SlugField from '@modules/Core/resources/js/components/SlugField.vue'
 import { slugApi } from '@modules/Core/resources/js/services/slugApi'
 import MediaSlotField from '@modules/Media/resources/js/components/MediaSlotField.vue'
+import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import TaxonomyField from '@modules/Taxonomy/resources/js/components/TaxonomyField.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
@@ -48,6 +49,7 @@ import {
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useVisualStyleStore()
+const taskCenterStore = useTaskCenterStore()
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const POLL_INTERVAL_MS = 2000
@@ -488,6 +490,7 @@ async function startVisionAnalyze() {
     if (!runId)
       throw new Error('Không nhận được mã phiên giải mã từ máy chủ.')
 
+    taskCenterStore.startPolling(4000, false)
     snackbar.info('Đã đưa yêu cầu giải mã DNA ảnh vào hàng đợi xử lý nền.')
 
     pollController = new AbortController()

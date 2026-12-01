@@ -75,12 +75,28 @@ class SystemTaskRun extends Model
     }
 
     /**
-     * CHỨC NĂNG: Scope lọc các task đang queued hoặc running (cho popup).
+     * CHỨC NĂNG: Scope lọc các task đang queued hoặc running (cho badge).
      * INPUT: query. OUTPUT: Builder. SIDE EFFECT: không.
      */
     public function scopeActive($q)
     {
         return $q->whereIn('status', [self::STATUS_QUEUED, self::STATUS_RUNNING]);
+    }
+
+    /**
+     * CHỨC NĂNG: Scope lọc các task trong ngày hôm nay theo múi giờ Việt Nam (kèm task còn đang chạy).
+     * Qua 00:00 ngày mới theo Asia/Ho_Chi_Minh, các task đã kết thúc của ngày hôm trước sẽ tự ẩn khỏi dialog.
+     *
+     * INPUT: query, string $timezone. OUTPUT: Builder.
+     */
+    public function scopePopupToday($q, string $timezone = 'Asia/Ho_Chi_Minh')
+    {
+        $startOfDayUtc = now($timezone)->startOfDay()->utc();
+
+        return $q->where(function ($sub) use ($startOfDayUtc) {
+            $sub->whereIn('status', [self::STATUS_QUEUED, self::STATUS_RUNNING])
+                ->orWhere('created_at', '>=', $startOfDayUtc);
+        });
     }
 
     /**

@@ -24,6 +24,7 @@ use Modules\Identity\Models\User;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Throwable;
 
 /**
@@ -134,11 +135,17 @@ class AgentStudioRunner
         $agent = $this->resolveAgent($input->agentCodeOrId);
         $executionId = (string) Str::uuid();
 
+        $title = app(TaskRunAdapterRegistry::class)->formatTitle(
+            StudioAgentTaskAdapter::MODULE,
+            StudioAgentTaskAdapter::TASK_TYPE,
+            ['agent_name' => $agent->name],
+        ) ?? "Chạy Agent: {$agent->name}";
+
         $taskRun = $this->taskTracker->create(new CreateTaskRunDto(
             dedupeKey: $dedupeKey ?: 'ai_agent_run:' . $agent->code . ':' . $executionId,
-            module: 'aiagentstudio',
+            module: StudioAgentTaskAdapter::MODULE,
             taskType: StudioAgentTaskAdapter::TASK_TYPE,
-            title: "Chạy Agent: {$agent->name}",
+            title: $title,
             channelGroupId: $input->context->channelGroupId !== null ? (string) $input->context->channelGroupId : null,
             taskableType: 'ai_agent',
             taskableId: (string) $agent->id,
@@ -146,6 +153,7 @@ class AgentStudioRunner
             meta: [
                 'agent_id' => $agent->id,
                 'agent_code' => $agent->code,
+                'agent_name' => $agent->name,
                 'execution_id' => $executionId,
             ],
         ));

@@ -1,42 +1,59 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Pinia store quản lý tiến trình ngầm cho popup.
+ * CHỨC NĂNG FILE: Pinia store quản lý tiến trình trong ngày cho Dialog.
  * =====================================================================
- * - items     : danh sách task đang queued/running (từ /tasks/active).
- * - unread    : số cảnh báo chưa đọc.
- * - polling   : cờ bật/tắt polling (chỉ poll khi popup mở hoặc cần).
- * - startPolling/stopPolling : setInterval gọi refresh() theo poll_ms.
- *
- * Dùng trong <SystemTaskQueuePopup /> (góc dưới phải Admin) và icon chuông.
+ * - items      : danh sách task trong ngày hôm nay (từ /tasks/active).
+ * - dayKey     : ngày hiện tại theo server (Asia/Ho_Chi_Minh), qua ngày mới tự reset.
+ * - activeCount: chỉ đếm các task đang queued/running cho badge.
+ * - aiTasks / normalTasks: tách riêng 2 tab Tiến trình AI và Tiến trình thường.
  * =====================================================================
  */
 import { defineStore } from 'pinia'
 import { taskCenterApi } from '../services/taskCenterApi'
-
-const POLL_MS = 5000
+import { DEFAULT_TASK_POLL_MS, isActiveTaskStatus } from '../utils/taskRunUi'
 
 export const useTaskCenterStore = defineStore('taskCenter', {
   state: () => ({
     items: [],
+    dayKey: '',
     unread: 0,
     loading: false,
+    preferences: {
+      notifyOnComplete: true,
+      autoCloseOnDone: false,
+    },
     _timer: null,
   }),
 
   getters: {
     runningCount: state => state.items.filter(i => i.status === 'running').length,
-    activeCount: state => state.items.length,
+    activeCount: state => state.items.filter(i => isActiveTaskStatus(i.status)).length,
+    todayCount: state => state.items.length,
+    aiTasks: state => state.items.filter(i => i.category === 'ai'),
+    normalTasks: state => state.items.filter(i => i.category !== 'ai'),
   },
 
   actions: {
     async refresh() {
+      this.loading = true
       try {
         const res = await taskCenterApi.activeTasks()
 
-        this.items = res.items || []
+        this.items = Array.isArray(res?.items) ? res.items : []
+        this.dayKey = res?.day_key || ''
+
+        if (this.activeCount === 0 && !this._keepPolling) {
+          this.stopPolling()
+        }
       } catch (e) {
         // im lặng — polling nền không nên spam lỗi.
+      } finally {
+        this.loading = false
       }
+    },
+
+    async fetchTaskDetail(id) {
+      return taskCenterApi.taskDetail(id)
     },
 
     async refreshUnread() {
@@ -49,13 +66,15 @@ export const useTaskCenterStore = defineStore('taskCenter', {
       }
     },
 
-    startPolling(interval = POLL_MS) {
+    startPolling(interval = DEFAULT_TASK_POLL_MS, keepWhenIdle = true) {
       this.stopPolling()
+      this._keepPolling = keepWhenIdle
       this.refresh()
       this._timer = setInterval(() => this.refresh(), interval)
     },
 
     stopPolling() {
+      this._keepPolling = false
       if (this._timer) {
         clearInterval(this._timer)
         this._timer = null

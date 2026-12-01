@@ -14,6 +14,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/task-center')->name('task-
     Route::middleware('permission:task-center.view')->group(function () {
         Route::get('tasks', [TaskRunController::class, 'index'])->name('tasks.index');
         Route::get('tasks/active', [TaskRunController::class, 'active'])->name('tasks.active');
+        Route::get('tasks/{id}', [TaskRunController::class, 'show'])->name('tasks.show');
         Route::get('adapters', [TaskRunController::class, 'adapters'])->name('adapters');
     });
     Route::middleware('permission:task-center.manage')->group(function () {

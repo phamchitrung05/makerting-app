@@ -2,26 +2,14 @@
 
 namespace Modules\VisualStyle\Providers;
 
-use Nwidart\Modules\Support\ModuleServiceProvider;
-use Illuminate\Console\Scheduling\Schedule;
-use Modules\VisualStyle\Models\VisualStyle;
+use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\VisualStyle\Register\RegisterAiStudio;
+use Modules\VisualStyle\Register\RegisterCore;
+use Modules\VisualStyle\Register\RegisterMedia;
+use Modules\VisualStyle\Register\RegisterTaskCenter;
 use Modules\VisualStyle\Services\VisualStyleLabService;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
-use Modules\VisualStyle\TaskCenter\VisualStyleAnalyzeAdapter;
-use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
-use Modules\Identity\Registries\PermissionRegistry;
-use Modules\Media\Models\MediaAsset;
-use Modules\Media\Registries\MediaSlotRegistry;
-use Modules\Core\Registries\SlugRegistry;
-use Modules\Taxonomy\Registries\TaxonomyRegistry;
-use Modules\Core\Contracts\AgentSkillRegistryContract;
-use Modules\Core\Contracts\AgentToolRegistryContract;
-use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
-use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
-use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
-use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
-use Modules\VisualStyle\Ai\Tools\GetVisualStyleDnaTool;
-use Modules\VisualStyle\Ai\Tools\ListVisualStylesTool;
+use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
  * =====================================================================
@@ -30,41 +18,32 @@ use Modules\VisualStyle\Ai\Tools\ListVisualStylesTool;
  *
  * Giải mã ảnh thành DNA nhiếp ảnh 5 nhóm + góc chụp, cung cấp hồ sơ
  * phong cách cho AI Agent điều phối sinh ảnh và lưu thẳng vào Modules/Media.
- *
- * Provider do nwidart/laravel-modules sinh và quản lý: gom các provider con
- * (Event, Route) và là nơi đăng ký binding, registry, event listener của module.
+ * Toàn bộ việc đăng ký sang các module khác được tách gọn vào thư mục
+ * `Modules/VisualStyle/app/Register/` theo chuẩn `ModuleRegistrarContract`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - register(): đăng ký binding snapshot service của module.
- * - boot(): đăng ký TaskCenter adapter, slug alias, taxonomy alias và quyền.
- * - provides(): danh sách service provider cung cấp.
+ * - register(): đăng ký binding snapshot & lab service của module.
+ * - boot()    : thực thi danh sách `$registrars` trong `app/Register/`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : cấu hình module từ module.json và protected $name/$nameLower.
- * - OUTPUT: đăng ký providers con + binding + registry vào container.
+ * - OUTPUT: đăng ký providers con + binding + chạy các registrar liên module.
  * =====================================================================
  */
 class VisualStyleServiceProvider extends ModuleServiceProvider
 {
     /**
-     * The name of the module.
+     * Tên module PascalCase.
      */
     protected string $name = 'VisualStyle';
 
     /**
-     * The lowercase version of the module name.
+     * Tên alias chữ thường cho config/view (`visualstyle`).
      */
     protected string $nameLower = 'visualstyle';
 
     /**
-     * Command classes to register.
-     *
-     * @var string[]
-     */
-    // protected array $commands = [];
-
-    /**
-     * Provider classes to register.
+     * Danh sách provider con của module.
      *
      * @var string[]
      */
@@ -74,27 +53,23 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
     ];
 
     /**
+     * Danh sách các lớp đăng ký liên module trong `app/Register/`.
+     *
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterCore::class,
+        RegisterMedia::class,
+        RegisterTaskCenter::class,
+        RegisterAiStudio::class,
+    ];
+
+    /**
      * =====================================================================
-     * CHỨC NĂNG: Đăng ký binding snapshot service cho các module Tầng 3
+     * CHỨC NĂNG: Đăng ký binding nội bộ của module vào container.
      * =====================================================================
-     *
-     * Chi tiết triển khai:
-     * =====================================================================
-     * Bind VisualStyleSnapshotService để VideoStudio/SocialPublisher/Blog
-     * inject cổng đọc DNA đã lọc trường nội bộ (tách interface ở P2-04+).
-     * =====================================================================
-     *
-     * INPUT:
-     * - Không có tham số; sử dụng state hoặc config của lớp.
-     *
-     * OUTPUT:
-     * - void
-     *
-     * SIDE EFFECT:
-     * - Thay đổi container ứng dụng.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Lỗi container/provider có thể truyền lên. Không mở transaction.
+     * INPUT: không. OUTPUT: void.
+     * SIDE EFFECT: đăng ký singleton VisualStyleSnapshotService & VisualStyleLabService.
      * =====================================================================
      */
     public function register(): void
@@ -107,99 +82,21 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đăng ký TaskCenter adapter, slug alias, taxonomy và quyền
+     * CHỨC NĂNG: Boot module — chạy tuần tự các lớp đăng ký trong `app/Register/`.
      * =====================================================================
-     *
-     * Chi tiết triển khai:
-     * =====================================================================
-     * - TaskRunAdapterRegistry: popup task queue hiển thị "Giải mã DNA ảnh".
-     * - SlugRegistry: alias morph 'visual_style' → VisualStyle::class.
-     * - TaxonomyRegistry: alias morph 'visual_style' → VisualStyle::class
-     *   cho HasTaxonomy scope='visual_style'.
-     * - PermissionRegistry: quyền visual.style.* + visual.generate.
-     * =====================================================================
-     *
-     * INPUT:
-     * - Không có tham số; sử dụng state hoặc config của lớp.
-     *
-     * OUTPUT:
-     * - void
-     *
-     * SIDE EFFECT:
-     * - Cập nhật registry trong bộ nhớ; parent provider khởi tạo tài nguyên module.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Lỗi registry/provider có thể truyền lên. Không mở transaction.
+     * INPUT: không. OUTPUT: void.
+     * SIDE EFFECT: đăng ký tích hợp sang Core, Taxonomy, Identity, Media,
+     *              TaskCenter và AiAgentStudio.
      * =====================================================================
      */
     public function boot(): void
     {
         parent::boot();
 
-        // TaskCenter: nhãn + icon + route chi tiết cho popup queue.
-        $this->app->make(TaskRunAdapterRegistry::class)
-            ->register(new VisualStyleAnalyzeAdapter());
-
-        // SlugRegistry: alias morph 'visual_style' -> VisualStyle::class
-        // (SlugService::preview/suggest resolve sluggable_type sang model).
-        /** @var SlugRegistry $slugs */
-        $slugs = $this->app->make(SlugRegistry::class);
-        $slugs->register('visual_style', VisualStyle::class);
-
-        // TaxonomyRegistry: alias morph 'visual_style' -> VisualStyle::class
-        // (categorizables/taggables morph_type resolve đúng model).
-        /** @var TaxonomyRegistry $taxonomy */
-        $taxonomy = $this->app->make(TaxonomyRegistry::class);
-        $taxonomy->register('visual_style', VisualStyle::class);
-
-        // MediaSlotRegistry: chuẩn hóa slot ảnh tham chiếu DNA (1 ảnh public).
-        /** @var MediaSlotRegistry $mediaSlots */
-        $mediaSlots = $this->app->make(MediaSlotRegistry::class);
-        $mediaSlots->register('visual_style.reference', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE],
-            'maxItems' => 1,
-            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
-            'label' => 'Ảnh tham chiếu DNA',
-        ]);
-
-        // PermissionRegistry: quyền module visual-style (xem/tạo-sửa/xóa).
-        $this->app->make(PermissionRegistry::class)->registerModule('visualstyle', [
-            'label' => 'DNA Ảnh',
-            'permissions' => [
-                'visual.style.view'   => 'Xem DNA ảnh',
-                'visual.style.create' => 'Tạo/sửa DNA ảnh',
-                'visual.style.manage' => 'Xóa DNA ảnh',
-            ],
-        ]);
-
-        // Đăng ký Tool vào Tầng 3 (AiAgentStudio) qua contract ở Tầng 0.
-        if ($this->app->bound(AgentToolRegistryContract::class)) {
-            $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
-            $toolRegistry->register(new ListVisualStylesTool());
-            $toolRegistry->register(new GetVisualStyleDnaTool());
-        }
-
-        // Đăng ký Skill chuyên môn của VisualStyle vào AiAgentStudio qua Tầng 0.
-        if ($this->app->bound(AgentSkillRegistryContract::class)) {
-            $skillRegistry = $this->app->make(AgentSkillRegistryContract::class);
-            $skillRegistry->register(new LandscapePhotographySkill());
-        }
-
-        // Đăng ký Agent Preset mẫu của VisualStyle vào AiAgentStudio.
-        if (class_exists(AgentPresetRegistry::class) && $this->app->bound(AgentPresetRegistry::class)) {
-            $presetRegistry = $this->app->make(AgentPresetRegistry::class);
-            $presetRegistry->register(new VisualStyleDnaAnalyzerPreset());
-            $presetRegistry->register(new VisualStyleArtDirectorPreset());
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
         }
     }
-
-    /**
-     * Define module schedules.
-     *
-     * @param $schedule
-     */
-    // protected function configureSchedules(Schedule $schedule): void
-    // {
-    //     $schedule->command('inspire')->hourly();
-    // }
 }

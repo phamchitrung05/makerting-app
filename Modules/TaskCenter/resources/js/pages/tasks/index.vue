@@ -3,12 +3,19 @@
   CHỨC NĂNG FILE: Trang danh sách tiến trình nền (system_task_runs).
   =====================================================================
   - DataTable phân trang + filter status/module/task_type + search.
-  - Gọi taskCenterApi.tasks(); hủy task đang chạy.
+  - Dùng từ điển tĩnh trong utils/taskRunUi.js và mở TaskRunDetailDialog.
   =====================================================================
 -->
 <script setup>
 import { ref } from 'vue'
+import TaskRunDetailDialog from '../../components/TaskRunDetailDialog.vue'
 import { taskCenterApi } from '../../services/taskCenterApi'
+import {
+  TASK_STATUS_OPTIONS,
+  canCancelTask,
+  formatTaskTime,
+  getTaskStatusMeta,
+} from '../../utils/taskRunUi'
 
 definePage({ meta: { layout: 'default' } })
 
@@ -19,7 +26,9 @@ const options = ref({ page: 1, itemsPerPage: 15 })
 // eslint-disable-next-line camelcase
 const filters = ref({ status: '', module: '', task_type: '', search: '' })
 
-const statusOptions = ['queued', 'running', 'completed', 'partial', 'failed', 'cancelled']
+const detailOpen = ref(false)
+const selectedTaskId = ref(null)
+const selectedTask = ref(null)
 
 const headers = [
   { title: 'Tiêu đề', key: 'title' },
@@ -30,10 +39,6 @@ const headers = [
   { title: 'Thời gian', key: 'created_at', sortable: false },
   { title: '', key: 'actions', sortable: false, align: 'end' },
 ]
-
-function statusColor(s) {
-  return { queued: 'secondary', running: 'primary', completed: 'success', partial: 'warning', failed: 'error', cancelled: 'secondary' }[s] || 'secondary'
-}
 
 async function load() {
   loading.value = true
@@ -49,6 +54,12 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function openDetail(item) {
+  selectedTask.value = item
+  selectedTaskId.value = item.id
+  detailOpen.value = true
 }
 
 async function cancel(t) {
@@ -92,7 +103,7 @@ load()
           >
             <AppSelect
               v-model="filters.status"
-              :items="statusOptions"
+              :items="TASK_STATUS_OPTIONS"
               label="Trạng thái"
               clearable
               @update:model-value="load"
@@ -138,7 +149,7 @@ load()
           >
             <VProgressLinear
               :model-value="item.progress"
-              :color="statusColor(item.status)"
+              :color="getTaskStatusMeta(item.status).color"
               height="6"
               rounded
               class="flex-1"
@@ -149,31 +160,55 @@ load()
         <template #item.status="{ item }">
           <VChip
             size="small"
-            :color="statusColor(item.status)"
+            :color="getTaskStatusMeta(item.status).color"
             variant="tonal"
+            label
           >
-            {{ item.status }}
+            {{ getTaskStatusMeta(item.status).label }}
           </VChip>
         </template>
         <template #item.created_at="{ item }">
-          <span class="text-caption">{{ item.created_at }}</span>
+          <span class="text-caption">{{ formatTaskTime(item.created_at) }}</span>
         </template>
         <template #item.actions="{ item }">
-          <VBtn
-            v-if="item.status === 'queued' || item.status === 'running'"
-            icon
-            size="x-small"
-            variant="text"
-            color="error"
-            @click="cancel(item)"
-          >
-            <VIcon
-              icon="tabler-x"
-              size="16"
-            />
-          </VBtn>
+          <div class="d-flex align-center justify-end gap-1">
+            <VBtn
+              icon
+              size="x-small"
+              variant="text"
+              color="primary"
+              aria-label="Xem chi tiết"
+              @click="openDetail(item)"
+            >
+              <VIcon
+                icon="tabler-eye"
+                size="16"
+              />
+            </VBtn>
+            <VBtn
+              v-if="canCancelTask(item)"
+              icon
+              size="x-small"
+              variant="text"
+              color="error"
+              aria-label="Hủy tiến trình"
+              @click="cancel(item)"
+            >
+              <VIcon
+                icon="tabler-x"
+                size="16"
+              />
+            </VBtn>
+          </div>
         </template>
       </VDataTableServer>
     </VCard>
+
+    <TaskRunDetailDialog
+      v-model="detailOpen"
+      :task-id="selectedTaskId"
+      :initial-task="selectedTask"
+      @cancelled="load"
+    />
   </div>
 </template>

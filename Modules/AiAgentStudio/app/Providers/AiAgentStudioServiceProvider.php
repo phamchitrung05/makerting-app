@@ -2,21 +2,19 @@
 
 namespace Modules\AiAgentStudio\Providers;
 
-use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Register\RegisterCore;
+use Modules\AiAgentStudio\Register\RegisterTaskCenter;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Registries\AgentSkillRegistry;
 use Modules\AiAgentStudio\Registries\AgentToolRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
-use Modules\AiAgentStudio\TaskCenter\StudioAgentTaskAdapter;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
-use Modules\Core\Registries\SlugRegistry;
+use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\CoreAi\Services\LaravelAiProviderBridge;
-use Modules\Identity\Registries\PermissionRegistry;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
-use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -25,17 +23,17 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
  * =====================================================================
  *
  * Khởi tạo Tầng 3 — Xưởng điều phối AI Agent trên nền `laravel/ai`.
- * Chịu trách nhiệm nạp config, migrations, providers con (`EventServiceProvider`,
- * `RouteServiceProvider`), đồng thời đăng ký slug alias và bộ quyền chuẩn
- * của module vào các Registry trung tâm.
+ * Toàn bộ việc đăng ký tích hợp sang các module khác (TaskCenter, Slug,
+ * Permission) được tách sạch vào thư mục `app/Register/` theo chuẩn
+ * `ModuleRegistrarContract`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - register() : nạp container bindings nền của module.
- * - boot()     : đăng ký SlugRegistry (`ai_agent`) và PermissionRegistry (`agent.*`).
+ * - boot()     : thực thi danh sách `$registrars` trong `app/Register/`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : module.json, config/config.php, protected $name/$nameLower.
- * - OUTPUT: đăng ký providers con + alias slug + phân quyền vào hệ thống.
+ * - OUTPUT: đăng ký providers con + bindings + chạy các registrar liên module.
  * =====================================================================
  */
 class AiAgentStudioServiceProvider extends ModuleServiceProvider
@@ -61,11 +59,21 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
     ];
 
     /**
+     * Danh sách các lớp đăng ký liên module trong `app/Register/`.
+     *
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterCore::class,
+        RegisterTaskCenter::class,
+    ];
+
+    /**
      * =====================================================================
      * CHỨC NĂNG: Đăng ký binding dịch vụ của module vào container.
      * =====================================================================
      * INPUT: không. OUTPUT: void.
-     * SIDE EFFECT: gọi parent::register().
+     * SIDE EFFECT: đăng ký singletons cho Tool/Skill/Preset Registry & Runner.
      * =====================================================================
      */
     public function register(): void
@@ -101,33 +109,20 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Boot module — đăng ký TaskCenter adapter, SlugRegistry và PermissionRegistry.
+     * CHỨC NĂNG: Boot module — chạy tuần tự các lớp đăng ký trong `app/Register/`.
      * =====================================================================
      * INPUT: không. OUTPUT: void.
-     * SIDE EFFECT:
-     * - TaskRunAdapterRegistry nhận StudioAgentTaskAdapter (`ai_agent.run`).
-     * - SlugRegistry nhận alias 'ai_agent' → AiAgent::class.
-     * - PermissionRegistry nhận nhóm 'aiagentstudio' với 4 quyền agent.*.
+     * SIDE EFFECT: đăng ký tích hợp sang Core, Identity và TaskCenter.
      * =====================================================================
      */
     public function boot(): void
     {
         parent::boot();
 
-        $this->app->make(TaskRunAdapterRegistry::class)
-            ->register(new StudioAgentTaskAdapter());
-
-        $this->app->make(SlugRegistry::class)
-            ->register('ai_agent', AiAgent::class);
-
-        $this->app->make(PermissionRegistry::class)->registerModule('aiagentstudio', [
-            'label' => 'AI Agent Studio',
-            'permissions' => [
-                'agent.view' => 'Xem danh sách và nhật ký AI Agent',
-                'agent.create' => 'Tạo mới AI Agent',
-                'agent.manage' => 'Chỉnh sửa và xóa AI Agent',
-                'agent.execute' => 'Chạy và thử nghiệm AI Agent',
-            ],
-        ]);
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
+        }
     }
 }

@@ -2,11 +2,11 @@
 
 namespace Modules\TaskCenter\Services;
 
-use Illuminate\Support\Facades\DB;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\TaskCenter\DTOs\TaskProgressUpdateDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 
 /**
  * =====================================================================
@@ -14,55 +14,89 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * progress, đánh dấu trạng thái, hủy; dedupe theo dedupe_key.
  * =====================================================================
  *
- * Mọi module inject TaskTrackerContract -> service này. Tất cả thao tác
- * ghi đều vào bảng system_task_runs; meta_json gộp thêm message mới nhất.
+ * Mọi module inject TaskTrackerContract -> service này. Khi tạo task mới,
+ * service tự động tra cứu TaskRunAdapterRegistry để chuẩn hóa tiêu đề
+ * (nếu DTO để trống) và tự gắn `task_category` từ Adapter vào `meta_json`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - create()   : firstOrCreate theo dedupe_key (không enqueue trùng).
- * - progress() : cập nhật progress + message + meta.
- * - start()    : running + started_at.
- * - complete() : completed + progress=100 + completed_at.
- * - partial()  : partial + completed_at.
- * - fail()     : failed + error + completed_at.
- * - cancel()   : cancelled + completed_at.
- * - get()      : lấy theo id.
- * - applyMeta(): gộp meta_json với message mới nhất.
- * INPUT/OUTPUT: điều khiển vòng đời SystemTaskRun.
+ * - __construct() : nhận TaskRunAdapterRegistry (tùy chọn).
+ * - create()      : firstOrCreate theo dedupe_key + đồng bộ metadata từ Adapter.
+ * - progress()    : cập nhật progress + message + meta.
+ * - start()       : running + started_at.
+ * - complete()    : completed + progress=100 + completed_at.
+ * - partial()     : partial + completed_at.
+ * - fail()        : failed + error + completed_at.
+ * - cancel()      : cancelled + completed_at.
+ * - get()         : lấy theo id.
+ * - applyMeta()   : gộp meta_json với message mới nhất.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : CreateTaskRunDto, TaskProgressUpdateDto, UUID tiến trình.
+ * - OUTPUT: bản ghi SystemTaskRun đã lưu DB.
  * =====================================================================
  */
 class TaskTrackerService implements TaskTrackerContract
 {
+    private readonly TaskRunAdapterRegistry $adapters;
+
     /**
      * =====================================================================
-     * CHỨC NĂNG: Tạo task; nếu dedupe_key đã có -> trả bản ghi cũ
+     * CHỨC NĂNG: Khởi tạo TaskTrackerService với sổ đăng ký Adapter.
      * =====================================================================
-     * INPUT: CreateTaskRunDto. OUTPUT: SystemTaskRun (mới hoặc cũ).
-     * SIDE EFFECT: INSERT khi dedupe_key chưa có.
+     * INPUT: ?TaskRunAdapterRegistry $adapters. OUTPUT: void. SIDE EFFECT: không.
+     */
+    public function __construct(?TaskRunAdapterRegistry $adapters = null)
+    {
+        $this->adapters = $adapters ?? app(TaskRunAdapterRegistry::class);
+    }
+
+    /**
      * =====================================================================
+     * CHỨC NĂNG: Tạo task; nếu dedupe_key đã có -> trả bản ghi cũ.
+     * Tự động dùng formatTitle() và category() của Adapter nếu đã đăng ký.
+     * =====================================================================
+     * INPUT: CreateTaskRunDto $dto.
+     * OUTPUT: SystemTaskRun (mới hoặc cũ).
+     * SIDE EFFECT: INSERT bảng system_task_runs khi dedupe_key chưa có.
      */
     public function create(CreateTaskRunDto $dto): SystemTaskRun
     {
+        $adapter = $this->adapters->resolve($dto->module, $dto->taskType);
+        $meta = $dto->meta ?? [];
+
+        if ($adapter !== null && ! isset($meta['task_category'])) {
+            $meta['task_category'] = $adapter->category();
+        }
+
+        $title = trim($dto->title);
+        if ($title === '') {
+            $title = $adapter?->formatTitle($meta) ?? $dto->taskType;
+        }
+
         return SystemTaskRun::firstOrCreate(
             ['dedupe_key' => $dto->dedupeKey],
             [
                 'module' => $dto->module,
                 'task_type' => $dto->taskType,
-                'title' => $dto->title,
+                'title' => $title,
                 'status' => SystemTaskRun::STATUS_QUEUED,
                 'progress' => 0,
                 'channel_group_id' => $dto->channelGroupId,
                 'taskable_type' => $dto->taskableType,
                 'taskable_id' => $dto->taskableId,
                 'initiated_by' => $dto->initiatedBy,
-                'meta_json' => $dto->meta,
+                'meta_json' => $meta !== [] ? $meta : null,
             ],
         );
     }
 
     /**
+     * =====================================================================
      * CHỨC NĂNG: Cập nhật progress (0-100) + message vào meta_json.
-     * INPUT: $id, TaskProgressUpdateDto. OUTPUT: SystemTaskRun.
-     * SIDE EFFECT: UPDATE progress/meta_json.
+     * =====================================================================
+     * INPUT: string $id, TaskProgressUpdateDto $dto.
+     * OUTPUT: SystemTaskRun.
+     * SIDE EFFECT: UPDATE cột progress và meta_json.
      */
     public function progress(string $id, TaskProgressUpdateDto $dto): SystemTaskRun
     {
@@ -77,8 +111,10 @@ class TaskTrackerService implements TaskTrackerContract
     }
 
     /**
+     * =====================================================================
      * CHỨC NĂNG: Đánh dấu running (started_at=now, giữ progress hiện tại).
-     * INPUT: $id. OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE status.
+     * =====================================================================
+     * INPUT: string $id. OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE status, started_at.
      */
     public function start(string $id): SystemTaskRun
     {
@@ -92,8 +128,10 @@ class TaskTrackerService implements TaskTrackerContract
     }
 
     /**
+     * =====================================================================
      * CHỨC NĂNG: Đánh dấu completed (progress=100, completed_at=now).
-     * INPUT: $id, meta bổ sung. OUTPUT: SystemTaskRun.
+     * =====================================================================
+     * INPUT: string $id, ?array $meta. OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE bản ghi.
      */
     public function complete(string $id, ?array $meta = null): SystemTaskRun
     {
@@ -109,8 +147,10 @@ class TaskTrackerService implements TaskTrackerContract
     }
 
     /**
+     * =====================================================================
      * CHỨC NĂNG: Đánh dấu partial (kết thúc một phần).
-     * INPUT: $id, meta bổ sung. OUTPUT: SystemTaskRun.
+     * =====================================================================
+     * INPUT: string $id, ?array $meta. OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE bản ghi.
      */
     public function partial(string $id, ?array $meta = null): SystemTaskRun
     {
@@ -125,8 +165,11 @@ class TaskTrackerService implements TaskTrackerContract
     }
 
     /**
-     * CHỨC NĂNG: Đánh dấu failed + error_code/message.
-     * INPUT: $id, $errorCode, $errorMessage. OUTPUT: SystemTaskRun.
+     * =====================================================================
+     * CHỨC NĂNG: Đánh dấu failed + error_code/error_message.
+     * =====================================================================
+     * INPUT: string $id, string $errorCode, string $errorMessage.
+     * OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE status='failed', completed_at.
      */
     public function fail(string $id, string $errorCode, string $errorMessage): SystemTaskRun
     {
@@ -142,8 +185,10 @@ class TaskTrackerService implements TaskTrackerContract
     }
 
     /**
+     * =====================================================================
      * CHỨC NĂNG: Hủy task đang queued/running.
-     * INPUT: $id. OUTPUT: SystemTaskRun.
+     * =====================================================================
+     * INPUT: string $id. OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE status='cancelled'.
      */
     public function cancel(string $id): SystemTaskRun
     {
@@ -157,25 +202,32 @@ class TaskTrackerService implements TaskTrackerContract
     }
 
     /**
-     * CHỨC NĂNG: Lấy task theo id (404 nếu không có).
-     * INPUT: $id. OUTPUT: SystemTaskRun.
+     * =====================================================================
+     * CHỨC NĂNG: Lấy task theo id (404 ModelNotFoundException nếu không có).
+     * =====================================================================
+     * INPUT: string $id. OUTPUT: SystemTaskRun. SIDE EFFECT: không.
      */
     public function get(string $id): SystemTaskRun
     {
         return SystemTaskRun::findOrFail($id);
     }
 
-    /* ======================== helpers ======================== */
-
     /**
-     * CHỨC NĂNG: Gộp meta_json — ghi last_message + merge meta mới.
-     * INPUT: meta hiện tại, message, meta bổ sung. OUTPUT: array meta mới.
+     * =====================================================================
+     * CHỨC NĂNG: Gộp meta_json — ghi last_message + merge meta bổ sung.
+     * =====================================================================
+     * INPUT: ?array $meta, ?string $message, ?array $extra.
+     * OUTPUT: array meta đã gộp. SIDE EFFECT: không.
      */
     private function applyMeta(?array $meta, ?string $message, ?array $extra): array
     {
         $meta = $meta ?? [];
-        if ($message !== null) { $meta['last_message'] = $message; }
-        if (! empty($extra)) { $meta = array_merge($meta, $extra); }
+        if ($message !== null) {
+            $meta['last_message'] = $message;
+        }
+        if (! empty($extra)) {
+            $meta = array_merge($meta, $extra);
+        }
 
         return $meta;
     }

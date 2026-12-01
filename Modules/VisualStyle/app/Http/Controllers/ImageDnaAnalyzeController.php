@@ -11,11 +11,13 @@ use Modules\Media\Models\MediaAsset;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Http\Requests\AnalyzeImageRequest;
 use Modules\VisualStyle\Http\Resources\VisualStyleResource;
 use Modules\VisualStyle\Jobs\AnalyzeVisualStyleJob;
 use Modules\VisualStyle\Models\VisualStyle;
+use Modules\VisualStyle\TaskCenter\VisualStyleAnalyzeAdapter;
 
 /**
  * =====================================================================
@@ -131,11 +133,17 @@ class ImageDnaAnalyzeController extends Controller
             $titleSuffix = $style?->name
                 ?: (trim((string) ($data['name'] ?? '')) ?: ($asset->title ?: ('Ảnh #' . $asset->id)));
 
+            $title = app(TaskRunAdapterRegistry::class)->formatTitle(
+                VisualStyleAnalyzeAdapter::MODULE,
+                VisualStyleAnalyzeAdapter::TASK_TYPE,
+                ['name' => $titleSuffix],
+            ) ?? ('Giải mã DNA ảnh — ' . Str::limit($titleSuffix, 120, ''));
+
             $taskRun = $this->tracker->create(new CreateTaskRunDto(
                 dedupeKey: sprintf('vs-analyze:%s:%d:%s', $style?->id ?? 'draft', $asset->id, Str::uuid()->toString()),
-                module: 'visualstyle',
-                taskType: 'visual_style.analyze',
-                title: 'Giải mã DNA ảnh — ' . Str::limit($titleSuffix, 120, ''),
+                module: VisualStyleAnalyzeAdapter::MODULE,
+                taskType: VisualStyleAnalyzeAdapter::TASK_TYPE,
+                title: $title,
                 channelGroupId: isset($data['channel_group_id']) ? (string) $data['channel_group_id'] : null,
                 taskableType: $style !== null ? VisualStyle::class : MediaAsset::class,
                 taskableId: (string) ($style?->id ?? $asset->id),

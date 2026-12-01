@@ -105,9 +105,17 @@ function unwrapData(payload) {
   ) {
     const data = payload.data
 
-    // Giữ meta (pagination, ...) bằng cách gắn non-enumerable-ish trên object data
-    // để caller vừa đọc data.items/itemsLength vừa đọc .meta nếu cần.
-    if (data && typeof data === 'object' && payload.meta && typeof payload.meta === 'object') {
+    // Giữ meta (pagination, ...) khi envelope meta có dữ liệu thực và không ghi đè field `meta` riêng của model.
+    if (
+      data
+      && typeof data === 'object'
+      && !Array.isArray(data)
+      && payload.meta
+      && typeof payload.meta === 'object'
+      && !Array.isArray(payload.meta)
+      && Object.keys(payload.meta).length > 0
+      && !Object.prototype.hasOwnProperty.call(data, 'meta')
+    ) {
       data.meta = payload.meta
     }
 
