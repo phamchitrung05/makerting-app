@@ -64,13 +64,6 @@ const STATUS_META_MAP = {
   failed: { label: 'Thất bại', color: 'error' },
 }
 
-const TOOL_LABEL_MAP = {
-  'visual_style.get_dna': 'Đọc DNA 5 phân vùng',
-  'visual_style.list_active': 'Tra cứu phong cách đang bật',
-  'media.search': 'Tìm ảnh trong Media',
-  'media.generate_image': 'Sinh ảnh AI & lưu Media',
-}
-
 const SUBJECT_PRESETS = [
   'Quán cà phê hiện đại bên phố lúc hoàng hôn',
   'Sản phẩm chai thủy tinh đặt trên mặt bàn đá tự nhiên',
@@ -88,18 +81,15 @@ const labForm = reactive({
   instructions: '',
 })
 
-const labRunning = ref(false)
-const labStatus = ref('')
-const labTaskRunId = ref('')
+const labSubmitting = ref(false)
+const pendingLabRuns = ref([])
 const labError = ref('')
 const labWarning = ref('')
-const labLiveTraces = ref([])
 const labResult = ref(null)
 const labHistoryByStyle = reactive({})
-const expandedTraceKeys = ref([])
 
-let labPollTimer = null
-let labPollController = null
+const pollTimersByTask = new Map()
+const pollControllersByTask = new Map()
 
 const statusMeta = computed(() => {
   return STATUS_META_MAP[props.styleItem?.status] || { label: 'Nháp', color: 'secondary' }
@@ -159,33 +149,12 @@ const currentStyleHistory = computed(() => {
 
 const activeGenerated = computed(() => labResult.value?.generated || null)
 
-const activeTraces = computed(() => {
-  if (labRunning.value)
-    return labLiveTraces.value
+const hasPendingLabRuns = computed(() => pendingLabRuns.value.length > 0)
 
-  return Array.isArray(labResult.value?.tool_traces) ? labResult.value.tool_traces : []
-})
-
-const hasLabActivity = computed(() => {
-  return Boolean(labRunning.value || labResult.value || labError.value || activeTraces.value.length)
-})
-
-const allTraceKeys = computed(() => {
-  const keys = ['input']
-
-  activeTraces.value.forEach((trace, idx) => {
-    keys.push(`step-${trace.step || idx + 1}`)
-  })
-
-  return keys
-})
-
-const allTracesExpanded = computed(() => {
-  return allTraceKeys.value.length > 0 && allTraceKeys.value.every(k => expandedTraceKeys.value.includes(k))
-})
+const latestPendingStatus = computed(() => pendingLabRuns.value[0]?.status || 'queued')
 
 const canRunLab = computed(() => {
-  return Boolean(isUsable.value && !labRunning.value && labForm.subject.trim().length >= 3)
+  return Boolean(isUsable.value && !labSubmitting.value && labForm.subject.trim().length >= 3)
 })
 
 const labBriefPreview = computed(() => {
@@ -221,23 +190,49 @@ const tagsList = computed(() => {
 })
 
 /**
- * CHỨC NĂNG: Dừng bộ đếm và hủy request polling Phòng thử DNA đang chạy.
+ * CHỨC NĂNG: Dừng timer và hủy request polling cho một task Phòng thử DNA cụ thể.
  */
-function stopLabPolling() {
-  if (labPollTimer) {
-    clearTimeout(labPollTimer)
-    labPollTimer = null
+function stopTaskPolling(taskRunId) {
+  const timer = pollTimersByTask.get(taskRunId)
+  if (timer) {
+    clearTimeout(timer)
+    pollTimersByTask.delete(taskRunId)
   }
-  if (labPollController) {
-    labPollController.abort()
-    labPollController = null
+
+  const controller = pollControllersByTask.get(taskRunId)
+  if (controller) {
+    controller.abort()
+    pollControllersByTask.delete(taskRunId)
   }
 }
 
 /**
- * CHỨC NĂNG: Khởi tạo giá trị mặc định cho form Phòng thử DNA theo style hiện tại.
+ * CHỨC NĂNG: Gỡ một task khỏi danh sách theo dõi đang chạy trong phiên mở dialog.
  */
-function initLabDefaults() {
+function removePendingRun(taskRunId) {
+  stopTaskPolling(taskRunId)
+  pendingLabRuns.value = pendingLabRuns.value.filter(item => item.task_run_id !== taskRunId)
+}
+
+/**
+ * CHỨC NĂNG: Dừng toàn bộ bộ đếm và hủy mọi request polling Phòng thử DNA đang chạy.
+ */
+function stopAllLabPolling() {
+  for (const timer of pollTimersByTask.values())
+    clearTimeout(timer)
+  pollTimersByTask.clear()
+
+  for (const controller of pollControllersByTask.values())
+    controller.abort()
+  pollControllersByTask.clear()
+
+  pendingLabRuns.value = []
+}
+
+/**
+ * CHỨC NĂNG: Đặt lại form nhập kịch bản Phòng thử DNA để tạo yêu cầu tiếp theo.
+ */
+function resetLabForm() {
   labForm.subject = ''
   labForm.instructions = ''
   labForm.shotCode = null
@@ -246,6 +241,13 @@ function initLabDefaults() {
     ? '16:9'
     : (aspectRatioItems.value[0]?.value || '1:1')
   labForm.aiModelId = store.options?.default_image_model_id ?? null
+}
+
+/**
+ * CHỨC NĂNG: Khởi tạo giá trị mặc định cho form Phòng thử DNA theo style hiện tại.
+ */
+function initLabDefaults() {
+  resetLabForm()
 
   const id = props.styleItem?.id
   const history = id ? labHistoryByStyle[id] : null
@@ -253,10 +255,6 @@ function initLabDefaults() {
   labResult.value = Array.isArray(history) && history.length ? history[0] : null
   labError.value = ''
   labWarning.value = ''
-  labStatus.value = ''
-  labTaskRunId.value = ''
-  labLiveTraces.value = []
-  expandedTraceKeys.value = []
 }
 
 watch(isOpen, open => {
@@ -265,8 +263,8 @@ watch(isOpen, open => {
 })
 
 watch(() => props.styleItem?.id, () => {
-  stopLabPolling()
-  labRunning.value = false
+  stopAllLabPolling()
+  labSubmitting.value = false
   activeTab.value = 'info'
   initLabDefaults()
 }, { immediate: true })
@@ -277,25 +275,22 @@ watch(() => store.options?.default_image_model_id, defaultId => {
 })
 
 onUnmounted(() => {
-  stopLabPolling()
+  stopAllLabPolling()
 })
 
 /**
- * CHỨC NĂNG: Đóng dialog chi tiết (khóa khi đang chạy thử DNA).
+ * CHỨC NĂNG: Đóng dialog chi tiết (cho phép đóng ngay cả khi đang có tác vụ chạy nền trong TaskCenter).
  */
 function requestClose() {
-  if (labRunning.value)
-    return
-
   isOpen.value = false
 }
 
 /**
- * CHỨC NĂNG: Đặt lại trạng thái tạm sau khi dialog đóng hẳn.
+ * CHỨC NĂNG: Đặt lại trạng thái tạm sau khi dialog đóng hẳn (các tác vụ đã gửi vẫn chạy nền trong TaskCenter).
  */
 function resetAfterLeave() {
-  stopLabPolling()
-  labRunning.value = false
+  stopAllLabPolling()
+  labSubmitting.value = false
   activeTab.value = 'info'
   labError.value = ''
   labWarning.value = ''
@@ -319,30 +314,41 @@ function resolveApiErrorMessage(err, fallback = 'Không thể thực hiện yêu
  * CHỨC NĂNG: Lập lịch poll trạng thái phiên chạy Phòng thử DNA mỗi 2 giây.
  */
 function scheduleLabPoll(taskRunId, styleId, attempt = 0) {
-  stopLabPolling()
-  labPollTimer = setTimeout(() => {
+  stopTaskPolling(taskRunId)
+
+  const timer = setTimeout(() => {
     pollLabStatus(taskRunId, styleId, attempt)
   }, 2000)
+
+  pollTimersByTask.set(taskRunId, timer)
 }
 
 /**
- * CHỨC NĂNG: Gọi API đọc trạng thái & kết quả ảnh của Phòng thử DNA.
+ * CHỨC NĂNG: Gọi API đọc trạng thái & kết quả ảnh của Phòng thử DNA khi dialog đang mở.
  */
 async function pollLabStatus(taskRunId, styleId, attempt = 0) {
-  labPollController = new AbortController()
+  const controller = new AbortController()
+
+  pollControllersByTask.set(taskRunId, controller)
 
   try {
-    const res = await store.fetchDnaLabStatus(taskRunId, { signal: labPollController.signal })
-    if (props.styleItem?.id !== styleId)
-      return
+    const res = await store.fetchDnaLabStatus(taskRunId, { signal: controller.signal })
+    if (!isOpen.value || props.styleItem?.id !== styleId) {
+      removePendingRun(taskRunId)
 
-    labStatus.value = res.status || 'running'
-    labLiveTraces.value = Array.isArray(res.tool_traces) ? res.tool_traces : []
+      return
+    }
 
     if (['queued', 'running'].includes(res.status)) {
+      pendingLabRuns.value = pendingLabRuns.value.map(item => (
+        item.task_run_id === taskRunId
+          ? { ...item, status: res.status || 'running' }
+          : item
+      ))
+
       if (attempt >= 120) {
-        labRunning.value = false
-        labError.value = 'Phiên chạy mất quá nhiều thời gian phản hồi. Vui lòng kiểm tra hàng đợi worker ai-agent.'
+        removePendingRun(taskRunId)
+        labError.value = 'Phiên chạy mất quá nhiều thời gian phản hồi. Vui lòng kiểm tra hàng đợi trong TaskCenter.'
 
         return
       }
@@ -352,13 +358,14 @@ async function pollLabStatus(taskRunId, styleId, attempt = 0) {
       return
     }
 
-    labRunning.value = false
+    removePendingRun(taskRunId)
     labResult.value = res
     labWarning.value = res.warning || ''
-    syncDefaultExpandedTraces(res.tool_traces)
+    labError.value = ''
 
     if (res.status === 'failed' || res.status === 'cancelled') {
       labError.value = res.error_message || 'Agent chạy thử DNA thất bại.'
+      snackbar.error(labError.value)
 
       return
     }
@@ -375,29 +382,23 @@ async function pollLabStatus(taskRunId, styleId, attempt = 0) {
     if (err?.name === 'AbortError')
       return
 
-    labRunning.value = false
+    removePendingRun(taskRunId)
     labError.value = resolveApiErrorMessage(err, 'Không thể đọc trạng thái Phòng thử DNA.')
   }
 }
 
 /**
- * CHỨC NĂNG: Gửi kịch bản thử DNA sang API & bắt đầu polling kết quả.
+ * CHỨC NĂNG: Đẩy kịch bản thử DNA vào hàng đợi TaskCenter, reset form ngay để tạo tiếp.
  */
 async function handleTriggerLab() {
   if (!canRunLab.value || !props.styleItem?.id)
     return
 
-  stopLabPolling()
-
   const styleId = props.styleItem.id
 
-  labRunning.value = true
-  labStatus.value = 'queued'
+  labSubmitting.value = true
   labError.value = ''
   labWarning.value = ''
-  labLiveTraces.value = []
-  labResult.value = null
-  expandedTraceKeys.value = []
 
   const payload = {
     subject: labForm.subject.trim(),
@@ -416,17 +417,24 @@ async function handleTriggerLab() {
     const dispatched = await store.runDnaLab(styleId, payload)
 
     taskCenterStore.startPolling(4000, false)
-    labTaskRunId.value = dispatched.task_run_id || ''
-    labStatus.value = dispatched.status || 'queued'
+    resetLabForm()
+    snackbar.success('Đã đưa yêu cầu tạo ảnh vào hàng đợi TaskCenter.')
 
-    if (dispatched.task_run_id)
+    if (dispatched.task_run_id) {
+      pendingLabRuns.value = [
+        {
+          task_run_id: dispatched.task_run_id,
+          subject: payload.subject,
+          status: dispatched.status || 'queued',
+        },
+        ...pendingLabRuns.value,
+      ]
       scheduleLabPoll(dispatched.task_run_id, styleId, 0)
-    else
-      labRunning.value = false
+    }
   } catch (err) {
-    labRunning.value = false
-    labStatus.value = 'failed'
     labError.value = resolveApiErrorMessage(err, 'Không thể khởi chạy Phòng thử DNA.')
+  } finally {
+    labSubmitting.value = false
   }
 }
 
@@ -437,128 +445,6 @@ function selectHistoryRun(item) {
   labResult.value = item
   labError.value = item?.error_message || ''
   labWarning.value = item?.warning || ''
-  syncDefaultExpandedTraces(item?.tool_traces)
-}
-
-/**
- * CHỨC NĂNG: Tự mở chi tiết các bước lỗi trong nhật ký để dễ quan sát.
- */
-function syncDefaultExpandedTraces(traces) {
-  if (!Array.isArray(traces)) {
-    expandedTraceKeys.value = []
-
-    return
-  }
-
-  const keys = []
-
-  traces.forEach((trace, idx) => {
-    if (trace && trace.status !== 'ok')
-      keys.push(`step-${trace.step || idx + 1}`)
-  })
-  expandedTraceKeys.value = keys
-}
-
-/**
- * CHỨC NĂNG: Bật/tắt xem chi tiết payload gửi và phản hồi của 1 bước Agent.
- */
-function toggleTraceStep(key) {
-  if (expandedTraceKeys.value.includes(key))
-    expandedTraceKeys.value = expandedTraceKeys.value.filter(k => k !== key)
-  else
-    expandedTraceKeys.value = [...expandedTraceKeys.value, key]
-}
-
-/**
- * CHỨC NĂNG: Kiểm tra bước nhật ký có đang mở rộng hay không.
- */
-function isTraceExpanded(key) {
-  return expandedTraceKeys.value.includes(key)
-}
-
-/**
- * CHỨC NĂNG: Mở tất cả hoặc thu gọn toàn bộ chi tiết các bước nhật ký.
- */
-function toggleExpandAllTraces() {
-  if (allTracesExpanded.value)
-    expandedTraceKeys.value = []
-  else
-    expandedTraceKeys.value = [...allTraceKeys.value]
-}
-
-/**
- * CHỨC NĂNG: Meta hiển thị trạng thái cho từng bước gọi tool của Agent.
- */
-function traceStatusMeta(status) {
-  if (status === 'ok')
-    return { label: 'Thành công', color: 'success', icon: 'tabler-check' }
-  if (status === 'denied')
-    return { label: 'Từ chối quyền', color: 'warning', icon: 'tabler-lock' }
-  if (status === 'loop_blocked')
-    return { label: 'Chặn lặp lỗi', color: 'warning', icon: 'tabler-repeat-off' }
-  if (status === 'error')
-    return { label: 'Lỗi thực thi', color: 'error', icon: 'tabler-alert-triangle' }
-
-  return { label: status || 'Không rõ', color: 'secondary', icon: 'tabler-dots' }
-}
-
-/**
- * CHỨC NĂNG: Định dạng thời lượng mili-giây sang chuỗi ngắn gọn.
- */
-function formatDuration(ms) {
-  const num = Number(ms)
-  if (!Number.isFinite(num) || num < 0)
-    return ''
-
-  if (num < 1000)
-    return `${Math.round(num)}ms`
-
-  return `${(num / 1000).toFixed(1)}s`
-}
-
-/**
- * CHỨC NĂNG: Định dạng mốc thời gian ISO sang HH:mm:ss.
- */
-function formatTraceTime(iso) {
-  if (!iso)
-    return ''
-
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime()))
-    return ''
-
-  return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-}
-
-/**
- * CHỨC NĂNG: Format JSON gọn gàng phục vụ hiển thị trong nhật ký tương tác.
- */
-function formatTracePayload(value) {
-  if (value === null || value === undefined)
-    return ''
-
-  if (typeof value === 'string')
-    return value
-
-  try {
-    return JSON.stringify(value, null, 2)
-  } catch {
-    return String(value)
-  }
-}
-
-/**
- * CHỨC NĂNG: Kiểm tra bước trace có tham số đầu vào hay không.
- */
-function hasTraceArgs(trace) {
-  return Boolean(trace?.arguments && typeof trace.arguments === 'object' && Object.keys(trace.arguments).length > 0)
-}
-
-/**
- * CHỨC NĂNG: Nhãn hiển thị thân thiện cho từng tool trong trace Agent.
- */
-function toolLabel(toolKey) {
-  return TOOL_LABEL_MAP[toolKey] || toolKey
 }
 
 /**
@@ -584,13 +470,11 @@ async function copyText(text, label = 'Prompt') {
     max-width="1440"
     width="95vw"
     scrollable
-    :persistent="labRunning"
     @after-leave="resetAfterLeave"
   >
     <AppDialogLayout
       v-if="styleItem"
       close-label="Đóng chi tiết Visual Style"
-      :close-disabled="labRunning"
       @close="requestClose"
     >
       <!-- Header cố định chuẩn AppDialogLayout -->
@@ -1009,7 +893,7 @@ async function copyText(text, label = 'Prompt') {
                             variant="tonal"
                             color="primary"
                             class="cursor-pointer"
-                            :disabled="labRunning || !isUsable"
+                            :disabled="labSubmitting || !isUsable"
                             @click="labForm.subject = preset"
                           >
                             {{ preset }}
@@ -1022,7 +906,7 @@ async function copyText(text, label = 'Prompt') {
                         label="Chủ thể muốn tạo ảnh *"
                         placeholder="Mô tả chủ thể, hành động hoặc cảnh vật bạn muốn áp phong cách DNA này..."
                         rows="3"
-                        :disabled="!isUsable || labRunning"
+                        :disabled="!isUsable || labSubmitting"
                         class="mb-4"
                       />
 
@@ -1035,7 +919,7 @@ async function copyText(text, label = 'Prompt') {
                             v-model="labForm.aspectRatio"
                             label="Tỷ lệ khung hình"
                             :items="aspectRatioItems"
-                            :disabled="!isUsable || labRunning"
+                            :disabled="!isUsable || labSubmitting"
                           />
                         </VCol>
                         <VCol
@@ -1048,7 +932,7 @@ async function copyText(text, label = 'Prompt') {
                             placeholder="Mặc định hệ thống"
                             :items="imageModelItems"
                             clearable
-                            :disabled="!isUsable || labRunning"
+                            :disabled="!isUsable || labSubmitting"
                           />
                         </VCol>
                       </VRow>
@@ -1060,7 +944,7 @@ async function copyText(text, label = 'Prompt') {
                         placeholder="Để Agent tự chọn phù hợp"
                         :items="shotItems"
                         clearable
-                        :disabled="!isUsable || labRunning"
+                        :disabled="!isUsable || labSubmitting"
                         class="mb-4"
                       />
 
@@ -1071,7 +955,7 @@ async function copyText(text, label = 'Prompt') {
                           color="primary"
                           density="compact"
                           hide-details
-                          :disabled="!isUsable || labRunning || !hasReferenceImage"
+                          :disabled="!isUsable || labSubmitting || !hasReferenceImage"
                         />
                         <div class="text-caption text-medium-emphasis mt-1">
                           {{ hasReferenceImage ? 'Bật để AI tham khảo bố cục/ánh sáng trực tiếp từ ảnh mẫu.' : 'Hồ sơ chưa gắn ảnh tham chiếu — Agent sẽ chỉ dùng DNA văn bản.' }}
@@ -1083,7 +967,7 @@ async function copyText(text, label = 'Prompt') {
                         label="Chỉ dẫn bổ sung (tùy chọn)"
                         placeholder="Ví dụ: nhấn ánh sáng ven vàng ấm, thêm khoảng trống bên phải..."
                         rows="2"
-                        :disabled="!isUsable || labRunning"
+                        :disabled="!isUsable || labSubmitting"
                         class="mb-5"
                       />
 
@@ -1092,7 +976,7 @@ async function copyText(text, label = 'Prompt') {
                           color="primary"
                           variant="flat"
                           prepend-icon="tabler-sparkles"
-                          :loading="labRunning"
+                          :loading="labSubmitting"
                           :disabled="!canRunLab"
                           @click="handleTriggerLab"
                         >
@@ -1121,22 +1005,24 @@ async function copyText(text, label = 'Prompt') {
                           <span class="text-subtitle-1 font-weight-medium">
                             Kết quả thử nghiệm DNA
                           </span>
-                          <VChip
-                            v-if="labRunning"
-                            size="x-small"
-                            color="warning"
-                            variant="tonal"
-                          >
-                            {{ labStatus === 'running' ? 'Agent đang xử lý' : 'Đang trong hàng đợi' }}
-                          </VChip>
-                          <VChip
-                            v-else-if="activeGenerated"
-                            size="x-small"
-                            color="success"
-                            variant="tonal"
-                          >
-                            Media #{{ activeGenerated.media_asset_id }}
-                          </VChip>
+                          <div class="d-flex align-center gap-2">
+                            <VChip
+                              v-if="hasPendingLabRuns"
+                              size="x-small"
+                              color="warning"
+                              variant="tonal"
+                            >
+                              Đang xử lý {{ pendingLabRuns.length }} yêu cầu
+                            </VChip>
+                            <VChip
+                              v-if="activeGenerated"
+                              size="x-small"
+                              color="success"
+                              variant="tonal"
+                            >
+                              Media #{{ activeGenerated.media_asset_id }}
+                            </VChip>
+                          </div>
                         </div>
                         <div class="text-body-2 text-medium-emphasis">
                           Agent <code>visual_style.art_director</code> đọc DNA của <strong>{{ styleItem.name }}</strong> để tạo ảnh lưu vào thư viện Media
@@ -1160,27 +1046,18 @@ async function copyText(text, label = 'Prompt') {
                         {{ labWarning }}
                       </VAlert>
 
-                      <!-- Trạng thái đang chạy bất đồng bộ -->
-                      <div
-                        v-if="labRunning"
-                        class="border rounded pa-6 text-center bg-var-theme-background"
+                      <VAlert
+                        v-if="hasPendingLabRuns && activeGenerated && activeGenerated.url"
+                        type="info"
+                        variant="tonal"
+                        density="compact"
                       >
-                        <VProgressLinear
-                          indeterminate
-                          color="primary"
-                          class="mb-4"
-                        />
-                        <div class="text-body-1 font-weight-medium mb-1">
-                          AI Agent đang biên soạn prompt &amp; sinh ảnh thử DNA...
-                        </div>
-                        <div class="text-body-2 text-medium-emphasis">
-                          {{ labStatus === 'running' ? 'Đang gọi tool đọc DNA và sinh ảnh trên CoreAi.' : 'Đang chờ queue worker ai-agent tiếp nhận.' }}
-                        </div>
-                      </div>
+                        Đang có <strong>{{ pendingLabRuns.length }}</strong> yêu cầu mới trong hàng đợi TaskCenter ({{ latestPendingStatus === 'running' ? 'Agent đang xử lý' : 'đang chờ worker' }}). Bạn có thể tạo tiếp hoặc đóng hộp thoại này.
+                      </VAlert>
 
                       <!-- Kết quả ảnh đã sinh -->
                       <div
-                        v-else-if="activeGenerated && activeGenerated.url"
+                        v-if="activeGenerated && activeGenerated.url"
                         class="d-flex flex-column gap-3"
                       >
                         <div class="border rounded overflow-hidden bg-var-theme-background text-center">
@@ -1288,6 +1165,24 @@ async function copyText(text, label = 'Prompt') {
                         </div>
                       </div>
 
+                      <!-- Trạng thái đang chạy khi chưa có ảnh kết quả hiển thị -->
+                      <div
+                        v-else-if="hasPendingLabRuns"
+                        class="border rounded pa-6 text-center bg-var-theme-background"
+                      >
+                        <VProgressLinear
+                          indeterminate
+                          color="primary"
+                          class="mb-4"
+                        />
+                        <div class="text-body-1 font-weight-medium mb-1">
+                          Đã đưa {{ pendingLabRuns.length }} yêu cầu vào hàng đợi TaskCenter...
+                        </div>
+                        <div class="text-body-2 text-medium-emphasis">
+                          {{ latestPendingStatus === 'running' ? 'AI Agent đang xử lý.' : 'Đang chờ queue worker ai-agent tiếp nhận.' }} Bạn có thể nhập chủ thể mới để tạo tiếp hoặc đóng hộp thoại này — kết quả sẽ tự cập nhật trong TaskCenter.
+                        </div>
+                      </div>
+
                       <!-- Trạng thái chưa chạy -->
                       <div
                         v-else
@@ -1315,7 +1210,7 @@ async function copyText(text, label = 'Prompt') {
 
                       <!-- Tóm tắt kịch bản đang soạn -->
                       <div
-                        v-if="labBriefPreview && !activeGenerated && !labRunning && !hasLabActivity"
+                        v-if="labBriefPreview && !activeGenerated && !hasPendingLabRuns && !labResult && !labError"
                         class="border rounded pa-3"
                       >
                         <div class="text-caption text-medium-emphasis mb-1">
@@ -1366,337 +1261,6 @@ async function copyText(text, label = 'Prompt') {
                     </div>
                   </VCol>
                 </VRow>
-
-                <!-- NHẬT KÝ TƯƠNG TÁC AI AGENT CHI TIẾT -->
-                <div
-                  v-if="hasLabActivity"
-                  class="border rounded pa-5 mt-5"
-                >
-                  <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
-                    <div>
-                      <div class="d-flex align-center gap-2">
-                        <VIcon
-                          icon="tabler-robot"
-                          size="20"
-                          color="primary"
-                        />
-                        <span class="text-subtitle-1 font-weight-medium">
-                          Nhật ký tương tác AI Agent
-                        </span>
-                        <VChip
-                          size="x-small"
-                          variant="tonal"
-                          color="secondary"
-                        >
-                          {{ labResult?.agent_code || 'visual_style.art_director' }}
-                        </VChip>
-                      </div>
-                      <div class="text-caption text-medium-emphasis mt-1">
-                        Theo dõi từng bước Agent đọc DNA, gửi tham số công cụ và nhận phản hồi từ hệ thống
-                      </div>
-                    </div>
-
-                    <div class="d-flex flex-wrap align-center gap-2">
-                      <VChip
-                        v-if="labResult?.agent_model"
-                        size="small"
-                        variant="tonal"
-                        color="info"
-                        prepend-icon="tabler-brain"
-                      >
-                        {{ labResult.agent_provider ? `${labResult.agent_provider} / ${labResult.agent_model}` : labResult.agent_model }}
-                      </VChip>
-                      <VChip
-                        v-if="labResult?.duration_ms !== null && labResult?.duration_ms !== undefined"
-                        size="small"
-                        variant="tonal"
-                        color="secondary"
-                        prepend-icon="tabler-clock"
-                      >
-                        {{ formatDuration(labResult.duration_ms) }}
-                      </VChip>
-                      <VChip
-                        v-if="labResult?.usage"
-                        size="small"
-                        variant="tonal"
-                        color="primary"
-                        prepend-icon="tabler-coins"
-                      >
-                        {{ labResult.usage.input_units + labResult.usage.output_units }} tokens
-                      </VChip>
-                      <VBtn
-                        v-if="allTraceKeys.length"
-                        size="small"
-                        variant="tonal"
-                        color="secondary"
-                        :prepend-icon="allTracesExpanded ? 'tabler-fold-up' : 'tabler-fold-down'"
-                        @click="toggleExpandAllTraces"
-                      >
-                        {{ allTracesExpanded ? 'Thu gọn tất cả' : 'Mở tất cả chi tiết' }}
-                      </VBtn>
-                    </div>
-                  </div>
-
-                  <VTimeline
-                    side="end"
-                    density="compact"
-                    align="start"
-                    truncate-line="both"
-                    class="agent-trace-timeline"
-                  >
-                    <!-- Bước mở đầu: Hệ thống gửi brief tới Agent -->
-                    <VTimelineItem
-                      dot-color="primary"
-                      size="small"
-                      icon="tabler-send"
-                    >
-                      <div class="border rounded pa-3 bg-var-theme-background mb-2">
-                        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-1">
-                          <div class="d-flex align-center flex-wrap gap-2">
-                            <span class="text-body-2 font-weight-medium">
-                              Yêu cầu gửi tới AI Agent
-                            </span>
-                            <VChip
-                              size="x-small"
-                              variant="tonal"
-                              color="primary"
-                            >
-                              Đầu vào
-                            </VChip>
-                          </div>
-                          <div class="d-flex align-center gap-2">
-                            <span
-                              v-if="labResult?.started_at"
-                              class="text-caption text-medium-emphasis"
-                            >
-                              {{ formatTraceTime(labResult.started_at) }}
-                            </span>
-                            <VBtn
-                              v-if="labResult?.input_prompt || labBriefPreview"
-                              size="x-small"
-                              variant="text"
-                              color="primary"
-                              :prepend-icon="isTraceExpanded('input') ? 'tabler-chevron-up' : 'tabler-chevron-down'"
-                              @click="toggleTraceStep('input')"
-                            >
-                              {{ isTraceExpanded('input') ? 'Ẩn prompt gửi' : 'Xem prompt gửi' }}
-                            </VBtn>
-                          </div>
-                        </div>
-
-                        <div class="text-body-2 text-medium-emphasis">
-                          Chủ thể: <strong>{{ labResult?.subject || labForm.subject }}</strong>
-                          · Tỷ lệ <strong>{{ labResult?.aspect_ratio || labForm.aspectRatio }}</strong>
-                          · Ảnh tham chiếu: <strong>{{ (labResult ? labResult.use_reference : (hasReferenceImage && labForm.useReference)) ? 'Có' : 'Không' }}</strong>
-                        </div>
-
-                        <div
-                          v-if="isTraceExpanded('input') && (labResult?.input_prompt || labBriefPreview)"
-                          class="mt-3 pt-3 border-t"
-                        >
-                          <div class="d-flex align-center justify-space-between mb-1">
-                            <span class="text-caption text-medium-emphasis font-weight-medium">
-                              Nội dung chỉ dẫn gửi Agent:
-                            </span>
-                            <VBtn
-                              size="x-small"
-                              variant="text"
-                              color="primary"
-                              prepend-icon="tabler-copy"
-                              @click="copyText(labResult?.input_prompt || labBriefPreview, 'Prompt gửi Agent')"
-                            >
-                              Sao chép
-                            </VBtn>
-                          </div>
-                          <pre class="trace-code-block text-caption pa-3 rounded border">{{ labResult?.input_prompt || labBriefPreview }}</pre>
-                        </div>
-                      </div>
-                    </VTimelineItem>
-
-                    <!-- Các bước gọi Tool của AI Agent -->
-                    <VTimelineItem
-                      v-for="(trace, idx) in activeTraces"
-                      :key="`${trace.tool_key}-${idx}`"
-                      :dot-color="traceStatusMeta(trace.status).color"
-                      size="small"
-                      :icon="traceStatusMeta(trace.status).icon"
-                    >
-                      <div class="border rounded pa-3 mb-2">
-                        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-1">
-                          <div class="d-flex align-center flex-wrap gap-2">
-                            <span class="text-body-2 font-weight-medium">
-                              Bước {{ trace.step || idx + 1 }}: {{ toolLabel(trace.tool_key) }}
-                            </span>
-                            <code class="text-caption px-1 rounded bg-var-theme-background">{{ trace.tool_key }}</code>
-                            <VChip
-                              size="x-small"
-                              variant="tonal"
-                              :color="traceStatusMeta(trace.status).color"
-                            >
-                              {{ traceStatusMeta(trace.status).label }}
-                            </VChip>
-                          </div>
-
-                          <div class="d-flex align-center gap-2">
-                            <span
-                              v-if="trace.latency_ms !== undefined"
-                              class="text-caption text-medium-emphasis"
-                            >
-                              {{ formatDuration(trace.latency_ms) }}
-                            </span>
-                            <span
-                              v-if="trace.at"
-                              class="text-caption text-medium-emphasis"
-                            >
-                              {{ formatTraceTime(trace.at) }}
-                            </span>
-                            <VBtn
-                              v-if="hasTraceArgs(trace) || trace.result_data || trace.result_preview || trace.error"
-                              size="x-small"
-                              variant="text"
-                              color="primary"
-                              :prepend-icon="isTraceExpanded(`step-${trace.step || idx + 1}`) ? 'tabler-chevron-up' : 'tabler-chevron-down'"
-                              @click="toggleTraceStep(`step-${trace.step || idx + 1}`)"
-                            >
-                              {{ isTraceExpanded(`step-${trace.step || idx + 1}`) ? 'Thu gọn' : 'Chi tiết gửi/nhận' }}
-                            </VBtn>
-                          </div>
-                        </div>
-
-                        <div
-                          v-if="trace.summary"
-                          class="text-body-2"
-                          :class="trace.status === 'ok' ? 'text-medium-emphasis' : 'text-error'"
-                        >
-                          {{ trace.summary }}
-                        </div>
-
-                        <!-- Chi tiết tương tác 2 chiều của bước -->
-                        <div
-                          v-if="isTraceExpanded(`step-${trace.step || idx + 1}`)"
-                          class="mt-3 pt-3 border-t"
-                        >
-                          <VRow>
-                            <VCol
-                              v-if="hasTraceArgs(trace)"
-                              cols="12"
-                              :md="trace.result_data || trace.result_preview || trace.error ? 6 : 12"
-                            >
-                              <div class="d-flex align-center justify-space-between mb-1">
-                                <span class="text-caption font-weight-medium text-primary">
-                                  AI Agent gửi vào Tool (Arguments)
-                                </span>
-                                <VBtn
-                                  size="x-small"
-                                  variant="text"
-                                  color="secondary"
-                                  prepend-icon="tabler-copy"
-                                  @click="copyText(formatTracePayload(trace.arguments), 'Arguments')"
-                                >
-                                  Chép
-                                </VBtn>
-                              </div>
-                              <pre class="trace-code-block text-caption pa-3 rounded border">{{ formatTracePayload(trace.arguments) }}</pre>
-                            </VCol>
-
-                            <VCol
-                              v-if="trace.error || trace.result_data || trace.result_preview"
-                              cols="12"
-                              :md="hasTraceArgs(trace) ? 6 : 12"
-                            >
-                              <div class="d-flex align-center justify-space-between mb-1">
-                                <span
-                                  class="text-caption font-weight-medium"
-                                  :class="trace.error ? 'text-error' : 'text-success'"
-                                >
-                                  {{ trace.error ? 'Lỗi trả về cho AI Agent' : 'Hệ thống trả về cho AI Agent' }}
-                                </span>
-                                <VBtn
-                                  size="x-small"
-                                  variant="text"
-                                  color="secondary"
-                                  prepend-icon="tabler-copy"
-                                  @click="copyText(trace.error || formatTracePayload(trace.result_data || trace.result_preview), 'Kết quả Tool')"
-                                >
-                                  Chép
-                                </VBtn>
-                              </div>
-                              <VAlert
-                                v-if="trace.error"
-                                type="error"
-                                variant="tonal"
-                                density="compact"
-                              >
-                                {{ trace.error }}
-                              </VAlert>
-                              <pre
-                                v-else
-                                class="trace-code-block text-caption pa-3 rounded border"
-                              >{{ formatTracePayload(trace.result_data || trace.result_preview) }}</pre>
-                            </VCol>
-                          </VRow>
-                        </div>
-                      </div>
-                    </VTimelineItem>
-
-                    <!-- Bước đang chờ khi job còn chạy -->
-                    <VTimelineItem
-                      v-if="labRunning"
-                      dot-color="warning"
-                      size="small"
-                      icon="tabler-loader-2"
-                    >
-                      <div class="border rounded pa-3 bg-var-theme-background d-flex align-center gap-3">
-                        <VProgressCircular
-                          indeterminate
-                          size="18"
-                          width="2"
-                          color="warning"
-                        />
-                        <span class="text-body-2 text-medium-emphasis">
-                          {{ labStatus === 'running' ? 'AI Agent đang suy luận và gọi công cụ tiếp theo...' : 'Đang chờ queue worker ai-agent bắt đầu xử lý...' }}
-                        </span>
-                      </div>
-                    </VTimelineItem>
-
-                    <!-- Bước kết thúc: Phản hồi cuối của Agent hoặc lỗi -->
-                    <VTimelineItem
-                      v-if="!labRunning && (labResult?.output_text || labError)"
-                      :dot-color="labError ? 'error' : 'success'"
-                      size="small"
-                      :icon="labError ? 'tabler-alert-circle' : 'tabler-message-check'"
-                    >
-                      <div class="border rounded pa-3 bg-var-theme-background">
-                        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-1">
-                          <span class="text-body-2 font-weight-medium">
-                            {{ labError ? 'Phiên chạy kết thúc với lỗi' : 'Phản hồi tổng kết từ AI Agent' }}
-                          </span>
-                          <span
-                            v-if="labResult?.completed_at"
-                            class="text-caption text-medium-emphasis"
-                          >
-                            {{ formatTraceTime(labResult.completed_at) }}
-                          </span>
-                        </div>
-                        <VAlert
-                          v-if="labError"
-                          type="error"
-                          variant="tonal"
-                          density="compact"
-                          class="mt-2"
-                        >
-                          {{ labError }}
-                        </VAlert>
-                        <div
-                          v-else
-                          class="text-body-2 prompt-block text-medium-emphasis"
-                        >
-                          {{ labResult.output_text }}
-                        </div>
-                      </div>
-                    </VTimelineItem>
-                  </VTimeline>
-                </div>
               </VWindowItem>
             </VWindow>
           </VCol>
@@ -1709,7 +1273,6 @@ async function copyText(text, label = 'Prompt') {
           <VBtn
             variant="tonal"
             color="secondary"
-            :disabled="labRunning"
             @click="requestClose"
           >
             Đóng
@@ -1718,7 +1281,6 @@ async function copyText(text, label = 'Prompt') {
             variant="flat"
             color="primary"
             prepend-icon="tabler-pencil"
-            :disabled="labRunning"
             @click="emit('edit', styleItem)"
           >
             Chỉnh sửa hồ sơ
@@ -1750,19 +1312,5 @@ async function copyText(text, label = 'Prompt') {
 .prompt-block {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.trace-code-block {
-  margin: 0;
-  background-color: rgba(var(--v-theme-on-surface), 0.03);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-block-size: 240px;
-  overflow-y: auto;
-}
-
-.agent-trace-timeline :deep(.v-timeline-item__body) {
-  inline-size: 100%;
 }
 </style>

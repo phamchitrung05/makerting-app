@@ -47,7 +47,7 @@ use Tests\TestCase;
  * - Validate trạng thái khả dụng của VisualStyle, tỷ lệ chuẩn từ Media, model ảnh
  *   và phân quyền Spatie (`visual.style.create`, `visual.style.view`).
  * - Endpoint poll bóc tách đúng `MediaAsset` (kể cả khi `result_preview` bị cắt
- *   ngắn 500 ký tự), prompt từ `arguments.prompt`, trace các bước và cảnh báo
+ *   ngắn 500 ký tự), prompt từ `AiRun`/`arguments.prompt` và cảnh báo
  *   khi Agent chưa gọi `media.generate_image`.
  * - Thực thi thật `RunStudioAgentJob` với `DynamicStudioAgent::fake()`.
  * =====================================================================
@@ -69,6 +69,7 @@ class VisualStyleDnaLabTest extends TestCase
             'visual.style.manage',
             'media.view',
             'media.manage',
+            'task-center.view',
         ] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'admin']);
         }
@@ -365,26 +366,20 @@ class VisualStyleDnaLabTest extends TestCase
             ->getJson("/api/v1/admin/visual-style/styles/dna-lab/{$taskRunId}")
             ->assertOk()
             ->assertJsonPath('data.status', SystemTaskRun::STATUS_COMPLETED)
-            ->assertJsonPath('data.agent_provider', 'openai-lab')
-            ->assertJsonPath('data.agent_model', 'gpt-test-tools')
             ->assertJsonPath('data.generated.media_asset_id', $generatedAsset->id)
             ->assertJsonPath('data.generated.compiled_prompt', $longPrompt)
             ->assertJsonPath('data.generated.negative_prompt', 'watermark, blurry, oversaturated neon colors')
-            ->assertJsonPath('data.tool_traces.1.arguments.prompt', $longPrompt)
             ->assertJsonPath('data.generated.aspect_ratio', '3:4')
             ->assertJsonPath('data.generated.folder', 'dna-lab')
             ->assertJsonPath('data.generated.provider', $provider->key)
             ->assertJsonPath('data.generated.model', $imageModel->remote_model_id)
-            ->assertJsonPath('data.tool_traces.0.step', 1)
-            ->assertJsonPath('data.tool_traces.0.arguments.visual_style_id', $style->id)
-            ->assertJsonPath('data.tool_traces.0.result_data.ok', true)
-            ->assertJsonPath('data.tool_traces.1.step', 2)
             ->assertJsonPath('data.warning', null)
-            ->assertJsonCount(2, 'data.tool_traces');
+            ->assertJsonMissingPath('data.tool_traces')
+            ->assertJsonMissingPath('data.input_prompt')
+            ->assertJsonMissingPath('data.output_text')
+            ->assertJsonMissingPath('data.usage');
 
         $this->assertNotEmpty($statusRes->json('data.generated.url'));
-        $this->assertNotEmpty($statusRes->json('data.input_prompt'));
-        $this->assertStringContainsString("Media #{$generatedAsset->id}", (string) $statusRes->json('data.tool_traces.1.summary'));
     }
 
     public function test_dna_lab_status_warns_when_no_image_generated_and_returns_404_for_non_lab_task(): void
@@ -482,7 +477,83 @@ class VisualStyleDnaLabTest extends TestCase
         $status = app(VisualStyleLabService::class)->status($dispatched['task_run_id']);
         $this->assertNotNull($status);
         $this->assertSame(SystemTaskRun::STATUS_COMPLETED, $status['status']);
-        $this->assertSame('Đã phân tích DNA và hoàn tất thử nghiệm.', $status['output_text']);
         $this->assertFalse($status['use_reference']);
+
+        $execution = AiAgentExecution::query()->findOrFail($dispatched['execution_id']);
+        $this->assertSame('Đã phân tích DNA và hoàn tất thử nghiệm.', $execution->output_text);
+    }
+
+    public function test_task_center_show_exposes_dna_lab_generated_image_preview_in_left_column(): void
+    {
+        Queue::fake();
+
+        $admin = $this->admin(['visual.style.view', 'visual.style.create', 'task-center.view']);
+        $style = $this->makeUsableStyle($admin);
+        [$provider, $imageModel] = $this->seedImageModel();
+
+        $dispatchRes = $this->withHeaders($this->token($admin))
+            ->postJson("/api/v1/admin/visual-style/styles/{$style->id}/dna-lab", [
+                'subject'      => 'Đèn lồng Hội An phản chiếu mặt sông',
+                'aspect_ratio' => '3:4',
+                'ai_model_id'  => $imageModel->id,
+            ])
+            ->assertStatus(202);
+
+        $taskRunId = (string) $dispatchRes->json('data.task_run_id');
+        $executionId = (string) $dispatchRes->json('data.execution_id');
+
+        // Khi đang queued/running vẫn phải có ui.hasImageColumn=true để UI mở đúng bố cục 3 cột ngay lập tức.
+        $this->withHeaders($this->token($admin))
+            ->getJson("/api/v1/admin/task-center/tasks/{$taskRunId}")
+            ->assertOk()
+            ->assertJsonPath('data.ui.hasImageColumn', true)
+            ->assertJsonPath('data.image_preview.status', 'pending')
+            ->assertJsonPath('data.image_preview.aspect_ratio', '3:4');
+
+        $generatedAsset = $this->makeImageAsset($admin, 'Lantern DNA Output', 'dna-lab');
+
+        AiAgentExecution::query()->whereKey($executionId)->update([
+            'status'          => AiAgentExecution::STATUS_COMPLETED,
+            'output_text'     => 'Đã sinh ảnh thành công',
+            'tool_trace_json' => [
+                [
+                    'tool_key'       => 'media.generate_image',
+                    'status'         => 'ok',
+                    'latency_ms'     => 1100,
+                    'arguments'      => [
+                        'prompt'       => 'Hoi An lanterns over river at dusk',
+                        'aspect_ratio' => '3:4',
+                        'folder'       => 'dna-lab',
+                    ],
+                    'result_preview' => json_encode([
+                        'ok'             => true,
+                        'media_asset_id' => $generatedAsset->id,
+                        'provider'       => $provider->key,
+                        'model'          => $imageModel->remote_model_id,
+                    ]),
+                    'error'          => null,
+                    'at'             => now()->toIso8601String(),
+                ],
+            ],
+            'completed_at' => now(),
+        ]);
+
+        SystemTaskRun::query()->whereKey($taskRunId)->update([
+            'status'       => SystemTaskRun::STATUS_COMPLETED,
+            'progress'     => 100,
+            'completed_at' => now(),
+        ]);
+
+        $showRes = $this->withHeaders($this->token($admin))
+            ->getJson("/api/v1/admin/task-center/tasks/{$taskRunId}")
+            ->assertOk()
+            ->assertJsonPath('data.ui.hasImageColumn', true)
+            ->assertJsonPath('data.image_preview.status', 'ready')
+            ->assertJsonPath('data.image_preview.title', 'Ảnh vừa mới tạo')
+            ->assertJsonPath('data.image_preview.media_asset_id', $generatedAsset->id)
+            ->assertJsonPath('data.image_preview.aspect_ratio', '3:4')
+            ->assertJsonPath('data.image_preview.caption', 'Hoi An lanterns over river at dusk');
+
+        $this->assertNotEmpty($showRes->json('data.image_preview.url'));
     }
 }

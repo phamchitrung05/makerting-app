@@ -23,8 +23,10 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - cancellable()    : cho phép hủy tác vụ khi đang queued/running hay không.
  * - visibleInPanel() : có hiển thị trên panel tiến trình trong ngày hay không.
  * - detailRoute()    : route chi tiết động theo bản ghi SystemTaskRun (nullable).
+ * - hasImageColumn() : có hiển thị cột ảnh bên trái trên dialog chi tiết không.
  * - formatTitle()    : chuẩn hóa công thức đặt tiêu đề cho từng lượt chạy.
  * - steps()          : danh sách các bước xử lý hiển thị trên Timeline Tree.
+ * - imagePreview()   : dữ liệu ảnh hiển thị cột bên trái (chỉ nạp khi xem chi tiết).
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : ngữ cảnh tạo task (array) hoặc bản ghi SystemTaskRun khi đọc chi tiết.
@@ -90,6 +92,11 @@ interface TaskRunAdapterContract
     public function detailRoute(?SystemTaskRun $task = null): string|array|null;
 
     /**
+     * Quy định loại tác vụ này có hiển thị cột ảnh bên trái trên dialog chi tiết 3 cột hay không.
+     */
+    public function hasImageColumn(): bool;
+
+    /**
      * Chuẩn hóa tiêu đề hiển thị (`system_task_runs.title`) theo ngữ cảnh đầu vào.
      *
      * @param  array<string, mixed>  $context  Ví dụ: ['subject' => 'Đà Nẵng'] hoặc ['name' => '...'].
@@ -102,4 +109,11 @@ interface TaskRunAdapterContract
      * @return array<int, array<string, mixed>>
      */
     public function steps(SystemTaskRun $task): array;
+
+    /**
+     * Trả thông tin ảnh hiển thị cho cột bên trái trên dialog chi tiết (chỉ gọi ở API show).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function imagePreview(SystemTaskRun $task): ?array;
 }

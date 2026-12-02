@@ -5,6 +5,8 @@ namespace Modules\VisualStyle\Adapters;
 use Illuminate\Support\Str;
 use Modules\TaskCenter\Adapters\BaseTaskRunAdapter;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Modules\VisualStyle\Services\VisualStyleLabService;
+use Throwable;
 
 /**
  * =====================================================================
@@ -22,9 +24,11 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - label()       : 'Phòng thử DNA ảnh'.
  * - icon()        : 'tabler-wand'.
  * - category()    : CATEGORY_AI ('ai').
- * - formatTitle() : 'Thử DNA: {name}'.
- * - detailRoute() : route danh sách Visual Styles.
- * - steps()       : 4 bước biên dịch prompt & sinh ảnh từ hồ sơ DNA.
+ * - formatTitle()    : 'Thử DNA: {name}'.
+ * - hasImageColumn() : true (bật cột ảnh bên trái trong dialog chi tiết 3 cột).
+ * - detailRoute()    : route danh sách Visual Styles.
+ * - steps()          : 4 bước biên dịch prompt & sinh ảnh từ hồ sơ DNA.
+ * - imagePreview()   : trích xuất ảnh vừa tạo từ tool trace / MediaAsset.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : ngữ cảnh tạo tiến trình hoặc bản ghi SystemTaskRun.
@@ -118,6 +122,102 @@ class VisualStyleDnaLabTaskCenterAdapter extends BaseTaskRunAdapter
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
         return 'admin-visual-style-visual-styles-list';
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Bật cột ảnh bên trái trên dialog chi tiết TaskCenter.
+     * =====================================================================
+     * INPUT: không. OUTPUT: bool (true). SIDE EFFECT: không.
+     */
+    public function hasImageColumn(): bool
+    {
+        return true;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Trả thông tin ảnh vừa sinh của Phòng thử DNA cho cột bên trái.
+     * =====================================================================
+     * INPUT: SystemTaskRun $task.
+     * OUTPUT: array<string, mixed>|null.
+     * SIDE EFFECT: đọc MediaAsset / AiAgentExecution qua VisualStyleLabService.
+     */
+    public function imagePreview(SystemTaskRun $task): ?array
+    {
+        $meta = is_array($task->meta_json) ? $task->meta_json : [];
+        $labStatus = null;
+
+        if (class_exists(VisualStyleLabService::class)) {
+            try {
+                $labStatus = app(VisualStyleLabService::class)->status($task->id);
+            } catch (Throwable) {
+                $labStatus = null;
+            }
+        }
+
+        $generated = is_array($labStatus['generated'] ?? null) ? $labStatus['generated'] : null;
+        $fallbackModel = $meta['preferred_image_model_label'] ?? ($meta['preferred_image_model'] ?? null);
+        $fallbackProvider = $meta['preferred_image_provider'] ?? null;
+        $fallbackRatio = $meta['aspect_ratio'] ?? null;
+        $subjectCaption = trim((string) ($meta['subject'] ?? '')) ?: null;
+
+        if ($generated !== null && (! empty($generated['url']) || ! empty($generated['thumb_url']))) {
+            return [
+                'title' => 'Ảnh vừa mới tạo',
+                'status' => 'ready',
+                'url' => $generated['url'] ?? $generated['thumb_url'],
+                'thumb_url' => $generated['thumb_url'] ?? ($generated['url'] ?? null),
+                'aspect_ratio' => $generated['aspect_ratio'] ?? $fallbackRatio,
+                'width' => isset($generated['width']) ? (int) $generated['width'] : null,
+                'height' => isset($generated['height']) ? (int) $generated['height'] : null,
+                'mime' => $generated['mime'] ?? null,
+                'media_asset_id' => isset($generated['media_asset_id']) ? (int) $generated['media_asset_id'] : null,
+                'folder' => $generated['folder'] ?? ($meta['preferred_image_folder'] ?? null),
+                'provider' => $generated['provider'] ?? $fallbackProvider,
+                'model' => $generated['model'] ?? $fallbackModel,
+                'caption' => $generated['compiled_prompt'] ?? $subjectCaption,
+                'empty_text' => null,
+            ];
+        }
+
+        $isPending = in_array($task->status, [SystemTaskRun::STATUS_QUEUED, SystemTaskRun::STATUS_RUNNING], true);
+        if ($isPending) {
+            return [
+                'title' => 'Ảnh vừa mới tạo',
+                'status' => 'pending',
+                'url' => null,
+                'thumb_url' => null,
+                'aspect_ratio' => $fallbackRatio,
+                'width' => null,
+                'height' => null,
+                'mime' => null,
+                'media_asset_id' => null,
+                'folder' => $meta['preferred_image_folder'] ?? null,
+                'provider' => $fallbackProvider,
+                'model' => $fallbackModel,
+                'caption' => $subjectCaption,
+                'empty_text' => 'Hệ thống đang sinh ảnh từ hồ sơ DNA. Ảnh kết quả sẽ tự động hiển thị tại đây ngay khi hoàn tất.',
+            ];
+        }
+
+        return [
+            'title' => 'Ảnh vừa mới tạo',
+            'status' => $task->status === SystemTaskRun::STATUS_FAILED ? 'failed' : 'empty',
+            'url' => null,
+            'thumb_url' => null,
+            'aspect_ratio' => $fallbackRatio,
+            'width' => null,
+            'height' => null,
+            'mime' => null,
+            'media_asset_id' => null,
+            'folder' => $meta['preferred_image_folder'] ?? null,
+            'provider' => $fallbackProvider,
+            'model' => $fallbackModel,
+            'caption' => $subjectCaption,
+            'empty_text' => $labStatus['warning']
+                ?? ($task->error_message ?: 'Phiên thử DNA đã kết thúc nhưng chưa có ảnh đầu ra.'),
+        ];
     }
 
     /**

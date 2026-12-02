@@ -43,8 +43,8 @@ use Throwable;
  *   `preferred_image_provider`, `preferred_image_model`, `preferred_image_folder`
  *   để `media.generate_image` dùng đúng model & lưu đúng thư mục `dna-lab`.
  * - Đọc trạng thái từ `SystemTaskRun` + `AiAgentExecution`, bóc tách ảnh
- *   đã lưu từ `MediaAsset`, prompt đã biên dịch từ `tool_trace_json` và
- *   nhật ký các bước thực thi trả về cho Frontend.
+ *   đã lưu từ `MediaAsset` và prompt đã biên dịch từ `tool_trace_json` /
+ *   `AiRun` trả về cho Frontend.
  * =====================================================================
  */
 class VisualStyleLabService
@@ -212,7 +212,6 @@ class VisualStyleLabService
         $meta['preferred_image_model'] = $modelId;
         $meta['preferred_image_model_label'] = $selectedModel?->label;
         $meta['preferred_image_folder'] = $labFolder;
-        $meta['input_prompt'] = $prompt;
 
         $labTitle = app(TaskRunAdapterRegistry::class)->formatTitle(
             VisualStyleDnaLabTaskCenterAdapter::MODULE,
@@ -238,7 +237,7 @@ class VisualStyleLabService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đọc trạng thái, trace các bước & ảnh kết quả Phòng thử DNA.
+     * CHỨC NĂNG: Đọc trạng thái & ảnh kết quả Phòng thử DNA.
      * =====================================================================
      * INPUT: string $taskRunId (UUID).
      * OUTPUT: ?array dữ liệu trạng thái cho Frontend polling hoặc null nếu 404.
@@ -262,67 +261,32 @@ class VisualStyleLabService
         }
 
         $execution = AiAgentExecution::query()
-            ->with(['agent:id,code,name', 'usageLog', 'aiRun:id,connection_snapshot_json,diagnostics_json'])
             ->where('task_run_id', $run->id)
             ->first();
 
         if ($execution === null && ! empty($meta['execution_id'])) {
             $execution = AiAgentExecution::query()
-                ->with(['agent:id,code,name', 'usageLog', 'aiRun:id,connection_snapshot_json,diagnostics_json'])
                 ->find((string) $meta['execution_id']);
         }
 
         $extracted = $this->extractExecutionResult($execution, $meta);
 
-        $usageLog = $execution?->usageLog;
-        $aiRunSnapshot = is_array($execution?->aiRun?->connection_snapshot_json)
-            ? $execution->aiRun->connection_snapshot_json
-            : [];
-        $aiRunDiagnostics = is_array($execution?->aiRun?->diagnostics_json)
-            ? $execution->aiRun->diagnostics_json
-            : [];
-        $usage = $usageLog !== null ? [
-            'provider'           => $usageLog->provider,
-            'model'              => $usageLog->model,
-            'input_units'        => (int) $usageLog->input_units,
-            'output_units'       => (int) $usageLog->output_units,
-            'estimated_cost_usd' => $usageLog->estimated_cost_usd !== null ? (float) $usageLog->estimated_cost_usd : null,
-        ] : null;
-
-        $startedAt = $execution?->started_at ?? $run->started_at;
-        $completedAt = $execution?->completed_at ?? $run->completed_at;
-        $durationMs = ($startedAt !== null && $completedAt !== null)
-            ? max(0, (int) round($startedAt->diffInMilliseconds($completedAt)))
-            : (isset($aiRunDiagnostics['latency_ms']) ? (int) $aiRunDiagnostics['latency_ms'] : null);
-
         return [
-            'task_run_id'      => $run->id,
-            'execution_id'     => $execution?->id ?? ($meta['execution_id'] ?? null),
-            'visual_style_id'  => (int) $meta['visual_style_id'],
-            'status'           => $run->status,
-            'execution_status' => $execution?->status,
-            'agent_code'       => $execution?->agent?->code ?? ($meta['agent_code'] ?? VisualStyleArtDirectorPreset::CODE),
-            'agent_name'       => $execution?->agent?->name,
-            'agent_provider'   => $usageLog?->provider ?? ($aiRunSnapshot['provider_key'] ?? null),
-            'agent_model'      => $usageLog?->model ?? ($aiRunSnapshot['remote_model_id'] ?? null),
-            'input_prompt'     => $meta['input_prompt'] ?? $execution?->input_summary,
-            'subject'          => $meta['subject'] ?? null,
-            'aspect_ratio'     => $extracted['aspect_ratio'] ?? ($meta['aspect_ratio'] ?? null),
-            'use_reference'    => (bool) ($meta['use_reference'] ?? false),
-            'instructions'     => $meta['instructions'] ?? null,
-            'shot_code'        => $meta['shot_code'] ?? null,
-            'output_text'      => $execution?->output_text,
-            'generated'        => $extracted['generated'],
-            'tool_traces'      => $extracted['tool_traces'],
-            'warning'          => $run->status === SystemTaskRun::STATUS_COMPLETED
+            'task_run_id'     => $run->id,
+            'execution_id'    => $execution?->id ?? ($meta['execution_id'] ?? null),
+            'visual_style_id' => (int) $meta['visual_style_id'],
+            'status'          => $run->status,
+            'subject'         => $meta['subject'] ?? null,
+            'aspect_ratio'    => $extracted['aspect_ratio'] ?? ($meta['aspect_ratio'] ?? null),
+            'use_reference'   => (bool) ($meta['use_reference'] ?? false),
+            'instructions'    => $meta['instructions'] ?? null,
+            'shot_code'       => $meta['shot_code'] ?? null,
+            'generated'       => $extracted['generated'],
+            'warning'         => $run->status === SystemTaskRun::STATUS_COMPLETED
                 ? $extracted['warning']
                 : null,
-            'error_code'       => $run->error_code ?? $execution?->error_code,
-            'error_message'    => $run->error_message ?? $execution?->error_message,
-            'usage'            => $usage,
-            'duration_ms'      => $durationMs,
-            'started_at'       => $startedAt?->toIso8601String(),
-            'completed_at'     => $completedAt?->toIso8601String(),
+            'error_code'      => $run->error_code ?? $execution?->error_code,
+            'error_message'   => $run->error_message ?? $execution?->error_message,
         ];
     }
 
@@ -402,55 +366,23 @@ class VisualStyleLabService
     }
 
     /**
-     * CHỨC NĂNG: Bóc tách kết quả ảnh MediaAsset, prompt đã viết và trace từng bước từ AiAgentExecution.
+     * CHỨC NĂNG: Bóc tách kết quả ảnh MediaAsset và prompt đã viết từ AiAgentExecution.
      *
      * @param  array<string, mixed>  $meta
      * @return array{
      *   generated: ?array<string, mixed>,
      *   aspect_ratio: ?string,
-     *   tool_traces: list<array<string, mixed>>,
      *   warning: ?string
      * }
      */
     protected function extractExecutionResult(?AiAgentExecution $execution, array $meta): array
     {
         $rawTraces = is_array($execution?->tool_trace_json) ? $execution->tool_trace_json : [];
-        $toolTraces = [];
         $lastGenerateTrace = null;
-        $lastGenerateTraceIdx = null;
 
-        $step = 0;
         foreach ($rawTraces as $trace) {
-            if (! is_array($trace)) {
-                continue;
-            }
-
-            $step++;
-            $toolKey = (string) ($trace['tool_key'] ?? '');
-            $status = (string) ($trace['status'] ?? 'unknown');
-            $traceArgs = is_array($trace['arguments'] ?? null) ? $trace['arguments'] : [];
-            $preview = is_string($trace['result_preview'] ?? null) ? $trace['result_preview'] : null;
-            $decodedResult = $preview !== null ? json_decode($preview, true) : null;
-            if (! is_array($decodedResult)) {
-                $decodedResult = null;
-            }
-
-            $toolTraces[] = [
-                'step'           => $step,
-                'tool_key'       => $toolKey,
-                'status'         => $status,
-                'latency_ms'     => isset($trace['latency_ms']) ? (int) $trace['latency_ms'] : 0,
-                'arguments'      => $traceArgs,
-                'result_preview' => $preview,
-                'result_data'    => $decodedResult,
-                'summary'        => $this->buildTraceSummary($toolKey, $status, $traceArgs, $decodedResult, $preview, $trace['error'] ?? null),
-                'error'          => $trace['error'] ?? null,
-                'at'             => $trace['at'] ?? null,
-            ];
-
-            if ($toolKey === 'media.generate_image') {
+            if (is_array($trace) && ($trace['tool_key'] ?? '') === 'media.generate_image') {
                 $lastGenerateTrace = $trace;
-                $lastGenerateTraceIdx = count($toolTraces) - 1;
             }
         }
 
@@ -458,7 +390,6 @@ class VisualStyleLabService
             return [
                 'generated'    => null,
                 'aspect_ratio' => $meta['aspect_ratio'] ?? null,
-                'tool_traces'  => $toolTraces,
                 'warning'      => 'Agent chưa gọi công cụ media.generate_image. Hãy kiểm tra model văn bản của Agent đã bật khả năng "Gọi công cụ (tool_calling)" hay chưa.',
             ];
         }
@@ -470,7 +401,6 @@ class VisualStyleLabService
             return [
                 'generated'    => null,
                 'aspect_ratio' => $lastGenerateTrace['arguments']['aspect_ratio'] ?? ($meta['aspect_ratio'] ?? null),
-                'tool_traces'  => $toolTraces,
                 'warning'      => $traceErr !== ''
                     ? "Công cụ media.generate_image báo lỗi: {$traceErr}"
                     : "Công cụ media.generate_image không thực thi thành công (trạng thái: {$generateStatus}).",
@@ -527,17 +457,6 @@ class VisualStyleLabService
                 }
             }
 
-            // Khôi phục lại prompt/negative_prompt đầy đủ vào trace bước media.generate_image
-            // (tránh giới hạn cắt 300 ký tự của ToolTraceCollector::sanitizePayload).
-            if ($lastGenerateTraceIdx !== null && isset($toolTraces[$lastGenerateTraceIdx])) {
-                if ($compiledPrompt !== '') {
-                    $toolTraces[$lastGenerateTraceIdx]['arguments']['prompt'] = $compiledPrompt;
-                }
-                if ($negativePrompt !== '') {
-                    $toolTraces[$lastGenerateTraceIdx]['arguments']['negative_prompt'] = $negativePrompt;
-                }
-            }
-
             return [
                 'generated' => [
                     'media_asset_id'     => $dto->id,
@@ -560,7 +479,6 @@ class VisualStyleLabService
                     'model'              => $model,
                 ],
                 'aspect_ratio' => $aspectRatio !== '' ? $aspectRatio : ($meta['aspect_ratio'] ?? null),
-                'tool_traces'  => $toolTraces,
                 'warning'      => null,
             ];
         }
@@ -587,7 +505,6 @@ class VisualStyleLabService
                     'model'              => $model,
                 ],
                 'aspect_ratio' => $aspectRatio !== '' ? $aspectRatio : ($meta['aspect_ratio'] ?? null),
-                'tool_traces'  => $toolTraces,
                 'warning'      => null,
             ];
         }
@@ -595,101 +512,7 @@ class VisualStyleLabService
         return [
             'generated'    => null,
             'aspect_ratio' => $aspectRatio !== '' ? $aspectRatio : ($meta['aspect_ratio'] ?? null),
-            'tool_traces'  => $toolTraces,
             'warning'      => 'Không trích xuất được media_asset_id từ kết quả sinh ảnh của Agent.',
         ];
-    }
-
-    /**
-     * CHỨC NĂNG: Tóm tắt ngắn gọn tiếng Việt ý nghĩa của 1 bước gọi tool trong Agent trace.
-     *
-     * @param  array<string, mixed>  $arguments
-     * @param  ?array<string, mixed>  $decodedResult
-     */
-    protected function buildTraceSummary(
-        string $toolKey,
-        string $status,
-        array $arguments,
-        ?array $decodedResult,
-        ?string $rawPreview,
-        mixed $error,
-    ): string {
-        if ($status !== 'ok') {
-            $errText = is_string($error) && trim($error) !== '' ? trim($error) : $status;
-
-            return match ($toolKey) {
-                'visual_style.get_dna'     => "Đọc DNA hồ sơ thất bại: {$errText}",
-                'visual_style.list_active' => "Tra cứu danh sách Visual Style thất bại: {$errText}",
-                'media.search'             => "Tìm kiếm Media thất bại: {$errText}",
-                'media.generate_image'     => "Sinh ảnh AI thất bại: {$errText}",
-                default                    => "Thực thi {$toolKey} thất bại: {$errText}",
-            };
-        }
-
-        if ($toolKey === 'visual_style.get_dna') {
-            $styleId = $arguments['visual_style_id'] ?? ($decodedResult['visual_style']['visual_style_id'] ?? null);
-            $styleName = $decodedResult['visual_style']['name'] ?? null;
-            $shotsCount = is_array($decodedResult['visual_style']['shots'] ?? null)
-                ? count($decodedResult['visual_style']['shots'])
-                : null;
-
-            $parts = ['Agent đã đọc DNA'];
-            if ($styleId !== null) {
-                $parts[] = $styleName ? "#{$styleId} ({$styleName})" : "#{$styleId}";
-            }
-            if ($shotsCount !== null) {
-                $parts[] = "kèm {$shotsCount} góc chụp";
-            }
-
-            return implode(' ', $parts);
-        }
-
-        if ($toolKey === 'visual_style.list_active') {
-            $keyword = trim((string) ($arguments['keyword'] ?? ''));
-            $count = $decodedResult['count'] ?? null;
-            $suffix = $count !== null ? " → trả về {$count} phong cách" : '';
-
-            return $keyword !== ''
-                ? "Agent tìm phong cách với từ khóa \"{$keyword}\"{$suffix}"
-                : "Agent liệt kê danh sách Visual Style khả dụng{$suffix}";
-        }
-
-        if ($toolKey === 'media.search') {
-            $keyword = trim((string) ($arguments['keyword'] ?? ''));
-            $count = $decodedResult['count'] ?? null;
-            $suffix = $count !== null ? " → tìm thấy {$count} media" : '';
-
-            return $keyword !== ''
-                ? "Agent tìm media theo từ khóa \"{$keyword}\"{$suffix}"
-                : "Agent tìm tài nguyên trong thư viện Media{$suffix}";
-        }
-
-        if ($toolKey === 'media.generate_image') {
-            $ratio = trim((string) ($arguments['aspect_ratio'] ?? ''));
-            $folder = trim((string) ($arguments['folder'] ?? ''));
-            $refId = $arguments['reference_media_id'] ?? null;
-            $assetId = $decodedResult['media_asset_id'] ?? null;
-
-            if ($assetId === null && is_string($rawPreview) && preg_match('/"media_asset_id"\s*:\s*(\d+)/', $rawPreview, $m) === 1) {
-                $assetId = (int) $m[1];
-            }
-
-            $metaParts = [];
-            if ($ratio !== '') {
-                $metaParts[] = "tỷ lệ {$ratio}";
-            }
-            if ($folder !== '') {
-                $metaParts[] = "thư mục {$folder}";
-            }
-            if ($refId !== null) {
-                $metaParts[] = "tham chiếu #{$refId}";
-            }
-
-            $base = 'Agent gọi sinh ảnh AI' . ($metaParts !== [] ? ' (' . implode(', ', $metaParts) . ')' : '');
-
-            return $assetId !== null ? "{$base} → đã lưu Media #{$assetId}" : $base;
-        }
-
-        return "Agent đã gọi công cụ {$toolKey}";
     }
 }

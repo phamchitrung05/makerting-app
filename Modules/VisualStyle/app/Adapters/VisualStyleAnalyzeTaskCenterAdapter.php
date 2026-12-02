@@ -3,8 +3,11 @@
 namespace Modules\VisualStyle\Adapters;
 
 use Illuminate\Support\Str;
+use Modules\Media\DTOs\MediaItemDto;
+use Modules\Media\Models\MediaAsset;
 use Modules\TaskCenter\Adapters\BaseTaskRunAdapter;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Throwable;
 
 /**
  * =====================================================================
@@ -22,9 +25,11 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - label()       : 'Giải mã DNA ảnh'.
  * - icon()        : 'tabler-photo-spark'.
  * - category()    : CATEGORY_AI ('ai').
- * - formatTitle() : 'Giải mã DNA ảnh — {name}'.
- * - detailRoute() : route danh sách Visual Styles.
- * - steps()       : 4 bước giải mã DNA ảnh bằng Vision AI.
+ * - formatTitle()    : 'Giải mã DNA ảnh — {name}'.
+ * - hasImageColumn() : true (bật cột ảnh bên trái trên dialog chi tiết 3 cột).
+ * - detailRoute()    : route danh sách Visual Styles.
+ * - steps()          : 4 bước giải mã DNA ảnh bằng Vision AI.
+ * - imagePreview()   : nạp ảnh tham chiếu nguồn từ MediaAsset cho cột bên trái.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : ngữ cảnh tạo tiến trình hoặc bản ghi SystemTaskRun.
@@ -118,6 +123,79 @@ class VisualStyleAnalyzeTaskCenterAdapter extends BaseTaskRunAdapter
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
         return 'admin-visual-style-visual-styles-list';
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Bật cột ảnh bên trái trên dialog chi tiết TaskCenter.
+     * =====================================================================
+     * INPUT: không. OUTPUT: bool (true). SIDE EFFECT: không.
+     */
+    public function hasImageColumn(): bool
+    {
+        return true;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Trả ảnh tham chiếu đang được giải mã DNA cho cột bên trái.
+     * =====================================================================
+     * INPUT: SystemTaskRun $task. OUTPUT: array<string, mixed>|null.
+     * SIDE EFFECT: đọc MediaAsset theo reference_media_id.
+     */
+    public function imagePreview(SystemTaskRun $task): ?array
+    {
+        $meta = is_array($task->meta_json) ? $task->meta_json : [];
+        $mediaId = isset($meta['reference_media_id']) && is_numeric($meta['reference_media_id'])
+            ? (int) $meta['reference_media_id']
+            : null;
+
+        if ($mediaId !== null && class_exists(MediaAsset::class) && class_exists(MediaItemDto::class)) {
+            try {
+                $asset = MediaAsset::query()->find($mediaId);
+                if ($asset !== null) {
+                    $dto = MediaItemDto::fromModel($asset);
+
+                    return [
+                        'title' => 'Ảnh tham chiếu giải mã',
+                        'status' => 'ready',
+                        'url' => $dto->url,
+                        'thumb_url' => $dto->conversions['thumb'] ?? $dto->url,
+                        'aspect_ratio' => null,
+                        'width' => $dto->width,
+                        'height' => $dto->height,
+                        'mime' => $dto->mime,
+                        'media_asset_id' => $dto->id,
+                        'folder' => $dto->folder,
+                        'provider' => null,
+                        'model' => null,
+                        'caption' => $dto->title,
+                        'empty_text' => null,
+                    ];
+                }
+            } catch (Throwable) {
+                // Giữ fallback an toàn nếu MediaAsset không truy xuất được.
+            }
+        }
+
+        return [
+            'title' => 'Ảnh tham chiếu giải mã',
+            'status' => 'empty',
+            'url' => null,
+            'thumb_url' => null,
+            'aspect_ratio' => null,
+            'width' => null,
+            'height' => null,
+            'mime' => null,
+            'media_asset_id' => $mediaId,
+            'folder' => null,
+            'provider' => null,
+            'model' => null,
+            'caption' => null,
+            'empty_text' => $mediaId !== null
+                ? "Không tìm thấy tệp ảnh tham chiếu #{$mediaId} trong thư viện Media."
+                : 'Tiến trình này chưa đính kèm ảnh tham chiếu nguồn.',
+        ];
     }
 
     /**

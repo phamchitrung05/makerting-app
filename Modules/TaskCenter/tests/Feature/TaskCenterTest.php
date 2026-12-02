@@ -260,6 +260,57 @@ class TaskCenterTest extends TestCase
         $showRes = $this->getJson("/api/v1/admin/task-center/tasks/{$lockedTask->id}", $this->token($user));
         $showRes->assertOk()
             ->assertJsonPath('data.ui.label', 'Đồng bộ dữ liệu khóa')
+            ->assertJsonPath('data.ui.hasImageColumn', false)
+            ->assertJsonPath('data.image_preview', null)
             ->assertJsonCount(4, 'data.steps');
+    }
+
+    public function test_adapter_co_the_dang_ky_cot_anh_ben_trai(): void
+    {
+        $user = $this->admin(['task-center.view']);
+        $reg = app(TaskRunAdapterRegistry::class);
+
+        $reg->register(new class extends \Modules\TaskCenter\Adapters\BaseTaskRunAdapter
+        {
+            public function module(): string { return 'custommedia'; }
+
+            public function taskType(): string { return 'image_render'; }
+
+            public function label(): string { return 'Tạo ảnh thử nghiệm'; }
+
+            public function hasImageColumn(): bool { return true; }
+
+            public function imagePreview(SystemTaskRun $task): ?array
+            {
+                return [
+                    'title' => 'Ảnh vừa mới tạo',
+                    'status' => 'ready',
+                    'url' => 'https://example.test/output.png',
+                    'aspect_ratio' => '3:4',
+                    'media_asset_id' => 99,
+                ];
+            }
+        });
+
+        $tracker = app(TaskTrackerService::class);
+        $task = $tracker->create(new CreateTaskRunDto(
+            dedupeKey: 'custom-img-1',
+            module: 'custommedia',
+            taskType: 'image_render',
+            title: 'Render ảnh custom',
+        ));
+        $tracker->complete($task->id);
+
+        $this->getJson('/api/v1/admin/task-center/tasks/active', $this->token($user))
+            ->assertOk()
+            ->assertJsonPath('data.items.0.ui.hasImageColumn', true);
+
+        $this->getJson("/api/v1/admin/task-center/tasks/{$task->id}", $this->token($user))
+            ->assertOk()
+            ->assertJsonPath('data.ui.hasImageColumn', true)
+            ->assertJsonPath('data.image_preview.title', 'Ảnh vừa mới tạo')
+            ->assertJsonPath('data.image_preview.status', 'ready')
+            ->assertJsonPath('data.image_preview.url', 'https://example.test/output.png')
+            ->assertJsonPath('data.image_preview.media_asset_id', 99);
     }
 }

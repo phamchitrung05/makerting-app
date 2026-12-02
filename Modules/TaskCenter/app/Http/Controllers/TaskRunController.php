@@ -136,6 +136,7 @@ class TaskRunController extends Controller
 
         $data['ai_execution'] = $aiExecution;
         $data['steps'] = $this->resolveTaskSteps($task, $aiExecution);
+        $data['image_preview'] = $this->adapters->imagePreview($task);
 
         return BaseResponse::success($data);
     }

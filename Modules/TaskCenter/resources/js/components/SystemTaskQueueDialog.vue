@@ -274,9 +274,32 @@ onBeforeUnmount(() => store.stopPolling())
       </VTab>
     </VTabs>
 
-    <div class="task-queue-list">
+    <div class="task-queue-list position-relative">
+      <VProgressLinear
+        v-if="store.loading"
+        indeterminate
+        color="primary"
+        height="2"
+        class="task-queue-loading-bar"
+      />
+
       <div
-        v-if="visibleItems.length === 0"
+        v-if="store.loading && visibleItems.length === 0"
+        class="task-queue-empty pa-8 text-center text-medium-emphasis text-body-2"
+      >
+        <VProgressCircular
+          indeterminate
+          color="primary"
+          size="32"
+          class="mb-3"
+        />
+        <div>
+          Đang tải danh sách tiến trình...
+        </div>
+      </div>
+
+      <div
+        v-else-if="visibleItems.length === 0"
         class="task-queue-empty pa-8 text-center text-medium-emphasis text-body-2"
       >
         <VIcon
@@ -429,6 +452,12 @@ onBeforeUnmount(() => store.stopPolling())
   height: 460px;
   max-height: calc(100vh - 240px);
   overflow-y: auto;
+}
+
+.task-queue-loading-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .task-queue-empty {

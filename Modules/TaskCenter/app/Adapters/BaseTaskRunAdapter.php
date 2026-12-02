@@ -23,8 +23,10 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - cancellable()          : mặc định true.
  * - visibleInPanel()       : mặc định true.
  * - detailRoute()          : mặc định null.
+ * - hasImageColumn()       : mặc định false (dialog 2 cột chuẩn).
  * - formatTitle()          : ghép "{label} — {subject|name|title}" cắt gọn.
  * - steps()                : ưu tiên meta_json['steps'], fallback 4 bước chuẩn.
+ * - imagePreview()         : mặc định null (không hiển thị cột ảnh).
  * - formatStepTime()       : helper định dạng giờ Việt Nam cho từng bước.
  * - resolveExecuteStatus() : helper suy trạng thái bước thực thi từ SystemTaskRun.
  * - resolveFinalizeStep()  : helper suy trạng thái & mô tả bước kết thúc.
@@ -87,6 +89,28 @@ abstract class BaseTaskRunAdapter implements TaskRunAdapterContract
      * INPUT: ?SystemTaskRun $task. OUTPUT: string|array|null. SIDE EFFECT: không.
      */
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
+    {
+        return null;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Mặc định không bật cột ảnh bên trái trên dialog chi tiết.
+     * =====================================================================
+     * INPUT: không. OUTPUT: bool. SIDE EFFECT: không.
+     */
+    public function hasImageColumn(): bool
+    {
+        return false;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Mặc định không có dữ liệu ảnh xem trước (override khi cần).
+     * =====================================================================
+     * INPUT: SystemTaskRun $task. OUTPUT: array<string, mixed>|null. SIDE EFFECT: không.
+     */
+    public function imagePreview(SystemTaskRun $task): ?array
     {
         return null;
     }

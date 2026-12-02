@@ -22,6 +22,7 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - meta()        : trả metadata hiển thị & hành vi chuẩn cho UI.
  * - formatTitle() : tạo tiêu đề chuẩn qua adapter (nullable nếu chưa đăng ký).
  * - steps()       : lấy cây bước Timeline Tree qua adapter (nullable).
+ * - imagePreview(): lấy thông tin ảnh cho cột bên trái qua adapter (nullable).
  * - all()         : toàn bộ metadata của các adapter đã đăng ký.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -101,6 +102,7 @@ class TaskRunAdapterRegistry
             'category' => $a?->category(),
             'cancellable' => $a?->cancellable() ?? true,
             'visibleInPanel' => $a?->visibleInPanel() ?? true,
+            'hasImageColumn' => $a?->hasImageColumn() ?? false,
             'detailRoute' => $a?->detailRoute($task),
         ];
     }
@@ -129,6 +131,19 @@ class TaskRunAdapterRegistry
     public function steps(SystemTaskRun $task): ?array
     {
         return $this->resolve($task->module, $task->task_type)?->steps($task);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy dữ liệu ảnh hiển thị cột bên trái từ adapter.
+     * =====================================================================
+     * INPUT: SystemTaskRun $task.
+     * OUTPUT: array<string, mixed>|null (null nếu không có cột ảnh).
+     * SIDE EFFECT: không.
+     */
+    public function imagePreview(SystemTaskRun $task): ?array
+    {
+        return $this->resolve($task->module, $task->task_type)?->imagePreview($task);
     }
 
     /**

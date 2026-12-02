@@ -20,7 +20,6 @@
   - statCards            : 4 thẻ thống kê 2x2 từ buildTaskStatCards.
   - displayedLogs        : nhật ký sắp xếp theo 'latest' hoặc 'oldest'.
   - watcher [isOpen, props.taskId]: nạp chi tiết khi mở dialog.
-  - watcher lifecycleSteps: tự động mở toàn bộ nhánh cây khi dữ liệu bước thay đổi.
 
   INPUT/OUTPUT CỦA COMPONENT:
   - INPUT : modelValue (Boolean), taskId (String|Number|null), initialTask (Object|null)
@@ -44,6 +43,7 @@ import {
   formatTaskJson,
   getTaskCategoryMeta,
   getTaskStatusMeta,
+  isActiveTaskStatus,
   resolveDetailLocation,
 } from '../utils/taskRunUi'
 
@@ -60,6 +60,7 @@ const router = useRouter()
 const store = useTaskCenterStore()
 
 const loading = ref(false)
+const detailLoaded = ref(false)
 const cancelling = ref(false)
 const errorText = ref('')
 const detail = ref(null)
@@ -103,6 +104,26 @@ const elapsedText = computed(() => {
   return formatTaskDuration(detail.value.started_at || detail.value.created_at, detail.value.completed_at)
 })
 
+const imagePreview = computed(() => detail.value?.image_preview || null)
+const hasImageColumn = computed(() => Boolean(detail.value?.ui?.hasImageColumn || imagePreview.value))
+const detailColMd = computed(() => (hasImageColumn.value ? 4 : 6))
+
+const imageDimensionsText = computed(() => {
+  const width = imagePreview.value?.width
+  const height = imagePreview.value?.height
+  if (width && height)
+    return `${width} × ${height} px`
+
+  return ''
+})
+
+const trackedStoreTask = computed(() => {
+  if (!props.taskId)
+    return null
+
+  return store.items.find(item => item.id === props.taskId) || null
+})
+
 /**
  * =====================================================================
  * CHỨC NĂNG: Nạp thông tin chi tiết tiến trình từ API /tasks/{id}.
@@ -136,6 +157,7 @@ async function loadDetail(id) {
     errorText.value = 'Không thể tải đầy đủ chi tiết tiến trình từ máy chủ.'
   } finally {
     loading.value = false
+    detailLoaded.value = true
   }
 }
 
@@ -145,6 +167,7 @@ watch(
     if (!open || !taskId)
       return
 
+    detailLoaded.value = false
     detail.value = props.initialTask ? { ...props.initialTask } : null
     loadDetail(taskId)
   },
@@ -152,11 +175,14 @@ watch(
 )
 
 watch(
-  lifecycleSteps,
-  steps => {
-    expandedStepIds.value = steps.filter(step => step.children?.length > 0).map(step => step.id)
+  () => [trackedStoreTask.value?.status, trackedStoreTask.value?.progress],
+  ([nextStatus, nextProgress], [prevStatus, prevProgress]) => {
+    if (!isOpen.value || !props.taskId || loading.value)
+      return
+
+    if (nextStatus !== prevStatus || nextProgress !== prevProgress)
+      loadDetail(props.taskId)
   },
-  { immediate: true },
 )
 
 /**
@@ -238,6 +264,7 @@ function resetAfterLeave() {
     return
 
   loading.value = false
+  detailLoaded.value = false
   cancelling.value = false
   errorText.value = ''
   detail.value = null
@@ -288,14 +315,17 @@ function handleNavigateDetail() {
 <template>
   <VDialog
     v-model="isOpen"
-    max-width="1280"
+    :max-width="hasImageColumn ? 1800 : 1536"
     width="96vw"
+    height="min(1108px, calc(100dvh - 36px))"
+    max-height="calc(100dvh - 36px)"
     scrollable
     :persistent="cancelling"
     @after-leave="resetAfterLeave"
   >
     <AppDialogLayout
       class="task-detail-layout"
+      height="100%"
       :title="detail?.title || 'Chi tiết tiến trình'"
       :subtitle="headerSubtitle"
       :close-disabled="cancelling"
@@ -347,15 +377,30 @@ function handleNavigateDetail() {
         </div>
       </template>
 
-      <VCardText>
+      <VCardText
+        class="position-relative"
+        :class="{ 'h-100': loading && !detailLoaded }"
+      >
+        <VProgressLinear
+          v-if="loading && detailLoaded"
+          indeterminate
+          color="primary"
+          height="2"
+          class="task-detail-refresh-bar"
+        />
+
         <div
-          v-if="loading && !detail"
-          class="d-flex align-center justify-center py-12"
+          v-if="loading && !detailLoaded"
+          class="task-detail-loading d-flex flex-column align-center justify-center gap-3 py-12"
         >
           <VProgressCircular
             indeterminate
             color="primary"
+            size="42"
           />
+          <span class="text-body-2 text-medium-emphasis">
+            Đang tải chi tiết tiến trình...
+          </span>
         </div>
 
         <div
@@ -473,12 +518,149 @@ function handleNavigateDetail() {
             </div>
           </VSheet>
 
-          <!-- Khối dưới: Lưới 2 cột chi tiết -->
+          <!-- Khối dưới: Lưới 2 hoặc 3 cột chi tiết (có cột ảnh bên trái nếu module đăng ký) -->
           <VRow align="stretch">
-            <!-- Cột trái: Timeline Tree các bước xử lý -->
+            <!-- Cột trái (tùy chọn): Ảnh xem trước do module đăng ký -->
+            <VCol
+              v-if="hasImageColumn"
+              cols="12"
+              md="4"
+            >
+              <VSheet
+                border
+                rounded
+                class="pa-4 h-100 d-flex flex-column gap-3"
+              >
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2 flex-shrink-0">
+                  <div class="d-flex align-center gap-2">
+                    <VIcon
+                      icon="tabler-photo"
+                      color="primary"
+                      size="18"
+                    />
+                    <span class="text-subtitle-1 font-weight-medium">
+                      {{ imagePreview?.title || 'Hình ảnh kết quả' }}
+                    </span>
+                  </div>
+
+                  <VBtn
+                    v-if="imagePreview?.url"
+                    size="x-small"
+                    variant="text"
+                    color="primary"
+                    prepend-icon="tabler-external-link"
+                    :href="imagePreview.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Mở ảnh
+                  </VBtn>
+                </div>
+
+                <VSheet
+                  border
+                  rounded
+                  class="task-image-frame flex-grow-1 d-flex align-center justify-center overflow-hidden pa-2"
+                >
+                  <VImg
+                    v-if="imagePreview?.url"
+                    :src="imagePreview.url"
+                    :lazy-src="imagePreview.thumb_url || undefined"
+                    :alt="imagePreview.title || detail.title || 'Hình ảnh tiến trình'"
+                    contain
+                    max-height="456"
+                    class="w-100 rounded"
+                  />
+
+                  <div
+                    v-else-if="imagePreview?.status === 'pending' || (!imagePreview && isActiveTaskStatus(detail.status))"
+                    class="text-center pa-6 d-flex flex-column align-center gap-3"
+                  >
+                    <VProgressCircular
+                      indeterminate
+                      color="primary"
+                      size="34"
+                    />
+                    <span class="text-body-2 text-medium-emphasis">
+                      {{ imagePreview?.empty_text || 'Đang xử lý và khởi tạo hình ảnh...' }}
+                    </span>
+                  </div>
+
+                  <div
+                    v-else
+                    class="text-center pa-6 d-flex flex-column align-center gap-2"
+                  >
+                    <VIcon
+                      icon="tabler-photo-off"
+                      size="34"
+                      class="text-medium-emphasis"
+                    />
+                    <span class="text-body-2 text-medium-emphasis">
+                      {{ imagePreview?.empty_text || 'Tiến trình chưa có hình ảnh hiển thị.' }}
+                    </span>
+                  </div>
+                </VSheet>
+
+                <div
+                  v-if="imagePreview && (imagePreview.aspect_ratio || imageDimensionsText || imagePreview.media_asset_id || imagePreview.model || imagePreview.caption)"
+                  class="d-flex flex-column gap-2 flex-shrink-0"
+                >
+                  <div class="d-flex flex-wrap gap-2">
+                    <VChip
+                      v-if="imagePreview.aspect_ratio"
+                      size="x-small"
+                      variant="tonal"
+                      color="primary"
+                      label
+                    >
+                      Tỷ lệ {{ imagePreview.aspect_ratio }}
+                    </VChip>
+                    <VChip
+                      v-if="imageDimensionsText"
+                      size="x-small"
+                      variant="tonal"
+                      color="secondary"
+                      label
+                      class="tabular-nums"
+                    >
+                      {{ imageDimensionsText }}
+                    </VChip>
+                    <VChip
+                      v-if="imagePreview.media_asset_id"
+                      size="x-small"
+                      variant="tonal"
+                      color="info"
+                      label
+                      class="tabular-nums"
+                    >
+                      Media #{{ imagePreview.media_asset_id }}
+                    </VChip>
+                    <VChip
+                      v-if="imagePreview.model"
+                      size="x-small"
+                      variant="tonal"
+                      color="secondary"
+                      label
+                    >
+                      {{ imagePreview.model }}
+                    </VChip>
+                  </div>
+
+                  <div
+                    v-if="imagePreview.caption"
+                    class="task-image-caption text-caption text-medium-emphasis"
+                    :title="imagePreview.caption"
+                  >
+                    {{ imagePreview.caption }}
+                  </div>
+                </div>
+              </VSheet>
+            </VCol>
+
+            <!-- Cột giữa/trái: Timeline Tree các bước xử lý -->
             <VCol
               cols="12"
-              md="6"
+              :md="detailColMd"
             >
               <VSheet
                 border
@@ -641,7 +823,7 @@ function handleNavigateDetail() {
             <!-- Cột phải: Thông tin tiến trình (2x2), Nhật ký hệ thống & Tùy chọn -->
             <VCol
               cols="12"
-              md="6"
+              :md="detailColMd"
             >
               <VSheet
                 border
@@ -939,25 +1121,44 @@ function handleNavigateDetail() {
   max-inline-size: 100%;
 }
 
+.task-detail-refresh-bar {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 2;
+}
+
+.task-detail-loading {
+  min-block-size: 420px;
+  block-size: 100%;
+}
+
+.task-image-frame {
+  min-block-size: 336px;
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.task-image-caption {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
 .task-steps-scroll {
-  block-size: 460px;
-  max-block-size: 460px;
+  block-size: 608px;
+  max-block-size: 608px;
   overflow-y: auto;
   overflow-x: hidden;
   padding-inline-end: 6px;
   overscroll-behavior: contain;
 }
 
-@media (min-width: 960px) {
-  .task-detail-layout {
-    block-size: min(88vh, 840px);
-  }
-}
-
 @media (max-width: 959px) {
   .task-steps-scroll {
     block-size: auto;
-    max-block-size: 380px;
+    max-block-size: 502px;
   }
 }
 
