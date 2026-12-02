@@ -2,27 +2,30 @@
 
 namespace Modules\WritingStyle\Providers;
 
-use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\WritingStyle\Register\RegisterAiStudio;
+use Modules\WritingStyle\Register\RegisterCore;
+use Modules\WritingStyle\Register\RegisterTaskCenter;
+use Modules\WritingStyle\Services\DnaBlueprintService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Service Provider khởi động của module WritingStyle.
+ * CHỨC NĂNG FILE: Service Provider khởi động của module WritingStyle (Tầng 2).
  * =====================================================================
  *
- * Khung module sạch sau khi reset toàn bộ mã nguồn cũ. Chịu trách nhiệm
- * nạp các provider con (`EventServiceProvider`, `RouteServiceProvider`)
- * và giữ khai báo nhóm quyền chuẩn của module trong `PermissionRegistry`.
- * Các binding Agent, Compiler, SlugRegistry và TaskRunAdapterRegistry
- * sẽ được đăng ký lại khi xây dựng kiến trúc mới.
+ * Quản lý nạp cấu hình (`config/config.php`, `config/dna_blueprint.php`),
+ * bind các service lõi (DnaBlueprintService) và chạy tuần tự danh sách
+ * `$registrars` trong `app/Register/` để tích hợp với Core, Taxonomy,
+ * Identity, TaskCenter và AiAgentStudio theo chuẩn `ModuleRegistrarContract`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - register(): Gọi parent::register() khởi tạo container cho module.
- * - boot(): Nạp tài nguyên module và đăng ký nhóm quyền trong PermissionRegistry.
+ * - register(): gọi parent::register() và bind singleton DnaBlueprintService.
+ * - boot()    : nạp tài nguyên module và thực thi các lớp `$registrars`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Cấu hình module và container ứng dụng.
- * - OUTPUT: Đăng ký provider con và quyền module vào ứng dụng.
+ * - INPUT : cấu hình module từ module.json và `config/`.
+ * - OUTPUT: đăng ký provider con, singleton services và registry liên module.
  * =====================================================================
  */
 class WritingStyleServiceProvider extends ModuleServiceProvider
@@ -48,42 +51,41 @@ class WritingStyleServiceProvider extends ModuleServiceProvider
     ];
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Đăng ký binding dịch vụ của module vào container
-     * =====================================================================
+     * Danh sách các lớp đăng ký liên module trong `app/Register/`.
      *
-     * INPUT: Không có tham số.
-     * OUTPUT: void.
-     * SIDE EFFECT: Gọi parent::register().
-     * =====================================================================
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterCore::class,
+        RegisterTaskCenter::class,
+        RegisterAiStudio::class,
+    ];
+
+    /**
+     * CHỨC NĂNG: Đăng ký binding dịch vụ lõi của module vào container.
+     * INPUT: không. OUTPUT: void.
+     * SIDE EFFECT: đăng ký singleton DnaBlueprintService.
      */
     public function register(): void
     {
         parent::register();
+
+        $this->app->singleton(DnaBlueprintService::class);
     }
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Khởi động module và giữ khai báo quyền trong PermissionRegistry
-     * =====================================================================
-     *
-     * INPUT: Không có tham số.
-     * OUTPUT: void.
-     * SIDE EFFECT: Đăng ký nhóm quyền `writingstyle` vào PermissionRegistry.
-     * =====================================================================
+     * CHỨC NĂNG: Khởi động module và chạy các lớp đăng ký liên module.
+     * INPUT: không. OUTPUT: void.
+     * SIDE EFFECT: đăng ký Slug, Taxonomy, Permissions, TaskCenter Adapters & AI Studio.
      */
     public function boot(): void
     {
         parent::boot();
 
-        $this->app->make(PermissionRegistry::class)->registerModule('writingstyle', [
-            'label' => 'DNA Văn phong',
-            'permissions' => [
-                'writing.profile.view'   => 'Xem văn phong',
-                'writing.profile.create' => 'Tạo/sửa văn phong',
-                'writing.profile.manage' => 'Xóa văn phong',
-                'writing.evaluate'       => 'Giải mã & viết thử DNA',
-            ],
-        ]);
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
+        }
     }
 }

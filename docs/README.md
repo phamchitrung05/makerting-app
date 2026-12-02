@@ -1,6 +1,6 @@
 # Tài liệu Dự án (`makerting-app`)
 
-**Cập nhật:** 29/10/2026
+**Cập nhật:** 02/12/2026
 
 Thư mục `docs/` lưu trữ toàn bộ thiết kế kiến trúc, kế hoạch triển khai, đặc tả API và quy ước phát triển của hệ thống Marketing & Tự động hóa Nội dung AI đa kênh theo kiến trúc **Laravel Modules (`nwidart/laravel-modules`)**.
 
@@ -11,6 +11,7 @@ Thư mục `docs/` lưu trữ toàn bộ thiết kế kiến trúc, kế hoạch
 | Tài liệu | Mô tả nội dung |
 | :--- | :--- |
 | **[PLAN.md](PLAN.md)** | **Kế hoạch tổng thể & Đặc tả kiến trúc chi tiết toàn hệ thống:** phân tầng 15 Modules (4 tầng một chiều), chi tiết bảng Database, Shared Traits, DTOs Input/Output, Registries/Adapters, luồng YouTube Motif DNA & Auto Video Edit, lập lịch đăng đa kênh (Facebook, YouTube, TikTok), chuẩn mở rộng Plugin tương lai và checklist triển khai từng bước (`Phase 0` → `Phase 6`). |
+| **[PLAN-writing-profile.md](PLAN-writing-profile.md)** | **Kế hoạch xây dựng Module Writing Profile (`Modules/WritingStyle`):** Kiến trúc **Blueprint-Driven DNA** (`config/dna_blueprint.php`), Bộ 7 Tiêu chí DNA Văn phong chuẩn hóa (PHP định lượng + AI định tính có bằng chứng), 3 tầng hướng dẫn Agent (0 sửa đổi `AiAgentStudio`), cấu trúc thư mục đồng nhất `VisualStyle`, Phòng thử Văn phong và lộ trình 6 Phase. |
 | **[architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md)** | **Đặc tả kiến trúc 4 tầng:** Nguyên tắc phụ thuộc 1 chiều, chuẩn giao tiếp Module (Traits, DTOs, Contracts, Events), kiến trúc Media 2 lớp, mô hình đa kênh và hạ tầng 5 nhóm Queue Workers. |
 | **[architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md](architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md)** | **Chuẩn kiến trúc UI/UX & Backend nền tảng:** thang chữ Typography, bố cục trang Thêm/Sửa 2 cột (`8/4`), khung Dialog 3 vùng `AppDialogLayout`, viewport `PerfectScrollbar`, chuẩn `BaseResponse` và mẫu comment tiếng Việt bắt buộc cho PHP/Vue. |
 
@@ -30,7 +31,7 @@ Mỗi module đều có tài liệu đặc tả cấu trúc thư mục, database
 | 06 | **[06-media.md](modules/06-media.md)** | Tầng 1 | Quản lý media Spatie: `MediaAsset`, `HasThumbnail`, Media Picker modal |
 | 07 | **[07-seo.md](modules/07-seo.md)** | Tầng 1 | Siêu dữ liệu SEO: `HasSeoMeta`, Meta title/desc, OpenGraph, Canonical |
 | 08 | **[08-core-ai.md](modules/08-core-ai.md)** | Tầng 1 | Gateway AI trung tâm: Text, Structured JSON, Vision, Image, TTS, Audit Provenance |
-| 09 | **[09-writing-style.md](modules/09-writing-style.md)** | Tầng 2 | Tone of voice: 16 quy tắc viết văn nghiêm ngặt, reverse-engineer văn phong, chấm điểm Quality Gate |
+| 09 | **[09-writing-style.md](modules/09-writing-style.md)** | Tầng 2 | Writing Profile: Trích xuất 7 trục DNA văn phong chuẩn hóa (PHP định lượng + AI định tính có bằng chứng), tách dữ kiện mẫu, biên dịch System Prompt & Phòng thử Văn phong |
 | 10 | **[10-visual-style.md](modules/10-visual-style.md)** | Tầng 2 | Image DNA: 5 phân vùng thị giác, Prompt 7 lớp, sinh ảnh nhất quán lưu vào Media |
 | 11 | **[11-youtube-intelligence.md](modules/11-youtube-intelligence.md)** | Tầng 2 | Trinh sát kênh YouTube: bóc tách mô-típ kịch bản `ChannelMotifDna`, sinh kịch bản phân cảnh |
 | 12 | **[12-video-studio.md](modules/12-video-studio.md)** | Tầng 2 | Dựng video tự động: TTS word-level, hiệu ứng Ken Burns, Audio ducking, Subtitle `.ass`, FFmpeg |

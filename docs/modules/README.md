@@ -21,7 +21,7 @@ Thư mục này chứa toàn bộ các file tài liệu đặc tả cấu trúc,
 8. **[08-core-ai.md](08-core-ai.md)** (`Modules/CoreAi`): Trạm điều phối AI duy nhất (`CoreAiGatewayContract`), quản lý Providers/Models (OpenAI, Gemini, Anthropic), sổ cái `ai_runs` và trait `HasAiProvenance`.
 
 ### Tầng 2: Giải Mã DNA & Sản Xuất Sáng Tạo Tự Động
-9. **[09-writing-style.md](09-writing-style.md)** (`Modules/WritingStyle`): Phân tích bài mẫu trích xuất 16 quy tắc giọng điệu, kiểm chứng trích dẫn thật chống bịa đặt, xuất snapshot không đạo văn.
+9. **[09-writing-style.md](09-writing-style.md)** (`Modules/WritingStyle` — Writing Profile): Nạp 1–5 mẫu văn bản (dán text, URL, `.txt`/`.md`/`.docx`), đo định lượng PHP kết hợp AI trích xuất **7 trục DNA văn phong chuẩn hóa** có bằng chứng thật, tách dữ kiện mẫu chống rò rỉ, biên dịch System Prompt và chạy Phòng thử Văn phong qua `AiAgentStudio` + `TaskCenter`. Xem thêm kế hoạch chi tiết tại [PLAN-writing-profile.md](../PLAN-writing-profile.md).
 10. **[10-visual-style.md](10-visual-style.md)** (`Modules/VisualStyle`): Vision AI giải mã ảnh thành 5 nhóm DNA + góc chụp `VisualStyleShot`, ghép 7 lớp prompt tạo ảnh đồng bộ thương hiệu.
 11. **[11-youtube-intelligence.md](11-youtube-intelligence.md)** (`Modules/YoutubeIntelligence`): Quét kênh YouTube mẫu, bóc tách phụ đề/audio, đúc kết `ChannelMotifDna` (Hook, nhịp, tiêu đề, DNA Thumbnail) và sinh kịch bản phân cảnh `VideoScript`.
 12. **[12-video-studio.md](12-video-studio.md)** (`Modules/VideoStudio`): Xưởng edit video tự động qua queue `video-render`: sinh giọng đọc TTS + phụ đề nhảy chữ karaoke + vẽ ảnh DNA từng scene + FFmpeg tạo chuyển động và nhạc nền.
