@@ -3,7 +3,9 @@
 namespace Modules\WritingStyle\Register;
 
 use Illuminate\Contracts\Container\Container;
+use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\WritingStyle\Ai\Presets\WritingProfileAnalyzerPreset;
 
 /**
  * =====================================================================
@@ -11,23 +13,27 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
  * vào module AiAgentStudio một cách an toàn (kiểm tra bound/class_exists).
  * =====================================================================
  *
- * Khung sẵn sàng từ Phase 1; các lớp Tool, Skill và Agent Preset sẽ được
- * gắn vào phương thức register() trong Phase 3.
+ * - Phase 2: đăng ký `WritingProfileAnalyzerPreset` (`writing_style.dna_analyzer`).
+ * - Phase 3: bổ sung Tools (`ListWritingProfilesTool`, `GetWritingProfileDnaTool`),
+ *   Skill (`VietnameseVoiceCraftSkill`) và `WritingProfileWriterPreset`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Container $app.
- * - OUTPUT: void.
+ * - OUTPUT: void (ghi vào các Registry của AiAgentStudio nếu đang bật).
  * =====================================================================
  */
 class RegisterAiStudio implements ModuleRegistrarContract
 {
     /**
-     * CHỨC NĂNG: Cắm Tools, Skills và Presets của WritingStyle vào AiAgentStudio.
-     * INPUT: Container $app. OUTPUT: void. SIDE EFFECT: không (sẽ bổ sung ở Phase 3).
+     * CHỨC NĂNG: Cắm Presets (và Tools/Skills ở Phase 3) của WritingStyle vào AiAgentStudio.
+     * INPUT: Container $app. OUTPUT: void. SIDE EFFECT: ghi AgentPresetRegistry.
      */
     public function register(Container $app): void
     {
-        // Phase 3 sẽ đăng ký ListWritingProfilesTool, GetWritingProfileDnaTool,
-        // VietnameseVoiceCraftSkill, WritingProfileAnalyzerPreset và WritingProfileWriterPreset.
+        if (class_exists(AgentPresetRegistry::class) && $app->bound(AgentPresetRegistry::class)) {
+            /** @var AgentPresetRegistry $presetRegistry */
+            $presetRegistry = $app->make(AgentPresetRegistry::class);
+            $presetRegistry->register(new WritingProfileAnalyzerPreset());
+        }
     }
 }

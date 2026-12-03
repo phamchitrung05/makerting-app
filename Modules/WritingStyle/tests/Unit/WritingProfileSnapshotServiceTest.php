@@ -1,0 +1,88 @@
+<?php
+
+namespace Modules\WritingStyle\Tests\Unit;
+
+use Modules\WritingStyle\Enums\WritingContentType;
+use Modules\WritingStyle\Enums\WritingProfileStatus;
+use Modules\WritingStyle\Models\WritingProfile;
+use Modules\WritingStyle\Services\DnaBlueprintService;
+use Modules\WritingStyle\Services\WritingProfileSnapshotService;
+use Tests\TestCase;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Unit test WritingProfileSnapshotService (compile & snapshot).
+ * =====================================================================
+ */
+class WritingProfileSnapshotServiceTest extends TestCase
+{
+    public function test_compile_prompt_skips_unknown_isolates_source_items_and_applies_overrides(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+
+        $dna = $blueprint->emptyDna();
+        $dna['persona_stance']['self_pronouns'] = [
+            'value'        => ['nhà em'],
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_CROSS,
+            'evidence_ids' => ['ev_01'],
+        ];
+        // emoji_usage cố tình để state=unknown -> không được biên dịch thành lệnh ép buộc.
+        $dna['lexicon_mechanics']['emoji_usage'] = [
+            'value'        => 'none_observed',
+            'state'        => DnaBlueprintService::STATE_UNKNOWN,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+        $dna['guardrails_anchors']['source_specific_items'] = ['Thương hiệu ABC', 'Giá 199k'];
+        $dna['guardrails_anchors']['style_anchors'] = [
+            ['role' => 'Chốt hạ', 'excerpt' => 'Cố gắng hết mình thôi mà!'],
+        ];
+
+        $overrides = [
+            'persona_stance' => [
+                'audience_pronouns' => [
+                    'value'        => ['dâu rể'],
+                    'state'        => DnaBlueprintService::STATE_OBSERVED,
+                    'scope'        => DnaBlueprintService::SCOPE_CROSS,
+                    'evidence_ids' => [],
+                ],
+            ],
+        ];
+
+        $prompt = $snapshotService->compilePrompt($dna, [
+            'total_words'             => 180,
+            'avg_sentence_words'      => 12.5,
+            'avg_paragraph_sentences' => 2.1,
+            'question_ratio_pct'      => 10.0,
+            'exclamation_ratio_pct'   => 15.0,
+        ], $overrides);
+
+        $this->assertStringContainsString('nhà em', $prompt);
+        $this->assertStringContainsString('dâu rể', $prompt);
+        $this->assertStringNotContainsString('Mật độ emoji', $prompt);
+        $this->assertStringContainsString('12.5 từ/câu', $prompt);
+        $this->assertStringContainsString('Cố gắng hết mình thôi mà!', $prompt);
+        $this->assertStringContainsString('RANH GIỚI CHỐNG RÒ RỈ DỮ KIỆN MẪU', $prompt);
+        $this->assertStringContainsString('Thương hiệu ABC, Giá 199k', $prompt);
+
+        $profile = new WritingProfile([
+            'name'               => 'Test Profile',
+            'content_type'       => WritingContentType::SocialPost->value,
+            'language'           => 'vi',
+            'status'             => WritingProfileStatus::Active->value,
+            'dna_schema_version' => 1,
+            'dna_json'           => $dna,
+            'overrides_json'     => $overrides,
+            'metrics_json'       => ['total_words' => 180, 'avg_sentence_words' => 12.5],
+        ]);
+        $profile->id = 42;
+
+        $dto = $snapshotService->snapshot($profile);
+        $this->assertSame(42, $dto->id);
+        $this->assertSame(['Thương hiệu ABC', 'Giá 199k'], $dto->sourceSpecificItems);
+        $this->assertCount(1, $dto->styleAnchors);
+        $this->assertStringContainsString('dâu rể', $dto->compiledSystemPrompt);
+    }
+}

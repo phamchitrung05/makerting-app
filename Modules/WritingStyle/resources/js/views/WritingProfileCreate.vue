@@ -6,13 +6,11 @@
   Chuẩn hóa hoàn chỉnh bố cục AI Agent phân tích văn phong theo ngôn ngữ
   thiết kế Vuexy (`VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md`) bằng dữ liệu tĩnh:
   - Page Header chuẩn với 3 nút CTA (Xem Prompt, Lưu Writing Profile, Chạy Agent).
-  - Hàng 4 thẻ KPI tổng quan (Agent đang chạy, Bước đã hoàn tất, Tỷ lệ thành
-    công, Profile đã tạo).
   - Bố cục 2 cột chính:
-    + Cột trái (`lg="5"`): Card Thiết lập Agent phân tích (Form 2x2 chuẩn
-      AppTextField/AppSelect + 3 tab nguồn dữ liệu Dán nội dung / Từ URL / Từ File)
-      và component `AgentLogCard`.
-    + Cột phải (`lg="7"`): component `WritingProfileResultCard` (7 tabs DNA).
+  + Cột trái (`lg="5"`): Card Thiết lập Agent phân tích (Tên Writing Profile,
+  Loại nội dung + 3 tab nguồn dữ liệu Dán nội dung / Từ URL / Từ File)
+  và component `AgentLogCard`.
+  + Cột phải (`lg="7"`): component `WritingProfileResultCard` (7 tabs DNA).
   - Hộp thoại xem nhanh System Prompt DNA chuẩn Vuexy kèm nút sao chép.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
@@ -40,37 +38,17 @@ const inputSourceTab = ref('paste')
 const fileInputRef = ref(null)
 const selectedFileName = ref('')
 
-const topKpis = [
-  { label: 'Agent đang chạy', value: '3', trend: '↗ +2', icon: 'tabler-robot', color: 'primary' },
-  { label: 'Bước đã hoàn tất', value: '18', trend: '↗ +6', icon: 'tabler-stack-2', color: 'info' },
-  { label: 'Tỷ lệ thành công', value: '96%', trend: '↗ +4.2%', icon: 'tabler-target', color: 'success' },
-  { label: 'Profile đã tạo', value: '12', trend: '↗ +3', icon: 'tabler-user', color: 'warning' },
-]
-
 const contentTypeOptions = [
-  'Bài viết (Blog/Article)',
+  'Bài viết (Blog / Article)',
   'Status / Mạng xã hội',
   'Kịch bản Video / Vlog',
   'Email Marketing',
-]
-
-const objectiveOptions = [
-  'Xác định DNA văn phong và tạo Writing Profile',
-  'So sánh độ nhất quán thương hiệu',
-  'Trích xuất từ khóa & cấu trúc câu',
-]
-
-const dataSourceOptions = [
-  'Nội dung mẫu (dán/URL/File)',
-  'Đồng bộ từ Fanpage / Blog',
-  'Kho bài viết đã lưu',
+  'Đa kênh tổng hợp',
 ]
 
 const agentConfig = reactive({
-  taskName: 'Phân tích văn phong thương hiệu',
-  contentType: 'Bài viết (Blog/Article)',
-  objective: 'Xác định DNA văn phong và tạo Writing Profile',
-  dataSource: 'Nội dung mẫu (dán/URL/File)',
+  profileName: 'Giọng văn thương hiệu cá nhân',
+  contentType: 'Bài viết (Blog / Article)',
 })
 
 const sampleInputText = ref(
@@ -233,7 +211,7 @@ async function copySystemPrompt() {
  * OUTPUT: void.
  */
 function saveWritingProfile() {
-  snackbar.success(`Đã chuẩn bị lưu Writing Profile "${agentConfig.taskName}" (dữ liệu tĩnh, chưa kết nối API).`)
+  snackbar.success(`Đã chuẩn bị lưu Writing Profile "${agentConfig.profileName}" (dữ liệu tĩnh, chưa kết nối API).`)
 }
 </script>
 
@@ -295,54 +273,7 @@ function saveWritingProfile() {
       </div>
     </div>
 
-    <!-- 2. Hàng 4 thẻ KPI tổng quan -->
-    <VRow class="mb-4">
-      <VCol
-        v-for="kpi in topKpis"
-        :key="kpi.label"
-        cols="12"
-        sm="6"
-        lg="3"
-      >
-        <VCard class="h-100">
-          <VCardText class="d-flex align-center justify-space-between gap-2">
-            <div class="d-flex align-center">
-              <VAvatar
-                :color="kpi.color"
-                variant="tonal"
-                size="42"
-                rounded
-                class="me-3 flex-shrink-0"
-              >
-                <VIcon
-                  :icon="kpi.icon"
-                  size="22"
-                />
-              </VAvatar>
-
-              <div>
-                <div class="text-body-2 text-medium-emphasis">
-                  {{ kpi.label }}
-                </div>
-                <div class="text-h4 font-weight-medium">
-                  {{ kpi.value }}
-                </div>
-              </div>
-            </div>
-
-            <VChip
-              size="x-small"
-              color="success"
-              variant="tonal"
-            >
-              {{ kpi.trend }}
-            </VChip>
-          </VCardText>
-        </VCard>
-      </VCol>
-    </VRow>
-
-    <!-- 3. Bố cục 2 cột chính (5/12 Trái + 7/12 Phải) -->
+    <!-- 2. Bố cục 2 cột chính (5/12 Trái + 7/12 Phải) -->
     <VRow>
       <!-- Cột trái: Thiết lập Agent & Nhật ký xử lý -->
       <VCol
@@ -371,7 +302,7 @@ function saveWritingProfile() {
                 Thiết lập Agent phân tích
               </VCardTitle>
               <VCardSubtitle class="text-body-2">
-                Khai báo tác vụ, nguồn dữ liệu và phạm vi phân tích văn phong.
+                Nhập tên hồ sơ, loại nội dung và cung cấp bài mẫu để trích xuất DNA văn phong.
               </VCardSubtitle>
             </VCardItem>
 
@@ -382,9 +313,9 @@ function saveWritingProfile() {
                   sm="6"
                 >
                   <AppTextField
-                    v-model="agentConfig.taskName"
-                    label="Tên tác vụ *"
-                    placeholder="Nhập tên tác vụ phân tích..."
+                    v-model="agentConfig.profileName"
+                    label="Tên Writing Profile *"
+                    placeholder="Nhập tên hồ sơ văn phong..."
                   />
                 </VCol>
 
@@ -397,30 +328,6 @@ function saveWritingProfile() {
                     label="Loại nội dung *"
                     :items="contentTypeOptions"
                     prepend-inner-icon="tabler-file-text"
-                  />
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  sm="6"
-                >
-                  <AppSelect
-                    v-model="agentConfig.objective"
-                    label="Mục tiêu phân tích *"
-                    :items="objectiveOptions"
-                    prepend-inner-icon="tabler-target"
-                  />
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  sm="6"
-                >
-                  <AppSelect
-                    v-model="agentConfig.dataSource"
-                    label="Nguồn dữ liệu *"
-                    :items="dataSourceOptions"
-                    prepend-inner-icon="tabler-database"
                   />
                 </VCol>
               </VRow>
@@ -461,91 +368,12 @@ function saveWritingProfile() {
               <VWindow v-model="inputSourceTab">
                 <!-- Tab 1: Dán nội dung -->
                 <VWindowItem value="paste">
-                  <div class="border rounded pa-3">
-                    <div class="d-flex align-center flex-wrap gap-1 pb-2 mb-3 border-b">
-                      <IconBtn
-                        size="small"
-                        aria-label="In đậm"
-                      >
-                        <VIcon
-                          icon="tabler-bold"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <IconBtn
-                        size="small"
-                        aria-label="In nghiêng"
-                      >
-                        <VIcon
-                          icon="tabler-italic"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <IconBtn
-                        size="small"
-                        aria-label="Gạch chân"
-                      >
-                        <VIcon
-                          icon="tabler-underline"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <IconBtn
-                        size="small"
-                        aria-label="Gạch ngang"
-                      >
-                        <VIcon
-                          icon="tabler-strikethrough"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <VDivider
-                        vertical
-                        class="mx-1"
-                      />
-                      <IconBtn
-                        size="small"
-                        aria-label="Căn trái"
-                      >
-                        <VIcon
-                          icon="tabler-align-left"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <IconBtn
-                        size="small"
-                        aria-label="Căn giữa"
-                      >
-                        <VIcon
-                          icon="tabler-align-center"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <IconBtn
-                        size="small"
-                        aria-label="Căn phải"
-                      >
-                        <VIcon
-                          icon="tabler-align-right"
-                          size="16"
-                        />
-                      </IconBtn>
-                      <IconBtn
-                        size="small"
-                        aria-label="Căn đều"
-                      >
-                        <VIcon
-                          icon="tabler-align-justified"
-                          size="16"
-                        />
-                      </IconBtn>
-                    </div>
-
+                  <div class="border rounded pa-4">
                     <AppTextarea
                       v-model="sampleInputText"
                       label="Nội dung mẫu phân tích"
-                      placeholder="Dán hoặc nhập nội dung mẫu để agent phân tích văn phong..."
-                      rows="4"
+                      placeholder="Dán hoặc nhập nội dung mẫu (giữ nguyên xuống dòng, gạch đầu dòng) để agent phân tích văn phong..."
+                      rows="6"
                       class="mb-4"
                     />
 
@@ -594,7 +422,7 @@ function saveWritingProfile() {
                   <input
                     ref="fileInputRef"
                     type="file"
-                    accept=".docx,.txt,.md,.pdf"
+                    accept=".docx,.txt,.md,.markdown"
                     class="d-none"
                     @change="handleFileSelect"
                   >
@@ -616,7 +444,7 @@ function saveWritingProfile() {
                     </VAvatar>
 
                     <div class="text-body-1 font-weight-medium mb-1">
-                      {{ selectedFileName || 'Tải lên tệp bài viết mẫu (.DOCX, .TXT, .MD, .PDF)' }}
+                      {{ selectedFileName || 'Tải lên tệp bài viết mẫu (.DOCX, .TXT, .MD)' }}
                     </div>
                     <div class="text-caption text-medium-emphasis">
                       Bấm để chọn tệp mẫu từ máy tính

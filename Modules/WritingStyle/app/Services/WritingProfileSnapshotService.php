@@ -1,0 +1,289 @@
+<?php
+
+namespace Modules\WritingStyle\Services;
+
+use Modules\WritingStyle\DTOs\WritingProfileSnapshotDto;
+use Modules\WritingStyle\Models\WritingProfile;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Biên dịch & xuất Snapshot DNA Văn phong cho Agents/Tầng 3.
+ * =====================================================================
+ *
+ * Đọc `dna_blueprint.php` qua `DnaBlueprintService` để:
+ * - Gộp `dna_json` + `overrides_json` (ưu tiên tinh chỉnh của Admin).
+ * - Chỉ đưa các trường có `state !== 'unknown'` và `compile_mode !== 'ignore'`
+ *   vào `compiled_system_prompt` (tránh ép AI theo yếu tố không quan sát thấy).
+ * - Tách riêng khối `[ĐOẠN TRÍCH NEO GIỌNG]` (`compile_mode = 'anchor'`) và
+ *   `[RANH GIỚI CHỐNG RÒ RỈ]` (`compile_mode = 'exclude_guard'`).
+ * - Xuất `WritingProfileSnapshotDto` làm cổng đọc công khai cho Tool & Tầng 3.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : WritingProfile model hoặc mảng dna_json/metrics_json/overrides_json.
+ * - OUTPUT: chuỗi `compiled_system_prompt` và `WritingProfileSnapshotDto`.
+ * =====================================================================
+ */
+class WritingProfileSnapshotService
+{
+    public function __construct(
+        protected readonly DnaBlueprintService $blueprint,
+    ) {}
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đóng gói WritingProfile thành Snapshot công khai hoàn chỉnh.
+     * =====================================================================
+     */
+    public function snapshot(WritingProfile $profile): WritingProfileSnapshotDto
+    {
+        $rawDna = is_array($profile->dna_json) ? $profile->dna_json : [];
+        $overrides = is_array($profile->overrides_json) ? $profile->overrides_json : [];
+        $metrics = is_array($profile->metrics_json) ? $profile->metrics_json : [];
+
+        $hydrated = $this->blueprint->hydrate($rawDna, $overrides);
+        $compiled = $this->compilePrompt($hydrated, $metrics);
+
+        $anchors = is_array($hydrated['guardrails_anchors']['style_anchors'] ?? null)
+            ? array_values(array_map(static fn ($item): array => [
+                'role'    => (string) ($item['role'] ?? ''),
+                'excerpt' => (string) ($item['excerpt'] ?? ''),
+            ], array_filter($hydrated['guardrails_anchors']['style_anchors'], 'is_array')))
+            : [];
+
+        $sourceSpecific = is_array($hydrated['guardrails_anchors']['source_specific_items'] ?? null)
+            ? array_values(array_filter(array_map(
+                static fn ($v): string => trim((string) $v),
+                $hydrated['guardrails_anchors']['source_specific_items']
+            )))
+            : [];
+
+        return new WritingProfileSnapshotDto(
+            id:                   (int) $profile->id,
+            name:                 (string) $profile->name,
+            contentType:          (string) $profile->content_type,
+            language:             (string) $profile->language,
+            dnaSchemaVersion:     (int) ($hydrated['schema_version'] ?? $this->blueprint->schemaVersion()),
+            dnaJson:              $hydrated,
+            metricsJson:          $metrics,
+            compiledSystemPrompt: $compiled,
+            styleAnchors:         $anchors,
+            sourceSpecificItems:  $sourceSpecific,
+            status:               (string) $profile->status,
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Biên dịch `compiled_system_prompt` động từ Blueprint + DNA.
+     * =====================================================================
+     *
+     * @param  array<string, mixed>  $dna
+     * @param  array<string, mixed>  $metrics
+     * @param  array<string, mixed>  $overrides
+     */
+    public function compilePrompt(array $dna, array $metrics = [], array $overrides = []): string
+    {
+        $hydrated = $this->blueprint->hydrate($dna, $overrides);
+
+        $includeBlocks = [];
+        $anchorLines = [];
+        $guardLines = [];
+
+        foreach ($this->blueprint->sections() as $sectionKey => $section) {
+            $sectionLines = [];
+            $sectionData = is_array($hydrated[$sectionKey] ?? null) ? $hydrated[$sectionKey] : [];
+
+            foreach ($section['fields'] as $fieldKey => $spec) {
+                $mode = (string) ($spec['compile_mode'] ?? 'include');
+                $template = trim((string) ($spec['compile_template'] ?? ''));
+
+                if ($mode === 'ignore' || $template === '') {
+                    continue;
+                }
+
+                $rawField = $sectionData[$fieldKey] ?? null;
+                $state = $this->blueprint->fieldState($rawField, $spec);
+                if ($state === DnaBlueprintService::STATE_UNKNOWN) {
+                    continue;
+                }
+
+                $value = $this->blueprint->unwrapValue($rawField, $spec);
+                $rendered = $this->renderTemplateValue($value, $spec, $template);
+                if ($rendered === '') {
+                    continue;
+                }
+
+                if ($mode === 'anchor') {
+                    $anchorLines = array_merge($anchorLines, is_array($rendered) ? $rendered : [$rendered]);
+                } elseif ($mode === 'exclude_guard') {
+                    $guardLines[] = (string) $rendered;
+                } else {
+                    $sectionLines[] = '- ' . (string) $rendered;
+                }
+            }
+
+            if ($sectionLines !== []) {
+                $sectionLabel = (string) ($section['label'] ?? $sectionKey);
+                $includeBlocks[] = "### {$sectionLabel}\n" . implode("\n", $sectionLines);
+            }
+        }
+
+        $parts = [];
+        if ($includeBlocks !== []) {
+            $parts[] = "[ĐẶC TRƯNG VĂN PHONG]\n" . implode("\n\n", $includeBlocks);
+        }
+
+        $metricSummary = $this->formatMetricsSummary($metrics);
+        if ($metricSummary !== '') {
+            $parts[] = "[CHỈ SỐ NHỊP ĐIỆU ĐỊNH LƯỢNG]\n" . $metricSummary;
+        }
+
+        if ($anchorLines !== []) {
+            $parts[] = "[ĐOẠN TRÍCH NEO GIỌNG THAM CHIẾU — HỌC NHỊP ĐIỆU, KHÔNG SAO CHÉP NỘI DUNG]\n"
+                . implode("\n", array_map(static fn (string $line): string => '- ' . $line, $anchorLines));
+        }
+
+        if ($guardLines !== []) {
+            $parts[] = "[RANH GIỚI CHỐNG RÒ RỈ DỮ KIỆN MẪU]\n"
+                . implode("\n", array_map(static fn (string $line): string => '- ' . $line, $guardLines));
+        }
+
+        return implode("\n\n", $parts);
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @return string|list<string>
+     */
+    private function renderTemplateValue(mixed $value, array $spec, string $template): string|array
+    {
+        $type = strtolower((string) ($spec['type'] ?? 'text'));
+
+        if ($type === 'object_list') {
+            if (! is_array($value) || $value === []) {
+                return '';
+            }
+            $lines = [];
+            foreach ($value as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $line = $template;
+                $hasNonEmpty = false;
+                foreach ($row as $k => $v) {
+                    $str = trim((string) $v);
+                    if ($str !== '') {
+                        $hasNonEmpty = true;
+                    }
+                    $line = str_replace('{{' . $k . '}}', $str, $line);
+                }
+                if ($hasNonEmpty) {
+                    $lines[] = trim($line);
+                }
+            }
+
+            return $lines;
+        }
+
+        $formatted = $this->formatScalarOrList($value, $spec);
+        if ($formatted === '') {
+            return '';
+        }
+
+        return str_replace('{{value}}', $formatted, $template);
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     */
+    private function formatScalarOrList(mixed $value, array $spec): string
+    {
+        $type = strtolower((string) ($spec['type'] ?? 'text'));
+        $optionLabels = (array) ($spec['option_labels'] ?? []);
+
+        if ($type === 'enum') {
+            $key = trim((string) $value);
+            if ($key === '' || $key === DnaBlueprintService::STATE_UNKNOWN) {
+                return '';
+            }
+
+            return (string) ($optionLabels[$key] ?? $key);
+        }
+
+        if ($type === 'multi_enum') {
+            if (! is_array($value) || $value === []) {
+                return '';
+            }
+            $labels = array_map(
+                static fn ($item): string => (string) ($optionLabels[(string) $item] ?? $item),
+                $value
+            );
+
+            return implode('; ', array_filter($labels));
+        }
+
+        if ($type === 'tags') {
+            if (! is_array($value) || $value === []) {
+                return '';
+            }
+            $clean = array_values(array_filter(array_map(static fn ($v): string => trim((string) $v), $value)));
+
+            return implode(', ', $clean);
+        }
+
+        if ($type === 'bipolar_scale') {
+            if (! is_numeric($value)) {
+                return '';
+            }
+            $score = (int) round((float) $value);
+            $left = (string) ($spec['left_label'] ?? 'Cực trái');
+            $right = (string) ($spec['right_label'] ?? 'Cực phải');
+            if ($score === 0) {
+                return "0 (Cân bằng giữa \"{$left}\" và \"{$right}\")";
+            }
+            $direction = $score < 0 ? "Nghiêng về \"{$left}\"" : "Nghiêng về \"{$right}\"";
+            $signed = $score > 0 ? "+{$score}" : (string) $score;
+
+            return "{$signed}/2 ({$direction})";
+        }
+
+        if ($type === 'boolean') {
+            return $value ? 'Có' : 'Không';
+        }
+
+        return is_scalar($value) ? trim((string) $value) : '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $metrics
+     */
+    private function formatMetricsSummary(array $metrics): string
+    {
+        if ($metrics === []) {
+            return '';
+        }
+
+        $totalWords = (int) ($metrics['total_words'] ?? $metrics['word_count'] ?? 0);
+        if ($totalWords <= 0) {
+            return '';
+        }
+
+        $avgSent = $metrics['avg_sentence_words'] ?? null;
+        $avgPara = $metrics['avg_paragraph_sentences'] ?? null;
+        $qRatio = $metrics['question_ratio_pct'] ?? null;
+        $exRatio = $metrics['exclamation_ratio_pct'] ?? null;
+
+        $lines = [];
+        if ($avgSent !== null) {
+            $lines[] = "- Độ dài câu trung bình mục tiêu: ~{$avgSent} từ/câu.";
+        }
+        if ($avgPara !== null) {
+            $lines[] = "- Độ dài đoạn trung bình: ~{$avgPara} câu/đoạn.";
+        }
+        if ($qRatio !== null && $exRatio !== null) {
+            $lines[] = "- Tỷ lệ câu hỏi: {$qRatio}% · Tỷ lệ câu cảm thán: {$exRatio}%.";
+        }
+
+        return implode("\n", $lines);
+    }
+}

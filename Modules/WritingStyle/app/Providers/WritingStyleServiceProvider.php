@@ -7,6 +7,7 @@ use Modules\WritingStyle\Register\RegisterAiStudio;
 use Modules\WritingStyle\Register\RegisterCore;
 use Modules\WritingStyle\Register\RegisterTaskCenter;
 use Modules\WritingStyle\Services\DnaBlueprintService;
+use Modules\WritingStyle\Services\WritingProfileSnapshotService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -71,6 +72,7 @@ class WritingStyleServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(DnaBlueprintService::class);
+        $this->app->singleton(WritingProfileSnapshotService::class);
     }
 
     /**
