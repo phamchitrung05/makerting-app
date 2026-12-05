@@ -379,6 +379,7 @@ declare module 'vue' {
     DemoTooltipTransition: typeof import('./resources/js/views/demos/components/tooltip/DemoTooltipTransition.vue')['default']
     DemoTooltipVModelSupport: typeof import('./resources/js/views/demos/components/tooltip/DemoTooltipVModelSupport.vue')['default']
     DialogCloseBtn: typeof import('./resources/js/@core/components/DialogCloseBtn.vue')['default']
+    DnaFieldRenderer: typeof import('./Modules/WritingStyle/resources/js/components/DnaFieldRenderer.vue')['default']
     DropZone: typeof import('./resources/js/@core/components/DropZone.vue')['default']
     EmailNotifyTab: typeof import('./Modules/Settings/resources/js/components/tabs/EmailNotifyTab.vue')['default']
     EnableOneTimePasswordDialog: typeof import('./resources/js/components/dialogs/EnableOneTimePasswordDialog.vue')['default']
@@ -431,6 +432,7 @@ declare module 'vue' {
     VisualStyleList: typeof import('./Modules/VisualStyle/resources/js/views/VisualStyleList.vue')['default']
     VueApexCharts: typeof import('vue3-apexcharts')['default']
     WritingProfileCreate: typeof import('./Modules/WritingStyle/resources/js/views/WritingProfileCreate.vue')['default']
+    WritingProfileDetailDialog: typeof import('./Modules/WritingStyle/resources/js/components/WritingProfileDetailDialog.vue')['default']
     WritingProfileList: typeof import('./Modules/WritingStyle/resources/js/views/WritingProfileList.vue')['default']
     WritingProfileResultCard: typeof import('./Modules/WritingStyle/resources/js/components/WritingProfileResultCard.vue')['default']
   }

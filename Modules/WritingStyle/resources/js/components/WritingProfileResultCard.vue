@@ -1,182 +1,375 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Card kết quả Thông tin văn phong (Writing Profile) 7 tabs.
+  CHỨC NĂNG FILE: Card kết quả 9 Tab Thông tin văn phong (Writing Profile):
+  nối dữ liệu thật từ Backend & hiển thị icon AI chờ giải mã khi chưa có DNA.
   =====================================================================
 
-  Hiển thị kết quả phân tích DNA văn phong mẫu tĩnh chuẩn Vuexy gồm 7 tab:
-  1. Tổng quan (Chân dung nhân vật, Biểu đồ Radar DNA dùng CSS variables,
-     Chỉ số phong cách, Thông số ngôn ngữ, Từ khóa nổi bật, Ví dụ minh họa
-     văn phong 5 bộ lọc và Gợi ý ứng dụng).
-  2. Giọng điệu (Tone Breakdown).
-  3. Từ vựng (Signature Phrases & Trường từ vựng đời sống).
-  4. Cấu trúc (Công thức 3 nhịp).
-  5. Cảm xúc (Phổ cảm xúc Sentiment Spectrum).
-  6. Đặc trưng (DNA Guardrails).
-  7. Ứng dụng (Kịch bản theo nền tảng).
-
-  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - currentExampleQuote(): Trả về trích dẫn mẫu tương ứng chip đang chọn.
-  - addKeyword(): Thêm từ khóa tĩnh mới vào danh sách `topKeywords`.
+  - Khi chưa có dữ liệu DNA thật (`!dna`): 9 tab giữ trạng thái rỗng kèm
+    icon AI để người dùng nạp mẫu và bấm Chạy Agent.
+  - Khi đang chạy AI (`analyzing === true`): hiển thị trạng thái đang giải mã.
+  - Khi có dữ liệu thật (`dna` từ API hoặc `AnalyzeWritingProfileJob`):
+    + Tab `overview`: Chân dung thật (`style_summary`, `author_role`, `traits`),
+      Radar SVG động (`computeRadarChartData`), Chỉ số phong cách thật,
+      Thông số định lượng PHP thật (`metrics`), Từ khóa nổi bật thật,
+      Ví dụ trích dẫn thật (`style_anchors` + `evidence`) & Quy tắc giữ giọng.
+    + 7 Tab DNA (`persona_stance` .. `guardrails_anchors`): Tự động render từ
+      `blueprint.sections` qua `DnaFieldRenderer.vue`, cho phép chỉnh tay
+      vào `overrides_json` hoặc chỉ đọc (`readonly`).
+    + Tab `evidence`: Kịch bản theo kênh (`channel_adaptations`) &
+      danh sách trích dẫn nguyên văn (`evidence[]`) đã kiểm chứng.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Không bắt buộc prop; sử dụng bộ dữ liệu mẫu tĩnh "Huệ thôi mà".
-  - OUTPUT: Render Card kết quả Writing Profile 7 tab chuẩn Vuexy.
+  - INPUT : dna, overrides, metrics, blueprint, profileName, contentTypeLabel,
+            warnings, analyzing, readonly.
+  - OUTPUT: Emit `update:overrides` khi người dùng tinh chỉnh field DNA.
   =====================================================================
 -->
 <script setup>
-import personaAvatar from '@images/avatars/avatar-2.png'
+/* eslint-disable camelcase */
+import { computed, ref, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
+import {
+  buildEvidenceMap,
+  computeRadarChartData,
+  formatFieldDisplay,
+  readExtraFieldValue,
+  readFieldMeta,
+  readSectionFieldValue,
+  resolvePlatformVisual,
+  writingConfidenceToPercent,
+} from '../utils/writingDna'
+import DnaFieldRenderer from './DnaFieldRenderer.vue'
+
+const props = defineProps({
+  dna: {
+    type: Object,
+    default: null,
+  },
+  overrides: {
+    type: Object,
+    default: () => ({}),
+  },
+  metrics: {
+    type: Object,
+    default: null,
+  },
+  blueprint: {
+    type: Object,
+    default: null,
+  },
+  profileName: {
+    type: String,
+    default: '',
+  },
+  contentTypeLabel: {
+    type: String,
+    default: '',
+  },
+  warnings: {
+    type: Array,
+    default: () => [],
+  },
+  analyzing: {
+    type: Boolean,
+    default: false,
+  },
+  readonly: {
+    type: Boolean,
+    default: false,
+  },
+})
+
+const emit = defineEmits(['update:overrides'])
 
 const snackbar = useSnackbar()
 
 const activeProfileTab = ref('overview')
-const activeExampleId = ref('featured')
+const activeExampleId = ref('')
 
-const profileTabs = [
-  { value: 'overview', label: 'Tổng quan', icon: 'tabler-file-text' },
-  { value: 'tone', label: 'Giọng điệu', icon: 'tabler-speakerphone' },
-  { value: 'vocabulary', label: 'Từ vựng', icon: 'tabler-vocabulary' },
-  { value: 'structure', label: 'Cấu trúc', icon: 'tabler-triangle' },
-  { value: 'emotion', label: 'Cảm xúc', icon: 'tabler-mood-smile' },
-  { value: 'traits', label: 'Đặc trưng', icon: 'tabler-target' },
-  { value: 'applications', label: 'Ứng dụng', icon: 'tabler-world' },
+const DEFAULT_TABS = [
+  { value: 'overview', label: 'Tổng quan', icon: 'tabler-sparkles' },
+  { value: 'persona_stance', label: 'Vai vế', icon: 'tabler-user-check' },
+  { value: 'tone_emotion', label: 'Giọng & Cảm xúc', icon: 'tabler-adjustments-horizontal' },
+  { value: 'syntax_cadence', label: 'Nhịp & Cú pháp', icon: 'tabler-wave-saw-tool' },
+  { value: 'lexicon_mechanics', label: 'Từ vựng & Dấu câu', icon: 'tabler-typography' },
+  { value: 'rhetoric_reasoning', label: 'Lập luận', icon: 'tabler-brain' },
+  { value: 'discourse_structure', label: 'Kiến trúc bài', icon: 'tabler-layout-list' },
+  { value: 'guardrails_anchors', label: 'Ranh giới & Neo giọng', icon: 'tabler-shield-check' },
+  { value: 'evidence', label: 'Bằng chứng & Kênh', icon: 'tabler-quote' },
 ]
 
-const personaTraits = ['Gần gũi', 'Hài hước', 'Tích cực', 'Đời thường', 'Truyền cảm hứng']
+const EMPTY_TAB_HINTS = {
+  overview: 'Nạp 1–5 bài viết mẫu bên trái và bấm Chạy Agent để AI giải mã chân dung, biểu đồ Radar và chỉ số định lượng.',
+  persona_stance: 'AI sẽ phân tích vai vế giao tiếp, cách tự xưng, cách gọi độc giả và khoảng cách giao tiếp.',
+  tone_emotion: 'AI sẽ chấm 5 thang lưỡng cực giọng điệu (-2..+2), năng lượng cảm xúc và điểm chạm đồng cảm.',
+  syntax_cadence: 'AI sẽ giải mã nhịp câu, thói quen cú pháp tiếng Việt và nhịp ngắt đoạn đặc trưng.',
+  lexicon_mechanics: 'AI sẽ trích xuất hư từ, cụm cửa miệng, từ chuyển ý và thói quen dùng dấu câu.',
+  rhetoric_reasoning: 'AI sẽ phân tích mạch tư duy lập luận, cách dẫn chứng và xử lý phản biện.',
+  discourse_structure: 'AI sẽ nhận diện mô thức Mở bài (Hook), Kết bài/CTA và công thức dẫn nhịp toàn bài.',
+  guardrails_anchors: 'AI sẽ đúc kết quy tắc giữ giọng, điều cần tránh, dữ kiện riêng cần cách ly và câu neo giọng.',
+  evidence: 'AI sẽ tổng hợp kịch bản chuyển thể theo từng kênh và danh sách trích dẫn nguyên văn đã kiểm chứng.',
+}
 
-const styleIndexBars = [
-  { label: 'Thân thiện / Gần gũi', percent: 95, color: 'primary', icon: 'tabler-heart' },
-  { label: 'Hài hước / Duyên dáng', percent: 92, color: 'info', icon: 'tabler-mood-smile' },
-  { label: 'Truyền cảm hứng', percent: 88, color: 'success', icon: 'tabler-sparkles' },
-  { label: 'Đời thường / Chân thật', percent: 86, color: 'warning', icon: 'tabler-home' },
-  { label: 'Thuyết phục / Kêu gọi', percent: 85, color: 'secondary', icon: 'tabler-speakerphone' },
-]
+const hasRealDna = computed(() => Boolean(props.dna && typeof props.dna === 'object' && Object.keys(props.dna).length > 0))
 
-const linguisticMetrics = [
-  { label: 'Độ dài câu trung bình', value: '14.8 từ', icon: 'tabler-letter-case' },
-  { label: 'Đoạn văn trung bình', value: '3.2 câu', icon: 'tabler-align-left' },
-  { label: 'Tỷ lệ câu hỏi', value: '6.4%', icon: 'tabler-help-circle' },
-  { label: 'Tỷ lệ câu cảm thán', value: '4.1%', icon: 'tabler-exclamation-mark' },
-  { label: 'Mật độ từ mạnh', value: '3.8%', icon: 'tabler-bolt' },
-]
+const blueprintSections = computed(() => {
+  const sections = props.blueprint?.sections
 
-const topKeywords = ref([
-  'vợ chồng',
-  'công việc',
-  'kiếm tiền',
-  'đời thường',
-  'tận hưởng',
-  'cân bằng',
-  'xưởng in',
-  'quán ăn',
-  'cuộc sống',
-  'thôi mà',
-])
-
-const EXTRA_KEYWORD_POOL = ['năng lượng', 'chân thật', 'tích cực', 'vui nha']
-
-const exampleSamples = [
-  {
-    id: 'featured',
-    label: 'Đoạn tiêu biểu',
-    prefix: 'Hôm nay lại là một ngày vừa chạy xưởng, vừa lo quán, nhưng mà vui nha! 7 phần phấn đấu, 3 phần tận hưởng – đúng tinh thần ',
-    highlight: 'thôi mà!',
-  },
-  {
-    id: 'short',
-    label: 'Câu ngắn',
-    prefix: 'Sáng mở mắt thấy đơn hàng nổ ting ting, tự nhiên hết buồn ngủ ngang ',
-    highlight: 'thôi mà!',
-  },
-  {
-    id: 'long',
-    label: 'Câu dài',
-    prefix: 'Có những hôm hai vợ chồng xoay như chong chóng từ xưởng in ra tới quán ăn, mệt thì có mệt thật nhưng tối về ngồi ăn bữa cơm nóng là thấy mọi cố gắng đều xứng đáng ',
-    highlight: 'thôi mà!',
-  },
-  {
-    id: 'intro',
-    label: 'Mở bài',
-    prefix: 'Chào cả nhà, lại là một ngày bình thường nhưng không hề tầm thường của ',
-    highlight: 'Huệ thôi mà!',
-  },
-  {
-    id: 'outro',
-    label: 'Kết bài',
-    prefix: 'Làm hết sức, chơi hết mình, chuyện gì khó quá thì mình cười xòa một cái rồi tính tiếp ',
-    highlight: 'thôi mà!',
-  },
-]
-
-const applicationTips = [
-  'Dùng làm DNA cho AI Writer (viết blog, kịch bản, status).',
-  'Tạo nhiều biến thể: ngắn (status), trung (blog), dài (bài chuyên sâu).',
-  'Giữ giọng điệu tự nhiên, hài hước; ưu tiên trải nghiệm thật và cảm xúc.',
-  'Kết hợp tốt cho nội dung: vlog, review, kinh doanh, đời sống gia đình.',
-]
-
-const signaturePhrases = [
-  'thôi mà!',
-  '7 phần phấn đấu, 3 phần tận hưởng',
-  'vừa chạy xưởng vừa lo quán',
-  'nhưng mà vui nha',
-]
-
-const toneBreakdown = [
-  { title: 'Hài hước tự nhiên (Situational Humor)', score: 92, desc: 'Kể chuyện cực nhọc bằng lăng kính lạc quan, biến áp lực công việc thành niềm vui nhẹ nhàng.' },
-  { title: 'Gần gũi như tâm sự bạn bè', score: 95, desc: 'Không dùng từ ngữ hoa mỹ sáo rỗng, ưu tiên khẩu ngữ đời thường dễ chạm cảm xúc.' },
-  { title: 'Truyền động lực thực tế', score: 88, desc: 'Khích lệ tinh thần chăm chỉ lao động nhưng vẫn biết yêu thương và thưởng cho bản thân.' },
-  { title: 'Chân thật & Minh bạch', score: 90, desc: 'Chia sẻ cả niềm vui lẫn những tình huống dở khóc dở cười khi vận hành xưởng và quán.' },
-]
-
-const structureSteps = [
-  { name: 'Nhịp 1 — Mở đầu bằng bối cảnh thực tế (Hook đời thường)', detail: 'Bắt đầu ngay bằng một tình huống đang diễn ra tại xưởng in, quán ăn hoặc sinh hoạt gia đình.' },
-  { name: 'Nhịp 2 — Diễn biến hài hước & Bài học nhỏ', detail: 'Kể lại chi tiết thú vị trong ngày, lồng ghép góc nhìn tích cực và sự đồng hành của vợ chồng.' },
-  { name: 'Nhịp 3 — Chốt hạ bằng triết lý “7 phần phấn đấu – 3 phần tận hưởng”', detail: 'Kết thúc bằng một câu ngắn gọn, sảng khoái kèm cụm từ nhận diện “thôi mà!”.' },
-]
-
-const emotionBars = [
-  { name: 'Vui vẻ & Lạc quan (Joy & Optimism)', pct: 94, color: 'primary' },
-  { name: 'Ấm áp & Gắn kết gia đình (Warmth)', pct: 90, color: 'error' },
-  { name: 'Nhiệt huyết & Chăm chỉ (Determination)', pct: 88, color: 'success' },
-  { name: 'Thư giãn & Tận hưởng (Relaxation)', pct: 84, color: 'info' },
-]
-
-const dnaTraitsRules = [
-  'Luôn giữ tinh thần cân bằng: 7 phần phấn đấu công việc – 3 phần tận hưởng cuộc sống.',
-  'Tránh giọng văn dạy đời, giáo điều; chỉ chia sẻ trải nghiệm thật của bản thân.',
-  'Ưu tiên câu ngắn, nhịp nhanh, có điểm nhấn hài hước ở cuối đoạn.',
-  'Lồng ghép tự nhiên cụm từ nhận diện “thôi mà!” ở vị trí đắt giá.',
-]
-
-const platformApps = [
-  { platform: 'Facebook Cá nhân / Fanpage', icon: 'tabler-brand-facebook', color: 'primary', format: 'Status kể chuyện ngắn 80–150 từ kèm ảnh chụp thực tế tại xưởng hoặc quán.' },
-  { platform: 'TikTok / YouTube Shorts', icon: 'tabler-brand-tiktok', color: 'secondary', format: 'Kịch bản Vlog 45–60s giọng đọc lồng tiếng (Voiceover) hài hước, nhịp nhanh.' },
-  { platform: 'Blog Chia sẻ Kinh nghiệm', icon: 'tabler-article', color: 'info', format: 'Bài viết 800–1200 từ chia sẻ hành trình khởi nghiệp, cân bằng cuộc sống vợ chồng.' },
-  { platform: 'Threads / Instagram', icon: 'tabler-brand-instagram', color: 'error', format: 'Caption ngắn 2–3 câu bắt trend, truyền năng lượng tích cực mỗi sáng.' },
-]
-
-/*
- * CHỨC NĂNG: Trả về trích dẫn ví dụ đang được chọn theo chip bộ lọc.
- * INPUT: activeExampleId.value.
- * OUTPUT: Object ví dụ { id, label, prefix, highlight }.
- */
-const currentExampleQuote = computed(() => {
-  return exampleSamples.find(item => item.id === activeExampleId.value) || exampleSamples[0]
+  return (sections && typeof sections === 'object') ? sections : {}
 })
 
-/*
- * CHỨC NĂNG: Thêm 1 từ khóa mẫu tiếp theo vào danh sách từ khóa nổi bật (tĩnh).
- * INPUT: không có tham số.
- * OUTPUT: void.
- */
-function addKeyword() {
-  const nextWord = EXTRA_KEYWORD_POOL.find(word => !topKeywords.value.includes(word))
-  if (!nextWord)
-    return snackbar.info('Đã thêm đủ bộ từ khóa gợi ý mẫu.')
+const blueprintExtraFields = computed(() => {
+  const extras = props.blueprint?.extra_fields
 
-  topKeywords.value.push(nextWord)
-  snackbar.success(`Đã thêm từ khóa "${nextWord}" vào danh sách xem trước.`)
+  return (extras && typeof extras === 'object') ? extras : {}
+})
+
+const profileTabs = computed(() => {
+  const entries = Object.entries(blueprintSections.value)
+  if (!entries.length)
+    return DEFAULT_TABS
+
+  return [
+    { value: 'overview', label: 'Tổng quan', icon: 'tabler-sparkles' },
+    ...entries.map(([key, sec]) => ({
+      value: key,
+      label: sec.tab_label || sec.label || key,
+      icon: sec.icon || 'tabler-dna',
+    })),
+    { value: 'evidence', label: 'Bằng chứng & Kênh', icon: 'tabler-quote' },
+  ]
+})
+
+watch(profileTabs, next => {
+  if (!next.some(t => t.value === activeProfileTab.value))
+    activeProfileTab.value = 'overview'
+})
+
+function getEmptyTabHint(tabValue) {
+  return EMPTY_TAB_HINTS[tabValue] || 'Bấm Chạy Agent ở cột bên trái để AI tự động trích xuất dữ liệu DNA.'
+}
+
+// Dữ liệu Tổng quan thật từ Backend DNA + metrics
+const displayPersonaName = computed(() => {
+  return props.profileName?.trim() || 'Hồ sơ DNA văn phong'
+})
+
+const displayPersonaBadge = computed(() => {
+  if (props.contentTypeLabel)
+    return props.contentTypeLabel
+
+  const roleSpec = blueprintSections.value?.persona_stance?.fields?.author_role
+  const roleVal = readSectionFieldValue(props.dna, 'persona_stance', 'author_role', roleSpec, props.overrides)
+
+  return roleVal ? formatFieldDisplay(roleSpec, roleVal) : 'Writing Profile'
+})
+
+const displaySummary = computed(() => {
+  const extraSpec = blueprintExtraFields.value.style_summary || {}
+
+  return readExtraFieldValue(props.dna, 'style_summary', extraSpec, props.overrides) || 'Chưa có tóm tắt chân dung.'
+})
+
+const displayConfidencePct = computed(() => {
+  return writingConfidenceToPercent(props.dna?.confidence)
+})
+
+const displayPersonaTraits = computed(() => {
+  const tags = readExtraFieldValue(props.dna, 'tag_suggestions', blueprintExtraFields.value.tag_suggestions, props.overrides)
+  const attitude = readSectionFieldValue(
+    props.dna,
+    'tone_emotion',
+    'dominant_attitude',
+    blueprintSections.value?.tone_emotion?.fields?.dominant_attitude,
+    props.overrides,
+  )
+
+  const list = []
+  if (attitude && typeof attitude === 'string')
+    list.push(attitude)
+  if (Array.isArray(tags)) {
+    for (const t of tags) {
+      if (t && !list.includes(t))
+        list.push(t)
+    }
+  }
+
+  return list.slice(0, 5)
+})
+
+const radarChart = computed(() => {
+  return computeRadarChartData(props.dna, props.overrides)
+})
+
+const displayLinguisticMetrics = computed(() => {
+  const m = props.metrics
+  if (!m || typeof m !== 'object')
+    return []
+
+  const pct = key => {
+    const val = Number(m[key])
+    if (Number.isNaN(val))
+      return '0%'
+
+    return `${Math.round((val <= 1 ? val * 100 : val) * 10) / 10}%`
+  }
+
+  return [
+    { label: 'Độ dài câu trung bình', value: `${Number(m.avg_words_per_sentence ?? 0)} từ`, icon: 'tabler-letter-case' },
+    { label: 'Đoạn văn trung bình', value: `${Number(m.avg_sentences_per_paragraph ?? 0)} câu`, icon: 'tabler-align-left' },
+    { label: 'Tỷ lệ câu hỏi', value: pct('question_ratio'), icon: 'tabler-help-circle' },
+    { label: 'Tỷ lệ câu cảm thán', value: pct('exclamation_ratio'), icon: 'tabler-exclamation-mark' },
+    { label: 'Câu ngắn (<8 từ)', value: pct('short_sentence_ratio'), icon: 'tabler-bolt' },
+  ]
+})
+
+const displayKeywords = computed(() => {
+  const pool = []
+  const tagSug = readExtraFieldValue(props.dna, 'tag_suggestions', blueprintExtraFields.value.tag_suggestions, props.overrides)
+  const fillers = readSectionFieldValue(props.dna, 'lexicon_mechanics', 'particles_and_fillers', blueprintSections.value?.lexicon_mechanics?.fields?.particles_and_fillers, props.overrides)
+  const phrases = readSectionFieldValue(props.dna, 'lexicon_mechanics', 'signature_phrases', blueprintSections.value?.lexicon_mechanics?.fields?.signature_phrases, props.overrides)
+  const ngrams = Array.isArray(props.metrics?.top_ngrams) ? props.metrics.top_ngrams.map(n => (typeof n === 'string' ? n : n?.term)).filter(Boolean) : []
+
+  for (const src of [tagSug, phrases, fillers, ngrams]) {
+    if (Array.isArray(src)) {
+      for (const item of src) {
+        const clean = String(item || '').trim()
+        if (clean && !pool.includes(clean))
+          pool.push(clean)
+      }
+    }
+  }
+
+  return pool.slice(0, 12)
+})
+
+const displayExamples = computed(() => {
+  const anchors = readSectionFieldValue(
+    props.dna,
+    'guardrails_anchors',
+    'style_anchors',
+    blueprintSections.value?.guardrails_anchors?.fields?.style_anchors || { type: 'object_list' },
+    props.overrides,
+  )
+
+  const items = []
+  if (Array.isArray(anchors)) {
+    anchors.forEach((a, idx) => {
+      if (a?.excerpt) {
+        items.push({
+          id: `anchor_${idx}`,
+          label: a.role || `Neo giọng #${idx + 1}`,
+          excerpt: a.excerpt,
+        })
+      }
+    })
+  }
+
+  const evidences = Array.isArray(props.dna?.evidence) ? props.dna.evidence : []
+  evidences.slice(0, 4).forEach((ev, idx) => {
+    if (ev?.excerpt && !items.some(i => i.excerpt === ev.excerpt)) {
+      items.push({
+        id: ev.id || `ev_${idx}`,
+        label: `Trích dẫn #${idx + 1}`,
+        excerpt: ev.excerpt,
+      })
+    }
+  })
+
+  return items
+})
+
+watch(displayExamples, list => {
+  if (list.length && !list.some(item => item.id === activeExampleId.value))
+    activeExampleId.value = list[0].id
+  else if (!list.length)
+    activeExampleId.value = ''
+}, { immediate: true })
+
+const currentExampleQuote = computed(() => {
+  return displayExamples.value.find(item => item.id === activeExampleId.value) || displayExamples.value[0] || null
+})
+
+const displayApplicationTips = computed(() => {
+  const mustKeep = readSectionFieldValue(
+    props.dna,
+    'guardrails_anchors',
+    'must_keep',
+    blueprintSections.value?.guardrails_anchors?.fields?.must_keep || { type: 'tags' },
+    props.overrides,
+  )
+
+  return Array.isArray(mustKeep) ? mustKeep.slice(0, 5) : []
+})
+
+const displayChannelAdaptations = computed(() => {
+  const raw = readExtraFieldValue(props.dna, 'channel_adaptations', blueprintExtraFields.value.channel_adaptations, props.overrides)
+  if (!Array.isArray(raw) || raw.length === 0)
+    return []
+
+  return raw.map(item => {
+    const visual = resolvePlatformVisual(item?.platform)
+
+    return {
+      platform: item?.platform || 'Kênh tổng hợp',
+      format: item?.format || '',
+      icon: visual.icon,
+      color: visual.color,
+    }
+  })
+})
+
+const displayEvidenceQuotes = computed(() => {
+  return Array.isArray(props.dna?.evidence) ? props.dna.evidence : []
+})
+
+const evidenceMap = computed(() => buildEvidenceMap(props.dna))
+
+function sectionValue(sectionKey, fieldKey, spec) {
+  return readSectionFieldValue(props.dna, sectionKey, fieldKey, spec, props.overrides)
+}
+
+function sectionMeta(sectionKey, fieldKey, spec) {
+  return readFieldMeta(props.dna, sectionKey, fieldKey, spec, props.overrides)
+}
+
+function cloneOverrides() {
+  try {
+    return JSON.parse(JSON.stringify(props.overrides || {}))
+  } catch {
+    return {}
+  }
+}
+
+function handleSectionFieldChange(sectionKey, fieldKey, newValue) {
+  if (props.readonly)
+    return
+
+  const next = cloneOverrides()
+  if (!next[sectionKey] || typeof next[sectionKey] !== 'object')
+    next[sectionKey] = {}
+
+  next[sectionKey][fieldKey] = newValue
+  emit('update:overrides', next)
+}
+
+function handleSectionFieldReset(sectionKey, fieldKey) {
+  if (props.readonly)
+    return
+
+  const next = cloneOverrides()
+  if (next[sectionKey] && typeof next[sectionKey] === 'object') {
+    delete next[sectionKey][fieldKey]
+    if (Object.keys(next[sectionKey]).length === 0)
+      delete next[sectionKey]
+  }
+
+  emit('update:overrides', next)
+}
+
+function addKeyword() {
+  activeProfileTab.value = 'lexicon_mechanics'
+  snackbar.info('Chuyển sang tab Từ vựng & Dấu câu để bổ sung từ khóa/cụm cửa miệng.')
 }
 </script>
 
@@ -201,12 +394,31 @@ function addKeyword() {
         Thông tin văn phong (Writing Profile)
       </VCardTitle>
       <VCardSubtitle class="text-body-2">
-        Kết quả phân tích chi tiết DNA văn phong, sẵn sàng lưu và sử dụng cho AI Writer.
+        {{ hasRealDna ? 'Kết quả phân tích 7 trục DNA thật từ Backend — có thể chỉnh sửa trực tiếp từng tiêu chí.' : 'Chưa có dữ liệu phân tích DNA — nạp 1–5 bài mẫu bên trái và bấm Chạy Agent.' }}
       </VCardSubtitle>
+
+      <template #append>
+        <VChip
+          size="small"
+          :color="hasRealDna && !analyzing ? 'success' : 'primary'"
+          variant="tonal"
+          :prepend-icon="hasRealDna && !analyzing ? 'tabler-circle-check' : 'tabler-sparkles'"
+        >
+          <template v-if="analyzing">
+            Đang phân tích
+          </template>
+          <template v-else-if="hasRealDna">
+            Tin cậy {{ displayConfidencePct }}%
+          </template>
+          <template v-else>
+            Chờ AI giải mã
+          </template>
+        </VChip>
+      </template>
     </VCardItem>
 
     <VCardText>
-      <!-- Thanh 7 Tabs ngang chuẩn Vuexy -->
+      <!-- Thanh 9 Tabs khớp Backend (`Tổng quan` + 7 trục DNA + `Bằng chứng & Kênh`) -->
       <VTabs
         v-model="activeProfileTab"
         show-arrows
@@ -227,9 +439,82 @@ function addKeyword() {
 
       <VDivider class="my-4" />
 
-      <VWindow v-model="activeProfileTab">
-        <!-- TAB 1: TỔNG QUAN -->
+      <!-- Trạng thái đang chạy Agent -->
+      <div
+        v-if="analyzing"
+        class="py-12 text-center"
+      >
+        <VProgressCircular
+          indeterminate
+          color="primary"
+          size="48"
+          class="mb-4"
+        />
+        <div class="text-subtitle-1 font-weight-medium mb-1">
+          AI Agent đang giải mã 7 trục DNA văn phong...
+        </div>
+        <div class="text-body-2 text-medium-emphasis">
+          Hệ thống đang đo chỉ số định lượng, kiểm chứng bằng chứng nguyên văn và biên dịch System Prompt.
+        </div>
+      </div>
+
+      <!-- Trạng thái rỗng trước khi chạy AI: 9 tab hiển thị icon AI chờ dữ liệu -->
+      <VWindow
+        v-else-if="!hasRealDna"
+        v-model="activeProfileTab"
+      >
+        <VWindowItem
+          v-for="tab in profileTabs"
+          :key="tab.value"
+          :value="tab.value"
+        >
+          <div class="ai-empty-state border rounded pa-10 text-center">
+            <VAvatar
+              color="primary"
+              variant="tonal"
+              size="64"
+              rounded="lg"
+              class="mb-4"
+            >
+              <VIcon
+                icon="tabler-sparkles"
+                size="32"
+              />
+            </VAvatar>
+
+            <div class="text-subtitle-1 font-weight-medium mb-1">
+              {{ tab.label }} — Chờ AI phân tích
+            </div>
+            <div class="text-body-2 text-medium-emphasis mx-auto ai-empty-hint">
+              {{ getEmptyTabHint(tab.value) }}
+            </div>
+          </div>
+        </VWindowItem>
+      </VWindow>
+
+      <!-- Trạng thái đã có DNA thật từ Backend -->
+      <VWindow
+        v-else
+        v-model="activeProfileTab"
+      >
+        <!-- TAB 0: TỔNG QUAN -->
         <VWindowItem value="overview">
+          <VAlert
+            v-if="warnings.length"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-4"
+          >
+            <div
+              v-for="(w, idx) in warnings"
+              :key="idx"
+              class="text-body-2"
+            >
+              • {{ w }}
+            </div>
+          </VAlert>
+
           <!-- Hàng 1: Chân dung văn phong & Biểu đồ Radar DNA -->
           <VRow class="mb-4">
             <VCol
@@ -252,42 +537,45 @@ function addKeyword() {
 
                   <div class="d-flex align-start gap-3 mb-4">
                     <VAvatar
-                      size="76"
+                      color="primary"
+                      variant="tonal"
+                      size="64"
                       rounded
                       class="flex-shrink-0"
                     >
-                      <VImg
-                        :src="personaAvatar"
-                        alt="Huệ thôi mà"
-                        cover
+                      <VIcon
+                        icon="tabler-sparkles"
+                        size="30"
                       />
                     </VAvatar>
 
                     <div class="flex-grow-1">
                       <div class="d-flex align-center flex-wrap gap-2 mb-1">
                         <span class="text-subtitle-1 font-weight-medium">
-                          Huệ thôi mà
+                          {{ displayPersonaName }}
                         </span>
                         <VChip
                           size="x-small"
                           color="primary"
                           variant="tonal"
                         >
-                          Personal Brand
+                          {{ displayPersonaBadge }}
                         </VChip>
                       </div>
 
                       <p class="text-body-2 text-medium-emphasis mb-0">
-                        Vlog cá nhân, đời thường, hài hước và tích cực; chia sẻ công việc – cuộc sống theo tinh thần
-                        <span class="font-weight-medium text-high-emphasis">“7 phần phấn đấu – 3 phần tận hưởng”</span>.
+                        {{ displaySummary }}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div class="d-flex flex-wrap gap-2">
+                <div
+                  v-if="displayPersonaTraits.length"
+                  class="d-flex flex-wrap gap-2"
+                >
                   <VChip
-                    v-for="trait in personaTraits"
+                    v-for="trait in displayPersonaTraits"
                     :key="trait"
                     size="x-small"
                     color="primary"
@@ -315,11 +603,11 @@ function addKeyword() {
                     DNA văn phong
                   </span>
                   <span class="text-caption text-medium-emphasis ms-1">
-                    (điểm tổng hợp)
+                    (điểm từ DNA thật)
                   </span>
                 </div>
 
-                <!-- Biểu đồ Radar Lục Giác dùng 100% biến theme Vuexy -->
+                <!-- Biểu đồ Radar Lục Giác dùng biến theme Vuexy -->
                 <div class="d-flex justify-center align-center">
                   <svg
                     viewBox="0 0 320 232"
@@ -382,124 +670,36 @@ function addKeyword() {
                     />
 
                     <polygon
-                      points="160,45.7 219.7,82.5 217.1,150 160,184.5 104.8,148.9 98.9,81.8"
+                      :points="radarChart.pointsString"
                       class="radar-area"
                     />
 
                     <circle
-                      cx="160"
-                      cy="45.7"
-                      r="3.5"
-                      class="radar-dot"
-                    />
-                    <circle
-                      cx="219.7"
-                      cy="82.5"
-                      r="3.5"
-                      class="radar-dot"
-                    />
-                    <circle
-                      cx="217.1"
-                      cy="150"
-                      r="3.5"
-                      class="radar-dot"
-                    />
-                    <circle
-                      cx="160"
-                      cy="184.5"
-                      r="3.5"
-                      class="radar-dot"
-                    />
-                    <circle
-                      cx="104.8"
-                      cy="148.9"
-                      r="3.5"
-                      class="radar-dot"
-                    />
-                    <circle
-                      cx="98.9"
-                      cy="81.8"
+                      v-for="(dot, dIdx) in radarChart.dots"
+                      :key="dIdx"
+                      :cx="dot.cx"
+                      :cy="dot.cy"
                       r="3.5"
                       class="radar-dot"
                     />
 
-                    <text
-                      x="160"
-                      y="20"
-                      text-anchor="middle"
-                      class="text-caption radar-label"
-                    >Thân thiện</text>
-                    <text
-                      x="160"
-                      y="34"
-                      text-anchor="middle"
-                      class="text-caption font-weight-medium radar-value"
-                    >95%</text>
-
-                    <text
-                      x="234"
-                      y="74"
-                      text-anchor="start"
-                      class="text-caption radar-label"
-                    >Hài hước</text>
-                    <text
-                      x="234"
-                      y="88"
-                      text-anchor="start"
-                      class="text-caption font-weight-medium radar-value"
-                    >92%</text>
-
-                    <text
-                      x="234"
-                      y="152"
-                      text-anchor="start"
-                      class="text-caption radar-label"
-                    >Cảm xúc</text>
-                    <text
-                      x="234"
-                      y="166"
-                      text-anchor="start"
-                      class="text-caption font-weight-medium radar-value"
-                    >88%</text>
-
-                    <text
-                      x="160"
-                      y="209"
-                      text-anchor="middle"
-                      class="text-caption radar-label"
-                    >Cấu trúc</text>
-                    <text
-                      x="160"
-                      y="223"
-                      text-anchor="middle"
-                      class="text-caption font-weight-medium radar-value"
-                    >90%</text>
-
-                    <text
-                      x="86"
-                      y="152"
-                      text-anchor="end"
-                      class="text-caption radar-label"
-                    >Thuyết phục</text>
-                    <text
-                      x="86"
-                      y="166"
-                      text-anchor="end"
-                      class="text-caption font-weight-medium radar-value"
-                    >85%</text>
-
-                    <text
-                      x="86"
-                      y="74"
-                      text-anchor="end"
-                      class="text-caption radar-label"
-                    >Gần gũi</text>
-                    <text
-                      x="86"
-                      y="88"
-                      text-anchor="end"
-                      class="text-caption font-weight-medium radar-value"
-                    >94%</text>
+                    <template
+                      v-for="(axis, aIdx) in radarChart.axes"
+                      :key="`lbl-${aIdx}`"
+                    >
+                      <text
+                        :x="axis.x"
+                        :y="axis.yLabel"
+                        :text-anchor="axis.anchor"
+                        class="text-caption radar-label"
+                      >{{ axis.label }}</text>
+                      <text
+                        :x="axis.x"
+                        :y="axis.yPct"
+                        :text-anchor="axis.anchor"
+                        class="text-caption font-weight-medium radar-value"
+                      >{{ axis.pct }}%</text>
+                    </template>
                   </svg>
                 </div>
               </div>
@@ -527,7 +727,7 @@ function addKeyword() {
 
                 <div class="d-flex flex-column gap-3">
                   <div
-                    v-for="bar in styleIndexBars"
+                    v-for="bar in radarChart.styleBars"
                     :key="bar.label"
                   >
                     <div class="d-flex align-center justify-space-between text-caption mb-1">
@@ -570,9 +770,12 @@ function addKeyword() {
                   </span>
                 </div>
 
-                <div class="d-flex flex-column gap-3">
+                <div
+                  v-if="displayLinguisticMetrics.length"
+                  class="d-flex flex-column gap-3"
+                >
                   <div
-                    v-for="metric in linguisticMetrics"
+                    v-for="metric in displayLinguisticMetrics"
                     :key="metric.label"
                     class="d-flex align-center justify-space-between text-caption"
                   >
@@ -589,6 +792,12 @@ function addKeyword() {
                       {{ metric.value }}
                     </span>
                   </div>
+                </div>
+                <div
+                  v-else
+                  class="text-caption text-medium-emphasis"
+                >
+                  Chưa có số liệu định lượng.
                 </div>
               </div>
             </VCol>
@@ -612,7 +821,7 @@ function addKeyword() {
 
                 <div class="d-flex flex-wrap gap-2">
                   <VChip
-                    v-for="kw in topKeywords"
+                    v-for="kw in displayKeywords"
                     :key="kw"
                     size="x-small"
                     color="primary"
@@ -622,6 +831,7 @@ function addKeyword() {
                   </VChip>
 
                   <VChip
+                    v-if="!readonly"
                     size="x-small"
                     variant="tonal"
                     color="secondary"
@@ -631,12 +841,19 @@ function addKeyword() {
                   >
                     Thêm
                   </VChip>
+
+                  <span
+                    v-if="!displayKeywords.length"
+                    class="text-caption text-medium-emphasis"
+                  >
+                    Chưa có từ khóa nổi bật.
+                  </span>
                 </div>
               </div>
             </VCol>
           </VRow>
 
-          <!-- Hàng 3: Ví dụ minh họa văn phong & Gợi ý ứng dụng -->
+          <!-- Hàng 3: Ví dụ minh họa văn phong & Quy tắc giữ giọng cốt lõi -->
           <VRow>
             <VCol
               cols="12"
@@ -656,9 +873,12 @@ function addKeyword() {
                     </span>
                   </div>
 
-                  <div class="d-flex flex-wrap gap-2 mb-4">
+                  <div
+                    v-if="displayExamples.length"
+                    class="d-flex flex-wrap gap-2 mb-4"
+                  >
                     <VChip
-                      v-for="ex in exampleSamples"
+                      v-for="ex in displayExamples"
                       :key="ex.id"
                       size="x-small"
                       :color="activeExampleId === ex.id ? 'primary' : 'secondary'"
@@ -671,7 +891,10 @@ function addKeyword() {
                   </div>
                 </div>
 
-                <div class="quote-highlight-box rounded pa-3">
+                <div
+                  v-if="currentExampleQuote"
+                  class="quote-highlight-box rounded pa-3"
+                >
                   <div class="d-flex align-start gap-2">
                     <VIcon
                       icon="tabler-quote"
@@ -680,10 +903,15 @@ function addKeyword() {
                       class="flex-shrink-0"
                     />
                     <p class="text-body-2 mb-0">
-                      “{{ currentExampleQuote.prefix }}
-                      <span class="text-primary font-weight-medium">{{ currentExampleQuote.highlight }}</span>”
+                      “{{ currentExampleQuote.excerpt }}”
                     </p>
                   </div>
+                </div>
+                <div
+                  v-else
+                  class="text-caption text-medium-emphasis"
+                >
+                  Chưa có câu trích nguyên văn từ bài mẫu.
                 </div>
               </div>
             </VCol>
@@ -701,13 +929,16 @@ function addKeyword() {
                     class="me-2"
                   />
                   <span class="text-body-2 font-weight-medium">
-                    Gợi ý ứng dụng
+                    Quy tắc giữ giọng cốt lõi
                   </span>
                 </div>
 
-                <div class="d-flex flex-column gap-3">
+                <div
+                  v-if="displayApplicationTips.length"
+                  class="d-flex flex-column gap-3"
+                >
                   <div
-                    v-for="(tip, idx) in applicationTips"
+                    v-for="(tip, idx) in displayApplicationTips"
                     :key="idx"
                     class="d-flex align-start text-body-2"
                   >
@@ -720,185 +951,83 @@ function addKeyword() {
                     <span>{{ tip }}</span>
                   </div>
                 </div>
+                <div
+                  v-else
+                  class="text-caption text-medium-emphasis"
+                >
+                  Chưa có quy tắc giữ giọng cốt lõi.
+                </div>
               </div>
             </VCol>
           </VRow>
         </VWindowItem>
 
-        <!-- TAB 2: GIỌNG ĐIỆU -->
-        <VWindowItem value="tone">
+        <!-- 7 TAB DNA ĐỘNG TỪ BLUEPRINT -->
+        <template v-if="Object.keys(blueprintSections).length">
+          <VWindowItem
+            v-for="(section, sectionKey) in blueprintSections"
+            :key="sectionKey"
+            :value="sectionKey"
+          >
+            <div class="text-subtitle-1 font-weight-medium mb-1">
+              {{ section.label }}
+            </div>
+            <div
+              v-if="section.description"
+              class="text-body-2 text-medium-emphasis mb-4"
+            >
+              {{ section.description }}
+            </div>
+
+            <VRow>
+              <VCol
+                v-for="(spec, fieldKey) in (section.fields || {})"
+                :key="fieldKey"
+                cols="12"
+                :md="Number(spec?.ui?.cols || 12)"
+              >
+                <DnaFieldRenderer
+                  :field-key="fieldKey"
+                  :spec="spec"
+                  :model-value="sectionValue(sectionKey, fieldKey, spec)"
+                  :meta="sectionMeta(sectionKey, fieldKey, spec)"
+                  :evidence-map="evidenceMap"
+                  :readonly="readonly"
+                  @update:model-value="val => handleSectionFieldChange(sectionKey, fieldKey, val)"
+                  @reset="handleSectionFieldReset(sectionKey, fieldKey)"
+                />
+              </VCol>
+            </VRow>
+          </VWindowItem>
+        </template>
+
+        <template v-else>
+          <VWindowItem
+            v-for="tab in profileTabs.filter(t => t.value !== 'overview' && t.value !== 'evidence')"
+            :key="tab.value"
+            :value="tab.value"
+          >
+            <div class="border rounded pa-8 text-center text-body-2 text-medium-emphasis">
+              Đang nạp cấu trúc Blueprint cho trục {{ tab.label }}...
+            </div>
+          </VWindowItem>
+        </template>
+
+        <!-- TAB 8: BẰNG CHỨNG & KÊNH -->
+        <VWindowItem value="evidence">
           <div class="text-subtitle-1 font-weight-medium mb-1">
-            Phân tích Sắc thái Giọng điệu (Tone Profile)
+            Bằng chứng nguyên văn &amp; Gợi ý theo kênh
           </div>
           <div class="text-body-2 text-medium-emphasis mb-4">
-            Sự hòa quyện giữa nét dí dỏm đời thường và năng lượng tích cực của người làm kinh doanh trẻ.
+            Các biến thể chuyển thể theo nền tảng và trích dẫn nguyên văn từ bài mẫu nguồn.
           </div>
 
-          <VRow>
+          <VRow
+            v-if="displayChannelAdaptations.length"
+            class="mb-4"
+          >
             <VCol
-              v-for="item in toneBreakdown"
-              :key="item.title"
-              cols="12"
-              sm="6"
-            >
-              <div class="border rounded pa-4 h-100">
-                <div class="d-flex justify-space-between align-center gap-2 mb-2">
-                  <span class="text-body-2 font-weight-medium">
-                    {{ item.title }}
-                  </span>
-                  <VChip
-                    size="x-small"
-                    color="primary"
-                    variant="flat"
-                  >
-                    {{ item.score }}%
-                  </VChip>
-                </div>
-                <div class="text-body-2 text-medium-emphasis">
-                  {{ item.desc }}
-                </div>
-              </div>
-            </VCol>
-          </VRow>
-        </VWindowItem>
-
-        <!-- TAB 3: TỪ VỰNG -->
-        <VWindowItem value="vocabulary">
-          <div class="text-subtitle-1 font-weight-medium mb-4">
-            Hệ thống Từ vựng Đặc trưng &amp; Cụm từ Cửa miệng
-          </div>
-
-          <VRow>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <div class="border rounded pa-4 h-100">
-                <div class="text-body-2 font-weight-medium text-primary mb-3">
-                  Cụm từ nhận diện thương hiệu cá nhân (Signature Phrases)
-                </div>
-                <div class="d-flex flex-wrap gap-2">
-                  <VChip
-                    v-for="phrase in signaturePhrases"
-                    :key="phrase"
-                    size="small"
-                    color="primary"
-                    variant="tonal"
-                  >
-                    {{ phrase }}
-                  </VChip>
-                </div>
-              </div>
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <div class="border rounded pa-4 h-100">
-                <div class="text-body-2 font-weight-medium mb-2">
-                  Trường từ vựng bối cảnh đời sống
-                </div>
-                <div class="text-body-2 text-medium-emphasis mb-2">
-                  <span class="font-weight-medium text-high-emphasis">Công việc:</span> xưởng in, đơn hàng, khách quen, máy chạy, quán ăn.
-                </div>
-                <div class="text-body-2 text-medium-emphasis">
-                  <span class="font-weight-medium text-high-emphasis">Gia đình &amp; Cảm xúc:</span> vợ chồng, bữa cơm nhà, chill cuối tuần, năng lượng tích cực.
-                </div>
-              </div>
-            </VCol>
-          </VRow>
-        </VWindowItem>
-
-        <!-- TAB 4: CẤU TRÚC -->
-        <VWindowItem value="structure">
-          <div class="text-subtitle-1 font-weight-medium mb-4">
-            Công thức Triển khai Bài viết 3 Nhịp
-          </div>
-
-          <div class="d-flex flex-column gap-3">
-            <div
-              v-for="(step, idx) in structureSteps"
-              :key="step.name"
-              class="border rounded pa-4"
-            >
-              <div class="d-flex align-center gap-2 mb-2">
-                <VAvatar
-                  color="primary"
-                  size="24"
-                  variant="tonal"
-                >
-                  <span class="text-caption font-weight-medium">{{ idx + 1 }}</span>
-                </VAvatar>
-                <span class="text-body-2 font-weight-medium">
-                  {{ step.name }}
-                </span>
-              </div>
-              <div class="text-body-2 text-medium-emphasis">
-                {{ step.detail }}
-              </div>
-            </div>
-          </div>
-        </VWindowItem>
-
-        <!-- TAB 5: CẢM XÚC -->
-        <VWindowItem value="emotion">
-          <div class="text-subtitle-1 font-weight-medium mb-4">
-            Phổ Cảm Xúc Trong Nội Dung (Sentiment Spectrum)
-          </div>
-
-          <div class="d-flex flex-column gap-3">
-            <div
-              v-for="em in emotionBars"
-              :key="em.name"
-              class="border rounded pa-4"
-            >
-              <div class="d-flex justify-space-between text-body-2 font-weight-medium mb-2">
-                <span>{{ em.name }}</span>
-                <span :class="`text-${em.color}`">{{ em.pct }}%</span>
-              </div>
-              <VProgressLinear
-                :model-value="em.pct"
-                :color="em.color"
-                height="6"
-                rounded
-              />
-            </div>
-          </div>
-        </VWindowItem>
-
-        <!-- TAB 6: ĐẶC TRƯNG -->
-        <VWindowItem value="traits">
-          <div class="text-subtitle-1 font-weight-medium mb-4">
-            Quy tắc Viết Bắt Buộc (DNA Guardrails)
-          </div>
-
-          <div class="d-flex flex-column gap-3">
-            <div
-              v-for="rule in dnaTraitsRules"
-              :key="rule"
-              class="border rounded pa-4 d-flex align-center gap-3 text-body-2"
-            >
-              <VIcon
-                icon="tabler-circle-check"
-                color="primary"
-                size="20"
-                class="flex-shrink-0"
-              />
-              <span>{{ rule }}</span>
-            </div>
-          </div>
-        </VWindowItem>
-
-        <!-- TAB 7: ỨNG DỤNG -->
-        <VWindowItem value="applications">
-          <div class="text-subtitle-1 font-weight-medium mb-4">
-            Kịch bản Áp dụng DNA “Huệ thôi mà” theo Nền tảng
-          </div>
-
-          <VRow>
-            <VCol
-              v-for="app in platformApps"
+              v-for="app in displayChannelAdaptations"
               :key="app.platform"
               cols="12"
               sm="6"
@@ -926,6 +1055,44 @@ function addKeyword() {
               </div>
             </VCol>
           </VRow>
+          <div
+            v-else
+            class="border rounded pa-4 mb-4 text-caption text-medium-emphasis"
+          >
+            Chưa có gợi ý chuyển thể theo kênh.
+          </div>
+
+          <div class="border rounded pa-4">
+            <div class="text-body-2 font-weight-medium mb-3">
+              Danh sách trích dẫn nguyên văn ({{ displayEvidenceQuotes.length }})
+            </div>
+            <div
+              v-for="ev in displayEvidenceQuotes"
+              :key="ev.id"
+              class="border rounded pa-3 mb-2 text-body-2"
+            >
+              <div class="d-flex align-center gap-2 mb-1">
+                <VChip
+                  size="x-small"
+                  color="success"
+                  variant="tonal"
+                >
+                  {{ ev.id }}
+                </VChip>
+                <span class="text-caption text-medium-emphasis">
+                  Bài mẫu #{{ Number(ev.sample_index ?? 0) + 1 }}
+                </span>
+              </div>
+              <div>“{{ ev.excerpt }}”</div>
+            </div>
+
+            <div
+              v-if="!displayEvidenceQuotes.length"
+              class="text-caption text-medium-emphasis"
+            >
+              Chưa có câu trích dẫn nguyên văn được kiểm chứng.
+            </div>
+          </div>
         </VWindowItem>
       </VWindow>
     </VCardText>
@@ -933,6 +1100,10 @@ function addKeyword() {
 </template>
 
 <style scoped>
+.ai-empty-hint {
+  max-inline-size: 460px;
+}
+
 .radar-svg {
   inline-size: 100%;
   max-inline-size: 310px;

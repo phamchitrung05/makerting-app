@@ -420,6 +420,22 @@
     "buildTaskLogs": true,
     "buildTaskStatCards": true,
     "canCancelTask": true,
-    "resolveDetailLocation": true
+    "resolveDetailLocation": true,
+    "DNA_SCOPE_META": true,
+    "DNA_STATE_META": true,
+    "PROFILE_STATUS_META": true,
+    "buildEvidenceMap": true,
+    "contentTypeLabel": true,
+    "defaultFieldValue": true,
+    "formatFieldDisplay": true,
+    "formatMetricsCards": true,
+    "profileStatusMeta": true,
+    "readExtraFieldValue": true,
+    "readFieldMeta": true,
+    "readSectionFieldValue": true,
+    "toWritingSlugFallback": true,
+    "writingConfidenceToPercent": true,
+    "computeRadarChartData": true,
+    "resolvePlatformVisual": true
   }
 }

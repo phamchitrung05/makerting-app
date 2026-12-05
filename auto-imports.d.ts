@@ -10,10 +10,13 @@ declare global {
   const ACTIVE_TASK_STATUSES: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']
   const DEFAULT_TASK_POLL_MS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']
+  const DNA_SCOPE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']
+  const DNA_STATE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']
   const DNA_VALUE_LABELS: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['DNA_VALUE_LABELS']
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
+  const PROFILE_STATUS_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']
   const TASK_CATEGORY_META_MAP: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']
   const TASK_GAUGE_TICKS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']
   const TASK_LOG_SORT_OPTIONS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_LOG_SORT_OPTIONS']
@@ -30,10 +33,12 @@ declare global {
   const avatarText: typeof import('./resources/js/@core/utils/formatters.js')['avatarText']
   const betweenValidator: typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']
   const buildClientPromptPreview: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']
+  const buildEvidenceMap: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']
   const buildTaskLifecycleSteps: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']
   const buildTaskLogs: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']
   const buildTaskStatCards: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']
   const canCancelTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']
+  const computeRadarChartData: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
@@ -41,6 +46,7 @@ declare global {
   const computedWithControl: typeof import('@vueuse/core')['computedWithControl']
   const confidenceToPercent: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['confidenceToPercent']
   const confirmedValidator: typeof import('./resources/js/@core/utils/validators.js')['confirmedValidator']
+  const contentTypeLabel: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['contentTypeLabel']
   const controlledComputed: typeof import('@vueuse/core')['controlledComputed']
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
   const createApp: typeof import('vue')['createApp']
@@ -60,6 +66,7 @@ declare global {
   const customRef: typeof import('vue')['customRef']
   const debouncedRef: typeof import('@vueuse/core')['debouncedRef']
   const debouncedWatch: typeof import('@vueuse/core')['debouncedWatch']
+  const defaultFieldValue: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['defaultFieldValue']
   const defineAsyncComponent: typeof import('vue')['defineAsyncComponent']
   const defineComponent: typeof import('vue')['defineComponent']
   const definePage: typeof import('unplugin-vue-router/runtime')['definePage']
@@ -82,6 +89,8 @@ declare global {
   const fmtSize: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']
   const formatDate: typeof import('./resources/js/@core/utils/formatters.js')['formatDate']
   const formatDateToMonthShort: typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']
+  const formatFieldDisplay: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']
+  const formatMetricsCards: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatMetricsCards']
   const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
   const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
   const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
@@ -153,6 +162,7 @@ declare global {
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
   const prefixWithPlus: typeof import('./resources/js/@core/utils/formatters.js')['prefixWithPlus']
   const previewOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['previewOf']
+  const profileStatusMeta: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['profileStatusMeta']
   const provide: typeof import('vue')['provide']
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
   const reactify: typeof import('@vueuse/core')['reactify']
@@ -161,6 +171,9 @@ declare global {
   const reactiveComputed: typeof import('@vueuse/core')['reactiveComputed']
   const reactiveOmit: typeof import('@vueuse/core')['reactiveOmit']
   const reactivePick: typeof import('@vueuse/core')['reactivePick']
+  const readExtraFieldValue: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['readExtraFieldValue']
+  const readFieldMeta: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['readFieldMeta']
+  const readSectionFieldValue: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['readSectionFieldValue']
   const readonly: typeof import('vue')['readonly']
   const ref: typeof import('vue')['ref']
   const refAutoReset: typeof import('@vueuse/core')['refAutoReset']
@@ -173,6 +186,7 @@ declare global {
   const requiredValidator: typeof import('./resources/js/@core/utils/validators.js')['requiredValidator']
   const resolveComponent: typeof import('vue')['resolveComponent']
   const resolveDetailLocation: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['resolveDetailLocation']
+  const resolvePlatformVisual: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
@@ -197,6 +211,7 @@ declare global {
   const toRefs: typeof import('vue')['toRefs']
   const toSlugFallback: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['toSlugFallback']
   const toValue: typeof import('vue')['toValue']
+  const toWritingSlugFallback: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['toWritingSlugFallback']
   const triggerRef: typeof import('vue')['triggerRef']
   const tryOnBeforeMount: typeof import('@vueuse/core')['tryOnBeforeMount']
   const tryOnBeforeUnmount: typeof import('@vueuse/core')['tryOnBeforeUnmount']
@@ -413,6 +428,7 @@ declare global {
   const watchTriggerable: typeof import('@vueuse/core')['watchTriggerable']
   const watchWithFilter: typeof import('@vueuse/core')['watchWithFilter']
   const whenever: typeof import('@vueuse/core')['whenever']
+  const writingConfidenceToPercent: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['writingConfidenceToPercent']
 }
 // for type re-export
 declare global {
@@ -430,9 +446,12 @@ declare module 'vue' {
     readonly ACTIVE_TASK_STATUSES: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']>
     readonly COOKIE_MAX_AGE_1_YEAR: UnwrapRef<typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']>
     readonly DEFAULT_TASK_POLL_MS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']>
+    readonly DNA_SCOPE_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']>
+    readonly DNA_STATE_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
+    readonly PROFILE_STATUS_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']>
     readonly TASK_CATEGORY_META_MAP: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']>
     readonly TASK_GAUGE_TICKS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']>
     readonly TASK_LOG_SORT_OPTIONS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_LOG_SORT_OPTIONS']>
@@ -449,10 +468,12 @@ declare module 'vue' {
     readonly avatarText: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['avatarText']>
     readonly betweenValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']>
     readonly buildClientPromptPreview: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']>
+    readonly buildEvidenceMap: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']>
     readonly buildTaskLifecycleSteps: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']>
     readonly buildTaskLogs: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']>
     readonly buildTaskStatCards: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']>
     readonly canCancelTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']>
+    readonly computeRadarChartData: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
     readonly computedEager: UnwrapRef<typeof import('@vueuse/core')['computedEager']>
@@ -460,6 +481,7 @@ declare module 'vue' {
     readonly computedWithControl: UnwrapRef<typeof import('@vueuse/core')['computedWithControl']>
     readonly confidenceToPercent: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['confidenceToPercent']>
     readonly confirmedValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['confirmedValidator']>
+    readonly contentTypeLabel: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['contentTypeLabel']>
     readonly controlledComputed: UnwrapRef<typeof import('@vueuse/core')['controlledComputed']>
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
@@ -479,6 +501,7 @@ declare module 'vue' {
     readonly customRef: UnwrapRef<typeof import('vue')['customRef']>
     readonly debouncedRef: UnwrapRef<typeof import('@vueuse/core')['debouncedRef']>
     readonly debouncedWatch: UnwrapRef<typeof import('@vueuse/core')['debouncedWatch']>
+    readonly defaultFieldValue: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['defaultFieldValue']>
     readonly defineAsyncComponent: UnwrapRef<typeof import('vue')['defineAsyncComponent']>
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
     readonly definePage: UnwrapRef<typeof import('unplugin-vue-router/runtime')['definePage']>
@@ -501,6 +524,8 @@ declare module 'vue' {
     readonly fmtSize: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']>
     readonly formatDate: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDate']>
     readonly formatDateToMonthShort: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']>
+    readonly formatFieldDisplay: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']>
+    readonly formatMetricsCards: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatMetricsCards']>
     readonly formatTaskDuration: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']>
     readonly formatTaskJson: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']>
     readonly formatTaskTime: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']>
@@ -569,6 +594,7 @@ declare module 'vue' {
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly prefixWithPlus: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['prefixWithPlus']>
     readonly previewOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['previewOf']>
+    readonly profileStatusMeta: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['profileStatusMeta']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly reactify: UnwrapRef<typeof import('@vueuse/core')['reactify']>
@@ -577,6 +603,9 @@ declare module 'vue' {
     readonly reactiveComputed: UnwrapRef<typeof import('@vueuse/core')['reactiveComputed']>
     readonly reactiveOmit: UnwrapRef<typeof import('@vueuse/core')['reactiveOmit']>
     readonly reactivePick: UnwrapRef<typeof import('@vueuse/core')['reactivePick']>
+    readonly readExtraFieldValue: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['readExtraFieldValue']>
+    readonly readFieldMeta: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['readFieldMeta']>
+    readonly readSectionFieldValue: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['readSectionFieldValue']>
     readonly readonly: UnwrapRef<typeof import('vue')['readonly']>
     readonly ref: UnwrapRef<typeof import('vue')['ref']>
     readonly refAutoReset: UnwrapRef<typeof import('@vueuse/core')['refAutoReset']>
@@ -589,6 +618,7 @@ declare module 'vue' {
     readonly requiredValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['requiredValidator']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveDetailLocation: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['resolveDetailLocation']>
+    readonly resolvePlatformVisual: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
@@ -612,6 +642,7 @@ declare module 'vue' {
     readonly toRefs: UnwrapRef<typeof import('vue')['toRefs']>
     readonly toSlugFallback: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['toSlugFallback']>
     readonly toValue: UnwrapRef<typeof import('vue')['toValue']>
+    readonly toWritingSlugFallback: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['toWritingSlugFallback']>
     readonly triggerRef: UnwrapRef<typeof import('vue')['triggerRef']>
     readonly tryOnBeforeMount: UnwrapRef<typeof import('@vueuse/core')['tryOnBeforeMount']>
     readonly tryOnBeforeUnmount: UnwrapRef<typeof import('@vueuse/core')['tryOnBeforeUnmount']>
@@ -811,6 +842,7 @@ declare module 'vue' {
     readonly useWindowFocus: UnwrapRef<typeof import('@vueuse/core')['useWindowFocus']>
     readonly useWindowScroll: UnwrapRef<typeof import('@vueuse/core')['useWindowScroll']>
     readonly useWindowSize: UnwrapRef<typeof import('@vueuse/core')['useWindowSize']>
+    readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>
@@ -827,5 +859,6 @@ declare module 'vue' {
     readonly watchTriggerable: UnwrapRef<typeof import('@vueuse/core')['watchTriggerable']>
     readonly watchWithFilter: UnwrapRef<typeof import('@vueuse/core')['watchWithFilter']>
     readonly whenever: UnwrapRef<typeof import('@vueuse/core')['whenever']>
+    readonly writingConfidenceToPercent: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['writingConfidenceToPercent']>
   }
 }
