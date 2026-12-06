@@ -115,15 +115,15 @@ return [
             'tries' => 3,
         ],
 
-        // AI văn bản: phân tích văn phong/motif, viết bài, sinh kịch bản.
-        'ai-text' => [
+        // AI Agent (AiAgentStudio, WritingStyle, VisualStyle DNA): chạy Agent nhiều bước & tool.
+        'ai-agent' => [
             'timeout' => 300,
             'tries' => 2,
         ],
 
-        // AI media: phân tích ảnh Vision, tạo ảnh từ DNA, TTS, STT.
+        // AI media (Media): tạo ảnh AI preview/direct, TTS, STT.
         'ai-media' => [
-            'timeout' => 300,
+            'timeout' => 360,
             'tries' => 2,
         ],
 

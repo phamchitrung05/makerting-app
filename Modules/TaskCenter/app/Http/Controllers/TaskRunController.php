@@ -441,14 +441,37 @@ class TaskRunController extends Controller
             if (! is_array($trace)) {
                 continue;
             }
-            $toolName = (string) ($trace['tool'] ?? $trace['name'] ?? ('tool_' . ($idx + 1)));
-            $isError = ! empty($trace['error']);
+            $toolName = '';
+            foreach (['tool_key', 'tool', 'name', 'sdk_name'] as $nameField) {
+                $candidate = trim((string) ($trace[$nameField] ?? ''));
+                if ($candidate !== '') {
+                    $toolName = $candidate;
+                    break;
+                }
+            }
+            if ($toolName === '') {
+                $toolName = 'tool_' . ($idx + 1);
+            }
+
+            $latency = isset($trace['latency_ms']) && is_numeric($trace['latency_ms'])
+                ? ' (' . (int) $trace['latency_ms'] . 'ms)'
+                : '';
+            $isError = ! empty($trace['error']) || in_array((string) ($trace['status'] ?? ''), ['error', 'blocked', 'failed'], true);
+            $time = '';
+            if (! empty($trace['at'])) {
+                try {
+                    $time = \Carbon\CarbonImmutable::parse((string) $trace['at'])->timezone($tz)->format('H:i:s d/m');
+                } catch (\Throwable) {
+                    $time = '';
+                }
+            }
+
             $branches[] = [
                 'id' => 'tool-trace-' . ($idx + 1),
                 'title' => 'Gọi Tool',
-                'value' => $toolName,
+                'value' => $toolName . $latency,
                 'status' => $isError ? 'error' : 'done',
-                'time' => '',
+                'time' => $time,
             ];
         }
 

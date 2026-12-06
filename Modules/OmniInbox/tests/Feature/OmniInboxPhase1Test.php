@@ -1,0 +1,283 @@
+<?php
+
+namespace Modules\OmniInbox\Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\Sanctum;
+use Modules\Identity\Models\User;
+use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\OmniInbox\Enums\ConversationAiMode;
+use Modules\OmniInbox\Enums\InboxPlatform;
+use Modules\OmniInbox\Enums\MessageDeliveryStatus;
+use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
+use Modules\OmniInbox\Models\InboxChannel;
+use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\Taxonomy\Registries\TaxonomyRegistry;
+use Tests\TestCase;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Feature test Phase 1 module OmniInbox.
+ * =====================================================================
+ *
+ * Kiểm chứng:
+ * - Đăng ký Driver Facebook Messenger & Taxonomy scope `omni_inbox`.
+ * - CRUD kênh kết nối, mã hóa token và API test kết nối Graph API.
+ * - Webhook GET challenge (`hub.verify_token`) và POST xác thực `X-Hub-Signature-256`.
+ * - Chống trùng tin nhắn theo `mid`, bỏ qua `is_echo`, tự nạp Contact/Conversation.
+ * - Nhân viên gửi tin trên Live Chat: tạm dừng AI tự động, gửi qua Graph API,
+ *   lưu `external_message_id`, và kiểm soát cửa sổ 24 giờ Meta Messenger.
+ * =====================================================================
+ */
+class OmniInboxPhase1Test extends TestCase
+{
+    use RefreshDatabase;
+
+    private function adminUser(): User
+    {
+        static $seq = 0;
+        $seq++;
+
+        return User::query()->create([
+            'name'     => "OmniInbox Admin {$seq}",
+            'email'    => "omni-admin-{$seq}@example.test",
+            'password' => Hash::make('secret123'),
+        ]);
+    }
+
+    public function test_module_registers_driver_and_taxonomy_scope(): void
+    {
+        $manager = app(InboxDriverManager::class);
+        $this->assertTrue($manager->supports(InboxPlatform::FacebookMessenger->value));
+
+        $tax = app(TaxonomyRegistry::class);
+        $this->assertSame(InboxConversation::class, $tax->resolve('omni_inbox'));
+    }
+
+    public function test_channel_crud_masks_credentials_and_tests_facebook_connection(): void
+    {
+        Sanctum::actingAs($this->adminUser(), ['*']);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/me*' => Http::response([
+                'id'      => '999888777',
+                'name'    => 'Xưởng In Demo',
+                'picture' => ['data' => ['url' => 'https://example.com/page.jpg']],
+            ], 200),
+        ]);
+
+        $createRes = $this->postJson('/api/v1/admin/omni-inbox/channels', [
+            'name'                => 'Fanpage Xưởng In',
+            'code'                => 'fb-xuong-in',
+            'platform'            => 'facebook_messenger',
+            'external_channel_id' => '999888777',
+            'default_ai_mode'     => 'ai_auto',
+            'credentials'         => [
+                'page_access_token' => 'EAAG-SUPER-SECRET-PAGE-TOKEN-1234',
+                'app_secret'        => 'fb-app-secret-xyz',
+                'verify_token'      => 'my-verify-token-99',
+            ],
+        ])->assertStatus(201);
+
+        $channelId = (int) $createRes->json('data.id');
+        $this->assertStringContainsString('/api/v1/webhooks/omni-inbox/facebook_messenger/fb-xuong-in', (string) $createRes->json('data.webhook_url'));
+        $this->assertArrayNotHasKey('credentials_encrypted', $createRes->json('data'));
+        $this->assertStringStartsWith('EAAG', (string) $createRes->json('data.credentials_masked.page_access_token'));
+
+        $this->postJson("/api/v1/admin/omni-inbox/channels/{$channelId}/test")
+            ->assertOk()
+            ->assertJsonPath('data.test_result.ok', true)
+            ->assertJsonPath('data.channel.avatar_url', 'https://example.com/page.jpg');
+    }
+
+    public function test_facebook_webhook_verify_challenge_and_signature_validation(): void
+    {
+        $channel = InboxChannel::query()->create([
+            'code'     => 'fb-verify-test',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'FB Verify Test',
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'verify_token'      => 'secret-verify-123',
+            'app_secret'        => 'secret-app-456',
+            'page_access_token' => 'token-789',
+        ]);
+
+        $this->get('/api/v1/webhooks/omni-inbox/facebook_messenger/fb-verify-test?hub.mode=subscribe&hub.verify_token=secret-verify-123&hub.challenge=987654')
+            ->assertOk()
+            ->assertSeeText('987654');
+
+        $this->get('/api/v1/webhooks/omni-inbox/facebook_messenger/fb-verify-test?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=987654')
+            ->assertStatus(403);
+    }
+
+    public function test_facebook_webhook_ingests_inbound_message_deduplicates_and_ignores_echo(): void
+    {
+        $channel = InboxChannel::query()->create([
+            'code'                => 'fb-ingest-test',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_111',
+            'name'                => 'FB Ingest Test',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+        ]);
+        $appSecret = 'fb-hmac-secret-key';
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'verify_token'      => 'verify-abc',
+            'app_secret'        => $appSecret,
+            'page_access_token' => 'page-token-abc',
+        ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/PSID_555*' => Http::response([
+                'name'        => 'Nguyễn Văn Khách',
+                'profile_pic' => 'https://example.com/khach.jpg',
+            ], 200),
+        ]);
+
+        $payload = [
+            'object' => 'page',
+            'entry'  => [[
+                'id'        => 'PAGE_111',
+                'messaging' => [
+                    [
+                        'sender'    => ['id' => 'PSID_555'],
+                        'recipient' => ['id' => 'PAGE_111'],
+                        'timestamp' => now()->getTimestampMs(),
+                        'message'   => [
+                            'mid'  => 'm_inbound_001',
+                            'text' => 'Shop ơi báo giá giúp mình 500 hộp giấy',
+                        ],
+                    ],
+                    [
+                        'sender'    => ['id' => 'PSID_555'],
+                        'recipient' => ['id' => 'PAGE_111'],
+                        'timestamp' => now()->getTimestampMs(),
+                        'message'   => [
+                            'mid'     => 'm_echo_ignored',
+                            'is_echo' => true,
+                            'text'    => 'Tin echo từ Meta Suite',
+                        ],
+                    ],
+                ],
+            ]],
+        ];
+
+        $rawBody = json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $validSig = 'sha256=' . hash_hmac('sha256', (string) $rawBody, $appSecret);
+
+        // Chữ ký sai -> 403
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/facebook_messenger/fb-ingest-test', [], [], [], [
+            'CONTENT_TYPE'          => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => 'sha256=invalid',
+        ], $rawBody)->assertStatus(403);
+
+        // Chữ ký hợp lệ -> lưu 1 tin (bỏ qua is_echo)
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/facebook_messenger/fb-ingest-test', [], [], [], [
+            'CONTENT_TYPE'          => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => $validSig,
+        ], $rawBody)
+            ->assertOk()
+            ->assertJsonPath('received', 1)
+            ->assertJsonPath('persisted', 1);
+
+        // Gửi trùng webhook lần 2 -> idempotent, persisted = 0
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/facebook_messenger/fb-ingest-test', [], [], [], [
+            'CONTENT_TYPE'          => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => $validSig,
+        ], $rawBody)
+            ->assertOk()
+            ->assertJsonPath('persisted', 0);
+
+        $this->assertDatabaseHas('inbox_contacts', [
+            'inbox_channel_id' => $channel->id,
+            'external_user_id' => 'PSID_555',
+            'display_name'     => 'Nguyễn Văn Khách',
+        ]);
+        $this->assertSame(1, InboxMessage::query()->count());
+    }
+
+    public function test_staff_reply_pauses_ai_sends_to_graph_api_and_enforces_24h_window(): void
+    {
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin, ['*']);
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'fb-reply-test',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_222',
+            'name'                => 'FB Reply Test',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'verify_token'      => 'v',
+            'app_secret'        => 's',
+            'page_access_token' => 'PAGE_TOKEN_XYZ',
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_999',
+            'display_name'     => 'Chị Lan',
+        ]);
+
+        /** @var InboxConversation $conv */
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'status'                   => 'open',
+            'ai_mode'                  => ConversationAiMode::AiAuto->value,
+            'unread_count'             => 2,
+            'last_customer_message_at' => now()->subHours(2),
+            'last_message_at'          => now()->subHours(2),
+        ]);
+
+        // Xem chi tiết hội thoại -> tự reset unread_count về 0
+        $this->getJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}")
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 0)
+            ->assertJsonPath('data.reply_window.can_send_free_reply', true);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/me/messages*' => Http::response([
+                'recipient_id' => 'PSID_999',
+                'message_id'   => 'm_fb_sent_888',
+            ], 200),
+        ]);
+
+        // Gửi tin từ Live Chat -> Job chạy (QUEUE_CONNECTION=sync trong test) gửi thẳng ra Graph API
+        $replyRes = $this->postJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/messages", [
+            'content' => 'Chào chị Lan, bên em gửi báo giá 500 hộp giấy ạ!',
+        ])->assertStatus(202);
+
+        $msgId = (int) $replyRes->json('data.id');
+        $sentMsg = InboxMessage::query()->findOrFail($msgId);
+        $this->assertSame(MessageDeliveryStatus::Sent->value, $sentMsg->delivery_status);
+        $this->assertSame('m_fb_sent_888', $sentMsg->external_message_id);
+
+        // Khi nhân viên nhắn trên kênh ai_auto -> tự tạm dừng AI
+        $conv->refresh();
+        $this->assertNotNull($conv->ai_paused_until);
+        $this->assertTrue($conv->ai_paused_until->isFuture());
+
+        // Kiểm tra khóa gửi tự do khi quá cửa sổ 24h
+        $conv->forceFill(['last_customer_message_at' => now()->subHours(30)])->save();
+
+        Queue::fake();
+        $expiredReply = $this->postJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/messages", [
+            'content' => 'Tin ngoài 24h không tag',
+        ])->assertStatus(202);
+        Queue::assertPushed(SendOutboundMessageJob::class);
+
+        $expiredMsgId = (int) $expiredReply->json('data.id');
+        app()->call([new SendOutboundMessageJob($expiredMsgId), 'handle']);
+
+        $expiredMsg = InboxMessage::query()->findOrFail($expiredMsgId);
+        $this->assertSame(MessageDeliveryStatus::Failed->value, $expiredMsg->delivery_status);
+        $this->assertStringContainsString('24 giờ', (string) $expiredMsg->error_message);
+    }
+}

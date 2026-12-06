@@ -4,13 +4,13 @@
   =====================================================================
 
   - Page Header chuẩn Vuexy với 1 nút CTA duy nhất "Tạo Writing Profile"
-    dẫn vào luồng AI Agent (100% giải mã từ bài mẫu, không phân mode).
+  dẫn vào luồng AI Agent (100% giải mã từ bài mẫu, không phân mode).
   - Hàng 4 thẻ KPI đọc từ `status_counts` server-side.
   - Bộ lọc server-side: tab trạng thái, tìm kiếm (debounce 350ms), loại nội
-    dung và sắp xếp.
+  dung và sắp xếp.
   - Lưới thẻ Writing Profile hiển thị tóm tắt chân dung, xưng hô, tổng từ,
-    độ tin cậy, danh mục/thẻ, cùng thao tác thật: Xem & Phòng thử Văn phong,
-    Chỉnh sửa (`?id=`), Bật/Tắt hoạt động, Đặt làm mặc định và Xóa mềm.
+  độ tin cậy, danh mục/thẻ, cùng thao tác thật: Xem & Phòng thử Văn phong,
+  Chỉnh sửa (`?id=`), Bật/Tắt hoạt động, Đặt làm mặc định và Xóa mềm.
   - Tự động refresh danh sách khi `TaskCenter` hoàn tất job giải mã đang chạy.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -157,18 +157,19 @@ function resetFilters() {
   page.value = 1
 }
 
-function goToCreate(id = null) {
-  if (id) {
-    router.push({
-      name: 'admin-writing-style-writing-profiles-create',
-      query: { id },
-    })
-
-    return
-  }
-
+function goToCreate() {
   router.push({
     name: 'admin-writing-style-writing-profiles-create',
+  })
+}
+
+function goToEdit(id) {
+  if (!id)
+    return
+
+  router.push({
+    name: 'admin-writing-style-writing-profiles-edit-id',
+    params: { id },
   })
 }
 
@@ -179,7 +180,7 @@ function openDetail(item) {
 
 function handleEditFromDialog(item) {
   if (item?.id)
-    goToCreate(item.id)
+    goToEdit(item.id)
 }
 
 async function toggleActive(item) {
@@ -332,7 +333,7 @@ onBeforeUnmount(() => {
         <VBtn
           color="primary"
           prepend-icon="tabler-sparkles"
-          @click="goToCreate()"
+          @click="goToCreate"
         >
           Tạo Writing Profile
         </VBtn>
@@ -630,7 +631,7 @@ onBeforeUnmount(() => {
                 color="secondary"
                 icon="tabler-edit"
                 title="Chỉnh sửa"
-                @click="goToCreate(item.id)"
+                @click="goToEdit(item.id)"
               />
             </div>
 
@@ -694,7 +695,7 @@ onBeforeUnmount(() => {
           <VBtn
             color="primary"
             prepend-icon="tabler-sparkles"
-            @click="goToCreate()"
+            @click="goToCreate"
           >
             Tạo Writing Profile đầu tiên
           </VBtn>

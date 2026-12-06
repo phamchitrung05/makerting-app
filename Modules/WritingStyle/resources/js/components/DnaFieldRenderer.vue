@@ -24,6 +24,7 @@
 /* eslint-disable camelcase */
 import { computed, ref } from 'vue'
 import { DNA_SCOPE_META, DNA_STATE_META, formatFieldDisplay } from '../utils/writingDna'
+import '../styles/writingChips.css'
 
 const props = defineProps({
   fieldKey: {
@@ -189,6 +190,7 @@ function removeObjectRow(idx) {
           color="warning"
           variant="tonal"
           prepend-icon="tabler-edit"
+          class="writing-wrap-chip"
         >
           Đã chỉnh tay
         </VChip>
@@ -201,6 +203,7 @@ function removeObjectRow(idx) {
           :color="stateBadge.color"
           variant="tonal"
           :prepend-icon="stateBadge.icon"
+          class="writing-wrap-chip"
         >
           {{ stateBadge.shortLabel }}
         </VChip>
@@ -210,6 +213,7 @@ function removeObjectRow(idx) {
           size="x-small"
           :color="scopeBadge.color"
           variant="tonal"
+          class="writing-wrap-chip"
         >
           {{ scopeBadge.label }}
         </VChip>
@@ -252,6 +256,7 @@ function removeObjectRow(idx) {
           size="small"
           variant="tonal"
           color="primary"
+          class="writing-wrap-chip"
         >
           {{ spec?.option_labels?.[item] || item }}
         </VChip>
@@ -343,6 +348,7 @@ function removeObjectRow(idx) {
         density="compact"
         placeholder="Chọn một hoặc nhiều..."
         hide-details
+        class="writing-wrap-select-chips"
         @update:model-value="updateValue"
       />
 
@@ -358,6 +364,7 @@ function removeObjectRow(idx) {
             color="primary"
             variant="tonal"
             closable
+            class="writing-wrap-chip"
             @click:close="removeTag(tIdx)"
           >
             {{ tag }}
@@ -389,6 +396,7 @@ function removeObjectRow(idx) {
             size="x-small"
             color="primary"
             variant="tonal"
+            class="flex-shrink-0"
           >
             {{ bipolarValue > 0 ? `+${bipolarValue}` : bipolarValue }}
           </VChip>

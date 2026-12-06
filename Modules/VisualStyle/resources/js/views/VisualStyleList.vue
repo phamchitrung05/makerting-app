@@ -563,12 +563,20 @@ function goToCreate() {
 }
 
 /*
- * CHỨC NĂNG: Thông báo tạm cho nút Chỉnh sửa khi trang Edit chưa được khởi tạo.
+ * CHỨC NĂNG: Điều hướng tới trang chỉnh sửa hồ sơ Visual Style theo ID.
  * INPUT: item (Object card hồ sơ).
  * OUTPUT: void.
  */
 function handleEditStyle(item) {
-  snackbar.info(`Trang chỉnh sửa hồ sơ "${item.name}" sẽ được kết nối ở bước tiếp theo.`)
+  const id = item?.id || item?._raw?.id
+  if (!id)
+    return
+
+  previewDialog.value = false
+  router.push({
+    name: 'admin-visual-style-visual-styles-edit-id',
+    params: { id: String(id) },
+  })
 }
 
 onMounted(async () => {

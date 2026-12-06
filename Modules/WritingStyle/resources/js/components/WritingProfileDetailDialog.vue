@@ -22,12 +22,6 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import avatar1 from '@images/avatars/avatar-1.png'
-import avatar2 from '@images/avatars/avatar-2.png'
-import avatar3 from '@images/avatars/avatar-3.png'
-import avatar4 from '@images/avatars/avatar-4.png'
-import avatar5 from '@images/avatars/avatar-5.png'
-import avatar6 from '@images/avatars/avatar-6.png'
 import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
@@ -61,7 +55,12 @@ const activeTab = ref('info') // 'info' | 'lab'
 const loadingDetail = ref(false)
 const detailedProfile = ref(null)
 
-const PERSONA_AVATARS = [avatar2, avatar1, avatar3, avatar4, avatar5, avatar6]
+const WRITING_EMBLEM_BY_TYPE = {
+  article: { icon: 'tabler-feather', color: 'primary' },
+  social_post: { icon: 'tabler-ballpen', color: 'info' },
+  video_script: { icon: 'tabler-writing', color: 'warning' },
+  email: { icon: 'tabler-pencil', color: 'success' },
+}
 
 const expandedDnaSections = reactive({})
 const expandedOverviewSections = reactive({
@@ -116,10 +115,10 @@ const FALLBACK_SECTIONS = {
 
 const currentProfile = computed(() => detailedProfile.value || props.profileItem || null)
 
-const personaAvatarUrl = computed(() => {
-  const idx = Number(currentProfile.value?.id || 0) % PERSONA_AVATARS.length
+const writingStyleEmblem = computed(() => {
+  const type = String(currentProfile.value?.content_type || '')
 
-  return PERSONA_AVATARS[idx] || avatar2
+  return WRITING_EMBLEM_BY_TYPE[type] || { icon: 'tabler-feather', color: 'primary' }
 })
 
 const statusMeta = computed(() => profileStatusMeta(currentProfile.value?.status))
@@ -783,21 +782,35 @@ function handleEdit() {
         no-gutters
         class="writing-detail-body"
       >
-        <!-- CỘT TRÁI (3/12): Avatar tượng trưng + 7 Trục DNA (cuộn riêng) -->
+        <!-- CỘT TRÁI (3/12): Biểu tượng văn phong + 7 Trục DNA (cuộn riêng) -->
         <VCol
           cols="12"
           md="3"
           class="pa-5 writing-detail-left"
         >
           <div class="d-flex flex-column gap-4">
-            <!-- Ảnh avatar tượng trưng cho văn phong -->
-            <div class="border rounded overflow-hidden">
-              <VImg
-                :src="personaAvatarUrl"
-                :alt="currentProfile.name"
-                :aspect-ratio="1"
-                cover
-              />
+            <!-- Biểu tượng đại diện cho văn phong -->
+            <div class="border rounded pa-6 d-flex flex-column align-center justify-center text-center style-emblem-box">
+              <VAvatar
+                :color="writingStyleEmblem.color"
+                variant="tonal"
+                size="76"
+                rounded
+                class="mb-3"
+              >
+                <VIcon
+                  :icon="writingStyleEmblem.icon"
+                  size="38"
+                />
+              </VAvatar>
+
+              <div class="text-subtitle-1 font-weight-medium text-truncate w-100">
+                {{ currentProfile.name }}
+              </div>
+              <div class="text-caption text-medium-emphasis mt-1">
+                {{ contentTypeLabel(currentProfile.content_type, contentTypes) }}
+                <span v-if="hasRealDna"> • {{ confidencePct }}% DNA</span>
+              </div>
             </div>
 
             <!-- 7 Trục DNA (thu gọn mặc định + nút collapse) -->
@@ -1956,6 +1969,10 @@ function handleEdit() {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.style-emblem-box {
+  background: radial-gradient(circle at top, rgba(var(--v-theme-primary), 0.08), transparent 72%);
 }
 
 .wrap-chip {

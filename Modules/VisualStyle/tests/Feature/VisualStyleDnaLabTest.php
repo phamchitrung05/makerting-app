@@ -555,5 +555,14 @@ class VisualStyleDnaLabTest extends TestCase
             ->assertJsonPath('data.image_preview.caption', 'Hoi An lanterns over river at dusk');
 
         $this->assertNotEmpty($showRes->json('data.image_preview.url'));
+
+        $steps = $showRes->json('data.steps') ?? [];
+        $executeStep = collect($steps)->firstWhere('id', 'execute');
+        $this->assertIsArray($executeStep);
+        $toolBranch = collect($executeStep['children'] ?? [])->firstWhere('id', 'tool-trace-1');
+        $this->assertIsArray($toolBranch);
+        $this->assertSame('Gọi Tool', $toolBranch['title']);
+        $this->assertSame('media.generate_image (1100ms)', $toolBranch['value']);
+        $this->assertSame('done', $toolBranch['status']);
     }
 }

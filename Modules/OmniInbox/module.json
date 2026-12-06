@@ -1,0 +1,11 @@
+{
+    "name": "OmniInbox",
+    "alias": "omniinbox",
+    "description": "Hộp thư tương tác tin nhắn 2 chiều đa nền tảng (Facebook Messenger, Zalo OA, Web Widget) kết hợp Live Chat & AI Agent.",
+    "keywords": [],
+    "priority": 45,
+    "providers": [
+        "Modules\\OmniInbox\\Providers\\OmniInboxServiceProvider"
+    ],
+    "files": []
+}

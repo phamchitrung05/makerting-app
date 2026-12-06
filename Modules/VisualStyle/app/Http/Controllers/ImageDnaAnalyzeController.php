@@ -68,7 +68,7 @@ class ImageDnaAnalyzeController extends Controller
      *
      * SIDE EFFECT:
      * - Không tạo `visual_styles` nếu không truyền `style_id`.
-     * - Tạo SystemTaskRun + đẩy AnalyzeVisualStyleJob lên queue `ai-media`.
+     * - Tạo SystemTaskRun + đẩy AnalyzeVisualStyleJob lên queue `ai-agent`.
      *
      * EXCEPTION/TRANSACTION:
      * - ValidationException (422) nếu style_id đã archived.

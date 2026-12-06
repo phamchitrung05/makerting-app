@@ -47,6 +47,7 @@ class AiAgent extends Model
     public const SCOPE_BLOG = 'blog';
     public const SCOPE_VIDEO = 'video';
     public const SCOPE_SOCIAL = 'social';
+    public const SCOPE_OMNI_INBOX = 'omni_inbox';
 
     public const MODULE_SCOPES = [
         self::SCOPE_GENERAL,
@@ -56,6 +57,7 @@ class AiAgent extends Model
         self::SCOPE_BLOG,
         self::SCOPE_VIDEO,
         self::SCOPE_SOCIAL,
+        self::SCOPE_OMNI_INBOX,
     ];
 
     /** Cột nguồn sinh slug qua `HasSlug`. */

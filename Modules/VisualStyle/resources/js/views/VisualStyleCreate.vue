@@ -32,14 +32,12 @@ import TaxonomyField from '@modules/Taxonomy/resources/js/components/TaxonomyFie
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import VisualDnaCard from '../components/VisualDnaCard.vue'
+import VisualStyleDnaTabsCard from '../components/VisualStyleDnaTabsCard.vue'
 import { useVisualStyleStore } from '../stores/visualStyle'
 import {
   buildClientPromptPreview,
   confidenceToPercent,
   createEmptyDna,
-  dnaFieldLabel,
-  dnaFieldOptions,
-  dnaSectionLabel,
   dnaValueLabel,
   hydrateDnaFromApi,
   serializeDnaForApi,
@@ -60,8 +58,6 @@ const DEFAULT_FORBIDDEN_SUGGESTIONS = ['Không watermark', 'Không biến dạng
 
 const formRef = ref(null)
 const nameInputRef = ref(null)
-const dnaSectionTab = ref('composition')
-const newHexInput = ref('')
 const justSaved = ref(false)
 
 // Trạng thái Slug (giống cơ chế WritingStyle để không ghi đè khi người dùng tự sửa).
@@ -101,31 +97,6 @@ const form = reactive({
 const dnaFields = computed(() => store.options?.dna_fields || {})
 const preserveSuggestions = computed(() => store.options?.subject_rule_suggestions?.preserve || DEFAULT_PRESERVE_SUGGESTIONS)
 const forbiddenSuggestions = computed(() => store.options?.subject_rule_suggestions?.forbidden || DEFAULT_FORBIDDEN_SUGGESTIONS)
-
-const sectionLabel = (section, fallback) => dnaSectionLabel(dnaFields.value, section, fallback)
-const fieldLabel = (section, field, fallback) => dnaFieldLabel(dnaFields.value, section, field, fallback)
-
-const compositionAngleOptions = computed(() => dnaFieldOptions(dnaFields.value, 'composition', 'camera_angle'))
-const compositionFramingOptions = computed(() => dnaFieldOptions(dnaFields.value, 'composition', 'framing_rule'))
-const compositionDofOptions = computed(() => dnaFieldOptions(dnaFields.value, 'composition', 'depth_of_field'))
-const compositionNegativeSpaceOptions = computed(() => dnaFieldOptions(dnaFields.value, 'composition', 'negative_space'))
-
-const cameraLensOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'lens_type'))
-const cameraMediumOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'shot_medium'))
-const cameraPhotographyStyleOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'photography_style'))
-const cameraPerspectiveOptions = computed(() => dnaFieldOptions(dnaFields.value, 'camera', 'perspective'))
-
-const lightingToneOptions = computed(() => dnaFieldOptions(dnaFields.value, 'lighting', 'tone'))
-const lightingKeyLightOptions = computed(() => dnaFieldOptions(dnaFields.value, 'lighting', 'key_light'))
-const lightingShadowStyleOptions = computed(() => dnaFieldOptions(dnaFields.value, 'lighting', 'shadow_style'))
-
-const environmentSettingOptions = computed(() => dnaFieldOptions(dnaFields.value, 'environment', 'setting'))
-const environmentAtmosphereOptions = computed(() => dnaFieldOptions(dnaFields.value, 'environment', 'atmosphere'))
-
-const colorTemperatureOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'temperature'))
-const colorContrastOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'contrast'))
-const colorGradeOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'grade'))
-const colorAestheticOptions = computed(() => dnaFieldOptions(dnaFields.value, 'color_mood', 'color_aesthetic'))
 
 const hasAnyCoreDna = computed(() => {
   const sections = ['composition', 'camera', 'lighting', 'environment', 'color_mood']
@@ -521,39 +492,6 @@ function toggleSuggestedTaxonomy(bucketKey, itemName) {
   form[bucketKey] = current.includes(clean)
     ? current.filter(item => item !== clean)
     : [...current, clean]
-}
-
-/*
- * CHỨC NĂNG: Thêm mã màu hex hợp lệ vào `form.dna.color_mood.palette_hex` (tối đa 6 màu).
- * INPUT: hexCandidate (string tùy chọn).
- * OUTPUT: void.
- */
-function addPaletteHex(hexCandidate) {
-  const source = typeof hexCandidate === 'string' ? hexCandidate : newHexInput.value
-  const raw = String(source || '').trim().toUpperCase()
-  const formatted = raw.startsWith('#') ? raw : `#${raw}`
-
-  if (!/^#[0-9A-F]{6}$/.test(formatted))
-    return snackbar.warning('Mã màu cần đúng định dạng #RRGGBB (ví dụ: #38BDF8).')
-
-  const current = form.dna.color_mood.palette_hex || []
-  if (current.includes(formatted))
-    return snackbar.info(`Mã màu ${formatted} đã có trong bảng màu.`)
-
-  if (current.length >= 6)
-    return snackbar.warning('Bảng màu DNA hỗ trợ tối đa 6 màu.')
-
-  form.dna.color_mood.palette_hex = [...current, formatted]
-  newHexInput.value = ''
-}
-
-/*
- * CHỨC NĂNG: Gỡ một mã màu khỏi bảng màu DNA.
- * INPUT: hex (string).
- * OUTPUT: void.
- */
-function removePaletteHex(hex) {
-  form.dna.color_mood.palette_hex = (form.dna.color_mood.palette_hex || []).filter(item => item !== hex)
 }
 
 /*
@@ -973,385 +911,12 @@ onBeforeUnmount(() => {
           </VCard>
 
           <!-- Card 3: 5 Phân vùng DNA thị giác + Quy tắc chủ thể -->
-          <VCard>
-            <VCardItem>
-              <VCardTitle class="text-subtitle-1 font-weight-medium">
-                Cấu hình 5 Phân vùng DNA thị giác
-              </VCardTitle>
-              <VCardSubtitle class="text-body-2">
-                Thiết lập chi tiết 5 phân vùng thị giác và quy tắc chủ thể dùng để sinh ảnh
-              </VCardSubtitle>
-            </VCardItem>
-
-            <VCardText>
-              <VTabs
-                v-model="dnaSectionTab"
-                show-arrows
-              >
-                <VTab value="composition">
-                  1. {{ sectionLabel('composition', 'Bố cục mặc định') }}
-                </VTab>
-                <VTab value="camera">
-                  2. {{ sectionLabel('camera', 'Ống kính & Chất ảnh') }}
-                </VTab>
-                <VTab value="lighting">
-                  3. {{ sectionLabel('lighting', 'Ánh sáng') }}
-                </VTab>
-                <VTab value="environment">
-                  4. {{ sectionLabel('environment', 'Bối cảnh') }}
-                </VTab>
-                <VTab value="color_mood">
-                  5. {{ sectionLabel('color_mood', 'Màu sắc & Hơi hướng ảnh') }}
-                </VTab>
-                <VTab value="rules">
-                  6. Quy tắc chủ thể
-                </VTab>
-              </VTabs>
-
-              <VDivider class="my-4" />
-
-              <VWindow v-model="dnaSectionTab">
-                <!-- 1. Composition -->
-                <VWindowItem value="composition">
-                  <VRow>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.composition.framing_rule"
-                        :label="fieldLabel('composition', 'framing_rule', 'Quy tắc khung hình')"
-                        :items="compositionFramingOptions"
-                        clearable
-                        placeholder="Chọn quy tắc khung hình"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.composition.depth_of_field"
-                        :label="fieldLabel('composition', 'depth_of_field', 'Độ sâu trường ảnh')"
-                        :items="compositionDofOptions"
-                        clearable
-                        placeholder="Chọn độ sâu trường ảnh"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.composition.camera_angle"
-                        :label="fieldLabel('composition', 'camera_angle', 'Góc máy mặc định')"
-                        :items="compositionAngleOptions"
-                        clearable
-                        placeholder="Chọn góc máy mặc định"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.composition.negative_space"
-                        :label="fieldLabel('composition', 'negative_space', 'Khoảng trống bố cục')"
-                        :items="compositionNegativeSpaceOptions"
-                        clearable
-                        placeholder="Chọn khoảng trống bố cục"
-                      />
-                    </VCol>
-                  </VRow>
-
-                  <div class="text-caption text-medium-emphasis mt-3">
-                    Các thông số bố cục này là mặc định của DNA — có thể bỏ trống để đổi tự do hoặc ghi đè khi tạo ảnh mới.
-                  </div>
-                </VWindowItem>
-
-                <!-- 2. Camera -->
-                <VWindowItem value="camera">
-                  <VRow>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.camera.photography_style"
-                        :label="fieldLabel('camera', 'photography_style', 'Thể loại nhiếp ảnh')"
-                        :items="cameraPhotographyStyleOptions"
-                        clearable
-                        placeholder="Du lịch di sản / Đường phố / Sản phẩm"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.camera.shot_medium"
-                        :label="fieldLabel('camera', 'shot_medium', 'Chất liệu ảnh')"
-                        :items="cameraMediumOptions"
-                        clearable
-                        placeholder="Ảnh thật / Phim analog / Tạp chí"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.camera.lens_type"
-                        :label="fieldLabel('camera', 'lens_type', 'Ống kính / Tiêu cự')"
-                        :items="cameraLensOptions"
-                        clearable
-                        placeholder="Chọn ống kính"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.camera.perspective"
-                        :label="fieldLabel('camera', 'perspective', 'Khoảng cách chụp mặc định')"
-                        :items="cameraPerspectiveOptions"
-                        clearable
-                        placeholder="Chọn khoảng cách chụp"
-                      />
-                    </VCol>
-                  </VRow>
-
-                  <div class="text-caption text-medium-emphasis mt-3">
-                    Thể loại, ống kính và khoảng cách chụp là mặc định của DNA — có thể bỏ trống hoặc chọn ghi đè khi tạo ảnh mới.
-                  </div>
-                </VWindowItem>
-
-                <!-- 3. Lighting -->
-                <VWindowItem value="lighting">
-                  <VRow>
-                    <VCol
-                      cols="12"
-                      md="4"
-                    >
-                      <AppSelect
-                        v-model="form.dna.lighting.tone"
-                        :label="fieldLabel('lighting', 'tone', 'Tông ánh sáng')"
-                        :items="lightingToneOptions"
-                        clearable
-                        placeholder="Chọn tông ánh sáng"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="4"
-                    >
-                      <AppSelect
-                        v-model="form.dna.lighting.key_light"
-                        :label="fieldLabel('lighting', 'key_light', 'Nguồn sáng chính')"
-                        :items="lightingKeyLightOptions"
-                        clearable
-                        placeholder="Chọn nguồn sáng"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="4"
-                    >
-                      <AppSelect
-                        v-model="form.dna.lighting.shadow_style"
-                        :label="fieldLabel('lighting', 'shadow_style', 'Kiểu bóng đổ')"
-                        :items="lightingShadowStyleOptions"
-                        clearable
-                        placeholder="Chọn kiểu bóng đổ"
-                      />
-                    </VCol>
-                  </VRow>
-                </VWindowItem>
-
-                <!-- 4. Environment -->
-                <VWindowItem value="environment">
-                  <VRow>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.environment.setting"
-                        :label="fieldLabel('environment', 'setting', 'Môi trường bối cảnh')"
-                        :items="environmentSettingOptions"
-                        clearable
-                        placeholder="Chọn môi trường"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.environment.atmosphere"
-                        :label="fieldLabel('environment', 'atmosphere', 'Bầu không khí')"
-                        :items="environmentAtmosphereOptions"
-                        clearable
-                        placeholder="Chọn không khí"
-                      />
-                    </VCol>
-                    <VCol cols="12">
-                      <AppTextarea
-                        v-model="form.dna.environment.backdrop"
-                        :label="fieldLabel('environment', 'backdrop', 'Mô tả hậu cảnh')"
-                        placeholder="Ví dụ: Nền studio xám đậm bề mặt lì, có ánh phản chiếu xanh dịu phía sau..."
-                        rows="2"
-                      />
-                    </VCol>
-                  </VRow>
-                </VWindowItem>
-
-                <!-- 5. Color & Mood -->
-                <VWindowItem value="color_mood">
-                  <VRow>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.color_mood.color_aesthetic"
-                        :label="fieldLabel('color_mood', 'color_aesthetic', 'Hơi hướng màu ảnh')"
-                        :items="colorAestheticOptions"
-                        clearable
-                        placeholder="Cổ kính hoài niệm / Phim cổ điển / Hiện đại"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.color_mood.temperature"
-                        :label="fieldLabel('color_mood', 'temperature', 'Nhiệt độ màu')"
-                        :items="colorTemperatureOptions"
-                        clearable
-                        placeholder="Chọn nhiệt độ"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.color_mood.contrast"
-                        :label="fieldLabel('color_mood', 'contrast', 'Độ tương phản')"
-                        :items="colorContrastOptions"
-                        clearable
-                        placeholder="Chọn tương phản"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppSelect
-                        v-model="form.dna.color_mood.grade"
-                        :label="fieldLabel('color_mood', 'grade', 'Grade màu')"
-                        :items="colorGradeOptions"
-                        clearable
-                        placeholder="Chọn color grade"
-                      />
-                    </VCol>
-
-                    <VCol cols="12">
-                      <div class="d-flex align-end gap-3 mb-3">
-                        <AppTextField
-                          v-model="newHexInput"
-                          :label="`Thêm mã màu ${fieldLabel('color_mood', 'palette_hex', 'Bảng màu')} (#RRGGBB)`"
-                          placeholder="#38BDF8"
-                          class="flex-grow-1"
-                          @keyup.enter="addPaletteHex"
-                        />
-                        <VBtn
-                          variant="tonal"
-                          color="primary"
-                          prepend-icon="tabler-plus"
-                          @click="addPaletteHex"
-                        >
-                          Thêm
-                        </VBtn>
-                      </div>
-
-                      <div class="text-caption text-medium-emphasis mb-2">
-                        Bảng màu hiện tại ({{ form.dna.color_mood.palette_hex.length }}/6 — bấm × để gỡ):
-                      </div>
-                      <div class="d-flex flex-wrap gap-2">
-                        <VChip
-                          v-for="hex in form.dna.color_mood.palette_hex"
-                          :key="hex"
-                          size="small"
-                          variant="tonal"
-                          color="secondary"
-                          closable
-                          @click:close="removePaletteHex(hex)"
-                        >
-                          <span
-                            class="hex-dot me-2"
-                            :style="{ backgroundColor: hex }"
-                          />
-                          {{ hex }}
-                        </VChip>
-                        <span
-                          v-if="!form.dna.color_mood.palette_hex.length"
-                          class="text-caption text-disabled"
-                        >
-                          Chưa chọn mã màu nào
-                        </span>
-                      </div>
-                    </VCol>
-                  </VRow>
-                </VWindowItem>
-
-                <!-- 6. Subject rules & Style constraints -->
-                <VWindowItem value="rules">
-                  <VRow>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppCombobox
-                        v-model="form.dna.subject_rules.preserve"
-                        label="Yếu tố cần bảo toàn"
-                        :items="preserveSuggestions"
-                        multiple
-                        chips
-                        closable-chips
-                        placeholder="Chọn hoặc gõ tiếng Việt rồi Enter"
-                      />
-                    </VCol>
-                    <VCol
-                      cols="12"
-                      md="6"
-                    >
-                      <AppCombobox
-                        v-model="form.dna.subject_rules.forbidden"
-                        label="Yếu tố cấm xuất hiện"
-                        :items="forbiddenSuggestions"
-                        multiple
-                        chips
-                        closable-chips
-                        placeholder="Chọn hoặc gõ tiếng Việt rồi Enter"
-                      />
-                    </VCol>
-                    <VCol cols="12">
-                      <AppTextarea
-                        v-model="form.dna.style_constraints"
-                        label="Ràng buộc chất ảnh tổng thể"
-                        placeholder="Mô tả 2–3 câu tiếng Việt về chất liệu bề mặt, cách xử lý sáng tối, độ chi tiết và sắc thái tổng thể cần giữ nhất quán..."
-                        rows="2"
-                      />
-                    </VCol>
-                  </VRow>
-                </VWindowItem>
-              </VWindow>
-            </VCardText>
-          </VCard>
+          <VisualStyleDnaTabsCard
+            v-model="form.dna"
+            :dna-fields="dnaFields"
+            :preserve-suggestions="preserveSuggestions"
+            :forbidden-suggestions="forbiddenSuggestions"
+          />
         </VCol>
 
         <!-- Cột phải: Thẻ xem trước trực tiếp & Xuất bản -->
@@ -1423,13 +988,3 @@ onBeforeUnmount(() => {
     </VForm>
   </div>
 </template>
-
-<style scoped>
-.hex-dot {
-  display: inline-block;
-  inline-size: 12px;
-  block-size: 12px;
-  border-radius: 50%;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-</style>

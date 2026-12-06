@@ -221,7 +221,7 @@ class VisualStyleApiTest extends TestCase
             'taskable_id' => (string) $asset->id,
         ]);
 
-        Queue::assertPushedOn('ai-media', AnalyzeVisualStyleJob::class, function (AnalyzeVisualStyleJob $job) use ($asset, $taskRunId) {
+        Queue::assertPushedOn('ai-agent', AnalyzeVisualStyleJob::class, function (AnalyzeVisualStyleJob $job) use ($asset, $taskRunId) {
             return $job->visualStyleId === null
                 && $job->taskRunId === $taskRunId
                 && $job->referenceMediaId === $asset->id;

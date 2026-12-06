@@ -64,6 +64,7 @@ return [
 
     /* Giới hạn kích thước ảnh tham chiếu và context nạp vào Vision Agent. */
     'analysis' => [
+        'queue'               => env('VISUAL_STYLE_QUEUE', 'ai-agent'),
         'max_reference_bytes' => 8 * 1024 * 1024, // 8 MB
         'max_context_chars'   => 40000,           // giới hạn ký tự đầu vào Agent
         'retention_days'      => 0,               // dna lưu vĩnh viễn trên visual_styles

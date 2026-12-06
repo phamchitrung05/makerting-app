@@ -25,6 +25,10 @@ export default [
         title: 'Chung',
         to: 'admin-settings-general',
       },
+      {
+        title: 'Omni Inbox',
+        to: 'admin-settings-omni-inbox',
+      },
     ],
   },
 ]

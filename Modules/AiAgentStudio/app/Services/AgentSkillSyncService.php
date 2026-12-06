@@ -112,6 +112,7 @@ class AgentSkillSyncService
             'youtubeintelligence', 'youtube' => AiAgent::SCOPE_YOUTUBE,
             'videostudio', 'video' => AiAgent::SCOPE_VIDEO,
             'socialpublisher', 'social' => AiAgent::SCOPE_SOCIAL,
+            'omniinbox', 'omni_inbox' => AiAgent::SCOPE_OMNI_INBOX,
             'blog' => AiAgent::SCOPE_BLOG,
             default => AiAgent::SCOPE_GENERAL,
         };

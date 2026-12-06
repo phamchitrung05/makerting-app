@@ -5,22 +5,22 @@
   =====================================================================
 
   - Khi chưa có dữ liệu DNA thật (`!dna`): 9 tab giữ trạng thái rỗng kèm
-    icon AI để người dùng nạp mẫu và bấm Chạy Agent.
+  icon AI để người dùng nạp mẫu và bấm Chạy Agent.
   - Khi đang chạy AI (`analyzing === true`): hiển thị trạng thái đang giải mã.
   - Khi có dữ liệu thật (`dna` từ API hoặc `AnalyzeWritingProfileJob`):
-    + Tab `overview`: Chân dung thật (`style_summary`, `author_role`, `traits`),
-      Radar SVG động (`computeRadarChartData`), Chỉ số phong cách thật,
-      Thông số định lượng PHP thật (`metrics`), Từ khóa nổi bật thật,
-      Ví dụ trích dẫn thật (`style_anchors` + `evidence`) & Quy tắc giữ giọng.
-    + 7 Tab DNA (`persona_stance` .. `guardrails_anchors`): Tự động render từ
-      `blueprint.sections` qua `DnaFieldRenderer.vue`, cho phép chỉnh tay
-      vào `overrides_json` hoặc chỉ đọc (`readonly`).
-    + Tab `evidence`: Kịch bản theo kênh (`channel_adaptations`) &
-      danh sách trích dẫn nguyên văn (`evidence[]`) đã kiểm chứng.
+  + Tab `overview`: Chân dung thật (`style_summary`, `author_role`, `traits`),
+  Radar SVG động (`computeRadarChartData`), Chỉ số phong cách thật,
+  Thông số định lượng PHP thật (`metrics`), Từ khóa nổi bật thật,
+  Ví dụ trích dẫn thật (`style_anchors` + `evidence`) & Quy tắc giữ giọng.
+  + 7 Tab DNA (`persona_stance` .. `guardrails_anchors`): Tự động render từ
+  `blueprint.sections` qua `DnaFieldRenderer.vue`, cho phép chỉnh tay
+  vào `overrides_json` hoặc chỉ đọc (`readonly`).
+  + Tab `evidence`: Kịch bản theo kênh (`channel_adaptations`) &
+  danh sách trích dẫn nguyên văn (`evidence[]`) đã kiểm chứng.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : dna, overrides, metrics, blueprint, profileName, contentTypeLabel,
-            warnings, analyzing, readonly.
+  warnings, analyzing, readonly.
   - OUTPUT: Emit `update:overrides` khi người dùng tinh chỉnh field DNA.
   =====================================================================
 -->
@@ -39,6 +39,7 @@ import {
   writingConfidenceToPercent,
 } from '../utils/writingDna'
 import DnaFieldRenderer from './DnaFieldRenderer.vue'
+import '../styles/writingChips.css'
 
 const props = defineProps({
   dna: {
@@ -176,6 +177,7 @@ const displayConfidencePct = computed(() => {
 
 const displayPersonaTraits = computed(() => {
   const tags = readExtraFieldValue(props.dna, 'tag_suggestions', blueprintExtraFields.value.tag_suggestions, props.overrides)
+
   const attitude = readSectionFieldValue(
     props.dna,
     'tone_emotion',
@@ -266,6 +268,7 @@ const displayExamples = computed(() => {
   }
 
   const evidences = Array.isArray(props.dna?.evidence) ? props.dna.evidence : []
+
   evidences.slice(0, 4).forEach((ev, idx) => {
     if (ev?.excerpt && !items.some(i => i.excerpt === ev.excerpt)) {
       items.push({
@@ -403,6 +406,7 @@ function addKeyword() {
           :color="hasRealDna && !analyzing ? 'success' : 'primary'"
           variant="tonal"
           :prepend-icon="hasRealDna && !analyzing ? 'tabler-circle-check' : 'tabler-sparkles'"
+          class="flex-shrink-0 writing-wrap-chip"
         >
           <template v-if="analyzing">
             Đang phân tích
@@ -549,7 +553,10 @@ function addKeyword() {
                       />
                     </VAvatar>
 
-                    <div class="flex-grow-1">
+                    <div
+                      class="flex-grow-1"
+                      style="min-inline-size: 0;"
+                    >
                       <div class="d-flex align-center flex-wrap gap-2 mb-1">
                         <span class="text-subtitle-1 font-weight-medium">
                           {{ displayPersonaName }}
@@ -558,6 +565,7 @@ function addKeyword() {
                           size="x-small"
                           color="primary"
                           variant="tonal"
+                          class="writing-wrap-chip"
                         >
                           {{ displayPersonaBadge }}
                         </VChip>
@@ -580,6 +588,7 @@ function addKeyword() {
                     size="x-small"
                     color="primary"
                     variant="tonal"
+                    class="writing-wrap-chip"
                   >
                     {{ trait }}
                   </VChip>
@@ -826,6 +835,7 @@ function addKeyword() {
                     size="x-small"
                     color="primary"
                     variant="tonal"
+                    class="writing-wrap-chip"
                   >
                     {{ kw }}
                   </VChip>
@@ -836,7 +846,7 @@ function addKeyword() {
                     variant="tonal"
                     color="secondary"
                     prepend-icon="tabler-plus"
-                    class="cursor-pointer"
+                    class="cursor-pointer flex-shrink-0"
                     @click="addKeyword"
                   >
                     Thêm
@@ -883,7 +893,7 @@ function addKeyword() {
                       size="x-small"
                       :color="activeExampleId === ex.id ? 'primary' : 'secondary'"
                       :variant="activeExampleId === ex.id ? 'flat' : 'tonal'"
-                      class="cursor-pointer"
+                      class="cursor-pointer writing-wrap-chip"
                       @click="activeExampleId = ex.id"
                     >
                       {{ ex.label }}
@@ -1076,6 +1086,7 @@ function addKeyword() {
                   size="x-small"
                   color="success"
                   variant="tonal"
+                  class="flex-shrink-0"
                 >
                   {{ ev.id }}
                 </VChip>

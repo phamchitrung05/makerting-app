@@ -13,7 +13,7 @@ use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Job giải mã DNA ảnh trên queue `ai-media`.
+ * CHỨC NĂNG FILE: Job giải mã DNA ảnh qua AiAgentStudio trên queue `ai-agent`.
  * =====================================================================
  *
  * Hỗ trợ 2 chế độ:
@@ -28,7 +28,7 @@ use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
  * đang chạy và ném lại để worker retry; hook failed() chốt thất bại cuối cùng.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): gắn queue ai-media, timeout/tries và afterCommit().
+ * - __construct(): gắn queue `visualstyle.analysis.queue` (mặc định `ai-agent`), timeout/tries và afterCommit().
  * - handle(): markRunning -> analyzer->analyzeMedia -> complete/fail.
  * - failed(): chốt trạng thái thất bại khi job hết lượt retry.
  *
@@ -41,10 +41,10 @@ class AnalyzeVisualStyleJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Timeout 300s (khớp config/queue.php ai-media). */
+    /** Timeout 300s (khớp config/queue.php ai-agent). */
     public int $timeout = 300;
 
-    /** tries=2 theo config ai-media. */
+    /** tries=2 theo config visualstyle.analysis.job.tries. */
     public int $tries = 2;
 
     /**
@@ -70,7 +70,7 @@ class AnalyzeVisualStyleJob implements ShouldQueue
         $this->tries = (int) config('visualstyle.analysis.job.tries', 2);
 
         $this->afterCommit();
-        $this->onQueue('ai-media');
+        $this->onQueue((string) config('visualstyle.analysis.queue', 'ai-agent'));
     }
 
     /**

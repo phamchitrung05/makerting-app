@@ -25,8 +25,8 @@ return [
     /* Giới hạn upload mặc định (bytes) — override bằng option 'max_bytes'. */
     'max_upload_bytes' => 50 * 1024 * 1024,
 
-    /* Queue xử lý tác vụ gọi AI tạo ảnh chạy nền (default để Dev dùng chung queue:listen). */
-    'ai_image_queue' => env('MEDIA_AI_IMAGE_QUEUE', 'default'),
+    /* Queue xử lý tác vụ AI media / tạo ảnh chạy nền qua Media. */
+    'ai_image_queue' => env('MEDIA_AI_IMAGE_QUEUE', 'ai-media'),
 
     /* Thời gian tối đa (giây) cho mỗi GenerateAiImageJob (đồng bộ --timeout ở worker & UI polling). */
     'ai_image_timeout' => max(1, (int) (env('MEDIA_AI_IMAGE_TIMEOUT') ?: 360)),

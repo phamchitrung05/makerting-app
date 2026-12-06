@@ -436,6 +436,7 @@
     "toWritingSlugFallback": true,
     "writingConfidenceToPercent": true,
     "computeRadarChartData": true,
-    "resolvePlatformVisual": true
+    "resolvePlatformVisual": true,
+    "useOmniInboxStore": true
   }
 }

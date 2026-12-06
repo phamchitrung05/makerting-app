@@ -1,0 +1,68 @@
+/*
+ * =====================================================================
+ * CHỨC NĂNG FILE: Quy tắc CSS dùng chung giúp VChip và chip bên trong
+ * AppSelect / AppCombobox trong module WritingStyle xuống dòng đầy đủ,
+ * không bị cắt câu hay mất chữ khi nội dung dài.
+ * =====================================================================
+ */
+
+.v-chip.writing-wrap-chip {
+  block-size: auto !important;
+  min-block-size: var(--v-chip-height, 24px);
+  max-inline-size: 100%;
+  border-radius: 14px;
+  padding-block: 4px;
+  white-space: normal;
+}
+
+.v-chip.v-chip--size-x-small.writing-wrap-chip {
+  border-radius: 12px;
+  padding-block: 3px;
+}
+
+.v-chip.writing-wrap-chip .v-chip__content {
+  line-height: 1.35;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.v-chip.writing-wrap-chip .v-chip__prepend,
+.v-chip.writing-wrap-chip .v-chip__append,
+.v-chip.writing-wrap-chip .v-chip__close {
+  flex-shrink: 0;
+}
+
+.writing-wrap-select-chips .v-select__selection,
+.writing-wrap-select-chips .v-combobox__selection {
+  block-size: auto !important;
+  max-inline-size: 100%;
+  margin-block: 2px;
+}
+
+.writing-wrap-select-chips .v-select__selection .v-chip,
+.writing-wrap-select-chips .v-combobox__selection .v-chip {
+  block-size: auto !important;
+  min-block-size: var(--v-chip-height, 24px);
+  max-inline-size: 100%;
+  border-radius: 14px;
+  padding-block: 4px;
+  white-space: normal;
+}
+
+.writing-wrap-select-chips .v-select__selection .v-chip__content,
+.writing-wrap-select-chips .v-combobox__selection .v-chip__content,
+.writing-wrap-select-chips .v-select__selection-text,
+.writing-wrap-select-chips .v-combobox__selection-text {
+  line-height: 1.35;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.writing-wrap-select-chips .v-select__selection .v-chip__close,
+.writing-wrap-select-chips .v-combobox__selection .v-chip__close {
+  flex-shrink: 0;
+}

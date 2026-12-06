@@ -14,5 +14,6 @@
     "VideoStudio": true,
     "Blog": true,
     "ContentPlanner": true,
-    "SocialPublisher": true
+    "SocialPublisher": true,
+    "OmniInbox": true
 }

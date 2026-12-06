@@ -1,0 +1,28 @@
+{
+    "name": "makerting/omniinbox",
+    "description": "Tầng 3 — Hộp thư tương tác tin nhắn 2 chiều đa nền tảng (Facebook Messenger, Zalo OA, Web Widget).",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\OmniInbox\\": "app/",
+            "Modules\\OmniInbox\\Database\\Factories\\": "database/factories/",
+            "Modules\\OmniInbox\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\OmniInbox\\Tests\\": "tests/"
+        }
+    }
+}

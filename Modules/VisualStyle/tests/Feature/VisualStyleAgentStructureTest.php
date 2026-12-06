@@ -149,7 +149,14 @@ class VisualStyleAgentStructureTest extends TestCase
         /** @var AgentSkillSyncService $skillSync */
         $skillSync = app(AgentSkillSyncService::class);
         $skillSummary = $skillSync->syncAll();
-        $this->assertSame(1, $skillSummary['created']);
+        $this->assertGreaterThanOrEqual(1, $skillSummary['created']);
+        $this->assertSame(
+            1,
+            AiAgentSkill::query()
+                ->where('module_scope', AiAgent::SCOPE_VISUAL_STYLE)
+                ->where('is_system', true)
+                ->count()
+        );
         $this->assertDatabaseHas('ai_agent_skills', [
             'code' => LandscapePhotographySkill::CODE,
             'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
@@ -166,7 +173,14 @@ class VisualStyleAgentStructureTest extends TestCase
         $syncService = app(AgentPresetSyncService::class);
         $summary = $syncService->syncAll();
 
-        $this->assertSame(2, $summary['created']);
+        $this->assertGreaterThanOrEqual(2, $summary['created']);
+        $this->assertSame(
+            2,
+            AiAgent::query()
+                ->where('module_scope', AiAgent::SCOPE_VISUAL_STYLE)
+                ->where('is_system', true)
+                ->count()
+        );
         $this->assertDatabaseHas('ai_agents', [
             'code' => VisualStyleDnaAnalyzerPreset::CODE,
             'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
