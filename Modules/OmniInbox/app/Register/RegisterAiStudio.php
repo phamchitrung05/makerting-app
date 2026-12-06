@@ -18,9 +18,37 @@ use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
  * CHỨC NĂNG FILE: Đăng ký Tools, Skill và Agent Preset của OmniInbox vào
  * AiAgentStudio một cách an toàn (`class_exists` / `$app->bound`).
  * =====================================================================
+ *
+ * Bảo đảm OmniInbox giao tiếp với `Modules/AiAgentStudio` qua Registry
+ * mà không gây lỗi phụ thuộc khi module AI chưa bật hoặc đang test cô lập.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - register(Container $app): đăng ký 3 Tools, 1 Skill và 1 Preset vào registries.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Laravel `Container $app`.
+ * - OUTPUT: void; side effect: đưa Tools, `SalesConsultationSkill`, `SalesConsultantPreset`
+ *           vào `AgentToolRegistryContract`, `AgentSkillRegistryContract`, `AgentPresetRegistry`.
+ * =====================================================================
  */
 class RegisterAiStudio implements ModuleRegistrarContract
 {
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đăng ký toàn bộ AI artifacts của OmniInbox vào AiAgentStudio.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $app: Container ứng dụng Laravel.
+     *
+     * OUTPUT:
+     * - void.
+     *
+     * SIDE EFFECT:
+     * - Đăng ký `GetConversationContextTool`, `SearchApprovedQaTool`, `EscalateToStaffTool`,
+     *   `SalesConsultationSkill` và `SalesConsultantPreset`.
+     * =====================================================================
+     */
     public function register(Container $app): void
     {
         if ($app->bound(AgentToolRegistryContract::class)) {

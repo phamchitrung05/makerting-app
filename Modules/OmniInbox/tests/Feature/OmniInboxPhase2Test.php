@@ -55,10 +55,41 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Feature test Phase 2 module OmniInbox (Settings 3 tầng,
+ * AI Agent tư vấn 24/7, Tools, Debounce Job và API duyệt bản nháp AI).
+ * =====================================================================
+ *
+ * Kiểm chứng toàn bộ luồng AI Agent Studio tích hợp `WritingStyle`, `VisualStyle`,
+ * `TaskCenter`, cơ chế debounce chống trùng, chuyển chế độ `ai_draft` / `ai_auto` /
+ * `human_takeover` và vòng đời tạo/sửa/duyệt/hủy bản nháp AI.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - setUp(): dọn cache permission, chạy settings migration và tạo quyền settings.omni_inbox.*.
+ * - adminUser(array $permissions): tạo tài khoản Admin gắn quyền test.
+ * - makeUsableWritingProfile(string $name): tạo WritingProfile mẫu khả dụng.
+ * - makeUsableVisualStyle(string $name): tạo VisualStyle mẫu khả dụng.
+ * - test_omni_inbox_settings_registers_and_supports_3_tier_inheritance(): test Settings API & kế thừa 3 tầng.
+ * - test_registers_ai_preset_skill_tools_and_task_center_adapters(): test đăng ký Preset/Skill/Tools/TaskCenter.
+ * - test_tools_read_context_search_won_qa_and_escalate_to_staff(): test 3 AI tools nội bộ.
+ * - test_inbound_ingest_dispatches_debounce_job_and_guards_stale_tokens(): test debounce & guard token cũ.
+ * - test_orchestrator_uses_settings_styles_and_handles_draft_auto_and_window_guard(): test orchestrator & cửa sổ 24h.
+ * - test_ai_assist_endpoints_generate_approve_with_edit_and_discard(): test API tạo/sửa-duyệt/hủy bản nháp AI.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Mock `AgentStudioRunner`, `Http::fake`, `Queue::fake`, `Event::fake`, Sanctum user.
+ * - OUTPUT: PHPUnit assertions xác minh toàn bộ luồng Phase 2 OmniInbox.
+ * =====================================================================
+ */
 class OmniInboxPhase2Test extends TestCase
 {
     use RefreshDatabase;
 
+    /**
+     * CHỨC NĂNG: Thiết lập permission và migrate bảng settings của OmniInbox trước mỗi test case.
+     * INPUT: không. OUTPUT: void.
+     */
     protected function setUp(): void
     {
         parent::setUp();
@@ -72,6 +103,10 @@ class OmniInboxPhase2Test extends TestCase
         }
     }
 
+    /**
+     * CHỨC NĂNG: Tạo user quản trị gắn tập quyền test được chỉ định.
+     * INPUT: array<int, string> $permissions. OUTPUT: User.
+     */
     private function adminUser(array $permissions = ['settings.omni_inbox.view', 'settings.omni_inbox.manage']): User
     {
         $user = User::query()->create([
@@ -84,6 +119,10 @@ class OmniInboxPhase2Test extends TestCase
         return $user;
     }
 
+    /**
+     * CHỨC NĂNG: Tạo bản ghi `WritingProfile` active phục vụ test tiêm giọng văn vào AI Agent.
+     * INPUT: string $name. OUTPUT: WritingProfile.
+     */
     private function makeUsableWritingProfile(string $name = 'Giọng Malibu Gần Gũi'): WritingProfile
     {
         return WritingProfile::query()->create([
@@ -111,6 +150,10 @@ class OmniInboxPhase2Test extends TestCase
         ]);
     }
 
+    /**
+     * CHỨC NĂNG: Tạo bản ghi `VisualStyle` active phục vụ test tiêm phong cách ảnh vào AI Agent.
+     * INPUT: string $name. OUTPUT: VisualStyle.
+     */
     private function makeUsableVisualStyle(string $name = 'Mockup Studio Sáng'): VisualStyle
     {
         return VisualStyle::query()->create([
@@ -124,6 +167,10 @@ class OmniInboxPhase2Test extends TestCase
         ]);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng `OmniInboxSettings` đăng ký vào SettingsRegistry, lưu qua API và kế thừa 3 tầng.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_omni_inbox_settings_registers_and_supports_3_tier_inheritance(): void
     {
         $admin = $this->adminUser();
@@ -181,6 +228,10 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertSame($writingConv->id, $config->defaultWritingProfileId($channelOverride, $convOverride));
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng OmniInbox đăng ký đủ 3 Tools, Skill, Preset vào AiAgentStudio và 2 Adapters vào TaskCenter.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_registers_ai_preset_skill_tools_and_task_center_adapters(): void
     {
         $toolRegistry = app(AgentToolRegistryContract::class);
@@ -213,6 +264,10 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertContains('media.generate_image', $agent->enabled_tools_json);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng 3 tools (`GetConversationContextTool`, `SearchApprovedQaTool`, `EscalateToStaffTool`).
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_tools_read_context_search_won_qa_and_escalate_to_staff(): void
     {
         Event::fake([ConversationEscalated::class]);
@@ -293,6 +348,10 @@ class OmniInboxPhase2Test extends TestCase
         Event::assertDispatched(ConversationEscalated::class);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng `InboundMessageIngestService` đẩy `ProcessInboundDebounceJob` và orchestrator bỏ qua token cũ/takeover.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_inbound_ingest_dispatches_debounce_job_and_guards_stale_tokens(): void
     {
         Queue::fake();
@@ -338,6 +397,10 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertSame('human_takeover', $result2['reason']);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng `ConversationAiOrchestrator` tiêm Writing/Visual Style, lưu nháp, gửi `ai_auto` và hạ về nháp khi quá 24h.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_orchestrator_uses_settings_styles_and_handles_draft_auto_and_window_guard(): void
     {
         $admin = $this->adminUser();
@@ -436,6 +499,10 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertTrue((bool) ($resExpired['draft_meta']['outside_reply_window'] ?? false));
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng các API `/ai-draft/generate`, `/ai-draft/approve` (kèm chỉnh sửa) và `DELETE /ai-draft`.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_ai_assist_endpoints_generate_approve_with_edit_and_discard(): void
     {
         Queue::fake();

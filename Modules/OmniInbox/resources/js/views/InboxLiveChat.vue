@@ -2,9 +2,24 @@
   =====================================================================
   CHỨC NĂNG FILE: Trang Hộp thư trực tuyến 3 cột (Unified Live Chat UI).
   =====================================================================
-  - Cột trái: Danh sách hội thoại (tìm kiếm, lọc kênh, lọc chưa đọc, polling 4s).
-  - Cột giữa: Luồng tin nhắn + trạng thái gửi + khung soạn trả lời text/ảnh.
-  - Cột phải: Thông tin CRM khách hàng, cửa sổ 24h Meta Messenger, AI Mode.
+
+  Cung cấp giao diện trực chat đa kênh kết nối API thực tế (`useOmniInboxStore`):
+  - Cột trái: Danh sách hội thoại (tìm kiếm debounce 300ms, lọc kênh, lọc chưa đọc, polling 4s).
+  - Cột giữa: Luồng tin nhắn + thẻ duyệt/chỉnh sửa Bản nháp AI + khung soạn text/ảnh từ MediaPickerDialog.
+  - Cột phải: Thông tin CRM khách hàng, cửa sổ 24h Meta Messenger, AI Mode, Writing/Visual Style.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - activeConv / messages / replyWindow / draftAttachments: dữ liệu reactive của hội thoại đang mở.
+  - buildFilterParams() / loadConversations() / selectConversation(): tải & chọn hội thoại kèm reset unread.
+  - handleSend() / handleRetry(): gửi tin nhắn text/ảnh và gửi lại tin lỗi.
+  - handleGenerateDraft() / handleApproveDraft() / handleDiscardDraft(): quy trình Bản nháp AI.
+  - updateConversationField() / saveCustomerCrm(): cập nhật cấu hình AI và CRM khách hàng.
+  - onMediaSelected() / formatTime() / deliveryIcon() / schedulePoll() / scrollToBottom(): tiện ích UI & polling.
+  - watcher activeConv.pending_ai_draft_text / bộ lọc / searchQuery: đồng bộ nháp & tự làm mới danh sách.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : Dữ liệu realtime từ `useOmniInboxStore` (`conversations`, `activeConversation`, `options`, `channels`).
+  - OUTPUT: UI Live Chat 3 cột tương tác API OmniInbox và điều hướng sang Quản lý kênh.
   =====================================================================
 -->
 <script setup>
@@ -101,6 +116,15 @@ watch(() => activeConv.value?.pending_ai_draft_text, val => {
     draftText.value = val || ''
 }, { immediate: true })
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Gom tham số lọc hội thoại gửi lên API danh sách.
+ * =====================================================================
+ *
+ * INPUT: không (đọc `searchQuery`, `selectedChannelId`, `selectedStatus`, `unreadOnly`).
+ * OUTPUT: Object query params (`per_page`, `search`, `channel_id`, `status`, `unread_only`).
+ * =====================================================================
+ */
 function buildFilterParams() {
   const params = { per_page: 30 }
   if (searchQuery.value.trim())
@@ -115,6 +139,14 @@ function buildFilterParams() {
   return params
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Cuộn khung danh sách tin nhắn xuống dòng mới nhất.
+ * =====================================================================
+ *
+ * INPUT: không. OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function scrollToBottom() {
   await nextTick()
   const el = messageListRef.value
@@ -122,6 +154,15 @@ async function scrollToBottom() {
     el.scrollTop = el.scrollHeight
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Tải danh sách hội thoại theo bộ lọc và tự mở hội thoại đầu nếu chưa chọn.
+ * =====================================================================
+ *
+ * INPUT: silent (boolean) — true khi polling ngầm để không hiện skeleton/toast lỗi.
+ * OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function loadConversations(silent = false) {
   try {
     await store.fetchConversations(buildFilterParams(), { silent })
@@ -133,6 +174,15 @@ async function loadConversations(silent = false) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Chọn và tải chi tiết một hội thoại kèm đồng bộ form CRM cột phải.
+ * =====================================================================
+ *
+ * INPUT: id (number), silent (boolean).
+ * OUTPUT: Promise<void>. SIDE EFFECT: gọi API show, cập nhật `crmForm`, cuộn xuống cuối.
+ * =====================================================================
+ */
 async function selectConversation(id, silent = false) {
   if (!id)
     return
@@ -155,6 +205,15 @@ async function selectConversation(id, silent = false) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Gửi tin nhắn văn bản hoặc tệp đính kèm từ MediaPicker vào hội thoại.
+ * =====================================================================
+ *
+ * INPUT: không (đọc `composerText` và `attachedAsset`).
+ * OUTPUT: Promise<void>. SIDE EFFECT: gọi API gửi tin, xóa trắng composer và làm mới danh sách.
+ * =====================================================================
+ */
 async function handleSend() {
   if (!selectedConversationId.value || store.sending)
     return
@@ -179,6 +238,15 @@ async function handleSend() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Yêu cầu xếp lại hàng đợi gửi đi cho tin nhắn đang ở trạng thái lỗi.
+ * =====================================================================
+ *
+ * INPUT: msg (Object) — bản ghi tin nhắn cần thử lại.
+ * OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function handleRetry(msg) {
   if (!selectedConversationId.value || !msg?.id)
     return
@@ -191,6 +259,14 @@ async function handleRetry(msg) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Gọi AI Agent soạn lại ngay bản nháp phản hồi cho hội thoại đang mở.
+ * =====================================================================
+ *
+ * INPUT: không. OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function handleGenerateDraft() {
   if (!selectedConversationId.value || store.aiGenerating)
     return
@@ -205,6 +281,14 @@ async function handleGenerateDraft() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Duyệt gửi bản nháp AI (có hoặc không kèm nội dung chỉnh sửa tay).
+ * =====================================================================
+ *
+ * INPUT: không (đọc `editingDraft` và `draftText`). OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function handleApproveDraft() {
   if (!selectedConversationId.value || store.sending)
     return
@@ -222,6 +306,14 @@ async function handleApproveDraft() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Hủy bỏ bản nháp AI hiện tại trên hội thoại.
+ * =====================================================================
+ *
+ * INPUT: không. OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function handleDiscardDraft() {
   if (!selectedConversationId.value)
     return
@@ -236,6 +328,15 @@ async function handleDiscardDraft() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Cập nhật một hoặc nhiều trường cấu hình trên hội thoại đang chọn.
+ * =====================================================================
+ *
+ * INPUT: patch (Object) — các trường cần PATCH lên `/conversations/{id}`.
+ * OUTPUT: Promise<void>. SIDE EFFECT: bật/tắt `savingMeta` và hiện snackbar.
+ * =====================================================================
+ */
 async function updateConversationField(patch) {
   if (!selectedConversationId.value || savingMeta.value)
     return
@@ -251,6 +352,14 @@ async function updateConversationField(patch) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Lưu thông tin CRM khách hàng từ form cột phải lên API.
+ * =====================================================================
+ *
+ * INPUT: không (đọc `crmForm`). OUTPUT: Promise<void>.
+ * =====================================================================
+ */
 async function saveCustomerCrm() {
   await updateConversationField({
     contact: {
@@ -263,12 +372,28 @@ async function saveCustomerCrm() {
   })
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Nhận tệp/ảnh đầu tiên được chọn từ `MediaPickerDialog`.
+ * =====================================================================
+ *
+ * INPUT: assets (Array<Object>). OUTPUT: void. SIDE EFFECT: gán `attachedAsset`.
+ * =====================================================================
+ */
 function onMediaSelected(assets) {
   const first = assets?.[0]
   if (first)
     attachedAsset.value = first
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Định dạng chuỗi thời gian ISO sang giờ:phút theo locale Việt Nam.
+ * =====================================================================
+ *
+ * INPUT: iso (string|null). OUTPUT: string.
+ * =====================================================================
+ */
 function formatTime(iso) {
   if (!iso)
     return ''
@@ -279,6 +404,14 @@ function formatTime(iso) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Ánh xạ trạng thái gửi tin (`delivery_status`) sang icon/màu/tiêu đề.
+ * =====================================================================
+ *
+ * INPUT: status (string). OUTPUT: { icon: string, color: string, title: string }.
+ * =====================================================================
+ */
 function deliveryIcon(status) {
   return {
     pending: { icon: 'tabler-clock', color: 'warning', title: 'Đang gửi' },
@@ -288,6 +421,14 @@ function deliveryIcon(status) {
   }[status] || { icon: 'tabler-check', color: 'secondary', title: status }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Lập lịch polling mỗi `POLL_MS` (4s) khi tab trình duyệt đang mở.
+ * =====================================================================
+ *
+ * INPUT: không. OUTPUT: void. SIDE EFFECT: tự gọi lại `loadConversations(true)` & `selectConversation(..., true)`.
+ * =====================================================================
+ */
 function schedulePoll() {
   if (pollTimer)
     clearTimeout(pollTimer)
@@ -528,7 +669,11 @@ onBeforeUnmount(() => {
                   :color="replyWindow.can_send_free_reply ? 'success' : 'warning'"
                   variant="tonal"
                 >
-                  {{ replyWindow.can_send_free_reply ? 'Trong khung 24h hợp lệ' : 'Quá hạn 24h Meta' }}
+                  {{
+                    activeConv.channel?.platform === 'zalo_oa'
+                      ? (replyWindow.can_send_free_reply ? 'Trong khung 48h Zalo OA' : 'Quá hạn 48h Zalo OA')
+                      : (replyWindow.can_send_free_reply ? 'Trong khung 24h hợp lệ' : 'Quá hạn 24h Meta')
+                  }}
                 </VChip>
                 <VBtn
                   size="small"

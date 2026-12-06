@@ -1,19 +1,40 @@
 <!--
   =====================================================================
   CHỨC NĂNG FILE: Trang quản lý các kênh kết nối OmniInbox (Facebook
-  Messenger trong Phase 1, sẵn sàng mở rộng Zalo OA & Website Widget).
+  Messenger, Zalo OA OAuth v4 & sẵn sàng mở rộng Website Widget).
+  =====================================================================
+
+  Hiển thị 4 thẻ KPI tổng hợp, bộ lọc tìm kiếm/nền tảng, danh sách kênh
+  kèm Webhook URL sao chép nhanh, nút test kết nối API, ủy quyền Zalo OA
+  OAuth v4, làm mới token chủ động và dialog thêm/sửa/xóa mềm.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - filteredChannels: lọc danh sách kênh theo từ khóa và nền tảng đã chọn.
+  - kpiCards: tính 4 chỉ số tổng kênh, đang hoạt động, kênh Zalo OA, tổng hội thoại.
+  - openCreateDialog() / openEditDialog() / openDeleteDialog(): mở dialog tương ứng.
+  - copyWebhookUrl(url): sao chép đường dẫn webhook vào clipboard.
+  - handleTestConnection(channel): gọi API kiểm tra kết nối trực tiếp với nền tảng.
+  - handleOAuthAuthorize(channel): chuyển hướng sang màn hình ủy quyền OAuth v4 Zalo OA.
+  - handleRefreshToken(channel): làm mới Access Token ngay qua Refresh Token.
+  - confirmDelete(): xác nhận xóa mềm kênh kết nối qua store.
+  - statusMeta(status) / aiModeLabel(mode): ánh xạ nhãn & màu hiển thị tiếng Việt.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : Dữ liệu từ `useOmniInboxStore` (`options`, `channels`).
+  - OUTPUT: UI quản trị kênh kết nối, dialog thêm/sửa/xóa và điều hướng sang Live Chat.
   =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import ChannelConnectDialog from '../components/ChannelConnectDialog.vue'
 import { useOmniInboxStore } from '../stores/omniInbox'
 
+const route = useRoute()
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useOmniInboxStore()
@@ -23,6 +44,8 @@ const selectedPlatform = ref('')
 const dialogOpen = ref(false)
 const editingChannel = ref(null)
 const testingId = ref(null)
+const oauthLoadingId = ref(null)
+const refreshingId = ref(null)
 
 const deleteDialog = ref(false)
 const deletingChannel = ref(null)
@@ -46,32 +69,77 @@ const filteredChannels = computed(() => {
 const kpiCards = computed(() => {
   const total = store.channels.length
   const active = store.channels.filter(c => c.status === 'active').length
-  const fbCount = store.channels.filter(c => c.platform === 'facebook_messenger').length
+  const zaloCount = store.channels.filter(c => c.platform === 'zalo_oa').length
   const convTotal = store.channels.reduce((sum, c) => sum + Number(c.conversations_count || 0), 0)
 
   return [
     { label: 'Tổng kênh kết nối', value: total, color: 'primary', icon: 'tabler-plug-connected' },
     { label: 'Đang hoạt động', value: active, color: 'success', icon: 'tabler-circle-check' },
-    { label: 'Facebook Fanpage', value: fbCount, color: 'info', icon: 'tabler-brand-messenger' },
+    { label: 'Kênh Zalo OA', value: zaloCount, color: 'info', icon: 'tabler-message-circle-2' },
     { label: 'Hội thoại đã tiếp nhận', value: convTotal, color: 'warning', icon: 'tabler-messages' },
   ]
 })
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Mở dialog "Kết nối nền tảng" ở chế độ tạo kênh mới.
+ * =====================================================================
+ *
+ * INPUT: không.
+ * OUTPUT: void. SIDE EFFECT: đặt `editingChannel = null` và bật `dialogOpen`.
+ * =====================================================================
+ */
 function openCreateDialog() {
   editingChannel.value = null
   dialogOpen.value = true
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Mở dialog "Kết nối nền tảng" ở chế độ chỉnh sửa kênh hiện có.
+ * =====================================================================
+ *
+ * INPUT:
+ * - channel (Object): bản ghi kênh được chọn từ danh sách.
+ *
+ * OUTPUT:
+ * - void. SIDE EFFECT: gán `editingChannel = channel` và bật `dialogOpen`.
+ * =====================================================================
+ */
 function openEditDialog(channel) {
   editingChannel.value = channel
   dialogOpen.value = true
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Mở dialog xác nhận trước khi xóa mềm kênh kết nối.
+ * =====================================================================
+ *
+ * INPUT:
+ * - channel (Object): kênh dự kiến xóa.
+ *
+ * OUTPUT:
+ * - void. SIDE EFFECT: gán `deletingChannel = channel` và bật `deleteDialog`.
+ * =====================================================================
+ */
 function openDeleteDialog(channel) {
   deletingChannel.value = channel
   deleteDialog.value = true
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Sao chép Webhook URL công khai của kênh vào clipboard.
+ * =====================================================================
+ *
+ * INPUT:
+ * - url (string): Webhook URL cần sao chép.
+ *
+ * OUTPUT:
+ * - Promise<void>: hiển thị snackbar thông báo thành công hoặc cảnh báo fallback.
+ * =====================================================================
+ */
 async function copyWebhookUrl(url) {
   try {
     await navigator.clipboard.writeText(url)
@@ -81,6 +149,21 @@ async function copyWebhookUrl(url) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Gọi API kiểm tra kết nối trực tiếp tới nền tảng ngoài cho kênh.
+ * =====================================================================
+ *
+ * INPUT:
+ * - channel (Object): kênh cần test (`channel.id`).
+ *
+ * OUTPUT:
+ * - Promise<void>: hiển thị snackbar kết quả hoặc thông báo lỗi từ Graph API.
+ *
+ * SIDE EFFECT:
+ * - Bật/tắt `testingId` và cập nhật lại kênh trong store nếu lấy được profile/avatar.
+ * =====================================================================
+ */
 async function handleTestConnection(channel) {
   if (!channel?.id || testingId.value)
     return
@@ -96,6 +179,69 @@ async function handleTestConnection(channel) {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Mở luồng ủy quyền OAuth v4 cho kênh (vd Zalo OA) và chuyển hướng trình duyệt.
+ * =====================================================================
+ *
+ * INPUT: channel (Object).
+ * OUTPUT: Promise<void>. SIDE EFFECT: điều hướng sang URL OAuth của Zalo OA.
+ * =====================================================================
+ */
+async function handleOAuthAuthorize(channel) {
+  if (!channel?.id || oauthLoadingId.value)
+    return
+
+  oauthLoadingId.value = channel.id
+  try {
+    const res = await store.requestChannelOAuthUrl(channel.id)
+    if (res?.redirect_url) {
+      window.location.href = res.redirect_url
+
+      return
+    }
+    snackbar.error('Không lấy được liên kết ủy quyền OAuth.')
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || 'Không thể khởi tạo phiên ủy quyền OAuth.')
+  } finally {
+    oauthLoadingId.value = null
+  }
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Gọi API làm mới Access Token ngay lập tức cho kênh OAuth (Zalo OA).
+ * =====================================================================
+ *
+ * INPUT: channel (Object).
+ * OUTPUT: Promise<void>. SIDE EFFECT: cập nhật token mới và `token_expires_at` trong store.
+ * =====================================================================
+ */
+async function handleRefreshToken(channel) {
+  if (!channel?.id || refreshingId.value)
+    return
+
+  refreshingId.value = channel.id
+  try {
+    await store.refreshChannelToken(channel.id)
+    snackbar.success(`Đã làm mới Access Token cho "${channel.name}".`)
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || `Làm mới token cho "${channel.name}" thất bại.`)
+  } finally {
+    refreshingId.value = null
+  }
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Gửi yêu cầu xóa mềm kênh đang chọn và đóng dialog xác nhận.
+ * =====================================================================
+ *
+ * INPUT: không (đọc `deletingChannel.value`).
+ * OUTPUT: Promise<void>.
+ * SIDE EFFECT: gọi `store.deleteChannel()`, bật/tắt `deleting`, hiện snackbar.
+ * =====================================================================
+ */
 async function confirmDelete() {
   if (!deletingChannel.value || deleting.value)
     return
@@ -113,6 +259,14 @@ async function confirmDelete() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Ánh xạ trạng thái kênh sang nhãn tiếng Việt và màu Vuetify.
+ * =====================================================================
+ *
+ * INPUT: status (string). OUTPUT: { label: string, color: string }.
+ * =====================================================================
+ */
 function statusMeta(status) {
   return {
     active: { label: 'Hoạt động', color: 'success' },
@@ -122,6 +276,14 @@ function statusMeta(status) {
   }[status] || { label: status, color: 'secondary' }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Ánh xạ mã chế độ AI mặc định sang nhãn tiếng Việt dễ đọc.
+ * =====================================================================
+ *
+ * INPUT: mode (string). OUTPUT: string.
+ * =====================================================================
+ */
 function aiModeLabel(mode) {
   return {
     ai_auto: 'AI Tự động 24/7',
@@ -135,6 +297,15 @@ onMounted(async () => {
     store.fetchOptions(),
     store.fetchChannels(),
   ])
+
+  if (route.query.oauth_status === 'success') {
+    const chName = route.query.channel_name ? ` "${route.query.channel_name}"` : ''
+    snackbar.success(`Đã ủy quyền OAuth Zalo OA cho kênh${chName} thành công!`)
+    router.replace({ query: {} })
+  } else if (route.query.oauth_status === 'error') {
+    snackbar.error(String(route.query.oauth_message || 'Ủy quyền OAuth thất bại.'))
+    router.replace({ query: {} })
+  }
 })
 </script>
 
@@ -147,7 +318,7 @@ onMounted(async () => {
           Kênh kết nối OmniInbox
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Quản lý cấu hình Webhook &amp; Token cho Facebook Messenger (Zalo OA &amp; Website Chat sẽ mở ở Phase tiếp theo)
+          Quản lý cấu hình Webhook, OAuth &amp; Token cho Facebook Messenger và Zalo OA
         </div>
       </div>
 
@@ -294,9 +465,9 @@ onMounted(async () => {
         <thead>
           <tr>
             <th>Kênh &amp; Nền tảng</th>
-            <th>Webhook URL (Gắn vào Meta App)</th>
+            <th>Webhook URL (Meta / Zalo App)</th>
             <th>Chế độ AI</th>
-            <th>Trạng thái</th>
+            <th>Trạng thái &amp; Token</th>
             <th>Hội thoại</th>
             <th class="text-end">
               Thao tác
@@ -366,13 +537,22 @@ onMounted(async () => {
             </td>
 
             <td>
-              <VChip
-                size="small"
-                :color="statusMeta(ch.status).color"
-                variant="tonal"
-              >
-                {{ statusMeta(ch.status).label }}
-              </VChip>
+              <div class="d-flex flex-column align-start gap-1">
+                <VChip
+                  size="small"
+                  :color="statusMeta(ch.status).color"
+                  variant="tonal"
+                >
+                  {{ statusMeta(ch.status).label }}
+                </VChip>
+                <span
+                  v-if="ch.token_expires_at"
+                  class="text-caption"
+                  :class="ch.is_token_expiring_soon ? 'text-warning' : 'text-medium-emphasis'"
+                >
+                  Hết hạn: {{ new Date(ch.token_expires_at).toLocaleString('vi-VN') }}
+                </span>
+              </div>
             </td>
 
             <td>
@@ -380,7 +560,28 @@ onMounted(async () => {
             </td>
 
             <td class="text-end">
-              <div class="d-flex justify-end gap-1">
+              <div class="d-flex justify-end gap-1 flex-wrap">
+                <VBtn
+                  v-if="ch.oauth_capable"
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="tabler-shield-lock"
+                  :loading="oauthLoadingId === ch.id"
+                  @click="handleOAuthAuthorize(ch)"
+                >
+                  Ủy quyền OAuth
+                </VBtn>
+                <VBtn
+                  v-if="ch.oauth_capable && ch.has_refresh_token"
+                  icon="tabler-refresh"
+                  size="small"
+                  variant="text"
+                  color="warning"
+                  title="Làm mới Access Token"
+                  :loading="refreshingId === ch.id"
+                  @click="handleRefreshToken(ch)"
+                />
                 <VBtn
                   size="small"
                   variant="tonal"

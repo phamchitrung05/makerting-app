@@ -15,22 +15,57 @@ use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
  * CHỨC NĂNG FILE: Khai báo Agent Preset `omni_inbox.sales_consultant`
  * chuyên trách tư vấn khách hàng trên OmniInbox theo WritingStyle & VisualStyle.
  * =====================================================================
+ *
+ * Được đồng bộ vào `AiAgentStudio` qua `RegisterAiStudio` và
+ * `ConversationAiOrchestrator`, cấu hình prompt gốc, bộ tool cho phép và
+ * các skill tư vấn tiếng Việt dùng cho AI Agent trả lời hội thoại 24/7.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - code(): trả mã định danh preset 'omni_inbox.sales_consultant'.
+ * - moduleScope(): trả phạm vi module `AiAgent::SCOPE_OMNI_INBOX`.
+ * - definition(): trả cấu hình đầy đủ (tên, prompt, tham số, tools, skills).
+ * - defaultSystemPrompt(): cung cấp chỉ thị hệ thống mặc định cho Agent.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Không (cấu hình tĩnh cấp hệ thống).
+ * - OUTPUT: Mảng định nghĩa `AiAgent` để `AgentPresetSyncService` đồng bộ DB.
+ * =====================================================================
  */
 class SalesConsultantPreset implements AgentPresetContract
 {
     public const CODE = 'omni_inbox.sales_consultant';
 
+    /**
+     * CHỨC NĂNG: Trả về mã code duy nhất của preset tư vấn bán hàng.
+     * INPUT: không. OUTPUT: string ('omni_inbox.sales_consultant').
+     */
     public function code(): string
     {
         return self::CODE;
     }
 
+    /**
+     * CHỨC NĂNG: Trả về phạm vi module áp dụng của preset trong AiAgentStudio.
+     * INPUT: không. OUTPUT: string (`AiAgent::SCOPE_OMNI_INBOX`).
+     */
     public function moduleScope(): string
     {
         return AiAgent::SCOPE_OMNI_INBOX;
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Trả về toàn bộ cấu hình Agent Preset phục vụ đồng bộ vào DB.
+     * =====================================================================
+     *
+     * INPUT:
+     * - Không có.
+     *
+     * OUTPUT:
+     * - array<string, mixed>: cấu hình name, description, system_prompt,
+     *   temperature, max_steps, max_tokens, enabled_tools_json, enabled_skills_json.
+     * =====================================================================
+     *
      * @return array<string, mixed>
      */
     public function definition(): array
@@ -61,6 +96,10 @@ class SalesConsultantPreset implements AgentPresetContract
         ];
     }
 
+    /**
+     * CHỨC NĂNG: Trả về System Prompt chuẩn cho nhân viên tư vấn AI OmniInbox.
+     * INPUT: không. OUTPUT: string nội dung hướng dẫn hành vi Agent.
+     */
     protected function defaultSystemPrompt(): string
     {
         return <<<'PROMPT'

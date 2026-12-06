@@ -49,10 +49,28 @@ use Throwable;
  *      `pending_ai_draft_text` + `pending_ai_draft_meta_json`.
  *    - `ai_auto` (và còn trong cửa sổ miễn phí): tạo `InboxMessage` (`sender_type = ai_auto`)
  *      và đẩy `SendOutboundMessageJob`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(...): inject config, drivers, AgentStudioRunner và registries/sync services.
+ * - handleConversation(...): điều phối toàn bộ luồng AI cho một hội thoại.
+ * - ensureAgentArtifactsSynced(): đồng bộ Skills & Preset OmniInbox vào `AiAgentStudio`.
+ * - resolveWritingProfile() / resolveVisualStyle(): chọn hồ sơ khả dụng theo chuỗi kế thừa.
+ * - buildPrompt(...): dựng prompt hoàn chỉnh gồm CRM, chỉ dẫn chung, DNA giọng/ảnh và lịch sử chat.
+ * - extractGeneratedAttachments(array $toolTraces): trích ảnh mockup từ trace tool `media.generate_image`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `$conversationId`, `$expectedDebounceToken`, `$forceDraftOnly`, `$initiatorUserId`.
+ * - OUTPUT: mảng trạng thái (`skipped` | `auto_sent` | `draft_saved`) kèm execution/ai_run metadata.
  * =====================================================================
  */
 class ConversationAiOrchestrator
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo orchestrator với các service cấu hình, driver và AiAgentStudio.
+     * INPUT: OmniInboxConfigService, InboxDriverManager, AgentStudioRunner, AgentPresetRegistry,
+     *        AgentPresetSyncService, AgentSkillRegistryContract, AgentSkillSyncService.
+     * OUTPUT: instance ConversationAiOrchestrator.
+     */
     public function __construct(
         protected readonly OmniInboxConfigService $config,
         protected readonly InboxDriverManager $drivers,
@@ -64,6 +82,25 @@ class ConversationAiOrchestrator
     ) {}
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Điều phối chạy AI Agent cho hội thoại — lưu nháp hoặc gửi tự động.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $conversationId: int ID cuộc hội thoại.
+     * - $expectedDebounceToken: ?string token chống chạy trùng từ `ProcessInboundDebounceJob`.
+     * - $forceDraftOnly: bool (true khi nhân viên bấm tạo nháp thủ công -> bỏ qua pause/takeover).
+     * - $initiatorUserId: ?int ID nhân viên kích hoạt (fallback sang `assigned_user_id`/`created_by`).
+     *
+     * OUTPUT:
+     * - array<string, mixed>: `{status: 'skipped'|'auto_sent'|'draft_saved', ...}`.
+     *
+     * SIDE EFFECT:
+     * - Gọi LLM qua `AgentStudioRunner::runSync()`.
+     * - Nếu `auto_sent`: INSERT `InboxMessage` (`ai_auto`), xóa nháp cũ, dispatch `SendOutboundMessageJob`.
+     * - Nếu `draft_saved`: UPDATE `pending_ai_draft_text` và `pending_ai_draft_meta_json`.
+     * =====================================================================
+     *
      * @return array<string, mixed>
      */
     public function handleConversation(
@@ -223,6 +260,10 @@ class ConversationAiOrchestrator
         ];
     }
 
+    /**
+     * CHỨC NĂNG: Đảm bảo Skills và Preset của OmniInbox đã được đồng bộ vào `AiAgentStudio`.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: gọi `syncOne(..., false)` cho skill và preset.
+     */
     protected function ensureAgentArtifactsSynced(): void
     {
         foreach ([SalesConsultationSkill::CODE, VietnameseVoiceCraftSkill::CODE] as $skillCode) {
@@ -238,6 +279,10 @@ class ConversationAiOrchestrator
         }
     }
 
+    /**
+     * CHỨC NĂNG: Tìm `WritingProfile` đang khả dụng (`isUsable()`) theo cấu hình kế thừa 3 tầng.
+     * INPUT: InboxChannel $channel, InboxConversation $conversation. OUTPUT: ?WritingProfile.
+     */
     protected function resolveWritingProfile(InboxChannel $channel, InboxConversation $conversation): ?WritingProfile
     {
         if (! class_exists(WritingProfile::class)) {
@@ -257,6 +302,10 @@ class ConversationAiOrchestrator
         return $profile;
     }
 
+    /**
+     * CHỨC NĂNG: Tìm `VisualStyle` đang khả dụng (`isUsable()`) theo cấu hình kế thừa 3 tầng.
+     * INPUT: InboxChannel $channel, InboxConversation $conversation. OUTPUT: ?VisualStyle.
+     */
     protected function resolveVisualStyle(InboxChannel $channel, InboxConversation $conversation): ?VisualStyle
     {
         if (! class_exists(VisualStyle::class)) {
@@ -276,6 +325,21 @@ class ConversationAiOrchestrator
         return $style;
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tổng hợp prompt 5 phần đưa vào `AgentStudioRunner`.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel, $conversation: ngữ cảnh kênh & hội thoại hiện tại.
+     * - $writingProfile, $visualStyle: hồ sơ giọng văn & hình ảnh (có thể null).
+     * - $autoImageAllowed: bool cho phép AI gọi sinh ảnh mockup hay không.
+     *
+     * OUTPUT:
+     * - string: prompt Markdown hoàn chỉnh (CRM, Global instructions, Writing DNA,
+     *   Visual DNA, lịch sử N tin nhắn gần nhất và yêu cầu đầu ra).
+     * =====================================================================
+     */
     protected function buildPrompt(
         InboxChannel $channel,
         InboxConversation $conversation,
@@ -375,6 +439,17 @@ class ConversationAiOrchestrator
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Trích xuất danh sách ảnh/tệp mockup từ trace gọi tool `media.generate_image`.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $toolTraces: list<array<string, mixed>> danh sách trace tool từ `AgentStudioRunner`.
+     *
+     * OUTPUT:
+     * - list<array<string, mixed>>: mảng attachment `{type, media_asset_id?, url, name?, mime?}`.
+     * =====================================================================
+     *
      * @param  list<array<string, mixed>>  $toolTraces
      * @return list<array<string, mixed>>
      */

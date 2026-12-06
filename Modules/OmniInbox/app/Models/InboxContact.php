@@ -10,6 +10,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * =====================================================================
  * CHỨC NĂNG FILE: Model hồ sơ khách hàng nhắn tin (`inbox_contacts`).
  * =====================================================================
+ *
+ * Lưu thông tin định danh khách hàng theo từng kênh (`external_user_id` như
+ * Facebook PSID / Zalo User ID / Visitor Token) cùng thông tin CRM nội bộ.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - casts(): cast `profile_meta_json` sang array và `last_seen_at` sang datetime.
+ * - channel(): quan hệ BelongsTo về `InboxChannel`.
+ * - conversations(): quan hệ HasMany tới các cuộc hội thoại của khách.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Thuộc tính Eloquent bảng `inbox_contacts`.
+ * - OUTPUT: Bản ghi khách hàng và quan hệ tới kênh / hội thoại.
+ * =====================================================================
  */
 class InboxContact extends Model
 {
@@ -29,6 +42,10 @@ class InboxContact extends Model
         'last_seen_at',
     ];
 
+    /**
+     * CHỨC NĂNG: Khai báo kiểu cast cho metadata nền tảng và thời điểm tương tác cuối.
+     * INPUT: không. OUTPUT: array<string, string>.
+     */
     protected function casts(): array
     {
         return [
@@ -37,11 +54,19 @@ class InboxContact extends Model
         ];
     }
 
+    /**
+     * CHỨC NĂNG: Quan hệ tới kênh chat gốc mà khách hàng nhắn tới.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
     public function channel(): BelongsTo
     {
         return $this->belongsTo(InboxChannel::class, 'inbox_channel_id');
     }
 
+    /**
+     * CHỨC NĂNG: Danh sách các cuộc hội thoại gắn với khách hàng này.
+     * INPUT: không. OUTPUT: HasMany.
+     */
     public function conversations(): HasMany
     {
         return $this->hasMany(InboxConversation::class, 'inbox_contact_id');

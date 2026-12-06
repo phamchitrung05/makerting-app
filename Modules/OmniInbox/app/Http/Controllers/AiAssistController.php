@@ -24,13 +24,50 @@ use Modules\OmniInbox\Services\ConversationAiOrchestrator;
  * =====================================================================
  * CHỨC NĂNG FILE: Controller điều phối gợi ý / duyệt Bản nháp AI cho Live Chat.
  * =====================================================================
+ *
+ * Cung cấp các endpoint quản trị để nhân viên yêu cầu AI soạn lại nháp,
+ * duyệt gửi bản nháp (có hoặc không có chỉnh sửa) hoặc hủy bản nháp hiện có.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(ConversationAiOrchestrator $orchestrator): inject bộ điều phối AI.
+ * - generateDraft(Request $request, InboxConversation $conversation): ép sinh nháp AI mới.
+ * - approveDraft(Request $request, InboxConversation $conversation): duyệt gửi nháp AI qua queue.
+ * - discardDraft(Request $request, InboxConversation $conversation): xóa bản nháp AI chờ duyệt.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `InboxConversation` và payload `content` (nếu nhân viên sửa lại nháp).
+ * - OUTPUT: JSON `BaseResponse` trả chi tiết hội thoại/tin nhắn; side effect: lưu
+ *           `InboxMessage`, cập nhật `pending_ai_draft_*` và dispatch `SendOutboundMessageJob`.
+ * =====================================================================
  */
 class AiAssistController extends Controller
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo controller với ConversationAiOrchestrator.
+     * INPUT: ConversationAiOrchestrator $orchestrator. OUTPUT: instance controller.
+     */
     public function __construct(
         protected readonly ConversationAiOrchestrator $orchestrator,
     ) {}
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Yêu cầu AI Agent tạo ngay bản nháp trả lời cho hội thoại.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request (authenticated admin user qua `auth:sanctum`).
+     * - $conversation: InboxConversation cần soạn nháp.
+     *
+     * OUTPUT:
+     * - JsonResponse: `BaseResponse::success` chứa `conversation` (kèm messages) và `draft`,
+     *   hoặc `BaseResponse::error` (422) nếu AI gateway lỗi / hội thoại bị skip.
+     *
+     * SIDE EFFECT:
+     * - Chạy `ConversationAiOrchestrator` với `forceDraftOnly: true`, cập nhật
+     *   `pending_ai_draft_text` và `pending_ai_draft_meta_json`.
+     * =====================================================================
+     */
     public function generateDraft(Request $request, InboxConversation $conversation): JsonResponse
     {
         try {
@@ -64,6 +101,24 @@ class AiAssistController extends Controller
         ], 'Đã tạo bản nháp phản hồi AI');
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Duyệt gửi bản nháp AI (giữ nguyên hoặc kèm nội dung đã sửa).
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request (`content` nullable string max:4000).
+     * - $conversation: InboxConversation đang có `pending_ai_draft_text` hoặc attachments nháp.
+     *
+     * OUTPUT:
+     * - JsonResponse: `BaseResponse::accepted` (202) gồm `message` và `conversation`,
+     *   hoặc `BaseResponse::error` (422) nếu không có nội dung/đính kèm nháp.
+     *
+     * SIDE EFFECT:
+     * - Mở `DB::transaction()` tạo `InboxMessage` (`sender_type = staff`, đánh dấu `was_ai_edited`),
+     *   xóa `pending_ai_draft_*`, reset `unread_count`/`needs_human_attention`, dispatch `SendOutboundMessageJob`.
+     * =====================================================================
+     */
     public function approveDraft(Request $request, InboxConversation $conversation): JsonResponse
     {
         $validated = $request->validate([
@@ -146,6 +201,22 @@ class AiAssistController extends Controller
         ], 'Đã duyệt bản nháp AI và đưa vào hàng đợi gửi đi');
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Hủy bỏ bản nháp AI đang chờ duyệt trên cuộc hội thoại.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request.
+     * - $conversation: InboxConversation cần xóa bản nháp.
+     *
+     * OUTPUT:
+     * - JsonResponse: `BaseResponse::success` trả về chi tiết hội thoại mới nhất.
+     *
+     * SIDE EFFECT:
+     * - Đặt `pending_ai_draft_text = null` và `pending_ai_draft_meta_json = null`.
+     * =====================================================================
+     */
     public function discardDraft(Request $request, InboxConversation $conversation): JsonResponse
     {
         $conversation->forceFill([

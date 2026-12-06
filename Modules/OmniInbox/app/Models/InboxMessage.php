@@ -10,6 +10,20 @@ use Modules\Identity\Models\User;
  * =====================================================================
  * CHỨC NĂNG FILE: Model tin nhắn trong hội thoại (`inbox_messages`).
  * =====================================================================
+ *
+ * Lưu chi tiết từng tin nhắn 2 chiều (`inbound`/`outbound`), người gửi
+ * (`customer`/`staff`/`ai_auto`/`system`), tệp đính kèm, trạng thái gửi
+ * và dấu vết chỉnh sửa bản nháp AI (`ai_suggested_content`, `was_ai_edited`).
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - casts(): cast JSON attachments/payload, boolean `was_ai_edited` và `sent_at`.
+ * - conversation(): quan hệ BelongsTo về `InboxConversation`.
+ * - senderUser(): quan hệ BelongsTo tới nhân viên gửi tin (`User`).
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Thuộc tính Eloquent bảng `inbox_messages`.
+ * - OUTPUT: Bản ghi tin nhắn và quan hệ tới hội thoại / nhân viên.
+ * =====================================================================
  */
 class InboxMessage extends Model
 {
@@ -34,6 +48,10 @@ class InboxMessage extends Model
         'sent_at',
     ];
 
+    /**
+     * CHỨC NĂNG: Khai báo kiểu cast cho tệp đính kèm, payload gốc, `was_ai_edited` và `sent_at`.
+     * INPUT: không. OUTPUT: array<string, string>.
+     */
     protected function casts(): array
     {
         return [
@@ -44,11 +62,19 @@ class InboxMessage extends Model
         ];
     }
 
+    /**
+     * CHỨC NĂNG: Quan hệ tới cuộc hội thoại chứa tin nhắn này.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(InboxConversation::class, 'conversation_id');
     }
 
+    /**
+     * CHỨC NĂNG: Quan hệ tới nhân viên (`User`) đã gửi tin nhắn thủ công.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
     public function senderUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'sender_user_id');

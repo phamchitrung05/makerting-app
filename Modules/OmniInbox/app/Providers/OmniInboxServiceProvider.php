@@ -2,9 +2,12 @@
 
 namespace Modules\OmniInbox\Providers;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\OmniInbox\Drivers\FacebookMessengerDriver;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\OmniInbox\Drivers\ZaloOaDriver;
+use Modules\OmniInbox\Jobs\RefreshChannelTokensJob;
 use Modules\OmniInbox\Register\RegisterAiStudio;
 use Modules\OmniInbox\Register\RegisterCore;
 use Modules\OmniInbox\Register\RegisterTaskCenter;
@@ -16,6 +19,21 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Service Provider khởi động module OmniInbox (Tầng 3).
+ * =====================================================================
+ *
+ * Đăng ký các singleton lõi (`InboxDriverManager`, `OmniInboxConfigService`,
+ * `ChannelTokenService`, `InboundMessageIngestService`), kích hoạt driver
+ * `FacebookMessengerDriver`, nạp sub-providers (`EventServiceProvider`,
+ * `RouteServiceProvider`) và chạy bộ registrars (`RegisterCore`, `RegisterAiStudio`,
+ * `RegisterTaskCenter`) khi `boot()`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - register(): đăng ký các singleton dịch vụ và `InboxDriverManager`.
+ * - boot(): khởi chạy các registrar tích hợp Core/AiAgentStudio/TaskCenter.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Laravel Application container và danh sách `$registrars`.
+ * - OUTPUT: Binding dịch vụ & đăng ký tích hợp liên module hoàn chỉnh.
  * =====================================================================
  */
 class OmniInboxServiceProvider extends ModuleServiceProvider
@@ -36,6 +54,22 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         RegisterTaskCenter::class,
     ];
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đăng ký các singleton dịch vụ cốt lõi của OmniInbox vào container.
+     * =====================================================================
+     *
+     * INPUT:
+     * - Không có.
+     *
+     * OUTPUT:
+     * - void.
+     *
+     * SIDE EFFECT:
+     * - Bind singleton `InboxDriverManager` (đã nạp `FacebookMessengerDriver`),
+     *   `OmniInboxConfigService`, `ChannelTokenService`, `InboundMessageIngestService`.
+     * =====================================================================
+     */
     public function register(): void
     {
         parent::register();
@@ -43,6 +77,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         $this->app->singleton(InboxDriverManager::class, function ($app): InboxDriverManager {
             $manager = new InboxDriverManager();
             $manager->register($app->make(FacebookMessengerDriver::class));
+            $manager->register($app->make(ZaloOaDriver::class));
 
             return $manager;
         });
@@ -52,6 +87,21 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         $this->app->singleton(InboundMessageIngestService::class);
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi động module và chạy toàn bộ `ModuleRegistrarContract`.
+     * =====================================================================
+     *
+     * INPUT:
+     * - Không có.
+     *
+     * OUTPUT:
+     * - void.
+     *
+     * SIDE EFFECT:
+     * - Gọi lần lượt `RegisterCore`, `RegisterAiStudio`, `RegisterTaskCenter`.
+     * =====================================================================
+     */
     public function boot(): void
     {
         parent::boot();
@@ -61,5 +111,27 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
             $registrar = new $registrarClass();
             $registrar->register($this->app);
         }
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đăng ký lịch chạy tự động (Scheduler) cho module OmniInbox.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $schedule: Illuminate\Console\Scheduling\Schedule.
+     *
+     * OUTPUT:
+     * - void.
+     *
+     * SIDE EFFECT:
+     * - Chạy `RefreshChannelTokensJob` mỗi giờ để gia hạn token Zalo OA (25h) trước khi hết hạn.
+     * =====================================================================
+     */
+    protected function configureSchedules(Schedule $schedule): void
+    {
+        $schedule->job(RefreshChannelTokensJob::class)
+            ->hourly()
+            ->withoutOverlapping();
     }
 }

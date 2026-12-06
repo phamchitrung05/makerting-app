@@ -8,9 +8,22 @@ use Illuminate\Support\Facades\Schema;
  * =====================================================================
  * CHỨC NĂNG FILE: Tạo bảng `inbox_contacts` lưu hồ sơ khách hàng theo kênh.
  * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - up(): tạo bảng `inbox_contacts` với unique `(inbox_channel_id, external_user_id)` và index `phone`.
+ * - down(): xóa bảng `inbox_contacts` khi rollback.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Laravel Schema Builder.
+ * - OUTPUT: Schema bảng `inbox_contacts`.
+ * =====================================================================
  */
 return new class extends Migration
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo bảng `inbox_contacts` cùng FK `inbox_channels` và index tìm kiếm.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL CREATE TABLE `inbox_contacts`.
+     */
     public function up(): void
     {
         Schema::create('inbox_contacts', function (Blueprint $table) {
@@ -35,6 +48,10 @@ return new class extends Migration
         });
     }
 
+    /**
+     * CHỨC NĂNG: Xóa bảng `inbox_contacts` khi rollback migration.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL DROP TABLE `inbox_contacts`.
+     */
     public function down(): void
     {
         Schema::dropIfExists('inbox_contacts');

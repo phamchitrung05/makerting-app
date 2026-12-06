@@ -9,9 +9,22 @@ use Illuminate\Support\Facades\Schema;
  * CHỨC NĂNG FILE: Tạo bảng `inbox_channels` lưu cấu hình từng kênh chat
  * (Facebook Page, Zalo OA, Website Chat Widget).
  * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - up(): tạo bảng `inbox_channels` kèm khóa ngoại, softDeletes và indexes.
+ * - down(): xóa bảng `inbox_channels` khi rollback.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Laravel Schema Builder.
+ * - OUTPUT: Schema bảng `inbox_channels`.
+ * =====================================================================
  */
 return new class extends Migration
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo bảng `inbox_channels` cùng ràng buộc và chỉ mục.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL CREATE TABLE `inbox_channels`.
+     */
     public function up(): void
     {
         Schema::create('inbox_channels', function (Blueprint $table) {
@@ -50,6 +63,10 @@ return new class extends Migration
         });
     }
 
+    /**
+     * CHỨC NĂNG: Xóa bảng `inbox_channels` khi rollback migration.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL DROP TABLE `inbox_channels`.
+     */
     public function down(): void
     {
         Schema::dropIfExists('inbox_channels');

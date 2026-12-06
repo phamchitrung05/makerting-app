@@ -3,7 +3,26 @@
 namespace Modules\OmniInbox\Enums;
 
 /**
- * CHỨC NĂNG: Các nền tảng tương tác tin nhắn mà OmniInbox hỗ trợ.
+ * =====================================================================
+ * CHỨC NĂNG FILE: Enum các nền tảng tương tác tin nhắn mà OmniInbox hỗ trợ.
+ * =====================================================================
+ *
+ * Cung cấp metadata UI (tên hiển thị, icon Tabler, màu Vuetify) và cờ
+ * kiểm tra nền tảng đã triển khai ở Phase 1 cho `InboxChannelController`
+ * và `InboxChannelResource`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - label(): tên nền tảng hiển thị cho người dùng.
+ * - icon(): tên icon Tabler tương ứng.
+ * - color(): màu sắc theme Vuetify tương ứng.
+ * - isImplementedInPhase1(): kiểm tra nền tảng đã hỗ trợ kết nối ở Phase 1.
+ * - isImplemented(): kiểm tra nền tảng đã sẵn sàng sử dụng (bao gồm Phase 2 Zalo OA).
+ * - values(): danh sách mã nền tảng hợp lệ.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : giá trị string hoặc enum case `InboxPlatform`.
+ * - OUTPUT: metadata hiển thị UI và danh sách giá trị hợp lệ.
+ * =====================================================================
  */
 enum InboxPlatform: string
 {
@@ -11,6 +30,10 @@ enum InboxPlatform: string
     case ZaloOa = 'zalo_oa';
     case WebWidget = 'web_widget';
 
+    /**
+     * CHỨC NĂNG: Trả về tên hiển thị tiếng Anh/quốc tế chuẩn của nền tảng.
+     * INPUT: không. OUTPUT: string.
+     */
     public function label(): string
     {
         return match ($this) {
@@ -20,6 +43,10 @@ enum InboxPlatform: string
         };
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên icon Tabler đại diện cho nền tảng.
+     * INPUT: không. OUTPUT: string.
+     */
     public function icon(): string
     {
         return match ($this) {
@@ -29,6 +56,10 @@ enum InboxPlatform: string
         };
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên màu semantic Vuetify của nền tảng.
+     * INPUT: không. OUTPUT: string ('info' | 'primary' | 'success').
+     */
     public function color(): string
     {
         return match ($this) {
@@ -38,12 +69,30 @@ enum InboxPlatform: string
         };
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm tra nền tảng đã được cài đặt đầy đủ driver ở Phase 1 hay chưa.
+     * INPUT: không. OUTPUT: bool (hiện tại true cho `FacebookMessenger`).
+     */
     public function isImplementedInPhase1(): bool
     {
         return $this === self::FacebookMessenger;
     }
 
-    /** @return list<string> */
+    /**
+     * CHỨC NĂNG: Kiểm tra nền tảng đã có Driver sẵn sàng kết nối ở bản hiện tại (Phase 1 + Phase 2).
+     * INPUT: không. OUTPUT: bool (true cho `FacebookMessenger` và `ZaloOa`).
+     */
+    public function isImplemented(): bool
+    {
+        return in_array($this, [self::FacebookMessenger, self::ZaloOa], true);
+    }
+
+    /**
+     * CHỨC NĂNG: Danh sách mã nền tảng hợp lệ phục vụ validation.
+     * INPUT: không. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
     public static function values(): array
     {
         return array_map(static fn (self $c): string => $c->value, self::cases());

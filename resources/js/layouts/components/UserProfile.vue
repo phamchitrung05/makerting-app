@@ -39,47 +39,21 @@ const userProfileList = [
   { type: 'divider' },
   {
     type: 'navItem',
-    icon: 'tabler-user',
-    title: 'Profile',
-    to: {
-      name: 'apps-user-view-id',
-      params: { id: 21 },
-    },
+    icon: 'tabler-messages',
+    title: 'Inbox Chat',
+    to: { name: 'admin-omni-inbox-chat' },
+  },
+  {
+    type: 'navItem',
+    icon: 'tabler-users',
+    title: 'Vai trò & Quyền',
+    to: { name: 'admin-identity-roles' },
   },
   {
     type: 'navItem',
     icon: 'tabler-settings',
-    title: 'Settings',
-    to: {
-      name: 'pages-account-settings-tab',
-      params: { tab: 'account' },
-    },
-  },
-  {
-    type: 'navItem',
-    icon: 'tabler-file-dollar',
-    title: 'Billing Plan',
-    to: {
-      name: 'pages-account-settings-tab',
-      params: { tab: 'billing-plans' },
-    },
-    badgeProps: {
-      color: 'error',
-      content: '4',
-    },
-  },
-  { type: 'divider' },
-  {
-    type: 'navItem',
-    icon: 'tabler-currency-dollar',
-    title: 'Pricing',
-    to: { name: 'pages-pricing' },
-  },
-  {
-    type: 'navItem',
-    icon: 'tabler-question-mark',
-    title: 'FAQ',
-    to: { name: 'pages-faq' },
+    title: 'Cài đặt hệ thống',
+    to: { name: 'admin-settings-general' },
   },
 ]
 </script>

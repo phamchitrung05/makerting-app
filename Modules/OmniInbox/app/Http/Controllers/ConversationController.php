@@ -27,9 +27,39 @@ use Modules\OmniInbox\Models\InboxMessage;
  * =====================================================================
  * CHỨC NĂNG FILE: Controller điều phối trang Live Chat nhân viên trực tuyến.
  * =====================================================================
+ *
+ * Cung cấp API liệt kê/lọc hội thoại, xem chi tiết & đánh dấu đã đọc, cập nhật
+ * trạng thái/AI Mode/CRM/Tags, gửi tin nhắn thủ công (kèm tạm dừng AI tự động)
+ * và gửi lại các tin nhắn bị lỗi.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - index(Request $request): liệt kê hội thoại phân trang kèm tổng unread/attention.
+ * - show(Request $request, InboxConversation $conversation): xem chi tiết & xóa unread_count.
+ * - update(UpdateConversationRequest $request, InboxConversation $conversation): cập nhật metadata/CRM/tags.
+ * - sendMessage(SendInboxMessageRequest $request, InboxConversation $conversation): tạo tin outbound & đẩy queue.
+ * - retryMessage(Request $request, InboxConversation $conversation, InboxMessage $message): gửi lại tin lỗi.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Query lọc hội thoại, `UpdateConversationRequest`, `SendInboxMessageRequest`.
+ * - OUTPUT: JSON chuẩn `BaseResponse`; side effect: cập nhật DB, sync tags, dispatch `SendOutboundMessageJob`.
+ * =====================================================================
  */
 class ConversationController extends Controller
 {
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy danh sách hội thoại phân trang kèm bộ lọc và thống kê nhanh.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request hỗ trợ query `channel_id`, `platform`, `status`, `ai_mode`,
+     *   `unread_only`, `attention_only`, `search`, `per_page` (10..50).
+     *
+     * OUTPUT:
+     * - JsonResponse: `items` (eager load `channel`, `contact`, `tags`), `meta` phân trang,
+     *   và `stats` (`unread_total`, `attention_total`), sắp xếp theo `last_message_at DESC`.
+     * =====================================================================
+     */
     public function index(Request $request): JsonResponse
     {
         $query = InboxConversation::query()
@@ -81,6 +111,22 @@ class ConversationController extends Controller
         ], 'Lấy danh sách hội thoại thành công');
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Xem chi tiết cuộc hội thoại cùng tối đa 200 tin nhắn theo thứ tự.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request.
+     * - $conversation: InboxConversation cần xem.
+     *
+     * OUTPUT:
+     * - JsonResponse: `InboxConversationResource` (eager load `channel`, `contact`, `tags`, `messages.senderUser`).
+     *
+     * SIDE EFFECT:
+     * - Đặt `unread_count = 0` nếu trước đó > 0.
+     * =====================================================================
+     */
     public function show(Request $request, InboxConversation $conversation): JsonResponse
     {
         if ($conversation->unread_count > 0) {
@@ -100,6 +146,22 @@ class ConversationController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Cập nhật trạng thái, AI Mode, hồ sơ CRM khách và nhãn hội thoại.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: UpdateConversationRequest đã validate các trường cập nhật, `resume_ai`, `mark_read`, `contact`, `tag_ids`, `new_tags`.
+     * - $conversation: InboxConversation cần cập nhật.
+     *
+     * OUTPUT:
+     * - JsonResponse: `InboxConversationResource` sau khi refresh đầy đủ quan hệ.
+     *
+     * SIDE EFFECT / TRANSACTION:
+     * - Thực hiện trong `DB::transaction()`: UPDATE `inbox_conversations`, `inbox_contacts` và gọi `syncTaxonomyWithNew()`.
+     * =====================================================================
+     */
     public function update(UpdateConversationRequest $request, InboxConversation $conversation): JsonResponse
     {
         $data = $request->validated();
@@ -163,6 +225,23 @@ class ConversationController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nhân viên gửi tin nhắn text/ảnh thủ công tới khách hàng.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: SendInboxMessageRequest (`content`, `media_asset_id`, `image_url`, `tag`).
+     * - $conversation: InboxConversation đang nhắn.
+     *
+     * OUTPUT:
+     * - JsonResponse: `BaseResponse::accepted` (202) trả `InboxMessageResource`.
+     *
+     * SIDE EFFECT / TRANSACTION:
+     * - Trong `DB::transaction()`: tạo `InboxMessage` (`sender_type = staff`, `pending`),
+     *   đặt `ai_paused_until` nếu kênh đang bật `ai_auto` để AI nhường nhân viên, và dispatch `SendOutboundMessageJob`.
+     * =====================================================================
+     */
     public function sendMessage(SendInboxMessageRequest $request, InboxConversation $conversation): JsonResponse
     {
         $data = $request->validated();
@@ -240,6 +319,23 @@ class ConversationController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đưa lại vào hàng đợi gửi một tin nhắn chiều đi bị lỗi trước đó.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request.
+     * - $conversation: InboxConversation sở hữu tin nhắn.
+     * - $message: InboxMessage cần gửi lại.
+     *
+     * OUTPUT:
+     * - JsonResponse: `BaseResponse::accepted` (202) hoặc lỗi 404/422 nếu sai hội thoại/sai chiều.
+     *
+     * SIDE EFFECT:
+     * - Reset `delivery_status = pending`, xóa `error_code`/`error_message` và dispatch `SendOutboundMessageJob`.
+     * =====================================================================
+     */
     public function retryMessage(Request $request, InboxConversation $conversation, InboxMessage $message): JsonResponse
     {
         if ((int) $message->conversation_id !== (int) $conversation->id) {

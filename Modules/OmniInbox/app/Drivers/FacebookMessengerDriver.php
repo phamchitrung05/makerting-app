@@ -28,20 +28,56 @@ use RuntimeException;
  * - Phân tích sự kiện tin nhắn text, ảnh, file và postback từ PSID (bỏ qua echo).
  * - Kiểm tra cửa sổ 24 giờ theo chính sách Meta Messenger trước khi gửi tự do.
  * - Gửi tin văn bản, hình ảnh, nút bấm Template qua `/me/messages`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(ChannelTokenService $tokens, CredentialVault $vault): inject dịch vụ token/mã hóa.
+ * - platform(): trả mã nền tảng 'facebook_messenger'.
+ * - verifyWebhook(InboxChannel $channel, Request $request): xác minh GET verify_token hoặc POST SHA-256.
+ * - parseWebhook(InboxChannel $channel, Request $request): bóc tách danh sách sự kiện messaging thành DTO.
+ * - checkReplyWindow(InboxChannel $channel, InboxConversation $conversation): kiểm tra cửa sổ 24 giờ.
+ * - send(InboxChannel $channel, InboxConversation $conversation, OutboundMessageDto $message): gửi tin qua Graph API.
+ * - testConnection(InboxChannel $channel): kiểm tra Page Access Token qua `/me` hoặc fallback `/me/picture`.
+ * - fetchSenderProfile(InboxChannel $channel, string $psid): lấy tên & avatar khách theo PSID.
+ * - parseMessagingEvent() / baseBody() / mapButtons() / postGraphMessages() / graphUrl() / resolve*(): helpers nội bộ.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `InboxChannel` kèm credentials đã mã hóa, `Request` webhook, `OutboundMessageDto`.
+ * - OUTPUT: bool verify, danh sách `InboundMessageDto`, `ReplyWindowStatusDto`, kết quả gửi/test Graph API.
  * =====================================================================
  */
 class FacebookMessengerDriver implements InboxChannelDriverContract
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo driver Facebook Messenger với ChannelTokenService và CredentialVault.
+     * INPUT: ChannelTokenService $tokens, CredentialVault $vault. OUTPUT: instance driver.
+     */
     public function __construct(
         protected readonly ChannelTokenService $tokens,
         protected readonly CredentialVault $vault,
     ) {}
 
+    /**
+     * CHỨC NĂNG: Trả về mã nền tảng tương ứng trong enum `InboxPlatform`.
+     * INPUT: không. OUTPUT: string ('facebook_messenger').
+     */
     public function platform(): string
     {
         return InboxPlatform::FacebookMessenger->value;
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Xác minh Webhook GET (verify_token) và POST (`X-Hub-Signature-256`).
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel: InboxChannel chứa `verify_token` và `app_secret` (hoặc `oauthApp` secret).
+     * - $request: Request từ Meta Webhook.
+     *
+     * OUTPUT:
+     * - bool: true nếu challenge hoặc chữ ký HMAC-SHA256 trùng khớp.
+     * =====================================================================
+     */
     public function verifyWebhook(InboxChannel $channel, Request $request): bool
     {
         if ($request->isMethod('GET')) {
@@ -70,6 +106,17 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Bóc tách payload Webhook `object=page` thành các `InboundMessageDto`.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel: InboxChannel (lọc khớp `external_channel_id` nếu đã cấu hình).
+     * - $request: Request payload Meta Messenger.
+     *
+     * OUTPUT:
+     * - list<InboundMessageDto>: các tin nhắn/postback hợp lệ từ khách (bỏ qua `is_echo`).
+     *
      * @return list<InboundMessageDto>
      */
     public function parseWebhook(InboxChannel $channel, Request $request): array
@@ -109,6 +156,19 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
         return $items;
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra cửa sổ phản hồi miễn phí 24 giờ kể từ tin cuối của khách.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel: InboxChannel.
+     * - $conversation: InboxConversation có `last_customer_message_at`.
+     *
+     * OUTPUT:
+     * - ReplyWindowStatusDto: trạng thái `canSendFreeReply`, `requiresTagOrTemplate`, `expiresAt`, `reason`.
+     * =====================================================================
+     */
     public function checkReplyWindow(InboxChannel $channel, InboxConversation $conversation): ReplyWindowStatusDto
     {
         if ($conversation->last_customer_message_at === null) {
@@ -135,6 +195,25 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Gửi tin nhắn văn bản, hình ảnh/file hoặc nút bấm Template qua Graph API.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel: InboxChannel chứa `page_access_token`.
+     * - $conversation: InboxConversation (dùng kiểm tra cửa sổ 24h nếu không truyền `tag`).
+     * - $message: OutboundMessageDto chứa PSID người nhận, text, attachments, buttons.
+     *
+     * OUTPUT:
+     * - array{external_message_id: ?string, delivery_status: string, raw: array<string, mixed>}.
+     *
+     * SIDE EFFECT:
+     * - Gọi HTTP POST tới Graph API `/me/messages`.
+     *
+     * EXCEPTION/TRANSACTION:
+     * - Ném `RuntimeException` nếu thiếu token, quá cửa sổ 24h mà không có `tag`, nội dung trống hoặc Graph API trả lỗi.
+     * =====================================================================
+     *
      * @return array{external_message_id: ?string, delivery_status: string, raw: array<string, mixed>}
      */
     public function send(InboxChannel $channel, InboxConversation $conversation, OutboundMessageDto $message): array
@@ -219,6 +298,20 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra Page Access Token bằng cách gọi Graph API `/me` (fallback `/me/picture`).
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel: InboxChannel cần kiểm tra kết nối.
+     *
+     * OUTPUT:
+     * - array{ok: bool, message: string, profile?: array<string, mixed>}.
+     *
+     * SIDE EFFECT:
+     * - Gọi HTTP GET tới Facebook Graph API.
+     * =====================================================================
+     *
      * @return array{ok: bool, message: string, profile?: array<string, mixed>}
      */
     public function testConnection(InboxChannel $channel): array
@@ -282,7 +375,8 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
-     * Lấy tên & ảnh đại diện của khách hàng theo PSID từ Graph API (trả null nếu bị giới hạn quyền).
+     * CHỨC NĂNG: Lấy tên và ảnh đại diện của khách hàng theo PSID từ Graph API (trả null nếu lỗi/thiếu quyền).
+     * INPUT: InboxChannel $channel, string $psid. OUTPUT: ?array{name?: ?string, avatar_url?: ?string}.
      *
      * @return array{name?: ?string, avatar_url?: ?string}|null
      */
@@ -317,6 +411,9 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * CHỨC NĂNG: Phân tích một phần tử sự kiện trong mảng `entry[].messaging[]` thành `InboundMessageDto`.
+     * INPUT: InboxChannel $channel, array<string, mixed> $event. OUTPUT: ?InboundMessageDto.
+     *
      * @param  array<string, mixed>  $event
      */
     private function parseMessagingEvent(InboxChannel $channel, array $event): ?InboundMessageDto
@@ -411,6 +508,9 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * CHỨC NĂNG: Tạo phần thân payload chuẩn `/me/messages` gồm `messaging_type`, `recipient` và `tag` (nếu có).
+     * INPUT: string $recipientId, string $messagingType, ?string $tag. OUTPUT: array<string, mixed>.
+     *
      * @return array<string, mixed>
      */
     private function baseBody(string $recipientId, string $messagingType, ?string $tag): array
@@ -428,6 +528,9 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * CHỨC NĂNG: Chuyển đổi danh sách tối đa 3 nút bấm sang chuẩn Button Template (`web_url` / `postback`) của Meta.
+     * INPUT: list<array<string, mixed>> $buttons. OUTPUT: list<array<string, mixed>>.
+     *
      * @param  list<array<string, mixed>>  $buttons
      * @return list<array<string, mixed>>
      */
@@ -458,6 +561,10 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
+     * CHỨC NĂNG: Gửi HTTP POST tới endpoint `/me/messages` của Meta Graph API và ném lỗi rõ mã `[FB #code]` nếu thất bại.
+     * INPUT: string $pageAccessToken, array<string, mixed> $body.
+     * OUTPUT: array<string, mixed>. EXCEPTION: RuntimeException khi Graph API từ chối.
+     *
      * @param  array<string, mixed>  $body
      * @return array<string, mixed>
      */
@@ -479,6 +586,10 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
         return $json;
     }
 
+    /**
+     * CHỨC NĂNG: Ghép URL đầy đủ cho Facebook Graph API theo base URL và version cấu hình trong `config('omniinbox.facebook')`.
+     * INPUT: string $path. OUTPUT: string URL.
+     */
     private function graphUrl(string $path): string
     {
         $base = rtrim((string) config('omniinbox.facebook.graph_base_url', 'https://graph.facebook.com'), '/');
@@ -487,12 +598,20 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
         return "{$base}/{$version}/" . ltrim($path, '/');
     }
 
+    /**
+     * CHỨC NĂNG: Đọc `page_access_token` (hoặc fallback `access_token`) đã giải mã của kênh.
+     * INPUT: InboxChannel $channel. OUTPUT: ?string.
+     */
     private function resolvePageAccessToken(InboxChannel $channel): ?string
     {
         return $this->tokens->getCredential($channel, 'page_access_token')
             ?? $this->tokens->getCredential($channel, 'access_token');
     }
 
+    /**
+     * CHỨC NĂNG: Lấy `app_secret` từ credentials kênh hoặc fallback `client_secret` của `oauthApp` liên kết.
+     * INPUT: InboxChannel $channel. OUTPUT: ?string.
+     */
     private function resolveAppSecret(InboxChannel $channel): ?string
     {
         $secret = $this->tokens->getCredential($channel, 'app_secret');

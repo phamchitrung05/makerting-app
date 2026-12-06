@@ -7,9 +7,32 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: API Resource tuần tự hóa thông tin cuộc hội thoại đa kênh
+ * (`InboxConversation`) phục vụ màn hình Live Chat.
+ * =====================================================================
+ *
+ * Hợp nhất trạng thái `reply_window` (24h/48h) từ driver, cấu hình kế thừa
+ * 3 tầng (`effective_writing_profile_id`, `effective_visual_style_id`), bản nháp
+ * AI và các quan hệ `channel`, `contact`, `tags`, `messages` khi đã eager load.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - toArray(Request $request): xuất mảng dữ liệu đầy đủ của hội thoại.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Model `InboxConversation` và `Request`.
+ * - OUTPUT: array<string, mixed> chi tiết hội thoại dùng cho danh sách và khung chat.
+ * =====================================================================
+ */
 class InboxConversationResource extends JsonResource
 {
-    /** @return array<string, mixed> */
+    /**
+     * CHỨC NĂNG: Tuần tự hóa `InboxConversation` kèm `reply_window` và quan hệ đã tải.
+     * INPUT: Request $request. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
     public function toArray(Request $request): array
     {
         $channel = $this->relationLoaded('channel') ? $this->channel : null;

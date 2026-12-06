@@ -8,19 +8,27 @@ use Modules\OmniInbox\Http\Controllers\WebhookController;
 
 /*
  * =====================================================================
- * Route API module OmniInbox
+ * CHỨC NĂNG FILE: Khai báo toàn bộ Route API của module OmniInbox
+ * (Webhooks công khai và Admin API Live Chat / Kênh kết nối / AI Nháp).
  * =====================================================================
- * 1. Public Webhooks:
- *    - GET  /api/v1/webhooks/omni-inbox/{platform}/{channelCode}
- *    - POST /api/v1/webhooks/omni-inbox/{platform}/{channelCode}
  *
- * 2. Admin API (/api/v1/admin/omni-inbox, tạm gắn auth:sanctum; sẽ bổ sung
- *    permission middleware đồng bộ toàn hệ thống ở bước sau):
+ * 1. Public Webhooks (`/api/v1/webhooks/omni-inbox`):
+ *    - GET  /{platform}/{channelCode} -> WebhookController::verify
+ *    - POST /{platform}/{channelCode} -> WebhookController::receive
+ *
+ * 2. Public OAuth Callback (`/api/v1/admin/omni-inbox/channels/oauth/{platform}/callback`):
+ *    - GET -> InboxChannelController::oauthCallback (xác thực qua `state` Cache PKCE).
+ *
+ * 3. Admin API (`/api/v1/admin/omni-inbox`, middleware `auth:sanctum`):
  *    - GET    /options
- *    - CRUD   /channels + POST /channels/{channel}/test
+ *    - CRUD   /channels + POST /channels/{channel}/test, /oauth/redirect, /refresh-token
  *    - GET    /conversations, GET /conversations/{id}, PATCH /conversations/{id}
- *    - POST   /conversations/{id}/messages
- *    - POST   /conversations/{id}/messages/{message}/retry
+ *    - POST   /conversations/{id}/messages, POST .../messages/{message}/retry
+ *    - POST/DELETE /conversations/{id}/ai-draft/{generate,approve,}
+ *
+ * INPUT/OUTPUT CỦA FILE (tổng thể):
+ * - INPUT : HTTP requests tới Webhook và Admin API OmniInbox.
+ * - OUTPUT: Ánh xạ endpoint vào các Controller tương ứng.
  * =====================================================================
  */
 
@@ -29,11 +37,18 @@ Route::prefix('v1/webhooks/omni-inbox')->name('omni-inbox.webhooks.')->group(fun
     Route::post('{platform}/{channelCode}', [WebhookController::class, 'receive'])->name('receive');
 });
 
+Route::get('v1/admin/omni-inbox/channels/oauth/{platform}/callback', [InboxChannelController::class, 'oauthCallback'])
+    ->name('omni-inbox.channels.oauth.callback');
+
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-inbox.')->group(function () {
     Route::get('options', [InboxChannelController::class, 'options'])->name('options');
 
     Route::post('channels/{channel}/test', [InboxChannelController::class, 'testConnection'])
         ->name('channels.test');
+    Route::post('channels/{channel}/oauth/redirect', [InboxChannelController::class, 'oauthRedirect'])
+        ->name('channels.oauth.redirect');
+    Route::post('channels/{channel}/refresh-token', [InboxChannelController::class, 'refreshToken'])
+        ->name('channels.refresh-token');
     Route::apiResource('channels', InboxChannelController::class);
 
     Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');

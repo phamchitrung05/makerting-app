@@ -2,6 +2,23 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Pinia Store quản lý state Kênh kết nối & Hội thoại Live Chat.
  * =====================================================================
+ *
+ * Trung tâm state dùng chung giữa `InboxChannelList`, `ChannelConnectDialog`
+ * và `InboxLiveChat`: lưu options, danh sách kênh, danh sách hội thoại,
+ * hội thoại đang mở và các cờ loading/saving/aiGenerating.
+ *
+ * CÁC HÀM/ACTION TRONG FILE:
+ * - fetchOptions(force): tải và cache metadata nền tảng, style và default settings.
+ * - fetchChannels / createChannel / updateChannel / deleteChannel / testChannel: quản lý kênh.
+ * - fetchConversations / fetchConversation / updateConversation: tải & cập nhật hội thoại.
+ * - sendMessage / retryMessage: gửi tin nhắn và đồng bộ lạc quan vào `activeConversation`.
+ * - syncUpdatedConversation: đồng bộ hội thoại vừa thay đổi vào cả danh sách và khung chi tiết.
+ * - generateAiDraft / approveAiDraft / discardAiDraft: thao tác bản nháp AI.
+ *
+ * INPUT/OUTPUT CỦA MODULE (tổng thể):
+ * - INPUT : Gọi actions từ các component Vue của OmniInbox.
+ * - OUTPUT: Reactive state + Promise dữ liệu trả về từ `omniInboxApi`.
+ * =====================================================================
  */
 /* eslint-disable camelcase */
 import { defineStore } from 'pinia'
@@ -34,6 +51,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const sending = ref(false)
   const aiGenerating = ref(false)
 
+  /**
+   * CHỨC NĂNG: Tải cấu hình options OmniInbox (có cache nếu không truyền `force = true`).
+   * INPUT: force (boolean). OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `options`.
+   */
   async function fetchOptions(force = false) {
     if (options.value && !force)
       return options.value
@@ -43,6 +64,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return options.value
   }
 
+  /**
+   * CHỨC NĂNG: Tải danh sách kênh kết nối từ API.
+   * INPUT: params (Object), opts (Object). OUTPUT: Promise<Array>. SIDE EFFECT: cập nhật `channels` & `channelsLoading`.
+   */
   async function fetchChannels(params = {}, opts = {}) {
     channelsLoading.value = true
     try {
@@ -56,6 +81,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Tạo kênh kết nối mới và đưa lên đầu danh sách `channels`.
+   * INPUT: payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `channels` & `channelSaving`.
+   */
   async function createChannel(payload) {
     channelSaving.value = true
     try {
@@ -69,6 +98,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Cập nhật cấu hình kênh kết nối và thay thế item tương ứng trong store.
+   * INPUT: id (number), payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `channels` & `channelSaving`.
+   */
   async function updateChannel(id, payload) {
     channelSaving.value = true
     try {
@@ -85,11 +118,19 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Xóa mềm kênh kết nối và loại bỏ khỏi danh sách local `channels`.
+   * INPUT: id (number). OUTPUT: Promise<void>. SIDE EFFECT: gọi DELETE API và lọc `channels`.
+   */
   async function deleteChannel(id) {
     await omniInboxApi.deleteChannel(id)
     channels.value = channels.value.filter(c => c.id !== Number(id))
   }
 
+  /**
+   * CHỨC NĂNG: Kiểm tra kết nối API nền tảng của kênh và cập nhật thông tin mới nhất vào store.
+   * INPUT: id (number). OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `channels` nếu API trả về `channel`.
+   */
   async function testChannel(id) {
     const res = await omniInboxApi.testChannel(id)
     if (res?.channel?.id) {
@@ -101,6 +142,34 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return res
   }
 
+  /**
+   * CHỨC NĂNG: Lấy URL chuyển hướng ủy quyền OAuth cho kênh (như Zalo OA).
+   * INPUT: id (number). OUTPUT: Promise<{ redirect_url: string, state: string, callback_url: string }>.
+   */
+  async function requestChannelOAuthUrl(id) {
+    return omniInboxApi.oauthRedirect(id)
+  }
+
+  /**
+   * CHỨC NĂNG: Ép làm mới Access Token cho kênh OAuth và đồng bộ bản ghi kênh trong store.
+   * INPUT: id (number). OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `channels` nếu API trả về `channel`.
+   */
+  async function refreshChannelToken(id) {
+    const res = await omniInboxApi.refreshChannelToken(id)
+    if (res?.channel?.id) {
+      const idx = channels.value.findIndex(c => c.id === res.channel.id)
+      if (idx !== -1)
+        channels.value.splice(idx, 1, res.channel)
+    }
+
+    return res
+  }
+
+  /**
+   * CHỨC NĂNG: Tải danh sách hội thoại phân trang (hỗ trợ `opts.silent` khi polling ngầm).
+   * INPUT: params (Object), opts ({ silent?: boolean, signal?: AbortSignal }).
+   * OUTPUT: Promise<Array>. SIDE EFFECT: cập nhật `conversations`, `conversationsMeta`, `conversationStats`.
+   */
   async function fetchConversations(params = {}, opts = {}) {
     if (!opts.silent)
       conversationsLoading.value = true
@@ -120,6 +189,11 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Tải chi tiết một cuộc hội thoại và đồng bộ vào item trong danh sách.
+   * INPUT: id (number), opts ({ silent?: boolean, signal?: AbortSignal }).
+   * OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `activeConversation` và `conversations`.
+   */
   async function fetchConversation(id, opts = {}) {
     if (!opts.silent)
       activeLoading.value = true
@@ -140,6 +214,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Cập nhật metadata/CRM/tags của hội thoại và đồng bộ lại state local.
+   * INPUT: id (number), payload (Object). OUTPUT: Promise<Object>.
+   */
   async function updateConversation(id, payload) {
     const updated = await omniInboxApi.updateConversation(id, payload)
     if (activeConversation.value?.id === id)
@@ -153,6 +231,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return updated
   }
 
+  /**
+   * CHỨC NĂNG: Gửi tin nhắn nhân viên qua API và nối ngay vào `activeConversation.messages`.
+   * INPUT: conversationId (number), payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: bật/tắt `sending`.
+   */
   async function sendMessage(conversationId, payload) {
     sending.value = true
     try {
@@ -177,6 +259,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Gửi lại tin nhắn lỗi và cập nhật bản ghi tin nhắn mới trong `activeConversation`.
+   * INPUT: conversationId (number), messageId (number). OUTPUT: Promise<Object>.
+   */
   async function retryMessage(conversationId, messageId) {
     const msg = await omniInboxApi.retryMessage(conversationId, messageId)
     if (activeConversation.value?.id === conversationId && Array.isArray(activeConversation.value.messages)) {
@@ -188,6 +274,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return msg
   }
 
+  /**
+   * CHỨC NĂNG: Đồng bộ bản ghi hội thoại mới cập nhật vào cả `activeConversation` và mảng `conversations`.
+   * INPUT: updated (Object). OUTPUT: void.
+   */
   function syncUpdatedConversation(updated) {
     if (!updated?.id)
       return
@@ -200,6 +290,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
       conversations.value.splice(idx, 1, { ...conversations.value[idx], ...updated })
   }
 
+  /**
+   * CHỨC NĂNG: Yêu cầu tạo bản nháp AI cho hội thoại và đồng bộ kết quả vào store.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object>. SIDE EFFECT: bật/tắt `aiGenerating`.
+   */
   async function generateAiDraft(conversationId) {
     aiGenerating.value = true
     try {
@@ -213,6 +307,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Duyệt gửi bản nháp AI (có hoặc không có chỉnh sửa) và đồng bộ hội thoại.
+   * INPUT: conversationId (number), content (string|null). OUTPUT: Promise<Object>. SIDE EFFECT: bật/tắt `sending`.
+   */
   async function approveAiDraft(conversationId, content = null) {
     sending.value = true
     try {
@@ -226,8 +324,13 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Hủy bỏ bản nháp AI đang chờ duyệt và đồng bộ hội thoại vào store.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object>.
+   */
   async function discardAiDraft(conversationId) {
     const updated = await omniInboxApi.discardAiDraft(conversationId)
+
     syncUpdatedConversation(updated)
 
     return updated
@@ -252,6 +355,8 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     updateChannel,
     deleteChannel,
     testChannel,
+    requestChannelOAuthUrl,
+    refreshChannelToken,
     fetchConversations,
     fetchConversation,
     updateConversation,

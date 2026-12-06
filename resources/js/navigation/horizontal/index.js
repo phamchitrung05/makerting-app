@@ -1,24 +1,13 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Gom toàn bộ mục menu Sidebar ngang (App Shell + Modules).
+ * CHỨC NĂNG FILE: Gom toàn bộ mục menu điều hướng ngang từ các Modules đang bật.
  * =====================================================================
- * CÁC HÀM/METHOD TRONG FILE: default export -> mảng nav item đã hợp nhất.
- * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : các file navigation cục bộ + Modules/<Name>/resources/js/navigation.js.
- * - OUTPUT: array nav item dùng cho <HorizontalNavLayout :nav-items>.
- * SIDE EFFECT: đọc glob tĩnh lúc build; sắp theo `order` export trong module;
- *              `position` ('top' = ghim lên đầu trước nhóm Apps, 'bottom' = cuối).
- *              Item { heading } chỉ có nghĩa ở vertical nav -> lọc bỏ ở đây.
+ * CÁC HÀM/METHOD TRONG FILE: default export -> mảng nav item đã lọc bỏ `{ heading }`.
+ * INPUT/OUTPUT CỦA MODULE (tổng thể):
+ * - INPUT : các file `Modules/<Name>/resources/js/navigation.js` qua `import.meta.glob`.
+ * - OUTPUT: array nav item dùng cho `<HorizontalNavLayout :nav-items>`.
  * =====================================================================
  */
-import dashboard from './dashboard'
-import apps from './apps'
-import pages from './pages'
-import uiElements from './ui-elements'
-import forms from './forms'
-import tables from './tables'
-import charts from './charts'
-import misc from './misc'
 
 const moduleNavModules = import.meta.glob(
   '../../../../Modules/*/resources/js/navigation.js',
@@ -34,7 +23,6 @@ const sortedModuleNav = Object.entries(moduleNavModules)
   }))
   .sort((a, b) => a.order - b.order)
 
-// Horizontal nav không có section title -> loại item { heading } khỏi mảng.
 const stripHeadings = items => items.filter(item => !('heading' in item))
 
 const topModuleNav = sortedModuleNav
@@ -45,16 +33,4 @@ const bottomModuleNav = sortedModuleNav
   .filter(entry => entry.position !== 'top')
   .flatMap(entry => stripHeadings(entry.items))
 
-const localNav = [
-  ...dashboard,
-  ...topModuleNav,
-  ...apps,
-  ...pages,
-  ...uiElements,
-  ...forms,
-  ...tables,
-  ...charts,
-  ...misc,
-]
-
-export default [...localNav, ...bottomModuleNav]
+export default [...topModuleNav, ...bottomModuleNav]

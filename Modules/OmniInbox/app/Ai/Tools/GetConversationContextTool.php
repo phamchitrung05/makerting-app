@@ -16,36 +16,83 @@ use Stringable;
  * CHỨC NĂNG FILE: Tool `omni_inbox.get_conversation_context` cho AI Agent
  * đọc thông tin CRM khách hàng, ngữ cảnh trang/kênh và lịch sử tin nhắn.
  * =====================================================================
+ *
+ * Đăng ký qua `RegisterAiStudio`, giúp Agent tư vấn tra cứu sâu hơn thông tin
+ * khách hàng (`phone`, `email`, `address`, `notes`), tags, `context_json` và
+ * tối đa 50 tin nhắn gần nhất của cuộc hội thoại hiện tại.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / module() / label() / description() / requiredPermission(): metadata tool.
+ * - toSdkTool(AgentExecutionContextContract $context): tạo Tool wrapper cho Laravel AI SDK.
+ * - execute(array $args, AgentExecutionContextContract $context): truy vấn DB và trả JSON ngữ cảnh.
+ * - encodeJson(array $payload): mã hóa JSON UTF-8 an toàn.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `$args` (`inbox_conversation_id`, `limit`) + execution context.
+ * - OUTPUT: JSON thông tin hội thoại, kênh, khách hàng, tags và danh sách tin nhắn.
+ * =====================================================================
  */
 class GetConversationContextTool implements StudioToolContract
 {
     public const KEY = 'omni_inbox.get_conversation_context';
 
+    /**
+     * CHỨC NĂNG: Trả về mã định danh duy nhất của tool.
+     * INPUT: không. OUTPUT: string ('omni_inbox.get_conversation_context').
+     */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên module sở hữu tool.
+     * INPUT: không. OUTPUT: string ('omniinbox').
+     */
     public function module(): string
     {
         return 'omniinbox';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về nhãn tiếng Việt hiển thị trong AiAgentStudio.
+     * INPUT: không. OUTPUT: string.
+     */
     public function label(): string
     {
         return 'Đọc ngữ cảnh hội thoại Inbox';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về mô tả chức năng tool cho AI Agent.
+     * INPUT: không. OUTPUT: string.
+     */
     public function description(): string
     {
         return 'Đọc thông tin khách hàng (tên, SĐT, ghi chú), kênh chat, nhãn phân loại, context_json và N tin nhắn gần nhất của cuộc hội thoại OmniInbox.';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về quyền yêu cầu khi thực thi tool (mặc định null).
+     * INPUT: không. OUTPUT: ?string.
+     */
     public function requiredPermission(): ?string
     {
         return null;
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi tạo Tool wrapper chuẩn Laravel AI SDK.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $context: AgentExecutionContextContract ngữ cảnh chạy Agent.
+     *
+     * OUTPUT:
+     * - Tool: anonymous class định nghĩa `description()`, `handle()`, `schema()`.
+     * =====================================================================
+     */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
@@ -83,6 +130,19 @@ class GetConversationContextTool implements StudioToolContract
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Truy vấn chi tiết hội thoại, CRM khách hàng và N tin nhắn cuối.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $args: array{inbox_conversation_id?: int, limit?: int}
+     * - $context: AgentExecutionContextContract cung cấp ID hội thoại mặc định.
+     *
+     * OUTPUT:
+     * - string: JSON chứa `conversation` (channel, contact, tags, messages theo thứ tự thời gian)
+     *   hoặc JSON lỗi `missing_conversation_id` / `not_found`.
+     * =====================================================================
+     *
      * @param  array<string, mixed>  $args
      */
     public function execute(array $args, AgentExecutionContextContract $context): string
@@ -158,6 +218,9 @@ class GetConversationContextTool implements StudioToolContract
     }
 
     /**
+     * CHỨC NĂNG: Mã hóa payload phản hồi sang chuỗi JSON UTF-8.
+     * INPUT: array<string, mixed> $payload. OUTPUT: string JSON.
+     *
      * @param  array<string, mixed>  $payload
      */
     protected function encodeJson(array $payload): string

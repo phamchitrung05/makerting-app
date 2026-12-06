@@ -1,6 +1,23 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Service gọi REST API module OmniInbox.
+ * CHỨC NĂNG FILE: Service gọi REST API module OmniInbox (`/v1/admin/omni-inbox`).
+ * =====================================================================
+ *
+ * Bao gói toàn bộ HTTP requests quản lý kênh kết nối, kiểm tra kết nối
+ * Facebook Graph API, danh sách & chi tiết hội thoại Live Chat, gửi/retry
+ * tin nhắn và thao tác với bản nháp AI thông qua `$api` (`@/utils/api`).
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - options(): lấy enum cấu hình, danh sách WritingProfile, VisualStyle, AI Agents & defaults.
+ * - listChannels() / createChannel() / updateChannel() / deleteChannel() / testChannel(): CRUD & test kênh.
+ * - oauthRedirect(id) / refreshChannelToken(id): ủy quyền OAuth v4 & làm mới Access Token.
+ * - listConversations() / showConversation() / updateConversation(): Live Chat hội thoại.
+ * - sendMessage() / retryMessage(): gửi tin nhắn nhân viên và gửi lại tin lỗi.
+ * - generateAiDraft() / approveAiDraft() / discardAiDraft(): tạo, duyệt và hủy nháp AI.
+ *
+ * INPUT/OUTPUT CỦA MODULE (tổng thể):
+ * - INPUT : Tham số query, ID kênh/hội thoại/tin nhắn và payload form.
+ * - OUTPUT: Promise dữ liệu đã unwrap bởi `$api` (nếu lỗi ném HTTP/validation error).
  * =====================================================================
  */
 import { $api } from '@/utils/api'
@@ -8,10 +25,18 @@ import { $api } from '@/utils/api'
 const BASE = '/v1/admin/omni-inbox'
 
 export const omniInboxApi = {
+  /**
+   * CHỨC NĂNG: Lấy toàn bộ options cấu hình và giá trị mặc định OmniInbox.
+   * INPUT: không. OUTPUT: Promise<Object>.
+   */
   options() {
     return $api(`${BASE}/options`)
   },
 
+  /**
+   * CHỨC NĂNG: Lấy danh sách kênh kết nối có hỗ trợ AbortSignal.
+   * INPUT: params (Object), opts ({ signal?: AbortSignal }). OUTPUT: Promise<{ items: Array }>.
+   */
   listChannels(params = {}, opts = {}) {
     return $api(`${BASE}/channels`, {
       params,
@@ -19,6 +44,10 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Tạo mới kênh kết nối kèm credentials mã hóa.
+   * INPUT: payload (Object). OUTPUT: Promise<Object> chi tiết kênh vừa tạo.
+   */
   createChannel(payload) {
     return $api(`${BASE}/channels`, {
       method: 'POST',
@@ -26,6 +55,10 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Cập nhật cấu hình hoặc credentials cho một kênh kết nối.
+   * INPUT: id (number), payload (Object). OUTPUT: Promise<Object> kênh đã cập nhật.
+   */
   updateChannel(id, payload) {
     return $api(`${BASE}/channels/${id}`, {
       method: 'PUT',
@@ -33,18 +66,50 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Xóa mềm một kênh kết nối theo ID.
+   * INPUT: id (number). OUTPUT: Promise<void>.
+   */
   deleteChannel(id) {
     return $api(`${BASE}/channels/${id}`, {
       method: 'DELETE',
     })
   },
 
+  /**
+   * CHỨC NĂNG: Gọi backend kiểm tra kết nối API trực tiếp với nền tảng ngoài cho kênh.
+   * INPUT: id (number). OUTPUT: Promise<{ test_result: Object, channel: Object }>.
+   */
   testChannel(id) {
     return $api(`${BASE}/channels/${id}/test`, {
       method: 'POST',
     })
   },
 
+  /**
+   * CHỨC NĂNG: Lấy URL chuyển hướng ủy quyền OAuth v4 cho kênh (như Zalo OA).
+   * INPUT: id (number). OUTPUT: Promise<{ redirect_url: string, state: string, callback_url: string }>.
+   */
+  oauthRedirect(id) {
+    return $api(`${BASE}/channels/${id}/oauth/redirect`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Yêu cầu làm mới Access Token qua Refresh Token ngay lập tức cho kênh OAuth.
+   * INPUT: id (number). OUTPUT: Promise<{ channel: Object }>.
+   */
+  refreshChannelToken(id) {
+    return $api(`${BASE}/channels/${id}/refresh-token`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Lấy danh sách hội thoại phân trang kèm bộ lọc và thống kê unread/attention.
+   * INPUT: params (Object), opts ({ signal?: AbortSignal }). OUTPUT: Promise<{ items, meta, stats }>.
+   */
   listConversations(params = {}, opts = {}) {
     return $api(`${BASE}/conversations`, {
       params,
@@ -52,12 +117,20 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Lấy chi tiết một hội thoại (kèm tin nhắn, reply_window, CRM) và reset unread_count.
+   * INPUT: id (number), opts ({ signal?: AbortSignal }). OUTPUT: Promise<Object>.
+   */
   showConversation(id, opts = {}) {
     return $api(`${BASE}/conversations/${id}`, {
       signal: opts.signal,
     })
   },
 
+  /**
+   * CHỨC NĂNG: Cập nhật trạng thái, AI Mode, hồ sơ Writing/Visual, CRM hoặc tags của hội thoại.
+   * INPUT: id (number), payload (Object). OUTPUT: Promise<Object>.
+   */
   updateConversation(id, payload) {
     return $api(`${BASE}/conversations/${id}`, {
       method: 'PATCH',
@@ -65,6 +138,10 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Nhân viên gửi tin nhắn text hoặc hình ảnh vào cuộc hội thoại.
+   * INPUT: conversationId (number), payload (Object). OUTPUT: Promise<Object> tin nhắn vừa xếp hàng.
+   */
   sendMessage(conversationId, payload) {
     return $api(`${BASE}/conversations/${conversationId}/messages`, {
       method: 'POST',
@@ -72,18 +149,30 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Xếp lại hàng đợi gửi đi cho tin nhắn outbound bị lỗi.
+   * INPUT: conversationId (number), messageId (number). OUTPUT: Promise<Object>.
+   */
   retryMessage(conversationId, messageId) {
     return $api(`${BASE}/conversations/${conversationId}/messages/${messageId}/retry`, {
       method: 'POST',
     })
   },
 
+  /**
+   * CHỨC NĂNG: Yêu cầu AI Agent soạn ngay bản nháp trả lời cho hội thoại.
+   * INPUT: conversationId (number). OUTPUT: Promise<{ conversation: Object, draft: Object }>.
+   */
   generateAiDraft(conversationId) {
     return $api(`${BASE}/conversations/${conversationId}/ai-draft/generate`, {
       method: 'POST',
     })
   },
 
+  /**
+   * CHỨC NĂNG: Duyệt gửi bản nháp AI (giữ nguyên hoặc kèm nội dung nhân viên đã sửa).
+   * INPUT: conversationId (number), content (string|null). OUTPUT: Promise<{ message: Object, conversation: Object }>.
+   */
   approveAiDraft(conversationId, content = null) {
     return $api(`${BASE}/conversations/${conversationId}/ai-draft/approve`, {
       method: 'POST',
@@ -91,6 +180,10 @@ export const omniInboxApi = {
     })
   },
 
+  /**
+   * CHỨC NĂNG: Hủy bỏ bản nháp AI đang chờ duyệt trên hội thoại.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object> chi tiết hội thoại mới nhất.
+   */
   discardAiDraft(conversationId) {
     return $api(`${BASE}/conversations/${conversationId}/ai-draft`, {
       method: 'DELETE',

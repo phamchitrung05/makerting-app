@@ -2,8 +2,17 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Khai báo menu Sidebar cho module OmniInbox.
  * =====================================================================
- * Đặt dưới nhóm header riêng 'CHATBOT' (order = 64.5) với mục 'Kênh kết nối'
- * nằm trực tiếp ở cấp ngoài cùng.
+ *
+ * Đặt dưới nhóm header riêng `'CHATBOT'` (order = 64.5) với các mục điều
+ * hướng trực tiếp sang trang Chat và trang Kênh kết nối.
+ *
+ * CÁC HÀM/HẰNG SỐ TRONG FILE:
+ * - order / position: vị trí sắp xếp menu trên thanh điều hướng dọc.
+ * - default export: mảng item điều hướng Vue Router (`admin-omni-inbox-chat`, `admin-omni-inbox-channels`).
+ *
+ * INPUT/OUTPUT CỦA MODULE (tổng thể):
+ * - INPUT : Không.
+ * - OUTPUT: Cấu hình menu dùng cho auto-discovery navigation của Vuexy.
  * =====================================================================
  */
 export const order = 64.5

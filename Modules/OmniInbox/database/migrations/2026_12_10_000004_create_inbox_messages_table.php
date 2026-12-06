@@ -9,9 +9,22 @@ use Illuminate\Support\Facades\Schema;
  * CHỨC NĂNG FILE: Tạo bảng `inbox_messages` lưu lịch sử tin nhắn 2 chiều
  * và dấu vết chỉnh sửa bản nháp AI để phục vụ học lại.
  * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - up(): tạo bảng `inbox_messages` kèm unique chống trùng webhook `(conversation_id, external_message_id)`.
+ * - down(): xóa bảng `inbox_messages` khi rollback.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Laravel Schema Builder.
+ * - OUTPUT: Schema bảng `inbox_messages`.
+ * =====================================================================
  */
 return new class extends Migration
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo bảng `inbox_messages` và các index truy vấn lịch sử/đối chiếu AI.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL CREATE TABLE `inbox_messages`.
+     */
     public function up(): void
     {
         Schema::create('inbox_messages', function (Blueprint $table) {
@@ -42,6 +55,10 @@ return new class extends Migration
         });
     }
 
+    /**
+     * CHỨC NĂNG: Xóa bảng `inbox_messages` khi rollback migration.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL DROP TABLE `inbox_messages`.
+     */
     public function down(): void
     {
         Schema::dropIfExists('inbox_messages');

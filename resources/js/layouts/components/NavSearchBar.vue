@@ -1,6 +1,6 @@
 <script setup>
 import Shepherd from 'shepherd.js'
-import { withQuery } from 'ufo'
+import navItems from '@/navigation/vertical'
 import { useConfigStore } from '@core/stores/config'
 
 defineOptions({
@@ -11,129 +11,74 @@ const configStore = useConfigStore()
 const isAppSearchBarVisible = ref(false)
 const isLoading = ref(false)
 
-// 👉 Default suggestions
 const suggestionGroups = [
   {
-    title: 'Popular Searches',
+    title: 'Omni Inbox & AI',
     content: [
       {
-        icon: 'tabler-chart-bar',
-        title: 'Analytics',
-        url: { name: 'dashboards-analytics' },
+        icon: 'tabler-messages',
+        title: 'Inbox Chat',
+        url: { name: 'admin-omni-inbox-chat' },
       },
       {
-        icon: 'tabler-chart-donut-3',
-        title: 'CRM',
-        url: { name: 'dashboards-crm' },
+        icon: 'tabler-plug-connected',
+        title: 'Kênh kết nối',
+        url: { name: 'admin-omni-inbox-channels' },
       },
       {
-        icon: 'tabler-shopping-cart',
-        title: 'eCommerce',
-        url: { name: 'dashboards-ecommerce' },
+        icon: 'tabler-robot',
+        title: 'AI Agents',
+        url: { name: 'admin-ai-agent-studio-agents-list' },
       },
       {
-        icon: 'tabler-truck',
-        title: 'Logistics',
-        url: { name: 'dashboards-logistics' },
+        icon: 'tabler-sparkles',
+        title: 'Cài đặt Omni Inbox',
+        url: { name: 'admin-settings-omni-inbox' },
       },
     ],
   },
   {
-    title: 'Apps & Pages',
+    title: 'Nội dung & Hệ thống',
     content: [
       {
-        icon: 'tabler-calendar',
-        title: 'Calendar',
-        url: { name: 'apps-calendar' },
+        icon: 'tabler-article',
+        title: 'Bài viết Blog',
+        url: { name: 'admin-blog-posts' },
       },
       {
-        icon: 'tabler-lock',
-        title: 'Roles & Permissions',
-        url: { name: 'apps-roles' },
+        icon: 'tabler-photo',
+        title: 'Thư viện Media',
+        url: { name: 'admin-media' },
+      },
+      {
+        icon: 'tabler-users',
+        title: 'Vai trò & Quyền',
+        url: { name: 'admin-identity-roles' },
       },
       {
         icon: 'tabler-settings',
-        title: 'Account Settings',
-        url: {
-          name: 'pages-account-settings-tab',
-          params: { tab: 'account' },
-        },
-      },
-      {
-        icon: 'tabler-copy',
-        title: 'Dialog Examples',
-        url: { name: 'pages-dialog-examples' },
-      },
-    ],
-  },
-  {
-    title: 'User Interface',
-    content: [
-      {
-        icon: 'tabler-typography',
-        title: 'Typography',
-        url: { name: 'pages-typography' },
-      },
-      {
-        icon: 'tabler-menu-2',
-        title: 'Accordion',
-        url: { name: 'components-expansion-panel' },
-      },
-      {
-        icon: 'tabler-info-triangle',
-        title: 'Alert',
-        url: { name: 'components-alert' },
-      },
-      {
-        icon: 'tabler-checkbox',
-        title: 'Cards',
-        url: { name: 'pages-cards-card-basic' },
-      },
-    ],
-  },
-  {
-    title: 'Forms & Tables',
-    content: [
-      {
-        icon: 'tabler-circle-dot',
-        title: 'Radio',
-        url: { name: 'forms-radio' },
-      },
-      {
-        icon: 'tabler-file-invoice',
-        title: 'Form Layouts',
-        url: { name: 'forms-form-layouts' },
-      },
-      {
-        icon: 'tabler-table',
-        title: 'Table',
-        url: { name: 'tables-data-table' },
-      },
-      {
-        icon: 'tabler-edit',
-        title: 'Editor',
-        url: { name: 'forms-editors' },
+        title: 'Cài đặt chung',
+        url: { name: 'admin-settings-general' },
       },
     ],
   },
 ]
 
-// 👉 No Data suggestion
 const noDataSuggestions = [
   {
-    title: 'Analytics',
-    icon: 'tabler-chart-bar',
-    url: { name: 'dashboards-analytics' },
+    title: 'Inbox Chat',
+    icon: 'tabler-messages',
+    url: { name: 'admin-omni-inbox-chat' },
   },
   {
-    title: 'CRM',
-    icon: 'tabler-chart-donut-3',
-    url: { name: 'dashboards-crm' },
+    title: 'Kênh kết nối',
+    icon: 'tabler-plug-connected',
+    url: { name: 'admin-omni-inbox-channels' },
   },
   {
-    title: 'eCommerce',
-    icon: 'tabler-shopping-cart',
-    url: { name: 'dashboards-ecommerce' },
+    title: 'Cài đặt chung',
+    icon: 'tabler-settings',
+    url: { name: 'admin-settings-general' },
   },
 ]
 
@@ -141,17 +86,71 @@ const searchQuery = ref('')
 const router = useRouter()
 const searchResult = ref([])
 
-const fetchResults = async () => {
-  isLoading.value = true
+const flattenNavItems = items => {
+  const flat = []
+  let currentGroup = 'Hệ thống'
 
-  const { data } = await useApi(withQuery('/app-bar/search', { q: searchQuery.value }))
+  for (const item of items) {
+    if ('heading' in item) {
+      currentGroup = item.heading
+      continue
+    }
 
-  searchResult.value = data.value
+    if (Array.isArray(item.children)) {
+      const groupName = item.title || currentGroup
+      for (const child of item.children) {
+        if (child.to) {
+          flat.push({
+            group: groupName,
+            title: child.title,
+            icon: child.icon?.icon || item.icon?.icon || 'tabler-circle-dot',
+            url: typeof child.to === 'string' ? { name: child.to } : child.to,
+          })
+        }
+      }
+    } else if (item.to) {
+      flat.push({
+        group: currentGroup,
+        title: item.title,
+        icon: item.icon?.icon || 'tabler-circle-dot',
+        url: typeof item.to === 'string' ? { name: item.to } : item.to,
+      })
+    }
+  }
 
-  // ℹ️ simulate loading: we have used setTimeout for better user experience your can remove it
-  setTimeout(() => {
-    isLoading.value = false
-  }, 500)
+  return flat
+}
+
+const searchableNavItems = computed(() => flattenNavItems(navItems))
+
+const fetchResults = () => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) {
+    searchResult.value = []
+
+    return
+  }
+
+  const matched = searchableNavItems.value.filter(entry =>
+    entry.title.toLowerCase().includes(q) || entry.group.toLowerCase().includes(q),
+  )
+
+  const grouped = new Map()
+  for (const item of matched) {
+    if (!grouped.has(item.group))
+      grouped.set(item.group, [])
+
+    grouped.get(item.group).push({
+      title: item.title,
+      icon: item.icon,
+      url: item.url,
+    })
+  }
+
+  searchResult.value = Array.from(grouped.entries()).map(([title, children]) => ({
+    title,
+    children,
+  }))
 }
 
 watch(searchQuery, fetchResults)
@@ -176,8 +175,6 @@ const LazyAppBarSearch = defineAsyncComponent(() => import('@core/components/App
     style="user-select: none;"
     @click="isAppSearchBarVisible = !isAppSearchBarVisible"
   >
-    <!-- 👉 Search Trigger button -->
-    <!-- close active tour while opening search bar using icon -->
     <IconBtn @click="Shepherd.activeTour?.cancel()">
       <VIcon icon="tabler-search" />
     </IconBtn>
@@ -187,19 +184,17 @@ const LazyAppBarSearch = defineAsyncComponent(() => import('@core/components/App
       class="d-none d-md-flex align-center text-disabled ms-2"
       @click="Shepherd.activeTour?.cancel()"
     >
-      <span class="me-2">Search</span>
+      <span class="me-2">Tìm nhanh</span>
       <span class="meta-key">&#8984;K</span>
     </span>
   </div>
 
-  <!-- 👉 App Bar Search -->
   <LazyAppBarSearch
     v-model:is-dialog-visible="isAppSearchBarVisible"
     :search-results="searchResult"
     :is-loading="isLoading"
     @search="searchQuery = $event"
   >
-    <!-- suggestion -->
     <template #suggestions>
       <VCardText class="app-bar-search-suggestions pa-12">
         <VRow v-if="suggestionGroups">
@@ -237,10 +232,9 @@ const LazyAppBarSearch = defineAsyncComponent(() => import('@core/components/App
       </VCardText>
     </template>
 
-    <!-- no data suggestion -->
     <template #noDataSuggestion>
       <div class="mt-9">
-        <span class="d-flex justify-center text-disabled mb-2">Try searching for</span>
+        <span class="d-flex justify-center text-disabled mb-2">Gợi ý truy cập</span>
         <h6
           v-for="suggestion in noDataSuggestions"
           :key="suggestion.title"
@@ -257,7 +251,6 @@ const LazyAppBarSearch = defineAsyncComponent(() => import('@core/components/App
       </div>
     </template>
 
-    <!-- search result -->
     <template #searchResult="{ item }">
       <VListSubheader class="text-disabled custom-letter-spacing font-weight-regular ps-4">
         {{ item.title }}

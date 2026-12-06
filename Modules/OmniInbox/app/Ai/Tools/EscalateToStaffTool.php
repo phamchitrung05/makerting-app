@@ -22,36 +22,84 @@ use Throwable;
  * CHỨC NĂNG FILE: Tool `omni_inbox.escalate_to_staff` gắn cờ cần nhân viên
  * xử lý gấp khi khách khiếu nại, đòi gặp người thật hoặc vượt thẩm quyền AI.
  * =====================================================================
+ *
+ * Được đăng ký vào `AiAgentStudio` qua `RegisterAiStudio` để `SalesConsultantPreset`
+ * gọi khi tình huống vượt quá khả năng tự động trả lời của AI.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / module() / label() / description() / requiredPermission(): metadata tool.
+ * - toSdkTool(AgentExecutionContextContract $context): bọc tool theo SDK `Laravel\Ai`.
+ * - execute(array $args, AgentExecutionContextContract $context): cập nhật cờ DB,
+ *   tạo TaskCenter run (nếu bật) và phát event `ConversationEscalated`.
+ * - encodeJson(array $payload): mã hóa JSON UTF-8 an toàn trả về cho LLM.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `$args` (`reason`, `priority`, `inbox_conversation_id`) + execution context.
+ * - OUTPUT: JSON kết quả escalate; side effect: UPDATE `inbox_conversations`, tạo TaskRun
+ *   và dispatch `ConversationEscalated`.
+ * =====================================================================
  */
 class EscalateToStaffTool implements StudioToolContract
 {
     public const KEY = 'omni_inbox.escalate_to_staff';
 
+    /**
+     * CHỨC NĂNG: Trả về mã định danh duy nhất của tool.
+     * INPUT: không. OUTPUT: string ('omni_inbox.escalate_to_staff').
+     */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên module sở hữu tool.
+     * INPUT: không. OUTPUT: string ('omniinbox').
+     */
     public function module(): string
     {
         return 'omniinbox';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về nhãn tiếng Việt hiển thị trong AiAgentStudio.
+     * INPUT: không. OUTPUT: string.
+     */
     public function label(): string
     {
         return 'Chuyển giao nhân viên (Escalate)';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về mô tả mục đích tool giúp LLM quyết định thời điểm gọi.
+     * INPUT: không. OUTPUT: string.
+     */
     public function description(): string
     {
         return 'Gắn cờ cảnh báo needs_human_attention trên hội thoại hiện tại và thông báo nhân viên tiếp quản khi khách yêu cầu gặp người thật, khiếu nại hoặc cần báo giá phức tạp ngoài khả năng AI.';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về quyền bắt buộc khi thực thi tool (mặc định null trong ngữ cảnh nội bộ).
+     * INPUT: không. OUTPUT: ?string.
+     */
     public function requiredPermission(): ?string
     {
         return null;
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi tạo instance Tool tương thích Laravel AI SDK cho runner.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $context: AgentExecutionContextContract ngữ cảnh phiên chạy Agent.
+     *
+     * OUTPUT:
+     * - Tool: anonymous class cài đặt `description()`, `handle()`, `schema()`.
+     * =====================================================================
+     */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
@@ -91,6 +139,23 @@ class EscalateToStaffTool implements StudioToolContract
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Đánh dấu hội thoại cần nhân viên tiếp quản và phát cảnh báo.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $args: array{reason: string, priority?: 'normal'|'high'|'urgent', inbox_conversation_id?: int}
+     * - $context: AgentExecutionContextContract (fallback `inbox_conversation_id` và `userId`).
+     *
+     * OUTPUT:
+     * - string: JSON `{ok, conversation_id, needs_human_attention, escalation_reason, priority}` hoặc lỗi.
+     *
+     * SIDE EFFECT:
+     * - UPDATE `needs_human_attention = true`, `escalation_reason` trên `inbox_conversations`.
+     * - Tạo & hoàn tất bản ghi `SystemTaskRun` trên `TaskCenter` (nếu cấu hình cho phép).
+     * - Dispatch event `ConversationEscalated`.
+     * =====================================================================
+     *
      * @param  array<string, mixed>  $args
      */
     public function execute(array $args, AgentExecutionContextContract $context): string
@@ -167,6 +232,9 @@ class EscalateToStaffTool implements StudioToolContract
     }
 
     /**
+     * CHỨC NĂNG: Mã hóa mảng kết quả thành JSON UTF-8 giữ nguyên dấu tiếng Việt/URL.
+     * INPUT: array<string, mixed> $payload. OUTPUT: string JSON.
+     *
      * @param  array<string, mixed>  $payload
      */
     protected function encodeJson(array $payload): string

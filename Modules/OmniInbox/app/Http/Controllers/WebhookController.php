@@ -16,17 +16,48 @@ use Modules\OmniInbox\Services\InboundMessageIngestService;
  * CHỨC NĂNG FILE: Webhook Receiver công khai tiếp nhận sự kiện từ các
  * nền tảng chat (Facebook Messenger, Zalo OA...) cho OmniInbox.
  * =====================================================================
+ *
+ * Route công khai không gắn `auth:sanctum`, bảo vệ bằng cơ chế verify token
+ * ở request GET (Meta challenge) và kiểm tra chữ ký HMAC ở request POST.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(InboxDriverManager $drivers, InboundMessageIngestService $ingest): inject driver & ingest service.
+ * - verify(Request $request, string $platform, string $channelCode): xác minh Webhook challenge GET.
+ * - receive(Request $request, string $platform, string $channelCode): xác thực chữ ký POST và lưu tin nhắn.
+ * - findChannel(string $platform, string $channelCode): tìm kênh khớp nền tảng & mã kênh.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP GET/POST webhook từ Meta/Zalo kèm tham số `{platform}`, `{channelCode}`.
+ * - OUTPUT: Plain text `hub.challenge` (GET 200) hoặc JSON `EVENT_RECEIVED` (POST 200),
+ *           hoặc lỗi 403/404; side effect: lưu contact/conversation/message và kích hoạt AI debounce.
+ * =====================================================================
  */
 class WebhookController extends Controller
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo WebhookController với InboxDriverManager và InboundMessageIngestService.
+     * INPUT: InboxDriverManager $drivers, InboundMessageIngestService $ingest.
+     * OUTPUT: instance controller.
+     */
     public function __construct(
         protected readonly InboxDriverManager $drivers,
         protected readonly InboundMessageIngestService $ingest,
     ) {}
 
     /**
-     * GET /api/v1/webhooks/omni-inbox/{platform}/{channelCode}
-     * Xác minh Webhook challenge (Meta `hub.challenge`).
+     * =====================================================================
+     * CHỨC NĂNG: Xử lý GET /api/v1/webhooks/omni-inbox/{platform}/{channelCode}
+     * để xác minh Webhook challenge (Meta `hub.challenge`).
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request chứa `hub_mode`/`hub.mode`, `hub_verify_token`/`hub.verify_token`, `hub_challenge`/`hub.challenge`.
+     * - $platform: mã nền tảng.
+     * - $channelCode: mã kênh duy nhất trên URL.
+     *
+     * OUTPUT:
+     * - Response|JsonResponse: plain text `hub.challenge` (200) hoặc lỗi 403/404.
+     * =====================================================================
      */
     public function verify(Request $request, string $platform, string $channelCode): Response|JsonResponse
     {
@@ -46,8 +77,22 @@ class WebhookController extends Controller
     }
 
     /**
-     * POST /api/v1/webhooks/omni-inbox/{platform}/{channelCode}
-     * Xác thực chữ ký nền tảng, chuẩn hóa tin nhắn vào DB và trả 200 OK ngay.
+     * =====================================================================
+     * CHỨC NĂNG: Xử lý POST /api/v1/webhooks/omni-inbox/{platform}/{channelCode}
+     * để xác thực chữ ký, chuẩn hóa tin nhắn vào DB và phản hồi 200 OK ngay.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request chứa payload webhook và header chữ ký (vd `X-Hub-Signature-256`).
+     * - $platform: mã nền tảng.
+     * - $channelCode: mã kênh duy nhất trên URL.
+     *
+     * OUTPUT:
+     * - JsonResponse: `{status: EVENT_RECEIVED, received, persisted}` (200) hoặc lỗi 403/404.
+     *
+     * SIDE EFFECT:
+     * - Parse sự kiện qua driver và gọi `InboundMessageIngestService::ingest()` lưu DB + dispatch event.
+     * =====================================================================
      */
     public function receive(Request $request, string $platform, string $channelCode): JsonResponse
     {
@@ -78,6 +123,10 @@ class WebhookController extends Controller
         ], 200);
     }
 
+    /**
+     * CHỨC NĂNG: Tìm bản ghi `InboxChannel` khớp đồng thời `platform` và `code`.
+     * INPUT: string $platform, string $channelCode. OUTPUT: ?InboxChannel.
+     */
     private function findChannel(string $platform, string $channelCode): ?InboxChannel
     {
         return InboxChannel::query()

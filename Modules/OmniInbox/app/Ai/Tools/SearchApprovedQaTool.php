@@ -22,36 +22,82 @@ use Stringable;
  * hỏi-đáp đã duyệt trong `inbox_qa_examples` (nếu có) hoặc cặp hỏi-đáp từ
  * các hội thoại đã chốt đơn/đã xử lý để làm few-shot cho AI Agent.
  * =====================================================================
+ *
+ * Giúp Agent tham khảo câu trả lời chuẩn thực tế của shop trước khi phản hồi
+ * khách hàng về giá, chất liệu, quy trình hoặc xử lý từ chối.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / module() / label() / description() / requiredPermission(): metadata tool.
+ * - toSdkTool(AgentExecutionContextContract $context): bọc tool theo Laravel AI SDK.
+ * - execute(array $args): truy vấn `inbox_qa_examples` (ưu tiên) hoặc fallback hội thoại `won`/`resolved`.
+ * - encodeJson(array $payload): mã hóa JSON UTF-8 an toàn.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `$args` (`query`, `limit`).
+ * - OUTPUT: JSON `{ok, source, examples}` gồm danh sách cặp hỏi-đáp phù hợp.
+ * =====================================================================
  */
 class SearchApprovedQaTool implements StudioToolContract
 {
     public const KEY = 'omni_inbox.search_approved_qa';
 
+    /**
+     * CHỨC NĂNG: Trả về mã định danh duy nhất của tool.
+     * INPUT: không. OUTPUT: string ('omni_inbox.search_approved_qa').
+     */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên module sở hữu tool.
+     * INPUT: không. OUTPUT: string ('omniinbox').
+     */
     public function module(): string
     {
         return 'omniinbox';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về nhãn tiếng Việt hiển thị trong AiAgentStudio.
+     * INPUT: không. OUTPUT: string.
+     */
     public function label(): string
     {
         return 'Tra cứu mẫu Hỏi-Đáp đã duyệt';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về mô tả chức năng tool giúp AI Agent biết khi nào nên tra cứu QA.
+     * INPUT: không. OUTPUT: string.
+     */
     public function description(): string
     {
         return 'Tìm các tình huống hỏi-đáp tư vấn mẫu đã duyệt hoặc các cuộc hội thoại chốt đơn thành công trước đây tương tự câu hỏi khách hàng.';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về quyền yêu cầu khi gọi tool (mặc định null).
+     * INPUT: không. OUTPUT: ?string.
+     */
     public function requiredPermission(): ?string
     {
         return null;
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi tạo Tool wrapper tương thích Laravel AI SDK.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $context: AgentExecutionContextContract ngữ cảnh chạy Agent.
+     *
+     * OUTPUT:
+     * - Tool: anonymous class định nghĩa `description()`, `handle()`, `schema()`.
+     * =====================================================================
+     */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
@@ -88,6 +134,18 @@ class SearchApprovedQaTool implements StudioToolContract
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Tìm kiếm các mẫu hỏi-đáp đã duyệt theo từ khóa câu hỏi khách.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $args: array{query: string, limit?: int} (giới hạn 1..10, mặc định 5).
+     *
+     * OUTPUT:
+     * - string: JSON danh sách ví dụ từ bảng `inbox_qa_examples` (ưu tiên) hoặc
+     *   fallback từ các hội thoại `outcome = won` / `status = resolved`.
+     * =====================================================================
+     *
      * @param  array<string, mixed>  $args
      */
     public function execute(array $args): string
@@ -166,6 +224,9 @@ class SearchApprovedQaTool implements StudioToolContract
     }
 
     /**
+     * CHỨC NĂNG: Mã hóa mảng kết quả tìm kiếm sang JSON UTF-8.
+     * INPUT: array<string, mixed> $payload. OUTPUT: string JSON.
+     *
      * @param  array<string, mixed>  $payload
      */
     protected function encodeJson(array $payload): string

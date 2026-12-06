@@ -8,14 +8,41 @@ use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
 use Modules\OmniInbox\Enums\ConversationStatus;
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: FormRequest validate dữ liệu cập nhật hội thoại & CRM
+ * khách hàng (`ConversationController::update`).
+ * =====================================================================
+ *
+ * Chặn enum không hợp lệ (`status`, `ai_mode`, `outcome`), kiểm tra khóa ngoại
+ * `assigned_user_id`, thông tin `contact.*` và `tag_ids` / `new_tags`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - authorize(): cho phép request đã qua `auth:sanctum`.
+ * - rules(): quy tắc validation cho metadata hội thoại, CRM và tags.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP PATCH payload cập nhật hội thoại.
+ * - OUTPUT: bool authorize và mảng validation rules.
+ * =====================================================================
+ */
 class UpdateConversationRequest extends FormRequest
 {
+    /**
+     * CHỨC NĂNG: Xác nhận quyền cập nhật hội thoại.
+     * INPUT: không. OUTPUT: bool (true).
+     */
     public function authorize(): bool
     {
         return true;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * CHỨC NĂNG: Trả về bộ quy tắc kiểm tra trường cập nhật hội thoại và CRM khách.
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
         return [

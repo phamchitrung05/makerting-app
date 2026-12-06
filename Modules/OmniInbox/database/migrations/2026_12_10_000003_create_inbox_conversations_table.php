@@ -9,9 +9,22 @@ use Illuminate\Support\Facades\Schema;
  * CHỨC NĂNG FILE: Tạo bảng `inbox_conversations` lưu từng luồng hội thoại
  * giữa 1 kênh và 1 khách hàng.
  * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - up(): tạo bảng `inbox_conversations` kèm chỉ mục tìm kiếm và trạng thái AI.
+ * - down(): xóa bảng `inbox_conversations` khi rollback.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Laravel Schema Builder.
+ * - OUTPUT: Schema bảng `inbox_conversations`.
+ * =====================================================================
  */
 return new class extends Migration
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo bảng `inbox_conversations` và các index điều phối Live Chat/AI.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL CREATE TABLE `inbox_conversations`.
+     */
     public function up(): void
     {
         Schema::create('inbox_conversations', function (Blueprint $table) {
@@ -48,6 +61,10 @@ return new class extends Migration
         });
     }
 
+    /**
+     * CHỨC NĂNG: Xóa bảng `inbox_conversations` khi rollback migration.
+     * INPUT: không. OUTPUT: void. SIDE EFFECT: DDL DROP TABLE `inbox_conversations`.
+     */
     public function down(): void
     {
         Schema::dropIfExists('inbox_conversations');

@@ -13,6 +13,20 @@ use Modules\Taxonomy\Traits\HasTaxonomy;
  * =====================================================================
  * CHỨC NĂNG FILE: Model cuộc hội thoại đa kênh (`inbox_conversations`).
  * =====================================================================
+ *
+ * Đại diện 1 luồng trò chuyện duy nhất giữa một `InboxChannel` và một
+ * `InboxContact`, tích hợp `HasTaxonomy` (`scope = 'omni_inbox'`), lưu trạng thái
+ * AI Mode, bản nháp AI chờ duyệt và mốc thời gian tính cửa sổ 24h/48h.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - casts(): cast datetime, boolean, integer và các cột JSON.
+ * - channel() / contact() / assignedUser() / messages(): các quan hệ Eloquent.
+ * - scopeSearch(Builder $query, ?string $term): tìm kiếm theo preview, tên/SĐT/PSID khách.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Thuộc tính Eloquent bảng `inbox_conversations`.
+ * - OUTPUT: Bản ghi hội thoại kèm quan hệ và scope tìm kiếm Live Chat.
+ * =====================================================================
  */
 class InboxConversation extends Model
 {
@@ -45,6 +59,10 @@ class InboxConversation extends Model
         'outcome',
     ];
 
+    /**
+     * CHỨC NĂNG: Khai báo kiểu cast cho cờ boolean, bộ đếm, JSON và các mốc thời gian.
+     * INPUT: không. OUTPUT: array<string, string>.
+     */
     protected function casts(): array
     {
         return [
@@ -58,26 +76,56 @@ class InboxConversation extends Model
         ];
     }
 
+    /**
+     * CHỨC NĂNG: Quan hệ tới kênh kết nối sở hữu hội thoại.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
     public function channel(): BelongsTo
     {
         return $this->belongsTo(InboxChannel::class, 'inbox_channel_id');
     }
 
+    /**
+     * CHỨC NĂNG: Quan hệ tới hồ sơ khách hàng (`InboxContact`) của hội thoại.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
     public function contact(): BelongsTo
     {
         return $this->belongsTo(InboxContact::class, 'inbox_contact_id');
     }
 
+    /**
+     * CHỨC NĂNG: Quan hệ tới nhân viên (`User`) được phân công phụ trách hội thoại.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
     public function assignedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_user_id');
     }
 
+    /**
+     * CHỨC NĂNG: Danh sách tin nhắn (`InboxMessage`) sắp xếp tăng dần theo `id`.
+     * INPUT: không. OUTPUT: HasMany.
+     */
     public function messages(): HasMany
     {
         return $this->hasMany(InboxMessage::class, 'conversation_id')->orderBy('id');
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Scope tìm kiếm hội thoại theo nội dung preview hoặc thông tin khách.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $query: Eloquent Builder.
+     * - $term: ?string từ khóa tìm kiếm (bỏ qua nếu rỗng).
+     *
+     * OUTPUT:
+     * - Builder đã áp dụng điều kiện LIKE trên `last_message_preview` và `contact`
+     *   (`display_name`, `phone`, `external_user_id`).
+     * =====================================================================
+     */
     public function scopeSearch(Builder $query, ?string $term): Builder
     {
         $keyword = trim((string) $term);

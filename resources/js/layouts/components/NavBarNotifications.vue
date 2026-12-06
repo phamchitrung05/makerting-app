@@ -1,82 +1,68 @@
 <script setup>
-import avatar3 from '@images/avatars/avatar-3.png'
-import avatar4 from '@images/avatars/avatar-4.png'
-import avatar5 from '@images/avatars/avatar-5.png'
-import paypal from '@images/cards/paypal-rounded.png'
+import { $api } from '@/utils/api'
 
-const notifications = ref([
-  {
-    id: 1,
-    img: avatar4,
-    title: 'Congratulation Flora! 🎉',
-    subtitle: 'Won the monthly best seller badge',
-    time: 'Today',
-    isSeen: true,
-  },
-  {
-    id: 2,
-    text: 'Tom Holland',
-    title: 'New user registered.',
-    subtitle: '5 hours ago',
-    time: 'Yesterday',
-    isSeen: false,
-  },
-  {
-    id: 3,
-    img: avatar5,
-    title: 'New message received 👋🏻',
-    subtitle: 'You have 10 unread messages',
-    time: '11 Aug',
-    isSeen: true,
-  },
-  {
-    id: 4,
-    img: paypal,
-    title: 'PayPal',
-    subtitle: 'Received Payment',
-    time: '25 May',
-    isSeen: false,
-    color: 'error',
-  },
-  {
-    id: 5,
-    img: avatar3,
-    title: 'Received Order 📦',
-    subtitle: 'New order received from john',
-    time: '19 Mar',
-    isSeen: true,
-  },
-])
+const router = useRouter()
+const notifications = ref([])
+
+const loadAlerts = async () => {
+  const token = useCookie('accessToken').value
+  if (!token)
+    return
+
+  try {
+    const res = await $api('/v1/admin/task-center/alerts', {
+      params: { per_page: 10 },
+    })
+
+    const rows = Array.isArray(res?.items) ? res.items : (Array.isArray(res?.data) ? res.data : [])
+
+    notifications.value = rows.map(item => ({
+      id: item.id,
+      icon: item.severity === 'critical' || item.severity === 'error' ? 'tabler-alert-triangle' : 'tabler-bell',
+      color: item.severity === 'critical' || item.severity === 'error' ? 'error' : 'primary',
+      title: item.title || 'Thông báo hệ thống',
+      subtitle: item.message || '',
+      time: item.created_at ? new Date(item.created_at).toLocaleString('vi-VN') : '',
+      isSeen: Boolean(item.read_at),
+    }))
+  } catch {
+    notifications.value = []
+  }
+}
 
 const removeNotification = notificationId => {
-  notifications.value.forEach((item, index) => {
-    if (notificationId === item.id)
-      notifications.value.splice(index, 1)
-  })
+  notifications.value = notifications.value.filter(item => item.id !== notificationId)
 }
 
-const markRead = notificationId => {
+const markRead = async notificationIds => {
+  for (const id of notificationIds) {
+    const target = notifications.value.find(item => item.id === id)
+    if (target)
+      target.isSeen = true
+
+    try {
+      await $api(`/v1/admin/task-center/alerts/${id}/read`, { method: 'POST' })
+    } catch {
+      // Bỏ qua nếu không đủ quyền cập nhật cảnh báo.
+    }
+  }
+}
+
+const markUnRead = notificationIds => {
   notifications.value.forEach(item => {
-    notificationId.forEach(id => {
-      if (id === item.id)
-        item.isSeen = true
-    })
+    if (notificationIds.includes(item.id))
+      item.isSeen = false
   })
 }
 
-const markUnRead = notificationId => {
-  notifications.value.forEach(item => {
-    notificationId.forEach(id => {
-      if (id === item.id)
-        item.isSeen = false
-    })
-  })
-}
-
-const handleNotificationClick = notification => {
+const handleNotificationClick = async notification => {
   if (!notification.isSeen)
-    markRead([notification.id])
+    await markRead([notification.id])
+
+  router.push({ name: 'admin-task-center-alerts' })
 }
+
+onMounted(loadAlerts)
 </script>
 
 <template>

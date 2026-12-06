@@ -20,6 +20,19 @@ use Throwable;
  * CHỨC NĂNG FILE: Job đẩy tin nhắn trả lời ra nền tảng ngoài (Facebook,
  * Zalo OA, Web Widget) kèm điều tốc theo kênh qua `AccountRateLimiter`.
  * =====================================================================
+ *
+ * Được dispatch sau khi nhân viên gửi tin, duyệt nháp AI hoặc AI chạy chế độ
+ * `ai_auto`. Bảo đảm chống gửi trùng tin đã `sent`, tự release khi vượt
+ * rate limit phút và ghi nhận trạng thái lỗi vào `inbox_messages`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(int $messageId, array $buttons, array $platformOptions): gán queue `inbox-outbound`.
+ * - handle(InboxDriverManager $drivers, AccountRateLimiter $rateLimiter): gửi tin qua driver.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `$messageId` của `InboxMessage`, tùy chọn `$buttons` và `$platformOptions`.
+ * - OUTPUT: void; side effect: gọi API nền tảng, UPDATE `inbox_messages`, dispatch `OutboundMessageSent`.
+ * =====================================================================
  */
 class SendOutboundMessageJob implements ShouldQueue
 {
@@ -29,6 +42,11 @@ class SendOutboundMessageJob implements ShouldQueue
 
     public int $timeout = 60;
 
+    /**
+     * CHỨC NĂNG: Khởi tạo job gửi tin nhắn ra ngoài, chạy sau commit trên queue `inbox-outbound`.
+     * INPUT: int $messageId, array $buttons, array $platformOptions.
+     * OUTPUT: instance job.
+     */
     public function __construct(
         public readonly int $messageId,
         public readonly array $buttons = [],
@@ -38,6 +56,26 @@ class SendOutboundMessageJob implements ShouldQueue
         $this->onQueue((string) config('omniinbox.queues.outbound', 'inbox-outbound'));
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tải tin nhắn, kiểm tra rate limit và gọi Driver gửi ra nền tảng.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $drivers: InboxDriverManager phân giải driver theo kênh.
+     * - $rateLimiter: AccountRateLimiter kiểm tra giới hạn tốc độ gửi/phút.
+     *
+     * OUTPUT:
+     * - void.
+     *
+     * SIDE EFFECT:
+     * - Gọi HTTP ra nền tảng ngoài, UPDATE `delivery_status`, `external_message_id` hoặc `error_message`
+     *   trên `inbox_messages`, dispatch `OutboundMessageSent` khi thành công.
+     *
+     * EXCEPTION/TRANSACTION:
+     * - Bắt `Throwable` để cập nhật `delivery_status = failed` và rethrow khi vẫn còn lượt retry.
+     * =====================================================================
+     */
     public function handle(
         InboxDriverManager $drivers,
         AccountRateLimiter $rateLimiter,

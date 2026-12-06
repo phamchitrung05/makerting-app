@@ -9,14 +9,42 @@ use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\InboxPlatform;
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: FormRequest validate dữ liệu tạo mới kênh kết nối
+ * (`InboxChannelController::store`).
+ * =====================================================================
+ *
+ * Kiểm tra tên kênh, mã kênh URL-safe duy nhất, enum nền tảng/xác thực/AI mode/
+ * trạng thái và tập khóa credentials bí mật của nền tảng.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - authorize(): cho phép request đã qua `auth:sanctum`.
+ * - rules(): quy tắc validate thông tin kênh và `credentials.*`.
+ * - messages(): thông báo lỗi tiếng Việt cho form Kết nối nền tảng.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP POST payload tạo kênh kết nối.
+ * - OUTPUT: bool authorize và mảng validation rules/messages.
+ * =====================================================================
+ */
 class StoreInboxChannelRequest extends FormRequest
 {
+    /**
+     * CHỨC NĂNG: Xác nhận quyền tạo kênh (phân quyền qua middleware route).
+     * INPUT: không. OUTPUT: bool (true).
+     */
     public function authorize(): bool
     {
         return true;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * CHỨC NĂNG: Trả về bộ quy tắc validate thông tin kênh và credentials.
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
         return [
@@ -24,6 +52,7 @@ class StoreInboxChannelRequest extends FormRequest
             'code'                             => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/', 'unique:inbox_channels,code'],
             'platform'                         => ['required', 'string', Rule::in(InboxPlatform::values())],
             'auth_type'                        => ['nullable', 'string', Rule::in(ChannelAuthType::values())],
+            'oauth_client_app_id'              => ['nullable', 'integer', 'exists:oauth_client_apps,id'],
             'channel_group_id'                 => ['nullable', 'integer', 'exists:channel_groups,id'],
             'external_channel_id'              => ['nullable', 'string', 'max:120'],
             'default_ai_mode'                  => ['nullable', 'string', Rule::in(ConversationAiMode::values())],
@@ -35,13 +64,19 @@ class StoreInboxChannelRequest extends FormRequest
             'credentials.page_access_token'    => ['nullable', 'string', 'max:2000'],
             'credentials.access_token'         => ['nullable', 'string', 'max:2000'],
             'credentials.refresh_token'        => ['nullable', 'string', 'max:2000'],
+            'credentials.app_id'               => ['nullable', 'string', 'max:120'],
             'credentials.app_secret'           => ['nullable', 'string', 'max:500'],
             'credentials.verify_token'         => ['nullable', 'string', 'max:255'],
             'credentials.oa_secret_key'        => ['nullable', 'string', 'max:500'],
         ];
     }
 
-    /** @return array<string, string> */
+    /**
+     * CHỨC NĂNG: Trả về thông báo lỗi tiếng Việt khi tạo kênh thất bại.
+     * INPUT: không. OUTPUT: array<string, string>.
+     *
+     * @return array<string, string>
+     */
     public function messages(): array
     {
         return [

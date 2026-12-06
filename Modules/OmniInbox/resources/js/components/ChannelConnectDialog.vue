@@ -52,6 +52,8 @@ const formErrors = ref({})
 const formId = useId()
 
 const isEditMode = computed(() => Boolean(props.channel?.id))
+const isZaloOa = computed(() => form.platform === 'zalo_oa')
+const zaloCallbackPreview = computed(() => props.channel?.oauth_callback_url || `${window.location.origin}/api/v1/admin/omni-inbox/channels/oauth/zalo_oa/callback`)
 
 const dialogSubtitle = computed(() => (
   isEditMode.value
@@ -63,13 +65,18 @@ const form = reactive({
   name: '',
   code: '',
   platform: 'facebook_messenger',
+  auth_type: 'token',
   external_channel_id: '',
   default_ai_mode: 'ai_draft',
   default_writing_profile_id: null,
   default_visual_style_id: null,
   status: 'active',
   page_access_token: '',
+  access_token: '',
+  refresh_token: '',
+  app_id: '',
   app_secret: '',
+  oa_secret_key: '',
   verify_token: '',
   human_pause_minutes: 30,
 })
@@ -93,16 +100,20 @@ const visualStyleItems = computed(() => [
 const platformItems = computed(() => {
   const fromApi = store.options?.platforms
   if (Array.isArray(fromApi) && fromApi.length) {
-    return fromApi.map(item => ({
-      title: item.phase1_ready ? item.label : `${item.label} (Phase tiếp theo)`,
-      value: item.value,
-      disabled: !item.phase1_ready,
-    }))
+    return fromApi.map(item => {
+      const ready = Boolean(item.is_ready ?? item.phase1_ready)
+
+      return {
+        title: ready ? item.label : `${item.label} (Phase tiếp theo)`,
+        value: item.value,
+        disabled: !ready,
+      }
+    })
   }
 
   return [
     { title: 'Facebook Messenger', value: 'facebook_messenger', disabled: false },
-    { title: 'Zalo OA (Phase tiếp theo)', value: 'zalo_oa', disabled: true },
+    { title: 'Zalo OA', value: 'zalo_oa', disabled: false },
     { title: 'Website Chat (Phase tiếp theo)', value: 'web_widget', disabled: true },
   ]
 })
@@ -146,26 +157,36 @@ function hydrateFormFromChannel() {
     form.name = props.channel.name || ''
     form.code = props.channel.code || ''
     form.platform = props.channel.platform || 'facebook_messenger'
+    form.auth_type = props.channel.auth_type || (form.platform === 'zalo_oa' ? 'oauth' : 'token')
     form.external_channel_id = props.channel.external_channel_id || ''
     form.default_ai_mode = props.channel.default_ai_mode || globalDefaults.default_ai_mode || 'ai_draft'
     form.default_writing_profile_id = props.channel.default_writing_profile_id ?? null
     form.default_visual_style_id = props.channel.default_visual_style_id ?? null
     form.status = props.channel.status || 'active'
     form.page_access_token = ''
+    form.access_token = ''
+    form.refresh_token = ''
+    form.app_id = props.channel.app_id || ''
     form.app_secret = ''
+    form.oa_secret_key = ''
     form.verify_token = ''
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
   } else {
     form.name = ''
     form.code = ''
     form.platform = 'facebook_messenger'
+    form.auth_type = 'token'
     form.external_channel_id = ''
     form.default_ai_mode = globalDefaults.default_ai_mode || 'ai_draft'
     form.default_writing_profile_id = null
     form.default_visual_style_id = null
     form.status = 'active'
     form.page_access_token = ''
+    form.access_token = ''
+    form.refresh_token = ''
+    form.app_id = ''
     form.app_secret = ''
+    form.oa_secret_key = ''
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
   }
@@ -221,16 +242,30 @@ async function handleSubmit() {
     return
 
   const credentials = {}
-  if (form.page_access_token.trim())
-    credentials.page_access_token = form.page_access_token.trim()
-  if (form.app_secret.trim())
-    credentials.app_secret = form.app_secret.trim()
-  if (form.verify_token.trim())
-    credentials.verify_token = form.verify_token.trim()
+  if (isZaloOa.value) {
+    if (form.app_id.trim())
+      credentials.app_id = form.app_id.trim()
+    if (form.oa_secret_key.trim()) {
+      credentials.oa_secret_key = form.oa_secret_key.trim()
+      credentials.app_secret = form.oa_secret_key.trim()
+    }
+    if (form.access_token.trim())
+      credentials.access_token = form.access_token.trim()
+    if (form.refresh_token.trim())
+      credentials.refresh_token = form.refresh_token.trim()
+  } else {
+    if (form.page_access_token.trim())
+      credentials.page_access_token = form.page_access_token.trim()
+    if (form.app_secret.trim())
+      credentials.app_secret = form.app_secret.trim()
+    if (form.verify_token.trim())
+      credentials.verify_token = form.verify_token.trim()
+  }
 
   const payload = {
     name: form.name.trim(),
     platform: form.platform,
+    auth_type: isZaloOa.value ? 'oauth' : (form.auth_type || 'token'),
     external_channel_id: form.external_channel_id.trim() || null,
     default_ai_mode: form.default_ai_mode,
     default_writing_profile_id: form.default_writing_profile_id || null,
@@ -344,10 +379,75 @@ async function handleSubmit() {
           <VDivider class="mb-4" />
 
           <div class="text-subtitle-1 font-weight-medium mb-3">
-            Thông tin xác thực &amp; Webhook
+            {{ isZaloOa ? 'Thông tin xác thực Zalo OA & OAuth v4' : 'Thông tin xác thực & Webhook' }}
           </div>
 
-          <VRow class="mb-4">
+          <VAlert
+            v-if="isZaloOa"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-4"
+          >
+            <div class="text-body-2">
+              Callback URL khai báo trong <strong>Zalo Developers &rarr; Đăng nhập Zalo &rarr; Official Account</strong>:
+              <br>
+              <code class="text-caption">{{ zaloCallbackPreview }}</code>
+            </div>
+          </VAlert>
+
+          <VRow
+            v-if="isZaloOa"
+            class="mb-4"
+          >
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <AppTextField
+                v-model="form.app_id"
+                :label="isEditMode ? 'Zalo App ID (để trống nếu giữ nguyên)' : 'Zalo App ID *'"
+                :placeholder="channel?.app_id || 'Ví dụ: 1234567890123456789'"
+                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Zalo App ID']"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <AppTextField
+                v-model="form.oa_secret_key"
+                :label="isEditMode ? 'OA Secret Key / App Secret (để trống nếu giữ nguyên)' : 'OA Secret Key / App Secret *'"
+                :placeholder="channel?.credentials_masked?.oa_secret_key ? `Đang lưu: ${channel.credentials_masked.oa_secret_key}` : 'Dùng đổi OAuth token & ký X-ZEvent-Signature'"
+                type="password"
+                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Secret Key từ Zalo Developer']"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <AppTextarea
+                v-model="form.access_token"
+                label="OA Access Token (tùy chọn — bỏ trống nếu bấm Ủy quyền Zalo OAuth sau khi lưu)"
+                :placeholder="channel?.credentials_masked?.access_token ? `Đang lưu: ${channel.credentials_masked.access_token}` : 'Dán Access Token hiện có hoặc để trống để ủy quyền qua OAuth v4'"
+                rows="2"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <AppTextField
+                v-model="form.refresh_token"
+                label="Refresh Token (tùy chọn)"
+                :placeholder="channel?.credentials_masked?.refresh_token ? `Đang lưu: ${channel.credentials_masked.refresh_token}` : 'Tự động cấp khi ủy quyền Zalo OA OAuth v4'"
+                type="password"
+              />
+            </VCol>
+          </VRow>
+
+          <VRow
+            v-else
+            class="mb-4"
+          >
             <VCol cols="12">
               <AppTextarea
                 v-model="form.page_access_token"

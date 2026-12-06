@@ -32,12 +32,28 @@ use Tests\TestCase;
  * - Chống trùng tin nhắn theo `mid`, bỏ qua `is_echo`, tự nạp Contact/Conversation.
  * - Nhân viên gửi tin trên Live Chat: tạm dừng AI tự động, gửi qua Graph API,
  *   lưu `external_message_id`, và kiểm soát cửa sổ 24 giờ Meta Messenger.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - adminUser(): tạo tài khoản User phục vụ xác thực Sanctum trong test.
+ * - test_module_registers_driver_and_taxonomy_scope(): kiểm tra đăng ký driver & taxonomy.
+ * - test_channel_crud_masks_credentials_and_tests_facebook_connection(): kiểm tra tạo kênh, mask secret và test `/me`.
+ * - test_facebook_webhook_verify_challenge_and_signature_validation(): kiểm tra GET verify token.
+ * - test_facebook_webhook_ingests_inbound_message_deduplicates_and_ignores_echo(): kiểm tra POST signature, idempotency & echo.
+ * - test_staff_reply_pauses_ai_sends_to_graph_api_and_enforces_24h_window(): kiểm tra gửi tin, pause AI và khóa quá hạn 24h.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP requests giả lập (`Http::fake`, `Queue::fake`, Sanctum user).
+ * - OUTPUT: PHPUnit assertions xác minh toàn bộ luồng Phase 1 OmniInbox.
  * =====================================================================
  */
 class OmniInboxPhase1Test extends TestCase
 {
     use RefreshDatabase;
 
+    /**
+     * CHỨC NĂNG: Tạo user quản trị tạm thời với email duy nhất phục vụ Sanctum test.
+     * INPUT: không. OUTPUT: User.
+     */
     private function adminUser(): User
     {
         static $seq = 0;
@@ -50,6 +66,10 @@ class OmniInboxPhase1Test extends TestCase
         ]);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng module đăng ký sẵn FacebookMessengerDriver và taxonomy scope `omni_inbox`.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_module_registers_driver_and_taxonomy_scope(): void
     {
         $manager = app(InboxDriverManager::class);
@@ -59,6 +79,10 @@ class OmniInboxPhase1Test extends TestCase
         $this->assertSame(InboxConversation::class, $tax->resolve('omni_inbox'));
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng API tạo kênh, che giấu `credentials_encrypted` và test kết nối Graph API `/me`.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_channel_crud_masks_credentials_and_tests_facebook_connection(): void
     {
         Sanctum::actingAs($this->adminUser(), ['*']);
@@ -95,6 +119,10 @@ class OmniInboxPhase1Test extends TestCase
             ->assertJsonPath('data.channel.avatar_url', 'https://example.com/page.jpg');
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng Webhook GET `hub.verify_token` trả challenge 200 khi đúng và 403 khi sai.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_facebook_webhook_verify_challenge_and_signature_validation(): void
     {
         $channel = InboxChannel::query()->create([
@@ -116,6 +144,10 @@ class OmniInboxPhase1Test extends TestCase
             ->assertStatus(403);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng Webhook POST kiểm tra `X-Hub-Signature-256`, lọc `is_echo` và chống trùng theo `mid`.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_facebook_webhook_ingests_inbound_message_deduplicates_and_ignores_echo(): void
     {
         $channel = InboxChannel::query()->create([
@@ -201,6 +233,10 @@ class OmniInboxPhase1Test extends TestCase
         $this->assertSame(1, InboxMessage::query()->count());
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm chứng nhân viên gửi tin từ Live Chat tạm dừng AI, gọi Graph API `/me/messages` và chặn ngoài 24h.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
     public function test_staff_reply_pauses_ai_sends_to_graph_api_and_enforces_24h_window(): void
     {
         $admin = $this->adminUser();

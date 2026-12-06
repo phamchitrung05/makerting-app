@@ -19,6 +19,17 @@ use Spatie\LaravelSettings\Settings;
  * Cho phép admin chọn mặc định Writing Style, Visual Style, chế độ AI,
  * AI Agent Preset, thời gian debounce gom tin nhắn, thời gian tạm dừng AI
  * khi nhân viên tiếp quản và các ngưỡng an toàn vận hành.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - group(): trả mã nhóm cài đặt 'omni_inbox'.
+ * - defaults(): trả mảng giá trị mặc định dùng khi khởi tạo hoặc fallback.
+ * - validationRules(): trả quy tắc kiểm tra dữ liệu khi Admin lưu Settings.
+ * - secretProperties(): danh sách thuộc tính bí mật cần mã hóa (hiện rỗng).
+ * - permission(): trả prefix quyền 'settings.omni_inbox'.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Thuộc tính cấu hình lưu trên bảng `settings` (Spatie Laravel Settings).
+ * - OUTPUT: Schema settings, rules validation và metadata quyền cho `SettingsRegistry`.
  * =====================================================================
  */
 class OmniInboxSettings extends Settings implements ModularSettingsContract
@@ -59,12 +70,19 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var bool Gửi cảnh báo lên TaskCenter khi AI gọi escalate_to_staff. */
     public bool $escalate_notify_enabled;
 
+    /**
+     * CHỨC NĂNG: Trả về tên nhóm cài đặt Spatie Settings của module OmniInbox.
+     * INPUT: không. OUTPUT: string ('omni_inbox').
+     */
     public static function group(): string
     {
         return 'omni_inbox';
     }
 
     /**
+     * CHỨC NĂNG: Trả về mảng giá trị mặc định ban đầu cho cài đặt OmniInbox.
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
      * @return array<string, mixed>
      */
     public static function defaults(): array
@@ -85,6 +103,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     }
 
     /**
+     * CHỨC NĂNG: Trả về quy tắc validation khi quản trị viên cập nhật cài đặt OmniInbox.
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
      * @return array<string, mixed>
      */
     public static function validationRules(): array
@@ -105,6 +126,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     }
 
     /**
+     * CHỨC NĂNG: Danh sách tên thuộc tính chứa bí mật cần ẩn/mã hóa trên Settings UI.
+     * INPUT: không. OUTPUT: array<int, string> (hiện không có trường secret).
+     *
      * @return array<int, string>
      */
     public static function secretProperties(): array
@@ -112,6 +136,10 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
         return [];
     }
 
+    /**
+     * CHỨC NĂNG: Trả về mã permission gốc kiểm soát quyền xem/sửa cài đặt OmniInbox.
+     * INPUT: không. OUTPUT: string ('settings.omni_inbox').
+     */
     public static function permission(): string
     {
         return 'settings.omni_inbox';

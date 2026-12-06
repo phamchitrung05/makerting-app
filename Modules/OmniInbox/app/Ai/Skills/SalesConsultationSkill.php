@@ -9,31 +9,68 @@ use Modules\Core\Contracts\StudioSkillContract;
  * CHỨC NĂNG FILE: Skill `omni_inbox.sales_consultation` — Kỹ năng tư vấn
  * bán hàng đa kênh (khai thác nhu cầu, xử lý từ chối, dẫn dắt chốt mẫu).
  * =====================================================================
+ *
+ * Được đăng ký vào `AiAgentStudio` thông qua `RegisterAiStudio` và gắn
+ * mặc định cho `SalesConsultantPreset` để định hướng phong cách phản hồi
+ * ngắn gọn kiểu chat Messenger/Zalo và biết lúc chuyển nhân viên thật.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - code(): trả mã skill 'omni_inbox.sales_consultation'.
+ * - module(): trả tên module 'omniinbox'.
+ * - name(): trả tên hiển thị skill.
+ * - description(): trả mô tả ngắn chức năng skill.
+ * - instructions(): trả nội dung Markdown hướng dẫn tư vấn cho AI Agent.
+ * - files(): trả danh sách tệp đính kèm bổ sung (mặc định rỗng).
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Không.
+ * - OUTPUT: Metadata và hướng dẫn Markdown chuẩn `StudioSkillContract`.
+ * =====================================================================
  */
 class SalesConsultationSkill implements StudioSkillContract
 {
     public const CODE = 'omni_inbox.sales_consultation';
 
+    /**
+     * CHỨC NĂNG: Trả về mã định danh duy nhất của skill tư vấn.
+     * INPUT: không. OUTPUT: string ('omni_inbox.sales_consultation').
+     */
     public function code(): string
     {
         return self::CODE;
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên module sở hữu skill.
+     * INPUT: không. OUTPUT: string ('omniinbox').
+     */
     public function module(): string
     {
         return 'omniinbox';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tên hiển thị tiếng Việt của skill.
+     * INPUT: không. OUTPUT: string.
+     */
     public function name(): string
     {
         return 'Kỹ năng Tư vấn & Chốt đơn Inbox';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về mô tả ngắn gọn về mục đích của skill.
+     * INPUT: không. OUTPUT: string.
+     */
     public function description(): string
     {
         return 'Hướng dẫn khai thác đúng thông số nhu cầu, phản hồi ngắn gọn kiểu chat Messenger/Zalo, xử lý từ chối khéo léo và biết lúc chuyển nhân viên (escalate).';
     }
 
+    /**
+     * CHỨC NĂNG: Trả về tài liệu hướng dẫn Markdown tiêm vào context của AI Agent.
+     * INPUT: không. OUTPUT: string nội dung hướng dẫn kỹ năng tư vấn.
+     */
     public function instructions(): string
     {
         return <<<'MARKDOWN'
@@ -56,7 +93,12 @@ class SalesConsultationSkill implements StudioSkillContract
 MARKDOWN;
     }
 
-    /** @return array<int, string> */
+    /**
+     * CHỨC NĂNG: Trả về danh sách đường dẫn file đính kèm tham chiếu thêm của skill.
+     * INPUT: không. OUTPUT: array<int, string> (hiện tại rỗng).
+     *
+     * @return array<int, string>
+     */
     public function files(): array
     {
         return [];

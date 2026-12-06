@@ -4,7 +4,6 @@ namespace Modules\OmniInbox\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\OmniInbox\Drivers\FacebookMessengerDriver;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
 use Modules\OmniInbox\Enums\ConversationOutcome;
@@ -29,14 +28,47 @@ use Modules\OmniInbox\Models\InboxMessage;
  * - Tự upsert `InboxContact` và `InboxConversation`.
  * - Mở lại hội thoại nếu trước đó đã đánh dấu `resolved`.
  * - Bổ sung tên/avatar khách hàng (nếu driver hỗ trợ) mà không giữ lock DB.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(InboxDriverManager $drivers): inject trình quản lý driver.
+ * - ingest(InboxChannel $channel, InboundMessageDto $dto): lưu contact/conversation/message trong transaction,
+ *   làm giàu profile và dispatch `InboundMessageReceived`.
+ * - enrichContactProfileIfMissing(InboxChannel $channel, InboxContact $contact): lấy tên/avatar PSID từ Facebook nếu thiếu.
+ * - buildPreview(InboundMessageDto $dto): rút gọn text/attachment thành chuỗi preview tối đa 280 ký tự.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `InboxChannel` và `InboundMessageDto`.
+ * - OUTPUT: `?InboxMessage` vừa tạo (hoặc `null` nếu trùng `external_message_id`).
  * =====================================================================
  */
 class InboundMessageIngestService
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo service nhập tin nhắn với InboxDriverManager.
+     * INPUT: InboxDriverManager $drivers. OUTPUT: instance InboundMessageIngestService.
+     */
     public function __construct(
         protected readonly InboxDriverManager $drivers,
     ) {}
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lưu tin nhắn đến vào DB (có idempotency) và kích hoạt AI debounce.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $channel: InboxChannel nhận webhook.
+     * - $dto: InboundMessageDto đã được driver chuẩn hóa.
+     *
+     * OUTPUT:
+     * - ?InboxMessage: bản ghi tin nhắn mới tạo, hoặc `null` nếu bị trùng `external_message_id`.
+     *
+     * SIDE EFFECT / TRANSACTION:
+     * - Trong `DB::transaction()`: upsert `InboxContact` & `InboxConversation`, INSERT `InboxMessage`,
+     *   tăng `unread_count`, sinh `debounce_token` mới, cập nhật `last_webhook_at`.
+     * - Sau commit: gọi Graph API (nếu thiếu tên/avatar) và dispatch `InboundMessageReceived`.
+     * =====================================================================
+     */
     public function ingest(InboxChannel $channel, InboundMessageDto $dto): ?InboxMessage
     {
         $result = DB::transaction(function () use ($channel, $dto): array {
@@ -147,6 +179,11 @@ class InboundMessageIngestService
         return $message;
     }
 
+    /**
+     * CHỨC NĂNG: Bổ sung tên và avatar thật của khách hàng từ nền tảng (Facebook/Zalo) khi liên hệ mới chỉ có tên tạm.
+     * INPUT: InboxChannel $channel, InboxContact $contact.
+     * OUTPUT: void. SIDE EFFECT: gọi HTTP ngoài transaction và UPDATE `display_name`/`avatar_url`.
+     */
     private function enrichContactProfileIfMissing(InboxChannel $channel, InboxContact $contact): void
     {
         if (! str_starts_with((string) $contact->display_name, 'Khách ') && $contact->avatar_url) {
@@ -154,7 +191,7 @@ class InboundMessageIngestService
         }
 
         $driver = $this->drivers->forChannel($channel);
-        if (! $driver instanceof FacebookMessengerDriver) {
+        if (! method_exists($driver, 'fetchSenderProfile')) {
             return;
         }
 
@@ -175,6 +212,10 @@ class InboundMessageIngestService
         }
     }
 
+    /**
+     * CHỨC NĂNG: Tạo chuỗi mô tả ngắn (tối đa 280 ký tự) hiển thị ở danh sách hội thoại cột trái.
+     * INPUT: InboundMessageDto $dto. OUTPUT: string.
+     */
     private function buildPreview(InboundMessageDto $dto): string
     {
         $text = trim((string) ($dto->content ?? ''));
