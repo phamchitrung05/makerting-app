@@ -186,12 +186,19 @@ class MediaServiceProvider extends ModuleServiceProvider
     }
 
     /**
-     * Đăng ký lịch dọn định kỳ các file ảnh preview / tham chiếu AI hết hạn TTL.
+     * Đăng ký lịch chạy định kỳ cho module Media:
+     * - dọn file tạm AI preview quá TTL (mỗi giờ)
+     * - đồng bộ tệp Media sang Google Drive & giải phóng local storage (mỗi 15 phút khi bật).
      */
     protected function configureSchedules(Schedule $schedule): void
     {
         $schedule->command('media:cleanup-ai-previews')
             ->hourly()
             ->withoutOverlapping();
+
+        $schedule->command('media:sync-google-drive')
+            ->everyFifteenMinutes()
+            ->withoutOverlapping()
+            ->runInBackground();
     }
 }
