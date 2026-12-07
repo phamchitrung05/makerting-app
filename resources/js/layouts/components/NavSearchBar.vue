@@ -53,7 +53,7 @@ const suggestionGroups = [
       {
         icon: 'tabler-users',
         title: 'Vai trò & Quyền',
-        url: { name: 'admin-identity-roles' },
+        url: { name: 'admin-identity-roles-list' },
       },
       {
         icon: 'tabler-settings',

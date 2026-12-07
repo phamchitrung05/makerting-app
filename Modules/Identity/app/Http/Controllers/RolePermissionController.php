@@ -83,6 +83,15 @@ class RolePermissionController extends Controller
     }
 
     /**
+     * GET /api/v1/admin/identity/roles/{role}
+     * INPUT: Role. OUTPUT: BaseResponse::success RoleResource.
+     */
+    public function show(Role $role)
+    {
+        return BaseResponse::success(new RoleResource($role->load('permissions')->loadCount('users')));
+    }
+
+    /**
      * PUT /api/v1/admin/identity/roles/{role}
      * INPUT: RoleStoreRequest, Role. OUTPUT: BaseResponse::success.
      * SIDE EFFECT: UPDATE role name + syncPermissions.

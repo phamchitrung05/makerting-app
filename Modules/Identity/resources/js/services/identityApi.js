@@ -4,6 +4,7 @@
  * =====================================================================
  * Bọc $api (ofetch, tự unwrap BaseResponse) cho các endpoint:
  * - auth: login/logout/me/password
+ * - users: CRUD nhân sự + options vai trò/nhóm kênh
  * - channel-groups: CRUD + /options
  * - roles + permission matrix
  * =====================================================================
@@ -62,6 +63,10 @@ export const identityApi = {
     return $api(`${BASE}/roles`, { params })
   },
 
+  role(id) {
+    return $api(`${BASE}/roles/${id}`)
+  },
+
   createRole(payload) {
     return $api(`${BASE}/roles`, { method: 'POST', body: payload })
   },
@@ -72,5 +77,30 @@ export const identityApi = {
 
   deleteRole(id) {
     return $api(`${BASE}/roles/${id}`, { method: 'DELETE' })
+  },
+
+  // ----- Users -----
+  userOptions() {
+    return $api(`${BASE}/users/options`)
+  },
+
+  users(params = {}) {
+    return $api(`${BASE}/users`, { params })
+  },
+
+  user(id) {
+    return $api(`${BASE}/users/${id}`)
+  },
+
+  createUser(payload) {
+    return $api(`${BASE}/users`, { method: 'POST', body: payload })
+  },
+
+  updateUser(id, payload) {
+    return $api(`${BASE}/users/${id}`, { method: 'PUT', body: payload })
+  },
+
+  deleteUser(id) {
+    return $api(`${BASE}/users/${id}`, { method: 'DELETE' })
   },
 }

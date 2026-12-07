@@ -29,7 +29,7 @@ class IdentityTest extends TestCase
         parent::setUp();
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         // Seed đủ các quyền mà test sẽ cấp cho user.
-        foreach (['channel-groups.view', 'channel-groups.manage', 'roles.view', 'roles.manage'] as $perm) {
+        foreach (['channel-groups.view', 'channel-groups.manage', 'roles.view', 'roles.manage', 'users.view', 'users.manage'] as $perm) {
             Permission::findOrCreate($perm, 'admin');
         }
     }
@@ -47,6 +47,8 @@ class IdentityTest extends TestCase
             'channel-groups.manage',
             'roles.view',
             'roles.manage',
+            'users.view',
+            'users.manage',
         ]);
 
         return $user;
@@ -261,5 +263,50 @@ class IdentityTest extends TestCase
             'permissions' => [],
         ], $h);
         $strip->assertStatus(409);
+    }
+
+    public function test_user_crud_va_chan_tu_xoa_chinh_minh(): void
+    {
+        $admin = $this->admin();
+        $token = $admin->createToken('admin')->plainTextToken;
+        $h = ['Authorization' => 'Bearer '.$token];
+
+        Role::findOrCreate('editor', 'admin');
+        $group = ChannelGroup::create(['name' => 'Nhóm Sale 1', 'code' => 'nhom-sale-1']);
+
+        // 1. Tạo nhân sự mới
+        $create = $this->postJson('/api/v1/admin/identity/users', [
+            'name'              => 'Nguyễn Văn A',
+            'email'             => 'nva@test.local',
+            'password'          => 'password123',
+            'roles'             => ['editor'],
+            'channel_group_ids' => [$group->id],
+        ], $h);
+        $create->assertStatus(201)
+            ->assertJsonPath('data.email', 'nva@test.local')
+            ->assertJsonPath('data.roles.0', 'editor');
+
+        $newUserId = (int) $create->json('data.id');
+
+        // 2. Danh sách & lọc
+        $this->getJson('/api/v1/admin/identity/users?search=nva', $h)
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 1);
+
+        // 3. Cập nhật thông tin
+        $this->putJson("/api/v1/admin/identity/users/{$newUserId}", [
+            'name'  => 'Nguyễn Văn B',
+            'email' => 'nva@test.local',
+            'roles' => ['editor'],
+        ], $h)->assertOk()->assertJsonPath('data.name', 'Nguyễn Văn B');
+
+        // 4. Chặn tự xóa chính mình (409)
+        $this->deleteJson("/api/v1/admin/identity/users/{$admin->id}", [], $h)
+            ->assertStatus(409);
+
+        // 5. Xóa user khác thành công (204)
+        $this->deleteJson("/api/v1/admin/identity/users/{$newUserId}", [], $h)
+            ->assertNoContent();
+        $this->assertDatabaseMissing('users', ['id' => $newUserId]);
     }
 }

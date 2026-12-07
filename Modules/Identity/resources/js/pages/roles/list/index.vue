@@ -10,7 +10,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import AppTextField from '@core/components/app-form-elements/AppTextField.vue'
-import { identityApi } from '../../services/identityApi'
+import { identityApi } from '../../../services/identityApi'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 
 definePage({ meta: { layout: 'default' } })
@@ -193,7 +193,12 @@ onMounted(() => {
             >
               <VIcon icon="tabler-shield-lock" />
             </VAvatar>
-            <span class="text-body-1 font-weight-medium">{{ item.name }}</span>
+            <RouterLink
+              :to="{ name: 'admin-identity-roles-edit-id', params: { id: item.id } }"
+              class="text-body-1 font-weight-medium text-high-emphasis text-decoration-none"
+            >
+              {{ item.name }}
+            </RouterLink>
           </div>
         </template>
 
@@ -211,6 +216,13 @@ onMounted(() => {
         </template>
 
         <template #item.actions="{ item }">
+          <IconBtn
+            size="small"
+            :to="{ name: 'admin-identity-roles-edit-id', params: { id: item.id } }"
+            aria-label="Mở trang chỉnh sửa vai trò"
+          >
+            <VIcon icon="tabler-external-link" />
+          </IconBtn>
           <IconBtn
             size="small"
             @click="openEdit(item)"

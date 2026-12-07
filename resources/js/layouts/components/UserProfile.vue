@@ -47,7 +47,7 @@ const userProfileList = [
     type: 'navItem',
     icon: 'tabler-users',
     title: 'Vai trò & Quyền',
-    to: { name: 'admin-identity-roles' },
+    to: { name: 'admin-identity-roles-list' },
   },
   {
     type: 'navItem',
