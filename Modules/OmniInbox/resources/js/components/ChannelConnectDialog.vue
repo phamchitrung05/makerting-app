@@ -245,10 +245,10 @@ async function handleSubmit() {
   if (isZaloOa.value) {
     if (form.app_id.trim())
       credentials.app_id = form.app_id.trim()
-    if (form.oa_secret_key.trim()) {
+    if (form.app_secret.trim())
+      credentials.app_secret = form.app_secret.trim()
+    if (form.oa_secret_key.trim())
       credentials.oa_secret_key = form.oa_secret_key.trim()
-      credentials.app_secret = form.oa_secret_key.trim()
-    }
     if (form.access_token.trim())
       credentials.access_token = form.access_token.trim()
     if (form.refresh_token.trim())
@@ -355,9 +355,9 @@ async function handleSubmit() {
             >
               <AppTextField
                 v-model="form.external_channel_id"
-                label="ID kênh trên nền tảng (Page ID / OA ID)"
-                placeholder="Ví dụ: 123456789012345"
-                hint="Bắt buộc nếu kết nối nhiều Page để khớp Webhook chính xác."
+                :label="isZaloOa ? 'OA ID trên Zalo (không phải App ID)' : 'ID kênh trên nền tảng (Page ID / OA ID)'"
+                :placeholder="isZaloOa ? 'Ví dụ: 579745863508352884 (recipient.id)' : 'Ví dụ: 123456789012345'"
+                :hint="isZaloOa ? 'Điền OA ID (recipient.id trong Webhook), hoặc để trống nếu chỉ dùng 1 OA. KHÔNG điền App ID.' : 'Bắt buộc nếu kết nối nhiều Page để khớp Webhook chính xác.'"
                 persistent-hint
               />
             </VCol>
@@ -400,14 +400,12 @@ async function handleSubmit() {
             v-if="isZaloOa"
             class="mb-4"
           >
-            <VCol
-              cols="12"
-              md="6"
-            >
+            <VCol cols="12">
               <AppTextField
                 v-model="form.app_id"
                 :label="isEditMode ? 'Zalo App ID (để trống nếu giữ nguyên)' : 'Zalo App ID *'"
-                :placeholder="channel?.app_id || 'Ví dụ: 1234567890123456789'"
+                :placeholder="channel?.app_id || 'Ví dụ: 1145680233810014809'"
+                :error-messages="formErrors['credentials.app_id']"
                 :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Zalo App ID']"
               />
             </VCol>
@@ -417,11 +415,30 @@ async function handleSubmit() {
               md="6"
             >
               <AppTextField
-                v-model="form.oa_secret_key"
-                :label="isEditMode ? 'OA Secret Key / App Secret (để trống nếu giữ nguyên)' : 'OA Secret Key / App Secret *'"
-                :placeholder="channel?.credentials_masked?.oa_secret_key ? `Đang lưu: ${channel.credentials_masked.oa_secret_key}` : 'Dùng đổi OAuth token & ký X-ZEvent-Signature'"
+                v-model="form.app_secret"
+                :label="isEditMode ? 'App Secret Key — OAuth v4 (để trống nếu giữ nguyên)' : 'App Secret Key (OAuth v4) *'"
+                :placeholder="channel?.credentials_masked?.app_secret ? `Đang lưu: ${channel.credentials_masked.app_secret}` : 'Khóa bí mật của ứng dụng'"
+                hint="Zalo Developers → Cài đặt → Thông tin ứng dụng (đổi & làm mới OAuth token)."
+                persistent-hint
                 type="password"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Secret Key từ Zalo Developer']"
+                :error-messages="formErrors['credentials.app_secret']"
+                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập App Secret Key từ Zalo Developers']"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <AppTextField
+                v-model="form.oa_secret_key"
+                :label="isEditMode ? 'OA Secret Key — Webhook (để trống nếu giữ nguyên)' : 'OA Secret Key (Webhook) *'"
+                :placeholder="channel?.credentials_masked?.oa_secret_key ? `Đang lưu: ${channel.credentials_masked.oa_secret_key}` : 'Khóa bí mật Webhook OA'"
+                hint="Zalo Developers → Webhook → OA Secret Key (xác thực chữ ký X-ZEvent-Signature)."
+                persistent-hint
+                type="password"
+                :error-messages="formErrors['credentials.oa_secret_key']"
+                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập OA Secret Key từ mục Webhook']"
               />
             </VCol>
 
