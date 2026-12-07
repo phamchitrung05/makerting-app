@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Models\InboxChannel;
@@ -63,11 +65,15 @@ class WebhookController extends Controller
     {
         $channel = $this->findChannel($platform, $channelCode);
         if ($channel === null || ! $this->drivers->supports($platform)) {
+            $this->logWebhookDiagnostic('verify_404', $request, $platform, $channelCode, $channel, true);
+
             return BaseResponse::error('Kênh webhook không tồn tại hoặc chưa hỗ trợ.', 404);
         }
 
         $driver = $this->drivers->driver($platform);
         if (! $driver->verifyWebhook($channel, $request)) {
+            $this->logWebhookDiagnostic('verify_403', $request, $platform, $channelCode, $channel, true);
+
             return BaseResponse::error('Xác minh Webhook thất bại.', 403);
         }
 
@@ -98,11 +104,15 @@ class WebhookController extends Controller
     {
         $channel = $this->findChannel($platform, $channelCode);
         if ($channel === null || ! $this->drivers->supports($platform)) {
+            $this->logWebhookDiagnostic('receive_404', $request, $platform, $channelCode, $channel, true);
+
             return BaseResponse::error('Kênh webhook không tồn tại hoặc chưa hỗ trợ.', 404);
         }
 
         $driver = $this->drivers->driver($platform);
         if (! $driver->verifyWebhook($channel, $request)) {
+            $this->logWebhookDiagnostic('receive_403', $request, $platform, $channelCode, $channel, true);
+
             return BaseResponse::error('Chữ ký Webhook không hợp lệ.', 403);
         }
 
@@ -114,6 +124,13 @@ class WebhookController extends Controller
             if ($saved !== null) {
                 $savedCount++;
             }
+        }
+
+        if ($platform === 'zalo_oa') {
+            $this->logWebhookDiagnostic('receive_ok', $request, $platform, $channelCode, $channel, false, [
+                'received'  => count($inboundItems),
+                'persisted' => $savedCount,
+            ]);
         }
 
         return response()->json([
@@ -133,5 +150,56 @@ class WebhookController extends Controller
             ->where('platform', $platform)
             ->where('code', $channelCode)
             ->first();
+    }
+
+    /**
+     * CHỨC NĂNG: Ghi log chẩn đoán webhook không chứa bí mật để kiểm tra header/payload thực tế từ nền tảng gửi về.
+     * INPUT: string $stage, Request $request, string $platform, string $channelCode, ?InboxChannel $channel, bool $warning, array $extra. OUTPUT: void.
+     */
+    private function logWebhookDiagnostic(
+        string $stage,
+        Request $request,
+        string $platform,
+        string $channelCode,
+        ?InboxChannel $channel,
+        bool $warning,
+        array $extra = []
+    ): void {
+        $rawBody = (string) $request->getContent();
+        $decoded = json_decode($rawBody, true);
+        $decodedArray = is_array($decoded) ? $decoded : [];
+
+        $query = $request->query();
+        foreach (['verify_token', 'hub_verify_token', 'hub.verify_token', 'access_token', 'token'] as $sensitiveKey) {
+            if (array_key_exists($sensitiveKey, $query)) {
+                $query[$sensitiveKey] = '[REDACTED]';
+            }
+        }
+
+        $context = array_merge([
+            'stage'                   => $stage,
+            'method'                  => $request->method(),
+            'platform'                => $platform,
+            'channel_code'            => $channelCode,
+            'channel_found'           => $channel !== null,
+            'channel_ext_id'          => $channel?->ext_id,
+            'user_agent'              => (string) $request->userAgent(),
+            'content_type'            => (string) $request->header('Content-Type', ''),
+            'query'                   => $query,
+            'x_zevent_signature'      => $request->header('X-ZEvent-Signature'),
+            'x_hub_signature_present' => $request->hasHeader('X-Hub-Signature-256') || $request->hasHeader('X-Hub-Signature'),
+            'body_len'                => strlen($rawBody),
+            'raw_body_preview'        => Str::limit($rawBody, 1500),
+            'decoded_keys'            => array_keys($decodedArray),
+            'event_name'              => $decodedArray['event_name'] ?? null,
+            'app_id'                  => $decodedArray['app_id'] ?? null,
+            'timestamp'               => $decodedArray['timestamp'] ?? null,
+        ], $extra);
+
+        if ($warning) {
+            Log::warning('OmniInbox webhook diagnostic', $context);
+        } else {
+            Log::info('OmniInbox webhook diagnostic', $context);
+        }
     }
 }
