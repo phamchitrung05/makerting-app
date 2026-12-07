@@ -216,6 +216,9 @@ class InboxChannelController extends Controller
                 $code = ($base !== '' ? Str::limit($base, 48, '') : 'channel') . '-' . Str::lower(Str::random(6));
             }
 
+            $externalChannelId = isset($data['external_channel_id']) ? trim((string) $data['external_channel_id']) ?: null : null;
+            $this->releaseArchivedExternalChannelId((string) $data['platform'], $externalChannelId);
+
             /** @var InboxChannel $channel */
             $channel = InboxChannel::query()->create([
                 'code'                       => $code,
@@ -223,7 +226,7 @@ class InboxChannelController extends Controller
                 'auth_type'                  => $data['auth_type'] ?? ChannelAuthType::Token->value,
                 'oauth_client_app_id'        => $data['oauth_client_app_id'] ?? null,
                 'channel_group_id'           => $data['channel_group_id'] ?? null,
-                'external_channel_id'        => isset($data['external_channel_id']) ? trim((string) $data['external_channel_id']) ?: null : null,
+                'external_channel_id'        => $externalChannelId,
                 'name'                       => trim((string) $data['name']),
                 'default_ai_mode'            => $data['default_ai_mode'] ?? $this->config->defaultAiMode(),
                 'default_writing_profile_id' => $data['default_writing_profile_id'] ?? null,
@@ -313,6 +316,11 @@ class InboxChannelController extends Controller
                 }
             }
 
+            if (array_key_exists('external_channel_id', $updates)) {
+                $updates['external_channel_id'] = trim((string) ($updates['external_channel_id'] ?? '')) ?: null;
+                $this->releaseArchivedExternalChannelId((string) $channel->platform, $updates['external_channel_id']);
+            }
+
             if (array_key_exists('settings_json', $data) && is_array($data['settings_json'])) {
                 $updates['settings_json'] = array_merge($channel->settings_json ?? [], $data['settings_json']);
             }
@@ -349,6 +357,16 @@ class InboxChannelController extends Controller
      */
     public function destroy(InboxChannel $channel): JsonResponse
     {
+        // Giải phóng cặp (platform, external_channel_id) khỏi ràng buộc UNIQUE khi xóa mềm để có thể kết nối lại sau này.
+        if ($channel->external_channel_id !== null && $channel->external_channel_id !== '') {
+            $settings = $channel->settings_json ?? [];
+            $settings['archived_external_channel_id'] = $channel->external_channel_id;
+            $channel->forceFill([
+                'external_channel_id' => null,
+                'settings_json'       => $settings,
+            ])->save();
+        }
+
         $channel->delete();
 
         return BaseResponse::noContent();
@@ -382,8 +400,10 @@ class InboxChannelController extends Controller
         }
 
         if (! empty($result['profile']['id'])) {
+            $resolvedExtId = $channel->external_channel_id ?: (string) $result['profile']['id'];
+            $this->releaseArchivedExternalChannelId((string) $channel->platform, $resolvedExtId);
             $channel->forceFill([
-                'external_channel_id' => $channel->external_channel_id ?: (string) $result['profile']['id'],
+                'external_channel_id' => $resolvedExtId,
                 'avatar_url'          => $result['profile']['avatar_url'] ?? $channel->avatar_url,
                 'status'              => ChannelStatus::Active->value,
             ])->save();
@@ -505,9 +525,12 @@ class InboxChannelController extends Controller
         ], $tokenDto->extraCredentials));
 
         $oaId = trim((string) $request->query('oa_id', ''));
+        $resolvedOaId = $channel->external_channel_id ?: ($oaId !== '' ? $oaId : null);
+        $this->releaseArchivedExternalChannelId((string) $channel->platform, $resolvedOaId);
+
         $channel->forceFill([
             'auth_type'                => ChannelAuthType::OAuth->value,
-            'external_channel_id'      => $channel->external_channel_id ?: ($oaId !== '' ? $oaId : null),
+            'external_channel_id'      => $resolvedOaId,
             'token_expires_at'         => $tokenDto->accessTokenExpiresAt,
             'refresh_token_expires_at' => $tokenDto->refreshTokenExpiresAt,
             'status'                   => ChannelStatus::Active->value,
@@ -516,8 +539,10 @@ class InboxChannelController extends Controller
         // Đồng bộ ngay hồ sơ OA (tên, avatar_url) sau khi nhận token mới.
         $testResult = $driver->testConnection($channel->fresh());
         if (! empty($testResult['ok']) && ! empty($testResult['profile'])) {
+            $profileId = $channel->external_channel_id ?: ($testResult['profile']['id'] ?? null);
+            $this->releaseArchivedExternalChannelId((string) $channel->platform, is_string($profileId) ? $profileId : null);
             $channel->forceFill([
-                'external_channel_id' => $channel->external_channel_id ?: ($testResult['profile']['id'] ?? null),
+                'external_channel_id' => $profileId,
                 'avatar_url'          => $testResult['profile']['avatar_url'] ?? $channel->avatar_url,
             ])->save();
         }
@@ -586,5 +611,29 @@ class InboxChannelController extends Controller
             'oauth_status'  => 'error',
             'oauth_message' => $message,
         ]));
+    }
+
+    /**
+     * CHỨC NĂNG: Giải phóng `external_channel_id` đang bị bản ghi đã xóa mềm nắm giữ để tránh lỗi SQL 1062 khi kết nối lại.
+     * INPUT: string $platform, ?string $externalChannelId. OUTPUT: void.
+     */
+    private function releaseArchivedExternalChannelId(string $platform, ?string $externalChannelId): void
+    {
+        if ($externalChannelId === null || $externalChannelId === '') {
+            return;
+        }
+
+        InboxChannel::onlyTrashed()
+            ->where('platform', $platform)
+            ->where('external_channel_id', $externalChannelId)
+            ->get()
+            ->each(function (InboxChannel $trashed): void {
+                $settings = $trashed->settings_json ?? [];
+                $settings['archived_external_channel_id'] = $trashed->external_channel_id;
+                $trashed->forceFill([
+                    'external_channel_id' => null,
+                    'settings_json'       => $settings,
+                ])->save();
+            });
     }
 }

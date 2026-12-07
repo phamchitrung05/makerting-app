@@ -7,6 +7,7 @@ use Illuminate\Validation\Rule;
 use Modules\OmniInbox\Enums\ChannelAuthType;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
+use Modules\OmniInbox\Models\InboxChannel;
 
 /**
  * =====================================================================
@@ -45,12 +46,25 @@ class UpdateInboxChannelRequest extends FormRequest
      */
     public function rules(): array
     {
+        $channel = $this->route('channel');
+        $channelId = $channel instanceof InboxChannel ? $channel->id : (is_numeric($channel) ? (int) $channel : null);
+        $platform = $channel instanceof InboxChannel ? (string) $channel->platform : (string) $this->input('platform', '');
+
         return [
             'name'                             => ['sometimes', 'required', 'string', 'max:160'],
             'auth_type'                        => ['sometimes', 'string', Rule::in(ChannelAuthType::values())],
             'oauth_client_app_id'              => ['sometimes', 'nullable', 'integer', 'exists:oauth_client_apps,id'],
             'channel_group_id'                 => ['sometimes', 'nullable', 'integer', 'exists:channel_groups,id'],
-            'external_channel_id'              => ['sometimes', 'nullable', 'string', 'max:120'],
+            'external_channel_id'              => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:120',
+                Rule::unique('inbox_channels', 'external_channel_id')
+                    ->where('platform', $platform)
+                    ->whereNull('deleted_at')
+                    ->ignore($channelId),
+            ],
             'default_ai_mode'                  => ['sometimes', 'string', Rule::in(ConversationAiMode::values())],
             'default_writing_profile_id'       => ['sometimes', 'nullable', 'integer'],
             'default_visual_style_id'          => ['sometimes', 'nullable', 'integer'],
@@ -64,6 +78,19 @@ class UpdateInboxChannelRequest extends FormRequest
             'credentials.app_secret'           => ['nullable', 'string', 'max:500'],
             'credentials.verify_token'         => ['nullable', 'string', 'max:255'],
             'credentials.oa_secret_key'        => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về thông báo lỗi tiếng Việt khi cập nhật kênh thất bại.
+     * INPUT: không. OUTPUT: array<string, string>.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'external_channel_id.unique' => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
         ];
     }
 }

@@ -54,7 +54,14 @@ class StoreInboxChannelRequest extends FormRequest
             'auth_type'                        => ['nullable', 'string', Rule::in(ChannelAuthType::values())],
             'oauth_client_app_id'              => ['nullable', 'integer', 'exists:oauth_client_apps,id'],
             'channel_group_id'                 => ['nullable', 'integer', 'exists:channel_groups,id'],
-            'external_channel_id'              => ['nullable', 'string', 'max:120'],
+            'external_channel_id'              => [
+                'nullable',
+                'string',
+                'max:120',
+                Rule::unique('inbox_channels', 'external_channel_id')
+                    ->where('platform', (string) $this->input('platform', ''))
+                    ->whereNull('deleted_at'),
+            ],
             'default_ai_mode'                  => ['nullable', 'string', Rule::in(ConversationAiMode::values())],
             'default_writing_profile_id'       => ['nullable', 'integer'],
             'default_visual_style_id'          => ['nullable', 'integer'],
@@ -80,9 +87,10 @@ class StoreInboxChannelRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'name.required' => 'Vui lòng nhập tên kênh kết nối.',
-            'code.regex'    => 'Mã kênh chỉ được chứa chữ thường, số, dấu gạch ngang hoặc gạch dưới.',
-            'code.unique'   => 'Mã kênh này đã tồn tại.',
+            'name.required'              => 'Vui lòng nhập tên kênh kết nối.',
+            'code.regex'                 => 'Mã kênh chỉ được chứa chữ thường, số, dấu gạch ngang hoặc gạch dưới.',
+            'code.unique'                => 'Mã kênh này đã tồn tại.',
+            'external_channel_id.unique' => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
             'platform.in'   => 'Nền tảng kết nối không hợp lệ.',
         ];
     }
