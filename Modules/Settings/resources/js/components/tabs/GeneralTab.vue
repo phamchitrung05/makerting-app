@@ -138,7 +138,10 @@ defineExpose({ saveSettings, resetDefaults })
             <div class="text-body-2 mb-2">
               Logo ứng dụng
             </div>
-            <div class="logo-upload-box rounded pa-4 d-flex flex-column align-center justify-center text-center">
+            <div
+              class="logo-upload-box rounded pa-4 d-flex flex-column align-center justify-center text-center cursor-pointer"
+              @click="logoPicker?.open()"
+            >
               <VAvatar
                 v-if="form.logo_url"
                 :image="form.logo_url"
@@ -159,7 +162,7 @@ defineExpose({ saveSettings, resetDefaults })
                   size="small"
                   color="secondary"
                   prepend-icon="tabler-upload"
-                  @click="logoPicker?.open()"
+                  @click.stop="logoPicker?.open()"
                 >
                   {{ form.logo_url ? 'Đổi logo' : 'Chọn logo' }}
                 </VBtn>
@@ -170,7 +173,7 @@ defineExpose({ saveSettings, resetDefaults })
                   color="error"
                   icon="tabler-x"
                   title="Xóa logo"
-                  @click="clearLogo"
+                  @click.stop="clearLogo"
                 />
               </div>
             </div>
