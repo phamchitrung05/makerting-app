@@ -59,6 +59,8 @@ class SettingsServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->mergeConfigFrom(__DIR__ . '/../../config/setting.php', 'settings_schemas.site');
+
         $this->app->singleton(SettingsRegistry::class, fn () => new SettingsRegistry());
         $this->app->singleton(ModularSettingsService::class, fn ($app) => new ModularSettingsService(
             $app->make(SettingsRegistry::class),

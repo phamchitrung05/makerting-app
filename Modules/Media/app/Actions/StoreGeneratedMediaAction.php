@@ -5,7 +5,9 @@ namespace Modules\Media\Actions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Modules\Media\DTOs\StoreGeneratedMediaDto;
+use Modules\Media\Jobs\SyncMediaAssetToGoogleDriveJob;
 use Modules\Media\Models\MediaAsset;
+use Modules\Media\Services\GoogleDriveStorageService;
 
 /**
  * =====================================================================
@@ -68,7 +70,7 @@ class StoreGeneratedMediaAction
         $scan = $this->scan->scanPath($dto->tmpPath, [$dto->kind]);
         $disk = MediaAsset::diskForVisibility($dto->visibility);
 
-        return DB::transaction(function () use ($dto, $checksum, $scan, $disk) {
+        $asset = DB::transaction(function () use ($dto, $checksum, $scan, $disk) {
             $asset = MediaAsset::create([
                 'channel_group_id' => $dto->channelGroupId,
                 'folder' => $dto->folder,
@@ -112,6 +114,12 @@ class StoreGeneratedMediaAction
 
             return $asset;
         });
+
+        if (app(GoogleDriveStorageService::class)->shouldAutoSyncMedia()) {
+            SyncMediaAssetToGoogleDriveJob::dispatch($asset->id)->afterCommit();
+        }
+
+        return $asset;
     }
     /**
      * =====================================================================

@@ -19,6 +19,7 @@ use Modules\Settings\Http\Controllers\SettingsController;
 
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/settings')->name('settings.')->group(function () {
     Route::get('/', [SettingsController::class, 'index'])->name('index');
+    Route::get('automation/catalog', [SettingsController::class, 'automationCatalog'])->name('automation.catalog');
 
     Route::get('{group}', [SettingsController::class, 'show'])
         ->middleware('settings.permission:view')

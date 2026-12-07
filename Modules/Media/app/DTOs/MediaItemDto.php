@@ -2,6 +2,8 @@
 
 namespace Modules\Media\DTOs;
 
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Modules\Media\Models\MediaAsset;
 
 /**
@@ -59,15 +61,29 @@ final readonly class MediaItemDto
     public static function fromModel(MediaAsset $asset): self
     {
         $media = $asset->getFirstMedia(MediaAsset::COLLECTION_LIBRARY);
+        $drive = $media?->getCustomProperty('google_drive');
+        $offloadedToDrive = $media !== null
+            && is_array($drive)
+            && ! empty($drive['file_id'])
+            && (! empty($drive['local_deleted']) || ! Storage::disk($media->disk)->exists($media->getPathRelativeToRoot()));
 
         $conversions = [];
+        $url = null;
+
         if ($media && $asset->visibility === MediaAsset::VISIBILITY_PUBLIC) {
-            // Gom URL conversions có sẵn (thumb/featured/og...) để UI dùng.
-            // Chỉ cho asset public; private phải qua endpoint stream có quyền.
-            foreach ($media->getGeneratedConversions() ?? [] as $name => $generated) {
-                if ($generated) {
-                    $conversions[$name] = $media->getUrl($name);
+            if ($offloadedToDrive) {
+                $url = Route::has('api.media.public.drive')
+                    ? route('api.media.public.drive', ['asset' => $asset->id, 'fileName' => $media->file_name], false)
+                    : "/api/v1/media/drive/{$asset->id}/" . rawurlencode($media->file_name);
+            } else {
+                // Gom URL conversions có sẵn (thumb/featured/og...) để UI dùng.
+                // Chỉ cho asset public; private phải qua endpoint stream có quyền.
+                foreach ($media->getGeneratedConversions() ?? [] as $name => $generated) {
+                    if ($generated) {
+                        $conversions[$name] = $media->getUrl($name);
+                    }
                 }
+                $url = $media->getFullUrl();
             }
         }
 
@@ -78,9 +94,7 @@ final readonly class MediaItemDto
             folder: $asset->folder,
             title: $asset->title,
             altText: $asset->alt_text,
-            url: $asset->visibility === MediaAsset::VISIBILITY_PUBLIC
-                ? $media?->getFullUrl()
-                : null, // private: không lộ URL trực tiếp — dùng /stream
+            url: $url, // private: không lộ URL trực tiếp — dùng /stream
             mime: $media?->mime_type,
             size: $media?->size,
             width: $asset->width,

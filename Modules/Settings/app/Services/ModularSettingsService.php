@@ -5,8 +5,10 @@ namespace Modules\Settings\Services;
 use Illuminate\Support\Facades\DB;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Settings\Registries\SettingsRegistry;
+use Modules\Settings\Settings\GeneralSettings;
 use Spatie\LaravelSettings\Models\SettingsProperty;
 use Spatie\LaravelSettings\Settings;
+use Throwable;
 
 /**
  * =====================================================================
@@ -71,6 +73,129 @@ class ModularSettingsService
             'values' => $this->maskSecrets($values, $secrets),
             'secrets' => $secrets,
         ];
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đọc thông tin công khai của hệ thống/cửa hàng (nhóm `site`)
+     * dùng chung cho Public Frontend API và AI Agent Tool.
+     * =====================================================================
+     * - Chỉ trả về các key nằm trong `GeneralSettings::publicKeys()`
+     *   (chặn tuyệt đối key nội bộ như `version`, `activity_log` hoặc nhóm nhạy cảm).
+     * - Nếu DB chưa seed nhóm `site`, tự động fallback về `GeneralSettings::defaults()`.
+     *
+     * @param  array<int, string>|string|null  $keys
+     * @return array<string, mixed>
+     */
+    public function getPublicSiteInfo(array|string|null $keys = null): array
+    {
+        return $this->getPublicSettings(GeneralSettings::group(), $keys);
+    }
+
+    /**
+     * Lấy cấu trúc schema (label, mô tả, default, cờ public/ai_readable) đã đăng ký.
+     *
+     * @return array<string, mixed>
+     */
+    public function getSettingsSchema(?string $group = null): array
+    {
+        return $this->registry->getSchema($group);
+    }
+
+    /**
+     * Đọc các key được đánh dấu `public = true` (và không phải secret) của một hoặc toàn bộ nhóm.
+     * Dùng chung cho Public Frontend API.
+     *
+     * @param  array<int, string>|string|null  $keys
+     * @return array<string, mixed>
+     */
+    public function getPublicSettings(?string $group = null, array|string|null $keys = null): array
+    {
+        $entries = $this->getFilteredSettingsByFlag('public', $group, $keys);
+
+        if ($group !== null) {
+            return array_map(static fn (array $item): mixed => $item['value'], $entries);
+        }
+
+        $grouped = [];
+        foreach ($entries as $item) {
+            $grouped[$item['group']][$item['key']] = $item['value'];
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * Đọc các key được đánh dấu `ai_readable = true` (kèm `label`, `description`, `value`)
+     * để cung cấp ngữ cảnh chuẩn xác cho AI Agent Tool.
+     *
+     * @param  array<int, string>|string|null  $keys
+     * @return array<string, array{group: string, key: string, label: string, description: ?string, value: mixed}>
+     */
+    public function getAiReadableSettings(?string $group = null, array|string|null $keys = null): array
+    {
+        return $this->getFilteredSettingsByFlag('ai_readable', $group, $keys);
+    }
+
+    /**
+     * @param  array<int, string>|string|null  $keys
+     * @return array<string, array{group: string, key: string, label: string, description: ?string, value: mixed}>
+     */
+    private function getFilteredSettingsByFlag(string $flag, ?string $group = null, array|string|null $keys = null): array
+    {
+        $requested = null;
+        if ($keys !== null && $keys !== []) {
+            $requested = array_values(array_filter(array_map(
+                static fn ($k): string => trim((string) $k),
+                is_array($keys) ? $keys : [$keys]
+            ), static fn (string $k): bool => $k !== ''));
+        }
+
+        $schemas = $group !== null
+            ? ($this->registry->getSchema($group) !== [] ? [$group => $this->registry->getSchema($group)] : [])
+            : $this->registry->getSchema();
+
+        $results = [];
+        foreach ($schemas as $groupKey => $schema) {
+            $fields = is_array($schema['fields'] ?? null) ? $schema['fields'] : [];
+            if ($fields === []) {
+                continue;
+            }
+
+            $defaults = $this->registry->has($groupKey)
+                ? $this->registry->resolveOrFail($groupKey)::defaults()
+                : [];
+
+            try {
+                $values = $this->registry->has($groupKey)
+                    ? $this->load($groupKey)->toArray()
+                    : $defaults;
+            } catch (Throwable) {
+                $values = $defaults;
+            }
+
+            foreach ($fields as $fieldKey => $def) {
+                if (! is_array($def) || empty($def[$flag]) || ! empty($def['secret'])) {
+                    continue;
+                }
+                if ($requested !== null && ! in_array($fieldKey, $requested, true)) {
+                    continue;
+                }
+
+                $mapKey = $group !== null ? $fieldKey : "{$groupKey}.{$fieldKey}";
+                $results[$mapKey] = [
+                    'group'       => $groupKey,
+                    'key'         => $fieldKey,
+                    'label'       => (string) ($def['label'] ?? $fieldKey),
+                    'description' => isset($def['description']) ? (string) $def['description'] : null,
+                    'value'       => array_key_exists($fieldKey, $values)
+                        ? $values[$fieldKey]
+                        : ($def['default'] ?? ($defaults[$fieldKey] ?? null)),
+                ];
+            }
+        }
+
+        return $results;
     }
 
     /**

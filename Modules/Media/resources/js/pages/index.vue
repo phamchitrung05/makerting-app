@@ -38,6 +38,7 @@ import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import AiGenerateImageDialog from '../components/AiGenerateImageDialog.vue'
+import GoogleDriveLogo from '../components/GoogleDriveLogo.vue'
 import MediaConfirmDialog from '../components/MediaConfirmDialog.vue'
 import MediaMoveFolderDialog from '../components/MediaMoveFolderDialog.vue'
 import { useMediaAssetStore } from '../stores/mediaAsset'
@@ -85,15 +86,15 @@ const quickFilters = computed(() => [
 const footerStats = computed(() => (
   activeQuickFilter.value === 'trash'
     ? {
-        label: 'Dung lượng thùng rác',
-        sizeBytes: store.stats.trashedSizeBytes,
-        filesCount: store.stats.trashedFiles,
-      }
+      label: 'Dung lượng thùng rác',
+      sizeBytes: store.stats.trashedSizeBytes,
+      filesCount: store.stats.trashedFiles,
+    }
     : {
-        label: 'Dung lượng thư viện',
-        sizeBytes: store.stats.totalSizeBytes,
-        filesCount: store.stats.totalFiles,
-      }
+      label: 'Dung lượng thư viện',
+      sizeBytes: store.stats.totalSizeBytes,
+      filesCount: store.stats.totalFiles,
+    }
 ))
 
 const kindOptions = [
@@ -1058,7 +1059,23 @@ async function onBulkMoveFolder(folder) {
                           {{ fmtSize(file.size) }}
                         </td>
                         <td class="text-caption text-medium-emphasis">
-                          {{ fmtDate(file.created_at) }}
+                          <div class="d-flex align-center flex-wrap gap-1">
+                            <span>{{ fmtDate(file.created_at) }}</span>
+                            <VChip
+                              v-if="file.google_drive?.file_id"
+                              size="x-small"
+                              color="#1A73E8"
+                              variant="tonal"
+                            >
+                              <template #prepend>
+                                <GoogleDriveLogo
+                                  :size="13"
+                                  class="me-1"
+                                />
+                              </template>
+                              Google Drive
+                            </VChip>
+                          </div>
                         </td>
                         <td class="text-end">
                           <IconBtn
@@ -1187,8 +1204,25 @@ async function onBulkMoveFolder(folder) {
                       <div class="text-body-2 font-weight-medium text-high-emphasis text-truncate mb-1">
                         {{ file.title }}
                       </div>
-                      <div class="text-caption text-medium-emphasis text-truncate">
-                        {{ fmtSize(file.size) }} • {{ fmtDate(file.created_at) }}
+                      <div class="d-flex align-center flex-wrap gap-1 text-caption text-medium-emphasis">
+                        <span class="text-truncate">
+                          {{ fmtSize(file.size) }} • {{ fmtDate(file.created_at) }}
+                        </span>
+                        <VChip
+                          v-if="file.google_drive?.file_id"
+                          size="x-small"
+                          color="#1A73E8"
+                          variant="tonal"
+                          class="flex-shrink-0"
+                        >
+                          <template #prepend>
+                            <GoogleDriveLogo
+                              :size="13"
+                              class="me-1"
+                            />
+                          </template>
+                          Google Drive
+                        </VChip>
                       </div>
                     </div>
                   </div>

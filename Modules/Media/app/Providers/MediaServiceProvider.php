@@ -8,10 +8,15 @@ use Modules\Identity\Registries\PermissionRegistry;
 use Modules\Media\Ai\Tools\GenerateDirectAiImageTool;
 use Modules\Media\Ai\Tools\SearchMediaAssetsTool;
 use Modules\Media\Console\Commands\CleanupAiPreviewsCommand;
+use Modules\Media\Console\Commands\SyncMediaToGoogleDriveCommand;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Registries\MediaSlotRegistry;
+use Modules\Media\Services\GoogleDriveStorageService;
+use Modules\Media\Services\GoogleDriveSyncStore;
 use Modules\Media\Services\MediaUsageService;
+use Modules\Media\Settings\MediaStorageSettings;
+use Modules\Settings\Registries\SettingsRegistry;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -49,6 +54,7 @@ class MediaServiceProvider extends ModuleServiceProvider
      */
     protected array $commands = [
         CleanupAiPreviewsCommand::class,
+        SyncMediaToGoogleDriveCommand::class,
     ];
 
     protected array $providers = [
@@ -68,7 +74,11 @@ class MediaServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->mergeConfigFrom(__DIR__ . '/../../config/setting.php', 'settings_schemas.storage');
+
         $this->app->singleton(MediaSlotRegistry::class, fn () => new MediaSlotRegistry());
+        $this->app->singleton(GoogleDriveStorageService::class);
+        $this->app->singleton(GoogleDriveSyncStore::class);
 
         $this->app->singleton(
             MediaUsageServiceContract::class,
@@ -152,13 +162,19 @@ class MediaServiceProvider extends ModuleServiceProvider
             'label' => 'Ảnh tham chiếu DNA',
         ]);
 
+        if (class_exists(SettingsRegistry::class) && $this->app->bound(SettingsRegistry::class)) {
+            $this->app->make(SettingsRegistry::class)->register(MediaStorageSettings::class);
+        }
+
         /** @var PermissionRegistry $permissions */
         $permissions = $this->app->make(PermissionRegistry::class);
         $permissions->registerModule('media', [
             'label' => 'Quản lý Media',
             'permissions' => [
-                'media.view' => 'Xem thư viện media',
-                'media.manage' => 'Tải lên/sửa/xóa media',
+                'media.view'             => 'Xem thư viện media',
+                'media.manage'           => 'Tải lên/sửa/xóa media',
+                'settings.storage.view'  => 'Xem cài đặt lưu trữ & Google Drive',
+                'settings.storage.manage'=> 'Cấu hình lưu trữ & Google Drive',
             ],
         ]);
 

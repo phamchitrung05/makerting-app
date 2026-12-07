@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Media\Http\Controllers\MediaAiImageController;
 use Modules\Media\Http\Controllers\MediaAssetController;
+use Modules\Media\Http\Controllers\StorageSettingsController;
 
 /*
  * =====================================================================
@@ -76,6 +77,14 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/media')->name('media.')->g
         ->middleware('permission:media.manage')->name('ai-image.status');
     Route::post('ai-image/save', [MediaAiImageController::class, 'save'])
         ->middleware('permission:media.manage')->name('ai-image.save');
+
+    // Kiểm tra kết nối & worker đồng bộ media lên Google Drive trong tab Lưu trữ & Tài nguyên.
+    Route::post('storage/google-drive/test', [StorageSettingsController::class, 'testGoogleDrive'])
+        ->middleware('permission:settings.storage.manage')->name('storage.google-drive.test');
+    Route::get('storage/google-drive/sync-status', [StorageSettingsController::class, 'googleDriveSyncStatus'])
+        ->middleware('permission:settings.storage.view')->name('storage.google-drive.sync-status');
+    Route::post('storage/google-drive/sync', [StorageSettingsController::class, 'syncGoogleDriveMedia'])
+        ->middleware('permission:settings.storage.manage')->name('storage.google-drive.sync');
 });
 
 // Stream ảnh preview AI tạm qua relative signed URL (dùng được cho <img src> và nút tải về).
@@ -87,3 +96,7 @@ Route::get('v1/admin/media/ai-image/previews/{previewId}', [MediaAiImageControll
 Route::get('v1/admin/media/assets/{asset}/share-stream', [MediaAssetController::class, 'shareStream'])
     ->middleware('signed:relative')
     ->name('media.assets.share-stream');
+
+// Proxy công khai cố định cho tài sản visibility=public (đọc local hoặc fallback từ Google Drive khi đã xóa local).
+Route::get('v1/media/drive/{asset}/{fileName?}', [MediaAssetController::class, 'publicDrive'])
+    ->name('media.public.drive');

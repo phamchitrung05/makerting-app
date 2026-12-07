@@ -1,60 +1,104 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Tab "Thông tin chung" — thông tin ứng dụng, liên hệ,
-  cài đặt cơ bản, ngôn ngữ & định dạng (GIAO DIỆN TĨNH).
+  CHỨC NĂNG FILE: Tab "Thông tin chung" — nối API thật nhóm 'site'
+  (bảng `settings`, `group = 'site'`) qua `useSettingsGroup('site')`.
   =====================================================================
-  Reactive cục bộ; saveSettings/resetDefaults chỉ console.log — sẽ nối
-  useSettingsGroup khi tích hợp backend sau.
+  - Tự động tải giá trị thật từ GET /api/v1/admin/settings/site khi mount.
+  - Chọn/upload Logo ứng dụng qua MediaPickerDialog (lưu bảng media_assets
+  + gán `logo_media_id` & `logo_url` vào bảng `settings`).
+  - Expose saveSettings & resetDefaults cho page header gọi trực tiếp.
   =====================================================================
 -->
 <script setup>
-import { reactive, ref } from 'vue'
+/* eslint-disable camelcase */
+import { onMounted, ref } from 'vue'
+import MediaPickerDialog from '@modules/Media/resources/js/components/MediaPickerDialog.vue'
+import { useSettingsGroup } from '../../composables/useSettingsGroup'
 
-const appInfo = reactive({
-  name: 'Vuexy',
-  website: 'https://example.com',
-  slogan: 'Nền tảng quản trị hiện đại cho doanh nghiệp',
-  shortDesc: 'Một hệ thống quản trị mạnh mẽ và linh hoạt, giúp bạn quản lý doanh nghiệp hiệu quả hơn.',
-})
+const {
+  form,
+  loading,
+  saving,
+  conflict,
+  errors,
+  snack,
+  load,
+  save,
+} = useSettingsGroup('site')
 
-const contactInfo = reactive({
-  email: 'info@example.com',
-  phone: '+84 90 123 4567',
-  address: '123 Đường ABC, Quận 1, TP. Hồ Chí Minh',
-  timezone: '(GMT+07:00) Hồ Chí Minh',
-})
+const logoPicker = ref(null)
 
-const basicOptions = reactive({
-  allowRegister: true,
-  maintenance: false,
-  multiDeviceLogin: true,
-  showLandingPage: true,
-  enableNotifications: true,
-  activityLog: true,
-})
+const timezoneItems = [
+  { title: '(GMT+07:00) Hồ Chí Minh', value: 'Asia/Ho_Chi_Minh' },
+  { title: '(GMT+08:00) Singapore', value: 'Asia/Singapore' },
+  { title: '(GMT+09:00) Tokyo', value: 'Asia/Tokyo' },
+  { title: '(GMT+00:00) UTC', value: 'UTC' },
+]
 
-const formatConfig = reactive({
-  language: 'Tiếng Việt',
-  dateFormat: 'DD/MM/YYYY',
-  timeFormat: '24 giờ (14:30)',
-  numberFormat: '1,234,567.89',
-  currency: 'VND',
-})
+const localeItems = [
+  { title: 'Tiếng Việt', value: 'vi' },
+  { title: 'English', value: 'en' },
+]
 
-const logoInput = ref(null)
-const logoPreview = ref(null)
+const dateFormatItems = ['DD/MM/YYYY', 'YYYY-MM-DD', 'MM/DD/YYYY']
 
-function onPickLogo(e) {
-  const file = e.target.files && e.target.files[0]
-  if (!file) { return }
-  logoPreview.value = URL.createObjectURL(file)
+const timeFormatItems = [
+  { title: '24 giờ (14:30)', value: '24h' },
+  { title: '12 giờ (02:30 PM)', value: '12h' },
+]
+
+const numberFormatItems = ['1,234,567.89', '1.234.567,89']
+
+const currencyItems = ['VND', 'USD']
+
+function onSelectLogo(assets) {
+  const asset = assets?.[0]
+  if (!asset)
+    return
+
+  form.value.logo_media_id = asset.id ?? null
+  form.value.logo_url = asset.url || asset.thumb_url || null
 }
 
-const saveSettings = () => {
-  console.log('Đã lưu cài đặt:', { appInfo, contactInfo, basicOptions, formatConfig })
+function clearLogo() {
+  form.value.logo_media_id = null
+  form.value.logo_url = null
 }
 
-const resetDefaults = () => { console.log('Khôi phục mặc định') }
+const saveSettings = async () => {
+  return await save()
+}
+
+const resetDefaults = () => {
+  form.value = {
+    ...form.value,
+    site_name: 'Makerting',
+    site_description: null,
+    timezone: 'Asia/Ho_Chi_Minh',
+    locale: 'vi',
+    contact_email: null,
+    tagline: null,
+    website_url: null,
+    contact_phone: null,
+    contact_address: null,
+    logo_media_id: null,
+    logo_url: null,
+    allow_register: true,
+    maintenance_mode: false,
+    multi_device_login: true,
+    show_landing_page: true,
+    enable_notifications: true,
+    activity_log: true,
+    date_format: 'DD/MM/YYYY',
+    time_format: '24h',
+    number_format: '1,234,567.89',
+    currency: 'VND',
+  }
+}
+
+onMounted(() => {
+  load()
+})
 
 // Expose cho trang cha (page header) gọi trực tiếp qua ref.
 defineExpose({ saveSettings, resetDefaults })
@@ -62,9 +106,28 @@ defineExpose({ saveSettings, resetDefaults })
 
 <template>
   <div class="d-flex flex-column gap-6">
+    <VAlert
+      v-if="conflict"
+      type="warning"
+      variant="tonal"
+      closable
+    >
+      Cấu hình Chung vừa được người khác cập nhật. Bấm tải lại để đồng bộ phiên bản mới nhất trước khi lưu.
+      <template #append>
+        <VBtn
+          size="small"
+          variant="tonal"
+          @click="load"
+        >
+          Tải lại
+        </VBtn>
+      </template>
+    </VAlert>
+
     <VCard
       title="Thông tin ứng dụng"
       subtitle="Cập nhật các thông tin cơ bản về ứng dụng của bạn."
+      :loading="loading"
     >
       <VCardText>
         <VRow>
@@ -77,9 +140,9 @@ defineExpose({ saveSettings, resetDefaults })
             </div>
             <div class="logo-upload-box rounded pa-4 d-flex flex-column align-center justify-center text-center">
               <VAvatar
-                v-if="logoPreview"
-                :image="logoPreview"
-                size="56"
+                v-if="form.logo_url"
+                :image="form.logo_url"
+                size="64"
                 rounded
                 class="mb-3"
               />
@@ -90,25 +153,29 @@ defineExpose({ saveSettings, resetDefaults })
                 color="secondary"
                 class="mb-3"
               />
-              <VBtn
-                variant="tonal"
-                size="small"
-                color="secondary"
-                prepend-icon="tabler-upload"
-                @click="logoInput && logoInput.click()"
-              >
-                Thay đổi logo
-              </VBtn>
-              <input
-                ref="logoInput"
-                type="file"
-                accept="image/png,image/jpeg,image/svg+xml"
-                class="d-none"
-                @change="onPickLogo"
-              >
+              <div class="d-flex flex-wrap gap-2 justify-center">
+                <VBtn
+                  variant="tonal"
+                  size="small"
+                  color="secondary"
+                  prepend-icon="tabler-upload"
+                  @click="logoPicker?.open()"
+                >
+                  {{ form.logo_url ? 'Đổi logo' : 'Chọn logo' }}
+                </VBtn>
+                <VBtn
+                  v-if="form.logo_url"
+                  variant="text"
+                  size="small"
+                  color="error"
+                  icon="tabler-x"
+                  title="Xóa logo"
+                  @click="clearLogo"
+                />
+              </div>
             </div>
             <div class="text-caption text-disabled mt-2">
-              PNG, JPG hoặc SVG. Kích thước tối đa 2MB.
+              PNG, JPG hoặc SVG qua Thư viện Media.
             </div>
           </VCol>
 
@@ -122,8 +189,9 @@ defineExpose({ saveSettings, resetDefaults })
                 sm="6"
               >
                 <AppTextField
-                  v-model="appInfo.name"
-                  label="Tên ứng dụng"
+                  v-model="form.site_name"
+                  label="Tên ứng dụng *"
+                  :error-messages="errors.site_name"
                   required
                 />
               </VCol>
@@ -132,9 +200,10 @@ defineExpose({ saveSettings, resetDefaults })
                 sm="6"
               >
                 <AppTextField
-                  v-model="appInfo.website"
+                  v-model="form.website_url"
                   label="Địa chỉ website"
                   placeholder="https://example.com"
+                  :error-messages="errors.website_url"
                 />
               </VCol>
               <VCol
@@ -142,8 +211,9 @@ defineExpose({ saveSettings, resetDefaults })
                 sm="6"
               >
                 <AppTextField
-                  v-model="appInfo.slogan"
+                  v-model="form.tagline"
                   label="Khẩu hiệu / Slogan"
+                  :error-messages="errors.tagline"
                 />
               </VCol>
               <VCol
@@ -151,10 +221,11 @@ defineExpose({ saveSettings, resetDefaults })
                 sm="6"
               >
                 <AppTextarea
-                  v-model="appInfo.shortDesc"
+                  v-model="form.site_description"
                   label="Mô tả ngắn"
                   rows="2"
                   maxlength="500"
+                  :error-messages="errors.site_description"
                 />
               </VCol>
             </VRow>
@@ -166,6 +237,7 @@ defineExpose({ saveSettings, resetDefaults })
     <VCard
       title="Thông tin liên hệ"
       subtitle="Thông tin liên hệ sẽ hiển thị ở email, thông báo và trang công khai."
+      :loading="loading"
     >
       <VCardText>
         <VRow>
@@ -174,9 +246,10 @@ defineExpose({ saveSettings, resetDefaults })
             sm="6"
           >
             <AppTextField
-              v-model="contactInfo.email"
+              v-model="form.contact_email"
               label="Email liên hệ"
               prepend-inner-icon="tabler-mail"
+              :error-messages="errors.contact_email"
             />
           </VCol>
           <VCol
@@ -184,9 +257,10 @@ defineExpose({ saveSettings, resetDefaults })
             sm="6"
           >
             <AppTextField
-              v-model="contactInfo.phone"
+              v-model="form.contact_phone"
               label="Số điện thoại"
               prepend-inner-icon="tabler-phone"
+              :error-messages="errors.contact_phone"
             />
           </VCol>
           <VCol
@@ -194,9 +268,10 @@ defineExpose({ saveSettings, resetDefaults })
             sm="6"
           >
             <AppTextField
-              v-model="contactInfo.address"
+              v-model="form.contact_address"
               label="Địa chỉ công ty"
               prepend-inner-icon="tabler-map-pin"
+              :error-messages="errors.contact_address"
             />
           </VCol>
           <VCol
@@ -204,10 +279,13 @@ defineExpose({ saveSettings, resetDefaults })
             sm="6"
           >
             <AppSelect
-              v-model="contactInfo.timezone"
-              :items="['(GMT+07:00) Hồ Chí Minh', '(GMT+08:00) Singapore', '(GMT+09:00) Tokyo']"
+              v-model="form.timezone"
+              :items="timezoneItems"
+              item-title="title"
+              item-value="value"
               label="Múi giờ"
               prepend-inner-icon="tabler-world"
+              :error-messages="errors.timezone"
             />
           </VCol>
         </VRow>
@@ -217,6 +295,7 @@ defineExpose({ saveSettings, resetDefaults })
     <VCard
       title="Cài đặt cơ bản"
       subtitle="Một số tùy chọn cấu hình chung cho hệ thống."
+      :loading="loading"
     >
       <VCardText>
         <VRow>
@@ -227,7 +306,7 @@ defineExpose({ saveSettings, resetDefaults })
             <div class="d-flex flex-column gap-3">
               <div class="d-flex align-start">
                 <VSwitch
-                  v-model="basicOptions.allowRegister"
+                  v-model="form.allow_register"
                   color="primary"
                   inset
                   hide-details
@@ -244,7 +323,7 @@ defineExpose({ saveSettings, resetDefaults })
               </div>
               <div class="d-flex align-start">
                 <VSwitch
-                  v-model="basicOptions.maintenance"
+                  v-model="form.maintenance_mode"
                   color="primary"
                   inset
                   hide-details
@@ -261,7 +340,7 @@ defineExpose({ saveSettings, resetDefaults })
               </div>
               <div class="d-flex align-start">
                 <VSwitch
-                  v-model="basicOptions.multiDeviceLogin"
+                  v-model="form.multi_device_login"
                   color="primary"
                   inset
                   hide-details
@@ -285,7 +364,7 @@ defineExpose({ saveSettings, resetDefaults })
             <div class="d-flex flex-column gap-3">
               <div class="d-flex align-start">
                 <VSwitch
-                  v-model="basicOptions.showLandingPage"
+                  v-model="form.show_landing_page"
                   color="primary"
                   inset
                   hide-details
@@ -302,7 +381,7 @@ defineExpose({ saveSettings, resetDefaults })
               </div>
               <div class="d-flex align-start">
                 <VSwitch
-                  v-model="basicOptions.enableNotifications"
+                  v-model="form.enable_notifications"
                   color="primary"
                   inset
                   hide-details
@@ -319,7 +398,7 @@ defineExpose({ saveSettings, resetDefaults })
               </div>
               <div class="d-flex align-start">
                 <VSwitch
-                  v-model="basicOptions.activityLog"
+                  v-model="form.activity_log"
                   color="primary"
                   inset
                   hide-details
@@ -343,6 +422,7 @@ defineExpose({ saveSettings, resetDefaults })
     <VCard
       title="Ngôn ngữ & Định dạng"
       subtitle="Cấu hình ngôn ngữ, múi giờ và định dạng hiển thị."
+      :loading="loading"
     >
       <VCardText>
         <VRow>
@@ -352,9 +432,12 @@ defineExpose({ saveSettings, resetDefaults })
             md="4"
           >
             <AppSelect
-              v-model="formatConfig.language"
-              :items="['Tiếng Việt', 'English']"
+              v-model="form.locale"
+              :items="localeItems"
+              item-title="title"
+              item-value="value"
               label="Ngôn ngữ mặc định"
+              :error-messages="errors.locale"
             />
           </VCol>
           <VCol
@@ -363,9 +446,10 @@ defineExpose({ saveSettings, resetDefaults })
             md="4"
           >
             <AppSelect
-              v-model="formatConfig.dateFormat"
-              :items="['DD/MM/YYYY', 'YYYY-MM-DD', 'MM/DD/YYYY']"
+              v-model="form.date_format"
+              :items="dateFormatItems"
               label="Định dạng ngày"
+              :error-messages="errors.date_format"
             />
           </VCol>
           <VCol
@@ -374,9 +458,12 @@ defineExpose({ saveSettings, resetDefaults })
             md="4"
           >
             <AppSelect
-              v-model="formatConfig.timeFormat"
-              :items="['24 giờ (14:30)', '12 giờ (02:30 PM)']"
+              v-model="form.time_format"
+              :items="timeFormatItems"
+              item-title="title"
+              item-value="value"
               label="Định dạng giờ"
+              :error-messages="errors.time_format"
             />
           </VCol>
           <VCol
@@ -385,9 +472,10 @@ defineExpose({ saveSettings, resetDefaults })
             md="6"
           >
             <AppSelect
-              v-model="formatConfig.numberFormat"
-              :items="['1,234,567.89', '1.234.567,89']"
+              v-model="form.number_format"
+              :items="numberFormatItems"
               label="Định dạng số"
+              :error-messages="errors.number_format"
             />
           </VCol>
           <VCol
@@ -396,14 +484,44 @@ defineExpose({ saveSettings, resetDefaults })
             md="6"
           >
             <AppSelect
-              v-model="formatConfig.currency"
-              :items="['VND', 'USD']"
+              v-model="form.currency"
+              :items="currencyItems"
               label="Đơn vị tiền tệ"
+              :error-messages="errors.currency"
             />
           </VCol>
         </VRow>
       </VCardText>
+
+      <VCardActions class="justify-end pa-4 pt-0">
+        <VBtn
+          variant="flat"
+          color="primary"
+          prepend-icon="tabler-device-floppy"
+          :loading="saving"
+          :disabled="loading"
+          @click="saveSettings"
+        >
+          Lưu thông tin chung
+        </VBtn>
+      </VCardActions>
     </VCard>
+
+    <MediaPickerDialog
+      ref="logoPicker"
+      :allowed-kinds="['image']"
+      title="Chọn hoặc tải lên Logo ứng dụng"
+      @select="onSelectLogo"
+    />
+
+    <VSnackbar
+      v-model="snack.show"
+      :color="snack.color"
+      location="bottom end"
+      timeout="3000"
+    >
+      {{ snack.text }}
+    </VSnackbar>
   </div>
 </template>
 

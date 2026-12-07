@@ -333,12 +333,19 @@ class MediaUsageService implements MediaUsageServiceContract
         $disk = $media->disk;
         $path = $media->getPathRelativeToRoot();
 
-        $stream = Storage::disk($disk)->readStream($path);
-        if ($stream === false || $stream === null) {
-            throw new RuntimeException("Không mở được stream cho file [{$path}] trên disk [{$disk}].");
+        if (Storage::disk($disk)->exists($path)) {
+            $stream = Storage::disk($disk)->readStream($path);
+            if ($stream !== false && $stream !== null) {
+                return $stream;
+            }
         }
 
-        return $stream;
+        $driveFileId = $media->getCustomProperty('google_drive.file_id');
+        if (is_string($driveFileId) && $driveFileId !== '') {
+            return app(\Modules\Media\Services\GoogleDriveStorageService::class)->openDriveReadStream($driveFileId);
+        }
+
+        throw new RuntimeException("Không mở được stream cho file [{$path}] trên disk [{$disk}].");
     }
 
     /**

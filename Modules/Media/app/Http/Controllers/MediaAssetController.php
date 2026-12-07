@@ -25,6 +25,7 @@ use Modules\Media\Http\Resources\MediaAssetUsageResource;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Media\Registries\MediaSlotRegistry;
+use Modules\Media\Services\GoogleDriveStorageService;
 use Modules\Media\Support\MediaMetadataHelper;
 use Spatie\MediaLibrary\MediaCollections\Exceptions\FileIsTooBig;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -468,12 +469,21 @@ class MediaAssetController extends Controller
     public function forceDestroy(MediaAsset $asset)
     {
         $id = $asset->id;
+        $driveFileId = $asset->mediaFile()?->getCustomProperty('google_drive.file_id');
 
         DB::transaction(function () use ($asset): void {
             $asset->usages()->delete();
             // Spatie InteractsWithMedia::bootInteractsWithMedia() xóa file vật lý khi forceDeleting = true.
             $asset->forceDelete();
         });
+
+        if (is_string($driveFileId) && $driveFileId !== '') {
+            try {
+                app(GoogleDriveStorageService::class)->deleteFile($driveFileId);
+            } catch (\Throwable) {
+                // Bỏ qua lỗi mạng khi dọn bản sao trên Google Drive.
+            }
+        }
 
         return BaseResponse::success(
             ['id' => $id, 'force_deleted' => true],
@@ -552,30 +562,40 @@ class MediaAssetController extends Controller
     }
 
     /**
+     * GET /api/v1/media/drive/{asset}/{fileName?}
+     * Proxy công khai cố định cho tài sản `visibility = public` (đọc local nếu còn hoặc stream từ Google Drive).
+     */
+    public function publicDrive(MediaAsset $asset, Request $request)
+    {
+        if ($asset->trashed()) {
+            return BaseResponse::error('Media đã bị xóa.', 404);
+        }
+
+        if ($asset->visibility !== MediaAsset::VISIBILITY_PUBLIC) {
+            return BaseResponse::error('Tài nguyên riêng tư không thể truy cập công khai.', 403);
+        }
+
+        $media = $asset->mediaFile();
+        if (! $media) {
+            return BaseResponse::error('Asset chưa có file vật lý.', 404);
+        }
+
+        return $this->streamMediaFile($media, $request, publicCache: true);
+    }
+
+    /**
      * =====================================================================
      * CHỨC NĂNG: Stream file vật lý Spatie có hỗ trợ HTTP Range (206 / 416)
-     * =====================================================================
-     * Dùng chung cho stream() và shareStream(). Đọc kích thước thực từ disk,
-     * stream theo chunk 64 KB và hỗ trợ tua video/audio via Range header.
-     * INPUT: Media $media, Request $request.
-     * OUTPUT: StreamedResponse | Response | JsonResponse.
+     * và fallback đọc từ Google Drive khi file local đã được giải phóng.
      * =====================================================================
      */
-    protected function streamMediaFile(Media $media, Request $request)
+    protected function streamMediaFile(Media $media, Request $request, bool $publicCache = false)
     {
         $disk = $media->disk;
         $path = $media->getPathRelativeToRoot();
         $filesystem = Storage::disk($disk);
-
-        if (! $filesystem->exists($path)) {
-            return BaseResponse::error(
-                "File vật lý của asset này không còn trên disk ({$disk}).",
-                404,
-            );
-        }
-
-        $fileSize = (int) $filesystem->size($path);
         $download = $request->boolean('download');
+        $rangeHeader = $request->header('Range');
 
         // Content-Type: ép octet-stream cho SVG/HTML (chặn inline JS execute).
         $mime = $media->mime_type ?: 'application/octet-stream';
@@ -588,12 +608,44 @@ class MediaAssetController extends Controller
             'Content-Disposition' => ($download ? 'attachment' : 'inline') .
                 '; filename="' . addslashes($media->file_name) . '"',
             'Accept-Ranges' => 'bytes',
-            'Cache-Control' => 'private, max-age=3600',
+            'Cache-Control' => $publicCache ? 'public, max-age=86400' : 'private, max-age=3600',
             'X-Content-Type-Options' => 'nosniff',
             'Content-Security-Policy' => "default-src 'none'; img-src 'self'; media-src 'self'",
         ];
 
-        $rangeHeader = $request->header('Range');
+        if (! $filesystem->exists($path)) {
+            $driveFileId = $media->getCustomProperty('google_drive.file_id');
+            if (! is_string($driveFileId) || $driveFileId === '') {
+                return BaseResponse::error(
+                    "File vật lý của asset này không còn trên disk ({$disk}).",
+                    404,
+                );
+            }
+
+            $downloaded = app(GoogleDriveStorageService::class)->downloadFile(
+                $driveFileId,
+                is_string($rangeHeader) && trim($rangeHeader) !== '' ? trim($rangeHeader) : null,
+            );
+
+            if (! ($downloaded['ok'] ?? false)) {
+                return BaseResponse::error(
+                    (string) ($downloaded['message'] ?? 'Không tải được tệp từ Google Drive.'),
+                    (int) ($downloaded['status'] ?? 502),
+                );
+            }
+
+            $body = (string) ($downloaded['body'] ?? '');
+            $headers = array_merge($baseHeaders, [
+                'Content-Length' => (string) strlen($body),
+            ]);
+            if (! empty($downloaded['content_range'])) {
+                $headers['Content-Range'] = $downloaded['content_range'];
+            }
+
+            return response($body, (int) ($downloaded['status'] ?? 200), $headers);
+        }
+
+        $fileSize = (int) $filesystem->size($path);
         $start = 0;
         $end = max(0, $fileSize - 1);
         $status = 200;

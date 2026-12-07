@@ -5,6 +5,9 @@
   <link rel="icon" href="{{ asset('favicon.ico') }}" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  @foreach (\Modules\Settings\Settings\GeneralSettings::safeHeadMetaTags() as $metaTag)
+    <meta {{ $metaTag['attr'] }}="{{ $metaTag['name'] }}" content="{{ $metaTag['content'] }}" />
+  @endforeach
   <title>Vuexy - Vuejs Admin Dashboard Template</title>
   <link rel="stylesheet" type="text/css" href="{{ asset('loader.css') }}" />
   @vite(['resources/js/main.js'])

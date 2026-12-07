@@ -237,4 +237,177 @@ class SettingsTest extends TestCase
         $svc->update('site', ['site_name' => 'Giống y hệt'], 2);
         $this->assertSame(1, \DB::table('activity_log')->count(), 'không đổi gì thì không thêm log');
     }
+
+    public function test_site_group_supports_extended_general_tab_fields(): void
+    {
+        $user = $this->admin(['settings.site.view', 'settings.site.manage']);
+        $h = $this->token($user);
+
+        $res = $this->putJson('/api/v1/admin/settings/site', [
+            'expected_version' => 1,
+            'values' => [
+                'site_name'            => 'Malibu Print Admin',
+                'website_url'          => 'https://malibuprint.vn',
+                'tagline'              => 'In nhanh Quy Nhơn',
+                'site_description'     => 'Hệ thống quản trị tiếp thị và in ấn',
+                'contact_email'        => 'hello@malibuprint.vn',
+                'contact_phone'        => '0931948343',
+                'contact_address'      => 'Quy Nhơn, Bình Định',
+                'timezone'             => 'Asia/Ho_Chi_Minh',
+                'locale'               => 'vi',
+                'logo_url'             => 'https://malibuprint.vn/logo.png',
+                'allow_register'       => false,
+                'maintenance_mode'     => true,
+                'multi_device_login'   => false,
+                'show_landing_page'    => false,
+                'enable_notifications' => true,
+                'activity_log'         => true,
+                'date_format'          => 'YYYY-MM-DD',
+                'time_format'          => '12h',
+                'number_format'        => '1.234.567,89',
+                'currency'             => 'USD',
+            ],
+        ], $h);
+
+        $res->assertOk()
+            ->assertJsonPath('data.values.site_name', 'Malibu Print Admin')
+            ->assertJsonPath('data.values.logo_url', 'https://malibuprint.vn/logo.png')
+            ->assertJsonPath('data.values.maintenance_mode', true)
+            ->assertJsonPath('data.values.number_format', '1.234.567,89')
+            ->assertJsonPath('data.values.currency', 'USD');
+    }
+
+    public function test_get_public_site_info_returns_whitelisted_keys_only(): void
+    {
+        $svc = app(ModularSettingsService::class);
+        $svc->update('site', [
+            'site_name'        => 'Malibu Print',
+            'contact_phone'    => '0931948343',
+            'contact_address'  => 'Quy Nhơn, Bình Định',
+            'activity_log'     => false,
+        ], 1);
+
+        // 1. Lấy tất cả public keys -> có site_name/contact_phone, KHÔNG chứa key nội bộ.
+        $all = $svc->getPublicSiteInfo();
+        $this->assertSame('Malibu Print', $all['site_name']);
+        $this->assertSame('0931948343', $all['contact_phone']);
+        $this->assertSame('Quy Nhơn, Bình Định', $all['contact_address']);
+        $this->assertArrayNotHasKey('version', $all);
+        $this->assertArrayNotHasKey('activity_log', $all);
+        $this->assertArrayNotHasKey('multi_device_login', $all);
+
+        // 2. Truyền danh sách key có lẫn key nội bộ / key lạ -> chỉ giữ key hợp lệ trong whitelist.
+        $filtered = $svc->getPublicSiteInfo(['site_name', 'contact_address', 'activity_log', 'mail_password']);
+        $this->assertSame([
+            'site_name'       => 'Malibu Print',
+            'contact_address' => 'Quy Nhơn, Bình Định',
+        ], $filtered);
+
+        // 3. Truyền 1 key chuỗi đơn.
+        $single = $svc->getPublicSiteInfo('contact_phone');
+        $this->assertSame(['contact_phone' => '0931948343'], $single);
+
+        // 4. Schema từ config/setting.php & hàm getAiReadableSettings() cho AI Agent.
+        $schema = $svc->getSettingsSchema('site');
+        $this->assertSame('site', $schema['group']);
+        $this->assertArrayHasKey('contact_address', $schema['fields']);
+
+        $aiSettings = $svc->getAiReadableSettings('site');
+        $this->assertArrayHasKey('contact_address', $aiSettings);
+        $this->assertSame('Quy Nhơn, Bình Định', $aiSettings['contact_address']['value']);
+        $this->assertNotEmpty($aiSettings['contact_address']['description']);
+        $this->assertArrayNotHasKey('logo_media_id', $aiSettings);
+        $this->assertArrayNotHasKey('allow_register', $aiSettings);
+        $this->assertArrayNotHasKey('activity_log', $aiSettings);
+
+        $publicGrouped = $svc->getPublicSettings();
+        $this->assertSame('Malibu Print', $publicGrouped['site']['site_name']);
+        $this->assertArrayHasKey('allow_register', $publicGrouped['site']);
+        $this->assertArrayNotHasKey('activity_log', $publicGrouped['site']);
+    }
+
+    public function test_automation_catalog_lists_module_commands_jobs_and_contract_status(): void
+    {
+        $admin = $this->admin(['settings.site.view']);
+
+        $res = $this->withHeaders($this->token($admin))
+            ->getJson('/api/v1/admin/settings/automation/catalog')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.architecture.has_shared_worker_contract', false);
+
+        $modules = collect($res->json('data.modules'))->keyBy('module');
+
+        $this->assertTrue($modules->has('Media'));
+        $this->assertTrue($modules->has('AiAgentStudio'));
+        $this->assertTrue($modules->has('OmniInbox'));
+        $this->assertTrue($modules->has('VisualStyle'));
+        $this->assertTrue($modules->has('WritingStyle'));
+
+        $mediaCommands = collect($modules->get('Media')['commands'] ?? [])->pluck('name')->all();
+        $this->assertContains('media:sync-google-drive', $mediaCommands);
+        $this->assertContains('media:cleanup-ai-previews', $mediaCommands);
+
+        $mediaJobs = collect($modules->get('Media')['jobs'] ?? [])->pluck('short_name')->all();
+        $this->assertContains('GenerateAiImageJob', $mediaJobs);
+        $this->assertContains('SyncAllMediaToGoogleDriveJob', $mediaJobs);
+
+        $this->assertFalse($modules->get('Media')['has_task_center_contract']);
+        $this->assertTrue($modules->get('AiAgentStudio')['has_task_center_contract']);
+    }
+
+    public function test_head_meta_tags_validate_render_safely_and_escape_xss(): void
+    {
+        $admin = $this->admin(['settings.site.view', 'settings.site.manage']);
+        $h = $this->token($admin);
+
+        // Name chứa ký tự nguy hiểm XSS -> chặn 422.
+        $this->putJson('/api/v1/admin/settings/site', [
+            'expected_version' => 1,
+            'values'           => [
+                'head_meta_tags' => [
+                    ['attr' => 'name', 'name' => 'bad"><script>', 'content' => 'abc', 'enabled' => true],
+                ],
+            ],
+        ], $h)->assertStatus(422);
+
+        // Lưu thẻ Zalo OA (enabled) + thẻ Facebook (disabled) + thẻ có ký tự đặc biệt trong content.
+        $this->putJson('/api/v1/admin/settings/site', [
+            'expected_version' => 1,
+            'values'           => [
+                'head_meta_tags' => [
+                    [
+                        'attr'    => 'name',
+                        'name'    => 'zalo-platform-site-verification',
+                        'content' => 'ZALO_VERIFY_12345',
+                        'enabled' => true,
+                    ],
+                    [
+                        'attr'    => 'name',
+                        'name'    => 'facebook-domain-verification',
+                        'content' => 'FB_DISABLED_999',
+                        'enabled' => false,
+                    ],
+                    [
+                        'attr'    => 'property',
+                        'name'    => 'og:custom_verify',
+                        'content' => '"><script>alert(1)</script>',
+                        'enabled' => true,
+                    ],
+                ],
+            ],
+        ], $h)->assertOk();
+
+        // Đảm bảo không lộ vào public/AI settings.
+        $svc = app(ModularSettingsService::class);
+        $this->assertArrayNotHasKey('head_meta_tags', $svc->getPublicSiteInfo());
+        $this->assertArrayNotHasKey('head_meta_tags', $svc->getAiReadableSettings('site'));
+
+        // Render Blade layout chính và kiểm tra thẻ hợp lệ + escape XSS.
+        $html = $this->withoutVite()->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="zalo-platform-site-verification" content="ZALO_VERIFY_12345" />', $html);
+        $this->assertStringNotContainsString('FB_DISABLED_999', $html);
+        $this->assertStringNotContainsString('"><script>alert(1)</script>', $html);
+        $this->assertStringContainsString('<meta property="og:custom_verify" content="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;" />', $html);
+    }
 }

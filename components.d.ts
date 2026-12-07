@@ -52,6 +52,7 @@ declare module 'vue' {
     EmailNotifyTab: typeof import('./Modules/Settings/resources/js/components/tabs/EmailNotifyTab.vue')['default']
     ErrorHeader: typeof import('./resources/js/components/ErrorHeader.vue')['default']
     GeneralTab: typeof import('./Modules/Settings/resources/js/components/tabs/GeneralTab.vue')['default']
+    GoogleDriveLogo: typeof import('./Modules/Media/resources/js/components/GoogleDriveLogo.vue')['default']
     I18n: typeof import('./resources/js/@core/components/I18n.vue')['default']
     InboxChannelList: typeof import('./Modules/OmniInbox/resources/js/views/InboxChannelList.vue')['default']
     InboxLiveChat: typeof import('./Modules/OmniInbox/resources/js/views/InboxLiveChat.vue')['default']

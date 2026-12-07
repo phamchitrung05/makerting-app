@@ -53,6 +53,7 @@ class MediaAssetResource extends JsonResource
             /* Metadata AI sinh ảnh (visual_style_id/shot_id/prompt/ai_run_id)
              * ghi bởi StoreGeneratedMediaAction — FE hiển thị ở tab "Prompt". */
             'ai_generation' => $this->mediaFile()?->getCustomProperty('ai_generation'),
+            'google_drive' => $this->mediaFile()?->getCustomProperty('google_drive'),
             'usages_count' => $this->whenCounted('usages'),
             'creator' => $this->whenLoaded('creator', fn () => [
                 'id' => $this->creator?->id,

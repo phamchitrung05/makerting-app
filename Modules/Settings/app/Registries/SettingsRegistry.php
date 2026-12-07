@@ -35,6 +35,9 @@ class SettingsRegistry
     /** @var array<string, class-string> map group => settings class */
     private array $classes = [];
 
+    /** @var array<string, array<string, mixed>> map group => schema config */
+    private array $schemas = [];
+
     /**
      * =====================================================================
      * CHỨC NĂNG: Đăng ký một Settings class vào registry
@@ -81,6 +84,43 @@ class SettingsRegistry
         }
 
         $this->classes[$group] = $class;
+
+        if (! isset($this->schemas[$group]) && method_exists($class, 'schema')) {
+            $schema = $class::schema();
+            if (is_array($schema) && isset($schema['fields']) && is_array($schema['fields'])) {
+                $this->registerSchema($group, $schema);
+            }
+        }
+    }
+
+    /**
+     * Đăng ký schema cấu hình (từ file `config/setting.php` của các module)
+     * để Admin UI, Public Frontend và AI Tool đọc chung một định nghĩa.
+     *
+     * @param  array<string, mixed>  $schema
+     */
+    public function registerSchema(string $group, array $schema): void
+    {
+        $group = trim($group);
+        if ($group === '') {
+            throw new InvalidArgumentException('Group schema không được để trống.');
+        }
+
+        $this->schemas[$group] = $schema;
+    }
+
+    /**
+     * Lấy schema đã đăng ký theo group (hoặc toàn bộ nếu `$group === null`).
+     *
+     * @return array<string, mixed>
+     */
+    public function getSchema(?string $group = null): array
+    {
+        if ($group !== null) {
+            return $this->schemas[$group] ?? [];
+        }
+
+        return $this->schemas;
     }
 
     /**
@@ -150,14 +190,47 @@ class SettingsRegistry
     public function describe(): array
     {
         return collect($this->classes)
-            ->map(fn (string $class, string $group) => [
-                'group' => $group,
-                'class' => $class,
-                'permission' => $class::permission(),
-                'secrets' => $class::secretProperties(),
-                'defaults' => $class::defaults(),
-            ])
+            ->map(function (string $class, string $group): array {
+                $schema = $this->schemas[$group] ?? [];
+
+                return [
+                    'group'       => $group,
+                    'class'       => $class,
+                    'label'       => $schema['label'] ?? $group,
+                    'description' => $schema['description'] ?? null,
+                    'permission'  => $class::permission(),
+                    'secrets'     => $class::secretProperties(),
+                    'defaults'    => $class::defaults(),
+                    'fields'      => $this->exportSchemaFields($schema['fields'] ?? []),
+                ];
+            })
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $fields
+     * @return array<string, array<string, mixed>>
+     */
+    private function exportSchemaFields(array $fields): array
+    {
+        $exported = [];
+        foreach ($fields as $key => $def) {
+            if (! is_array($def)) {
+                continue;
+            }
+            $exported[$key] = [
+                'type'        => $def['type'] ?? 'string',
+                'default'     => $def['default'] ?? null,
+                'options'     => $def['options'] ?? null,
+                'label'       => $def['label'] ?? $key,
+                'description' => $def['description'] ?? null,
+                'public'      => (bool) ($def['public'] ?? false),
+                'ai_readable' => (bool) ($def['ai_readable'] ?? false),
+                'secret'      => (bool) ($def['secret'] ?? false),
+            ];
+        }
+
+        return $exported;
     }
 }

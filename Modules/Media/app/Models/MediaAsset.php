@@ -240,6 +240,16 @@ class MediaAsset extends Model implements HasMedia
         }
 
         try {
+            if (! \Illuminate\Support\Facades\Storage::disk($media->disk)->exists($media->getPathRelativeToRoot())
+                && ! empty($media->getCustomProperty('google_drive.file_id'))) {
+                $media->disk = $newDisk;
+                $media->conversions_disk = $newDisk;
+                $media->save();
+                $this->unsetRelation('media');
+
+                return true;
+            }
+
             $newMedia = $media->move($this, self::COLLECTION_LIBRARY, $newDisk);
             $this->unsetRelation('media');
 

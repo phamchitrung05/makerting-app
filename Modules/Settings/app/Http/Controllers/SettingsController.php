@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use InvalidArgumentException;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Settings\Http\Requests\UpdateSettingsRequest;
+use Modules\Settings\Services\AutomationCatalogService;
 use Modules\Settings\Services\ModularSettingsService;
 
 /**
@@ -50,6 +51,18 @@ class SettingsController extends Controller
         return BaseResponse::success(
             ['groups' => $this->service->describe()],
             'Lấy danh sách nhóm cài đặt thành công',
+        );
+    }
+
+    /**
+     * CHỨC NĂNG: GET /api/v1/admin/settings/automation/catalog — danh mục
+     * Artisan Command, Queue Job/Worker và Schedule gom theo từng Module.
+     */
+    public function automationCatalog(AutomationCatalogService $catalog): JsonResponse
+    {
+        return BaseResponse::success(
+            $catalog->getCatalog(),
+            'Lấy danh sách tác vụ tự động hóa theo module thành công',
         );
     }
 

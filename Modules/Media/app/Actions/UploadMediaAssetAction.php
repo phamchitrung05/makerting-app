@@ -5,7 +5,9 @@ namespace Modules\Media\Actions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Modules\Media\Jobs\SyncMediaAssetToGoogleDriveJob;
 use Modules\Media\Models\MediaAsset;
+use Modules\Media\Services\GoogleDriveStorageService;
 
 /**
  * =====================================================================
@@ -142,6 +144,10 @@ class UploadMediaAssetAction
 
             return $asset;
         });
+
+        if (app(GoogleDriveStorageService::class)->shouldAutoSyncMedia()) {
+            SyncMediaAssetToGoogleDriveJob::dispatch($asset->id)->afterCommit();
+        }
 
         return $asset;
     }
