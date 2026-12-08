@@ -514,4 +514,87 @@ class ZaloOaPhase2Test extends TestCase
 
         $this->assertDatabaseCount('inbox_messages', 0);
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi chưa có `oa_secret_key`, webhook chính trả 200 PENDING_OA_SECRET (không lưu DB),
+     *            và sau khi cập nhật `oa_secret_key` thì tự động bật lại xác thực chữ ký X-ZEvent-Signature.
+     * INPUT: không. OUTPUT: void.
+     */
+    public function test_zalo_webhook_returns_200_pending_when_oa_secret_missing_then_enforces_signature_once_saved(): void
+    {
+        Sanctum::actingAs($this->adminUser(), ['*']);
+
+        // 1. Kênh chỉ có app_id & app_secret, chưa có oa_secret_key
+        $channel = $this->createZaloChannel([
+            'app_id'        => '123456789012345',
+            'app_secret'    => 'OAUTH_APP_SECRET_ONLY',
+            'oa_secret_key' => null,
+        ]);
+
+        $timestamp = (string) now()->getTimestampMs();
+        $payload = [
+            'app_id'     => '123456789012345',
+            'sender'     => ['id' => '845123456789012345'],
+            'recipient'  => ['id' => '998877665544'],
+            'event_name' => 'user_send_text',
+            'timestamp'  => $timestamp,
+            'message'    => ['msg_id' => 'pending_msg_1', 'text' => 'Test setup webhook'],
+        ];
+        $rawBody = json_encode($payload, JSON_THROW_ON_ERROR);
+
+        // Chưa có oa_secret_key -> trả 200 PENDING_OA_SECRET nhưng tuyệt đối không lưu tin nhắn
+        $this->postJson(
+            "/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}",
+            $payload,
+            ['X-ZEvent-Signature' => 'mac=anything'],
+        )->assertOk()
+            ->assertJsonPath('status', 'PENDING_OA_SECRET')
+            ->assertJsonPath('persisted', 0);
+
+        $this->assertDatabaseCount('inbox_messages', 0);
+
+        // 2. Sau khi lấy được OA Secret Key từ Zalo và lưu vào kênh -> bắt buộc đúng chữ ký
+        $this->putJson("/api/v1/admin/omni-inbox/channels/{$channel->id}", [
+            'credentials' => ['oa_secret_key' => 'REAL_WEBHOOK_OA_SECRET'],
+        ])->assertOk();
+
+        // Sai chữ ký (hoặc ký bằng app_secret OAuth cũ) -> 403
+        $this->postJson(
+            "/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}",
+            $payload,
+            ['X-ZEvent-Signature' => $this->signZaloPayload('123456789012345', $rawBody, $timestamp, 'OAUTH_APP_SECRET_ONLY')],
+        )->assertStatus(403);
+
+        // Đúng chữ ký bằng oa_secret_key -> 200 EVENT_RECEIVED và lưu DB
+        Http::fake([
+            'https://openapi.zalo.me/v3.0/oa/user/detail*' => Http::response(['error' => 0, 'data' => ['display_name' => 'Khách Zalo']], 200),
+        ]);
+        $this->call(
+            'POST',
+            "/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}",
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE'            => 'application/json',
+                'HTTP_X_ZEVENT_SIGNATURE' => $this->signZaloPayload('123456789012345', $rawBody, $timestamp, 'REAL_WEBHOOK_OA_SECRET'),
+            ],
+            $rawBody,
+        )->assertOk()
+            ->assertJsonPath('status', 'EVENT_RECEIVED')
+            ->assertJsonPath('persisted', 1);
+
+        $this->assertDatabaseHas('inbox_messages', ['external_message_id' => 'pending_msg_1']);
+
+        // 3. Xóa oa_secret_key (gửi null) -> quay lại chế độ chờ HTTP 200
+        $this->putJson("/api/v1/admin/omni-inbox/channels/{$channel->id}", [
+            'credentials' => ['oa_secret_key' => null],
+        ])->assertOk();
+
+        $this->postJson(
+            "/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}",
+            $payload,
+        )->assertOk()
+            ->assertJsonPath('status', 'PENDING_OA_SECRET');
+    }
 }

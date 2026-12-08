@@ -836,13 +836,22 @@ class ZaloOaDriver implements InboxChannelDriverContract, OAuthCapableDriverCont
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra kênh Zalo OA đã cấu hình `oa_secret_key` để xác thực webhook hay chưa.
+     * INPUT: InboxChannel $channel. OUTPUT: bool.
+     */
+    public function hasWebhookSecret(InboxChannel $channel): bool
+    {
+        return $this->resolveWebhookSecret($channel) !== null;
+    }
+
+    /**
      * CHỨC NĂNG: Lấy OA Secret Key (Webhook Secret) dùng để tính `X-ZEvent-Signature`.
+     * Không fallback sang `app_secret` để phân biệt rõ bước chờ điền `oa_secret_key` sau khi lưu link Webhook.
      * INPUT: InboxChannel $channel. OUTPUT: ?string.
      */
     private function resolveWebhookSecret(InboxChannel $channel): ?string
     {
-        return $this->tokens->getCredential($channel, 'oa_secret_key')
-            ?? $this->resolveAppSecret($channel);
+        return $this->tokens->getCredential($channel, 'oa_secret_key');
     }
 
     /**

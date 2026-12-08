@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\OmniInbox\Drivers\ZaloOaDriver;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
 
@@ -111,6 +112,16 @@ class WebhookController extends Controller
         }
 
         $driver = $this->drivers->driver($platform);
+        if ($driver instanceof ZaloOaDriver && ! $driver->hasWebhookSecret($channel)) {
+            $this->logWebhookDiagnostic('receive_pending_secret_200', $request, $platform, $channelCode, $channel, false);
+
+            return response()->json([
+                'status'    => 'PENDING_OA_SECRET',
+                'received'  => 0,
+                'persisted' => 0,
+            ], 200);
+        }
+
         if (! $driver->verifyWebhook($channel, $request)) {
             $this->logWebhookDiagnostic('receive_403', $request, $platform, $channelCode, $channel, true);
 

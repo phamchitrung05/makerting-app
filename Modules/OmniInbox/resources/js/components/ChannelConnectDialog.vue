@@ -77,6 +77,7 @@ const form = reactive({
   app_id: '',
   app_secret: '',
   oa_secret_key: '',
+  clear_oa_secret_key: false,
   verify_token: '',
   human_pause_minutes: 30,
 })
@@ -169,6 +170,7 @@ function hydrateFormFromChannel() {
     form.app_id = props.channel.app_id || ''
     form.app_secret = ''
     form.oa_secret_key = ''
+    form.clear_oa_secret_key = false
     form.verify_token = ''
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
   } else {
@@ -187,6 +189,7 @@ function hydrateFormFromChannel() {
     form.app_id = ''
     form.app_secret = ''
     form.oa_secret_key = ''
+    form.clear_oa_secret_key = false
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
   }
@@ -247,7 +250,9 @@ async function handleSubmit() {
       credentials.app_id = form.app_id.trim()
     if (form.app_secret.trim())
       credentials.app_secret = form.app_secret.trim()
-    if (form.oa_secret_key.trim())
+    if (form.clear_oa_secret_key && !form.oa_secret_key.trim())
+      credentials.oa_secret_key = null
+    else if (form.oa_secret_key.trim())
       credentials.oa_secret_key = form.oa_secret_key.trim()
     if (form.access_token.trim())
       credentials.access_token = form.access_token.trim()
@@ -432,13 +437,22 @@ async function handleSubmit() {
             >
               <AppTextField
                 v-model="form.oa_secret_key"
-                :label="isEditMode ? 'OA Secret Key — Webhook (để trống nếu giữ nguyên)' : 'OA Secret Key (Webhook) *'"
-                :placeholder="channel?.credentials_masked?.oa_secret_key ? `Đang lưu: ${channel.credentials_masked.oa_secret_key}` : 'Khóa bí mật Webhook OA'"
-                hint="Zalo Developers → Webhook → OA Secret Key (xác thực chữ ký X-ZEvent-Signature)."
+                :label="isEditMode ? 'OA Secret Key — Webhook (để trống nếu giữ nguyên)' : 'OA Secret Key — Webhook (có thể bổ sung sau)'"
+                :placeholder="channel?.credentials_masked?.oa_secret_key ? `Đang lưu: ${channel.credentials_masked.oa_secret_key}` : 'Khóa bí mật Webhook OA (không bắt buộc khi mới tạo)'"
+                hint="Zalo Developers → Webhook → OA Secret Key. Nếu chưa có, có thể bỏ trống để webhook tạm trả 200 (chưa lưu tin nhắn) rồi bổ sung sau."
                 persistent-hint
                 type="password"
                 :error-messages="formErrors['credentials.oa_secret_key']"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập OA Secret Key từ mục Webhook']"
+                :rules="[]"
+                @update:model-value="val => { if (val?.trim()) form.clear_oa_secret_key = false }"
+              />
+              <VCheckbox
+                v-if="isEditMode && channel?.credentials_masked?.oa_secret_key"
+                v-model="form.clear_oa_secret_key"
+                class="mt-1"
+                density="compact"
+                hide-details
+                label="Xóa OA Secret Key hiện tại (quay về chế độ chờ HTTP 200 để thiết lập Webhook URL)"
               />
             </VCol>
 
