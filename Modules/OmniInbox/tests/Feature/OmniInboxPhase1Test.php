@@ -316,4 +316,43 @@ class OmniInboxPhase1Test extends TestCase
         $this->assertSame(MessageDeliveryStatus::Failed->value, $expiredMsg->delivery_status);
         $this->assertStringContainsString('24 giờ', (string) $expiredMsg->error_message);
     }
+
+    public function test_facebook_sender_profile_falls_back_to_page_conversations_when_psid_lookup_fails(): void
+    {
+        $channel = InboxChannel::query()->create([
+            'code'                => 'fb-fallback-name',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_777',
+            'name'                => 'FB Fallback Name',
+            'default_ai_mode'     => ConversationAiMode::AiDraft->value,
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'page_access_token' => 'PAGE_TOKEN_FALLBACK',
+        ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/PSID_555*' => Http::response([
+                'error' => ['message' => 'Missing permissions', 'code' => 100, 'error_subcode' => 33],
+            ], 400),
+            'https://graph.facebook.com/v21.0/PAGE_777/conversations*' => Http::response([
+                'data' => [
+                    [
+                        'id'           => 't_12345',
+                        'participants' => [
+                            'data' => [
+                                ['id' => 'PSID_555', 'name' => 'Huỳnh Tân'],
+                                ['id' => 'PAGE_777', 'name' => 'Malibu Print'],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $driver = app(\Modules\OmniInbox\Drivers\FacebookMessengerDriver::class);
+        $profile = $driver->fetchSenderProfile($channel, 'PSID_555');
+
+        $this->assertSame('Huỳnh Tân', $profile['name'] ?? null);
+        $this->assertNull($profile['avatar_url'] ?? null);
+    }
 }

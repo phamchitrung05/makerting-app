@@ -375,7 +375,9 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
     }
 
     /**
-     * CHỨC NĂNG: Lấy tên và ảnh đại diện của khách hàng theo PSID từ Graph API (trả null nếu lỗi/thiếu quyền).
+     * CHỨC NĂNG: Lấy tên và ảnh đại diện của khách hàng theo PSID từ Graph API.
+     * Ưu tiên `GET /{psid}` (có cả `profile_pic` khi Meta duyệt Business Asset User Profile Access);
+     * nếu bị lỗi thiếu quyền thì tự fallback sang `GET /{page_id}/conversations?user_id={psid}` để lấy tên thật.
      * INPUT: InboxChannel $channel, string $psid. OUTPUT: ?array{name?: ?string, avatar_url?: ?string}.
      *
      * @return array{name?: ?string, avatar_url?: ?string}|null
@@ -387,24 +389,76 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
             return null;
         }
 
+        $name = null;
+        $avatarUrl = null;
+
         try {
             $response = Http::timeout(8)->get($this->graphUrl("/{$psid}"), [
                 'fields'       => 'first_name,last_name,name,profile_pic',
                 'access_token' => $token,
             ]);
+            if ($response->successful()) {
+                $data = $response->json();
+                if (is_array($data)) {
+                    $resolvedName = trim((string) ($data['name'] ?? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? ''))));
+                    $name = $resolvedName !== '' ? $resolvedName : null;
+                    $avatarUrl = isset($data['profile_pic']) && is_string($data['profile_pic']) && $data['profile_pic'] !== ''
+                        ? $data['profile_pic']
+                        : null;
+                }
+            }
+        } catch (\Throwable) {
+            // Tiếp tục thử fallback bên dưới nếu /{psid} thất bại
+        }
+
+        if ($name === null && ! empty($channel->external_channel_id)) {
+            $name = $this->fetchNameFromPageConversations((string) $channel->external_channel_id, $psid, $token);
+        }
+
+        if ($name === null && $avatarUrl === null) {
+            return null;
+        }
+
+        return [
+            'name'       => $name,
+            'avatar_url' => $avatarUrl,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Fallback lấy tên thật khách hàng từ danh sách participants của `/{page_id}/conversations`.
+     * INPUT: string $pageId, string $psid, string $token. OUTPUT: ?string.
+     */
+    private function fetchNameFromPageConversations(string $pageId, string $psid, string $token): ?string
+    {
+        try {
+            $response = Http::timeout(8)->get($this->graphUrl("/{$pageId}/conversations"), [
+                'platform'     => 'messenger',
+                'user_id'      => $psid,
+                'fields'       => 'id,participants',
+                'access_token' => $token,
+            ]);
             if (! $response->successful()) {
                 return null;
             }
-            $data = $response->json();
-            if (! is_array($data)) {
+
+            $participants = data_get($response->json(), 'data.0.participants.data', []);
+            if (! is_array($participants)) {
                 return null;
             }
-            $name = trim((string) ($data['name'] ?? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? ''))));
 
-            return [
-                'name'       => $name !== '' ? $name : null,
-                'avatar_url' => isset($data['profile_pic']) ? (string) $data['profile_pic'] : null,
-            ];
+            foreach ($participants as $participant) {
+                if (! is_array($participant)) {
+                    continue;
+                }
+                if ((string) ($participant['id'] ?? '') === $psid) {
+                    $name = trim((string) ($participant['name'] ?? ''));
+
+                    return $name !== '' ? $name : null;
+                }
+            }
+
+            return null;
         } catch (\Throwable) {
             return null;
         }
