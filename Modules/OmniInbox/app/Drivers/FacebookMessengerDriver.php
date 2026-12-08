@@ -501,24 +501,44 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
             $text = isset($message['text']) ? (string) $message['text'] : null;
             $rawAttachments = is_array($message['attachments'] ?? null) ? $message['attachments'] : [];
             $attachments = [];
+            $seenStickerKeys = [];
             $resolvedType = MessageType::Text->value;
 
             foreach ($rawAttachments as $att) {
                 if (! is_array($att)) {
                     continue;
                 }
-                $type = (string) ($att['type'] ?? 'file');
+                $rawType = strtolower((string) ($att['type'] ?? 'file'));
                 $url = data_get($att, 'payload.url');
+                $stickerId = data_get($att, 'payload.sticker_id');
+                $isSticker = $rawType === MessageType::Sticker->value || ! empty($stickerId);
+                $normalizedType = $isSticker ? MessageType::Sticker->value : $rawType;
+
+                if ($isSticker) {
+                    $dedupeKey = ! empty($stickerId)
+                        ? 'id:' . (string) $stickerId
+                        : (is_string($url) && $url !== '' ? 'url:' . $url : null);
+                    if ($dedupeKey !== null && isset($seenStickerKeys[$dedupeKey])) {
+                        $resolvedType = MessageType::Sticker->value;
+                        continue;
+                    }
+                    if ($dedupeKey !== null) {
+                        $seenStickerKeys[$dedupeKey] = true;
+                    }
+                }
+
                 $attachments[] = array_filter([
-                    'type'       => $type,
+                    'type'       => $normalizedType,
                     'url'        => is_string($url) ? $url : null,
-                    'sticker_id' => data_get($att, 'payload.sticker_id'),
+                    'sticker_id' => $stickerId,
                 ], static fn ($v) => $v !== null);
 
-                if ($type === 'image') {
-                    $resolvedType = ! empty(data_get($att, 'payload.sticker_id'))
-                        ? MessageType::Sticker->value
-                        : MessageType::Image->value;
+                if ($isSticker) {
+                    $resolvedType = MessageType::Sticker->value;
+                } elseif ($normalizedType === 'image') {
+                    if ($resolvedType !== MessageType::Sticker->value) {
+                        $resolvedType = MessageType::Image->value;
+                    }
                 } elseif ($resolvedType === MessageType::Text->value) {
                     $resolvedType = MessageType::File->value;
                 }

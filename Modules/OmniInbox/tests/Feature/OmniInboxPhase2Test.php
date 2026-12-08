@@ -33,6 +33,7 @@ use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\ConversationEscalated;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Models\InboxChannel;
@@ -557,5 +558,77 @@ class OmniInboxPhase2Test extends TestCase
         $this->deleteJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/ai-draft")
             ->assertOk()
             ->assertJsonPath('data.pending_ai_draft_text', null);
+    }
+
+    public function test_orchestrator_prompt_distinguishes_sticker_from_customer_image(): void
+    {
+        Queue::fake();
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-sticker-prompt',
+            'platform'        => InboxPlatform::ZaloOa->value,
+            'name'            => 'Zalo Sticker Test',
+            'default_ai_mode' => ConversationAiMode::AiDraft->value,
+        ]);
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloOa->value,
+            'external_user_id' => 'ZALO_STK_01',
+            'display_name'     => 'Khách Sticker',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinute(),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'  => $conv->id,
+            'direction'        => MessageDirection::Inbound->value,
+            'sender_type'      => MessageSenderType::Customer->value,
+            'message_type'     => MessageType::Sticker->value,
+            'content'          => null,
+            'attachments_json' => [[
+                'type'       => 'sticker',
+                'url'        => 'https://zalo-api.zadn.vn/api/emoticon/oasticker?eid=123',
+                'sticker_id' => 'stk_01',
+            ]],
+            'sent_at'          => now()->subMinutes(2),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'  => $conv->id,
+            'direction'        => MessageDirection::Inbound->value,
+            'sender_type'      => MessageSenderType::Customer->value,
+            'message_type'     => MessageType::Image->value,
+            'content'          => 'Mẫu mình muốn in đây',
+            'attachments_json' => [[
+                'type' => 'image',
+                'url'  => 'https://example.com/customer-sample.jpg',
+            ]],
+            'sent_at'          => now()->subMinute(),
+        ]);
+
+        $capturedPrompt = '';
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->once()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedPrompt): AgentRunResultDto {
+                $capturedPrompt = $input->prompt;
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-stk-1',
+                    agentId: 1,
+                    agentCode: (string) $input->agentCodeOrId,
+                    conversationId: null,
+                    text: 'Dạ mình đã xem mẫu bạn gửi ạ.',
+                    aiRunId: 'run-stk-1',
+                );
+            });
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conv->id);
+        $this->assertSame('draft_saved', $res['status']);
+        $this->assertStringContainsString('[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]', $capturedPrompt);
+        $this->assertStringContainsString('Mẫu mình muốn in đây [Khách gửi 1 hình ảnh]', $capturedPrompt);
     }
 }

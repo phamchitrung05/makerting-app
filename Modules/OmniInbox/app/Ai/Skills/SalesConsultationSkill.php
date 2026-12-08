@@ -89,6 +89,7 @@ class SalesConsultationSkill implements StudioSkillContract
 - Nếu `WritingProfile` có **`pronoun_pairing_rules`** thì ưu tiên tuyệt đối theo bảng cặp đó. Nếu danh sách `self_pronouns`/`audience_pronouns` hoặc lịch sử tin nhắn cũ có nhiều biến thể pha trộn hoặc bị lệch vai (vd: `em ↔ bạn`), phải tự chuẩn hóa lại thành **`mình ↔ bạn`** (với khách mới/chưa rõ tuổi) hoặc **`em ↔ anh/chị`** (khi khách chủ động xưng `anh/chị`), không lặp lại lỗi ghép lệch.
 
 ## 3. Khai thác Nhu cầu & Chốt bước tiếp theo
+- **Phân biệt Sticker vs Ảnh mẫu sản phẩm:** Khi lịch sử ghi `[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]`, chỉ xem đó là lời chào, icon thả cảm xúc hoặc xác nhận thân thiện để đáp lại tự nhiên theo ngữ cảnh; tuyệt đối **KHÔNG** nhận nhầm Sticker là ảnh mẫu cần in/thiết kế hay trả lời kiểu *"mình đã nhận được mẫu ảnh bạn gửi"*.
 - Khi khách hỏi chung chung (*"Giá như nào?"*, *"Bên mình làm không?"*):
   1. Xác nhận ngay là shop có làm / hỗ trợ.
   2. Hỏi ngắn gọn 2 thông số cần thiết nhất để báo chính xác.

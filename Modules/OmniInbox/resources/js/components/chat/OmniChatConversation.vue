@@ -93,6 +93,20 @@ const aiModeOptions = [
 ]
 
 const chatScrollRef = ref(null)
+const failedStickerKeys = ref({})
+
+function markStickerFailed(url) {
+  if (!url)
+    return
+  failedStickerKeys.value = {
+    ...failedStickerKeys.value,
+    [url]: true,
+  }
+}
+
+function isStickerFailed(url) {
+  return Boolean(url && failedStickerKeys.value[url])
+}
 
 function currentStatusMeta(status) {
   return statusOptions.find(item => item.value === status) || statusOptions[0]
@@ -424,9 +438,43 @@ function applyQuickReply(text) {
               </VAvatar>
 
               <div>
-                <div class="omni-customer-bubble pa-3 rounded bg-surface border text-body-2 text-high-emphasis">
+                <div
+                  v-if="msg.text"
+                  class="omni-customer-bubble pa-3 rounded bg-surface border text-body-2 text-high-emphasis"
+                >
                   {{ msg.text }}
                 </div>
+
+                <div
+                  v-if="msg.stickers?.length"
+                  class="d-flex align-center flex-wrap gap-2"
+                  :class="{ 'mt-2': Boolean(msg.text) }"
+                >
+                  <template
+                    v-for="(sticker, sIdx) in msg.stickers"
+                    :key="sticker.key || sIdx"
+                  >
+                    <VChip
+                      v-if="isStickerFailed(sticker.url)"
+                      size="small"
+                      variant="tonal"
+                      color="secondary"
+                      prepend-icon="tabler-mood-smile"
+                    >
+                      Sticker
+                    </VChip>
+                    <img
+                      v-else
+                      :src="sticker.url"
+                      alt="Sticker"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                      class="omni-sticker-img"
+                      @error="markStickerFailed(sticker.url)"
+                    >
+                  </template>
+                </div>
+
                 <div class="text-caption text-disabled mt-1 ms-1">
                   {{ msg.time }}
                 </div>
@@ -439,8 +487,43 @@ function applyQuickReply(text) {
               class="d-flex flex-column align-end omni-bubble-wrap"
             >
               <div class="d-flex align-start justify-end">
-                <div class="omni-agent-bubble pa-3 rounded bg-primary text-white text-body-2 me-3">
-                  {{ msg.text }}
+                <div class="d-flex flex-column align-end me-3">
+                  <div
+                    v-if="msg.text"
+                    class="omni-agent-bubble pa-3 rounded bg-primary text-white text-body-2"
+                  >
+                    {{ msg.text }}
+                  </div>
+
+                  <div
+                    v-if="msg.stickers?.length"
+                    class="d-flex align-center flex-wrap justify-end gap-2"
+                    :class="{ 'mt-2': Boolean(msg.text) }"
+                  >
+                    <template
+                      v-for="(sticker, sIdx) in msg.stickers"
+                      :key="sticker.key || sIdx"
+                    >
+                      <VChip
+                        v-if="isStickerFailed(sticker.url)"
+                        size="small"
+                        variant="tonal"
+                        color="secondary"
+                        prepend-icon="tabler-mood-smile"
+                      >
+                        Sticker
+                      </VChip>
+                      <img
+                        v-else
+                        :src="sticker.url"
+                        alt="Sticker"
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                        class="omni-sticker-img"
+                        @error="markStickerFailed(sticker.url)"
+                      >
+                    </template>
+                  </div>
                 </div>
 
                 <VAvatar
@@ -718,5 +801,15 @@ function applyQuickReply(text) {
   border-start-end-radius: 4px !important;
   line-height: 1.5;
   white-space: pre-line;
+}
+
+.omni-sticker-img {
+  display: block;
+  max-inline-size: 112px;
+  max-block-size: 112px;
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+  border-radius: 8px;
 }
 </style>

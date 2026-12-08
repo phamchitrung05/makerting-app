@@ -11,6 +11,7 @@ use Modules\OmniInbox\Enums\ConversationStatus;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\InboundMessageReceived;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
@@ -221,6 +222,14 @@ class InboundMessageIngestService
         $text = trim((string) ($dto->content ?? ''));
         if ($text !== '') {
             return Str::limit($text, 280);
+        }
+
+        if ($dto->messageType === MessageType::Sticker->value) {
+            return '[Đã gửi sticker]';
+        }
+
+        if ($dto->messageType === MessageType::Image->value) {
+            return '[Đã gửi hình ảnh]';
         }
 
         if ($dto->attachments !== []) {

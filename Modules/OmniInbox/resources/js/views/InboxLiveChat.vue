@@ -418,6 +418,31 @@ function formatTime(iso) {
   }
 }
 
+function normalizedMessageAttachments(msg) {
+  const raw = Array.isArray(msg?.attachments_json) ? msg.attachments_json : []
+  const seenStickers = new Set()
+  const result = []
+
+  for (const att of raw) {
+    if (!att || typeof att !== 'object')
+      continue
+    const isSticker = att.type === 'sticker' || Boolean(att.sticker_id) || msg?.message_type === 'sticker'
+    if (isSticker) {
+      const key = att.sticker_id ? `id:${att.sticker_id}` : `url:${att.url || ''}`
+      if (seenStickers.has(key))
+        continue
+      seenStickers.add(key)
+      result.push({ ...att, _kind: 'sticker' })
+    } else if (att.type === 'image') {
+      result.push({ ...att, _kind: 'image' })
+    } else {
+      result.push({ ...att, _kind: 'file' })
+    }
+  }
+
+  return result
+}
+
 /**
  * =====================================================================
  * CHỨC NĂNG: Ánh xạ trạng thái gửi tin (`delivery_status`) sang icon/màu/tiêu đề.
@@ -730,8 +755,12 @@ onBeforeUnmount(() => {
                 :class="msg.direction === 'outbound' ? 'align-end' : 'align-start'"
               >
                 <div
-                  class="message-bubble pa-3 rounded-lg"
-                  :class="msg.direction === 'outbound' ? 'bg-primary text-white' : 'bg-surface border'"
+                  class="message-bubble rounded-lg"
+                  :class="[
+                    !msg.content && normalizedMessageAttachments(msg).every(a => a._kind === 'sticker') && normalizedMessageAttachments(msg).length
+                      ? 'pa-1'
+                      : (msg.direction === 'outbound' ? 'pa-3 bg-primary text-white' : 'pa-3 bg-surface border'),
+                  ]"
                 >
                   <div
                     v-if="msg.content"
@@ -741,12 +770,20 @@ onBeforeUnmount(() => {
                   </div>
 
                   <div
-                    v-for="(att, idx) in msg.attachments_json || []"
+                    v-for="(att, idx) in normalizedMessageAttachments(msg)"
                     :key="idx"
-                    class="mt-2"
+                    :class="{ 'mt-2': Boolean(msg.content) || idx > 0 }"
                   >
+                    <img
+                      v-if="att._kind === 'sticker' && att.url"
+                      :src="att.url"
+                      alt="Sticker"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                      class="omni-sticker-img"
+                    >
                     <VImg
-                      v-if="att.type === 'image' && att.url"
+                      v-else-if="att._kind === 'image' && att.url"
                       :src="att.url"
                       max-width="260"
                       rounded
@@ -1130,5 +1167,15 @@ onBeforeUnmount(() => {
 .message-bubble {
   max-inline-size: 76%;
   word-break: break-word;
+}
+
+.omni-sticker-img {
+  display: block;
+  max-inline-size: 112px;
+  max-block-size: 112px;
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+  border-radius: 8px;
 }
 </style>

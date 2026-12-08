@@ -273,15 +273,48 @@ const activeMessages = computed(() => {
 
   return rawMessages.map(msg => {
     const atts = Array.isArray(msg.attachments_json) ? msg.attachments_json : []
-    const images = atts.filter(a => a.type === 'image' && a.url).map(a => a.url)
-    const firstFile = atts.find(a => a.type !== 'image' && a.url)
+    const isStickerAtt = att => Boolean(
+      att && (att.type === 'sticker' || att.sticker_id || msg.message_type === 'sticker'),
+    )
+
+    const seenStickerKeys = new Set()
+    const stickers = []
+    for (const att of atts) {
+      if (!isStickerAtt(att) || !att.url)
+        continue
+      const key = att.sticker_id ? `id:${att.sticker_id}` : `url:${att.url}`
+      if (seenStickerKeys.has(key))
+        continue
+      seenStickerKeys.add(key)
+      stickers.push({
+        key,
+        url: att.url,
+        stickerId: att.sticker_id ?? null,
+      })
+    }
+
+    const nonStickerAtts = atts.filter(a => !isStickerAtt(a))
+    const images = nonStickerAtts.filter(a => a.type === 'image' && a.url).map(a => a.url)
+    const firstFile = nonStickerAtts.find(a => a.type !== 'image' && a.url)
+
+    let fallbackText = ''
+    if (!msg.content) {
+      if (stickers.length > 0)
+        fallbackText = ''
+      else if (msg.message_type === 'sticker')
+        fallbackText = '[Sticker]'
+      else if (nonStickerAtts.length > 0)
+        fallbackText = '[Tệp đính kèm]'
+    }
 
     return {
       id: msg.id,
       sender: msg.direction === 'inbound' ? 'customer' : 'agent',
       senderType: msg.sender_type,
       senderName: msg.sender_name || (msg.sender_type === 'ai_agent' ? 'AI Agent' : currentAgentName.value),
-      text: msg.content || (atts.length ? '[Tệp đính kèm]' : ''),
+      messageType: msg.message_type,
+      text: msg.content || fallbackText,
+      stickers,
       time: formatShortTime(msg.sent_at || msg.created_at),
       deliveryStatus: msg.delivery_status,
       errorMessage: msg.error_message,

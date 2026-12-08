@@ -12,6 +12,7 @@ use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
+use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -354,5 +355,73 @@ class OmniInboxPhase1Test extends TestCase
 
         $this->assertSame('Huỳnh Tân', $profile['name'] ?? null);
         $this->assertNull($profile['avatar_url'] ?? null);
+    }
+
+    public function test_facebook_webhook_normalizes_and_deduplicates_sticker_attachments(): void
+    {
+        Queue::fake();
+        Http::fake();
+
+        $channel = InboxChannel::query()->create([
+            'code'     => 'fb-sticker-dedupe',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'FB Sticker Dedupe',
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'app_secret'        => 'SECRET_STK',
+            'page_access_token' => 'PAGE_TOK_STK',
+        ]);
+
+        $stickerUrl = 'https://scontent.xx.fbcdn.net/v/t39.1997-6/thumbs_up.png';
+        $payload = [
+            'object' => 'page',
+            'entry'  => [[
+                'id'        => 'PAGE_STK',
+                'messaging' => [[
+                    'sender'    => ['id' => 'PSID_STK'],
+                    'recipient' => ['id' => 'PAGE_STK'],
+                    'timestamp' => 1765120000000,
+                    'message'   => [
+                        'mid'         => 'm_fb_sticker_01',
+                        'attachments' => [
+                            [
+                                'type'    => 'image',
+                                'payload' => [
+                                    'url'        => $stickerUrl,
+                                    'sticker_id' => 369239263222822,
+                                ],
+                            ],
+                            [
+                                'type'    => 'sticker',
+                                'payload' => [
+                                    'url'        => $stickerUrl,
+                                    'sticker_id' => 369239263222822,
+                                ],
+                            ],
+                        ],
+                    ],
+                ]],
+            ]],
+        ];
+
+        $raw = json_encode($payload, JSON_THROW_ON_ERROR);
+        $sig = 'sha256=' . hash_hmac('sha256', $raw, 'SECRET_STK');
+
+        $this->call(
+            'POST',
+            "/api/v1/webhooks/omni-inbox/facebook_messenger/{$channel->code}",
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json', 'HTTP_X_HUB_SIGNATURE_256' => $sig],
+            $raw,
+        )->assertOk();
+
+        $msg = InboxMessage::query()->where('external_message_id', 'm_fb_sticker_01')->firstOrFail();
+        $this->assertSame(MessageType::Sticker->value, $msg->message_type);
+        $this->assertCount(1, $msg->attachments_json ?? []);
+        $this->assertSame('sticker', $msg->attachments_json[0]['type'] ?? null);
+        $this->assertSame(369239263222822, $msg->attachments_json[0]['sticker_id'] ?? null);
+        $this->assertSame('[Đã gửi sticker]', $msg->conversation->last_message_preview);
     }
 }

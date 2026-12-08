@@ -428,8 +428,8 @@ class ConversationAiOrchestrator
                 };
                 $time = $m->sent_at ? $m->sent_at->format('d/m H:i') : '';
                 $body = trim((string) $m->content);
-                if (! empty($m->attachments_json)) {
-                    $attSummary = '[Đính kèm ' . count($m->attachments_json) . ' tệp/ảnh]';
+                $attSummary = $this->summarizeMessageAttachments($m);
+                if ($attSummary !== '') {
                     $body = $body !== '' ? "{$body} {$attSummary}" : $attSummary;
                 }
                 $transcriptLines[] = "- [{$time}] {$role}: {$body}";
@@ -440,6 +440,78 @@ class ConversationAiOrchestrator
         $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
 
         return implode("\n\n", $sections);
+    }
+
+    /**
+     * CHỨC NĂNG: Tóm tắt đính kèm trong lịch sử chat theo đúng loại (Sticker / Hình ảnh / Tệp)
+     * để AI không nhầm Sticker biểu cảm thành ảnh mẫu sản phẩm khách gửi.
+     * INPUT: InboxMessage $message. OUTPUT: string.
+     */
+    protected function summarizeMessageAttachments(InboxMessage $message): string
+    {
+        $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
+        $isInbound = $message->direction === MessageDirection::Inbound->value;
+
+        $stickerCount = 0;
+        $seenStickers = [];
+        $imageCount = 0;
+        $fileCount = 0;
+
+        foreach ($attachments as $att) {
+            if (! is_array($att)) {
+                continue;
+            }
+
+            $type = strtolower((string) ($att['type'] ?? ''));
+            $isSticker = $type === MessageType::Sticker->value
+                || ! empty($att['sticker_id'])
+                || $message->message_type === MessageType::Sticker->value;
+
+            if ($isSticker) {
+                $key = ! empty($att['sticker_id'])
+                    ? 'id:' . (string) $att['sticker_id']
+                    : (! empty($att['url']) ? 'url:' . (string) $att['url'] : 'idx:' . $stickerCount);
+                if (! isset($seenStickers[$key])) {
+                    $seenStickers[$key] = true;
+                    $stickerCount++;
+                }
+
+                continue;
+            }
+
+            if ($type === MessageType::Image->value || $type === 'gif') {
+                $imageCount++;
+            } else {
+                $fileCount++;
+            }
+        }
+
+        if ($stickerCount === 0 && $imageCount === 0 && $fileCount === 0) {
+            if ($message->message_type === MessageType::Sticker->value) {
+                $stickerCount = 1;
+            } elseif ($message->message_type === MessageType::Image->value) {
+                $imageCount = 1;
+            } elseif ($message->message_type === MessageType::File->value) {
+                $fileCount = 1;
+            }
+        }
+
+        $parts = [];
+        if ($stickerCount > 0) {
+            $parts[] = $isInbound
+                ? '[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]'
+                : '[Đã gửi Sticker]';
+        }
+        if ($imageCount > 0) {
+            $parts[] = $isInbound
+                ? "[Khách gửi {$imageCount} hình ảnh]"
+                : "[Đính kèm {$imageCount} hình ảnh]";
+        }
+        if ($fileCount > 0) {
+            $parts[] = "[Đính kèm {$fileCount} tệp tin]";
+        }
+
+        return implode(' ', $parts);
     }
 
     /**
