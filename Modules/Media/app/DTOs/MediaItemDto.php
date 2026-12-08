@@ -72,9 +72,9 @@ final readonly class MediaItemDto
 
         if ($media && $asset->visibility === MediaAsset::VISIBILITY_PUBLIC) {
             if ($offloadedToDrive) {
-                $url = Route::has('api.media.public.drive')
-                    ? route('api.media.public.drive', ['asset' => $asset->id, 'fileName' => $media->file_name], false)
-                    : "/api/v1/media/drive/{$asset->id}/" . rawurlencode($media->file_name);
+                $url = Route::has('media.public.file')
+                    ? route('media.public.file', ['asset' => $asset->id, 'fileName' => $media->file_name], true)
+                    : url("/media/{$asset->id}/" . rawurlencode($media->file_name));
             } else {
                 // Gom URL conversions có sẵn (thumb/featured/og...) để UI dùng.
                 // Chỉ cho asset public; private phải qua endpoint stream có quyền.

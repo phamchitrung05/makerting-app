@@ -94,6 +94,8 @@ class ToolTraceCollector
         $sig = $this->signatureFor($toolKey, $arguments);
         unset($this->consecutiveFailures[$sig]);
 
+        $decoded = json_decode($resultPreview, true);
+
         $this->traces[] = [
             'tool_key' => $toolKey,
             'sdk_name' => $sdkName,
@@ -102,6 +104,7 @@ class ToolTraceCollector
             'latency_ms' => max(0, $latencyMs),
             'arguments' => $this->sanitizePayload($arguments),
             'result_preview' => Str::limit($resultPreview, 500),
+            'result_data' => is_array($decoded) ? $this->sanitizePayload($decoded) : null,
             'error' => null,
             'at' => now()->toIso8601String(),
         ];

@@ -532,31 +532,45 @@ class ConversationAiOrchestrator
     protected function extractGeneratedAttachments(array $toolTraces): array
     {
         $attachments = [];
+        $seenAssetIds = [];
         foreach ($toolTraces as $trace) {
             if (($trace['tool_key'] ?? '') !== 'media.generate_image' || ($trace['status'] ?? '') !== 'ok') {
                 continue;
             }
 
-            $decoded = json_decode((string) ($trace['result_preview'] ?? ''), true);
-            if (! is_array($decoded)) {
-                continue;
+            $rawPreview = (string) ($trace['result_preview'] ?? '');
+            $decoded = is_array($trace['result_data'] ?? null)
+                ? $trace['result_data']
+                : json_decode($rawPreview, true);
+
+            $mediaAssetId = is_array($decoded) && isset($decoded['media_asset_id'])
+                ? (int) $decoded['media_asset_id']
+                : null;
+            if ($mediaAssetId === null && preg_match('/"media_asset_id"\s*:\s*(\d+)/', $rawPreview, $m)) {
+                $mediaAssetId = (int) $m[1];
             }
 
-            $mediaAssetId = isset($decoded['media_asset_id']) ? (int) $decoded['media_asset_id'] : null;
-            $url = isset($decoded['url']) ? trim((string) $decoded['url']) : '';
+            $url = is_array($decoded) && isset($decoded['url']) ? trim((string) $decoded['url']) : '';
 
-            if ($mediaAssetId && class_exists(MediaAsset::class)) {
-                $asset = MediaAsset::query()->find($mediaAssetId);
-                if ($asset !== null) {
-                    $dto = MediaItemDto::fromModel($asset);
-                    $attachments[] = [
-                        'type'           => $dto->kind === MediaAsset::KIND_IMAGE ? 'image' : 'file',
-                        'media_asset_id' => $dto->id,
-                        'url'            => $dto->url,
-                        'name'           => $dto->title,
-                        'mime'           => $dto->mime,
-                    ];
+            if ($mediaAssetId) {
+                if (isset($seenAssetIds[$mediaAssetId])) {
                     continue;
+                }
+                $seenAssetIds[$mediaAssetId] = true;
+
+                if (class_exists(MediaAsset::class)) {
+                    $asset = MediaAsset::query()->find($mediaAssetId);
+                    if ($asset !== null) {
+                        $dto = MediaItemDto::fromModel($asset);
+                        $attachments[] = [
+                            'type'           => $dto->kind === MediaAsset::KIND_IMAGE ? 'image' : 'file',
+                            'media_asset_id' => $dto->id,
+                            'url'            => $dto->url,
+                            'name'           => $dto->title,
+                            'mime'           => $dto->mime,
+                        ];
+                        continue;
+                    }
                 }
             }
 

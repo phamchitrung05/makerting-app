@@ -509,14 +509,22 @@ class GoogleDriveStorageSettingsTest extends TestCase
         $this->assertFalse(Storage::disk('media_public')->exists($publicAsset->mediaFile()->getPathRelativeToRoot()));
         $this->assertFalse(Storage::disk('media_private')->exists($privateAsset->mediaFile()->getPathRelativeToRoot()));
 
-        // DTO trả URL proxy cố định cho public asset, và null cho private asset.
+        // DTO trả URL công khai sạch /media/{id}/{file} cho public asset, và null cho private asset.
         $publicDto = MediaItemDto::fromModel($publicAsset);
         $privateDto = MediaItemDto::fromModel($privateAsset);
-        $this->assertStringContainsString("/api/v1/media/drive/{$publicAsset->id}/", (string) $publicDto->url);
+        $this->assertStringContainsString("/media/{$publicAsset->id}/", (string) $publicDto->url);
+        $this->assertStringNotContainsString('/api/v1/', (string) $publicDto->url);
         $this->assertSame([], $publicDto->conversions);
         $this->assertNull($privateDto->url);
 
-        // Route public proxy đọc trực tiếp từ Google Drive cho public asset, chặn 403 với private asset.
+        // Route công khai /media/{id}/{file} và alias /api/v1/media/drive/{id}/{file} stream trực tiếp từ Google Drive, chặn 403 với private asset.
+        $this->get("/media/{$publicAsset->id}/" . $publicAsset->mediaFile()->file_name)
+            ->assertOk()
+            ->assertSee($fakeBytes, false);
+
+        $this->get("/media/{$privateAsset->id}/" . $privateAsset->mediaFile()->file_name)
+            ->assertStatus(403);
+
         $this->get("/api/v1/media/drive/{$publicAsset->id}/" . $publicAsset->mediaFile()->file_name)
             ->assertOk()
             ->assertSee($fakeBytes, false);

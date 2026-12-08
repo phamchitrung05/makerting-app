@@ -16,6 +16,7 @@ use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Identity\Models\User;
@@ -630,5 +631,60 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertSame('draft_saved', $res['status']);
         $this->assertStringContainsString('[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]', $capturedPrompt);
         $this->assertStringContainsString('Mẫu mình muốn in đây [Khách gửi 1 hình ảnh]', $capturedPrompt);
+    }
+
+    public function test_orchestrator_extracts_generated_image_attachment_when_tool_json_exceeds_500_chars(): void
+    {
+        Queue::fake();
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'fb-img-trace-test',
+            'platform'        => InboxPlatform::FacebookMessenger->value,
+            'name'            => 'FB Image Trace',
+            'default_ai_mode' => ConversationAiMode::AiDraft->value,
+        ]);
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_IMG_TRACE',
+            'display_name'     => 'Khách Mockup',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinute(),
+        ]);
+
+        $collector = new ToolTraceCollector();
+        $longToolJson = (string) json_encode([
+            'ok'             => true,
+            'media_asset_id' => 999999,
+            'title'          => 'Mẫu logo sam coffee',
+            'url'            => 'https://malibuprint.cloud/media/999999/mau-logo-sam-coffee.png',
+            'mime'           => 'image/png',
+            'final_prompt'   => str_repeat('minimalist flat cafe logo design on cream background ', 15),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $collector->recordSuccess('media.generate_image', 'media_generate_image', 'media', ['prompt' => 'logo'], $longToolJson, 1200);
+
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->once()
+            ->andReturn(new AgentRunResultDto(
+                executionId: 'exec-img-trace-1',
+                agentId: 1,
+                agentCode: SalesConsultantPreset::CODE,
+                conversationId: null,
+                text: 'Mình gửi bạn mẫu logo sam coffee nha.',
+                aiRunId: 'run-img-trace-1',
+                toolTraces: $collector->all(),
+            ));
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conv->id);
+        $this->assertSame('draft_saved', $res['status']);
+        $attachments = $res['draft_meta']['attachments'] ?? [];
+        $this->assertCount(1, $attachments);
+        $this->assertSame('image', $attachments[0]['type']);
+        $this->assertSame('https://malibuprint.cloud/media/999999/mau-logo-sam-coffee.png', $attachments[0]['url']);
     }
 }
