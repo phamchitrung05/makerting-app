@@ -43,10 +43,26 @@ return [
                     'ai_instruction' => 'Xác định vai vế của nhân viên tư vấn khi nhắn tin với khách hàng từ mẫu tin nhắn Sale.',
                 ],
                 'self_pronouns' => [
-                    'ai_instruction' => 'Trích nguyên văn cách Sale tự xưng với khách (vd: "em", "bên em", "shop", "mình", "tư vấn viên").',
+                    'ai_instruction' => 'Trích nguyên văn cách Sale tự xưng với khách (vd: "mình", "bên mình", "em", "bên em", "shop"). Không tự bịa nếu không xuất hiện.',
                 ],
                 'audience_pronouns' => [
-                    'ai_instruction' => 'Trích nguyên văn cách Sale gọi khách hàng (vd: "anh/chị", "chị", "bạn", "mình").',
+                    'ai_instruction' => 'Trích nguyên văn danh xưng chung Sale gọi khách hàng (vd: "bạn", "anh/chị", "anh", "chị", "em"). KHÔNG đưa tên riêng của khách (vd: "chị Thùy") vào danh sách này.',
+                ],
+                'pronoun_pairing_rules' => [
+                    'type'             => 'object_list',
+                    'enabled'          => true,
+                    'label'            => 'Quy tắc ghép cặp xưng hô tương xứng',
+                    'supports_state'   => true,
+                    'max_items'        => 6,
+                    'item_fields'      => [
+                        'self_pronoun'     => ['type' => 'string', 'label' => 'Tự xưng (vd: mình, em)'],
+                        'audience_pronoun' => ['type' => 'string', 'label' => 'Gọi khách (vd: bạn, anh/chị)'],
+                        'context'          => ['type' => 'string', 'label' => 'Ngữ cảnh áp dụng'],
+                    ],
+                    'ai_instruction'   => 'Lập bảng ghép cặp 1-1 tương xứng giữa cách Sale tự xưng và cách gọi khách theo từng ngữ cảnh quan sát được (vd: tự xưng "mình" ↔ gọi "bạn" với khách mới; tự xưng "em" ↔ gọi "anh/chị" khi khách xưng anh/chị). KHÔNG bao giờ ghép lệch vai như "em" ↔ "bạn" hoặc "chị" ↔ "bạn".',
+                    'compile_mode'     => 'include',
+                    'compile_template' => 'Cặp xưng hô bắt buộc ({{context}}): tự xưng "{{self_pronoun}}" ↔ gọi khách "{{audience_pronoun}}".',
+                    'ui'               => ['widget' => 'object-list', 'cols' => 12],
                 ],
             ],
         ],

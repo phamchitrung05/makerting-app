@@ -3,6 +3,7 @@
 namespace Modules\WritingStyle\Services;
 
 use Modules\WritingStyle\DTOs\WritingProfileSnapshotDto;
+use Modules\WritingStyle\Enums\WritingContentType;
 use Modules\WritingStyle\Models\WritingProfile;
 
 /**
@@ -110,17 +111,30 @@ class WritingProfileSnapshotService
 
                 $value = $this->blueprint->unwrapValue($rawField, $spec);
                 $rendered = $this->renderTemplateValue($value, $spec, $template);
-                if ($rendered === '') {
+                if ($rendered === '' || $rendered === []) {
                     continue;
                 }
 
                 if ($mode === 'anchor') {
                     $anchorLines = array_merge($anchorLines, is_array($rendered) ? $rendered : [$rendered]);
                 } elseif ($mode === 'exclude_guard') {
-                    $guardLines[] = (string) $rendered;
+                    $guardLines = array_merge($guardLines, is_array($rendered) ? $rendered : [$rendered]);
                 } else {
-                    $sectionLines[] = '- ' . (string) $rendered;
+                    $items = is_array($rendered) ? $rendered : [$rendered];
+                    foreach ($items as $item) {
+                        $clean = trim((string) $item);
+                        if ($clean !== '') {
+                            $sectionLines[] = '- ' . $clean;
+                        }
+                    }
                 }
+            }
+
+            if (
+                $sectionKey === 'persona_stance'
+                && strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
+            ) {
+                $sectionLines[] = '- Quy tắc ghép cặp xưng hô chuẩn tiếng Việt (BẮT BUỘC): chỉ ghép cặp đại từ tương xứng theo đúng vai vế ("mình"/"bên mình"/"shop" ↔ "bạn"; "em"/"bên em" ↔ "anh"/"chị"/"anh/chị"; "anh"/"chị" ↔ "em"). Tuyệt đối KHÔNG ghép chéo lệch vai kiểu tự xưng "em" nhưng gọi khách "bạn", tự xưng "chị" gọi khách "bạn", hay tự xưng "mình" gọi khách "mình". Khi chưa rõ danh xưng của khách, ưu tiên cặp "mình ↔ bạn" (hoặc tuân thủ đúng `pronoun_pairing_rules` nếu đã chỉ định).';
             }
 
             if ($sectionLines !== []) {

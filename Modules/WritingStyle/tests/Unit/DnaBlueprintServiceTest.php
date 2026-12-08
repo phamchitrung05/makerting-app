@@ -138,10 +138,17 @@ class DnaBlueprintServiceTest extends TestCase
             $this->assertSame([], $service->validate($empty, $contentType));
         }
 
-        // Riêng Văn phong tư vấn bán hàng có thêm trục xử lý từ chối & không dùng trục bài viết dài.
+        // Riêng Văn phong tư vấn bán hàng có thêm trục xử lý từ chối, quy tắc ghép cặp xưng hô & không dùng trục bài viết dài.
         $salesSections = $service->sections(WritingContentType::SalesConsultation->value);
         $this->assertArrayHasKey('objection_and_trust', $salesSections);
+        $this->assertArrayHasKey('pronoun_pairing_rules', $salesSections['persona_stance']['fields']);
         $this->assertArrayNotHasKey('discourse_structure', $salesSections);
         $this->assertArrayNotHasKey('rhetoric_reasoning', $salesSections);
+
+        $salesGuide = $service->buildFieldGuide(WritingContentType::SalesConsultation->value);
+        $this->assertStringContainsString('persona_stance.pronoun_pairing_rules', $salesGuide);
+
+        $socialSections = $service->sections(WritingContentType::SocialPost->value);
+        $this->assertArrayNotHasKey('pronoun_pairing_rules', $socialSections['persona_stance']['fields']);
     }
 }

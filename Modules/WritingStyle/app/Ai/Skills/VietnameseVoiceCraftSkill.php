@@ -79,9 +79,9 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
 Áp dụng cẩm nang này mỗi khi viết hoặc biên tập nội dung tiếng Việt theo một hồ sơ DNA văn phong (`WritingProfile`).
 
 ## 1. Khóa chặt Vai vế & Hệ xưng hô (Persona Lock)
-- Giữ **một hệ xưng hô thống nhất** từ câu đầu tới câu cuối đúng theo DNA (`self_pronouns` ↔ `audience_pronouns`).
-- Không vô tình trượt ngôi giữa bài (ví dụ: mở bài xưng *mình / bạn*, giữa bài tự chuyển thành *chúng tôi / quý khách* trừ khi DNA chủ đích thay đổi).
-- Nếu DNA không chỉ định xưng hô cụ thể (`unknown`), chọn cặp xưng hô tự nhiên hợp với `content_type` và giữ ổn định xuyên suốt.
+- Giữ **một hệ xưng hô thống nhất và tương xứng** từ câu đầu tới câu cuối đúng theo DNA (`pronoun_pairing_rules`, `self_pronouns` ↔ `audience_pronouns`).
+- Không vô tình trượt ngôi hoặc ghép lệch vai vế trong tiếng Việt (ví dụ: đã gọi khách là *bạn* thì phải tự xưng *mình / bên mình*, tuyệt đối **không** tự xưng *em* rồi gọi *bạn*; đã tự xưng *em* thì gọi khách là *anh / chị / anh/chị*; không mở bài *mình / bạn* rồi giữa bài trượt thành *chúng tôi / quý khách*).
+- Nếu DNA liệt kê nhiều đại từ hoặc không chỉ định xưng hô cụ thể (`unknown`), chọn một cặp xưng hô tương xứng tự nhiên hợp với `content_type` (`mình ↔ bạn` hoặc `em ↔ anh/chị`) và giữ ổn định xuyên suốt.
 
 ## 2. Nhịp thở, Độ dài câu & Cấu trúc đoạn (Cadence & Pacing)
 - Đọc thành tiếng trong đầu để kiểm tra "nhịp thở": xen kẽ **câu ngắn tạo điểm nhấn** với **câu trung bình/dài giải thích mạch ý**, bám sát số liệu định lượng trong `metrics` (`avg_words_per_sentence`, tỷ lệ câu ngắn/dài, số câu mỗi đoạn).
@@ -107,7 +107,7 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
 - **Status mạng xã hội (`social_post`):** Vào thẳng hook trong 1–2 dòng đầu, đoạn ngắn, CTA mượt đúng độ mềm/sắc của DNA.
 - **Bài viết (`article`):** Giữ nguyên giọng ở Sapo mở bài, chuyển đoạn và nhận định; dùng tiêu đề phụ H2/H3 rõ ý nếu phù hợp.
 - **Kịch bản video (`video_script`):** Viết cho tai nghe — câu gọn, có nhịp dừng, ít mệnh đề lồng nhau, hạn chế chữ viết tắt khó đọc thành tiếng.
-- **Tư vấn bán hàng (`sales_consultation`):** Giữ xưng hô thân thiện & kính ngữ đồng nhất, trả lời súc tích 2–4 câu dễ đọc trên điện thoại, xử lý băn khoăn mềm mỏng rồi điều hướng bước tiếp theo rõ ràng.
+- **Tư vấn bán hàng (`sales_consultation`):** Khóa chặt cặp xưng hô tương xứng theo ngữ cảnh (`mình ↔ bạn`, `em ↔ anh/chị`; cấm ghép lệch `em ↔ bạn`), giữ kính ngữ đồng nhất, trả lời súc tích 2–4 câu dễ đọc trên điện thoại, xử lý băn khoăn mềm mỏng rồi điều hướng bước tiếp theo rõ ràng.
 MARKDOWN;
     }
 

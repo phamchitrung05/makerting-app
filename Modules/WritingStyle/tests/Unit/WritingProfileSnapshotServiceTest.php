@@ -84,5 +84,61 @@ class WritingProfileSnapshotServiceTest extends TestCase
         $this->assertSame(['Thương hiệu ABC', 'Giá 199k'], $dto->sourceSpecificItems);
         $this->assertCount(1, $dto->styleAnchors);
         $this->assertStringContainsString('dâu rể', $dto->compiledSystemPrompt);
+        $this->assertStringNotContainsString('Quy tắc ghép cặp xưng hô chuẩn tiếng Việt', $dto->compiledSystemPrompt);
+    }
+
+    public function test_sales_consultation_compiles_pronoun_pairing_rules_and_safeguard(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+
+        $salesType = WritingContentType::SalesConsultation->value;
+        $dna = $blueprint->emptyDna($salesType);
+        $dna['persona_stance']['self_pronouns'] = [
+            'value'        => ['mình', 'em'],
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+        $dna['persona_stance']['audience_pronouns'] = [
+            'value'        => ['bạn', 'anh/chị'],
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+
+        $overrides = [
+            'persona_stance' => [
+                'pronoun_pairing_rules' => [
+                    [
+                        'self_pronoun'     => 'mình',
+                        'audience_pronoun' => 'bạn',
+                        'context'          => 'Khách mới',
+                    ],
+                    [
+                        'self_pronoun'     => 'em',
+                        'audience_pronoun' => 'anh/chị',
+                        'context'          => 'Khách xưng anh/chị trước',
+                    ],
+                ],
+            ],
+        ];
+
+        $profile = new WritingProfile([
+            'name'               => 'Tư Vấn Zalo OA',
+            'content_type'       => $salesType,
+            'language'           => 'vi',
+            'status'             => WritingProfileStatus::Active->value,
+            'dna_schema_version' => 1,
+            'dna_json'           => $dna,
+            'overrides_json'     => $overrides,
+        ]);
+        $profile->id = 77;
+
+        $dto = $snapshotService->snapshot($profile);
+
+        $this->assertStringContainsString('Cặp xưng hô bắt buộc (Khách mới): tự xưng "mình" ↔ gọi khách "bạn".', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('Cặp xưng hô bắt buộc (Khách xưng anh/chị trước): tự xưng "em" ↔ gọi khách "anh/chị".', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('Quy tắc ghép cặp xưng hô chuẩn tiếng Việt (BẮT BUỘC)', $dto->compiledSystemPrompt);
     }
 }
