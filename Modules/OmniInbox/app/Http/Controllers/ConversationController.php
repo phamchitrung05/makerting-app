@@ -23,6 +23,7 @@ use Modules\OmniInbox\Http\Resources\InboxMessageResource;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\ConversationMediaService;
 
 /**
  * =====================================================================
@@ -313,6 +314,10 @@ class ConversationController extends Controller
 
             SendOutboundMessageJob::dispatch($msg->id, [], $platformOptions);
 
+            if (! empty($data['media_asset_id'])) {
+                app(ConversationMediaService::class)->attachAsset($conversation, (int) $data['media_asset_id'], 'sent');
+            }
+
             return $msg->load('senderUser');
         });
 
@@ -364,5 +369,86 @@ class ConversationController extends Controller
             (new InboxMessageResource($message->fresh('senderUser')))->resolve($request),
             'Đã đưa tin nhắn vào hàng đợi gửi lại',
         );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy danh sách toàn bộ ảnh & media thuộc hội thoại (AI, nhân viên, khách hàng).
+     * =====================================================================
+     *
+     * INPUT: InboxConversation $conversation, ConversationMediaService $mediaService.
+     * OUTPUT: JsonResponse `{ items: [...], counts: { all, ai, staff, customer } }`.
+     */
+    public function mediaIndex(
+        InboxConversation $conversation,
+        ConversationMediaService $mediaService,
+    ): JsonResponse {
+        return BaseResponse::success(
+            $mediaService->listForConversation($conversation),
+            'Lấy danh sách media hội thoại thành công',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Gắn thủ công một MediaAsset vào hội thoại theo slot (`ai_design` | `sent` | `customer`).
+     * =====================================================================
+     */
+    public function attachMedia(
+        Request $request,
+        InboxConversation $conversation,
+        ConversationMediaService $mediaService,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'media_asset_id' => ['required', 'integer', 'exists:media_assets,id'],
+            'slot'           => ['nullable', 'string', 'in:ai_design,sent,customer'],
+        ]);
+
+        $slot = (string) ($validated['slot'] ?? 'sent');
+        $attached = $mediaService->attachAsset($conversation, (int) $validated['media_asset_id'], $slot);
+        if (! $attached) {
+            return BaseResponse::error('Không thể gắn tài nguyên media này vào hội thoại.', 422);
+        }
+
+        return BaseResponse::success(
+            $mediaService->listForConversation($conversation),
+            'Đã gắn media vào hội thoại',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lưu ảnh khách hàng gửi qua nền tảng ngoài về thư viện `media_assets`
+     * và gắn đa hình vào hội thoại.
+     * =====================================================================
+     */
+    public function saveInboundMedia(
+        Request $request,
+        InboxConversation $conversation,
+        ConversationMediaService $mediaService,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'message_id' => ['required', 'integer'],
+            'url'        => ['required', 'url', 'max:2000'],
+        ]);
+
+        try {
+            $item = $mediaService->saveInboundAttachment(
+                conversation: $conversation,
+                messageId: (int) $validated['message_id'],
+                url: (string) $validated['url'],
+                userId: $request->user()?->id,
+            );
+        } catch (\Throwable $e) {
+            return BaseResponse::error($e->getMessage(), 422);
+        }
+
+        $listing = $mediaService->listForConversation($conversation);
+
+        return BaseResponse::success([
+            'item'   => $item,
+            'items'  => $listing['items'],
+            'counts' => $listing['counts'],
+        ], 'Đã lưu ảnh khách gửi vào thư viện Media');
     }
 }

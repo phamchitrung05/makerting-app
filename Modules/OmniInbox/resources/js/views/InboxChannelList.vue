@@ -171,6 +171,7 @@ async function handleTestConnection(channel) {
   testingId.value = channel.id
   try {
     const res = await store.testChannel(channel.id)
+
     snackbar.success(res?.test_result?.message || `Kết nối "${channel.name}" thành công.`)
   } catch (err) {
     snackbar.error(firstErrorMessage(err) || `Không thể kiểm tra kết nối kênh "${channel.name}".`)
@@ -300,6 +301,7 @@ onMounted(async () => {
 
   if (route.query.oauth_status === 'success') {
     const chName = route.query.channel_name ? ` "${route.query.channel_name}"` : ''
+
     snackbar.success(`Đã ủy quyền OAuth Zalo OA cho kênh${chName} thành công!`)
     router.replace({ query: {} })
   } else if (route.query.oauth_status === 'error') {
@@ -327,7 +329,7 @@ onMounted(async () => {
           variant="tonal"
           color="secondary"
           prepend-icon="tabler-messages"
-          @click="router.push({ name: 'admin-omni-inbox-conversations' })"
+          @click="router.push({ name: 'admin-omni-inbox-chat' })"
         >
           Mở Hộp thư trực tuyến
         </VBtn>

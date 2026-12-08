@@ -29,6 +29,7 @@
 /* eslint-disable camelcase */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import MediaPickerDialog from '@modules/Media/resources/js/components/MediaPickerDialog.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import OmniChatContextSidebar from '../components/chat/OmniChatContextSidebar.vue'
@@ -75,6 +76,8 @@ const searchChat = ref('')
 const activeListFilter = ref('all')
 const messageInput = ref('')
 const selectedConversationId = ref(null)
+const mediaPickerRef = ref(null)
+const mediaPickerMode = ref('attach')
 const internalTasks = ref(CHAT_INITIAL_TASKS.map(task => ({ ...task })))
 
 let pollTimer = null
@@ -83,6 +86,10 @@ let activePollAbort = null
 const realtime = useInboxRealtime({
   onEvent: payload => {
     store.applyRealtimeEvent(payload)
+
+    const eventConvId = payload?.message?.conversation_id || payload?.conversation?.id
+    if (eventConvId && Number(eventConvId) === Number(selectedConversationId.value))
+      store.fetchConversationMedia(eventConvId, { silent: true }).catch(() => {})
   },
   onReconnect: () => {
     if (document.visibilityState === 'visible')
@@ -222,10 +229,13 @@ const uiConversations = computed(() => store.conversations.map(mapConversationTo
 
 const filterItems = computed(() => {
   const allCount = store.conversationsMeta?.total || uiConversations.value.length
+
   const unreadCount = store.conversationStats?.unread_total
     ?? uiConversations.value.filter(c => c.unread > 0).length
+
   const priorityCount = store.conversationStats?.attention_total
     ?? uiConversations.value.filter(c => c.isPriority).length
+
   const assignedCount = uiConversations.value.filter(c => c.isAssigned).length
 
   return [
@@ -273,6 +283,7 @@ const activeMessages = computed(() => {
 
   return rawMessages.map(msg => {
     const atts = Array.isArray(msg.attachments_json) ? msg.attachments_json : []
+
     const isStickerAtt = att => Boolean(
       att && (att.type === 'sticker' || att.sticker_id || msg.message_type === 'sticker'),
     )
@@ -320,16 +331,16 @@ const activeMessages = computed(() => {
       errorMessage: msg.error_message,
       attachments: (images.length || firstFile)
         ? {
-            images: images.slice(0, 3),
-            extraImagesCount: images.length > 3 ? images.length - 3 : 0,
-            file: firstFile
-              ? {
-                  name: firstFile.name || 'Tệp đính kèm',
-                  size: firstFile.size || 'Tải xuống',
-                  url: firstFile.url,
-                }
-              : null,
-          }
+          images: images.slice(0, 3),
+          extraImagesCount: images.length > 3 ? images.length - 3 : 0,
+          file: firstFile
+            ? {
+              name: firstFile.name || 'Tệp đính kèm',
+              size: firstFile.size || 'Tải xuống',
+              url: firstFile.url,
+            }
+            : null,
+        }
         : null,
     }
   })
@@ -419,7 +430,10 @@ async function selectConversation(convOrId, opts = {}) {
 
   selectedConversationId.value = id
   try {
-    await store.fetchConversation(id, opts)
+    await Promise.all([
+      store.fetchConversation(id, opts),
+      store.fetchConversationMedia(id, { silent: opts.silent, signal: opts.signal }),
+    ])
   } catch (err) {
     if (!opts.silent)
       snackbar.error(firstErrorMessage(err) || 'Không tải được chi tiết hội thoại.')
@@ -440,6 +454,7 @@ async function loadConversations(silent = false) {
     const queryId = Number(route.query.conversation_id || 0)
     if (!selectedConversationId.value && items.length) {
       const targetId = items.some(i => i.id === queryId) ? queryId : items[0].id
+
       await selectConversation(targetId, { silent })
     } else if (selectedConversationId.value) {
       await store.fetchConversation(selectedConversationId.value, {
@@ -465,7 +480,10 @@ async function sendMessage() {
   try {
     await store.sendMessage(selectedConv.value.id, { content: txt })
     messageInput.value = ''
-    await store.fetchConversation(selectedConv.value.id, { silent: true })
+    await Promise.all([
+      store.fetchConversation(selectedConv.value.id, { silent: true }),
+      store.fetchConversationMedia(selectedConv.value.id, { silent: true }),
+    ])
   } catch (err) {
     snackbar.error(firstErrorMessage(err) || 'Gửi tin nhắn thất bại.')
   }
@@ -497,6 +515,7 @@ async function handleGenerateAiDraft() {
 
   try {
     await store.generateAiDraft(selectedConv.value.id)
+    await store.fetchConversationMedia(selectedConv.value.id, { silent: true })
     snackbar.success('AI đã soạn xong bản nháp trả lời.')
   } catch (err) {
     snackbar.error(firstErrorMessage(err) || 'Không tạo được gợi ý từ AI.')
@@ -513,6 +532,7 @@ async function handleApproveAiDraft() {
 
   try {
     await store.approveAiDraft(selectedConv.value.id)
+    await store.fetchConversationMedia(selectedConv.value.id, { silent: true })
     snackbar.success('Đã duyệt và gửi phản hồi AI tới khách hàng.')
   } catch (err) {
     snackbar.error(firstErrorMessage(err) || 'Không duyệt gửi được bản nháp AI.')
@@ -665,6 +685,91 @@ function goToChannels() {
   router.push({ name: 'admin-omni-inbox-channels' })
 }
 
+async function refreshConversationMedia() {
+  if (!selectedConv.value)
+    return
+
+  try {
+    await store.fetchConversationMedia(selectedConv.value.id)
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || 'Không tải được danh sách media hội thoại.')
+  }
+}
+
+function openMediaPicker(mode = 'attach') {
+  if (!selectedConv.value)
+    return
+
+  mediaPickerMode.value = mode
+  mediaPickerRef.value?.open()
+}
+
+async function onMediaPickerSelected(assets) {
+  const convId = selectedConv.value?.id
+  const picked = (Array.isArray(assets) ? assets : []).filter(a => a?.id)
+  if (!convId || !picked.length)
+    return
+
+  try {
+    if (mediaPickerMode.value === 'send') {
+      for (const asset of picked) {
+        await store.sendMessage(convId, { media_asset_id: asset.id })
+      }
+      await Promise.all([
+        store.fetchConversation(convId, { silent: true }),
+        store.fetchConversationMedia(convId, { silent: true }),
+      ])
+      snackbar.success(`Đã gửi ${picked.length} ảnh cho khách hàng.`)
+    } else {
+      for (const asset of picked) {
+        await store.attachConversationMedia(convId, { media_asset_id: asset.id, slot: 'sent' })
+      }
+      snackbar.success(`Đã thêm ${picked.length} ảnh vào tab Media của hội thoại.`)
+    }
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || 'Không xử lý được ảnh đã chọn.')
+  }
+}
+
+async function sendMediaFromTab(item) {
+  const convId = selectedConv.value?.id
+  if (!convId || !item || store.sending)
+    return
+
+  try {
+    if (item.media_asset_id)
+      await store.sendMessage(convId, { media_asset_id: item.media_asset_id })
+    else if (item.url)
+      await store.sendMessage(convId, { image_url: item.url })
+    else
+      return
+
+    await Promise.all([
+      store.fetchConversation(convId, { silent: true }),
+      store.fetchConversationMedia(convId, { silent: true }),
+    ])
+    snackbar.success('Đã đưa ảnh vào hàng đợi gửi cho khách hàng.')
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || 'Không gửi được ảnh cho khách hàng.')
+  }
+}
+
+async function saveInboundMediaItem(item) {
+  const convId = selectedConv.value?.id
+  if (!convId || !item?.message_id || !item?.url)
+    return
+
+  try {
+    await store.saveInboundConversationMedia(convId, {
+      message_id: item.message_id,
+      url: item.url,
+    }, item.key)
+    snackbar.success('Đã lưu ảnh khách gửi vào thư viện Media.')
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || 'Không lưu được ảnh khách gửi.')
+  }
+}
+
 watch(
   () => route.query.conversation_id,
   async newId => {
@@ -756,6 +861,7 @@ onBeforeUnmount(() => {
             @update-status="updateConversationStatus"
             @update-ai-mode="updateConversationAiMode"
             @connect-channel="goToChannels"
+            @open-composer-media="openMediaPicker('send')"
           />
 
           <OmniChatContextSidebar
@@ -768,16 +874,33 @@ onBeforeUnmount(() => {
             :internal-tasks="internalTasks"
             :interaction-history="activeInteractionHistory"
             :metrics="activeMetrics"
+            :media-items="store.conversationMedia.items"
+            :media-counts="store.conversationMedia.counts"
+            :media-loading="store.conversationMediaLoading"
+            :saving-media-key="store.savingInboundMediaKey"
+            :sending="store.sending"
             @update:customer-status="updateCustomerStatus"
             @add-tag="addCustomerTag"
             @save-contact="saveCustomerContact"
             @use-smart-reply="useSmartReply"
             @add-task="addInternalTask"
             @toggle-task="toggleInternalTask"
+            @refresh-media="refreshConversationMedia"
+            @open-media-picker="openMediaPicker('attach')"
+            @send-media="sendMediaFromTab"
+            @save-inbound-media="saveInboundMediaItem"
           />
         </VRow>
       </VCard>
     </VMain>
+
+    <MediaPickerDialog
+      ref="mediaPickerRef"
+      multiple
+      :allowed-kinds="['image']"
+      :title="mediaPickerMode === 'send' ? 'Chọn ảnh gửi cho khách hàng' : 'Chọn hoặc tạo ảnh cho hội thoại'"
+      @select="onMediaPickerSelected"
+    />
   </VLayout>
 </template>
 

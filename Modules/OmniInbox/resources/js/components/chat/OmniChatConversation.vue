@@ -17,14 +17,14 @@
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : props `conversation`, `messages`, `messageInput`, `sending`, `aiGenerating`,
-            `quickReplies`, `aiSmartReplies`, `agentAvatar`, `agentName`.
+  `quickReplies`, `aiSmartReplies`, `agentAvatar`, `agentName`.
   - OUTPUT: emit `update:messageInput`, `send`, `retryMessage`, `useSmartReply`,
-            `generateAiDraft`, `approveAiDraft`, `discardAiDraft`, `updateStatus`,
-            `updateAiMode`, `connectChannel`.
+  `generateAiDraft`, `approveAiDraft`, `discardAiDraft`, `updateStatus`,
+  `updateAiMode`, `connectChannel`.
   =====================================================================
 -->
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 
 const props = defineProps({
@@ -77,6 +77,7 @@ const emit = defineEmits([
   'updateStatus',
   'updateAiMode',
   'connectChannel',
+  'openComposerMedia',
 ])
 
 const statusOptions = [
@@ -93,6 +94,15 @@ const aiModeOptions = [
 ]
 
 const chatScrollRef = ref(null)
+
+const draftImageAttachments = computed(() => {
+  const atts = props.conversation?.pendingAiDraftMeta?.attachments
+  if (!Array.isArray(atts))
+    return []
+
+  return atts.filter(att => att?.url)
+})
+
 const failedStickerKeys = ref({})
 
 function markStickerFailed(url) {
@@ -475,6 +485,75 @@ function applyQuickReply(text) {
                   </template>
                 </div>
 
+                <!-- Đính kèm hình ảnh / tệp từ khách hàng -->
+                <div
+                  v-if="msg.attachments"
+                  class="d-flex align-center flex-wrap gap-2"
+                  :class="{ 'mt-2': Boolean(msg.text || msg.stickers?.length) }"
+                >
+                  <div
+                    v-if="msg.attachments.file"
+                    class="pa-2 rounded border bg-surface d-flex align-center gap-2"
+                  >
+                    <VAvatar
+                      color="info"
+                      size="32"
+                      rounded
+                    >
+                      <VIcon
+                        icon="tabler-file"
+                        size="16"
+                        color="white"
+                      />
+                    </VAvatar>
+                    <div>
+                      <div class="text-body-2 font-weight-medium text-high-emphasis">
+                        {{ msg.attachments.file.name }}
+                      </div>
+                      <div class="text-caption text-disabled">
+                        {{ msg.attachments.file.size }}
+                      </div>
+                    </div>
+                    <IconBtn
+                      v-if="msg.attachments.file.url"
+                      :href="msg.attachments.file.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      size="small"
+                    >
+                      <VIcon
+                        icon="tabler-download"
+                        size="18"
+                      />
+                    </IconBtn>
+                  </div>
+
+                  <VAvatar
+                    v-for="(imgUrl, imgIdx) in msg.attachments.images || []"
+                    :key="imgIdx"
+                    rounded
+                    size="72"
+                    class="border"
+                  >
+                    <VImg
+                      :src="imgUrl"
+                      cover
+                    />
+                  </VAvatar>
+
+                  <VAvatar
+                    v-if="msg.attachments.extraImagesCount"
+                    rounded
+                    size="72"
+                    color="secondary"
+                    variant="tonal"
+                  >
+                    <span class="text-body-2 font-weight-medium">
+                      +{{ msg.attachments.extraImagesCount }}
+                    </span>
+                  </VAvatar>
+                </div>
+
                 <div class="text-caption text-disabled mt-1 ms-1">
                   {{ msg.time }}
                 </div>
@@ -609,6 +688,7 @@ function applyQuickReply(text) {
                     v-if="msg.attachments.file.url"
                     :href="msg.attachments.file.url"
                     target="_blank"
+                    rel="noopener noreferrer"
                     size="small"
                   >
                     <VIcon
@@ -622,7 +702,7 @@ function applyQuickReply(text) {
                   v-for="(imgUrl, imgIdx) in msg.attachments.images || []"
                   :key="imgIdx"
                   rounded
-                  size="46"
+                  size="72"
                   class="border"
                 >
                   <VImg
@@ -634,7 +714,7 @@ function applyQuickReply(text) {
                 <VAvatar
                   v-if="msg.attachments.extraImagesCount"
                   rounded
-                  size="46"
+                  size="72"
                   color="secondary"
                   variant="tonal"
                 >
@@ -652,7 +732,7 @@ function applyQuickReply(text) {
 
       <!-- Thanh bản nháp AI (nếu có) -->
       <div
-        v-if="props.conversation.pendingAiDraftText"
+        v-if="props.conversation.pendingAiDraftText || draftImageAttachments.length"
         class="px-4 py-2 bg-var-theme-background border-b flex-shrink-0"
       >
         <div class="d-flex align-center justify-space-between gap-2 mb-1">
@@ -694,8 +774,28 @@ function applyQuickReply(text) {
             </IconBtn>
           </div>
         </div>
-        <div class="text-body-2 text-high-emphasis">
+        <div
+          v-if="props.conversation.pendingAiDraftText"
+          class="text-body-2 text-high-emphasis"
+        >
           {{ props.conversation.pendingAiDraftText }}
+        </div>
+        <div
+          v-if="draftImageAttachments.length"
+          class="d-flex align-center flex-wrap gap-2 mt-2"
+        >
+          <VAvatar
+            v-for="(att, idx) in draftImageAttachments"
+            :key="idx"
+            rounded
+            size="52"
+            class="border"
+          >
+            <VImg
+              :src="att.url"
+              cover
+            />
+          </VAvatar>
         </div>
       </div>
 
@@ -728,6 +828,15 @@ function applyQuickReply(text) {
           class="d-flex align-center gap-2 mb-2"
           @submit.prevent="handleSend"
         >
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            icon="tabler-photo-plus"
+            aria-label="Chọn ảnh gửi cho khách"
+            :disabled="props.sending"
+            @click="emit('openComposerMedia')"
+          />
+
           <AppTextField
             :model-value="props.messageInput"
             placeholder="Nhập tin nhắn trả lời khách hàng..."

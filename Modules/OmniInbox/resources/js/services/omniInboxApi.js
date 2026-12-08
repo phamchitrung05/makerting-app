@@ -189,4 +189,39 @@ export const omniInboxApi = {
       method: 'DELETE',
     })
   },
+
+  /**
+   * CHỨC NĂNG: Lấy danh sách toàn bộ ảnh & media thuộc hội thoại (AI, nhân viên, khách).
+   * INPUT: conversationId (number), opts ({ signal?: AbortSignal }).
+   * OUTPUT: Promise<{ items: Array, counts: Object }>.
+   */
+  listConversationMedia(conversationId, opts = {}) {
+    return $api(`${BASE}/conversations/${conversationId}/media`, {
+      signal: opts.signal,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Gắn một MediaAsset vào hội thoại theo slot (`ai_design` | `sent` | `customer`).
+   * INPUT: conversationId (number), payload ({ media_asset_id: number, slot?: string }).
+   * OUTPUT: Promise<{ items: Array, counts: Object }>.
+   */
+  attachConversationMedia(conversationId, payload) {
+    return $api(`${BASE}/conversations/${conversationId}/media/attach`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Tải ảnh khách gửi từ nền tảng ngoài về thư viện Media và gắn vào hội thoại.
+   * INPUT: conversationId (number), payload ({ message_id: number, url: string }).
+   * OUTPUT: Promise<{ item: Object, items: Array, counts: Object }>.
+   */
+  saveInboundConversationMedia(conversationId, payload) {
+    return $api(`${BASE}/conversations/${conversationId}/media/save-inbound`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
 }

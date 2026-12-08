@@ -10,6 +10,7 @@ use Modules\OmniInbox\Drivers\ZaloOaDriver;
 use Modules\OmniInbox\Jobs\RefreshChannelTokensJob;
 use Modules\OmniInbox\Register\RegisterAiStudio;
 use Modules\OmniInbox\Register\RegisterCore;
+use Modules\OmniInbox\Register\RegisterMedia;
 use Modules\OmniInbox\Register\RegisterTaskCenter;
 use Modules\OmniInbox\Services\ChannelTokenService;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
@@ -51,6 +52,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
     protected array $registrars = [
         RegisterCore::class,
         RegisterAiStudio::class,
+        RegisterMedia::class,
         RegisterTaskCenter::class,
     ];
 

@@ -96,10 +96,10 @@ class InboxEscalationTaskCenterAdapter extends BaseTaskRunAdapter
 
     /**
      * CHỨC NĂNG: Trả về tên route trang Live Chat để nhân viên mở hội thoại xử lý.
-     * INPUT: ?SystemTaskRun $task. OUTPUT: string ('admin-omni-inbox-conversations').
+     * INPUT: ?SystemTaskRun $task. OUTPUT: string ('admin-omni-inbox-chat').
      */
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
-        return 'admin-omni-inbox-conversations';
+        return 'admin-omni-inbox-chat';
     }
 }

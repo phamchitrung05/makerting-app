@@ -179,6 +179,14 @@ class ConversationAiOrchestrator
 
         $replyText = trim($result->text);
         $attachments = $this->extractGeneratedAttachments($result->toolTraces);
+        if ($attachments !== []) {
+            $mediaService = app(ConversationMediaService::class);
+            foreach ($attachments as $att) {
+                if (! empty($att['media_asset_id'])) {
+                    $mediaService->attachAsset($conversation, (int) $att['media_asset_id'], 'ai_design');
+                }
+            }
+        }
 
         $replyWindowOpen = true;
         $replyWindowReason = null;

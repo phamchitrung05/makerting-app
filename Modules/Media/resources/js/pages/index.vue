@@ -40,6 +40,7 @@ import { firstErrorMessage } from '@/utils/api'
 import AiGenerateImageDialog from '../components/AiGenerateImageDialog.vue'
 import GoogleDriveLogo from '../components/GoogleDriveLogo.vue'
 import MediaConfirmDialog from '../components/MediaConfirmDialog.vue'
+import MediaNavSidebar from '../components/library/MediaNavSidebar.vue'
 import MediaMoveFolderDialog from '../components/MediaMoveFolderDialog.vue'
 import { useMediaAssetStore } from '../stores/mediaAsset'
 import { extOf, fmtDate, fmtDuration, fmtSize, kindMeta, thumbOf } from '../utils/mediaFormat'
@@ -142,8 +143,8 @@ let dragCounter = 0
 
 let suppressFilterWatch = false
 
-/* Ref tới vùng PerfectScrollbar của cột trái và lưới giữa để đồng bộ thanh cuộn. */
-const leftScrollRef = ref(null)
+/* Ref tới cột trái và vùng PerfectScrollbar lưới giữa để đồng bộ thanh cuộn. */
+const leftSidebarRef = ref(null)
 const gridScrollRef = ref(null)
 let scrollbarResizeObserver = null
 
@@ -151,7 +152,7 @@ let scrollbarResizeObserver = null
  * CHỨC NĂNG: Cập nhật kích thước thanh cuộn cho cột trái và vùng lưới giữa.
  */
 function updateAllScrollbars() {
-  leftScrollRef.value?.ps?.update()
+  leftSidebarRef.value?.updateScrollbar?.()
   gridScrollRef.value?.ps?.update()
 }
 
@@ -170,8 +171,8 @@ function syncScrollbarObservers() {
     scrollbarResizeObserver.disconnect()
   }
 
-  for (const scrollRef of [leftScrollRef, gridScrollRef]) {
-    const el = scrollRef.value?.$el
+  for (const scrollComp of [leftSidebarRef.value?.getScrollRef?.(), gridScrollRef.value]) {
+    const el = scrollComp?.$el
     if (!el) continue
 
     scrollbarResizeObserver.observe(el)
@@ -621,101 +622,18 @@ async function onBulkMoveFolder(folder) {
           class="media-row flex-grow-1"
         >
           <!-- ============ CỘT TRÁI: ĐIỀU HƯỚNG (col-md-2) ============ -->
-          <VCol
-            cols="12"
-            md="2"
-            class="border-e d-flex flex-column media-col"
-          >
-            <PerfectScrollbar
-              ref="leftScrollRef"
-              :options="{ wheelPropagation: false, suppressScrollX: true }"
-              class="media-left-scroll pa-4"
-            >
-              <!-- Bộ lọc nhanh -->
-              <div class="d-flex flex-column gap-2">
-                <div
-                  v-for="item in quickFilters"
-                  :key="item.id"
-                  class="nav-item rounded pa-2 d-flex align-center justify-space-between gap-2 cursor-pointer"
-                  :class="{ 'nav-item--active': activeQuickFilter === item.id }"
-                  @click="selectQuickFilter(item.id)"
-                >
-                  <div class="d-flex align-center flex-grow-1 media-truncate-wrap">
-                    <VIcon
-                      :icon="item.icon"
-                      size="18"
-                      :color="activeQuickFilter === item.id ? 'white' : undefined"
-                      class="me-2 flex-shrink-0"
-                    />
-                    <span
-                      class="text-body-1 font-weight-medium text-truncate"
-                      :class="activeQuickFilter === item.id ? 'text-white' : 'text-high-emphasis'"
-                    >
-                      {{ item.name }}
-                    </span>
-                  </div>
-                  <VChip
-                    v-if="item.count !== null && item.count !== undefined"
-                    size="x-small"
-                    :variant="activeQuickFilter === item.id ? 'flat' : 'tonal'"
-                    :color="activeQuickFilter === item.id ? undefined : 'secondary'"
-                    :class="activeQuickFilter === item.id ? 'nav-count--active flex-shrink-0' : 'flex-shrink-0'"
-                    label
-                  >
-                    {{ item.count }}
-                  </VChip>
-                </div>
-              </div>
-
-              <VDivider class="my-4" />
-
-              <!-- Cây thư mục -->
-              <div class="d-flex justify-space-between align-center mb-2">
-                <span class="text-caption font-weight-medium text-medium-emphasis text-uppercase">
-                  Thư mục
-                </span>
-                <VBtn
-                  v-if="activeFolder"
-                  variant="text"
-                  size="x-small"
-                  color="secondary"
-                  @click="selectFolder({ id: '' })"
-                >
-                  Bỏ lọc
-                </VBtn>
-              </div>
-
-              <div class="d-flex flex-column gap-2 media-folder-tree">
-                <MediaFolderTreeItem
-                  v-for="folder in folderTree"
-                  :key="folder.id"
-                  :node="folder"
-                  :active-folder="activeFolder"
-                  :expanded-folders="expandedFolders"
-                  @select="selectFolder"
-                  @toggle="toggleFolderExpand"
-                />
-                <p
-                  v-if="!folderTree.length"
-                  class="text-caption text-medium-emphasis px-2 py-1"
-                >
-                  Chưa có thư mục nào
-                </p>
-              </div>
-            </PerfectScrollbar>
-
-            <!-- Dung lượng lưu trữ cố định dưới cùng cột trái (tổng toàn thư viện hoặc thùng rác) -->
-            <VDivider class="flex-shrink-0" />
-            <div class="pa-4 flex-shrink-0">
-              <div class="text-body-1 font-weight-medium text-high-emphasis mb-2">
-                {{ footerStats.label }}
-              </div>
-              <div class="d-flex justify-space-between align-center text-caption text-medium-emphasis">
-                <span>{{ fmtSize(footerStats.sizeBytes) }}</span>
-                <span class="font-weight-medium text-high-emphasis">{{ footerStats.filesCount }} tệp</span>
-              </div>
-            </div>
-          </VCol>
+          <MediaNavSidebar
+            ref="leftSidebarRef"
+            :quick-filters="quickFilters"
+            :active-quick-filter="activeQuickFilter"
+            :folder-tree="folderTree"
+            :active-folder="activeFolder"
+            :expanded-folders="expandedFolders"
+            :footer-stats="footerStats"
+            @select-quick="selectQuickFilter"
+            @select-folder="selectFolder"
+            @toggle-folder="toggleFolderExpand"
+          />
 
           <!-- ============ CỘT GIỮA: LƯỚI MEDIA (col-md-8) ============ -->
           <VCol
@@ -1427,11 +1345,6 @@ async function onBulkMoveFolder(folder) {
   overflow: hidden;
 }
 
-/* Giữ vùng chữ cắt ngắn đúng chiều rộng trong flex container cột trái. */
-.media-truncate-wrap {
-  min-inline-size: 0;
-}
-
 /* Khung bọc lưới giữa: giữ min-height:0 để thanh progress mỏng ghim trên đỉnh không đẩy bố cục. */
 .media-grid-body {
   flex: 1 1 0;
@@ -1462,8 +1375,7 @@ async function onBulkMoveFolder(folder) {
   background: rgba(var(--v-theme-primary), 0.03);
 }
 
-/* Vùng cuộn co giãn của cột trái và lưới giữa (nhường phần cố định đầu/cuối cột). */
-.media-left-scroll,
+/* Vùng cuộn co giãn của lưới giữa (nhường phần cố định đầu/cuối cột). */
 .media-grid-scroll {
   position: relative;
   flex: 1 1 0;
@@ -1506,47 +1418,6 @@ async function onBulkMoveFolder(folder) {
 }
 @media (max-width: 600px) {
   .media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* Điều hướng trái (dùng chung cho quick-filter và MediaFolderTreeItem đệ quy). */
-.nav-item,
-.media-folder-tree :deep(.nav-item) {
-  transition: background 0.15s ease;
-}
-
-/* Hover chỉ áp cho item CHƯA active — item đang active giữ nguyên màu primary. */
-.nav-item:hover:not(.nav-item--active):not(.nav-item--parent):not(.nav-item--sub),
-.media-folder-tree :deep(.nav-item:hover:not(.nav-item--active):not(.nav-item--parent):not(.nav-item--sub)) {
-  background: rgba(var(--v-theme-primary), 0.06);
-}
-.nav-item--active {
-  background: rgb(var(--v-theme-primary));
-}
-/* Item đang active khi hover: đậm hơn chút, không bị trắng bệt. */
-.nav-item--active:hover {
-  background: rgba(var(--v-theme-primary), 0.85);
-}
-.nav-item--parent:hover,
-.media-folder-tree :deep(.nav-item--parent:hover) {
-  background: rgba(var(--v-theme-primary), 0.16);
-}
-.nav-item--sub:hover,
-.media-folder-tree :deep(.nav-item--sub:hover) {
-  background: rgba(var(--v-theme-primary), 0.2);
-}
-.nav-item--parent,
-.media-folder-tree :deep(.nav-item--parent) {
-  background: rgba(var(--v-theme-primary), 0.08);
-}
-.nav-item--sub,
-.media-folder-tree :deep(.nav-item--sub) {
-  background: rgba(var(--v-theme-primary), 0.12);
-}
-
-/* Chip số lượng khi item active: nền trắng, chữ primary nổi trên nền tím. */
-.nav-count--active {
-  background: #fff !important;
-  color: rgb(var(--v-theme-primary)) !important;
 }
 
 .media-card {

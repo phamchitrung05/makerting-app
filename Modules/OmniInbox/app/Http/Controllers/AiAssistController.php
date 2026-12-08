@@ -19,6 +19,7 @@ use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
+use Modules\OmniInbox\Services\ConversationMediaService;
 
 /**
  * =====================================================================
@@ -183,6 +184,15 @@ class AiAssistController extends Controller
             ])->save();
 
             SendOutboundMessageJob::dispatch($msg->id);
+
+            if ($attachments !== []) {
+                $mediaService = app(ConversationMediaService::class);
+                foreach ($attachments as $att) {
+                    if (! empty($att['media_asset_id'])) {
+                        $mediaService->attachAsset($conversation, (int) $att['media_asset_id'], 'ai_design');
+                    }
+                }
+            }
 
             return [
                 'message'      => $msg->load('senderUser'),

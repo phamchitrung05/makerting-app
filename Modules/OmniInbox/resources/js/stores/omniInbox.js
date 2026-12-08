@@ -4,7 +4,7 @@
  * =====================================================================
  *
  * Trung tâm state dùng chung giữa `InboxChannelList`, `ChannelConnectDialog`
- * và `InboxLiveChat`: lưu options, danh sách kênh, danh sách hội thoại,
+ * và `OmniChatWorkspace`: lưu options, danh sách kênh, danh sách hội thoại,
  * hội thoại đang mở và các cờ loading/saving/aiGenerating.
  *
  * CÁC HÀM/ACTION TRONG FILE:
@@ -50,6 +50,9 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const activeLoading = ref(false)
   const sending = ref(false)
   const aiGenerating = ref(false)
+  const conversationMedia = ref({ items: [], counts: { all: 0, ai: 0, staff: 0, customer: 0 } })
+  const conversationMediaLoading = ref(false)
+  const savingInboundMediaKey = ref('')
 
   /**
    * CHỨC NĂNG: Tải cấu hình options OmniInbox (có cache nếu không truyền `force = true`).
@@ -245,6 +248,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
           : []
 
         const exists = msg?.id ? currentMsgs.some(m => m.id === msg.id) : false
+
         activeConversation.value = {
           ...activeConversation.value,
           unread_count: 0,
@@ -321,6 +325,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     const conv = payload.conversation
     if (conv?.id) {
       const isNew = !conversations.value.some(c => c.id === conv.id)
+
       syncUpdatedConversation(conv)
       if (isNew && typeof conversationsMeta.value?.total === 'number')
         conversationsMeta.value = { ...conversationsMeta.value, total: conversationsMeta.value.total + 1 }
@@ -331,6 +336,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
       const currentMsgs = Array.isArray(activeConversation.value.messages)
         ? [...activeConversation.value.messages]
         : []
+
       const existingIdx = currentMsgs.findIndex(m => m.id === msg.id)
       if (existingIdx !== -1)
         currentMsgs.splice(existingIdx, 1, msg)
@@ -391,6 +397,71 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return updated
   }
 
+  /**
+   * CHỨC NĂNG: Tải danh sách toàn bộ media/ảnh thuộc hội thoại đang mở.
+   * INPUT: conversationId (number), opts ({ silent?: boolean, signal?: AbortSignal }).
+   * OUTPUT: Promise<{ items: Array, counts: Object }>.
+   */
+  async function fetchConversationMedia(conversationId, opts = {}) {
+    if (!conversationId)
+      return conversationMedia.value
+
+    if (!opts.silent)
+      conversationMediaLoading.value = true
+
+    try {
+      const res = await omniInboxApi.listConversationMedia(conversationId, { signal: opts.signal })
+      if (!activeConversation.value || activeConversation.value.id === Number(conversationId)) {
+        conversationMedia.value = {
+          items: Array.isArray(res?.items) ? res.items : [],
+          counts: res?.counts || { all: 0, ai: 0, staff: 0, customer: 0 },
+        }
+      }
+
+      return conversationMedia.value
+    } finally {
+      if (!opts.silent)
+        conversationMediaLoading.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Gắn một MediaAsset vào hội thoại và đồng bộ lại danh sách Media tab.
+   * INPUT: conversationId (number), payload ({ media_asset_id: number, slot?: string }).
+   */
+  async function attachConversationMedia(conversationId, payload) {
+    const res = await omniInboxApi.attachConversationMedia(conversationId, payload)
+    if (!activeConversation.value || activeConversation.value.id === Number(conversationId)) {
+      conversationMedia.value = {
+        items: Array.isArray(res?.items) ? res.items : [],
+        counts: res?.counts || { all: 0, ai: 0, staff: 0, customer: 0 },
+      }
+    }
+
+    return conversationMedia.value
+  }
+
+  /**
+   * CHỨC NĂNG: Lưu ảnh khách gửi về thư viện Media và cập nhật trạng thái trong store.
+   * INPUT: conversationId (number), payload ({ message_id: number, url: string }), itemKey (string).
+   */
+  async function saveInboundConversationMedia(conversationId, payload, itemKey = '') {
+    savingInboundMediaKey.value = itemKey
+    try {
+      const res = await omniInboxApi.saveInboundConversationMedia(conversationId, payload)
+      if (!activeConversation.value || activeConversation.value.id === Number(conversationId)) {
+        conversationMedia.value = {
+          items: Array.isArray(res?.items) ? res.items : [],
+          counts: res?.counts || { all: 0, ai: 0, staff: 0, customer: 0 },
+        }
+      }
+
+      return res
+    } finally {
+      savingInboundMediaKey.value = ''
+    }
+  }
+
   return {
     options,
     channels,
@@ -404,6 +475,9 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     activeLoading,
     sending,
     aiGenerating,
+    conversationMedia,
+    conversationMediaLoading,
+    savingInboundMediaKey,
     fetchOptions,
     fetchChannels,
     createChannel,
@@ -420,6 +494,9 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     generateAiDraft,
     approveAiDraft,
     discardAiDraft,
+    fetchConversationMedia,
+    attachConversationMedia,
+    saveInboundConversationMedia,
     applyRealtimeEvent,
   }
 })

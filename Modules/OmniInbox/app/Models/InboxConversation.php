@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Identity\Models\User;
+use Modules\Media\Traits\HasMediaSlots;
 use Modules\Taxonomy\Traits\HasTaxonomy;
 
 /**
@@ -30,10 +31,17 @@ use Modules\Taxonomy\Traits\HasTaxonomy;
  */
 class InboxConversation extends Model
 {
-    use HasTaxonomy;
+    use HasMediaSlots, HasTaxonomy;
 
     /** Scope taxonomy riêng cho nhãn phân loại hội thoại. */
     protected $taxonomyScope = 'omni_inbox';
+
+    /** Map alias slot media đa hình gắn với hội thoại. */
+    protected array $mediaSlots = [
+        'ai_design' => 'inbox_conversation.ai_design',
+        'sent'      => 'inbox_conversation.sent',
+        'customer'  => 'inbox_conversation.customer',
+    ];
 
     protected $table = 'inbox_conversations';
 

@@ -32,7 +32,6 @@ declare module 'vue-router/auto-routes' {
     'admin-media': RouteRecordInfo<'admin-media', '/admin/media', Record<never, never>, Record<never, never>>,
     'admin-omni-inbox-channels': RouteRecordInfo<'admin-omni-inbox-channels', '/admin/omni-inbox/channels', Record<never, never>, Record<never, never>>,
     'admin-omni-inbox-chat': RouteRecordInfo<'admin-omni-inbox-chat', '/admin/omni-inbox/chat', Record<never, never>, Record<never, never>>,
-    'admin-omni-inbox-conversations': RouteRecordInfo<'admin-omni-inbox-conversations', '/admin/omni-inbox/conversations', Record<never, never>, Record<never, never>>,
     'admin-settings': RouteRecordInfo<'admin-settings', '/admin/settings', Record<never, never>, Record<never, never>>,
     'admin-settings-ai-providers': RouteRecordInfo<'admin-settings-ai-providers', '/admin/settings/ai-providers', Record<never, never>, Record<never, never>>,
     'admin-settings-general': RouteRecordInfo<'admin-settings-general', '/admin/settings/general', Record<never, never>, Record<never, never>>,
