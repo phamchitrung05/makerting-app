@@ -80,6 +80,10 @@ class WritingStyleAnalyzerService
         $aggregatedMetrics = $ingested['aggregated_metrics'];
         $warnings = $ingested['warnings'];
 
+        $contentType = isset($options['content_type']) && trim((string) $options['content_type']) !== ''
+            ? trim((string) $options['content_type'])
+            : 'article';
+
         $agent = $this->ensureAnalyzerAgent();
 
         $availableCategories = $this->listAvailableTaxonomyNames(Category::class);
@@ -90,6 +94,7 @@ class WritingStyleAnalyzerService
             samples:           $samples,
             aggregatedMetrics: $aggregatedMetrics,
             options:           array_merge($options, [
+                'content_type'         => $contentType,
                 'available_categories' => $availableCategories,
                 'available_tags'       => $availableTags,
             ]),
@@ -100,19 +105,21 @@ class WritingStyleAnalyzerService
         $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
         $overrideProviderKey = isset($options['override_provider_key']) ? trim((string) $options['override_provider_key']) : null;
         $overrideModelId = isset($options['override_model_id']) ? trim((string) $options['override_model_id']) : null;
+        $dynamicOutputSchema = $this->blueprint->buildSchema($contentType);
 
         $startedAt = microtime(true);
         $result = $this->runner->runSync(new AgentRunInputDto(
-            agentCodeOrId:       $agent->code,
-            prompt:              $userPrompt,
-            attachments:         [],
-            context:             new AgentExecutionContext(
+            agentCodeOrId:        $agent->code,
+            prompt:               $userPrompt,
+            attachments:          [],
+            context:              new AgentExecutionContext(
                 userId:         is_numeric($resolvedUserId) ? (int) $resolvedUserId : null,
                 channelGroupId: $channelGroupId,
             ),
-            overrideProviderKey: $overrideProviderKey !== '' ? $overrideProviderKey : null,
-            overrideModelId:     $overrideModelId !== '' ? $overrideModelId : null,
-            operation:           'analyze-writing-dna',
+            overrideProviderKey:  $overrideProviderKey !== '' ? $overrideProviderKey : null,
+            overrideModelId:      $overrideModelId !== '' ? $overrideModelId : null,
+            operation:            'analyze-writing-dna',
+            overrideOutputSchema: $dynamicOutputSchema,
         ));
         $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
@@ -131,8 +138,8 @@ class WritingStyleAnalyzerService
             );
         }
 
-        $hydrated = $this->blueprint->hydrate($raw);
-        [$hydrated, $evidenceWarnings] = $this->verifyEvidenceIntegrity($hydrated, $samples);
+        $hydrated = $this->blueprint->hydrate($raw, [], $contentType);
+        [$hydrated, $evidenceWarnings] = $this->verifyEvidenceIntegrity($hydrated, $samples, $contentType);
         $warnings = array_values(array_merge($warnings, $evidenceWarnings));
 
         $hydrated['category_suggestions'] = $this->normalizeTaxonomyBucket(
@@ -146,8 +153,8 @@ class WritingStyleAnalyzerService
             5,
         );
 
-        $dnaDto = WritingDnaDto::fromArray($hydrated, $this->blueprint);
-        $compiledPrompt = $this->snapshotService->compilePrompt($dnaDto->toArray(), $aggregatedMetrics);
+        $dnaDto = WritingDnaDto::fromArray($hydrated, $this->blueprint, $contentType);
+        $compiledPrompt = $this->snapshotService->compilePrompt($dnaDto->toArray(), $aggregatedMetrics, [], $contentType);
 
         $aiRun = $result->aiRunId ? AiRun::query()->find($result->aiRunId) : null;
         $aiDiagnostics = is_array($aiRun?->diagnostics_json) ? $aiRun->diagnostics_json : [];
@@ -169,8 +176,9 @@ class WritingStyleAnalyzerService
             ],
             'latency_ms'     => $aiDiagnostics['latency_ms'] ?? $elapsedMs,
             'prompt_version' => WritingPromptPack::version(),
-            'schema_version' => $this->blueprint->schemaVersion(),
-            'blueprint_hash' => $this->blueprint->blueprintHash(),
+            'content_type'   => $contentType,
+            'schema_version' => $this->blueprint->schemaVersion($contentType),
+            'blueprint_hash' => $this->blueprint->blueprintHash($contentType),
             'sample_count'   => count($samples),
             'total_words'    => (int) ($aggregatedMetrics['total_words'] ?? 0),
         ];
@@ -222,7 +230,7 @@ class WritingStyleAnalyzerService
      * @param  list<WritingSampleInputDto>  $samples
      * @return array{0: array<string, mixed>, 1: list<string>}
      */
-    protected function verifyEvidenceIntegrity(array $hydrated, array $samples): array
+    protected function verifyEvidenceIntegrity(array $hydrated, array $samples, ?string $contentType = null): array
     {
         $warnings = [];
         $normalizedSamples = array_map(
@@ -295,7 +303,7 @@ class WritingStyleAnalyzerService
         }
 
         // Cập nhật `evidence_ids` trên các field có supports_state; hạ `observed` không còn bằng chứng xuống `inferred`.
-        foreach ($this->blueprint->sections() as $sectionKey => $section) {
+        foreach ($this->blueprint->sections($contentType) as $sectionKey => $section) {
             if (! is_array($hydrated[$sectionKey] ?? null)) {
                 continue;
             }

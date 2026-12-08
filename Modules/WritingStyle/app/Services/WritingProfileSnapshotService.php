@@ -40,8 +40,9 @@ class WritingProfileSnapshotService
         $overrides = is_array($profile->overrides_json) ? $profile->overrides_json : [];
         $metrics = is_array($profile->metrics_json) ? $profile->metrics_json : [];
 
-        $hydrated = $this->blueprint->hydrate($rawDna, $overrides);
-        $compiled = $this->compilePrompt($hydrated, $metrics);
+        $contentType = (string) ($profile->content_type ?: '');
+        $hydrated = $this->blueprint->hydrate($rawDna, $overrides, $contentType);
+        $compiled = $this->compilePrompt($hydrated, $metrics, [], $contentType);
 
         $anchors = is_array($hydrated['guardrails_anchors']['style_anchors'] ?? null)
             ? array_values(array_map(static fn ($item): array => [
@@ -62,7 +63,7 @@ class WritingProfileSnapshotService
             name:                 (string) $profile->name,
             contentType:          (string) $profile->content_type,
             language:             (string) $profile->language,
-            dnaSchemaVersion:     (int) ($hydrated['schema_version'] ?? $this->blueprint->schemaVersion()),
+            dnaSchemaVersion:     (int) ($hydrated['schema_version'] ?? $this->blueprint->schemaVersion($contentType)),
             dnaJson:              $hydrated,
             metricsJson:          $metrics,
             compiledSystemPrompt: $compiled,
@@ -81,15 +82,15 @@ class WritingProfileSnapshotService
      * @param  array<string, mixed>  $metrics
      * @param  array<string, mixed>  $overrides
      */
-    public function compilePrompt(array $dna, array $metrics = [], array $overrides = []): string
+    public function compilePrompt(array $dna, array $metrics = [], array $overrides = [], ?string $contentType = null): string
     {
-        $hydrated = $this->blueprint->hydrate($dna, $overrides);
+        $hydrated = $this->blueprint->hydrate($dna, $overrides, $contentType);
 
         $includeBlocks = [];
         $anchorLines = [];
         $guardLines = [];
 
-        foreach ($this->blueprint->sections() as $sectionKey => $section) {
+        foreach ($this->blueprint->sections($contentType) as $sectionKey => $section) {
             $sectionLines = [];
             $sectionData = is_array($hydrated[$sectionKey] ?? null) ? $hydrated[$sectionKey] : [];
 

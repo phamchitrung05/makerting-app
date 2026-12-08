@@ -37,11 +37,12 @@ class WritingProfileResource extends JsonResource
         /** @var DnaBlueprintService $blueprint */
         $blueprint = app(DnaBlueprintService::class);
 
+        $contentType = (string) ($this->content_type ?? '');
         $rawDna = is_array($this->dna_json) ? $this->dna_json : null;
         $overrides = is_array($this->overrides_json) ? $this->overrides_json : null;
 
-        $hydratedDna = $rawDna !== null ? $blueprint->hydrate($rawDna) : null;
-        $effectiveDna = $rawDna !== null ? $blueprint->hydrate($rawDna, $overrides ?? []) : null;
+        $hydratedDna = $rawDna !== null ? $blueprint->hydrate($rawDna, [], $contentType) : null;
+        $effectiveDna = $rawDna !== null ? $blueprint->hydrate($rawDna, $overrides ?? [], $contentType) : null;
 
         return [
             'id'                     => $this->id,

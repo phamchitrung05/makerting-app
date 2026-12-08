@@ -4,6 +4,7 @@ namespace Modules\WritingStyle\Tests\Unit;
 
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Modules\AiAgentStudio\Agents\DynamicJsonSchemaBuilder;
+use Modules\WritingStyle\Enums\WritingContentType;
 use Modules\WritingStyle\Services\DnaBlueprintService;
 use Tests\TestCase;
 
@@ -102,5 +103,45 @@ class DnaBlueprintServiceTest extends TestCase
         $invalid['tone_emotion']['formality']['value'] = 99;
         $errors = $service->validate($invalid);
         $this->assertCount(2, $errors);
+    }
+
+    public function test_each_content_type_builds_distinct_specialized_dna_blueprint_and_schema(): void
+    {
+        $service = app(DnaBlueprintService::class);
+        $all = $service->forAllContentTypes();
+
+        $this->assertSame([
+            WritingContentType::Article->value,
+            WritingContentType::SocialPost->value,
+            WritingContentType::VideoScript->value,
+            WritingContentType::SalesConsultation->value,
+        ], array_keys($all));
+
+        $expectedSpecializedSection = [
+            WritingContentType::Article->value           => 'article_architecture',
+            WritingContentType::SocialPost->value        => 'social_engagement',
+            WritingContentType::VideoScript->value       => 'video_production_flow',
+            WritingContentType::SalesConsultation->value => 'sales_consultation_flow',
+        ];
+
+        foreach ($expectedSpecializedSection as $contentType => $sectionKey) {
+            $sections = $service->sections($contentType);
+            $this->assertArrayHasKey($sectionKey, $sections);
+
+            $schema = $service->buildSchema($contentType);
+            $this->assertContains($sectionKey, $schema['required']);
+
+            $builtFields = DynamicJsonSchemaBuilder::build(new JsonSchemaTypeFactory(), $schema);
+            $this->assertArrayHasKey($sectionKey, $builtFields);
+
+            $empty = $service->emptyDna($contentType);
+            $this->assertSame([], $service->validate($empty, $contentType));
+        }
+
+        // Riêng Văn phong tư vấn bán hàng có thêm trục xử lý từ chối & không dùng trục bài viết dài.
+        $salesSections = $service->sections(WritingContentType::SalesConsultation->value);
+        $this->assertArrayHasKey('objection_and_trust', $salesSections);
+        $this->assertArrayNotHasKey('discourse_structure', $salesSections);
+        $this->assertArrayNotHasKey('rhetoric_reasoning', $salesSections);
     }
 }

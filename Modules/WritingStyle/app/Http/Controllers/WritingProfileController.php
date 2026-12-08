@@ -73,16 +73,17 @@ class WritingProfileController extends Controller
         $textModelsData = $this->labService->usableTextModels();
 
         return BaseResponse::success([
-            'prompt_version'        => WritingPromptPack::version(),
-            'dna_blueprint'         => $this->blueprint->forUi(),
-            'empty_dna'             => $this->blueprint->emptyDna(),
-            'content_types'         => $mapEnum(WritingContentType::cases()),
-            'statuses'              => $mapEnum(WritingProfileStatus::cases()),
-            'sample_source_types'   => $mapEnum(SampleSourceType::cases()),
-            'sample_limits'         => config('writingstyle.samples', []),
-            'lab_defaults'          => config('writingstyle.lab', []),
-            'text_models'           => $textModelsData['models'],
-            'default_text_model_id' => $textModelsData['default_model_id'],
+            'prompt_version'             => WritingPromptPack::version(),
+            'dna_blueprint'              => $this->blueprint->forUi(),
+            'blueprints_by_content_type' => $this->blueprint->forAllContentTypes(),
+            'empty_dna'                  => $this->blueprint->emptyDna(),
+            'content_types'              => $mapEnum(WritingContentType::cases()),
+            'statuses'                   => $mapEnum(WritingProfileStatus::cases()),
+            'sample_source_types'        => $mapEnum(SampleSourceType::cases()),
+            'sample_limits'              => config('writingstyle.samples', []),
+            'lab_defaults'               => config('writingstyle.lab', []),
+            'text_models'                => $textModelsData['models'],
+            'default_text_model_id'      => $textModelsData['default_model_id'],
         ], 'Lấy cấu hình Writing Style thành công');
     }
 
@@ -248,6 +249,7 @@ class WritingProfileController extends Controller
                 $metrics = $taskMeta['metrics_json'];
             }
 
+            $contentType = (string) ($data['content_type'] ?? WritingContentType::Article->value);
             $rawDna = is_array($data['dna_json'] ?? null)
                 ? $data['dna_json']
                 : (is_array($taskMeta['dna_json'] ?? null) ? $taskMeta['dna_json'] : null);
@@ -255,10 +257,10 @@ class WritingProfileController extends Controller
             $overrides = is_array($data['overrides_json'] ?? null) ? $data['overrides_json'] : null;
 
             if ($rawDna === null && $overrides !== null) {
-                $rawDna = $this->blueprint->emptyDna();
+                $rawDna = $this->blueprint->emptyDna($contentType);
             }
 
-            $hydratedDna = $rawDna !== null ? $this->blueprint->hydrate($rawDna) : null;
+            $hydratedDna = $rawDna !== null ? $this->blueprint->hydrate($rawDna, [], $contentType) : null;
             $analysisMeta = is_array($taskMeta['analysis_meta_json'] ?? null)
                 ? $taskMeta['analysis_meta_json']
                 : null;
@@ -269,6 +271,7 @@ class WritingProfileController extends Controller
                     $hydratedDna,
                     $metrics ?? [],
                     $overrides ?? [],
+                    $contentType,
                 );
             }
             if ($compiledPrompt === '' && $compiledFromTask !== null) {
@@ -287,13 +290,13 @@ class WritingProfileController extends Controller
             $profile = WritingProfile::query()->create([
                 'name'                   => trim((string) $data['name']),
                 'description'            => $data['description'] ?? null,
-                'content_type'           => $data['content_type'] ?? WritingContentType::General->value,
+                'content_type'           => $contentType,
                 'objective'              => $data['objective'] ?? null,
                 'language'               => $data['language'] ?? 'vi',
                 'status'                 => $data['status'] ?? $defaultStatus,
                 'is_active'              => array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true,
                 'is_default'             => $isDefault,
-                'dna_schema_version'     => $this->blueprint->schemaVersion(),
+                'dna_schema_version'     => $this->blueprint->schemaVersion($contentType),
                 'dna_json'               => $hydratedDna,
                 'metrics_json'           => $metrics,
                 'overrides_json'         => $overrides,
@@ -429,11 +432,13 @@ class WritingProfileController extends Controller
                 $updates['is_default'] = $isDefault;
             }
 
+            $effectiveContentType = (string) ($updates['content_type'] ?? $locked->content_type ?? '');
+
             if (array_key_exists('dna_json', $data)) {
                 $updates['dna_json'] = is_array($data['dna_json'])
-                    ? $this->blueprint->hydrate($data['dna_json'])
+                    ? $this->blueprint->hydrate($data['dna_json'], [], $effectiveContentType)
                     : null;
-                $updates['dna_schema_version'] = $this->blueprint->schemaVersion();
+                $updates['dna_schema_version'] = $this->blueprint->schemaVersion($effectiveContentType);
             }
 
             if (array_key_exists('overrides_json', $data)) {
@@ -460,12 +465,13 @@ class WritingProfileController extends Controller
                 $updates['compiled_system_prompt'] = trim((string) $data['compiled_system_prompt']);
             } elseif (
                 $effectiveRawDna !== null
-                && (array_key_exists('dna_json', $data) || array_key_exists('overrides_json', $data) || array_key_exists('metrics_json', $data) || $ingestedMetrics !== null)
+                && (array_key_exists('dna_json', $data) || array_key_exists('overrides_json', $data) || array_key_exists('metrics_json', $data) || array_key_exists('content_type', $data) || $ingestedMetrics !== null)
             ) {
                 $updates['compiled_system_prompt'] = $this->snapshots->compilePrompt(
                     $effectiveRawDna,
                     $effectiveMetrics,
                     $effectiveOverrides,
+                    $effectiveContentType,
                 );
             }
 

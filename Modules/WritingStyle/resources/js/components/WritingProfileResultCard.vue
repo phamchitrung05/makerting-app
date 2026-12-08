@@ -107,6 +107,11 @@ const EMPTY_TAB_HINTS = {
   lexicon_mechanics: 'AI sẽ trích xuất hư từ, cụm cửa miệng, từ chuyển ý và thói quen dùng dấu câu.',
   rhetoric_reasoning: 'AI sẽ phân tích mạch tư duy lập luận, cách dẫn chứng và xử lý phản biện.',
   discourse_structure: 'AI sẽ nhận diện mô thức Mở bài (Hook), Kết bài/CTA và công thức dẫn nhịp toàn bài.',
+  article_architecture: 'AI sẽ giải mã cấu trúc Sapo mở bài, hệ đề mục H2/H3, độ sâu phân tích và cách kết bài viết dài.',
+  social_engagement: 'AI sẽ giải mã Hook 3 dòng đầu, nhịp ngắt dòng mobile, thói quen hashtag và CTA kéo tương tác.',
+  video_production_flow: 'AI sẽ giải mã Hook giữ chân 3 giây đầu, nhịp văn nói, chỉ dẫn B-roll/text và CTA cuối video.',
+  sales_consultation_flow: 'AI sẽ giải mã cách mở lời chào, hỏi khai thác nhu cầu, trình bày giá trị sản phẩm và chốt bước tiếp theo.',
+  objection_and_trust: 'AI sẽ phân tích cách xử lý từ chối (giá/chần chừ), bảo chứng niềm tin và nguyên tắc tư vấn viên.',
   guardrails_anchors: 'AI sẽ đúc kết quy tắc giữ giọng, điều cần tránh, dữ kiện riêng cần cách ly và câu neo giọng.',
   evidence: 'AI sẽ tổng hợp kịch bản chuyển thể theo từng kênh và danh sách trích dẫn nguyên văn đã kiểm chứng.',
 }

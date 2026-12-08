@@ -249,4 +249,45 @@ class WritingStylePhase2Test extends TestCase
         $this->assertSame([], $dnaArr['persona_stance']['self_pronouns']['evidence_ids']);
         $this->assertGreaterThanOrEqual(2, count($out['warnings']));
     }
+
+    public function test_analyzer_service_uses_specialized_dna_schema_for_sales_consultation(): void
+    {
+        $this->seedTextModel();
+        $sampleText = 'Dạ em chào anh chị ạ, mẫu áo thun này bên em đang có sẵn đủ size M đến XXL nhé!';
+
+        $salesDna = app(DnaBlueprintService::class)->emptyDna(WritingContentType::SalesConsultation->value);
+        $salesDna['sales_consultation_flow']['chat_opening_warmth'] = [
+            'value'        => 'warm_polite_greeting',
+            'state'        => 'observed',
+            'scope'        => 'single_sample',
+            'evidence_ids' => ['ev_01'],
+        ];
+        $salesDna['style_summary'] = 'Giọng tư vấn viên lễ phép, gần gũi với kính ngữ dạ/ạ.';
+        $salesDna['confidence'] = 0.9;
+        $salesDna['evidence'] = [
+            ['id' => 'ev_01', 'sample_index' => 0, 'excerpt' => $sampleText],
+        ];
+
+        DynamicStructuredStudioAgent::fake([$salesDna]);
+
+        /** @var WritingStyleAnalyzerService $analyzer */
+        $analyzer = app(WritingStyleAnalyzerService::class);
+        $out = $analyzer->analyzeSamples([
+            [
+                'source_type'  => SampleSourceType::Paste->value,
+                'source_label' => 'Mẫu tư vấn bán hàng',
+                'raw_content'  => $sampleText,
+            ],
+        ], [
+            'name'         => 'Sale Shop Quần Áo',
+            'content_type' => WritingContentType::SalesConsultation->value,
+        ]);
+
+        $dnaArr = $out['dna']->toArray();
+        $this->assertArrayHasKey('sales_consultation_flow', $dnaArr);
+        $this->assertArrayHasKey('objection_and_trust', $dnaArr);
+        $this->assertArrayNotHasKey('discourse_structure', $dnaArr);
+        $this->assertSame('warm_polite_greeting', $dnaArr['sales_consultation_flow']['chat_opening_warmth']['value']);
+        $this->assertStringContainsString('Chào hỏi lễ phép', $out['compiled_system_prompt']);
+    }
 }

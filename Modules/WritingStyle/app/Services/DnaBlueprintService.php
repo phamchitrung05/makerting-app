@@ -3,6 +3,7 @@
 namespace Modules\WritingStyle\Services;
 
 use InvalidArgumentException;
+use Modules\WritingStyle\Enums\WritingContentType;
 
 /**
  * =====================================================================
@@ -32,53 +33,67 @@ class DnaBlueprintService
     public const SCOPE_SINGLE = 'single_sample';
     public const SCOPE_CROSS = 'cross_sample';
 
-    /** @var array<string, mixed>|null */
-    private ?array $cachedBlueprint = null;
+    /** @var array<string, array<string, mixed>> */
+    private array $cachedBlueprints = [];
 
     /**
-     * CHỨC NĂNG: Nạp cấu hình blueprint chuẩn (ưu tiên config Laravel, fallback file PHP).
-     * INPUT: không. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
+     * CHỨC NĂNG: Nạp cấu hình blueprint chuẩn (base + overlay theo `content_type` nếu có).
+     * INPUT: ?string $contentType. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
      */
-    public function blueprint(): array
+    public function blueprint(?string $contentType = null): array
     {
-        if ($this->cachedBlueprint !== null) {
-            return $this->cachedBlueprint;
+        $normalizedType = $this->normalizeContentType($contentType);
+        $cacheKey = $normalizedType !== '' ? $normalizedType : '__base__';
+
+        if (isset($this->cachedBlueprints[$cacheKey])) {
+            return $this->cachedBlueprints[$cacheKey];
         }
 
-        $bp = config('writingstyle.dna_blueprint');
-        if (! is_array($bp) || empty($bp['sections'])) {
+        $base = config('writingstyle.dna_blueprint');
+        if (! is_array($base) || empty($base['sections'])) {
             $path = __DIR__ . '/../../config/dna_blueprint.php';
-            $bp = is_file($path) ? require $path : [];
+            $base = is_file($path) ? require $path : [];
+        }
+        $base = is_array($base) ? $base : [];
+
+        if ($normalizedType !== '') {
+            $overlayPath = __DIR__ . "/../../config/dna/{$normalizedType}.php";
+            if (is_file($overlayPath)) {
+                $overlay = require $overlayPath;
+                if (is_array($overlay)) {
+                    $base = $this->mergeContentTypeOverlay($base, $overlay);
+                }
+            }
         }
 
-        return $this->cachedBlueprint = is_array($bp) ? $bp : [];
+        return $this->cachedBlueprints[$cacheKey] = $base;
     }
 
     /**
      * CHỨC NĂNG: Phiên bản schema DNA hiện hành trong blueprint.
-     * INPUT: không. OUTPUT: int. SIDE EFFECT: không.
+     * INPUT: ?string $contentType. OUTPUT: int. SIDE EFFECT: không.
      */
-    public function schemaVersion(): int
+    public function schemaVersion(?string $contentType = null): int
     {
-        return max(1, (int) ($this->blueprint()['schema_version'] ?? 1));
+        return max(1, (int) ($this->blueprint($contentType)['schema_version'] ?? 1));
     }
 
     /**
-     * CHỨC NĂNG: Mã băm ngắn định danh phiên bản cấu trúc blueprint hiện tại.
-     * INPUT: không. OUTPUT: string (12 ký tự hex). SIDE EFFECT: không.
+     * CHỨC NĂNG: Mã băm ngắn định danh phiên bản cấu trúc blueprint theo loại nội dung.
+     * INPUT: ?string $contentType. OUTPUT: string (12 ký tự hex). SIDE EFFECT: không.
      */
-    public function blueprintHash(): string
+    public function blueprintHash(?string $contentType = null): string
     {
-        return substr(sha1((string) json_encode($this->enabledSpec())), 0, 12);
+        return substr(sha1((string) json_encode($this->enabledSpec($contentType))), 0, 12);
     }
 
     /**
-     * CHỨC NĂNG: Danh sách 7 nhóm DNA kèm toàn bộ field đang bật (`enabled = true`).
-     * INPUT: không. OUTPUT: array<string, array<string, mixed>>. SIDE EFFECT: không.
+     * CHỨC NĂNG: Danh sách các trục DNA kèm toàn bộ field đang bật (`enabled = true`).
+     * INPUT: ?string $contentType. OUTPUT: array<string, array<string, mixed>>. SIDE EFFECT: không.
      */
-    public function sections(): array
+    public function sections(?string $contentType = null): array
     {
-        $raw = (array) ($this->blueprint()['sections'] ?? []);
+        $raw = (array) ($this->blueprint($contentType)['sections'] ?? []);
         $result = [];
 
         foreach ($raw as $sectionKey => $section) {
@@ -98,43 +113,58 @@ class DnaBlueprintService
 
     /**
      * CHỨC NĂNG: Danh sách extra fields đang bật (`enabled = true`).
-     * INPUT: không. OUTPUT: array<string, array<string, mixed>>. SIDE EFFECT: không.
+     * INPUT: ?string $contentType. OUTPUT: array<string, array<string, mixed>>. SIDE EFFECT: không.
      */
-    public function extraFields(): array
+    public function extraFields(?string $contentType = null): array
     {
-        return $this->filterEnabledFields((array) ($this->blueprint()['extra_fields'] ?? []));
+        return $this->filterEnabledFields((array) ($this->blueprint($contentType)['extra_fields'] ?? []));
     }
 
     /**
      * CHỨC NĂNG: Xuất metadata blueprint gọn cho UI & endpoint `/options`.
-     * INPUT: không. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
+     * INPUT: ?string $contentType. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
      */
-    public function forUi(): array
+    public function forUi(?string $contentType = null): array
     {
-        $bp = $this->blueprint();
+        $bp = $this->blueprint($contentType);
 
         return [
-            'schema_version' => $this->schemaVersion(),
-            'blueprint_hash' => $this->blueprintHash(),
+            'content_type'   => $this->normalizeContentType($contentType) ?: null,
+            'schema_version' => $this->schemaVersion($contentType),
+            'blueprint_hash' => $this->blueprintHash($contentType),
             'states'         => (array) ($bp['states'] ?? []),
             'scopes'         => (array) ($bp['scopes'] ?? []),
-            'sections'       => $this->sections(),
-            'extra_fields'   => $this->extraFields(),
+            'sections'       => $this->sections($contentType),
+            'extra_fields'   => $this->extraFields($contentType),
         ];
     }
 
     /**
+     * CHỨC NĂNG: Xuất toàn bộ metadata blueprint UI theo từng loại nội dung chuẩn.
+     * INPUT: không. OUTPUT: array<string, array<string, mixed>>. SIDE EFFECT: không.
+     */
+    public function forAllContentTypes(): array
+    {
+        $map = [];
+        foreach (WritingContentType::values() as $contentType) {
+            $map[$contentType] = $this->forUi($contentType);
+        }
+
+        return $map;
+    }
+
+    /**
      * =====================================================================
-     * CHỨC NĂNG: Sinh JSON Schema strict tự động từ `dna_blueprint.php`
+     * CHỨC NĂNG: Sinh JSON Schema strict tự động từ blueprint (+ `content_type`)
      * (tương thích `DynamicJsonSchemaBuilder` của AiAgentStudio).
      * =====================================================================
-     * INPUT: không. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
+     * INPUT: ?string $contentType. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
      */
-    public function buildSchema(): array
+    public function buildSchema(?string $contentType = null): array
     {
         $rootProps = [];
 
-        foreach ($this->sections() as $sectionKey => $section) {
+        foreach ($this->sections($contentType) as $sectionKey => $section) {
             $sectionProps = [];
             foreach ($section['fields'] as $fieldKey => $spec) {
                 $sectionProps[$fieldKey] = $this->buildFieldSchema($spec);
@@ -142,7 +172,7 @@ class DnaBlueprintService
             $rootProps[$sectionKey] = $this->buildObjectSchema($sectionProps);
         }
 
-        foreach ($this->extraFields() as $fieldKey => $spec) {
+        foreach ($this->extraFields($contentType) as $fieldKey => $spec) {
             $rootProps[$fieldKey] = $this->buildFieldSchema($spec);
         }
 
@@ -152,15 +182,15 @@ class DnaBlueprintService
     /**
      * =====================================================================
      * CHỨC NĂNG: Sinh block chỉ dẫn `<dna_field_guide>` từ tất cả các field
-     * đang bật để nhúng trực tiếp vào prompt cho Agent Giải mã.
+     * đang bật theo loại nội dung để nhúng trực tiếp vào prompt cho Agent.
      * =====================================================================
-     * INPUT: không. OUTPUT: string. SIDE EFFECT: không.
+     * INPUT: ?string $contentType. OUTPUT: string. SIDE EFFECT: không.
      */
-    public function buildFieldGuide(): string
+    public function buildFieldGuide(?string $contentType = null): string
     {
-        $lines = ["<dna_field_guide schema_version=\"{$this->schemaVersion()}\">"];
+        $lines = ["<dna_field_guide schema_version=\"{$this->schemaVersion($contentType)}\">"];
 
-        foreach ($this->sections() as $sectionKey => $section) {
+        foreach ($this->sections($contentType) as $sectionKey => $section) {
             $label = (string) ($section['label'] ?? $sectionKey);
             $lines[] = "## [{$sectionKey}] {$label}";
 
@@ -169,7 +199,7 @@ class DnaBlueprintService
             }
         }
 
-        $extraFields = $this->extraFields();
+        $extraFields = $this->extraFields($contentType);
         if ($extraFields !== []) {
             $lines[] = '## [extra_fields] Trường bổ sung & bằng chứng';
             foreach ($extraFields as $fieldKey => $spec) {
@@ -186,13 +216,13 @@ class DnaBlueprintService
      * =====================================================================
      * CHỨC NĂNG: Sinh khung DNA rỗng chuẩn theo blueprint hiện hành.
      * =====================================================================
-     * INPUT: không. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
+     * INPUT: ?string $contentType. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
      */
-    public function emptyDna(): array
+    public function emptyDna(?string $contentType = null): array
     {
-        $dna = ['schema_version' => $this->schemaVersion()];
+        $dna = ['schema_version' => $this->schemaVersion($contentType)];
 
-        foreach ($this->sections() as $sectionKey => $section) {
+        foreach ($this->sections($contentType) as $sectionKey => $section) {
             $group = [];
             foreach ($section['fields'] as $fieldKey => $spec) {
                 $group[$fieldKey] = $this->defaultFieldValue($spec);
@@ -200,7 +230,7 @@ class DnaBlueprintService
             $dna[$sectionKey] = $group;
         }
 
-        foreach ($this->extraFields() as $fieldKey => $spec) {
+        foreach ($this->extraFields($contentType) as $fieldKey => $spec) {
             $dna[$fieldKey] = $this->defaultFieldValue($spec);
         }
 
@@ -212,14 +242,14 @@ class DnaBlueprintService
      * CHỨC NĂNG: Chuẩn hóa & hydrate dữ liệu DNA (tương thích ngược bản cũ
      * khi thêm/bớt field và áp dụng `overrides_json` thủ công nếu có).
      * =====================================================================
-     * INPUT: array $dna, array $overrides.
+     * INPUT: array $dna, array $overrides, ?string $contentType.
      * OUTPUT: array<string, mixed>. SIDE EFFECT: không.
      */
-    public function hydrate(array $dna, array $overrides = []): array
+    public function hydrate(array $dna, array $overrides = [], ?string $contentType = null): array
     {
-        $base = $this->emptyDna();
+        $base = $this->emptyDna($contentType);
 
-        foreach ($this->sections() as $sectionKey => $section) {
+        foreach ($this->sections($contentType) as $sectionKey => $section) {
             $rawSection = is_array($dna[$sectionKey] ?? null) ? $dna[$sectionKey] : [];
             $overrideSection = is_array($overrides[$sectionKey] ?? null) ? $overrides[$sectionKey] : [];
 
@@ -232,7 +262,7 @@ class DnaBlueprintService
             }
         }
 
-        foreach ($this->extraFields() as $fieldKey => $spec) {
+        foreach ($this->extraFields($contentType) as $fieldKey => $spec) {
             $candidate = array_key_exists($fieldKey, $overrides)
                 ? $overrides[$fieldKey]
                 : ($dna[$fieldKey] ?? $base[$fieldKey]);
@@ -240,24 +270,24 @@ class DnaBlueprintService
             $base[$fieldKey] = $this->normalizeFieldValue($candidate, $spec);
         }
 
-        $base['schema_version'] = (int) ($dna['schema_version'] ?? $this->schemaVersion());
+        $base['schema_version'] = (int) ($dna['schema_version'] ?? $this->schemaVersion($contentType));
 
         return $base;
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Kiểm tra DNA đầu vào so với định nghĩa trong `dna_blueprint.php`.
+     * CHỨC NĂNG: Kiểm tra DNA đầu vào so với định nghĩa blueprint (+ `content_type`).
      * =====================================================================
-     * INPUT: array<string, mixed> $dna.
+     * INPUT: array<string, mixed> $dna, ?string $contentType.
      * OUTPUT: list<string> danh sách lỗi (rỗng = hợp lệ).
      * SIDE EFFECT: không.
      */
-    public function validate(array $dna): array
+    public function validate(array $dna, ?string $contentType = null): array
     {
         $errors = [];
 
-        foreach ($this->sections() as $sectionKey => $section) {
+        foreach ($this->sections($contentType) as $sectionKey => $section) {
             $group = $dna[$sectionKey] ?? null;
             if (! is_array($group)) {
                 $errors[] = "{$sectionKey}: thiếu nhóm DNA bắt buộc.";
@@ -270,7 +300,7 @@ class DnaBlueprintService
             }
         }
 
-        foreach ($this->extraFields() as $fieldKey => $spec) {
+        foreach ($this->extraFields($contentType) as $fieldKey => $spec) {
             if (array_key_exists($fieldKey, $dna)) {
                 $this->validateField($fieldKey, $dna[$fieldKey], $spec, $errors);
             }
@@ -338,13 +368,108 @@ class DnaBlueprintService
         return $enabled;
     }
 
+    /**
+     * CHỨC NĂNG: Chuẩn hóa slug loại nội dung an toàn khi đọc file config overlay.
+     */
+    private function normalizeContentType(?string $contentType): string
+    {
+        $clean = strtolower(trim((string) $contentType));
+        if ($clean === '' || ! preg_match('/^[a-z0-9_]+$/', $clean)) {
+            return '';
+        }
+
+        return $clean;
+    }
+
+    /**
+     * CHỨC NĂNG: Gộp cấu hình overlay theo `content_type` lên blueprint nền.
+     *
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $overlay
+     * @return array<string, mixed>
+     */
+    private function mergeContentTypeOverlay(array $base, array $overlay): array
+    {
+        $sections = is_array($base['sections'] ?? null) ? $base['sections'] : [];
+
+        foreach ((array) ($overlay['remove_sections'] ?? []) as $removeKey) {
+            unset($sections[(string) $removeKey]);
+        }
+
+        foreach ((array) ($overlay['sections'] ?? []) as $sectionKey => $sectionOverlay) {
+            if (! is_array($sectionOverlay)) {
+                continue;
+            }
+
+            $baseSection = is_array($sections[$sectionKey] ?? null) ? $sections[$sectionKey] : [];
+            $mergedFields = is_array($baseSection['fields'] ?? null) ? $baseSection['fields'] : [];
+
+            foreach ((array) ($sectionOverlay['fields'] ?? []) as $fieldKey => $fieldOverlay) {
+                if ($fieldOverlay === false) {
+                    unset($mergedFields[$fieldKey]);
+
+                    continue;
+                }
+                if (! is_array($fieldOverlay)) {
+                    continue;
+                }
+
+                $baseField = is_array($mergedFields[$fieldKey] ?? null) ? $mergedFields[$fieldKey] : [];
+                $mergedField = array_replace($baseField, $fieldOverlay);
+                if (is_array($baseField['ui'] ?? null) && is_array($fieldOverlay['ui'] ?? null)) {
+                    $mergedField['ui'] = array_replace($baseField['ui'], $fieldOverlay['ui']);
+                }
+                $mergedFields[$fieldKey] = $mergedField;
+            }
+
+            $mergedSection = array_replace($baseSection, $sectionOverlay);
+            $mergedSection['fields'] = $mergedFields;
+            $sections[(string) $sectionKey] = $mergedSection;
+        }
+
+        $sectionOrder = (array) ($overlay['section_order'] ?? []);
+        if ($sectionOrder !== []) {
+            $ordered = [];
+            foreach ($sectionOrder as $orderedKey) {
+                $k = (string) $orderedKey;
+                if (array_key_exists($k, $sections)) {
+                    $ordered[$k] = $sections[$k];
+                }
+            }
+            foreach ($sections as $k => $sec) {
+                if (! array_key_exists($k, $ordered)) {
+                    $ordered[$k] = $sec;
+                }
+            }
+            $sections = $ordered;
+        }
+
+        $extraFields = is_array($base['extra_fields'] ?? null) ? $base['extra_fields'] : [];
+        foreach ((array) ($overlay['extra_fields'] ?? []) as $extraKey => $extraOverlay) {
+            if (! is_array($extraOverlay)) {
+                continue;
+            }
+            $baseExtra = is_array($extraFields[$extraKey] ?? null) ? $extraFields[$extraKey] : [];
+            $mergedExtra = array_replace($baseExtra, $extraOverlay);
+            if (is_array($baseExtra['ui'] ?? null) && is_array($extraOverlay['ui'] ?? null)) {
+                $mergedExtra['ui'] = array_replace($baseExtra['ui'], $extraOverlay['ui']);
+            }
+            $extraFields[(string) $extraKey] = $mergedExtra;
+        }
+
+        $base['sections'] = $sections;
+        $base['extra_fields'] = $extraFields;
+
+        return $base;
+    }
+
     /** @return array<string, mixed> */
-    private function enabledSpec(): array
+    private function enabledSpec(?string $contentType = null): array
     {
         return [
-            'schema_version' => $this->schemaVersion(),
-            'sections'       => $this->sections(),
-            'extra_fields'   => $this->extraFields(),
+            'schema_version' => $this->schemaVersion($contentType),
+            'sections'       => $this->sections($contentType),
+            'extra_fields'   => $this->extraFields($contentType),
         ];
     }
 

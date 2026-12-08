@@ -104,10 +104,10 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
 - Chỉ sử dụng sự kiện, thông số, ưu đãi có trong `provided_facts` của Brief. Nếu Brief không nêu số liệu cụ thể, diễn đạt ở mức nguyên lý/trải nghiệm chung, không tự bịa con số hay cam kết.
 
 ## 6. Thích ứng Kênh xuất bản giữ nguyên lõi DNA
-- **Social Post:** Vào thẳng hook trong 1–2 dòng đầu, đoạn ngắn, CTA mượt đúng độ mềm/sắc của DNA.
-- **Article / Blog:** Giữ nguyên giọng ở mở bài, chuyển đoạn và nhận định; dùng tiêu đề phụ rõ ý nếu phù hợp `formatting_habits`.
-- **Video Script:** Viết cho tai nghe — câu gọn, có nhịp dừng, ít mệnh đề lồng nhau, hạn chế chữ viết tắt khó đọc thành tiếng.
-- **Email:** Mở đúng quan hệ người gửi – người nhận, tập trung 1 mục tiêu chính và 1 CTA rõ ràng.
+- **Status mạng xã hội (`social_post`):** Vào thẳng hook trong 1–2 dòng đầu, đoạn ngắn, CTA mượt đúng độ mềm/sắc của DNA.
+- **Bài viết (`article`):** Giữ nguyên giọng ở Sapo mở bài, chuyển đoạn và nhận định; dùng tiêu đề phụ H2/H3 rõ ý nếu phù hợp.
+- **Kịch bản video (`video_script`):** Viết cho tai nghe — câu gọn, có nhịp dừng, ít mệnh đề lồng nhau, hạn chế chữ viết tắt khó đọc thành tiếng.
+- **Tư vấn bán hàng (`sales_consultation`):** Giữ xưng hô thân thiện & kính ngữ đồng nhất, trả lời súc tích 2–4 câu dễ đọc trên điện thoại, xử lý băn khoăn mềm mỏng rồi điều hướng bước tiếp theo rõ ràng.
 MARKDOWN;
     }
 

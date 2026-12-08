@@ -59,7 +59,7 @@ const WRITING_EMBLEM_BY_TYPE = {
   article: { icon: 'tabler-feather', color: 'primary' },
   social_post: { icon: 'tabler-ballpen', color: 'info' },
   video_script: { icon: 'tabler-writing', color: 'warning' },
-  email: { icon: 'tabler-pencil', color: 'success' },
+  sales_consultation: { icon: 'tabler-message-chatbot', color: 'success' },
 }
 
 const expandedDnaSections = reactive({})
@@ -123,7 +123,11 @@ const writingStyleEmblem = computed(() => {
 
 const statusMeta = computed(() => profileStatusMeta(currentProfile.value?.status))
 
-const blueprint = computed(() => store.options?.dna_blueprint || null)
+const blueprint = computed(() => {
+  const ct = currentProfile.value?.content_type
+
+  return (ct && store.options?.blueprints_by_content_type?.[ct]) || store.options?.dna_blueprint || null
+})
 
 const contentTypes = computed(() => (Array.isArray(store.options?.content_types) ? store.options.content_types : []))
 
@@ -144,11 +148,10 @@ const platformOptions = computed(() => {
     return contentTypes.value.map(item => ({ title: item.label, value: item.value }))
 
   return [
-    { title: 'Status / Mạng xã hội', value: 'social_post' },
-    { title: 'Bài viết (Blog / Article)', value: 'article' },
-    { title: 'Kịch bản Video / Vlog', value: 'video_script' },
-    { title: 'Email Marketing', value: 'email' },
-    { title: 'Đa kênh tổng hợp', value: 'general' },
+    { title: 'Bài viết', value: 'article' },
+    { title: 'Status mạng xã hội', value: 'social_post' },
+    { title: 'Kịch bản video', value: 'video_script' },
+    { title: 'Văn phong tư vấn bán hàng', value: 'sales_consultation' },
   ]
 })
 

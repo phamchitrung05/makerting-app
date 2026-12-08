@@ -50,14 +50,15 @@ export function contentTypeLabel(value, contentTypes = []) {
     return found.label
 
   const fallback = {
-    article: 'Bài viết (Blog / Article)',
-    social_post: 'Status / Mạng xã hội',
-    video_script: 'Kịch bản Video / Vlog',
+    article: 'Bài viết',
+    social_post: 'Status mạng xã hội',
+    video_script: 'Kịch bản video',
+    sales_consultation: 'Văn phong tư vấn bán hàng',
     email: 'Email Marketing',
     general: 'Đa kênh tổng hợp',
   }
 
-  return fallback[value] || value || 'Đa kênh tổng hợp'
+  return fallback[value] || value || 'Bài viết'
 }
 
 /*
@@ -382,6 +383,8 @@ export function computeRadarChartData(dna = null, overrides = null) {
 export function resolvePlatformVisual(platformName = '') {
   const lower = String(platformName || '').toLowerCase()
 
+  if (lower.includes('tư vấn') || lower.includes('bán hàng') || lower.includes('messenger') || lower.includes('zalo') || lower.includes('inbox') || lower.includes('chat'))
+    return { icon: 'tabler-message-chatbot', color: 'success' }
   if (lower.includes('facebook') || lower.includes('fanpage'))
     return { icon: 'tabler-brand-facebook', color: 'primary' }
   if (lower.includes('tiktok') || lower.includes('reels') || lower.includes('shorts') || lower.includes('video'))

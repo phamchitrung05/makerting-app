@@ -33,6 +33,7 @@ import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import WritingProfileResultCard from './WritingProfileResultCard.vue'
+import { getWritingSampleTemplate } from '../data/writingSampleTemplates'
 import { useWritingStyleStore } from '../stores/writingStyle'
 import { contentTypeLabel, profileStatusMeta, toWritingSlugFallback } from '../utils/writingDna'
 import '../styles/writingChips.css'
@@ -127,12 +128,17 @@ const contentTypeOptions = computed(() => {
     return fromApi.map(item => ({ title: item.label, value: item.value }))
 
   return [
-    { title: 'Bài viết (Blog / Article)', value: 'article' },
-    { title: 'Status / Mạng xã hội', value: 'social_post' },
-    { title: 'Kịch bản Video / Vlog', value: 'video_script' },
-    { title: 'Email Marketing', value: 'email' },
-    { title: 'Đa kênh tổng hợp', value: 'general' },
+    { title: 'Bài viết', value: 'article' },
+    { title: 'Status mạng xã hội', value: 'social_post' },
+    { title: 'Kịch bản video', value: 'video_script' },
+    { title: 'Văn phong tư vấn bán hàng', value: 'sales_consultation' },
   ]
+})
+
+const activeBlueprint = computed(() => {
+  const byType = store.options?.blueprints_by_content_type
+
+  return (byType && form.contentType && byType[form.contentType]) || store.options?.dna_blueprint || null
 })
 
 const selectedContentTypeLabel = computed(() => {
@@ -156,6 +162,8 @@ const textModelOptions = computed(() => {
 })
 
 const maxSamples = computed(() => Number(store.options?.sample_limits?.max_count || 5))
+
+const sampleTemplate = computed(() => getWritingSampleTemplate(form.contentType))
 
 const pasteWordCount = computed(() => {
   const trimmed = pasteInputText.value.trim()
@@ -428,6 +436,28 @@ async function handleExtractUrl() {
 
 function triggerFileSelect() {
   fileInputRef.value?.click()
+}
+
+/*
+ * CHỨC NĂNG: Tải xuống file `.txt` cấu trúc mẫu theo loại nội dung đang chọn
+ * để người dùng / AI Chrome xuất đúng định dạng cho Agent phân tích.
+ */
+function downloadSampleTemplate() {
+  if (!sampleTemplate.value)
+    return
+
+  const blob = new Blob([sampleTemplate.value.content], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = sampleTemplate.value.filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+
+  snackbar.success(`Đã tải file mẫu "${sampleTemplate.value.filename}".`)
 }
 
 async function handleFileSelect(event) {
@@ -1286,6 +1316,25 @@ onBeforeUnmount(() => {
                     Bấm để chọn tệp mẫu — hệ thống tự trích văn bản sạch vào danh sách mẫu
                   </div>
                 </div>
+
+                <div
+                  v-if="sampleTemplate"
+                  class="mt-3 border rounded pa-3 d-flex flex-wrap align-center justify-space-between gap-3"
+                >
+                  <div class="text-caption text-medium-emphasis">
+                    Tải file cấu trúc chuẩn (.txt) cho loại <strong>{{ sampleTemplate.label }}</strong> để AI kết xuất dữ liệu đúng mẫu.
+                  </div>
+
+                  <VBtn
+                    variant="tonal"
+                    color="primary"
+                    size="small"
+                    prepend-icon="tabler-download"
+                    @click.stop="downloadSampleTemplate"
+                  >
+                    Tải file mẫu .txt
+                  </VBtn>
+                </div>
               </VWindowItem>
             </VWindow>
 
@@ -1358,7 +1407,7 @@ onBeforeUnmount(() => {
           v-model:overrides="form.overrides"
           :dna="form.dna"
           :metrics="form.metrics"
-          :blueprint="store.options?.dna_blueprint || null"
+          :blueprint="activeBlueprint"
           :profile-name="form.name"
           :content-type-label="selectedContentTypeLabel"
           :warnings="analyzeWarnings"

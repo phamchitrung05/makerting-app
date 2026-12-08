@@ -93,7 +93,10 @@ class UpdateWritingProfileRequest extends FormRequest
             function (Validator $validator): void {
                 $dna = $this->input('dna_json');
                 if (is_array($dna) && $dna !== []) {
-                    $errors = app(DnaBlueprintService::class)->validate($dna);
+                    $routeProfile = $this->route('profile');
+                    $fallbackType = is_object($routeProfile) ? ($routeProfile->content_type ?? null) : null;
+                    $contentType = is_string($this->input('content_type')) ? $this->input('content_type') : $fallbackType;
+                    $errors = app(DnaBlueprintService::class)->validate($dna, $contentType);
                     foreach ($errors as $err) {
                         $validator->errors()->add('dna_json', $err);
                     }

@@ -195,8 +195,13 @@ class AgentStudioRunner
         $wrappedTools = $this->wrapEnabledTools($agent, $input, $traces);
         $sdkSkills = $this->resolveEnabledSkills($agent);
 
-        $sdkAgent = $agent->hasStructuredOutput()
-            ? new DynamicStructuredStudioAgent($agent, $wrappedTools, $input->context, $sdkSkills)
+        $effectiveSchema = is_array($input->overrideOutputSchema) && $input->overrideOutputSchema !== []
+            ? $input->overrideOutputSchema
+            : (is_array($agent->output_schema_json) && $agent->output_schema_json !== [] ? $agent->output_schema_json : null);
+        $hasStructuredOutput = $effectiveSchema !== null;
+
+        $sdkAgent = $hasStructuredOutput
+            ? new DynamicStructuredStudioAgent($agent, $wrappedTools, $input->context, $sdkSkills, $effectiveSchema)
             : new DynamicStudioAgent($agent, $wrappedTools, $input->context, $sdkSkills);
 
         $this->configureConversation($sdkAgent, $input);
@@ -210,7 +215,7 @@ class AgentStudioRunner
                 'operation' => $input->operation ?: ('agent:' . $agent->code),
                 'providerKey' => $providerKey,
                 'modelId' => $modelId,
-                'structured' => $agent->hasStructuredOutput(),
+                'structured' => $hasStructuredOutput,
                 'attachments' => $input->attachments,
                 'timeout' => $input->timeout,
                 'channel_group_id' => $input->context->channelGroupId,

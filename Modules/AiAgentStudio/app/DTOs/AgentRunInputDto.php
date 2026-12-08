@@ -32,6 +32,7 @@ final readonly class AgentRunInputDto
         public ?string $overrideModelId = null,
         public ?int $timeout = null,
         public ?string $operation = null,
+        public ?array $overrideOutputSchema = null,
     ) {
         $this->context = $context ?? new AgentExecutionContext();
     }
@@ -51,6 +52,7 @@ final readonly class AgentRunInputDto
             'override_model_id' => $this->overrideModelId,
             'timeout' => $this->timeout,
             'operation' => $this->operation,
+            'override_output_schema' => $this->overrideOutputSchema,
         ];
     }
 
@@ -69,6 +71,7 @@ final readonly class AgentRunInputDto
             overrideModelId: isset($data['override_model_id']) ? (string) $data['override_model_id'] : null,
             timeout: isset($data['timeout']) ? (int) $data['timeout'] : null,
             operation: isset($data['operation']) ? (string) $data['operation'] : null,
+            overrideOutputSchema: is_array($data['override_output_schema'] ?? null) ? $data['override_output_schema'] : null,
         );
     }
 }

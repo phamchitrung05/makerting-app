@@ -4,11 +4,15 @@ namespace Modules\WritingStyle\Enums;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Enum phân loại ngữ cảnh nội dung chính của Writing Profile.
+ * CHỨC NĂNG FILE: Enum phân loại 4 loại nội dung cốt lõi của Writing Profile.
  * =====================================================================
  *
- * Giúp phân loại hồ sơ văn phong theo loại hình nội dung gốc (bài viết dài,
- * bài đăng mạng xã hội, kịch bản video, email hoặc tổng hợp đa kênh).
+ * Mỗi loại nội dung tương ứng với một bộ DNA chuyên biệt khai báo tại
+ * `Modules/WritingStyle/config/dna/{content_type}.php`:
+ * - `article`            : Bài viết (Blog / SEO / Chuyên sâu)
+ * - `social_post`        : Status mạng xã hội
+ * - `video_script`       : Kịch bản video
+ * - `sales_consultation` : Văn phong tư vấn bán hàng
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : giá trị string hoặc enum case.
@@ -17,11 +21,10 @@ namespace Modules\WritingStyle\Enums;
  */
 enum WritingContentType: string
 {
-    case Article     = 'article';
-    case SocialPost  = 'social_post';
-    case VideoScript = 'video_script';
-    case Email       = 'email';
-    case General     = 'general';
+    case Article           = 'article';
+    case SocialPost        = 'social_post';
+    case VideoScript       = 'video_script';
+    case SalesConsultation = 'sales_consultation';
 
     /**
      * CHỨC NĂNG: Danh sách giá trị string hợp lệ cho validation.
@@ -51,11 +54,10 @@ enum WritingContentType: string
     public function label(): string
     {
         return match ($this) {
-            self::Article     => 'Bài viết (Blog / Article)',
-            self::SocialPost  => 'Status / Mạng xã hội',
-            self::VideoScript => 'Kịch bản Video / Vlog',
-            self::Email       => 'Email Marketing',
-            self::General     => 'Đa kênh tổng hợp',
+            self::Article           => 'Bài viết',
+            self::SocialPost        => 'Status mạng xã hội',
+            self::VideoScript       => 'Kịch bản video',
+            self::SalesConsultation => 'Văn phong tư vấn bán hàng',
         };
     }
 }

@@ -31,29 +31,29 @@ final readonly class WritingDnaDto
     ) {}
 
     /**
-     * CHỨC NĂNG: Tạo DTO từ mảng `dna_json` dựa trên định nghĩa Blueprint hiện hành.
+     * CHỨC NĂNG: Tạo DTO từ mảng `dna_json` dựa trên định nghĩa Blueprint theo `content_type`.
      *
      * @param  array<string, mixed>  $dna
      */
-    public static function fromArray(array $dna, ?DnaBlueprintService $blueprint = null): self
+    public static function fromArray(array $dna, ?DnaBlueprintService $blueprint = null, ?string $contentType = null): self
     {
         $bp = $blueprint ?? app(DnaBlueprintService::class);
-        $hydrated = $bp->hydrate($dna);
+        $hydrated = $bp->hydrate($dna, [], $contentType);
 
         $sections = [];
-        foreach (array_keys($bp->sections()) as $sectionKey) {
+        foreach (array_keys($bp->sections($contentType)) as $sectionKey) {
             $sections[$sectionKey] = is_array($hydrated[$sectionKey] ?? null)
                 ? $hydrated[$sectionKey]
                 : [];
         }
 
         $extraFields = [];
-        foreach (array_keys($bp->extraFields()) as $fieldKey) {
+        foreach (array_keys($bp->extraFields($contentType)) as $fieldKey) {
             $extraFields[$fieldKey] = $hydrated[$fieldKey] ?? null;
         }
 
         return new self(
-            schemaVersion: (int) ($hydrated['schema_version'] ?? $bp->schemaVersion()),
+            schemaVersion: (int) ($hydrated['schema_version'] ?? $bp->schemaVersion($contentType)),
             sections:      $sections,
             extraFields:   $extraFields,
         );
