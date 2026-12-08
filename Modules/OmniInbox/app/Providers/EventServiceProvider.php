@@ -3,7 +3,11 @@
 namespace Modules\OmniInbox\Providers;
 
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
+use Modules\OmniInbox\Events\ConversationEscalated;
+use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Events\InboundMessageReceived;
+use Modules\OmniInbox\Events\OutboundMessageSent;
+use Modules\OmniInbox\Listeners\BroadcastOmniInboxRealtime;
 use Modules\OmniInbox\Listeners\ScheduleInboundAiDebounce;
 
 /**
@@ -27,6 +31,16 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [
         InboundMessageReceived::class => [
             ScheduleInboundAiDebounce::class,
+            BroadcastOmniInboxRealtime::class,
+        ],
+        OutboundMessageSent::class => [
+            BroadcastOmniInboxRealtime::class,
+        ],
+        ConversationEscalated::class => [
+            BroadcastOmniInboxRealtime::class,
+        ],
+        ConversationUpdated::class => [
+            BroadcastOmniInboxRealtime::class,
         ],
     ];
 

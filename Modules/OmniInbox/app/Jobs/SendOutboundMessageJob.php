@@ -11,6 +11,7 @@ use Modules\Core\Services\AccountRateLimiter;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\DTOs\OutboundMessageDto;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
+use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Events\OutboundMessageSent;
 use Modules\OmniInbox\Models\InboxMessage;
 use Throwable;
@@ -99,6 +100,10 @@ class SendOutboundMessageJob implements ShouldQueue
                 'error_message'   => 'Thiếu thông tin kênh hoặc người nhận cho tin nhắn.',
             ])->save();
 
+            if ($conversation !== null) {
+                ConversationUpdated::dispatch($conversation, $message, 'outbound_failed');
+            }
+
             return;
         }
 
@@ -139,6 +144,8 @@ class SendOutboundMessageJob implements ShouldQueue
                 'delivery_status' => MessageDeliveryStatus::Failed->value,
                 'error_message'   => $e->getMessage(),
             ])->save();
+
+            ConversationUpdated::dispatch($conversation, $message, 'outbound_failed');
         }
     }
 }

@@ -15,6 +15,7 @@ use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
+use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Http\Requests\SendInboxMessageRequest;
 use Modules\OmniInbox\Http\Requests\UpdateConversationRequest;
 use Modules\OmniInbox\Http\Resources\InboxConversationResource;
@@ -219,6 +220,8 @@ class ConversationController extends Controller
             ]);
         });
 
+        ConversationUpdated::dispatch($updated, null, 'staff_updated');
+
         return BaseResponse::success(
             (new InboxConversationResource($updated))->resolve($request),
             'Cập nhật hội thoại thành công',
@@ -313,6 +316,8 @@ class ConversationController extends Controller
             return $msg->load('senderUser');
         });
 
+        ConversationUpdated::dispatch($conversation, $message, 'staff_sent');
+
         return BaseResponse::accepted(
             (new InboxMessageResource($message))->resolve($request),
             'Đã đưa tin nhắn vào hàng đợi gửi đi',
@@ -353,6 +358,7 @@ class ConversationController extends Controller
         ])->save();
 
         SendOutboundMessageJob::dispatch($message->id);
+        ConversationUpdated::dispatch($conversation, $message, 'staff_retried');
 
         return BaseResponse::accepted(
             (new InboxMessageResource($message->fresh('senderUser')))->resolve($request),

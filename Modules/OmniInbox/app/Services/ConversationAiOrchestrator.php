@@ -21,6 +21,7 @@ use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
+use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -222,6 +223,7 @@ class ConversationAiOrchestrator
             ])->save();
 
             SendOutboundMessageJob::dispatch($outbound->id);
+            ConversationUpdated::dispatch($conversation, $outbound, 'ai_auto_queued');
 
             return [
                 'status'       => 'auto_sent',
@@ -250,6 +252,8 @@ class ConversationAiOrchestrator
             'pending_ai_draft_text'      => $replyText,
             'pending_ai_draft_meta_json' => $draftMeta,
         ])->save();
+
+        ConversationUpdated::dispatch($conversation, null, 'ai_draft_saved');
 
         return [
             'status'       => 'draft_saved',

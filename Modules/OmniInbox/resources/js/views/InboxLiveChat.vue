@@ -30,8 +30,9 @@ import MediaPickerDialog from '@modules/Media/resources/js/components/MediaPicke
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import { useOmniInboxStore } from '../stores/omniInbox'
+import { useInboxRealtime } from '../composables/useInboxRealtime'
 
-const POLL_MS = 4000
+const FALLBACK_POLL_MS = 30000
 
 const router = useRouter()
 const snackbar = useSnackbar()
@@ -61,6 +62,19 @@ const crmForm = reactive({
 
 let pollTimer = null
 let searchTimer = null
+
+const realtime = useInboxRealtime({
+  onEvent: payload => {
+    store.applyRealtimeEvent(payload)
+  },
+  onReconnect: () => {
+    if (document.visibilityState === 'visible') {
+      loadConversations(true)
+      if (selectedConversationId.value)
+        selectConversation(selectedConversationId.value, true)
+    }
+  },
+})
 
 const activeConv = computed(() => store.activeConversation)
 const messages = computed(() => activeConv.value?.messages || [])
@@ -434,13 +448,13 @@ function schedulePoll() {
     clearTimeout(pollTimer)
 
   pollTimer = setTimeout(async () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !realtime.isConnected.value) {
       await loadConversations(true)
       if (selectedConversationId.value)
         await selectConversation(selectedConversationId.value, true)
     }
     schedulePoll()
-  }, POLL_MS)
+  }, FALLBACK_POLL_MS)
 }
 
 watch([selectedChannelId, selectedStatus, unreadOnly], () => {
@@ -461,6 +475,7 @@ onMounted(async () => {
     store.fetchChannels(),
     loadConversations(),
   ])
+  realtime.connect()
   schedulePoll()
 })
 
@@ -469,6 +484,7 @@ onBeforeUnmount(() => {
     clearTimeout(pollTimer)
   if (searchTimer)
     clearTimeout(searchTimer)
+  realtime.disconnect()
 })
 </script>
 

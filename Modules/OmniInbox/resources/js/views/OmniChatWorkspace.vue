@@ -47,8 +47,9 @@ import {
   createMessageId,
 } from '../data/omniChatStaticData'
 import { useOmniInboxStore } from '../stores/omniInbox'
+import { useInboxRealtime } from '../composables/useInboxRealtime'
 
-const POLL_INTERVAL_MS = 4000
+const FALLBACK_POLL_INTERVAL_MS = 30000
 
 const OUTCOME_TO_STATUS = {
   pending: 'Khách hàng tiềm năng',
@@ -78,6 +79,16 @@ const internalTasks = ref(CHAT_INITIAL_TASKS.map(task => ({ ...task })))
 
 let pollTimer = null
 let activePollAbort = null
+
+const realtime = useInboxRealtime({
+  onEvent: payload => {
+    store.applyRealtimeEvent(payload)
+  },
+  onReconnect: () => {
+    if (document.visibilityState === 'visible')
+      loadConversations(true)
+  },
+})
 
 const currentAgentName = computed(() => userData.value?.fullName || userData.value?.name || CHAT_DEFAULT_AGENT_NAME)
 const currentAgentAvatar = computed(() => userData.value?.avatar || '')
@@ -636,21 +647,24 @@ onMounted(async () => {
     store.fetchChannels(),
   ])
   await loadConversations(false)
+  realtime.connect()
 
+  // Chỉ chạy fallback polling thưa (30s) khi WebSocket chưa kết nối được.
   pollTimer = window.setInterval(() => {
-    if (document.visibilityState !== 'visible')
+    if (document.visibilityState !== 'visible' || realtime.isConnected.value)
       return
 
     activePollAbort?.abort()
     activePollAbort = new AbortController()
     loadConversations(true)
-  }, POLL_INTERVAL_MS)
+  }, FALLBACK_POLL_INTERVAL_MS)
 })
 
 onBeforeUnmount(() => {
   if (pollTimer)
     clearInterval(pollTimer)
   activePollAbort?.abort()
+  realtime.disconnect()
 })
 </script>
 

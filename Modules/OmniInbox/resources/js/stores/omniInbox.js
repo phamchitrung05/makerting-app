@@ -244,12 +244,15 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
           ? activeConversation.value.messages
           : []
 
+        const exists = msg?.id ? currentMsgs.some(m => m.id === msg.id) : false
         activeConversation.value = {
           ...activeConversation.value,
           unread_count: 0,
           last_message_preview: msg?.content || '[Đã gửi hình ảnh]',
           last_message_at: msg?.sent_at || new Date().toISOString(),
-          messages: [...currentMsgs, msg],
+          messages: exists
+            ? currentMsgs.map(m => (m.id === msg.id ? msg : m))
+            : [...currentMsgs, msg],
         }
       }
 
@@ -282,12 +285,64 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     if (!updated?.id)
       return
 
-    if (activeConversation.value?.id === updated.id)
-      activeConversation.value = updated
+    if (activeConversation.value?.id === updated.id) {
+      activeConversation.value = {
+        ...activeConversation.value,
+        ...updated,
+        messages: Array.isArray(updated.messages) ? updated.messages : activeConversation.value.messages,
+      }
+    }
 
     const idx = conversations.value.findIndex(c => c.id === updated.id)
     if (idx !== -1)
       conversations.value.splice(idx, 1, { ...conversations.value[idx], ...updated })
+    else
+      conversations.value.unshift(updated)
+
+    conversations.value.sort((a, b) => {
+      const ta = a.last_message_at ? Date.parse(a.last_message_at) : 0
+      const tb = b.last_message_at ? Date.parse(b.last_message_at) : 0
+
+      return tb - ta
+    })
+  }
+
+  /**
+   * CHỨC NĂNG: Áp dụng gói tin sự kiện WebSocket real-time vào `conversations`, `activeConversation` và `conversationStats`.
+   * INPUT: payload ({ event, conversation, message, stats, meta }). OUTPUT: void.
+   */
+  function applyRealtimeEvent(payload) {
+    if (!payload || typeof payload !== 'object')
+      return
+
+    if (payload.stats)
+      conversationStats.value = payload.stats
+
+    const conv = payload.conversation
+    if (conv?.id) {
+      const isNew = !conversations.value.some(c => c.id === conv.id)
+      syncUpdatedConversation(conv)
+      if (isNew && typeof conversationsMeta.value?.total === 'number')
+        conversationsMeta.value = { ...conversationsMeta.value, total: conversationsMeta.value.total + 1 }
+    }
+
+    const msg = payload.message
+    if (msg?.id && activeConversation.value?.id === (msg.conversation_id || conv?.id)) {
+      const currentMsgs = Array.isArray(activeConversation.value.messages)
+        ? [...activeConversation.value.messages]
+        : []
+      const existingIdx = currentMsgs.findIndex(m => m.id === msg.id)
+      if (existingIdx !== -1)
+        currentMsgs.splice(existingIdx, 1, msg)
+      else
+        currentMsgs.push(msg)
+
+      activeConversation.value = {
+        ...activeConversation.value,
+        ...(conv || {}),
+        messages: currentMsgs,
+      }
+    }
   }
 
   /**
@@ -365,5 +420,6 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     generateAiDraft,
     approveAiDraft,
     discardAiDraft,
+    applyRealtimeEvent,
   }
 })
