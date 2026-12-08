@@ -482,4 +482,36 @@ class ZaloOaPhase2Test extends TestCase
         $expiringChannel->refresh();
         $this->assertSame(ChannelStatus::TokenExpired->value, $expiringChannel->status);
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng endpoint test Zalo OA luôn trả HTTP 200 kể cả khi chưa khớp chữ ký, và không lưu DB.
+     * INPUT: không. OUTPUT: void.
+     */
+    public function test_zalo_webhook_test_ping_endpoint_forces_http_200_without_persisting_messages(): void
+    {
+        $channel = $this->createZaloChannel();
+
+        $this->get("/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}/test")
+            ->assertOk()
+            ->assertSeeText('OK');
+
+        $this->postJson(
+            "/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}/test",
+            [
+                'app_id'     => '123456789012345',
+                'event_name' => 'user_send_text',
+                'timestamp'  => (string) now()->getTimestampMs(),
+                'message'    => ['msg_id' => 'test_ping_1', 'text' => 'This is testing message'],
+            ],
+            ['X-ZEvent-Signature' => 'mac=invalid_for_test'],
+        )->assertOk()
+            ->assertJsonPath('status', 'EVENT_RECEIVED')
+            ->assertJsonPath('mode', 'test_ping');
+
+        $this->postJson('/api/v1/webhooks/omni-inbox/zalo_oa/any-unknown-code/test', [])
+            ->assertOk()
+            ->assertJsonPath('status', 'EVENT_RECEIVED');
+
+        $this->assertDatabaseCount('inbox_messages', 0);
+    }
 }

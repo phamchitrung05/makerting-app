@@ -26,6 +26,7 @@ use Modules\OmniInbox\Services\InboundMessageIngestService;
  * - __construct(InboxDriverManager $drivers, InboundMessageIngestService $ingest): inject driver & ingest service.
  * - verify(Request $request, string $platform, string $channelCode): xác minh Webhook challenge GET.
  * - receive(Request $request, string $platform, string $channelCode): xác thực chữ ký POST và lưu tin nhắn.
+ * - zaloTestPing(Request $request, string $channelCode): endpoint test Zalo OA luôn trả HTTP 200 (không lưu DB).
  * - findChannel(string $platform, string $channelCode): tìm kênh khớp nền tảng & mã kênh.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -137,6 +138,36 @@ class WebhookController extends Controller
             'status'      => 'EVENT_RECEIVED',
             'received'    => count($inboundItems),
             'persisted'   => $savedCount,
+        ], 200);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Endpoint test kết nối Zalo OA (ép luôn trả HTTP 200 cho GET/POST).
+     * =====================================================================
+     *
+     * Dùng tạm khi thiết lập Webhook trên Zalo Developers (Zalo yêu cầu URL
+     * trả 200 OK trước khi hoàn tất lưu/hiển thị OA Secret Key). Chỉ ghi log
+     * chẩn đoán, KHÔNG bỏ qua xác thực của webhook chính và KHÔNG lưu tin vào DB.
+     *
+     * INPUT: Request $request, string $channelCode.
+     * OUTPUT: Response|JsonResponse (HTTP 200).
+     * =====================================================================
+     */
+    public function zaloTestPing(Request $request, string $channelCode): Response|JsonResponse
+    {
+        $channel = $this->findChannel('zalo_oa', $channelCode);
+        $this->logWebhookDiagnostic('zalo_test_ping_200', $request, 'zalo_oa', $channelCode, $channel, false);
+
+        if ($request->isMethod('GET')) {
+            $challenge = (string) ($request->query('hub_challenge') ?? $request->query('hub.challenge') ?? 'OK');
+
+            return response($challenge, 200, ['Content-Type' => 'text/plain; charset=utf-8']);
+        }
+
+        return response()->json([
+            'status' => 'EVENT_RECEIVED',
+            'mode'   => 'test_ping',
         ], 200);
     }
 

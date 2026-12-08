@@ -13,8 +13,9 @@ use Modules\OmniInbox\Http\Controllers\WebhookController;
  * =====================================================================
  *
  * 1. Public Webhooks (`/api/v1/webhooks/omni-inbox`):
- *    - GET  /{platform}/{channelCode} -> WebhookController::verify
- *    - POST /{platform}/{channelCode} -> WebhookController::receive
+ *    - GET  /{platform}/{channelCode}      -> WebhookController::verify
+ *    - POST /{platform}/{channelCode}      -> WebhookController::receive
+ *    - GET|POST /zalo_oa/{channelCode}/test -> WebhookController::zaloTestPing (ép trả 200 để test kết nối Zalo)
  *
  * 2. Public OAuth Callback (`/api/v1/admin/omni-inbox/channels/oauth/{platform}/callback`):
  *    - GET -> InboxChannelController::oauthCallback (xác thực qua `state` Cache PKCE).
@@ -33,6 +34,8 @@ use Modules\OmniInbox\Http\Controllers\WebhookController;
  */
 
 Route::prefix('v1/webhooks/omni-inbox')->name('omni-inbox.webhooks.')->group(function () {
+    Route::match(['get', 'post'], 'zalo_oa/{channelCode}/test', [WebhookController::class, 'zaloTestPing'])
+        ->name('zalo_oa.test');
     Route::get('{platform}/{channelCode}', [WebhookController::class, 'verify'])->name('verify');
     Route::post('{platform}/{channelCode}', [WebhookController::class, 'receive'])->name('receive');
 });
