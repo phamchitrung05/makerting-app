@@ -142,6 +142,7 @@ class DnaBlueprintServiceTest extends TestCase
         $salesSections = $service->sections(WritingContentType::SalesConsultation->value);
         $this->assertArrayHasKey('objection_and_trust', $salesSections);
         $this->assertArrayHasKey('pronoun_pairing_rules', $salesSections['persona_stance']['fields']);
+        $this->assertSame(8, $salesSections['persona_stance']['fields']['pronoun_pairing_rules']['max_items']);
         $this->assertArrayNotHasKey('discourse_structure', $salesSections);
         $this->assertArrayNotHasKey('rhetoric_reasoning', $salesSections);
 

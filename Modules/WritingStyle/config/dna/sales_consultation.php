@@ -53,7 +53,7 @@ return [
                     'enabled'          => true,
                     'label'            => 'Quy tắc ghép cặp xưng hô tương xứng',
                     'supports_state'   => true,
-                    'max_items'        => 6,
+                    'max_items'        => 8,
                     'item_fields'      => [
                         'self_pronoun'     => ['type' => 'string', 'label' => 'Tự xưng (vd: mình, em)'],
                         'audience_pronoun' => ['type' => 'string', 'label' => 'Gọi khách (vd: bạn, anh/chị)'],
