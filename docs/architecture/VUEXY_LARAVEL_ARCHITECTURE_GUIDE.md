@@ -31,6 +31,7 @@ flowchart LR
    - **Page (`../../resources/js/pages`)** chỉ đóng vai trò bề mặt ghép nối (composition surface): đọc route params, gọi Pinia store/service và điều hướng.
    - **Views/Components (`../../resources/js/views`)** chứa form, bảng, bộ lọc, dialog và các khối giao diện chi tiết.
    - **Không gọi API trực tiếp trong `<template>`**; mọi HTTP request đi qua `resources/js/services/<domain>.js` và unwrap dữ liệu tại boundary.
+   - **Pinia làm trung gian cho trang nhiều cột/vùng:** Trang có nhiều vùng phối hợp (`Sidebar | List/Grid | Detail`) sử dụng Pinia Store làm nguồn sự thật duy nhất (Single Source of Truth) thay vì truyền `props`/`emits` dây chuyền hoặc tạo `ref()` bản sao ở `pages/` (xem chi tiết tại [Mục 5.2](#52-chuẩn-giao-tiếp-đa-vùng--quản-lý-state-bằng-pinia-bắt-buộc)).
 
 ---
 
@@ -585,6 +586,41 @@ definePage({ meta: { layout: 'default', layoutWrapperClasses: 'layout-content-he
 - Ô thumbnail vuông: `aspect-ratio: 1` trên khung, `VImg aspect-ratio="1"`, fallback `block-size:100%`.
 - Checkbox/menu đặt `position:absolute` phủ lên góc ảnh (`inset-block-start`/`inset-inline-*`) thay vì hàng riêng — card gọn, ảnh là chủ đạo.
 - `itemsPerPage` chọn là bội số của số cột để hàng cuối đều.
+
+
+### 5.2. Chuẩn Giao tiếp Đa Vùng & Quản lý State bằng Pinia (Bắt buộc)
+
+Với các trang tổng hợp nhiều vùng/cột tách file (ví dụ `pages/index.vue` ghép `NavSidebar` | `MainGrid` | `DetailSidebar`, hoặc `OmniChatWorkspace`), các `views/` giao tiếp với nhau và với `pages/` thông qua **Pinia Store làm trung gian (Single Source of Truth)** thay vì truyền hàng loạt `props`/`emits` qua trang cha.
+
+```mermaid
+flowchart LR
+    LeftView["views/*NavSidebar.vue\n(Smart View)"] -->|"Gọi Action:\nsetQuickFilter / toggleFolder"| Store["Pinia Store\n(stores/*.js)\nState + Getters + Actions"]
+    Store -->|"Reactive State / Getters"| LeftView
+    Store -->|"Reactive State / Getters"| Page["pages/*.vue\n(Shell & Layout)"]
+    Store -->|"Reactive State / Getters"| CenterView["views/*Main/Grid.vue"]
+    Store -->|"Reactive State / Getters"| RightView["views/*DetailSidebar.vue"]
+    CenterView -->|"Gọi Action:\nselectItem / setPage"| Store
+    RightView -->|"Gọi Action:\nupdate / remove"| Store
+    Store <-->|"HTTP Envelope"| Api["services/*Api.js"]
+```
+
+#### 1) Ranh giới đặt State (Pinia vs Composable vs Local `ref`)
+
+| Loại state | Đặt ở đâu | Quy tắc áp dụng |
+| :--- | :--- | :--- |
+| **Shared state** (từ 2 vùng/cột trở lên cùng đọc hoặc tác động) | **Pinia Store** (`stores/<domain>.js`) | `filters`, `pagination`, `items`, `stats`, cây danh mục, item đang chọn, tab điều hướng chung. |
+| **Workflow logic phức tạp / dùng lại** (polling job, upload queue, draft form) | **Composable** (`composables/use*.js`) | Gom `watch`, timer, validation tái sử dụng; đọc/ghi dữ liệu chung qua Store. |
+| **UI nội bộ của đúng 1 khối** (khối khác không cần biết) | **Local `ref` trong View/Component** | Trạng thái đóng/mở nhánh cây (`expandedFolders`), `isDragging`, `scrollRef`, dialog con cục bộ. |
+
+#### 2) Năm quy tắc bắt buộc khi triển khai
+1. **Single Source of Truth — Cấm tạo `ref()` bản sao:** Nếu Store đã giữ `filters.folder`, `filters.quick` hoặc danh sách `items`, thì `pages/` và `views/` **tuyệt đối không** tạo thêm `activeFolder = ref('')` hay `localItems = ref([])` để đồng bộ tay qua lại. Mọi cột đọc trực tiếp từ `store` (hoặc `storeToRefs(store)` / getter của Store).
+2. **Phân vai rõ `pages/` → `views/` → `components/`:**
+   - **`pages/*.vue`:** Chỉ khai báo `definePage(...)`, khởi tạo dữ liệu ban đầu và ghép layout các cột. Không đóng vai "trạm trung chuyển" props/emits giữa cột trái và cột phải.
+   - **`views/*.vue` (Smart Views):** Được phép gọi thẳng `use<Domain>Store()` để đọc state/getter và dispatch action.
+   - **`components/*.vue` (Reusable UI):** Giữ dạng thuần `props` + `emits` (như item đệ quy, dialog xác nhận chung, picker nhúng ở nhiều module) để tái sử dụng độc lập khỏi ngữ cảnh trang.
+3. **Luồng một chiều qua Actions & Getters:** Không gán trực tiếp `store.filters.x = ...` rải rác trong template. Mọi thay đổi state dùng chung đi qua **Store Action** (ví dụ `setQuickFilter(id)`, `toggleFolderFilter(id)`) để gom side-effect về một chỗ (`page = 1`, `refresh()`). Các side-effect cục bộ tại cột khác (như bỏ chọn checkbox `selectedIds`) dùng `watch` bám theo getter trên Store.
+4. **Cô lập ngữ cảnh khi 1 Store dùng chung cho Trang chính & Dialog nhúng:** Nếu một Store (như `useMediaAssetStore`) được dùng cả ở trang quản lý chính lẫn dialog picker tại module khác, trang chính phải reset/khởi tạo lại bộ lọc sạch trong `onMounted`, hoặc tách state filter riêng cho từng ngữ cảnh trong Store (dùng chung layer `services/*Api.js`) để không bị rò rỉ bộ lọc chéo màn hình.
+5. **Tên định danh duy nhất cho Auto-Import (`vite.config.js`):** Vì `unplugin-vue-components` và `unplugin-auto-import` quét phẳng toàn bộ `Modules/*/resources/js/{components,views,composables,stores,utils}`, mọi file `.vue`, composable `use*` và store phải có **tiền tố tên module/domain** (VD: `MediaNavSidebar.vue`, `useMediaAssetStore`, `OmniChatMediaTab.vue`), tránh đặt tên chung chung (`Sidebar.vue`, `useList.js`) gây đụng tên trong `components.d.ts` và `auto-imports.d.ts`.
 
 ---
 

@@ -60,7 +60,7 @@ declare module 'vue' {
     MediaFolderTreeItem: typeof import('./Modules/Media/resources/js/components/MediaFolderTreeItem.vue')['default']
     MediaGalleryField: typeof import('./Modules/Media/resources/js/components/MediaGalleryField.vue')['default']
     MediaMoveFolderDialog: typeof import('./Modules/Media/resources/js/components/MediaMoveFolderDialog.vue')['default']
-    MediaNavSidebar: typeof import('./Modules/Media/resources/js/components/library/MediaNavSidebar.vue')['default']
+    MediaNavSidebar: typeof import('./Modules/Media/resources/js/views/MediaNavSidebar.vue')['default']
     MediaPickerDialog: typeof import('./Modules/Media/resources/js/components/MediaPickerDialog.vue')['default']
     MediaSlotField: typeof import('./Modules/Media/resources/js/components/MediaSlotField.vue')['default']
     MediaUploadZone: typeof import('./Modules/Media/resources/js/components/MediaUploadZone.vue')['default']

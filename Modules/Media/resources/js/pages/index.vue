@@ -40,11 +40,11 @@ import { firstErrorMessage } from '@/utils/api'
 import AiGenerateImageDialog from '../components/AiGenerateImageDialog.vue'
 import GoogleDriveLogo from '../components/GoogleDriveLogo.vue'
 import MediaConfirmDialog from '../components/MediaConfirmDialog.vue'
-import MediaNavSidebar from '../components/library/MediaNavSidebar.vue'
 import MediaMoveFolderDialog from '../components/MediaMoveFolderDialog.vue'
 import { useMediaAssetStore } from '../stores/mediaAsset'
 import { extOf, fmtDate, fmtDuration, fmtSize, kindMeta, thumbOf } from '../utils/mediaFormat'
 import MediaDetailSidebar from '../views/MediaDetailSidebar.vue'
+import MediaNavSidebar from '../views/MediaNavSidebar.vue'
 
 definePage({
   meta: {

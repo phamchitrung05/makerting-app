@@ -25,8 +25,8 @@
 <script setup>
 import { ref } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
-import { fmtSize } from '../../utils/mediaFormat'
-import MediaFolderTreeItem from '../MediaFolderTreeItem.vue'
+import { fmtSize } from '../utils/mediaFormat'
+import MediaFolderTreeItem from '../components/MediaFolderTreeItem.vue'
 
 defineProps({
   quickFilters: {

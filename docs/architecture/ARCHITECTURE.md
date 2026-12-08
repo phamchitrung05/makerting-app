@@ -159,4 +159,4 @@ Hệ thống được tối ưu hóa cho đội ngũ nội bộ quản lý đồ
 - **Tên Module:** `PascalCase` (ví dụ `YoutubeIntelligence`, `SocialPublisher`).
 - **Namespace:** `Modules\<ModuleName>\...`
 - **Route API:** `/api/v1/admin/<kebab-case-module>/...` (ví dụ `/api/v1/admin/youtube-intelligence/channels`).
-- **Thư mục Frontend Vue:** `Modules/<ModuleName>/resources/js/` (chứa `pages/`, `views/`, `services/`, `stores/`, `navigation.js`).
+- **Thư mục Frontend Vue:** `Modules/<ModuleName>/resources/js/` (chứa `pages/`, `views/`, `components/`, `composables/`, `services/`, `stores/`, `utils/`, `navigation.js`). Với trang nhiều vùng/cột, tuân thủ chuẩn **Pinia làm trung gian (Single Source of Truth)** và quy tắc đặt tên tránh trùng Auto-Import tại [VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md](VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md#52-chuẩn-giao-tiếp-đa-vùng--quản-lý-state-bằng-pinia-bắt-buộc).
