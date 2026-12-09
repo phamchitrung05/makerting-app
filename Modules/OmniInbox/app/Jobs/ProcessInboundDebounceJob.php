@@ -37,7 +37,7 @@ class ProcessInboundDebounceJob implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $timeout = 180;
+    public int $timeout = 120;
 
     /**
      * CHỨC NĂNG: Khởi tạo job debounce, chỉ chạy sau commit DB và đẩy vào queue AI.

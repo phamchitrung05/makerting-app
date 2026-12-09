@@ -25,6 +25,10 @@ return [
         'rate_limit_per_min'  => (int) env('OMNI_INBOX_RATE_LIMIT_PER_MIN', 30),
     ],
 
+    'ai' => [
+        'timeout_seconds' => (int) env('OMNI_INBOX_AI_TIMEOUT_SECONDS', 45),
+    ],
+
     'facebook' => [
         'graph_version' => env('OMNI_INBOX_FB_GRAPH_VERSION', 'v21.0'),
         'graph_base_url' => env('OMNI_INBOX_FB_GRAPH_BASE', 'https://graph.facebook.com'),

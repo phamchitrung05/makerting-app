@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Services;
 use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
+use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
@@ -14,6 +15,7 @@ use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
+use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
@@ -175,6 +177,7 @@ class ConversationAiOrchestrator
             prompt: $prompt,
             context: $context,
             operation: $forceDraftOnly ? 'inbox_manual_draft' : 'inbox_auto_consult',
+            timeout: max(15, (int) config('omniinbox.ai.timeout_seconds', 45)),
         ));
 
         $replyText = trim($result->text);
@@ -287,7 +290,14 @@ class ConversationAiOrchestrator
 
         $preset = $this->presetRegistry->get(SalesConsultantPreset::CODE);
         if ($preset !== null) {
-            $this->presetSync->syncOne($preset, false);
+            $agent = $this->presetSync->syncOne($preset, false);
+            $tools = is_array($agent->enabled_tools_json) ? $agent->enabled_tools_json : [];
+            if (! in_array(UpdateContactInfoTool::KEY, $tools, true)) {
+                $tools[] = UpdateContactInfoTool::KEY;
+                $agent->forceFill([
+                    'enabled_tools_json' => array_values(array_unique($tools)),
+                ])->save();
+            }
         }
     }
 
@@ -377,6 +387,7 @@ class ConversationAiOrchestrator
             "- Kênh: {$channel->name} ({$channel->platform})",
             '- Khách hàng: ' . ($contact?->display_name ?? 'Khách'),
             '- SĐT: ' . ($contact?->phone ?: 'Chưa có') . ' | Email: ' . ($contact?->email ?: 'Chưa có'),
+            '- Địa chỉ: ' . ($contact?->address ?: 'Chưa có'),
             '- Ghi chú CRM: ' . ($contact?->notes ?: 'Không có'),
             '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
@@ -445,7 +456,7 @@ class ConversationAiOrchestrator
         }
         $sections[] = implode("\n", $transcriptLines);
 
-        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
+        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu khách có nhắn hoặc cập nhật SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
 
         return implode("\n\n", $sections);
     }
