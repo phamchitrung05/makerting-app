@@ -4,13 +4,12 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Cấu hình chung module Customer.
  * =====================================================================
- * Khai báo tiền tố mã khách hàng mặc định và cấu hình hiển thị danh sách
- * CRM nội bộ.
+ * Khai báo tên module và số bản ghi mặc định mỗi trang danh sách
+ * khách hàng.
  * =====================================================================
  */
 
 return [
-    'name'        => 'Customer',
-    'code_prefix' => env('CUSTOMER_CODE_PREFIX', 'KH'),
-    'per_page'    => 15,
+    'name'     => 'Customer',
+    'per_page' => 15,
 ];

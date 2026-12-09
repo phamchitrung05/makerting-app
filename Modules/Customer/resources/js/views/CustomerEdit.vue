@@ -1,21 +1,20 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Giao diện chỉnh sửa hồ sơ khách hàng & nhật ký chăm sóc.
+  CHỨC NĂNG FILE: Giao diện chỉnh sửa thông tin khách hàng.
   =====================================================================
 
-  Nạp chi tiết khách hàng theo `customerId` từ route params, hiển thị
-  `CustomerForm` ở chế độ `edit` và tích hợp `CustomerNotesPanel` ngay
-  trong cột phụ/dưới để tiện ghi chú khi cập nhật hồ sơ.
+  Nạp chi tiết khách hàng theo `customerId` từ route params và hiển thị
+  `CustomerForm` ở chế độ `edit`.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - loadDetail(): nạp `options` và chi tiết khách hàng từ API.
+  - loadDetail(): nạp chi tiết khách hàng từ API.
   - handleSubmit(payload): gọi `store.updateCustomer` và cập nhật lại state.
   - triggerSave(): kích hoạt submit của `CustomerForm` từ Page Header.
   - goBack(): quay về danh sách khách hàng.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : prop `customerId`.
-  - OUTPUT: Cập nhật hồ sơ khách hàng qua API và phản hồi snackbar.
+  - OUTPUT: Cập nhật khách hàng qua API và phản hồi snackbar.
   =====================================================================
 -->
 <script setup>
@@ -24,7 +23,6 @@ import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import CustomerForm from '../components/CustomerForm.vue'
-import CustomerNotesPanel from '../components/CustomerNotesPanel.vue'
 import { useCustomerStore } from '../stores/customer'
 
 const props = defineProps({
@@ -43,7 +41,7 @@ const formErrors = ref({})
 let detailController = null
 
 /**
- * CHỨC NĂNG: Tải options và chi tiết hồ sơ khách hàng theo `props.customerId`.
+ * CHỨC NĂNG: Tải chi tiết hồ sơ khách hàng theo `props.customerId`.
  * INPUT: không. OUTPUT: Promise<void>.
  */
 async function loadDetail() {
@@ -54,12 +52,7 @@ async function loadDetail() {
   loading.value = true
 
   try {
-    const [, detail] = await Promise.all([
-      store.fetchOptions(),
-      store.fetchCustomer(props.customerId, { signal: detailController.signal }),
-    ])
-
-    customer.value = detail
+    customer.value = await store.fetchCustomer(props.customerId, { signal: detailController.signal })
   } catch (error) {
     if (error?.name !== 'AbortError')
       snackbar.error(firstErrorMessage(error))
@@ -78,7 +71,7 @@ async function handleSubmit(payload) {
     const updated = await store.updateCustomer(props.customerId, payload)
 
     customer.value = { ...customer.value, ...updated }
-    snackbar.success('Đã cập nhật hồ sơ khách hàng')
+    snackbar.success('Đã cập nhật thông tin khách hàng')
   } catch (error) {
     formErrors.value = fieldErrors(error)
     snackbar.error(firstErrorMessage(error))
@@ -121,7 +114,7 @@ onBeforeUnmount(() => {
           {{ customer ? `Chỉnh sửa: ${customer.name}` : 'Chỉnh sửa khách hàng' }}
         </h4>
         <div class="text-body-1">
-          {{ customer ? `${customer.code} • ${customer.customer_type_label}` : 'Đang tải thông tin hồ sơ...' }}
+          {{ customer ? `ID #${customer.id}${customer.phone ? ` • ${customer.phone}` : ''}` : 'Đang tải thông tin khách hàng...' }}
         </div>
       </div>
 
@@ -164,26 +157,17 @@ onBeforeUnmount(() => {
       ref="formCompRef"
       mode="edit"
       :initial-data="customer"
-      :options="store.options || {}"
       :saving="store.saving"
       :errors="formErrors"
       @submit="handleSubmit"
-    >
-      <template #extra-left>
-        <CustomerNotesPanel
-          :customer-id="customer.id"
-          :initial-notes="customer.customer_notes || []"
-          :note-type-options="store.options?.note_types || []"
-        />
-      </template>
-    </CustomerForm>
+    />
 
     <VAlert
       v-else
       type="warning"
       variant="tonal"
     >
-      Không tìm thấy hồ sơ khách hàng được yêu cầu.
+      Không tìm thấy khách hàng được yêu cầu.
     </VAlert>
   </div>
 </template>

@@ -1,10 +1,10 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Giao diện tạo mới hồ sơ khách hàng CRM.
+  CHỨC NĂNG FILE: Giao diện tạo mới hồ sơ khách hàng.
   =====================================================================
 
   Hiển thị Page Header chuẩn Vuexy và nhúng `CustomerForm` ở chế độ `create`.
-  Sau khi lưu thành công, điều hướng tới trang chỉnh sửa/chi tiết khách hàng vừa tạo.
+  Sau khi lưu thành công, điều hướng tới trang chỉnh sửa khách hàng vừa tạo.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - handleSubmit(payload): gọi `store.createCustomer` và chuyển hướng.
@@ -17,7 +17,7 @@
   =====================================================================
 -->
 <script setup>
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
@@ -40,7 +40,7 @@ async function handleSubmit(payload) {
   try {
     const created = await store.createCustomer(payload)
 
-    snackbar.success('Đã tạo hồ sơ khách hàng mới')
+    snackbar.success('Đã tạo khách hàng mới')
     router.push({ name: 'admin-customer-customers-edit-id', params: { id: created.id } })
   } catch (error) {
     formErrors.value = fieldErrors(error)
@@ -63,14 +63,6 @@ function triggerSave() {
 function goBack() {
   router.push({ name: 'admin-customer-customers-list' })
 }
-
-onMounted(async () => {
-  try {
-    await store.fetchOptions()
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  }
-})
 </script>
 
 <template>
@@ -81,7 +73,7 @@ onMounted(async () => {
           Thêm khách hàng mới
         </h4>
         <div class="text-body-1">
-          Tạo hồ sơ khách hàng cá nhân hoặc doanh nghiệp mới vào hệ thống CRM
+          Nhập thông tin liên hệ, địa chỉ, ghi chú và đơn hàng gần nhất của khách hàng
         </div>
       </div>
 
@@ -109,7 +101,6 @@ onMounted(async () => {
     <CustomerForm
       ref="formCompRef"
       mode="create"
-      :options="store.options || {}"
       :saving="store.saving"
       :errors="formErrors"
       @submit="handleSubmit"

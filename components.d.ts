@@ -58,7 +58,6 @@ declare module 'vue' {
     CustomerEdit: typeof import('./Modules/Customer/resources/js/views/CustomerEdit.vue')['default']
     CustomerForm: typeof import('./Modules/Customer/resources/js/components/CustomerForm.vue')['default']
     CustomerList: typeof import('./Modules/Customer/resources/js/views/CustomerList.vue')['default']
-    CustomerNotesPanel: typeof import('./Modules/Customer/resources/js/components/CustomerNotesPanel.vue')['default']
     CustomizerSection: typeof import('./resources/js/@core/components/CustomizerSection.vue')['default']
     CustomRadios: typeof import('./resources/js/@core/components/app-form-elements/CustomRadios.vue')['default']
     CustomRadiosWithIcon: typeof import('./resources/js/@core/components/app-form-elements/CustomRadiosWithIcon.vue')['default']

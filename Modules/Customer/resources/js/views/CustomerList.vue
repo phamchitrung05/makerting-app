@@ -1,26 +1,25 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Giao diện danh sách & quản lý khách hàng CRM.
+  CHỨC NĂNG FILE: Giao diện danh sách & quản lý khách hàng.
   =====================================================================
 
   Hiển thị và điều phối danh sách khách hàng từ Backend `Modules/Customer`:
   - Page Header chuẩn Vuexy kèm nút CTA Thêm khách hàng.
-  - Hàng thẻ KPI tổng quan theo trạng thái (`all`, `lead`, `active`, `vip`, `trashed`).
-  - Thanh bộ lọc server-side: tìm kiếm (debounce 350ms), trạng thái, loại KH,
-  nguồn tiếp nhận, nhân viên phụ trách.
-  - Bảng `VDataTableServer` hỗ trợ sắp xếp, phân trang, xem chi tiết, sửa,
-  xóa mềm và khôi phục khách hàng đã xóa mềm.
+  - Hàng thẻ KPI tổng quan theo cờ `is_active` (`all`, `active`, `inactive`).
+  - Thanh bộ lọc server-side: tìm kiếm (debounce 350ms) và trạng thái.
+  - Bảng `VDataTableServer` hiển thị đầy đủ các cột: `name`, `phone`, `address`, `note`, `is_active`, `last_order`, `created_at` và thao tác chỉnh sửa / xóa bản ghi.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - loadCustomers(): gọi API lấy danh sách có AbortController hủy request cũ.
-  - resetFilters(): đặt lại toàn bộ bộ lọc và trang hiện tại.
-  - openConfirm(mode, item): mở dialog xác nhận xóa mềm hoặc khôi phục.
-  - confirmAction(): thực thi xóa mềm hoặc khôi phục khách hàng.
+  - resetFilters(): đặt lại bộ lọc và quay về trang 1.
+  - selectStatusCard(statusKey): lọc nhanh khi nhấn thẻ KPI.
+  - openConfirm(item): mở dialog xác nhận xóa khách hàng.
+  - confirmDelete(): gọi API xóa bản ghi và tải lại danh sách.
   - formatDateTime(iso): định dạng thời gian tiếng Việt.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Pinia store `useCustomerStore` và API `/v1/admin/customer/customers`.
-  - OUTPUT: Render bảng khách hàng CRM và điều hướng Create/Detail/Edit.
+  - OUTPUT: Render bảng khách hàng và điều hướng Create/Edit.
   =====================================================================
 -->
 <script setup>
@@ -36,11 +35,8 @@ const router = useRouter()
 const snackbar = useSnackbar()
 const store = useCustomerStore()
 
-const searchQuery = ref('')
-const statusFilter = ref('all')
-const typeFilter = ref('')
-const sourceFilter = ref('')
-const assignedFilter = ref(null)
+const searchQuery = shallowRef('')
+const statusFilter = shallowRef('all')
 
 const tableOptions = ref({
   page: 1,
@@ -49,7 +45,6 @@ const tableOptions = ref({
 })
 
 const confirmDialog = shallowRef(false)
-const confirmMode = shallowRef('delete')
 const targetCustomer = ref(null)
 const actionBusy = shallowRef(false)
 
@@ -58,11 +53,12 @@ let searchDebounceTimer = null
 
 const headers = [
   { title: 'Khách hàng', key: 'name' },
-  { title: 'Liên hệ', key: 'phone', sortable: false },
-  { title: 'Loại & Nguồn', key: 'customer_type', sortable: false },
-  { title: 'Phụ trách', key: 'assigned_user', sortable: false },
-  { title: 'Trạng thái', key: 'status' },
-  { title: 'Liên hệ gần nhất', key: 'last_contacted_at' },
+  { title: 'Số điện thoại', key: 'phone' },
+  { title: 'Địa chỉ', key: 'address', sortable: false },
+  { title: 'Ghi chú', key: 'note', sortable: false },
+  { title: 'Trạng thái', key: 'is_active' },
+  { title: 'Đơn gần nhất', key: 'last_order' },
+  { title: 'Ngày tạo', key: 'created_at' },
   { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
 ]
 
@@ -75,54 +71,30 @@ const kpiCards = computed(() => [
     color: 'primary',
   },
   {
-    key: 'lead',
-    label: 'Tiềm năng',
-    value: store.statusCounts.lead,
-    icon: 'tabler-sparkles',
-    color: 'info',
-  },
-  {
     key: 'active',
-    label: 'Đang giao dịch',
+    label: 'Đang hoạt động',
     value: store.statusCounts.active,
     icon: 'tabler-user-check',
     color: 'success',
   },
   {
-    key: 'vip',
-    label: 'Khách VIP',
-    value: store.statusCounts.vip,
-    icon: 'tabler-crown',
-    color: 'warning',
+    key: 'inactive',
+    label: 'Ngưng hoạt động',
+    value: store.statusCounts.inactive,
+    icon: 'tabler-user-off',
+    color: 'secondary',
   },
 ])
 
-const statusFilterItems = computed(() => [
+const statusFilterItems = [
   { title: 'Tất cả trạng thái', value: 'all' },
-  ...(store.options?.statuses || []).map(item => ({ title: item.label, value: item.value })),
-  { title: `Đã xóa (${store.statusCounts.trashed || 0})`, value: 'trashed' },
-])
-
-const typeFilterItems = computed(() => [
-  { title: 'Tất cả loại KH', value: '' },
-  ...(store.options?.customer_types || []).map(item => ({ title: item.label, value: item.value })),
-])
-
-const sourceFilterItems = computed(() => [
-  { title: 'Tất cả nguồn', value: '' },
-  ...(store.options?.sources || []).map(item => ({ title: item.label, value: item.value })),
-])
-
-const userFilterItems = computed(() =>
-  (store.options?.users || []).map(u => ({ title: u.name, value: u.id })),
-)
-
-const isTrashedView = computed(() => statusFilter.value === 'trashed')
+  { title: 'Đang hoạt động', value: 'active' },
+  { title: 'Ngưng hoạt động', value: 'inactive' },
+]
 
 /**
  * CHỨC NĂNG: Tải danh sách khách hàng phân trang từ API theo bộ lọc hiện tại.
- * INPUT: không (đọc state bộ lọc và `tableOptions`).
- * OUTPUT: Promise<void>.
+ * INPUT: không. OUTPUT: Promise<void>.
  */
 async function loadCustomers() {
   if (listController)
@@ -131,15 +103,18 @@ async function loadCustomers() {
   listController = new AbortController()
 
   const sortItem = tableOptions.value.sortBy?.[0]
+  let isActiveParam
+
+  if (statusFilter.value === 'active')
+    isActiveParam = 1
+  else if (statusFilter.value === 'inactive')
+    isActiveParam = 0
 
   try {
     await store.fetchCustomers(
       {
         search: searchQuery.value.trim() || undefined,
-        status: statusFilter.value !== 'all' ? statusFilter.value : undefined,
-        customer_type: typeFilter.value || undefined,
-        source: sourceFilter.value || undefined,
-        assigned_user_id: assignedFilter.value || undefined,
+        is_active: isActiveParam,
         page: tableOptions.value.page,
         itemsPerPage: tableOptions.value.itemsPerPage,
         sortBy: sortItem?.key || 'id',
@@ -160,9 +135,6 @@ async function loadCustomers() {
 function resetFilters() {
   searchQuery.value = ''
   statusFilter.value = 'all'
-  typeFilter.value = ''
-  sourceFilter.value = ''
-  assignedFilter.value = null
   tableOptions.value.page = 1
 }
 
@@ -175,33 +147,26 @@ function selectStatusCard(statusKey) {
 }
 
 /**
- * CHỨC NĂNG: Mở dialog xác nhận xóa mềm hoặc khôi phục khách hàng.
- * INPUT: mode ('delete' | 'restore'), item (Object). OUTPUT: void.
+ * CHỨC NĂNG: Mở dialog xác nhận xóa khách hàng.
+ * INPUT: item (Object). OUTPUT: void.
  */
-function openConfirm(mode, item) {
-  confirmMode.value = mode
+function openConfirm(item) {
   targetCustomer.value = item
   confirmDialog.value = true
 }
 
 /**
- * CHỨC NĂNG: Thực thi xóa mềm hoặc khôi phục khách hàng đang chọn.
+ * CHỨC NĂNG: Thực thi xóa khách hàng đang chọn.
  * INPUT: không. OUTPUT: Promise<void>.
  */
-async function confirmAction() {
+async function confirmDelete() {
   if (!targetCustomer.value)
     return
 
   actionBusy.value = true
   try {
-    if (confirmMode.value === 'restore') {
-      await store.restoreCustomer(targetCustomer.value.id)
-      snackbar.success('Đã khôi phục hồ sơ khách hàng')
-    } else {
-      await store.deleteCustomer(targetCustomer.value.id)
-      snackbar.success('Đã chuyển khách hàng vào thùng rác')
-    }
-
+    await store.deleteCustomer(targetCustomer.value.id)
+    snackbar.success('Đã xóa khách hàng')
     confirmDialog.value = false
     await loadCustomers()
   } catch (error) {
@@ -212,7 +177,7 @@ async function confirmAction() {
 }
 
 /**
- * CHỨC NĂNG: Lấy 1-2 ký tự viết tắt làm avatar dự phòng khi khách chưa có ảnh.
+ * CHỨC NĂNG: Lấy 1-2 ký tự viết tắt làm avatar chữ cho khách hàng.
  * INPUT: name (string). OUTPUT: string.
  */
 function initials(name) {
@@ -243,7 +208,7 @@ function formatDateTime(iso) {
   }).format(date)
 }
 
-watch([statusFilter, typeFilter, sourceFilter, assignedFilter], () => {
+watch(statusFilter, () => {
   tableOptions.value.page = 1
   loadCustomers()
 })
@@ -256,14 +221,8 @@ watch(searchQuery, () => {
   }, 350)
 })
 
-onMounted(async () => {
-  try {
-    await store.fetchOptions()
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  }
-
-  await loadCustomers()
+onMounted(() => {
+  loadCustomers()
 })
 
 onBeforeUnmount(() => {
@@ -281,7 +240,7 @@ onBeforeUnmount(() => {
           Quản lý khách hàng
         </h4>
         <div class="text-body-1">
-          Theo dõi hồ sơ CRM, phân nhóm khách hàng và nhật ký chăm sóc
+          Danh sách khách hàng, địa chỉ liên hệ, ghi chú và thời gian đặt đơn gần nhất
         </div>
       </div>
 
@@ -297,14 +256,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Hàng thẻ KPI theo trạng thái -->
+    <!-- Hàng thẻ KPI theo trạng thái hoạt động -->
     <VRow class="mb-6">
       <VCol
         v-for="card in kpiCards"
         :key="card.key"
         cols="12"
-        sm="6"
-        md="3"
+        sm="4"
       >
         <VCard
           class="cursor-pointer"
@@ -335,18 +293,18 @@ onBeforeUnmount(() => {
       </VCol>
     </VRow>
 
-    <!-- Bảng bộ lọc và danh sách khách hàng -->
+    <!-- Bộ lọc và bảng danh sách khách hàng -->
     <VCard class="mb-6">
       <VCardText>
-        <VRow>
+        <VRow align="end">
           <VCol
             cols="12"
-            md="4"
+            md="6"
           >
             <AppTextField
               v-model="searchQuery"
               label="Tìm kiếm"
-              placeholder="Tên, mã KH, SĐT, email, công ty, MST..."
+              placeholder="Tên khách hàng, SĐT, địa chỉ, ghi chú..."
               prepend-inner-icon="tabler-search"
               clearable
             />
@@ -355,7 +313,7 @@ onBeforeUnmount(() => {
           <VCol
             cols="12"
             sm="6"
-            md="2"
+            md="3"
           >
             <AppSelect
               v-model="statusFilter"
@@ -367,52 +325,19 @@ onBeforeUnmount(() => {
           <VCol
             cols="12"
             sm="6"
-            md="2"
+            md="3"
+            class="d-flex justify-md-end"
           >
-            <AppSelect
-              v-model="typeFilter"
-              label="Loại khách"
-              :items="typeFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="sourceFilter"
-              label="Nguồn"
-              :items="sourceFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="assignedFilter"
-              label="Phụ trách"
-              :items="userFilterItems"
-              clearable
-              placeholder="Tất cả"
-            />
+            <VBtn
+              variant="tonal"
+              color="secondary"
+              prepend-icon="tabler-filter-off"
+              @click="resetFilters"
+            >
+              Đặt lại bộ lọc
+            </VBtn>
           </VCol>
         </VRow>
-
-        <div class="d-flex justify-end mt-4">
-          <VBtn
-            variant="tonal"
-            color="secondary"
-            prepend-icon="tabler-filter-off"
-            @click="resetFilters"
-          >
-            Đặt lại bộ lọc
-          </VBtn>
-        </div>
       </VCardText>
 
       <VDivider />
@@ -431,20 +356,11 @@ onBeforeUnmount(() => {
         <template #item.name="{ item }">
           <div class="d-flex align-center gap-3 py-2">
             <VAvatar
-              size="38"
+              size="36"
               color="primary"
               variant="tonal"
             >
-              <VImg
-                v-if="item.avatar_media?.thumb_url || item.avatar_media?.url"
-                :src="item.avatar_media.thumb_url || item.avatar_media.url"
-                :alt="item.name"
-                cover
-              />
-              <span
-                v-else
-                class="text-body-2 font-weight-medium"
-              >
+              <span class="text-body-2 font-weight-medium">
                 {{ initials(item.name) }}
               </span>
             </VAvatar>
@@ -456,98 +372,72 @@ onBeforeUnmount(() => {
               >
                 {{ item.name }}
               </RouterLink>
-              <div class="text-caption text-medium-emphasis">
-                {{ item.code }}
-                <span v-if="item.company_name"> • {{ item.company_name }}</span>
-              </div>
+              <span class="text-caption text-medium-emphasis">
+                #{{ item.id }}
+              </span>
             </div>
           </div>
         </template>
 
         <template #item.phone="{ item }">
-          <div class="d-flex flex-column">
-            <span class="text-body-2">{{ item.phone || '—' }}</span>
-            <span class="text-caption text-medium-emphasis">{{ item.email || '—' }}</span>
-          </div>
+          <span class="text-body-2">{{ item.phone || '—' }}</span>
         </template>
 
-        <template #item.customer_type="{ item }">
-          <div class="d-flex flex-column gap-1">
-            <span class="text-body-2">{{ item.customer_type_label }}</span>
-            <span class="text-caption text-medium-emphasis">{{ item.source_label }}</span>
-          </div>
+        <template #item.address="{ item }">
+          <span class="text-body-2 customer-cell-truncate">
+            {{ item.address || '—' }}
+          </span>
         </template>
 
-        <template #item.assigned_user="{ item }">
-          <div class="d-flex flex-column">
-            <span class="text-body-2">{{ item.assigned_user?.name || 'Chưa phân công' }}</span>
-            <span
-              v-if="item.channel_group"
-              class="text-caption text-medium-emphasis"
-            >
-              {{ item.channel_group.name }}
-            </span>
-          </div>
+        <template #item.note="{ item }">
+          <span class="text-body-2 customer-cell-truncate">
+            {{ item.note || '—' }}
+          </span>
         </template>
 
-        <template #item.status="{ item }">
+        <template #item.is_active="{ item }">
           <VChip
             size="small"
-            :color="item.status_color || 'secondary'"
+            :color="item.is_active ? 'success' : 'secondary'"
             variant="tonal"
             label
           >
-            {{ item.status_label }}
+            {{ item.is_active ? 'Đang hoạt động' : 'Ngưng hoạt động' }}
           </VChip>
         </template>
 
-        <template #item.last_contacted_at="{ item }">
-          <div class="d-flex flex-column">
-            <span class="text-body-2">{{ formatDateTime(item.last_contacted_at) }}</span>
-            <span class="text-caption text-medium-emphasis">
-              {{ item.customer_notes_count || 0 }} ghi chú
-            </span>
-          </div>
+        <template #item.last_order="{ item }">
+          <span class="text-body-2">{{ formatDateTime(item.last_order) }}</span>
+        </template>
+
+        <template #item.created_at="{ item }">
+          <span class="text-body-2">{{ formatDateTime(item.created_at) }}</span>
         </template>
 
         <template #item.actions="{ item }">
           <div class="d-flex justify-end gap-1">
-            <template v-if="!isTrashedView">
-              <IconBtn
-                size="small"
-                :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.id } }"
-                aria-label="Xem và chỉnh sửa khách hàng"
-              >
-                <VIcon icon="tabler-edit" />
-                <VTooltip activator="parent">
-                  Xem / Chỉnh sửa
-                </VTooltip>
-              </IconBtn>
+            <IconBtn
+              size="small"
+              :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.id } }"
+              aria-label="Chỉnh sửa khách hàng"
+            >
+              <VIcon icon="tabler-edit" />
+              <VTooltip activator="parent">
+                Chỉnh sửa
+              </VTooltip>
+            </IconBtn>
 
-              <IconBtn
-                size="small"
-                color="error"
-                aria-label="Xóa khách hàng"
-                @click="openConfirm('delete', item)"
-              >
-                <VIcon icon="tabler-trash" />
-                <VTooltip activator="parent">
-                  Xóa mềm
-                </VTooltip>
-              </IconBtn>
-            </template>
-
-            <template v-else>
-              <VBtn
-                size="small"
-                variant="tonal"
-                color="success"
-                prepend-icon="tabler-restore"
-                @click="openConfirm('restore', item)"
-              >
-                Khôi phục
-              </VBtn>
-            </template>
+            <IconBtn
+              size="small"
+              color="error"
+              aria-label="Xóa khách hàng"
+              @click="openConfirm(item)"
+            >
+              <VIcon icon="tabler-trash" />
+              <VTooltip activator="parent">
+                Xóa khách hàng
+              </VTooltip>
+            </IconBtn>
           </div>
         </template>
       </VDataTableServer>
@@ -555,15 +445,23 @@ onBeforeUnmount(() => {
 
     <CustomerConfirmDialog
       v-model="confirmDialog"
-      :title="confirmMode === 'restore' ? 'Khôi phục khách hàng' : 'Xóa mềm khách hàng'"
-      :subtitle="targetCustomer ? `${targetCustomer.code} — ${targetCustomer.name}` : ''"
-      :message="confirmMode === 'restore'
-        ? `Bạn có muốn khôi phục hồ sơ khách hàng ${targetCustomer?.name || ''}?`
-        : `Hồ sơ khách hàng ${targetCustomer?.name || ''} sẽ được chuyển vào mục Đã xóa và có thể khôi phục lại sau.`"
-      :confirm-label="confirmMode === 'restore' ? 'Khôi phục' : 'Xóa khách hàng'"
-      :confirm-color="confirmMode === 'restore' ? 'success' : 'error'"
+      title="Xóa khách hàng"
+      :subtitle="targetCustomer ? `#${targetCustomer.id} — ${targetCustomer.name}` : ''"
+      :message="`Bạn có chắc chắn muốn xóa khách hàng ${targetCustomer?.name || ''}? Thao tác này không thể hoàn tác.`"
+      confirm-label="Xóa khách hàng"
+      confirm-color="error"
       :loading="actionBusy"
-      @confirm="confirmAction"
+      @confirm="confirmDelete"
     />
   </div>
 </template>
+
+<style scoped>
+.customer-cell-truncate {
+  display: inline-block;
+  max-inline-size: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

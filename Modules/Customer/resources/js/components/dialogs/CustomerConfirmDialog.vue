@@ -1,10 +1,10 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Dialog xác nhận thao tác (xóa mềm / khôi phục) cho Customer.
+  CHỨC NĂNG FILE: Dialog xác nhận thao tác xóa khách hàng.
   =====================================================================
 
-  Dùng khung 3 vùng bắt buộc `AppDialogLayout` để xác nhận xóa mềm hoặc
-  khôi phục hồ sơ khách hàng mà không chặn cuộn trang.
+  Dùng khung 3 vùng bắt buộc `AppDialogLayout` để xác nhận xóa bản ghi
+  khách hàng mà không chặn cuộn trang.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - closeDialog(): đóng dialog nếu không đang xử lý API.

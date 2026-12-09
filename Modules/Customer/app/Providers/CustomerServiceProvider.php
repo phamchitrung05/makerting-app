@@ -4,7 +4,6 @@ namespace Modules\Customer\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Register\RegisterCore;
-use Modules\Customer\Register\RegisterMedia;
 use Modules\Customer\Services\CustomerService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -13,9 +12,9 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
  * CHỨC NĂNG FILE: Service Provider khởi động của module Customer.
  * =====================================================================
  *
- * Quản lý hồ sơ khách hàng CRM, phân loại qua Taxonomy, ảnh đại diện qua
- * Media và nhật ký chăm sóc nội bộ. Toàn bộ việc đăng ký sang các module
- * nền tảng được tách vào `app/Register/` theo `ModuleRegistrarContract`.
+ * Quản lý hồ sơ khách hàng theo bảng `customers` (8 cột chuẩn hóa) và
+ * đăng ký bộ quyền truy cập sang `PermissionRegistry` thông qua lớp
+ * `RegisterCore` trong `app/Register/`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - register(): đăng ký `CustomerService` và các provider con của module.
@@ -23,7 +22,7 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : cấu hình từ `module.json` và `$name`/`$nameLower`.
- * - OUTPUT: nạp routes, migrations, config và tích hợp Registry lúc boot.
+ * - OUTPUT: nạp routes, migrations, config và đăng ký quyền lúc boot.
  * =====================================================================
  */
 class CustomerServiceProvider extends ModuleServiceProvider
@@ -55,7 +54,6 @@ class CustomerServiceProvider extends ModuleServiceProvider
      */
     protected array $registrars = [
         RegisterCore::class,
-        RegisterMedia::class,
     ];
 
     /**
@@ -92,8 +90,7 @@ class CustomerServiceProvider extends ModuleServiceProvider
      * - void.
      *
      * SIDE EFFECT:
-     * - Đăng ký Taxonomy scope `'customer'`, bộ quyền vào `PermissionRegistry`
-     *   và slot `'customer.avatar'` vào `MediaSlotRegistry`.
+     * - Đăng ký bộ quyền `customer.*` vào `PermissionRegistry`.
      * =====================================================================
      */
     public function boot(): void

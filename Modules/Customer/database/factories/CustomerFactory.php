@@ -3,22 +3,23 @@
 namespace Modules\Customer\Database\Factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Modules\Customer\Enums\CustomerSource;
-use Modules\Customer\Enums\CustomerStatus;
-use Modules\Customer\Enums\CustomerType;
 use Modules\Customer\Models\Customer;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Factory sinh dữ liệu mẫu cho model `Customer`.
+ * CHỨC NĂNG FILE: Factory sinh dữ liệu mẫu `Customer` cho test & seeder.
  * =====================================================================
  *
+ * Sinh đầy đủ 7 cột dữ liệu đầu vào (`name`, `phone`, `address`, `note`,
+ * `is_active`, `last_order`, `created_at`) khớp với bảng `customers` 8 cột.
+ *
  * CÁC HÀM/METHOD TRONG FILE:
- * - definition(): sinh thông tin khách hàng hợp lệ phục vụ test và seeder.
+ * - definition(): dữ liệu mặc định khách hàng đang hoạt động.
+ * - inactive(): state khách hàng ngưng hoạt động (`is_active = false`).
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Faker generator mặc định của Laravel Factory.
- * - OUTPUT: Mảng thuộc tính tạo bản ghi `Customer`.
+ * - INPUT : Factory state overrides.
+ * - OUTPUT: Instance `Customer` hợp lệ.
  * =====================================================================
  */
 class CustomerFactory extends Factory
@@ -27,7 +28,7 @@ class CustomerFactory extends Factory
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Định nghĩa tập thuộc tính mặc định cho `Customer` giả lập.
+     * CHỨC NĂNG: Định nghĩa thuộc tính mặc định cho bản ghi `Customer`.
      * =====================================================================
      *
      * INPUT: không. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
@@ -35,24 +36,29 @@ class CustomerFactory extends Factory
      */
     public function definition(): array
     {
-        $type = $this->faker->randomElement(CustomerType::values());
-        $isBusiness = $type === CustomerType::Business->value;
-
         return [
-            'code'              => 'KH-' . strtoupper($this->faker->unique()->bothify('######')),
-            'customer_type'     => $type,
-            'name'              => $this->faker->name(),
-            'company_name'      => $isBusiness ? $this->faker->company() : null,
-            'tax_code'          => $isBusiness ? $this->faker->numerify('010#######') : null,
-            'phone'             => $this->faker->numerify('09########'),
-            'email'             => $this->faker->unique()->safeEmail(),
-            'address'           => $this->faker->streetAddress(),
-            'city'              => $this->faker->city(),
-            'source'            => $this->faker->randomElement(CustomerSource::values()),
-            'status'            => $this->faker->randomElement(CustomerStatus::values()),
-            'gender'            => $this->faker->randomElement(['male', 'female', 'other']),
-            'notes'             => $this->faker->optional()->sentence(),
-            'last_contacted_at' => $this->faker->optional()->dateTimeBetween('-30 days', 'now'),
+            'name'       => fake()->name(),
+            'phone'      => '09' . fake()->numerify('########'),
+            'address'    => fake()->optional(0.8)->address(),
+            'note'       => fake()->optional(0.5)->sentence(),
+            'is_active'  => true,
+            'last_order' => fake()->optional(0.4)->dateTimeBetween('-60 days', 'now'),
+            'created_at' => now(),
         ];
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: State khách hàng đang tạm ngưng (`is_active = false`).
+     * =====================================================================
+     *
+     * INPUT: không. OUTPUT: static. SIDE EFFECT: không.
+     * =====================================================================
+     */
+    public function inactive(): static
+    {
+        return $this->state(fn () => [
+            'is_active' => false,
+        ]);
     }
 }
