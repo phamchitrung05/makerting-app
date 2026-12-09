@@ -31,12 +31,13 @@ const REALTIME_EVENTS = [
  * INPUT: không. OUTPUT: { key, host, port, scheme, forceTLS }.
  */
 function resolveReverbConfig() {
-  const key = (import.meta.env.VITE_REVERB_APP_KEY || '').trim()
+  const runtime = typeof window !== 'undefined' && window.__REVERB_CONFIG__ ? window.__REVERB_CONFIG__ : {}
+  const key = String(runtime.key || import.meta.env.VITE_REVERB_APP_KEY || '').trim()
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
-  const scheme = (import.meta.env.VITE_REVERB_SCHEME || (isHttps ? 'https' : 'http')).trim()
-  const host = (import.meta.env.VITE_REVERB_HOST || (typeof window !== 'undefined' ? window.location.hostname : 'localhost')).trim()
+  const scheme = String(runtime.scheme || import.meta.env.VITE_REVERB_SCHEME || (isHttps ? 'https' : 'http')).trim()
+  const host = String(runtime.host || import.meta.env.VITE_REVERB_HOST || (typeof window !== 'undefined' ? window.location.hostname : 'localhost')).trim()
   const defaultPort = scheme === 'https' ? 443 : 80
-  const port = Number(import.meta.env.VITE_REVERB_PORT || defaultPort)
+  const port = Number(runtime.port || import.meta.env.VITE_REVERB_PORT || defaultPort)
 
   return {
     key,

@@ -10,6 +10,18 @@
   @endforeach
   <title>Vuexy - Vuejs Admin Dashboard Template</title>
   <link rel="stylesheet" type="text/css" href="{{ asset('loader.css') }}" />
+  @php
+    $reverbApp = config('reverb.apps.apps.0', []);
+    $reverbClientConfig = [
+      'key' => $reverbApp['key'] ?? null,
+      'host' => $reverbApp['options']['host'] ?? null,
+      'port' => $reverbApp['options']['port'] ?? null,
+      'scheme' => $reverbApp['options']['scheme'] ?? null,
+    ];
+  @endphp
+  <script>
+    window.__REVERB_CONFIG__ = @json($reverbClientConfig);
+  </script>
   @vite(['resources/js/main.js'])
 </head>
 
