@@ -291,12 +291,14 @@ class ConversationAiOrchestrator
         $preset = $this->presetRegistry->get(SalesConsultantPreset::CODE);
         if ($preset !== null) {
             $agent = $this->presetSync->syncOne($preset, false);
-            $tools = is_array($agent->enabled_tools_json) ? $agent->enabled_tools_json : [];
-            if (! in_array(UpdateContactInfoTool::KEY, $tools, true)) {
-                $tools[] = UpdateContactInfoTool::KEY;
-                $agent->forceFill([
-                    'enabled_tools_json' => array_values(array_unique($tools)),
-                ])->save();
+            if (class_exists(UpdateContactInfoTool::class)) {
+                $tools = is_array($agent->enabled_tools_json) ? $agent->enabled_tools_json : [];
+                if (! in_array(UpdateContactInfoTool::KEY, $tools, true)) {
+                    $tools[] = UpdateContactInfoTool::KEY;
+                    $agent->forceFill([
+                        'enabled_tools_json' => array_values(array_unique($tools)),
+                    ])->save();
+                }
             }
         }
     }
@@ -456,7 +458,11 @@ class ConversationAiOrchestrator
         }
         $sections[] = implode("\n", $transcriptLines);
 
-        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu khách có nhắn hoặc cập nhật SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
+        $updateContactHint = class_exists(UpdateContactInfoTool::class)
+            ? ' Nếu khách có nhắn hoặc cập nhật SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.'
+            : '';
+
+        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
 
         return implode("\n\n", $sections);
     }
