@@ -23,6 +23,7 @@ use Modules\OmniInbox\Http\Resources\InboxMessageResource;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\ConversationGroupingService;
 use Modules\OmniInbox\Services\ConversationMediaService;
 
 /**
@@ -49,6 +50,14 @@ use Modules\OmniInbox\Services\ConversationMediaService;
 class ConversationController extends Controller
 {
     /**
+     * CHỨC NĂNG: Inject service gộp hội thoại đa nền tảng theo SĐT chuẩn hóa.
+     * INPUT: ConversationGroupingService $grouping. OUTPUT: instance controller.
+     */
+    public function __construct(
+        protected readonly ConversationGroupingService $grouping,
+    ) {}
+
+    /**
      * =====================================================================
      * CHỨC NĂNG: Lấy danh sách hội thoại phân trang kèm bộ lọc và thống kê nhanh.
      * =====================================================================
@@ -64,48 +73,30 @@ class ConversationController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = InboxConversation::query()
-            ->with(['channel', 'contact', 'tags']);
-
-        if ($channelId = $request->query('channel_id')) {
-            $query->where('inbox_channel_id', (int) $channelId);
-        }
-        if ($platform = trim((string) $request->query('platform', ''))) {
-            $query->whereHas('channel', static fn ($q) => $q->where('platform', $platform));
-        }
-        if ($status = trim((string) $request->query('status', ''))) {
-            $query->where('status', $status);
-        }
-        if ($aiMode = trim((string) $request->query('ai_mode', ''))) {
-            $query->where('ai_mode', $aiMode);
-        }
-        if ($request->boolean('unread_only')) {
-            $query->where('unread_count', '>', 0);
-        }
-        if ($request->boolean('attention_only')) {
-            $query->where('needs_human_attention', true);
-        }
-        if ($search = $request->query('search')) {
-            $query->search((string) $search);
-        }
-
+        $channelId = $request->query('channel_id') ? (int) $request->query('channel_id') : null;
         $perPage = min(50, max(10, (int) $request->query('per_page', 25)));
-        $paginator = $query
-            ->orderByDesc('last_message_at')
-            ->orderByDesc('id')
-            ->paginate($perPage);
+        $page = max(1, (int) $request->query('page', 1));
 
-        $unreadTotal = (int) InboxConversation::query()->sum('unread_count');
-        $attentionTotal = (int) InboxConversation::query()->where('needs_human_attention', true)->count();
+        $grouped = $this->grouping->paginateGrouped([
+            'channel_id'     => $channelId,
+            'platform'       => $request->query('platform', ''),
+            'status'         => $request->query('status', ''),
+            'ai_mode'        => $request->query('ai_mode', ''),
+            'unread_only'    => $request->boolean('unread_only'),
+            'attention_only' => $request->boolean('attention_only'),
+            'search'         => $request->query('search', ''),
+        ], $perPage, $page);
+
+        $statsBase = InboxConversation::query();
+        if ($channelId !== null && $channelId > 0) {
+            $statsBase->where('inbox_channel_id', $channelId);
+        }
+        $unreadTotal = (int) (clone $statsBase)->sum('unread_count');
+        $attentionTotal = (int) (clone $statsBase)->where('needs_human_attention', true)->count();
 
         return BaseResponse::success([
-            'items' => InboxConversationResource::collection($paginator->getCollection())->resolve($request),
-            'meta'  => [
-                'current_page' => $paginator->currentPage(),
-                'last_page'    => $paginator->lastPage(),
-                'per_page'     => $paginator->perPage(),
-                'total'        => $paginator->total(),
-            ],
+            'items' => InboxConversationResource::collection($grouped['items'])->resolve($request),
+            'meta'  => $grouped['meta'],
             'stats' => [
                 'unread_total'    => $unreadTotal,
                 'attention_total' => $attentionTotal,
@@ -141,6 +132,8 @@ class ConversationController extends Controller
             'tags',
             'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
         ]);
+
+        $this->grouping->attachGroupMetadata($conversation);
 
         return BaseResponse::success(
             (new InboxConversationResource($conversation))->resolve($request),
@@ -220,6 +213,8 @@ class ConversationController extends Controller
                 'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
             ]);
         });
+
+        $this->grouping->attachGroupMetadata($updated);
 
         ConversationUpdated::dispatch($updated, null, 'staff_updated');
 

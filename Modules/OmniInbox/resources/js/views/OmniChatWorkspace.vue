@@ -115,6 +115,7 @@ const {
             :message-input="messageInput"
             :sending="store.sending"
             :ai-generating="store.aiGenerating"
+            :loading="store.activeLoading"
             :quick-replies="CHAT_QUICK_REPLIES"
             :ai-smart-replies="activeAiSmartReplies"
             :agent-avatar="currentAgentAvatar"
@@ -128,6 +129,7 @@ const {
             @discard-ai-draft="handleDiscardAiDraft"
             @update-status="updateConversationStatus"
             @update-ai-mode="updateConversationAiMode"
+            @switch-channel="selectConversation"
             @connect-channel="goToChannels"
             @open-composer-media="openMediaPicker('send')"
           />

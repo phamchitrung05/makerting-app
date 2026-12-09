@@ -27,6 +27,7 @@ use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
+use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
@@ -36,11 +37,14 @@ use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\ConversationEscalated;
+use Modules\OmniInbox\Events\ConversationUpdated;
+use Modules\OmniInbox\Events\InboxRealtimeBroadcast;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\OmniInbox\Services\ContactPhoneNormalizerService;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
@@ -244,6 +248,7 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertNotNull($toolRegistry->get(GetConversationContextTool::KEY));
         $this->assertNotNull($toolRegistry->get(SearchApprovedQaTool::KEY));
         $this->assertNotNull($toolRegistry->get(EscalateToStaffTool::KEY));
+        $this->assertNotNull($toolRegistry->get(UpdateContactInfoTool::KEY));
         $this->assertNotNull($skillRegistry->get(SalesConsultationSkill::CODE));
         $this->assertNotNull($presetRegistry->get(SalesConsultantPreset::CODE));
 
@@ -261,6 +266,7 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertNotNull($agent);
         $this->assertSame(AiAgent::SCOPE_OMNI_INBOX, $agent->module_scope);
         $this->assertContains(GetConversationContextTool::KEY, $agent->enabled_tools_json);
+        $this->assertContains(UpdateContactInfoTool::KEY, $agent->enabled_tools_json);
         $this->assertContains('writing_style.get_dna', $agent->enabled_tools_json);
         $this->assertContains('visual_style.get_dna', $agent->enabled_tools_json);
         $this->assertContains('media.generate_image', $agent->enabled_tools_json);
@@ -686,5 +692,431 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertCount(1, $attachments);
         $this->assertSame('image', $attachments[0]['type']);
         $this->assertSame('https://malibuprint.cloud/media/999999/mau-logo-sam-coffee.png', $attachments[0]['url']);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `UpdateContactInfoTool` cập nhật SĐT, địa chỉ, ghi chú vào `inbox_contacts`
+     * và không ghi đè dữ liệu cũ bằng chuỗi rỗng hay trùng lặp ghi chú.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_update_contact_info_tool_updates_inbox_contact_safely_and_broadcasts(): void
+    {
+        Event::fake([ConversationUpdated::class]);
+
+        $channel = InboxChannel::query()->create([
+            'code'     => 'fb-update-contact-test',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'FB Update Contact',
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_CONTACT_1',
+            'display_name'     => 'Anh Nam',
+            'notes'            => 'Quan tâm hộp giấy',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+        ]);
+
+        $ctx = new \Modules\AiAgentStudio\DTOs\AgentExecutionContext(
+            variables: ['inbox_conversation_id' => $conversation->id],
+        );
+
+        $res = json_decode(app(UpdateContactInfoTool::class)->execute([
+            'phone'   => '0909 111 222',
+            'address' => "123 Lê Lợi,\n Q.1, TP.HCM",
+            'email'   => '',
+            'notes'   => 'Giao giờ hành chính',
+        ], $ctx), true);
+
+        $this->assertTrue($res['ok']);
+        $this->assertSame(['phone', 'address', 'notes'], $res['updated_fields']);
+
+        $freshContact = $contact->fresh();
+        $this->assertSame('0909111222', $freshContact->phone);
+        $this->assertSame('0909111222', $freshContact->phone_normalized);
+        $this->assertSame('123 Lê Lợi, Q.1, TP.HCM', $freshContact->address);
+        $this->assertSame('Anh Nam', $freshContact->display_name);
+        $this->assertNull($freshContact->email);
+        $this->assertSame("Quan tâm hộp giấy\nGiao giờ hành chính", $freshContact->notes);
+
+        Event::assertDispatched(ConversationUpdated::class, static fn (ConversationUpdated $event): bool => $event->conversation->id === $conversation->id && $event->reason === 'ai_updated_contact');
+
+        // Gọi lại với field rỗng / invalid / ghi chú trùng -> không làm mất dữ liệu đang có
+        $noopRes = json_decode(app(UpdateContactInfoTool::class)->execute([
+            'phone'   => '   ',
+            'address' => '',
+            'email'   => 'not-an-email',
+            'notes'   => 'Giao giờ hành chính',
+        ], $ctx), true);
+
+        $this->assertTrue($noopRes['ok']);
+        $this->assertSame([], $noopRes['updated_fields']);
+        $this->assertSame('0909111222', $contact->fresh()->phone);
+        $this->assertSame('123 Lê Lợi, Q.1, TP.HCM', $contact->fresh()->address);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng prompt orchestrator hiển thị Địa chỉ khách hàng, nhắc gọi `omni_inbox.update_contact_info`
+     * và tự bổ sung tool này vào `ai_agents` đã tồn tại từ trước trong DB.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_orchestrator_prompt_includes_address_and_syncs_update_contact_tool_onto_existing_agent(): void
+    {
+        Queue::fake();
+
+        AiAgent::query()->create([
+            'code'               => SalesConsultantPreset::CODE,
+            'name'               => 'Legacy Sales Consultant',
+            'module_scope'       => AiAgent::SCOPE_OMNI_INBOX,
+            'system_prompt'      => 'Prompt cũ',
+            'enabled_tools_json' => [GetConversationContextTool::KEY],
+            'is_system'          => true,
+            'is_active'          => true,
+        ]);
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'fb-orchestrator-contact-test',
+            'platform'        => InboxPlatform::FacebookMessenger->value,
+            'name'            => 'FB Orchestrator Contact',
+            'default_ai_mode' => ConversationAiMode::AiDraft->value,
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_ORCH_CONTACT',
+            'display_name'     => 'Chị Lan',
+            'address'          => '45 Nguyễn Huệ, Huế',
+        ]);
+
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinute(),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'content'         => 'Số chị 0912345678, em gửi về 45 Nguyễn Huệ, Huế nhé.',
+            'sent_at'         => now()->subMinute(),
+        ]);
+
+        $capturedPrompt = '';
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->once()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedPrompt): AgentRunResultDto {
+                $capturedPrompt = (string) $input->prompt;
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-contact-1',
+                    agentId: 1,
+                    agentCode: (string) $input->agentCodeOrId,
+                    conversationId: null,
+                    text: 'Dạ em đã ghi nhận SĐT và địa chỉ của chị Lan rồi ạ.',
+                    aiRunId: 'run-contact-1',
+                );
+            });
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conv->id);
+
+        $this->assertSame('draft_saved', $res['status']);
+        $this->assertStringContainsString('- Địa chỉ: 45 Nguyễn Huệ, Huế', $capturedPrompt);
+        $this->assertStringContainsString('omni_inbox.update_contact_info', $capturedPrompt);
+
+        $syncedAgent = AiAgent::query()->where('code', SalesConsultantPreset::CODE)->firstOrFail();
+        $this->assertContains(UpdateContactInfoTool::KEY, $syncedAgent->enabled_tools_json);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng API `GET /api/v1/admin/omni-inbox/conversations?channel_id=...`
+     * lọc đúng hội thoại theo kênh và tính `stats` (`unread_total`, `attention_total`) theo phạm vi kênh đó.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_conversations_index_filters_by_channel_id_and_scopes_stats(): void
+    {
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin);
+
+        $fbChannel = InboxChannel::query()->create([
+            'code'     => 'fb-filter-test',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'Fanpage Filter A',
+        ]);
+        $zaloChannel = InboxChannel::query()->create([
+            'code'     => 'zalo-filter-test',
+            'platform' => InboxPlatform::ZaloOa->value,
+            'name'     => 'Zalo OA Filter B',
+        ]);
+
+        $fbContact = $fbChannel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_FILTER_A',
+            'display_name'     => 'Khách FB A',
+        ]);
+        $zaloContact = $zaloChannel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloOa->value,
+            'external_user_id' => 'ZALO_FILTER_B',
+            'display_name'     => 'Khách Zalo B',
+        ]);
+
+        $fbConv = InboxConversation::query()->create([
+            'inbox_channel_id'      => $fbChannel->id,
+            'inbox_contact_id'      => $fbContact->id,
+            'unread_count'          => 3,
+            'needs_human_attention' => true,
+            'last_message_at'       => now(),
+        ]);
+        InboxConversation::query()->create([
+            'inbox_channel_id'      => $zaloChannel->id,
+            'inbox_contact_id'      => $zaloContact->id,
+            'unread_count'          => 5,
+            'needs_human_attention' => false,
+            'last_message_at'       => now()->subMinute(),
+        ]);
+
+        // Không lọc kênh -> trả đủ 2 hội thoại và tổng stats toàn hệ thống
+        $allRes = $this->getJson('/api/v1/admin/omni-inbox/conversations');
+        $allRes->assertOk()
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.stats.unread_total', 8)
+            ->assertJsonPath('data.stats.attention_total', 1);
+
+        // Lọc theo kênh Facebook -> chỉ trả 1 hội thoại và stats đúng phạm vi kênh Facebook
+        $fbRes = $this->getJson("/api/v1/admin/omni-inbox/conversations?channel_id={$fbChannel->id}");
+        $fbRes->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $fbConv->id)
+            ->assertJsonPath('data.stats.unread_total', 3)
+            ->assertJsonPath('data.stats.attention_total', 1);
+
+        // Lọc theo kênh Zalo -> chỉ trả 1 hội thoại và stats đúng phạm vi kênh Zalo
+        $zaloRes = $this->getJson("/api/v1/admin/omni-inbox/conversations?channel_id={$zaloChannel->id}");
+        $zaloRes->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.stats.unread_total', 5)
+            ->assertJsonPath('data.stats.attention_total', 0);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `ContactPhoneNormalizerService` chuẩn hóa các biến thể SĐT Việt Nam về dạng `0909111222`.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_phone_normalizer_formats_vietnamese_numbers_to_standard_digits(): void
+    {
+        $this->assertSame('0909111222', ContactPhoneNormalizerService::normalize('0909 111 222'));
+        $this->assertSame('0909111222', ContactPhoneNormalizerService::normalize('0909.111.222'));
+        $this->assertSame('0909111222', ContactPhoneNormalizerService::normalize('+84 909-111-222'));
+        $this->assertSame('0909111222', ContactPhoneNormalizerService::normalize('+840909111222'));
+        $this->assertSame('0909111222', ContactPhoneNormalizerService::normalize('0084909111222'));
+        $this->assertSame('0909111222', ContactPhoneNormalizerService::normalize('84909111222'));
+        $this->assertSame('02838234567', ContactPhoneNormalizerService::normalize('+84 28 3823 4567'));
+        $this->assertNull(ContactPhoneNormalizerService::normalize('   '));
+        $this->assertNull(ContactPhoneNormalizerService::normalize('12345'));
+        $this->assertNull(ContactPhoneNormalizerService::normalize('chưa có'));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng gộp hội thoại đa nền tảng theo `phone_normalized`, không gộp khách thiếu SĐT,
+     * giữ `linked_threads` khi lọc theo kênh / xem chi tiết và hỗ trợ tìm kiếm theo nhiều định dạng SĐT.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_conversations_group_by_normalized_phone_and_keep_blank_phones_separate(): void
+    {
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin);
+
+        $fbChannel = InboxChannel::query()->create([
+            'code'     => 'fb-group-test',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'Fanpage Malibu',
+        ]);
+        $zaloChannel = InboxChannel::query()->create([
+            'code'     => 'zalo-group-test',
+            'platform' => InboxPlatform::ZaloOa->value,
+            'name'     => 'Zalo OA Malibu',
+        ]);
+
+        // Khách A nhắn cả FB và Zalo với 2 định dạng SĐT khác nhau -> chuẩn hóa cùng 0909111222
+        $contactFbA = $fbChannel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_GROUP_A',
+            'display_name'     => 'Chị Lan FB',
+            'phone'            => '0909 111 222',
+        ]);
+        $contactZaloA = $zaloChannel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloOa->value,
+            'external_user_id' => 'ZALO_GROUP_A',
+            'display_name'     => 'Chị Lan Zalo',
+            'phone'            => '+84 909.111.222',
+        ]);
+
+        // 2 khách chưa có SĐT -> tuyệt đối không gộp với nhau
+        $contactNoPhone1 = $fbChannel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_NOPHONE_1',
+            'display_name'     => 'Khách Lạ 1',
+            'phone'            => null,
+        ]);
+        $contactNoPhone2 = $zaloChannel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloOa->value,
+            'external_user_id' => 'ZALO_NOPHONE_2',
+            'display_name'     => 'Khách Lạ 2',
+            'phone'            => '',
+        ]);
+
+        $this->assertSame('0909111222', $contactFbA->phone);
+        $this->assertSame('0909111222', $contactFbA->phone_normalized);
+        $this->assertSame('0909111222', $contactZaloA->phone);
+        $this->assertSame('0909111222', $contactZaloA->phone_normalized);
+        $this->assertNull($contactNoPhone1->phone_normalized);
+        $this->assertNull($contactNoPhone2->phone_normalized);
+
+        $convFbA = InboxConversation::query()->create([
+            'inbox_channel_id'      => $fbChannel->id,
+            'inbox_contact_id'      => $contactFbA->id,
+            'unread_count'          => 2,
+            'needs_human_attention' => true,
+            'last_message_preview'  => 'Tin nhắn bên Facebook',
+            'last_message_at'       => now()->subMinutes(2),
+        ]);
+        $convZaloA = InboxConversation::query()->create([
+            'inbox_channel_id'      => $zaloChannel->id,
+            'inbox_contact_id'      => $contactZaloA->id,
+            'unread_count'          => 3,
+            'needs_human_attention' => false,
+            'last_message_preview'  => 'Tin nhắn mới hơn bên Zalo',
+            'last_message_at'       => now(),
+        ]);
+        InboxConversation::query()->create([
+            'inbox_channel_id' => $fbChannel->id,
+            'inbox_contact_id' => $contactNoPhone1->id,
+            'unread_count'     => 1,
+            'last_message_at'  => now()->subMinutes(5),
+        ]);
+        InboxConversation::query()->create([
+            'inbox_channel_id' => $zaloChannel->id,
+            'inbox_contact_id' => $contactNoPhone2->id,
+            'unread_count'     => 1,
+            'last_message_at'  => now()->subMinutes(6),
+        ]);
+
+        // 1. Tất cả kênh: 4 hội thoại gốc -> gộp thành 3 nhóm (Khách A = 1, 2 khách rỗng SĐT = 2)
+        $listRes = $this->getJson('/api/v1/admin/omni-inbox/conversations');
+        $listRes->assertOk()
+            ->assertJsonPath('data.meta.total', 3)
+            ->assertJsonCount(3, 'data.items')
+            ->assertJsonPath('data.items.0.id', $convZaloA->id)
+            ->assertJsonPath('data.items.0.merged_group_key', 'phone:0909111222')
+            ->assertJsonPath('data.items.0.merged_unread_count', 5)
+            ->assertJsonPath('data.items.0.merged_needs_human_attention', true)
+            ->assertJsonCount(2, 'data.items.0.linked_threads')
+            ->assertJsonPath('data.items.0.linked_threads.0.id', $convZaloA->id)
+            ->assertJsonPath('data.items.0.linked_threads.1.id', $convFbA->id)
+            ->assertJsonCount(1, 'data.items.1.linked_threads')
+            ->assertJsonCount(1, 'data.items.2.linked_threads');
+
+        // 2. Lọc riêng kênh Facebook: đại diện là convFbA nhưng linked_threads vẫn giữ đủ 2 kênh
+        $fbOnlyRes = $this->getJson("/api/v1/admin/omni-inbox/conversations?channel_id={$fbChannel->id}");
+        $fbOnlyRes->assertOk()
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.items.0.id', $convFbA->id)
+            ->assertJsonCount(2, 'data.items.0.linked_threads');
+
+        // 3. Xem chi tiết convFbA: trả kèm linked_threads đủ cả 2 nền tảng & phone_normalized
+        $showRes = $this->getJson("/api/v1/admin/omni-inbox/conversations/{$convFbA->id}");
+        $showRes->assertOk()
+            ->assertJsonPath('data.contact.phone', '0909111222')
+            ->assertJsonPath('data.contact.phone_normalized', '0909111222')
+            ->assertJsonCount(2, 'data.linked_threads');
+
+        // 4. Tìm kiếm bằng biến thể SĐT có dấu cách/+84 vẫn khớp
+        $searchRes = $this->getJson('/api/v1/admin/omni-inbox/conversations?search=' . urlencode('+84 909 111 222'));
+        $searchRes->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.merged_group_key', 'phone:0909111222');
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi nhân viên cập nhật SĐT qua `PATCH /conversations/{id}`,
+     * SĐT tự chuẩn hóa về `0988777666`, tự gộp `linked_threads` với kênh khác cùng SĐT
+     * và gói tin real-time `InboxRealtimeBroadcast` chứa đầy đủ metadata nhóm gộp.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_staff_phone_update_normalizes_and_merges_linked_threads_with_realtime_payload(): void
+    {
+        Event::fake([InboxRealtimeBroadcast::class]);
+
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin);
+
+        $fbChannel = InboxChannel::query()->create([
+            'code'     => 'fb-merge-patch-test',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'Fanpage Merge Patch',
+        ]);
+        $zaloChannel = InboxChannel::query()->create([
+            'code'     => 'zalo-merge-patch-test',
+            'platform' => InboxPlatform::ZaloOa->value,
+            'name'     => 'Zalo OA Merge Patch',
+        ]);
+
+        // Kênh Zalo đã có SĐT 0988 777 666 -> chuẩn hóa 0988777666
+        $zaloContact = $zaloChannel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloOa->value,
+            'external_user_id' => 'ZALO_PATCH_1',
+            'display_name'     => 'Anh Hùng Zalo',
+            'phone'            => '0988 777 666',
+        ]);
+        $zaloConv = InboxConversation::query()->create([
+            'inbox_channel_id' => $zaloChannel->id,
+            'inbox_contact_id' => $zaloContact->id,
+            'unread_count'     => 2,
+            'last_message_at'  => now()->subMinute(),
+        ]);
+
+        // Kênh Facebook ban đầu chưa có SĐT
+        $fbContact = $fbChannel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'FB_PATCH_1',
+            'display_name'     => 'Anh Hùng FB',
+            'phone'            => null,
+        ]);
+        $fbConv = InboxConversation::query()->create([
+            'inbox_channel_id' => $fbChannel->id,
+            'inbox_contact_id' => $fbContact->id,
+            'unread_count'     => 1,
+            'last_message_at'  => now(),
+        ]);
+
+        // Nhân viên cập nhật SĐT cho kênh Facebook với định dạng +84 -> tự chuẩn hóa & gộp cùng Zalo
+        $patchRes = $this->patchJson("/api/v1/admin/omni-inbox/conversations/{$fbConv->id}", [
+            'contact' => [
+                'phone' => '+84 988.777.666',
+            ],
+        ]);
+
+        $patchRes->assertOk()
+            ->assertJsonPath('data.contact.phone', '0988777666')
+            ->assertJsonPath('data.contact.phone_normalized', '0988777666')
+            ->assertJsonPath('data.merged_group_key', 'phone:0988777666')
+            ->assertJsonPath('data.merged_unread_count', 3)
+            ->assertJsonCount(2, 'data.linked_threads');
+
+        Event::assertDispatched(InboxRealtimeBroadcast::class, function (InboxRealtimeBroadcast $event) use ($fbConv, $zaloConv): bool {
+            $convPayload = $event->payload['conversation'] ?? [];
+            $threadIds = array_column($convPayload['linked_threads'] ?? [], 'id');
+
+            return $event->eventName === 'inbox.conversation.updated'
+                && ($convPayload['merged_group_key'] ?? null) === 'phone:0988777666'
+                && in_array($fbConv->id, $threadIds, true)
+                && in_array($zaloConv->id, $threadIds, true);
+        });
     }
 }

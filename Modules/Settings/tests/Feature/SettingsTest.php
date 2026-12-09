@@ -488,4 +488,23 @@ class SettingsTest extends TestCase
         $this->artisan('settings:sync', ['group' => 'non_existent_group'])
             ->assertFailed();
     }
+
+    /**
+     * =====================================================================
+     * TEST: User đã đăng nhập (không cần quyền settings.site) vẫn đọc được
+     * endpoint công khai `/v1/admin/settings/public` để đồng bộ `date_format`.
+     * =====================================================================
+     */
+    public function test_authenticated_user_can_read_public_site_settings_including_date_format(): void
+    {
+        $viewer = $this->admin([]);
+
+        $this->getJson('/api/v1/admin/settings/public')
+            ->assertUnauthorized();
+
+        $this->getJson('/api/v1/admin/settings/public', $this->token($viewer))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.date_format', 'DD/MM/YYYY');
+    }
 }

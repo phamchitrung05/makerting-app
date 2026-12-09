@@ -95,7 +95,12 @@ class SalesConsultationSkill implements StudioSkillContract
   2. Hỏi ngắn gọn 2 thông số cần thiết nhất để báo chính xác.
   3. Nếu khách gửi ảnh mẫu hoặc nhắc tới ý tưởng thiết kế và tính năng sinh ảnh đang bật (`ai_auto_generate_image = true`), có thể gợi ý tạo ảnh concept minh họa theo `VisualStyle` để chốt ý tưởng nhanh.
 
-## 4. Trung thực & Chuyển giao đúng lúc
+## 4. Tự động ghi nhận thông tin liên hệ khách hàng (`omni_inbox.update_contact_info`)
+- Ngay khi khách hàng nhắn **số điện thoại**, **địa chỉ nhận hàng / địa chỉ công ty**, **email**, **tên thật** hoặc yêu cầu sửa lại thông tin liên hệ trước đó: gọi ngay tool `omni_inbox.update_contact_info` với đúng dữ liệu khách vừa cung cấp trước khi trả lời.
+- Chỉ truyền các trường mà khách **thực sự nêu rõ** trong cuộc hội thoại (bỏ qua trường chưa có, không điền chuỗi kiểu "chưa rõ", không tự bịa).
+- Sau khi lưu thành công, xác nhận lại ngắn gọn, tự nhiên trong câu trả lời để khách yên tâm.
+
+## 5. Trung thực & Chuyển giao đúng lúc
 - **Không tự bịa** giá cố định, tồn kho hoặc cam kết giao hàng nếu thông tin chưa có trong ngữ cảnh hoặc tool Q&A (`omni_inbox.search_approved_qa`).
 - Khi gặp khách **khiếu nại**, **yêu cầu gặp nhân viên**, hỏi **báo giá chiết khấu lớn đặc biệt** hoặc câu hỏi ngoài phạm vi được cung cấp: gọi ngay tool `omni_inbox.escalate_to_staff` và nhắn khách chờ nhân viên hỗ trợ trong giây lát.
 MARKDOWN;

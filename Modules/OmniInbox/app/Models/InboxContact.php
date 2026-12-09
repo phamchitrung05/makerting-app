@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\OmniInbox\Services\ContactPhoneNormalizerService;
 
 /**
  * =====================================================================
@@ -35,12 +36,29 @@ class InboxContact extends Model
         'display_name',
         'avatar_url',
         'phone',
+        'phone_normalized',
         'email',
         'address',
         'profile_meta_json',
         'notes',
         'last_seen_at',
     ];
+
+    /**
+     * CHỨC NĂNG: Tự động chuẩn hóa `phone` và `phone_normalized` về dạng `0909111222` trước khi lưu DB.
+     * INPUT: không. OUTPUT: void.
+     */
+    protected static function booted(): void
+    {
+        static::saving(static function (self $contact): void {
+            $normalized = ContactPhoneNormalizerService::normalize($contact->phone);
+            $contact->phone_normalized = $normalized;
+
+            if ($normalized !== null) {
+                $contact->phone = $normalized;
+            }
+        });
+    }
 
     /**
      * CHỨC NĂNG: Khai báo kiểu cast cho metadata nền tảng và thời điểm tương tác cuối.

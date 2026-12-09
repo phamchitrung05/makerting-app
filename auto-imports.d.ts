@@ -84,6 +84,7 @@ declare global {
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const emailValidator: typeof import('./resources/js/@core/utils/validators.js')['emailValidator']
+  const ensureSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']
   const extOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']
   const extendRef: typeof import('@vueuse/core')['extendRef']
   const fieldErrors: typeof import('./resources/js/utils/api.js')['fieldErrors']
@@ -118,6 +119,7 @@ declare global {
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
   const inspectCustomLength: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['inspectCustomLength']
   const integerValidator: typeof import('./resources/js/@core/utils/validators.js')['integerValidator']
+  const isAbortError: typeof import('./resources/js/utils/api.js')['isAbortError']
   const isActiveTaskStatus: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['isActiveTaskStatus']
   const isConflictError: typeof import('./resources/js/utils/api.js')['isConflictError']
   const isDefined: typeof import('@vueuse/core')['isDefined']
@@ -141,6 +143,7 @@ declare global {
   const makeDestructurable: typeof import('@vueuse/core')['makeDestructurable']
   const mapActions: typeof import('pinia')['mapActions']
   const mapGetters: typeof import('pinia')['mapGetters']
+  const mapLinkedThreadToUi: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapLinkedThreadToUi']
   const mapOmniConversationToUi: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniConversationToUi']
   const mapOmniMessageToUi: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniMessageToUi']
   const mapState: typeof import('pinia')['mapState']
@@ -219,6 +222,7 @@ declare global {
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
+  const syncSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']
   const templateRef: typeof import('@vueuse/core')['templateRef']
   const textToHtml: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['textToHtml']
   const throttledRef: typeof import('@vueuse/core')['throttledRef']
@@ -394,6 +398,7 @@ declare global {
   const useSessionStorage: typeof import('@vueuse/core')['useSessionStorage']
   const useSettingsGroup: typeof import('./Modules/Settings/resources/js/composables/useSettingsGroup.js')['useSettingsGroup']
   const useShare: typeof import('@vueuse/core')['useShare']
+  const useSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['useSiteDateFormat']
   const useSkins: typeof import('./resources/js/@core/composable/useSkins.js')['useSkins']
   const useSlots: typeof import('vue')['useSlots']
   const useSlugField: typeof import('./Modules/Core/resources/js/composables/useSlugField.js')['useSlugField']
@@ -555,6 +560,7 @@ declare module 'vue' {
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly emailValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['emailValidator']>
+    readonly ensureSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']>
     readonly extOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly fieldErrors: UnwrapRef<typeof import('./resources/js/utils/api.js')['fieldErrors']>
@@ -587,6 +593,7 @@ declare module 'vue' {
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly integerValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['integerValidator']>
+    readonly isAbortError: UnwrapRef<typeof import('./resources/js/utils/api.js')['isAbortError']>
     readonly isActiveTaskStatus: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['isActiveTaskStatus']>
     readonly isConflictError: UnwrapRef<typeof import('./resources/js/utils/api.js')['isConflictError']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
@@ -610,6 +617,7 @@ declare module 'vue' {
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly mapActions: UnwrapRef<typeof import('pinia')['mapActions']>
     readonly mapGetters: UnwrapRef<typeof import('pinia')['mapGetters']>
+    readonly mapLinkedThreadToUi: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapLinkedThreadToUi']>
     readonly mapOmniConversationToUi: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniConversationToUi']>
     readonly mapOmniMessageToUi: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniMessageToUi']>
     readonly mapState: UnwrapRef<typeof import('pinia')['mapState']>
@@ -687,6 +695,7 @@ declare module 'vue' {
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
+    readonly syncSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']>
     readonly templateRef: UnwrapRef<typeof import('@vueuse/core')['templateRef']>
     readonly throttledRef: UnwrapRef<typeof import('@vueuse/core')['throttledRef']>
     readonly throttledWatch: UnwrapRef<typeof import('@vueuse/core')['throttledWatch']>
@@ -861,6 +870,7 @@ declare module 'vue' {
     readonly useSessionStorage: UnwrapRef<typeof import('@vueuse/core')['useSessionStorage']>
     readonly useSettingsGroup: UnwrapRef<typeof import('./Modules/Settings/resources/js/composables/useSettingsGroup.js')['useSettingsGroup']>
     readonly useShare: UnwrapRef<typeof import('@vueuse/core')['useShare']>
+    readonly useSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['useSiteDateFormat']>
     readonly useSkins: UnwrapRef<typeof import('./resources/js/@core/composable/useSkins.js')['useSkins']>
     readonly useSlots: UnwrapRef<typeof import('vue')['useSlots']>
     readonly useSlugField: UnwrapRef<typeof import('./Modules/Core/resources/js/composables/useSlugField.js')['useSlugField']>

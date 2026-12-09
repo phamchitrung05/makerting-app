@@ -67,6 +67,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
 
   let pollTimer = null
   let activePollAbort = null
+  let isChannelWatcherReady = false
 
   const currentAgentName = computed(() => userData.value?.fullName || userData.value?.name || CHAT_DEFAULT_AGENT_NAME)
   const currentAgentAvatar = computed(() => userData.value?.avatar || '')
@@ -117,7 +118,19 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     if (active && active.id === selectedConversationId.value)
       return mapOmniConversationToUi(active)
 
-    return uiConversations.value.find(c => c.id === selectedConversationId.value)
+    // Trong lúc đang tải tab kênh khác của cùng khách hàng, giữ đúng khách hàng đó để tránh giật khung chat
+    if (
+      active
+      && Array.isArray(active.linked_threads)
+      && active.linked_threads.some(t => Number(t.id) === Number(selectedConversationId.value))
+    ) {
+      return mapOmniConversationToUi(active)
+    }
+
+    return uiConversations.value.find(c => (
+      c.id === selectedConversationId.value
+      || (Array.isArray(c.mergedChannels) && c.mergedChannels.some(ch => ch.conversationId === selectedConversationId.value))
+    ))
       || uiConversations.value[0]
       || null
   })
@@ -224,21 +237,41 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   }
 
   /**
-   * CHỨC NĂNG: Tải danh sách hội thoại và đồng bộ hội thoại đang mở.
+   * CHỨC NĂNG: Tải danh sách hội thoại theo kênh đang chọn trong Pinia Store và đồng bộ hội thoại đang mở.
    */
   async function loadConversations(silent = false) {
     try {
-      const items = await store.fetchConversations({ per_page: 50 }, {
+      const params = { per_page: 50 }
+      if (store.selectedChannelId)
+        params.channel_id = store.selectedChannelId
+
+      const items = await store.fetchConversations(params, {
         silent,
         signal: activePollAbort?.signal,
       })
 
       const queryId = Number(route.query.conversation_id || 0)
-      if (!selectedConversationId.value && items.length) {
-        const targetId = items.some(i => i.id === queryId) ? queryId : items[0].id
+
+      const hasConversationInItems = targetId => items.some(i => (
+        i.id === targetId
+        || (Array.isArray(i.linked_threads) && i.linked_threads.some(t => Number(t.id) === Number(targetId)))
+      ))
+
+      const currentStillExists = selectedConversationId.value
+        && hasConversationInItems(selectedConversationId.value)
+
+      if (!items.length) {
+        selectedConversationId.value = null
+        store.activeConversation = null
+
+        return
+      }
+
+      if (!selectedConversationId.value || !currentStillExists) {
+        const targetId = hasConversationInItems(queryId) ? queryId : items[0].id
 
         await selectConversation(targetId, { silent })
-      } else if (selectedConversationId.value) {
+      } else {
         await store.fetchConversation(selectedConversationId.value, {
           silent: true,
           signal: activePollAbort?.signal,
@@ -433,6 +466,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
 
     try {
       await store.updateConversation(selectedConv.value.id, { contact: contactPayload })
+      await loadConversations(true)
       snackbar.success('Đã lưu thông tin khách hàng.')
     } catch (err) {
       snackbar.error(firstErrorMessage(err) || 'Không lưu được thông tin khách hàng.')
@@ -552,11 +586,31 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     },
   )
 
+  watch(
+    () => store.selectedChannelId,
+    async () => {
+      if (!isChannelWatcherReady)
+        return
+
+      activePollAbort?.abort()
+      activePollAbort = new AbortController()
+      await loadConversations(false)
+    },
+  )
+
   onMounted(async () => {
     await Promise.allSettled([
       store.fetchOptions(),
       store.fetchChannels(),
     ])
+
+    const queryChannelId = Number(route.query.channel_id || 0)
+    if (queryChannelId > 0 && store.channels.some(c => Number(c.id) === queryChannelId))
+      store.setSelectedChannelId(queryChannelId)
+    else if (store.selectedChannelId && !store.channels.some(c => Number(c.id) === Number(store.selectedChannelId)))
+      store.setSelectedChannelId(null)
+
+    isChannelWatcherReady = true
     await loadConversations(false)
     realtime.connect()
 

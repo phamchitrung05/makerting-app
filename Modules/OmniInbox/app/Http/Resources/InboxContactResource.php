@@ -39,6 +39,7 @@ class InboxContactResource extends JsonResource
             'display_name'      => $this->display_name,
             'avatar_url'        => $this->avatar_url,
             'phone'             => $this->phone,
+            'phone_normalized'  => $this->phone_normalized,
             'email'             => $this->email,
             'address'           => $this->address,
             'notes'             => $this->notes,

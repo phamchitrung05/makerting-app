@@ -13,8 +13,9 @@
  * =====================================================================
  */
 import { computed, ref } from 'vue'
-import { settingsApi } from '../services/settingsApi'
+import { syncSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { isConflictError, isValidationError, fieldErrors, firstErrorMessage } from '@/utils/api'
+import { settingsApi } from '../services/settingsApi'
 
 export function useSettingsGroup(group) {
   const loading = ref(false)
@@ -61,6 +62,9 @@ export function useSettingsGroup(group) {
         if (!(name in values)) { values[name] = '' }
       }
       form.value = { ...values }
+
+      if (group === 'site' && values.date_format)
+        syncSiteDateFormat(values.date_format)
     } catch (e) {
       notify(firstErrorMessage(e) || 'Không tải được cấu hình', 'error')
     } finally {

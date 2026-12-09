@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\OmniInbox\Services\ContactPhoneNormalizerService;
 use Modules\Identity\Models\User;
 use Modules\Media\Traits\HasMediaSlots;
 use Modules\Taxonomy\Traits\HasTaxonomy;
@@ -141,12 +142,18 @@ class InboxConversation extends Model
             return $query;
         }
 
-        return $query->where(function (Builder $sub) use ($keyword): void {
+        $normalizedPhone = ContactPhoneNormalizerService::normalizeSearchFragment($keyword);
+
+        return $query->where(function (Builder $sub) use ($keyword, $normalizedPhone): void {
             $sub->where('last_message_preview', 'like', "%{$keyword}%")
-                ->orWhereHas('contact', function (Builder $contactQuery) use ($keyword): void {
+                ->orWhereHas('contact', function (Builder $contactQuery) use ($keyword, $normalizedPhone): void {
                     $contactQuery->where('display_name', 'like', "%{$keyword}%")
                         ->orWhere('phone', 'like', "%{$keyword}%")
                         ->orWhere('external_user_id', 'like', "%{$keyword}%");
+
+                    if ($normalizedPhone !== null) {
+                        $contactQuery->orWhere('phone_normalized', 'like', "%{$normalizedPhone}%");
+                    }
                 });
         });
     }

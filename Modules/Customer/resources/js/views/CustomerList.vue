@@ -15,7 +15,7 @@
   - selectStatusCard(statusKey): lọc nhanh khi nhấn thẻ KPI.
   - openConfirm(item): mở dialog xác nhận xóa khách hàng.
   - confirmDelete(): gọi API xóa bản ghi và tải lại danh sách.
-  - formatDateTime(iso): định dạng thời gian tiếng Việt.
+  - formatDate / formatDateTime: lấy từ composable `useSiteDateFormat` theo Setting `site.date_format`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Pinia store `useCustomerStore` và API `/v1/admin/customer/customers`.
@@ -26,14 +26,16 @@
 /* eslint-disable camelcase */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
-import { firstErrorMessage } from '@/utils/api'
+import { firstErrorMessage, isAbortError } from '@/utils/api'
 import CustomerConfirmDialog from '../components/dialogs/CustomerConfirmDialog.vue'
 import { useCustomerStore } from '../stores/customer'
 
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useCustomerStore()
+const { ensureSiteDateFormat, formatDate, formatDateTime } = useSiteDateFormat()
 
 const searchQuery = shallowRef('')
 const statusFilter = shallowRef('all')
@@ -100,7 +102,9 @@ async function loadCustomers() {
   if (listController)
     listController.abort()
 
-  listController = new AbortController()
+  const controller = new AbortController()
+
+  listController = controller
 
   const sortItem = tableOptions.value.sortBy?.[0]
   let isActiveParam
@@ -120,11 +124,13 @@ async function loadCustomers() {
         sortBy: sortItem?.key || 'id',
         sortDesc: sortItem?.order !== 'asc',
       },
-      { signal: listController.signal },
+      { signal: controller.signal },
     )
   } catch (error) {
-    if (error?.name !== 'AbortError')
-      snackbar.error(firstErrorMessage(error))
+    if (controller.signal.aborted || isAbortError(error))
+      return
+
+    snackbar.error(firstErrorMessage(error))
   }
 }
 
@@ -190,39 +196,31 @@ function initials(name) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
-/**
- * CHỨC NĂNG: Định dạng thời gian ISO sang ngày giờ Việt Nam.
- * INPUT: iso (string|null). OUTPUT: string.
- */
-function formatDateTime(iso) {
-  if (!iso)
-    return 'Chưa có'
-
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime()))
-    return '—'
-
-  return new Intl.DateTimeFormat('vi-VN', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(date)
-}
+onMounted(() => {
+  ensureSiteDateFormat()
+})
 
 watch(statusFilter, () => {
-  tableOptions.value.page = 1
+  if (tableOptions.value.page !== 1) {
+    tableOptions.value.page = 1
+
+    return
+  }
+
   loadCustomers()
 })
 
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer)
   searchDebounceTimer = setTimeout(() => {
-    tableOptions.value.page = 1
+    if (tableOptions.value.page !== 1) {
+      tableOptions.value.page = 1
+
+      return
+    }
+
     loadCustomers()
   }, 350)
-})
-
-onMounted(() => {
-  loadCustomers()
 })
 
 onBeforeUnmount(() => {
@@ -358,9 +356,18 @@ onBeforeUnmount(() => {
             <VAvatar
               size="36"
               color="primary"
-              variant="tonal"
+              :variant="item.avatar_url ? undefined : 'tonal'"
             >
-              <span class="text-body-2 font-weight-medium">
+              <VImg
+                v-if="item.avatar_url"
+                :src="item.avatar_url"
+                :alt="item.name"
+                cover
+              />
+              <span
+                v-else
+                class="text-body-2 font-weight-medium"
+              >
                 {{ initials(item.name) }}
               </span>
             </VAvatar>
@@ -398,16 +405,18 @@ onBeforeUnmount(() => {
         <template #item.is_active="{ item }">
           <VChip
             size="small"
+            rounded="pill"
             :color="item.is_active ? 'success' : 'secondary'"
             variant="tonal"
-            label
+            :prepend-icon="item.is_active ? 'tabler-circle-check' : 'tabler-circle-minus'"
+            class="customer-status-sticker font-weight-medium"
           >
             {{ item.is_active ? 'Đang hoạt động' : 'Ngưng hoạt động' }}
           </VChip>
         </template>
 
         <template #item.last_order="{ item }">
-          <span class="text-body-2">{{ formatDateTime(item.last_order) }}</span>
+          <span class="text-body-2">{{ formatDate(item.last_order) }}</span>
         </template>
 
         <template #item.created_at="{ item }">
@@ -463,5 +472,9 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.customer-status-sticker {
+  border: 1px solid color-mix(in srgb, currentcolor 26%, transparent);
 }
 </style>

@@ -11,7 +11,8 @@
  * - OMNI_OUTCOME_TO_STATUS / OMNI_STATUS_TO_OUTCOME.
  * - formatOmniShortTime(iso): Định dạng `HH:mm` (hôm nay) hoặc `dd/MM`.
  * - resolveOmniSlaMeta(conv): Tính nhãn & màu cửa sổ phản hồi 24h Meta / 48h Zalo.
- * - mapOmniConversationToUi(conv): Ánh xạ `InboxConversationResource` sang model UI.
+ * - mapLinkedThreadToUi(thread): Ánh xạ từng kênh con trong `linked_threads` sang metadata logo/tab.
+ * - mapOmniConversationToUi(conv): Ánh xạ `InboxConversationResource` sang model UI (kèm `mergedChannels`).
  * - mapOmniMessageToUi(msg, defaultAgentName): Ánh xạ tin nhắn + sticker/đính kèm.
  *
  * INPUT/OUTPUT CỦA MODULE (tổng thể):
@@ -80,6 +81,31 @@ export function resolveOmniSlaMeta(conv) {
 }
 
 /**
+ * CHỨC NĂNG: Ánh xạ từng hội thoại con trong `linked_threads` sang cấu trúc hiển thị logo & nút chuyển kênh.
+ */
+export function mapLinkedThreadToUi(thread) {
+  const platformKey = thread?.platform || 'facebook_messenger'
+  const brand = PLATFORM_BRANDS[platformKey] || PLATFORM_BRANDS.facebook_messenger
+
+  return {
+    conversationId: Number(thread?.id || 0),
+    channelId: Number(thread?.inbox_channel_id || 0),
+    channelName: thread?.channel_name || 'Kênh mặc định',
+    platform: platformKey,
+    platformName: thread?.platform_label || brand.platformName,
+    platformIcon: brand.platformIcon || thread?.platform_icon || 'tabler-message',
+    platformText: brand.platformText || '',
+    platformColor: brand.platformColor || thread?.platform_color || 'primary',
+    brandBg: brand.brandBg,
+    brandTint: brand.brandTint,
+    brandText: brand.brandText,
+    unread: Number(thread?.unread_count || 0),
+    isPriority: Boolean(thread?.needs_human_attention),
+    lastMessageAt: thread?.last_message_at || null,
+  }
+}
+
+/**
  * CHỨC NĂNG: Ánh xạ model hội thoại API `InboxConversationResource` sang view-model cho 3 cột UI.
  */
 export function mapOmniConversationToUi(conv) {
@@ -89,10 +115,33 @@ export function mapOmniConversationToUi(conv) {
   const channel = conv?.channel || {}
   const sla = resolveOmniSlaMeta(conv)
 
+  const mergedChannels = Array.isArray(conv?.linked_threads) && conv.linked_threads.length
+    ? conv.linked_threads.map(mapLinkedThreadToUi)
+    : [mapLinkedThreadToUi({
+      id: conv.id,
+      inbox_channel_id: conv.inbox_channel_id || channel.id,
+      channel_name: channel.name || 'Kênh mặc định',
+      platform: platformKey,
+      platform_label: channel.platform_label || brand.platformName,
+      platform_icon: channel.platform_icon || brand.platformIcon,
+      platform_color: channel.platform_color || brand.platformColor,
+      unread_count: conv.unread_count,
+      needs_human_attention: conv.needs_human_attention,
+      last_message_at: conv.last_message_at,
+    })]
+
+  const effectiveUnread = conv?.merged_unread_count !== undefined
+    ? Number(conv.merged_unread_count || 0)
+    : Number(conv?.unread_count || 0)
+
+  const effectiveAttention = conv?.merged_needs_human_attention !== undefined
+    ? Boolean(conv.merged_needs_human_attention)
+    : Boolean(conv?.needs_human_attention)
+
   let tagLabel = ''
   let tagColor = 'secondary'
   let tagIcon = ''
-  if (conv?.needs_human_attention) {
+  if (effectiveAttention) {
     tagLabel = 'Cần hỗ trợ'
     tagColor = 'error'
     tagIcon = 'tabler-bell-ringing'
@@ -112,6 +161,8 @@ export function mapOmniConversationToUi(conv) {
 
   return {
     id: conv.id,
+    mergedGroupKey: conv.merged_group_key || `conv:${conv.id}`,
+    mergedChannels,
     name: contact.display_name || 'Khách hàng',
     avatar: contact.avatar_url || '',
     tagLabel,
@@ -119,8 +170,9 @@ export function mapOmniConversationToUi(conv) {
     tagIcon,
     lastMessage: conv.last_message_preview || 'Chưa có nội dung tin nhắn',
     time: formatOmniShortTime(conv.last_message_at || conv.created_at) || '—',
-    unread: Number(conv.unread_count || 0),
-    isPriority: Boolean(conv.needs_human_attention),
+    unread: effectiveUnread,
+    ownUnread: Number(conv.unread_count || 0),
+    isPriority: effectiveAttention,
     isAssigned: Boolean(conv.assigned_user_id),
     platform: platformKey,
     platformName: brand.platformName,

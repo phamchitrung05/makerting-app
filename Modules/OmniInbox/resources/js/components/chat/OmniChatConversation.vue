@@ -45,6 +45,10 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  loading: {
+    type: Boolean,
+    default: false,
+  },
   quickReplies: {
     type: Array,
     default: () => [],
@@ -73,6 +77,7 @@ const emit = defineEmits([
   'discardAiDraft',
   'updateStatus',
   'updateAiMode',
+  'switchChannel',
   'connectChannel',
   'openComposerMedia',
 ])
@@ -115,10 +120,19 @@ const emit = defineEmits([
     </div>
 
     <template v-else>
+      <VProgressLinear
+        v-if="loading"
+        indeterminate
+        color="primary"
+        height="2"
+        class="flex-shrink-0"
+      />
+
       <OmniChatConversationHeader
         :conversation="conversation"
         @update-status="val => emit('updateStatus', val)"
         @update-ai-mode="val => emit('updateAiMode', val)"
+        @switch-channel="id => emit('switchChannel', id)"
       />
 
       <OmniChatMessageFeed

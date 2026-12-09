@@ -68,6 +68,23 @@ class SettingsController extends Controller
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: GET /api/v1/admin/settings/public — cấu hình công khai nhóm `site`
+     * =====================================================================
+     * INPUT: không.
+     * OUTPUT: BaseResponse::success chứa các khóa public (`date_format`, `time_format`, `locale`...).
+     * SIDE EFFECT: không.
+     * =====================================================================
+     */
+    public function publicSite(): JsonResponse
+    {
+        return BaseResponse::success(
+            $this->service->getPublicSiteInfo(),
+            'Lấy cấu hình hệ thống công khai thành công',
+        );
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: GET /api/v1/admin/settings/{group} — payload một group
      * =====================================================================
      * INPUT: route param {group}.

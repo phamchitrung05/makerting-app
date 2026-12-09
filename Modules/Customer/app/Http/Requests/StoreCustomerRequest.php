@@ -3,6 +3,8 @@
 namespace Modules\Customer\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Modules\Media\Models\MediaAsset;
 
 /**
  * =====================================================================
@@ -53,8 +55,9 @@ class StoreCustomerRequest extends FormRequest
             'phone'      => ['nullable', 'string', 'max:30'],
             'address'    => ['nullable', 'string', 'max:5000'],
             'note'       => ['nullable', 'string', 'max:10000'],
-            'is_active'  => ['sometimes', 'boolean'],
-            'last_order' => ['nullable', 'date'],
+            'is_active'       => ['sometimes', 'boolean'],
+            'last_order'      => ['nullable', 'date'],
+            'avatar_media_id' => ['nullable', 'integer', Rule::exists('media_assets', 'id')->where('kind', MediaAsset::KIND_IMAGE)],
         ];
     }
 
@@ -74,8 +77,10 @@ class StoreCustomerRequest extends FormRequest
             'phone.max'         => 'Số điện thoại không được vượt quá 30 ký tự.',
             'address.max'       => 'Địa chỉ không được vượt quá 5000 ký tự.',
             'note.max'          => 'Ghi chú không được vượt quá 10000 ký tự.',
-            'is_active.boolean' => 'Trạng thái hoạt động không hợp lệ.',
-            'last_order.date'   => 'Thời gian đơn hàng gần nhất không đúng định dạng ngày giờ.',
+            'is_active.boolean'       => 'Trạng thái hoạt động không hợp lệ.',
+            'last_order.date'         => 'Thời gian đơn hàng gần nhất không đúng định dạng ngày giờ.',
+            'avatar_media_id.integer' => 'Mã ảnh đại diện không hợp lệ.',
+            'avatar_media_id.exists'  => 'Ảnh đại diện không tồn tại hoặc không phải tệp hình ảnh.',
         ];
     }
 }

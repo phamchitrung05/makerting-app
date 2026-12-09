@@ -12,7 +12,7 @@
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : `conversation` (Object).
-  - OUTPUT: Emit `updateStatus`, `updateAiMode`.
+  - OUTPUT: Emit `updateStatus`, `updateAiMode`, `switchChannel`.
   =====================================================================
 -->
 <script setup>
@@ -23,7 +23,7 @@ defineProps({
   },
 })
 
-const emit = defineEmits(['updateStatus', 'updateAiMode'])
+const emit = defineEmits(['updateStatus', 'updateAiMode', 'switchChannel'])
 
 const statusOptions = [
   { value: 'open', label: 'Đang xử lý', color: 'success' },
@@ -44,6 +44,17 @@ function currentStatusMeta(status) {
 
 function currentAiModeLabel(mode) {
   return aiModeOptions.find(item => item.value === mode)?.label || 'AI Soạn nháp'
+}
+
+/**
+ * CHỨC NĂNG: Chuyển khung chat giữa sang hội thoại của nền tảng/kênh khác thuộc cùng khách hàng.
+ * INPUT: channelThread (Object), currentId (number). OUTPUT: void.
+ */
+function onSwitchChannel(channelThread, currentId) {
+  if (!channelThread?.conversationId || channelThread.conversationId === currentId)
+    return
+
+  emit('switchChannel', channelThread.conversationId)
 }
 </script>
 
@@ -137,6 +148,56 @@ function currentAiModeLabel(mode) {
       </div>
     </div>
 
+    <!-- Thanh chuyển nền tảng khi khách hàng có từ 2 kênh đã gộp theo SĐT -->
+    <div
+      v-if="conversation.mergedChannels && conversation.mergedChannels.length > 1"
+      class="px-4 py-2 border-b d-flex align-center flex-wrap gap-2 omni-channel-switcher"
+    >
+      <span class="text-caption text-medium-emphasis flex-shrink-0">
+        Nền tảng đã gộp:
+      </span>
+
+      <VChip
+        v-for="ch in conversation.mergedChannels"
+        :key="ch.conversationId"
+        size="small"
+        label
+        :color="ch.conversationId === conversation.id ? ch.platformColor : 'secondary'"
+        :variant="ch.conversationId === conversation.id ? 'flat' : 'tonal'"
+        class="cursor-pointer"
+        @click="onSwitchChannel(ch, conversation.id)"
+      >
+        <span
+          v-if="ch.platformText"
+          class="omni-switcher-z-badge me-1"
+          :style="{ backgroundColor: ch.brandBg }"
+        >
+          {{ ch.platformText }}
+        </span>
+        <VIcon
+          v-else
+          :icon="ch.platformIcon"
+          size="14"
+          class="me-1"
+        />
+        <span class="omni-switcher-label text-truncate">
+          {{ ch.platformName }} · {{ ch.channelName }}
+        </span>
+        <span
+          v-if="ch.unread > 0 && ch.conversationId !== conversation.id"
+          class="omni-switcher-unread ms-1"
+        >
+          {{ ch.unread }}
+        </span>
+        <VTooltip
+          activator="parent"
+          location="top"
+        >
+          Chuyển sang {{ ch.platformName }} ({{ ch.channelName }})
+        </VTooltip>
+      </VChip>
+    </div>
+
     <!-- Thanh phụ: chế độ AI, SLA & độ ưu tiên -->
     <div class="px-4 py-2 border-b d-flex justify-space-between align-center flex-wrap gap-2 omni-subbar">
       <VMenu>
@@ -209,5 +270,40 @@ function currentAiModeLabel(mode) {
 <style scoped>
 .omni-subbar {
   background-color: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.omni-channel-switcher {
+  background-color: rgba(var(--v-theme-primary), 0.03);
+}
+
+.omni-switcher-label {
+  max-inline-size: 165px;
+}
+
+.omni-switcher-z-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  block-size: 14px;
+  inline-size: 14px;
+  line-height: 1;
+}
+
+.omni-switcher-unread {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 5px;
+  border-radius: 999px;
+  background-color: rgb(var(--v-theme-error));
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  block-size: 16px;
+  min-inline-size: 16px;
 }
 </style>

@@ -5,21 +5,23 @@ namespace Modules\Customer\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Customer\Models\Customer;
+use Modules\Media\DTOs\MediaItemDto;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Chuyển đổi Model `Customer` thành JSON cho API Admin.
  * =====================================================================
  *
- * Trả về chính xác 8 trường của bảng `customers`: `id`, `name`, `phone`,
- * `address`, `note`, `is_active`, `last_order`, `created_at`.
+ * Trả về 8 trường của bảng `customers` (`id`, `name`, `phone`, `address`,
+ * `note`, `is_active`, `last_order`, `created_at`) kèm ảnh đại diện đa hình
+ * (`avatar_media_id`, `avatar_url`) từ slot `'customer.avatar'`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - toArray(Request $request): chuẩn hóa payload trả về frontend Vue.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Model `Customer` và HTTP `Request`.
- * - OUTPUT: Mảng dữ liệu JSON gồm 8 cột chuẩn hóa.
+ * - OUTPUT: Mảng dữ liệu JSON phục vụ CRUD Customer.
  * =====================================================================
  *
  * @mixin Customer
@@ -38,15 +40,24 @@ class CustomerResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $usage = $this->resource->relationLoaded('avatarUsage')
+            ? $this->avatarUsage
+            : $this->avatarUsage()->with('mediaAsset.media')->first();
+
+        $avatarAsset = $usage?->mediaAsset;
+        $avatarDto = $avatarAsset ? MediaItemDto::fromModel($avatarAsset) : null;
+
         return [
-            'id'         => (int) $this->id,
-            'name'       => $this->name,
-            'phone'      => (string) ($this->phone ?? ''),
-            'address'    => $this->address,
-            'note'       => $this->note,
-            'is_active'  => (bool) $this->is_active,
-            'last_order' => $this->last_order?->toIso8601String(),
-            'created_at' => $this->created_at?->toIso8601String(),
+            'id'              => (int) $this->id,
+            'name'            => $this->name,
+            'phone'           => (string) ($this->phone ?? ''),
+            'address'         => $this->address,
+            'note'            => $this->note,
+            'is_active'       => (bool) $this->is_active,
+            'last_order'      => $this->last_order?->toIso8601String(),
+            'created_at'      => $this->created_at?->toIso8601String(),
+            'avatar_media_id' => $avatarAsset ? (int) $avatarAsset->id : null,
+            'avatar_url'      => $avatarDto ? ($avatarDto->conversions['thumb'] ?? $avatarDto->url) : null,
         ];
     }
 }

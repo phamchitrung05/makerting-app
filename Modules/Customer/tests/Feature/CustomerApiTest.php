@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Modules\Customer\Models\Customer;
 use Modules\Identity\Models\User;
+use Modules\Media\Models\MediaAsset;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -144,6 +145,8 @@ class CustomerApiTest extends TestCase
                 'is_active',
                 'last_order',
                 'created_at',
+                'avatar_media_id',
+                'avatar_url',
             ],
         ]);
 
@@ -260,5 +263,75 @@ class CustomerApiTest extends TestCase
         $this->postJson('/api/v1/admin/customer/customers', ['name' => 'Không được phép'], $this->token($viewer))->assertForbidden();
         $this->putJson("/api/v1/admin/customer/customers/{$customer->id}", ['name' => 'Không được phép'], $this->token($viewer))->assertForbidden();
         $this->deleteJson("/api/v1/admin/customer/customers/{$customer->id}", [], $this->token($viewer))->assertForbidden();
+    }
+
+    public function test_admin_can_attach_update_and_clear_customer_avatar_via_media_slot(): void
+    {
+        $admin = $this->admin();
+
+        $avatar1 = MediaAsset::query()->create([
+            'kind'            => MediaAsset::KIND_IMAGE,
+            'visibility'      => MediaAsset::VISIBILITY_PUBLIC,
+            'folder'          => 'customers',
+            'title'           => 'Avatar 1',
+            'checksum_sha256' => hash('sha256', 'customer-avatar-1'),
+            'created_by'      => $admin->id,
+        ]);
+
+        $avatar2 = MediaAsset::query()->create([
+            'kind'            => MediaAsset::KIND_IMAGE,
+            'visibility'      => MediaAsset::VISIBILITY_PUBLIC,
+            'folder'          => 'customers',
+            'title'           => 'Avatar 2',
+            'checksum_sha256' => hash('sha256', 'customer-avatar-2'),
+            'created_by'      => $admin->id,
+        ]);
+
+        // Tạo khách hàng kèm avatar_media_id
+        $createRes = $this->postJson('/api/v1/admin/customer/customers', [
+            'name'            => 'Khách có Avatar',
+            'avatar_media_id' => $avatar1->id,
+        ], $this->token($admin));
+
+        $createRes->assertCreated()
+            ->assertJsonPath('data.avatar_media_id', $avatar1->id);
+
+        $customerId = (int) $createRes->json('data.id');
+
+        $this->assertDatabaseHas('media_asset_usages', [
+            'media_asset_id' => $avatar1->id,
+            'linkable_type'  => 'customer',
+            'linkable_id'    => $customerId,
+            'slot'           => 'customer.avatar',
+        ]);
+
+        // Đổi sang avatar 2
+        $updateRes = $this->putJson("/api/v1/admin/customer/customers/{$customerId}", [
+            'avatar_media_id' => $avatar2->id,
+        ], $this->token($admin));
+
+        $updateRes->assertOk()
+            ->assertJsonPath('data.avatar_media_id', $avatar2->id);
+
+        $this->assertDatabaseMissing('media_asset_usages', [
+            'media_asset_id' => $avatar1->id,
+            'linkable_type'  => 'customer',
+            'linkable_id'    => $customerId,
+        ]);
+
+        // Gỡ avatar bằng null
+        $clearRes = $this->putJson("/api/v1/admin/customer/customers/{$customerId}", [
+            'avatar_media_id' => null,
+        ], $this->token($admin));
+
+        $clearRes->assertOk()
+            ->assertJsonPath('data.avatar_media_id', null)
+            ->assertJsonPath('data.avatar_url', null);
+
+        $this->assertDatabaseMissing('media_asset_usages', [
+            'linkable_type' => 'customer',
+            'linkable_id'   => $customerId,
+            'slot'          => 'customer.avatar',
+        ]);
     }
 }

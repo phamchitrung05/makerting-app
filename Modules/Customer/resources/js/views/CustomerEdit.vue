@@ -21,7 +21,7 @@
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
-import { fieldErrors, firstErrorMessage } from '@/utils/api'
+import { fieldErrors, firstErrorMessage, isAbortError } from '@/utils/api'
 import CustomerForm from '../components/CustomerForm.vue'
 import { useCustomerStore } from '../stores/customer'
 
@@ -48,16 +48,21 @@ async function loadDetail() {
   if (detailController)
     detailController.abort()
 
-  detailController = new AbortController()
+  const controller = new AbortController()
+
+  detailController = controller
   loading.value = true
 
   try {
-    customer.value = await store.fetchCustomer(props.customerId, { signal: detailController.signal })
+    customer.value = await store.fetchCustomer(props.customerId, { signal: controller.signal })
   } catch (error) {
-    if (error?.name !== 'AbortError')
-      snackbar.error(firstErrorMessage(error))
+    if (controller.signal.aborted || isAbortError(error))
+      return
+
+    snackbar.error(firstErrorMessage(error))
   } finally {
-    loading.value = false
+    if (detailController === controller)
+      loading.value = false
   }
 }
 

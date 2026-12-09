@@ -72,8 +72,13 @@ class CustomerService
     {
         return DB::transaction(function () use ($data): Customer {
             $attributes = $this->prepareAttributes($data, true);
+            $customer = Customer::query()->create($attributes);
 
-            return Customer::query()->create($attributes)->fresh();
+            if (! empty($data['avatar_media_id'])) {
+                $customer->attachMedia((int) $data['avatar_media_id'], 'avatar');
+            }
+
+            return $customer->fresh(['avatarUsage.mediaAsset.media']);
         });
     }
 
@@ -101,7 +106,15 @@ class CustomerService
                 $customer->update($attributes);
             }
 
-            return $customer->fresh();
+            if (array_key_exists('avatar_media_id', $data)) {
+                if (! empty($data['avatar_media_id'])) {
+                    $customer->attachMedia((int) $data['avatar_media_id'], 'avatar');
+                } else {
+                    $customer->detachAllMedia('avatar');
+                }
+            }
+
+            return $customer->fresh(['avatarUsage.mediaAsset.media']);
         });
     }
 
@@ -118,6 +131,7 @@ class CustomerService
     public function delete(Customer $customer): void
     {
         DB::transaction(function () use ($customer): void {
+            $customer->detachAllMedia('avatar');
             $customer->delete();
         });
     }

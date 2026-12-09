@@ -7,6 +7,7 @@
  *                     bóc lớp `data` của BaseResponse và chuẩn hóa lỗi 401/422/409.
  * - isValidationError(e) : true nếu lỗi 422 kèm errors{field: [msg]}.
  * - isConflictError(e)   : true nếu lỗi 409 (optimistic-lock / trùng phiên bản).
+ * - isAbortError(e)      : true nếu request bị hủy bởi AbortController.
  * - firstErrorMessage(e) : lấy thông điệp hiển thị đầu tiên từ payload lỗi.
  * - fieldErrors(e)       : chuẩn hóa errors{field:msg} để gán lên form.
  *
@@ -199,6 +200,22 @@ export function isValidationError(error) {
  */
 export function isConflictError(error) {
   return !!error && (error.isConflict === true || error.status === 409)
+}
+
+/*
+ * CHỨC NĂNG: Kiểm tra lỗi phát sinh do request bị hủy chủ động qua AbortController.
+ * INPUT: error bất kỳ từ fetch / ofetch ($api).
+ * OUTPUT: boolean.
+ * SIDE EFFECT: không.
+ */
+export function isAbortError(error) {
+  if (!error)
+    return false
+
+  if (error.name === 'AbortError' || error.cause?.name === 'AbortError')
+    return true
+
+  return typeof error.message === 'string' && error.message.toLowerCase().includes('aborted')
 }
 
 /*

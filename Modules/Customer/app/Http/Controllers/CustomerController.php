@@ -64,6 +64,7 @@ class CustomerController extends Controller
         $page = max((int) $request->integer('page', 1), 1);
 
         $query = Customer::query()
+            ->with('avatarUsage.mediaAsset.media')
             ->search($request->string('search')->toString());
 
         $isActiveParam = $request->query('is_active');
@@ -121,6 +122,8 @@ class CustomerController extends Controller
      */
     public function show(Request $request, Customer $customer): JsonResponse
     {
+        $customer->loadMissing('avatarUsage.mediaAsset.media');
+
         return BaseResponse::success(
             (new CustomerResource($customer))->resolve($request),
             'Lấy chi tiết khách hàng thành công',

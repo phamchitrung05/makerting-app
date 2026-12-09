@@ -1,0 +1,298 @@
+<?php
+
+namespace Modules\OmniInbox\Ai\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\StudioToolContract;
+use Modules\OmniInbox\Events\ConversationUpdated;
+use Modules\OmniInbox\Models\InboxContact;
+use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Services\ContactPhoneNormalizerService;
+use Stringable;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Tool `omni_inbox.update_contact_info` giúp AI Agent tự động
+ * trích xuất & cập nhật thông tin liên hệ của khách hàng (SĐT, địa chỉ, email,
+ * tên hiển thị, ghi chú) vào bảng `inbox_contacts` ngay trong lúc chat.
+ * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / module() / label() / description() / requiredPermission(): metadata tool.
+ * - toSdkTool(AgentExecutionContextContract $context): bọc tool theo SDK `Laravel\Ai`.
+ * - execute(array $args, AgentExecutionContextContract $context): chuẩn hóa dữ liệu,
+ *   cập nhật `inbox_contacts` trong transaction và phát `ConversationUpdated`.
+ * - normalizeUpdates(array $args, InboxContact $contact): lọc & chuẩn hóa từng trường hợp lệ.
+ * - encodeJson(array $payload): mã hóa JSON UTF-8 an toàn trả về cho LLM.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `$args` (`phone`, `address`, `email`, `display_name`, `notes`, `inbox_conversation_id`) + context.
+ * - OUTPUT: JSON kết quả cập nhật; side effect: UPDATE `inbox_contacts` & dispatch `ConversationUpdated`.
+ * =====================================================================
+ */
+class UpdateContactInfoTool implements StudioToolContract
+{
+    public const KEY = 'omni_inbox.update_contact_info';
+
+    /**
+     * CHỨC NĂNG: Trả về mã định danh duy nhất của tool.
+     * INPUT: không. OUTPUT: string.
+     */
+    public function key(): string
+    {
+        return self::KEY;
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về tên module sở hữu tool.
+     * INPUT: không. OUTPUT: string.
+     */
+    public function module(): string
+    {
+        return 'omniinbox';
+    }
+
+    /**
+     * CHỨC NĂNG: Nhãn hiển thị của tool trong Studio & OmniInbox.
+     * INPUT: không. OUTPUT: string.
+     */
+    public function label(): string
+    {
+        return 'Cập nhật thông tin khách hàng OmniInbox';
+    }
+
+    /**
+     * CHỨC NĂNG: Mô tả công dụng giúp LLM biết khi nào phải gọi tool.
+     * INPUT: không. OUTPUT: string.
+     */
+    public function description(): string
+    {
+        return 'Cập nhật SĐT, địa chỉ giao hàng/liên hệ, email, tên hiển thị hoặc ghi chú của khách hàng vào hồ sơ CRM OmniInbox ngay khi khách cung cấp trong đoạn chat.';
+    }
+
+    /**
+     * CHỨC NĂNG: Quyền hệ thống yêu cầu khi gọi tool (AI nội bộ không cần gate riêng).
+     * INPUT: không. OUTPUT: ?string.
+     */
+    public function requiredPermission(): ?string
+    {
+        return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Chuyển đổi `UpdateContactInfoTool` sang `Laravel\Ai\Contracts\Tool`.
+     * INPUT: AgentExecutionContextContract $context. OUTPUT: Tool.
+     */
+    public function toSdkTool(AgentExecutionContextContract $context): Tool
+    {
+        $self = $this;
+
+        return new class($self, $context) implements Tool
+        {
+            public function __construct(
+                private readonly UpdateContactInfoTool $tool,
+                private readonly AgentExecutionContextContract $context,
+            ) {}
+
+            public function description(): Stringable|string
+            {
+                return $this->tool->description();
+            }
+
+            public function schema(JsonSchema $schema): array
+            {
+                return [
+                    'phone' => $schema->string()
+                        ->max(32)
+                        ->description('Số điện thoại khách hàng vừa cung cấp hoặc chỉnh sửa (chỉ điền nếu khách có nhắn rõ ràng, không tự bịa).'),
+                    'address' => $schema->string()
+                        ->max(500)
+                        ->description('Địa chỉ nhận hàng hoặc địa chỉ liên hệ khách vừa nhắn (chỉ điền nếu khách cung cấp rõ ràng).'),
+                    'email' => $schema->string()
+                        ->max(160)
+                        ->description('Email khách hàng vừa nhắn (chỉ điền nếu hợp lệ và khách tự cung cấp).'),
+                    'display_name' => $schema->string()
+                        ->max(160)
+                        ->description('Tên thật hoặc tên khách yêu cầu gọi (chỉ điền khi khách tự giới thiệu).'),
+                    'notes' => $schema->string()
+                        ->max(500)
+                        ->description('Lưu ý giao hàng hoặc yêu cầu đặc biệt khách vừa dặn thêm (hệ thống tự nối vào ghi chú cũ).'),
+                    'inbox_conversation_id' => $schema->integer()
+                        ->description('ID cuộc hội thoại OmniInbox (tùy chọn, mặc định lấy từ ngữ cảnh phiên chạy).'),
+                ];
+            }
+
+            public function handle(Request $request): Stringable|string
+            {
+                return $this->tool->execute($request->all(), $this->context);
+            }
+        };
+    }
+
+    /**
+     * CHỨC NĂNG: Thực thi cập nhật thông tin liên hệ vào bảng `inbox_contacts` và đồng bộ real-time.
+     * INPUT: array<string, mixed> $args, AgentExecutionContextContract $context. OUTPUT: string JSON.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    public function execute(array $args, AgentExecutionContextContract $context): string
+    {
+        $convId = (int) ($args['inbox_conversation_id'] ?? $context->variable('inbox_conversation_id') ?? 0);
+        if ($convId <= 0) {
+            return $this->encodeJson([
+                'ok'      => false,
+                'error'   => 'missing_conversation_id',
+                'message' => 'Không xác định được ID cuộc hội thoại OmniInbox.',
+            ]);
+        }
+
+        $conversation = InboxConversation::query()
+            ->with(['contact'])
+            ->find($convId);
+
+        if ($conversation === null) {
+            return $this->encodeJson([
+                'ok'      => false,
+                'error'   => 'not_found',
+                'message' => "Không tìm thấy hội thoại #{$convId}.",
+            ]);
+        }
+
+        $contact = $conversation->contact;
+        if (! $contact instanceof InboxContact) {
+            return $this->encodeJson([
+                'ok'      => false,
+                'error'   => 'missing_contact',
+                'message' => "Hội thoại #{$convId} chưa liên kết hồ sơ khách hàng.",
+            ]);
+        }
+
+        $updates = $this->normalizeUpdates($args, $contact);
+        if ($updates === []) {
+            return $this->encodeJson([
+                'ok'              => true,
+                'conversation_id' => $conversation->id,
+                'contact_id'      => $contact->id,
+                'updated_fields'  => [],
+                'message'         => 'Không có trường thông tin mới hợp lệ cần cập nhật.',
+                'contact'         => $this->serializeContact($contact),
+            ]);
+        }
+
+        $freshConversation = DB::transaction(static function () use ($contact, $updates, $conversation): InboxConversation {
+            $contact->update($updates);
+
+            return $conversation->fresh(['channel', 'contact', 'tags']) ?? $conversation;
+        });
+
+        ConversationUpdated::dispatch($freshConversation, null, 'ai_updated_contact');
+
+        $freshContact = $freshConversation->contact ?? $contact->fresh() ?? $contact;
+
+        return $this->encodeJson([
+            'ok'              => true,
+            'conversation_id' => $freshConversation->id,
+            'contact_id'      => $freshContact->id,
+            'updated_fields'  => array_keys($updates),
+            'contact'         => $this->serializeContact($freshContact),
+        ]);
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc và chuẩn hóa các trường thông tin hợp lệ, tránh ghi đè rỗng dữ liệu cũ.
+     * INPUT: array<string, mixed> $args, InboxContact $contact. OUTPUT: array<string, mixed>.
+     *
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    protected function normalizeUpdates(array $args, InboxContact $contact): array
+    {
+        $updates = [];
+
+        if (isset($args['phone']) && is_string($args['phone'])) {
+            $normalizedPhone = ContactPhoneNormalizerService::normalize($args['phone']);
+            $currentNormalized = $contact->phone_normalized
+                ?? ContactPhoneNormalizerService::normalize($contact->phone);
+
+            if ($normalizedPhone !== null && $normalizedPhone !== $currentNormalized) {
+                $updates['phone'] = $normalizedPhone;
+            }
+        }
+
+        if (isset($args['address']) && is_string($args['address'])) {
+            $cleanAddress = trim((string) preg_replace('/\s+/u', ' ', $args['address']));
+            if ($cleanAddress !== '') {
+                $cleanAddress = mb_substr($cleanAddress, 0, 1000);
+                if ($cleanAddress !== (string) $contact->address) {
+                    $updates['address'] = $cleanAddress;
+                }
+            }
+        }
+
+        if (isset($args['email']) && is_string($args['email'])) {
+            $cleanEmail = trim($args['email']);
+            if ($cleanEmail !== '' && filter_var($cleanEmail, FILTER_VALIDATE_EMAIL) !== false) {
+                $cleanEmail = mb_substr($cleanEmail, 0, 160);
+                if ($cleanEmail !== (string) $contact->email) {
+                    $updates['email'] = $cleanEmail;
+                }
+            }
+        }
+
+        if (isset($args['display_name']) && is_string($args['display_name'])) {
+            $cleanName = trim((string) preg_replace('/\s+/u', ' ', $args['display_name']));
+            if ($cleanName !== '') {
+                $cleanName = mb_substr($cleanName, 0, 160);
+                if ($cleanName !== (string) $contact->display_name) {
+                    $updates['display_name'] = $cleanName;
+                }
+            }
+        }
+
+        if (isset($args['notes']) && is_string($args['notes'])) {
+            $incomingNote = trim((string) preg_replace('/\s+/u', ' ', $args['notes']));
+            if ($incomingNote !== '') {
+                $existingNotes = trim((string) ($contact->notes ?? ''));
+                if ($existingNotes === '') {
+                    $updates['notes'] = mb_substr($incomingNote, 0, 4000);
+                } elseif (mb_stripos($existingNotes, $incomingNote) === false) {
+                    $updates['notes'] = mb_substr($existingNotes . "\n" . $incomingNote, 0, 4000);
+                }
+            }
+        }
+
+        return $updates;
+    }
+
+    /**
+     * CHỨC NĂNG: Trích xuất các trường cơ bản của `InboxContact` trả về cho AI tool output.
+     * INPUT: InboxContact $contact. OUTPUT: array<string, ?string>.
+     *
+     * @return array<string, ?string>
+     */
+    protected function serializeContact(InboxContact $contact): array
+    {
+        return [
+            'display_name' => $contact->display_name,
+            'phone'        => $contact->phone,
+            'email'        => $contact->email,
+            'address'      => $contact->address,
+            'notes'        => $contact->notes,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Mã hóa payload phản hồi sang chuỗi JSON UTF-8.
+     * INPUT: array<string, mixed> $payload. OUTPUT: string JSON.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function encodeJson(array $payload): string
+    {
+        return json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+}

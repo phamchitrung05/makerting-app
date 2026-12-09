@@ -10,6 +10,7 @@
  * CÁC HÀM/ACTION TRONG FILE:
  * - fetchOptions(force): tải và cache metadata nền tảng, style và default settings.
  * - fetchChannels / createChannel / updateChannel / deleteChannel / testChannel: quản lý kênh.
+ * - setSelectedChannelId(channelId): cập nhật bộ lọc tài khoản kênh đang chọn (Single Source of Truth).
  * - fetchConversations / fetchConversation / updateConversation: tải & cập nhật hội thoại.
  * - sendMessage / retryMessage: gửi tin nhắn và đồng bộ lạc quan vào `activeConversation`.
  * - syncUpdatedConversation: đồng bộ hội thoại vừa thay đổi vào cả danh sách và khung chi tiết.
@@ -28,6 +29,7 @@ import { omniInboxApi } from '../services/omniInboxApi'
 export const useOmniInboxStore = defineStore('omniInbox', () => {
   const options = ref(null)
   const channels = ref([])
+  const selectedChannelId = ref(null)
   const channelsLoading = ref(false)
   const channelSaving = ref(false)
 
@@ -169,6 +171,18 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Cập nhật ID kênh kết nối đang lọc ở màn hình Live Chat (`null` = tất cả kênh).
+   * INPUT: channelId (number|string|null). OUTPUT: void. SIDE EFFECT: cập nhật `selectedChannelId`.
+   */
+  function setSelectedChannelId(channelId) {
+    const parsed = channelId === null || channelId === undefined || channelId === ''
+      ? null
+      : Number(channelId)
+
+    selectedChannelId.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+  }
+
+  /**
    * CHỨC NĂNG: Tải danh sách hội thoại phân trang (hỗ trợ `opts.silent` khi polling ngầm).
    * INPUT: params (Object), opts ({ silent?: boolean, signal?: AbortSignal }).
    * OUTPUT: Promise<Array>. SIDE EFFECT: cập nhật `conversations`, `conversationsMeta`, `conversationStats`.
@@ -205,9 +219,21 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
 
       activeConversation.value = detail
       if (detail?.id) {
-        const idx = conversations.value.findIndex(c => c.id === detail.id)
-        if (idx !== -1)
-          conversations.value.splice(idx, 1, { ...conversations.value[idx], ...detail })
+        const idx = findConversationGroupIndex(detail)
+        if (idx !== -1) {
+          const existing = conversations.value[idx]
+          if (existing.id === detail.id) {
+            conversations.value.splice(idx, 1, { ...existing, ...detail })
+          } else {
+            conversations.value.splice(idx, 1, {
+              ...existing,
+              merged_group_key: detail.merged_group_key ?? existing.merged_group_key,
+              merged_unread_count: detail.merged_unread_count ?? existing.merged_unread_count,
+              merged_needs_human_attention: detail.merged_needs_human_attention ?? existing.merged_needs_human_attention,
+              linked_threads: Array.isArray(detail.linked_threads) ? detail.linked_threads : existing.linked_threads,
+            })
+          }
+        }
       }
 
       return detail
@@ -282,7 +308,48 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
-   * CHỨC NĂNG: Đồng bộ bản ghi hội thoại mới cập nhật vào cả `activeConversation` và mảng `conversations`.
+   * CHỨC NĂNG: Tìm chỉ mục dòng đại diện trong `conversations` cùng ID hoặc cùng nhóm SĐT (`merged_group_key` / `linked_threads`).
+   * INPUT: target (Object). OUTPUT: number (`-1` nếu chưa tồn tại).
+   */
+  function findConversationGroupIndex(target) {
+    if (!target?.id)
+      return -1
+
+    const targetGroupKey = typeof target.merged_group_key === 'string' && target.merged_group_key.startsWith('phone:')
+      ? target.merged_group_key
+      : ''
+
+    return conversations.value.findIndex(item => {
+      if (item.id === target.id)
+        return true
+      if (targetGroupKey && item.merged_group_key === targetGroupKey)
+        return true
+
+      return Array.isArray(item.linked_threads)
+        && item.linked_threads.some(thread => Number(thread.id) === Number(target.id))
+    })
+  }
+
+  /**
+   * CHỨC NĂNG: Kiểm tra 2 bản ghi hội thoại có thuộc cùng nhóm SĐT đã gộp hay không.
+   * INPUT: a (Object|null), b (Object|null). OUTPUT: boolean.
+   */
+  function isSamePhoneGroup(a, b) {
+    if (!a || !b)
+      return false
+    if (a.id === b.id)
+      return true
+
+    const keyA = typeof a.merged_group_key === 'string' && a.merged_group_key.startsWith('phone:') ? a.merged_group_key : ''
+    const keyB = typeof b.merged_group_key === 'string' && b.merged_group_key.startsWith('phone:') ? b.merged_group_key : ''
+    if (keyA && keyB && keyA === keyB)
+      return true
+
+    return Array.isArray(a.linked_threads) && a.linked_threads.some(t => Number(t.id) === Number(b.id))
+  }
+
+  /**
+   * CHỨC NĂNG: Đồng bộ bản ghi hội thoại mới cập nhật vào cả `activeConversation` và mảng `conversations` (hỗ trợ nhóm gộp SĐT).
    * INPUT: updated (Object). OUTPUT: void.
    */
   function syncUpdatedConversation(updated) {
@@ -295,13 +362,38 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
         ...updated,
         messages: Array.isArray(updated.messages) ? updated.messages : activeConversation.value.messages,
       }
+    } else if (isSamePhoneGroup(activeConversation.value, updated)) {
+      activeConversation.value = {
+        ...activeConversation.value,
+        merged_group_key: updated.merged_group_key ?? activeConversation.value.merged_group_key,
+        merged_unread_count: updated.merged_unread_count ?? activeConversation.value.merged_unread_count,
+        merged_needs_human_attention: updated.merged_needs_human_attention ?? activeConversation.value.merged_needs_human_attention,
+        linked_threads: Array.isArray(updated.linked_threads) ? updated.linked_threads : activeConversation.value.linked_threads,
+      }
     }
 
-    const idx = conversations.value.findIndex(c => c.id === updated.id)
-    if (idx !== -1)
-      conversations.value.splice(idx, 1, { ...conversations.value[idx], ...updated })
-    else
+    const idx = findConversationGroupIndex(updated)
+    const isChannelFiltered = selectedChannelId.value !== null
+
+    const matchesChannelFilter = !isChannelFiltered
+      || Number(updated.inbox_channel_id) === Number(selectedChannelId.value)
+
+    if (idx !== -1) {
+      const existing = conversations.value[idx]
+      if (!matchesChannelFilter) {
+        conversations.value.splice(idx, 1, {
+          ...existing,
+          merged_group_key: updated.merged_group_key ?? existing.merged_group_key,
+          merged_unread_count: updated.merged_unread_count ?? existing.merged_unread_count,
+          merged_needs_human_attention: updated.merged_needs_human_attention ?? existing.merged_needs_human_attention,
+          linked_threads: Array.isArray(updated.linked_threads) ? updated.linked_threads : existing.linked_threads,
+        })
+      } else {
+        conversations.value.splice(idx, 1, { ...existing, ...updated })
+      }
+    } else if (matchesChannelFilter) {
       conversations.value.unshift(updated)
+    }
 
     conversations.value.sort((a, b) => {
       const ta = a.last_message_at ? Date.parse(a.last_message_at) : 0
@@ -319,16 +411,32 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     if (!payload || typeof payload !== 'object')
       return
 
-    if (payload.stats)
+    const conv = payload.conversation
+    const isChannelFiltered = selectedChannelId.value !== null
+
+    const matchesChannelFilter = !isChannelFiltered
+      || !conv?.id
+      || Number(conv.inbox_channel_id) === Number(selectedChannelId.value)
+
+    if (!isChannelFiltered && payload.stats)
       conversationStats.value = payload.stats
 
-    const conv = payload.conversation
     if (conv?.id) {
-      const isNew = !conversations.value.some(c => c.id === conv.id)
+      const existingIdx = findConversationGroupIndex(conv)
+      const isNewGroup = existingIdx === -1
 
-      syncUpdatedConversation(conv)
-      if (isNew && typeof conversationsMeta.value?.total === 'number')
-        conversationsMeta.value = { ...conversationsMeta.value, total: conversationsMeta.value.total + 1 }
+      if (matchesChannelFilter || existingIdx !== -1 || isSamePhoneGroup(activeConversation.value, conv)) {
+        syncUpdatedConversation(conv)
+        if (isNewGroup && matchesChannelFilter && typeof conversationsMeta.value?.total === 'number')
+          conversationsMeta.value = { ...conversationsMeta.value, total: conversationsMeta.value.total + 1 }
+
+        if (isChannelFiltered && matchesChannelFilter) {
+          conversationStats.value = {
+            unread_total: conversations.value.reduce((sum, item) => sum + Number(item.unread_count || 0), 0),
+            attention_total: conversations.value.filter(item => Boolean(item.needs_human_attention)).length,
+          }
+        }
+      }
     }
 
     const msg = payload.message
@@ -465,6 +573,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   return {
     options,
     channels,
+    selectedChannelId,
     channelsLoading,
     channelSaving,
     conversations,
@@ -480,6 +589,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     savingInboundMediaKey,
     fetchOptions,
     fetchChannels,
+    setSelectedChannelId,
     createChannel,
     updateChannel,
     deleteChannel,

@@ -472,6 +472,11 @@
     "useOmniChatWorkspace": true,
     "useAiImageGenerator": true,
     "useMediaDetailPanel": true,
-    "useMediaPickerState": true
+    "useMediaPickerState": true,
+    "isAbortError": true,
+    "ensureSiteDateFormat": true,
+    "syncSiteDateFormat": true,
+    "useSiteDateFormat": true,
+    "mapLinkedThreadToUi": true
   }
 }

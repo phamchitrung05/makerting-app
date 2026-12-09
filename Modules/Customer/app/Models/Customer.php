@@ -5,7 +5,10 @@ namespace Modules\Customer\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Modules\Customer\Database\Factories\CustomerFactory;
+use Modules\Media\Models\MediaAssetUsage;
+use Modules\Media\Traits\HasMediaSlots;
 
 /**
  * =====================================================================
@@ -29,12 +32,21 @@ use Modules\Customer\Database\Factories\CustomerFactory;
  */
 class Customer extends Model
 {
-    use HasFactory;
+    use HasFactory, HasMediaSlots;
 
     /**
      * Bảng `customers` chỉ có `created_at`, không có `updated_at`.
      */
     public const UPDATED_AT = null;
+
+    /**
+     * Map alias slot media gắn ảnh đại diện khách hàng qua bảng `media_asset_usages`.
+     *
+     * @var array<string, string>
+     */
+    protected array $mediaSlots = [
+        'avatar' => 'customer.avatar',
+    ];
 
     protected $table = 'customers';
 
@@ -117,5 +129,22 @@ class Customer extends Model
     public function scopeActive(Builder $query, bool $active = true): Builder
     {
         return $query->where('is_active', $active);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Liên kết 1-1 đa hình tới bản ghi usage ảnh đại diện (`customer.avatar`).
+     * =====================================================================
+     *
+     * INPUT: không.
+     * OUTPUT: MorphOne<MediaAssetUsage, Customer>.
+     * SIDE EFFECT: chỉ truy vấn quan hệ Eloquent.
+     * =====================================================================
+     */
+    public function avatarUsage(): MorphOne
+    {
+        return $this->morphOne(MediaAssetUsage::class, 'linkable')
+            ->where('slot', 'customer.avatar')
+            ->orderBy('sort_order');
     }
 }

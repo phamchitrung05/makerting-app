@@ -4,6 +4,7 @@ namespace Modules\Customer\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Register\RegisterCore;
+use Modules\Customer\Register\RegisterMedia;
 use Modules\Customer\Services\CustomerService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -54,6 +55,7 @@ class CustomerServiceProvider extends ModuleServiceProvider
      */
     protected array $registrars = [
         RegisterCore::class,
+        RegisterMedia::class,
     ];
 
     /**

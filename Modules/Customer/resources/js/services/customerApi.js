@@ -17,6 +17,7 @@
  * =====================================================================
  */
 import { $api } from '@/utils/api'
+import { mediaApi } from '@modules/Media/resources/js/services/mediaApi'
 
 const BASE = '/v1/admin/customer/customers'
 
@@ -61,6 +62,19 @@ export const customerApi = {
     return $api(`${BASE}/${id}`, {
       method: 'PUT',
       body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Tải tệp ảnh đại diện khách hàng lên thư viện Media (`folder = 'customers'`, `visibility = 'public'`).
+   * INPUT: file (File), title (string). OUTPUT: Promise<Object> (MediaAsset vừa tạo).
+   */
+  uploadAvatar(file, title = '') {
+    return mediaApi.upload(file, {
+      folder: 'customers',
+      visibility: 'public',
+      'allowed_kinds': ['image'], // eslint-disable-line camelcase
+      title: String(title || file?.name || 'Ảnh đại diện khách hàng').slice(0, 191),
     })
   },
 

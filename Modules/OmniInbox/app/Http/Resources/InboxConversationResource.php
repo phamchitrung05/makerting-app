@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\OmniInbox\Services\ConversationGroupingService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
@@ -47,6 +48,12 @@ class InboxConversationResource extends JsonResource
         }
 
         $config = app(OmniInboxConfigService::class);
+        $linkedThreads = is_array($this->linked_threads)
+            ? $this->linked_threads
+            : [app(ConversationGroupingService::class)->formatThreadSummary($this->resource)];
+        $phoneNormalized = $this->relationLoaded('contact') ? trim((string) ($this->contact?->phone_normalized ?? '')) : '';
+        $mergedGroupKey = $this->merged_group_key
+            ?? ($phoneNormalized !== '' ? 'phone:' . $phoneNormalized : 'conv:' . $this->id);
 
         return [
             'id'                           => $this->id,
@@ -70,8 +77,12 @@ class InboxConversationResource extends JsonResource
             'pending_ai_draft_text'        => $this->pending_ai_draft_text,
             'pending_ai_draft_meta_json'   => $this->pending_ai_draft_meta_json,
             'context_json'             => $this->context_json ?? [],
-            'outcome'                  => $this->outcome,
-            'reply_window'             => $replyWindow,
+            'outcome'                      => $this->outcome,
+            'reply_window'                 => $replyWindow,
+            'merged_group_key'             => $mergedGroupKey,
+            'merged_unread_count'          => (int) ($this->merged_unread_count ?? $this->unread_count),
+            'merged_needs_human_attention' => (bool) ($this->merged_needs_human_attention ?? $this->needs_human_attention),
+            'linked_threads'               => $linkedThreads,
             'channel'                  => $this->whenLoaded('channel', fn () => (new InboxChannelResource($this->channel))->resolve($request)),
             'contact'                  => $this->whenLoaded('contact', fn () => (new InboxContactResource($this->contact))->resolve($request)),
             'tags'                     => $this->whenLoaded('tags', fn () => $this->tags->map(fn ($t) => [
