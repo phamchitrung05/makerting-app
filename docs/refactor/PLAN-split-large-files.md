@@ -6,6 +6,8 @@
 - **Tài liệu chuẩn tham chiếu:**
   - [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)
   - [VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md](../architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md)
+  - [FRONTEND_FOLDER_NAMING_STANDARD.md](../architecture/FRONTEND_FOLDER_NAMING_STANDARD.md)
+  - [BACKEND_FOLDER_NAMING_STANDARD.md](../architecture/BACKEND_FOLDER_NAMING_STANDARD.md)
   - [vite.config.js](../../vite.config.js)
 
 ---
@@ -49,12 +51,13 @@ Hệ thống hiện có một số file giao diện (`.vue`) và service/control
 
 ### 2.2. Backend PHP (`>= 700` dòng, không tính Test/Config)
 
-| Mức độ | Dòng | File | Trách nhiệm đang ôm |
+| Mức độ | Baseline → Thực tế | File | Trách nhiệm đang ôm |
 | :--- | ---: | :--- | :--- |
-| **P2** | 866 | `Modules/Media/app/Services/GoogleDriveStorageService.php` | Auth JWT/OAuth2 + resolve folder + upload multipart/resumable + download/stream + sync batch |
-| **P2** | 853 | `Modules/Media/app/Http/Controllers/MediaAssetController.php` | CRUD asset + stats/folders/bulk + HTTP Byte-Range stream/share/drive + polymorphic slots/usages |
-| **P3** | 775 | `Modules/OmniInbox/app/Drivers/ZaloOaDriver.php` | OAuth PKCE + verify/parse webhook + extract attachments + reply window + gửi tin CS/media |
-| **P3** | 753 | `Modules/WritingStyle/app/Services/DnaBlueprintService.php` | Đọc config/overlay + build JSON schema/guide + hydrate/normalize + validate từng field |
+| **P2** | 866 → **1.008** | `Modules/Media/app/Services/GoogleDriveStorageService.php` | Auth JWT/OAuth2 + resolve folder + upload multipart/resumable + download/stream + sync batch |
+| **P2** | 853 → **974** | `Modules/Media/app/Http/Controllers/MediaAssetController.php` | CRUD asset + query/stats/folders/bulk + HTTP Byte-Range stream/share/drive + polymorphic slots/usages |
+| **P3** | 753 → **879** | `Modules/WritingStyle/app/Services/DnaBlueprintService.php` | Đọc config/overlay + build JSON schema/guide + hydrate/normalize + validate từng field |
+| **P3** | 775 → **870** | `Modules/OmniInbox/app/Drivers/ZaloOaDriver.php` | OAuth PKCE + verify/parse webhook + extract attachments + reply window + gửi tin CS/media |
+| **P3** | **702** *(mới chạm ngưỡng)* | `Modules/OmniInbox/app/Drivers/FacebookMessengerDriver.php` | Verify/parse messaging event + Graph API profile/conversations + reply window + gửi tin/sticker |
 
 > **Lưu ý:** Các file Test (`MediaAiImageTest.php` 1.148 dòng, `MediaHttpTest.php` 721 dòng...) và Config tĩnh (`dna_blueprint.php` 723 dòng) **không cần tách** theo tiêu chí dòng code.
 
@@ -195,23 +198,36 @@ Mục tiêu đưa `AiModelsTab.vue` từ 2.155 dòng về **~200–250 dòng** �
 
 ---
 
-### Phase 5 — Backend PHP Services & Controllers (`> 700` dòng)
+### Phase 5 — Backend PHP Services & Controllers *(theo [BACKEND_FOLDER_NAMING_STANDARD.md](../architecture/BACKEND_FOLDER_NAMING_STANDARD.md))*
 
-*Chỉ thực hiện khi có task chạm vào từng module để tránh tạo diff lớn không cần thiết trên backend đang chạy ổn.*
+> **Mục tiêu định lượng:** Controller `< 350` dòng; Service / Driver `< 450` dòng. Bảo toàn 100% URL route, `BaseResponse` envelope, public method signature, container binding (DI constructor kèm fallback optional để tương thích ngược) và toàn bộ PHPUnit tests.
 
-1. **`Modules/Media/app/Http/Controllers/MediaAssetController.php` (853 dòng):**
-   - Tách phần stream file, parse HTTP `Range` (`206 Partial Content`), header cache sang `Modules/Media/app/Services/MediaStreamResponder.php`.
-   - Tách 4 endpoint đa hình (`slots`, `usages`, `attach`, `detach`) sang `Modules/Media/app/Http/Controllers/MediaUsageController.php` (giữ nguyên URL route trong `routes/api.php`).
-2. **`Modules/Media/app/Services/GoogleDriveStorageService.php` (866 dòng):**
-   - Tách xác thực JWT Service Account & OAuth2 Token sang `Modules/Media/app/Services/GoogleDrive/GoogleDriveAuthService.php`.
-   - Tách upload multipart / resumable & folder lookup sang `Modules/Media/app/Services/GoogleDrive/GoogleDriveTransferService.php`.
-   - `GoogleDriveStorageService` giữ nguyên các public method hiện tại và delegate xuống 2 service con.
-3. **`Modules/OmniInbox/app/Drivers/ZaloOaDriver.php` (775 dòng):**
-   - Tách xử lý PKCE OAuth (`buildOAuthRedirectUrl`, `exchangeOAuthCode`, `refreshToken`) sang `Modules/OmniInbox/app/Drivers/Zalo/ZaloOaOAuthClient.php`.
-   - Tách xác thực & bóc attachment webhook sang `Modules/OmniInbox/app/Drivers/Zalo/ZaloOaWebhookParser.php`.
-4. **`Modules/WritingStyle/app/Services/DnaBlueprintService.php` (753 dòng):**
-   - Tách build JSON Schema & Field Guide sang `Modules/WritingStyle/app/Services/Dna/DnaSchemaBuilder.php`.
-   - Tách hydrate, normalize và validate field sang `Modules/WritingStyle/app/Services/Dna/DnaValidatorHydrator.php`.
+#### Đợt 5A — `Modules/Media` (`MediaAssetController.php`: 974 → ~220 dòng)
+1. **`Modules/Media/app/Http/Requests/MediaAssetBulkMoveRequest.php` *(mới)*:** Tách validation inline khỏi `bulkMoveFolder(Request)` sang FormRequest đúng chuẩn cổng HTTP.
+2. **`Modules/Media/app/Services/MediaAssetQueryService.php` *(mới)*:** Tách logic query lọc `index()`, `options()`, tổng hợp cây `folders()`, thống kê dung lượng `stats()`, `applyFolderFilter()`, `loadAssetDetails()`.
+3. **`Modules/Media/app/Services/MediaStreamResponder.php` *(mới)*:** Tách toàn bộ `streamMediaFile()`, `parseByteRange()` (`206 Partial Content`), cache headers và luồng `stream` / `shareStream` / `publicDrive` (kể cả fallback Google Drive).
+4. **`Modules/Media/app/Http/Controllers/MediaUsageController.php` *(mới)*:** Tách 4 endpoint đa hình (`slots`, `usages`, `attach`, `detach`, `resolveModel`), giữ nguyên URL route trong `Modules/Media/routes/api.php`.
+5. **`MediaAssetController.php`:** Chỉ giữ điều phối CRUD mỏng (`index`, `options`, `folders`, `stats`, `bulkMoveFolder`, `show`, `store`, `update`, `destroy`, `restore`, `forceDestroy`, `stream`, `shareLink`, `shareStream`, `publicDrive`) ủy quyền xuống `MediaAssetQueryService`, `MediaStreamResponder`, `UploadMediaAssetAction`.
+
+#### Đợt 5B — `Modules/Media` (`GoogleDriveStorageService.php`: 1.008 → ~360 dòng)
+1. **`Modules/Media/app/Services/GoogleDrive/GoogleDriveAuthService.php` *(mới)*:** Tách `getAccessToken()`, `fetchServiceAccountAccessToken()`, `fetchOAuth2AccessToken()`, `base64UrlEncode()`.
+2. **`Modules/Media/app/Services/GoogleDrive/GoogleDriveTransferService.php` *(mới)*:** Tách `resolveTargetFolderId()`, `findOrCreateFolder()`, `findExistingAssetFileId()`, `uploadOrUpdateFile()`, `uploadMultipart()`, `uploadResumable()`, `ensurePublicReaderPermission()`, `downloadFile()`, `openDriveReadStream()`, `deleteFile()`, `escapeDriveQueryValue()`.
+3. **`GoogleDriveStorageService.php`:** Đóng vai Facade (~360 dòng), giữ nguyên toàn bộ public methods (`testConnection`, `syncMediaAsset`, `syncAllMedia`, `downloadFile`, `openDriveReadStream`, `deleteFile`, `hasLocalMediaFiles`, `deleteLocalMediaFiles`, `resolveConfig`, `shouldAutoSyncMedia`) và delegate xuống 2 service con qua DI constructor tùy chọn.
+
+#### Đợt 5C — `Modules/WritingStyle` (`DnaBlueprintService.php`: 879 → ~330 dòng)
+1. **`Modules/WritingStyle/app/Services/Dna/DnaSchemaBuilder.php` *(mới)*:** Tách `buildSchema()`, `buildFieldGuide()`, `buildFieldSchema()`, `buildValueSchema()`, `buildEnumValueSchema()`, `buildObjectListSchema()`, `buildObjectSchema()`, `formatFieldGuideLine()`.
+2. **`Modules/WritingStyle/app/Services/Dna/DnaValidatorHydrator.php` *(mới)*:** Tách `emptyDna()`, `hydrate()`, `validate()`, `unwrapValue()`, `fieldState()`, `defaultFieldValue()`, `normalizeFieldValue()`, `normalizeRawInnerValue()`, `normalizeObjectList()`, `validateField()`.
+3. **`DnaBlueprintService.php`:** Giữ nguyên các hằng số (`STATE_OBSERVED`, `STATE_INFERRED`, `STATE_UNKNOWN`, `SCOPE_SINGLE`, `SCOPE_CROSS`), cache đọc blueprint + overlay theo `content_type`, `forUi()`, `forAllContentTypes()`, và toàn bộ public API delegate xuống 2 class con (giữ nguyên singleton trong `WritingStyleServiceProvider`).
+
+#### Đợt 5D — `Modules/OmniInbox` (`ZaloOaDriver.php`: 870 → ~400 dòng & `FacebookMessengerDriver.php`: 702 → ~280 dòng)
+1. **`ZaloOaDriver.php` (chính):**
+   - `Modules/OmniInbox/app/Drivers/Zalo/ZaloOaOAuthClient.php` *(mới)*: Tách `buildOAuthRedirectUrl()`, `exchangeOAuthCode()`, `refreshToken()`, `requestOAuthToken()`, `mapTokenDto()`, PKCE `generateCodeVerifier()` / `encodeCodeChallenge()`, `resolveRedirectUri()`.
+   - `Modules/OmniInbox/app/Drivers/Zalo/ZaloOaWebhookParser.php` *(mới)*: Tách `verifyWebhook()`, `parseWebhook()`, `extractZaloAttachments()`, `hasWebhookSecret()`, `resolveWebhookSecret()`.
+   - `ZaloOaDriver.php`: Giữ nguyên `implements InboxChannelDriverContract, OAuthCapableDriverContract`, `platform()`, `checkReplyWindow()`, `send()`, `testConnection()`, `fetchSenderProfile()`, và delegate OAuth/Webhook xuống 2 class con.
+2. **`FacebookMessengerDriver.php` (bổ sung cho file `>= 700` dòng):**
+   - `Modules/OmniInbox/app/Drivers/Facebook/FacebookWebhookParser.php` *(mới)*: Tách `verifyWebhook()`, `parseWebhook()`, `parseMessagingEvent()`, `resolveAppSecret()`.
+   - `Modules/OmniInbox/app/Drivers/Facebook/FacebookGraphClient.php` *(mới)*: Tách `testConnection()`, `fetchSenderProfile()`, `fetchNameFromPageConversations()`, `postGraphMessages()`, `graphUrl()`, `resolvePageAccessToken()`.
+   - `FacebookMessengerDriver.php`: Giữ nguyên `implements InboxChannelDriverContract`, `platform()`, `checkReplyWindow()`, `send()`, `baseBody()`, `mapButtons()` và delegate Graph/Webhook xuống 2 class con.
 
 ---
 

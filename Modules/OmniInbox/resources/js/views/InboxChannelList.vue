@@ -31,7 +31,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
-import ChannelConnectDialog from '../components/ChannelConnectDialog.vue'
+import ChannelConnectDialog from '../components/dialogs/ChannelConnectDialog.vue'
 import { useOmniInboxStore } from '../stores/omniInbox'
 
 const route = useRoute()

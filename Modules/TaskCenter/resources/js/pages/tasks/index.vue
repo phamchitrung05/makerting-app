@@ -8,7 +8,7 @@
 -->
 <script setup>
 import { ref } from 'vue'
-import TaskRunDetailDialog from '../../components/TaskRunDetailDialog.vue'
+import TaskRunDetailDialog from '../../components/dialogs/TaskRunDetailDialog.vue'
 import { taskCenterApi } from '../../services/taskCenterApi'
 import {
   TASK_STATUS_OPTIONS,

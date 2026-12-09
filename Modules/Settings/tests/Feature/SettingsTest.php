@@ -410,4 +410,82 @@ class SettingsTest extends TestCase
         $this->assertStringNotContainsString('"><script>alert(1)</script>', $html);
         $this->assertStringContainsString('<meta property="og:custom_verify" content="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;" />', $html);
     }
+
+    /**
+     * =====================================================================
+     * TEST: ModularSettingsService tự đồng bộ các property bị thiếu trong bảng
+     * `settings` khi gặp `MissingSettings`, không làm mất các giá trị cũ.
+     * =====================================================================
+     */
+    public function test_load_auto_syncs_missing_properties_without_throwing(): void
+    {
+        $svc = app(ModularSettingsService::class);
+        $svc->update('site', ['site_name' => 'Shop Giữ Nguyên'], 1);
+
+        // Mô phỏng DB cũ bị thiếu 4 trường liên hệ của GeneralSettings.
+        \Spatie\LaravelSettings\Models\SettingsProperty::query()
+            ->where('group', 'site')
+            ->whereIn('name', ['tagline', 'website_url', 'contact_phone', 'contact_address'])
+            ->delete();
+
+        app()->forgetInstance(\Modules\Settings\Settings\GeneralSettings::class);
+        app()->forgetInstance(ModularSettingsService::class);
+
+        $freshSvc = app(ModularSettingsService::class);
+        $data = $freshSvc->get('site');
+
+        $this->assertSame('Shop Giữ Nguyên', $data['values']['site_name']);
+        $this->assertArrayHasKey('tagline', $data['values']);
+        $this->assertArrayHasKey('website_url', $data['values']);
+        $this->assertArrayHasKey('contact_phone', $data['values']);
+        $this->assertArrayHasKey('contact_address', $data['values']);
+        $this->assertDatabaseHas('settings', ['group' => 'site', 'name' => 'tagline']);
+        $this->assertDatabaseHas('settings', ['group' => 'site', 'name' => 'contact_address']);
+    }
+
+    /**
+     * =====================================================================
+     * TEST: Tự đồng bộ property bí mật có mã hóa (`mail.mail_password`)
+     * không gây DecryptException và vẫn trả cờ `mail_password_configured=false`.
+     * =====================================================================
+     */
+    public function test_load_auto_syncs_missing_encrypted_secret_property(): void
+    {
+        \Spatie\LaravelSettings\Models\SettingsProperty::query()
+            ->where('group', 'mail')
+            ->where('name', 'mail_password')
+            ->delete();
+
+        app()->forgetInstance(\Modules\Settings\Settings\MailSettings::class);
+        app()->forgetInstance(ModularSettingsService::class);
+
+        $data = app(ModularSettingsService::class)->get('mail');
+
+        $this->assertFalse($data['values']['mail_password_configured']);
+        $this->assertArrayNotHasKey('mail_password', $data['values']);
+        $this->assertDatabaseHas('settings', ['group' => 'mail', 'name' => 'mail_password']);
+    }
+
+    /**
+     * =====================================================================
+     * TEST: Lệnh `php artisan settings:sync` bổ sung các key còn thiếu cho
+     * 1 group chỉ định và xử lý lỗi khi group không tồn tại.
+     * =====================================================================
+     */
+    public function test_settings_sync_command_inserts_missing_keys(): void
+    {
+        \Spatie\LaravelSettings\Models\SettingsProperty::query()
+            ->where('group', 'site')
+            ->whereIn('name', ['tagline', 'website_url'])
+            ->delete();
+
+        $this->artisan('settings:sync', ['group' => 'site'])
+            ->assertSuccessful();
+
+        $this->assertDatabaseHas('settings', ['group' => 'site', 'name' => 'tagline']);
+        $this->assertDatabaseHas('settings', ['group' => 'site', 'name' => 'website_url']);
+
+        $this->artisan('settings:sync', ['group' => 'non_existent_group'])
+            ->assertFailed();
+    }
 }

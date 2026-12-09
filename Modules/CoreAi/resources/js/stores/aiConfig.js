@@ -38,6 +38,19 @@ const CAP_LABEL = {
   'stt': 'Âm thanh',
 }
 
+/* Fallback danh sách capability tiếng Việt khi API form meta chưa nạp xong. */
+const DEFAULT_CAPABILITY_OPTIONS = [
+  { value: 'text_generation', label: 'Sinh văn bản', icon: 'tabler-file-text', color: 'primary' },
+  { value: 'structured_output', label: 'Xuất có cấu trúc (JSON)', icon: 'tabler-braces', color: 'info' },
+  { value: 'vision', label: 'Hiểu ảnh (Vision)', icon: 'tabler-eye', color: 'success' },
+  { value: 'image_generation', label: 'Sinh ảnh', icon: 'tabler-photo', color: 'warning' },
+  { value: 'tts', label: 'Chuyển chữ thành giọng (TTS)', icon: 'tabler-microphone', color: 'error' },
+  { value: 'stt', label: 'Chuyển giọng thành chữ (STT)', icon: 'tabler-headphones', color: 'secondary' },
+]
+
+/* Tạm nhận diện model video theo remote_model_id cho đến khi backend bổ sung CAP_VIDEO. */
+const VIDEO_MODEL_HINTS = ['video', 'veo', 'seedance', 'pixverse', 'kling', 'runway', 'ltx', 'wan']
+
 export const useAiConfigStore = defineStore('aiConfig', {
   state: () => ({
     providers: [],          // AiProviderResource[]
@@ -141,6 +154,158 @@ export const useAiConfigStore = defineStore('aiConfig', {
           : (p.test_status === 'failed' ? 'Lỗi kết nối' : (p.is_active ? 'Đã cấu hình' : 'Chưa kích hoạt')),
         models: p.models ?? [],
       })),
+
+    /* Đã thử nạp xong providers kèm models (tránh nháy id thô "Mô hình #13" khi đang tải). */
+    modelsReady: state => state.providersModelsAttempted && !state.loadingProviders,
+
+    /* Danh sách capability tiếng Việt (lấy từ API form meta, có fallback tĩnh). */
+    capabilityOptions: state => (state.capabilities.length ? state.capabilities : DEFAULT_CAPABILITY_OPTIONS),
+
+    /* Tra metadata (label/icon/color) theo slug capability. */
+    capabilityMeta() {
+      return cap => this.capabilityOptions.find(c => c.value === cap) ?? null
+    },
+
+    /* Tra nhãn option {value,title} theo model ID trong mọi provider (không lọc capability/enabled). */
+    findModelOption: state => id => {
+      for (const p of state.providers) {
+        const m = (p.models ?? []).find(x => x.id === id)
+        if (m)
+          return { value: m.id, title: `${m.label ?? m.remote_model_id} · ${p.name}` }
+      }
+
+      return null
+    },
+
+    /* Chi tiết provider đang chọn ở panel phải (kèm danh sách model đã sắp xếp theo capabilities). */
+    selectedProviderDetail(state) {
+      const p = this.selectedProvider
+      if (!p) {
+        return {
+          name: '—',
+          active: false,
+          statusText: 'Chưa có provider',
+          modelCount: '0 mô hình',
+          models: [],
+          latencyText: '—',
+          icon: 'tabler-server',
+          bg: '#eef2ff',
+          color: '#4285F4',
+          pinging: false,
+          syncing: false,
+        }
+      }
+
+      const style = DRIVER_STYLE[p.driver] ?? DEFAULT_STYLE
+
+      return {
+        ...p,
+        icon: style.icon,
+        bg: style.bg,
+        color: style.color,
+        pinging: state.testingId === p.id,
+        syncing: state.syncingId === p.id,
+        _syncError: p._syncError ?? null,
+        active: p.is_active,
+        latencyText: p._latencyText ?? '—',
+        statusText: p.test_status === 'ok' ? 'Đang hoạt động' : (p.test_status === 'failed' ? 'Lỗi kết nối' : 'Đã cấu hình'),
+        modelCount: `${p.models_count ?? (p.models?.length ?? 0)} mô hình`,
+        models: (p.models ?? [])
+          .slice()
+          .sort((a, b) => ((b.capabilities?.length ?? 0) > 0 ? 1 : 0) - ((a.capabilities?.length ?? 0) > 0 ? 1 : 0))
+          .map(m => ({
+            id: m.id,
+            name: m.label ?? m.remote_model_id,
+            remoteModelId: m.remote_model_id,
+            capabilities: m.capabilities ?? [],
+            type: CAP_LABEL[m.capabilities?.[0]] ?? 'Văn bản (LLM)',
+            isEnabled: m.is_enabled !== false,
+            pinging: state.testingModelId === m.id,
+            latencyText: m._latencyText ?? '—',
+            ok: m._testOk ?? null,
+            _raw: m,
+          })),
+      }
+    },
+
+    /* Dựng list option model đang bật khớp danh sách capabilities (giữ option hiện tại nếu lệch/mồ côi). */
+    buildOptionsByCaps(state) {
+      return (caps, selectedId) => {
+        const options = []
+        const seen = new Set()
+
+        for (const p of state.providers) {
+          for (const m of p.models ?? []) {
+            if (m.is_enabled === false) continue
+            if ((m.capabilities ?? []).some(c => caps.includes(c))) {
+              seen.add(m.id)
+              options.push({ value: m.id, title: `${m.label ?? m.remote_model_id} · ${p.name}` })
+            }
+          }
+        }
+
+        if (selectedId != null && !seen.has(selectedId)) {
+          const found = this.findModelOption(selectedId)
+          if (found)
+            options.unshift({ value: found.value, title: `${found.title} (không khớp capability)` })
+          else
+            options.unshift(this.modelsReady
+              ? { value: selectedId, title: `Mô hình #${selectedId} (không còn tồn tại)` }
+              : { value: selectedId, title: 'Đang tải…' })
+        }
+
+        return options
+      }
+    },
+
+    /* Dựng list option model video theo gợi ý remote_model_id. */
+    buildVideoOptions(state) {
+      return selectedId => {
+        const options = []
+        const seen = new Set()
+
+        for (const p of state.providers) {
+          for (const m of p.models ?? []) {
+            if (m.is_enabled === false) continue
+
+            const idLower = (m.remote_model_id || '').toLowerCase()
+            if (!VIDEO_MODEL_HINTS.some(h => idLower.includes(h))) continue
+
+            seen.add(m.id)
+            options.push({ value: m.id, title: `${m.label ?? m.remote_model_id} · ${p.name}` })
+          }
+        }
+
+        if (selectedId != null && !seen.has(selectedId)) {
+          options.unshift(
+            this.findModelOption(selectedId)
+            ?? (this.modelsReady
+              ? { value: selectedId, title: `Mô hình #${selectedId} (không còn tồn tại)` }
+              : { value: selectedId, title: 'Đang tải…' }),
+          )
+        }
+
+        return options
+      }
+    },
+
+    /* Trả danh sách nhãn trường mặc định đang trỏ tới model đã bị xóa khỏi hệ thống. */
+    getStaleDefaultLabels() {
+      return defaults => {
+        if (!this.modelsReady)
+          return []
+
+        const checks = [
+          ['Văn bản', defaults?.textModel],
+          ['Hình ảnh', defaults?.imageModel],
+          ['Video', defaults?.videoModel],
+        ]
+
+        return checks
+          .filter(([, id]) => id != null && this.findModelOption(id) === null)
+          .map(([label]) => label)
+      }
+    },
   },
 
   actions: {

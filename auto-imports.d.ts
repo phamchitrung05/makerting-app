@@ -9,6 +9,8 @@ declare global {
   const $api: typeof import('./resources/js/utils/api.js')['$api']
   const ACTIVE_TASK_STATUSES: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']
+  const CORE_SLUG_PREFIX_MAP: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_PREFIX_MAP']
+  const CORE_SLUG_REGEX: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_REGEX']
   const DEFAULT_TASK_POLL_MS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']
   const DNA_SCOPE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']
   const DNA_STATE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']
@@ -16,6 +18,8 @@ declare global {
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
+  const OMNI_OUTCOME_TO_STATUS: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']
+  const OMNI_STATUS_TO_OUTCOME: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']
   const PROFILE_STATUS_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']
   const TASK_CATEGORY_META_MAP: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']
   const TASK_GAUGE_TICKS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']
@@ -33,6 +37,7 @@ declare global {
   const avatarText: typeof import('./resources/js/@core/utils/formatters.js')['avatarText']
   const betweenValidator: typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']
   const buildClientPromptPreview: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']
+  const buildDuplicateStylePayload: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']
   const buildEvidenceMap: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']
   const buildTaskLifecycleSteps: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']
   const buildTaskLogs: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']
@@ -91,9 +96,13 @@ declare global {
   const formatDateToMonthShort: typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']
   const formatFieldDisplay: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']
   const formatMetricsCards: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatMetricsCards']
+  const formatOmniMediaDate: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaDate']
+  const formatOmniMediaSize: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']
+  const formatOmniShortTime: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniShortTime']
   const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
   const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
   const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
+  const formatUpdatedAt: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['formatUpdatedAt']
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
@@ -121,6 +130,7 @@ declare global {
   const isReadonly: typeof import('vue')['isReadonly']
   const isRef: typeof import('vue')['isRef']
   const isToday: typeof import('./resources/js/@core/utils/helpers.js')['isToday']
+  const isValidSlugFormat: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['isValidSlugFormat']
   const isValidationError: typeof import('./resources/js/utils/api.js')['isValidationError']
   const kFormatter: typeof import('./resources/js/@core/utils/formatters.js')['kFormatter']
   const kindMeta: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['kindMeta']
@@ -131,12 +141,18 @@ declare global {
   const makeDestructurable: typeof import('@vueuse/core')['makeDestructurable']
   const mapActions: typeof import('pinia')['mapActions']
   const mapGetters: typeof import('pinia')['mapGetters']
+  const mapOmniConversationToUi: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniConversationToUi']
+  const mapOmniMessageToUi: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniMessageToUi']
   const mapState: typeof import('pinia')['mapState']
   const mapStores: typeof import('pinia')['mapStores']
+  const mapStyleToCard: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['mapStyleToCard']
   const mapWritableState: typeof import('pinia')['mapWritableState']
   const markRaw: typeof import('vue')['markRaw']
   const mergeRuleEdits: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['mergeRuleEdits']
   const nextTick: typeof import('vue')['nextTick']
+  const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
+  const omniMediaOriginColor: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']
+  const omniMediaOriginLabel: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginLabel']
   const onActivated: typeof import('vue')['onActivated']
   const onBeforeMount: typeof import('vue')['onBeforeMount']
   const onBeforeRouteLeave: typeof import('vue-router/auto')['onBeforeRouteLeave']
@@ -186,8 +202,10 @@ declare global {
   const requiredValidator: typeof import('./resources/js/@core/utils/validators.js')['requiredValidator']
   const resolveComponent: typeof import('vue')['resolveComponent']
   const resolveDetailLocation: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['resolveDetailLocation']
+  const resolveOmniSlaMeta: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['resolveOmniSlaMeta']
   const resolvePlatformVisual: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
+  const resolveSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
   const rgbaToHex: typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']
@@ -197,6 +215,7 @@ declare global {
   const shallowReactive: typeof import('vue')['shallowReactive']
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']
+  const slugifyFallback: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['slugifyFallback']
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
@@ -226,6 +245,8 @@ declare global {
   const useAbs: typeof import('@vueuse/math')['useAbs']
   const useActiveElement: typeof import('@vueuse/core')['useActiveElement']
   const useAiConfigStore: typeof import('./Modules/CoreAi/resources/js/stores/aiConfig.js')['useAiConfigStore']
+  const useAiImageGenerator: typeof import('./Modules/Media/resources/js/composables/useAiImageGenerator.js')['useAiImageGenerator']
+  const useAiModelsTab: typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']
   const useAnimate: typeof import('@vueuse/core')['useAnimate']
   const useApi: typeof import('./resources/js/composables/useApi.js')['useApi']
   const useArrayDifference: typeof import('@vueuse/core')['useArrayDifference']
@@ -265,6 +286,7 @@ declare global {
   const useCssVar: typeof import('@vueuse/core')['useCssVar']
   const useCssVars: typeof import('vue')['useCssVars']
   const useCurrentElement: typeof import('@vueuse/core')['useCurrentElement']
+  const useCustomerStore: typeof import('./Modules/Customer/resources/js/stores/customer.js')['useCustomerStore']
   const useCycleList: typeof import('@vueuse/core')['useCycleList']
   const useDark: typeof import('@vueuse/core')['useDark']
   const useDateFormat: typeof import('@vueuse/core')['useDateFormat']
@@ -318,7 +340,11 @@ declare global {
   const useMax: typeof import('@vueuse/math')['useMax']
   const useMediaAssetStore: typeof import('./Modules/Media/resources/js/stores/mediaAsset.js')['useMediaAssetStore']
   const useMediaControls: typeof import('@vueuse/core')['useMediaControls']
+  const useMediaDetailPanel: typeof import('./Modules/Media/resources/js/composables/useMediaDetailPanel.js')['useMediaDetailPanel']
+  const useMediaLibraryUpload: typeof import('./Modules/Media/resources/js/composables/useMediaLibraryUpload.js')['useMediaLibraryUpload']
+  const useMediaPickerState: typeof import('./Modules/Media/resources/js/composables/useMediaPickerState.js')['useMediaPickerState']
   const useMediaQuery: typeof import('@vueuse/core')['useMediaQuery']
+  const useMediaScrollSync: typeof import('./Modules/Media/resources/js/composables/useMediaScrollSync.js')['useMediaScrollSync']
   const useMemoize: typeof import('@vueuse/core')['useMemoize']
   const useMemory: typeof import('@vueuse/core')['useMemory']
   const useMin: typeof import('@vueuse/math')['useMin']
@@ -333,6 +359,8 @@ declare global {
   const useNow: typeof import('@vueuse/core')['useNow']
   const useObjectUrl: typeof import('@vueuse/core')['useObjectUrl']
   const useOffsetPagination: typeof import('@vueuse/core')['useOffsetPagination']
+  const useOmniChatContextMedia: typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatContextMedia.js')['useOmniChatContextMedia']
+  const useOmniChatWorkspace: typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatWorkspace.js')['useOmniChatWorkspace']
   const useOmniInboxStore: typeof import('./Modules/OmniInbox/resources/js/stores/omniInbox.js')['useOmniInboxStore']
   const useOnline: typeof import('@vueuse/core')['useOnline']
   const usePageLeave: typeof import('@vueuse/core')['usePageLeave']
@@ -368,6 +396,7 @@ declare global {
   const useShare: typeof import('@vueuse/core')['useShare']
   const useSkins: typeof import('./resources/js/@core/composable/useSkins.js')['useSkins']
   const useSlots: typeof import('vue')['useSlots']
+  const useSlugField: typeof import('./Modules/Core/resources/js/composables/useSlugField.js')['useSlugField']
   const useSnackbar: typeof import('./resources/js/composables/useSnackbar.js')['useSnackbar']
   const useSorted: typeof import('@vueuse/core')['useSorted']
   const useSpeechRecognition: typeof import('@vueuse/core')['useSpeechRecognition']
@@ -379,6 +408,7 @@ declare global {
   const useSupported: typeof import('@vueuse/core')['useSupported']
   const useSwipe: typeof import('@vueuse/core')['useSwipe']
   const useTaskCenterStore: typeof import('./Modules/TaskCenter/resources/js/stores/taskCenter.js')['useTaskCenterStore']
+  const useTaskRunDetailPolling: typeof import('./Modules/TaskCenter/resources/js/composables/useTaskRunDetailPolling.js')['useTaskRunDetailPolling']
   const useTemplateRef: typeof import('vue')['useTemplateRef']
   const useTemplateRefsList: typeof import('@vueuse/core')['useTemplateRefsList']
   const useTextDirection: typeof import('@vueuse/core')['useTextDirection']
@@ -404,6 +434,8 @@ declare global {
   const useVModels: typeof import('@vueuse/core')['useVModels']
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
+  const useVisualStyleEditor: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']
+  const useVisualStyleLab: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']
   const useVisualStyleStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualStyle.js')['useVisualStyleStore']
   const useWakeLock: typeof import('@vueuse/core')['useWakeLock']
   const useWebNotification: typeof import('@vueuse/core')['useWebNotification']
@@ -413,6 +445,8 @@ declare global {
   const useWindowFocus: typeof import('@vueuse/core')['useWindowFocus']
   const useWindowScroll: typeof import('@vueuse/core')['useWindowScroll']
   const useWindowSize: typeof import('@vueuse/core')['useWindowSize']
+  const useWritingProfileEditor: typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileEditor.js')['useWritingProfileEditor']
+  const useWritingProfileLab: typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']
   const useWritingStyleStore: typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']
   const watch: typeof import('vue')['watch']
   const watchArray: typeof import('@vueuse/core')['watchArray']
@@ -447,12 +481,16 @@ declare module 'vue' {
     readonly $api: UnwrapRef<typeof import('./resources/js/utils/api.js')['$api']>
     readonly ACTIVE_TASK_STATUSES: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']>
     readonly COOKIE_MAX_AGE_1_YEAR: UnwrapRef<typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']>
+    readonly CORE_SLUG_PREFIX_MAP: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_PREFIX_MAP']>
+    readonly CORE_SLUG_REGEX: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_REGEX']>
     readonly DEFAULT_TASK_POLL_MS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']>
     readonly DNA_SCOPE_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']>
     readonly DNA_STATE_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
+    readonly OMNI_OUTCOME_TO_STATUS: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']>
+    readonly OMNI_STATUS_TO_OUTCOME: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']>
     readonly PROFILE_STATUS_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']>
     readonly TASK_CATEGORY_META_MAP: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']>
     readonly TASK_GAUGE_TICKS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']>
@@ -470,6 +508,7 @@ declare module 'vue' {
     readonly avatarText: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['avatarText']>
     readonly betweenValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['betweenValidator']>
     readonly buildClientPromptPreview: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']>
+    readonly buildDuplicateStylePayload: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']>
     readonly buildEvidenceMap: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']>
     readonly buildTaskLifecycleSteps: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']>
     readonly buildTaskLogs: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']>
@@ -528,9 +567,13 @@ declare module 'vue' {
     readonly formatDateToMonthShort: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']>
     readonly formatFieldDisplay: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']>
     readonly formatMetricsCards: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatMetricsCards']>
+    readonly formatOmniMediaDate: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaDate']>
+    readonly formatOmniMediaSize: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']>
+    readonly formatOmniShortTime: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniShortTime']>
     readonly formatTaskDuration: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']>
     readonly formatTaskJson: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']>
     readonly formatTaskTime: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']>
+    readonly formatUpdatedAt: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['formatUpdatedAt']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
@@ -556,6 +599,7 @@ declare module 'vue' {
     readonly isReadonly: UnwrapRef<typeof import('vue')['isReadonly']>
     readonly isRef: UnwrapRef<typeof import('vue')['isRef']>
     readonly isToday: UnwrapRef<typeof import('./resources/js/@core/utils/helpers.js')['isToday']>
+    readonly isValidSlugFormat: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['isValidSlugFormat']>
     readonly isValidationError: UnwrapRef<typeof import('./resources/js/utils/api.js')['isValidationError']>
     readonly kFormatter: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['kFormatter']>
     readonly kindMeta: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['kindMeta']>
@@ -566,11 +610,17 @@ declare module 'vue' {
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly mapActions: UnwrapRef<typeof import('pinia')['mapActions']>
     readonly mapGetters: UnwrapRef<typeof import('pinia')['mapGetters']>
+    readonly mapOmniConversationToUi: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniConversationToUi']>
+    readonly mapOmniMessageToUi: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['mapOmniMessageToUi']>
     readonly mapState: UnwrapRef<typeof import('pinia')['mapState']>
     readonly mapStores: UnwrapRef<typeof import('pinia')['mapStores']>
+    readonly mapStyleToCard: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['mapStyleToCard']>
     readonly mapWritableState: UnwrapRef<typeof import('pinia')['mapWritableState']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
+    readonly normalizeSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']>
+    readonly omniMediaOriginColor: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']>
+    readonly omniMediaOriginLabel: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginLabel']>
     readonly onActivated: UnwrapRef<typeof import('vue')['onActivated']>
     readonly onBeforeMount: UnwrapRef<typeof import('vue')['onBeforeMount']>
     readonly onBeforeRouteLeave: UnwrapRef<typeof import('vue-router/auto')['onBeforeRouteLeave']>
@@ -620,8 +670,10 @@ declare module 'vue' {
     readonly requiredValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['requiredValidator']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveDetailLocation: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['resolveDetailLocation']>
+    readonly resolveOmniSlaMeta: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['resolveOmniSlaMeta']>
     readonly resolvePlatformVisual: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
+    readonly resolveSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
     readonly rgbaToHex: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']>
@@ -631,6 +683,7 @@ declare module 'vue' {
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
+    readonly slugifyFallback: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['slugifyFallback']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
@@ -659,6 +712,8 @@ declare module 'vue' {
     readonly useAbs: UnwrapRef<typeof import('@vueuse/math')['useAbs']>
     readonly useActiveElement: UnwrapRef<typeof import('@vueuse/core')['useActiveElement']>
     readonly useAiConfigStore: UnwrapRef<typeof import('./Modules/CoreAi/resources/js/stores/aiConfig.js')['useAiConfigStore']>
+    readonly useAiImageGenerator: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useAiImageGenerator.js')['useAiImageGenerator']>
+    readonly useAiModelsTab: UnwrapRef<typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']>
     readonly useAnimate: UnwrapRef<typeof import('@vueuse/core')['useAnimate']>
     readonly useApi: UnwrapRef<typeof import('./resources/js/composables/useApi.js')['useApi']>
     readonly useArrayDifference: UnwrapRef<typeof import('@vueuse/core')['useArrayDifference']>
@@ -698,6 +753,7 @@ declare module 'vue' {
     readonly useCssVar: UnwrapRef<typeof import('@vueuse/core')['useCssVar']>
     readonly useCssVars: UnwrapRef<typeof import('vue')['useCssVars']>
     readonly useCurrentElement: UnwrapRef<typeof import('@vueuse/core')['useCurrentElement']>
+    readonly useCustomerStore: UnwrapRef<typeof import('./Modules/Customer/resources/js/stores/customer.js')['useCustomerStore']>
     readonly useCycleList: UnwrapRef<typeof import('@vueuse/core')['useCycleList']>
     readonly useDark: UnwrapRef<typeof import('@vueuse/core')['useDark']>
     readonly useDateFormat: UnwrapRef<typeof import('@vueuse/core')['useDateFormat']>
@@ -751,7 +807,11 @@ declare module 'vue' {
     readonly useMax: UnwrapRef<typeof import('@vueuse/math')['useMax']>
     readonly useMediaAssetStore: UnwrapRef<typeof import('./Modules/Media/resources/js/stores/mediaAsset.js')['useMediaAssetStore']>
     readonly useMediaControls: UnwrapRef<typeof import('@vueuse/core')['useMediaControls']>
+    readonly useMediaDetailPanel: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaDetailPanel.js')['useMediaDetailPanel']>
+    readonly useMediaLibraryUpload: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaLibraryUpload.js')['useMediaLibraryUpload']>
+    readonly useMediaPickerState: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaPickerState.js')['useMediaPickerState']>
     readonly useMediaQuery: UnwrapRef<typeof import('@vueuse/core')['useMediaQuery']>
+    readonly useMediaScrollSync: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaScrollSync.js')['useMediaScrollSync']>
     readonly useMemoize: UnwrapRef<typeof import('@vueuse/core')['useMemoize']>
     readonly useMemory: UnwrapRef<typeof import('@vueuse/core')['useMemory']>
     readonly useMin: UnwrapRef<typeof import('@vueuse/math')['useMin']>
@@ -766,6 +826,8 @@ declare module 'vue' {
     readonly useNow: UnwrapRef<typeof import('@vueuse/core')['useNow']>
     readonly useObjectUrl: UnwrapRef<typeof import('@vueuse/core')['useObjectUrl']>
     readonly useOffsetPagination: UnwrapRef<typeof import('@vueuse/core')['useOffsetPagination']>
+    readonly useOmniChatContextMedia: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatContextMedia.js')['useOmniChatContextMedia']>
+    readonly useOmniChatWorkspace: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatWorkspace.js')['useOmniChatWorkspace']>
     readonly useOmniInboxStore: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/stores/omniInbox.js')['useOmniInboxStore']>
     readonly useOnline: UnwrapRef<typeof import('@vueuse/core')['useOnline']>
     readonly usePageLeave: UnwrapRef<typeof import('@vueuse/core')['usePageLeave']>
@@ -801,6 +863,7 @@ declare module 'vue' {
     readonly useShare: UnwrapRef<typeof import('@vueuse/core')['useShare']>
     readonly useSkins: UnwrapRef<typeof import('./resources/js/@core/composable/useSkins.js')['useSkins']>
     readonly useSlots: UnwrapRef<typeof import('vue')['useSlots']>
+    readonly useSlugField: UnwrapRef<typeof import('./Modules/Core/resources/js/composables/useSlugField.js')['useSlugField']>
     readonly useSnackbar: UnwrapRef<typeof import('./resources/js/composables/useSnackbar.js')['useSnackbar']>
     readonly useSorted: UnwrapRef<typeof import('@vueuse/core')['useSorted']>
     readonly useSpeechRecognition: UnwrapRef<typeof import('@vueuse/core')['useSpeechRecognition']>
@@ -812,6 +875,7 @@ declare module 'vue' {
     readonly useSupported: UnwrapRef<typeof import('@vueuse/core')['useSupported']>
     readonly useSwipe: UnwrapRef<typeof import('@vueuse/core')['useSwipe']>
     readonly useTaskCenterStore: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/stores/taskCenter.js')['useTaskCenterStore']>
+    readonly useTaskRunDetailPolling: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/composables/useTaskRunDetailPolling.js')['useTaskRunDetailPolling']>
     readonly useTemplateRef: UnwrapRef<typeof import('vue')['useTemplateRef']>
     readonly useTemplateRefsList: UnwrapRef<typeof import('@vueuse/core')['useTemplateRefsList']>
     readonly useTextDirection: UnwrapRef<typeof import('@vueuse/core')['useTextDirection']>
@@ -837,6 +901,8 @@ declare module 'vue' {
     readonly useVModels: UnwrapRef<typeof import('@vueuse/core')['useVModels']>
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
+    readonly useVisualStyleEditor: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']>
+    readonly useVisualStyleLab: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']>
     readonly useVisualStyleStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualStyle.js')['useVisualStyleStore']>
     readonly useWakeLock: UnwrapRef<typeof import('@vueuse/core')['useWakeLock']>
     readonly useWebNotification: UnwrapRef<typeof import('@vueuse/core')['useWebNotification']>
@@ -846,6 +912,8 @@ declare module 'vue' {
     readonly useWindowFocus: UnwrapRef<typeof import('@vueuse/core')['useWindowFocus']>
     readonly useWindowScroll: UnwrapRef<typeof import('@vueuse/core')['useWindowScroll']>
     readonly useWindowSize: UnwrapRef<typeof import('@vueuse/core')['useWindowSize']>
+    readonly useWritingProfileEditor: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileEditor.js')['useWritingProfileEditor']>
+    readonly useWritingProfileLab: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']>
     readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>

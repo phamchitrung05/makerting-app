@@ -3,20 +3,17 @@
 namespace Modules\Media\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
-use Modules\Core\Contracts\AgentToolRegistryContract;
-use Modules\Identity\Registries\PermissionRegistry;
-use Modules\Media\Ai\Tools\GenerateDirectAiImageTool;
-use Modules\Media\Ai\Tools\SearchMediaAssetsTool;
+use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Media\Console\Commands\CleanupAiPreviewsCommand;
 use Modules\Media\Console\Commands\SyncMediaToGoogleDriveCommand;
 use Modules\Media\Contracts\MediaUsageServiceContract;
-use Modules\Media\Models\MediaAsset;
+use Modules\Media\Register\RegisterAiStudio;
+use Modules\Media\Register\RegisterCore;
+use Modules\Media\Register\RegisterMediaSlots;
 use Modules\Media\Registries\MediaSlotRegistry;
 use Modules\Media\Services\GoogleDriveStorageService;
 use Modules\Media\Services\GoogleDriveSyncStore;
 use Modules\Media\Services\MediaUsageService;
-use Modules\Media\Settings\MediaStorageSettings;
-use Modules\Settings\Registries\SettingsRegistry;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -63,6 +60,17 @@ class MediaServiceProvider extends ModuleServiceProvider
     ];
 
     /**
+     * Các lớp đăng ký liên module chạy theo thứ tự trong boot().
+     *
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterMediaSlots::class,
+        RegisterCore::class,
+        RegisterAiStudio::class,
+    ];
+
+    /**
      * =====================================================================
      * CHỨC NĂNG: Đăng ký binding container của module
      * =====================================================================
@@ -88,100 +96,23 @@ class MediaServiceProvider extends ModuleServiceProvider
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Boot module — đăng ký slot nền + quyền media
+     * CHỨC NĂNG: Boot module — chạy tuần tự các lớp đăng ký trong `app/Register/`.
      * =====================================================================
      * INPUT: không. OUTPUT: void.
      * SIDE EFFECT:
-     * - MediaSlotRegistry nhận các slot mặc định của module nghiệp vụ
-     *   (thumbnail, gallery, video_asset + một số slot dùng sẵn).
-     * - PermissionRegistry thêm 'media.view'/'media.manage'.
+     * - RegisterMediaSlots : nạp các slot mặc định vào MediaSlotRegistry.
+     * - RegisterCore       : đăng ký Settings classes + quyền module 'media'.
+     * - RegisterAiStudio   : đăng ký SearchMediaAssetsTool & GenerateDirectAiImageTool.
      * =====================================================================
      */
     public function boot(): void
     {
         parent::boot();
 
-        /** @var MediaSlotRegistry $slots */
-        $slots = $this->app->make(MediaSlotRegistry::class);
-
-        // Slot mặc định hệ thống — model dùng khi không tự khai báo.
-        $slots->register('thumbnail', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE],
-            'maxItems' => 1,
-            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
-            'label' => 'Ảnh đại diện',
-        ]);
-
-        $slots->register('gallery', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE, MediaAsset::KIND_VIDEO],
-            'maxItems' => 0, // không giới hạn
-            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
-            'label' => 'Gallery',
-        ]);
-
-        $slots->register('video', [
-            'allowedKinds' => [MediaAsset::KIND_VIDEO],
-            'maxItems' => 1,
-            'visibility' => MediaAsset::VISIBILITY_PRIVATE,
-            'label' => 'Video',
-        ]);
-
-        // Slot cho các domain module (dùng sẵn; chúng tự register thêm nếu cần).
-        $slots->register('post.thumbnail', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE],
-            'maxItems' => 1,
-            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
-            'label' => 'Thumbnail bài viết',
-        ]);
-
-        $slots->register('post.gallery', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE],
-            'maxItems' => 0,
-            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
-            'label' => 'Gallery bài viết',
-        ]);
-
-        $slots->register('social_variant.media', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE, MediaAsset::KIND_VIDEO],
-            'maxItems' => 0,
-            'visibility' => MediaAsset::VISIBILITY_PUBLIC,
-            'label' => 'Media biến thể mạng xã hội',
-        ]);
-
-        $slots->register('video_project.output', [
-            'allowedKinds' => [MediaAsset::KIND_VIDEO],
-            'maxItems' => 1,
-            'visibility' => MediaAsset::VISIBILITY_PRIVATE,
-            'label' => 'Video kết xuất',
-        ]);
-
-        $slots->register('visual_style.reference', [
-            'allowedKinds' => [MediaAsset::KIND_IMAGE],
-            'maxItems' => 0,
-            'visibility' => MediaAsset::VISIBILITY_PRIVATE,
-            'label' => 'Ảnh tham chiếu DNA',
-        ]);
-
-        if (class_exists(SettingsRegistry::class) && $this->app->bound(SettingsRegistry::class)) {
-            $this->app->make(SettingsRegistry::class)->register(MediaStorageSettings::class);
-        }
-
-        /** @var PermissionRegistry $permissions */
-        $permissions = $this->app->make(PermissionRegistry::class);
-        $permissions->registerModule('media', [
-            'label' => 'Quản lý Media',
-            'permissions' => [
-                'media.view'             => 'Xem thư viện media',
-                'media.manage'           => 'Tải lên/sửa/xóa media',
-                'settings.storage.view'  => 'Xem cài đặt lưu trữ & Google Drive',
-                'settings.storage.manage'=> 'Cấu hình lưu trữ & Google Drive',
-            ],
-        ]);
-
-        if ($this->app->bound(AgentToolRegistryContract::class)) {
-            $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
-            $toolRegistry->register(new SearchMediaAssetsTool());
-            $toolRegistry->register(new GenerateDirectAiImageTool());
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
         }
     }
 

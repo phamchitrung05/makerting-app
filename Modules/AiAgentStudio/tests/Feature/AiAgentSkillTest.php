@@ -208,10 +208,11 @@ class AiAgentSkillTest extends TestCase
     {
         $headers = $this->authHeader($this->admin(['agent.view', 'agent.create', 'agent.manage']));
 
-        // 1. Sync Skills hệ thống -> tạo được landscape_photography.
+        // 1. Sync Skills hệ thống -> tạo đủ các Skill đang đăng ký trong Registry (bao gồm landscape_photography).
+        $expectedCreated = count(app(AgentSkillRegistryContract::class)->all());
         $this->postJson(self::BASE . '/skills/sync', [], $headers)
             ->assertStatus(200)
-            ->assertJsonPath('data.created', 1);
+            ->assertJsonPath('data.created', $expectedCreated);
 
         // 2. Tạo Skill custom + gắn cho Agent mới.
         $createSkill = $this->postJson(self::BASE . '/skills', [

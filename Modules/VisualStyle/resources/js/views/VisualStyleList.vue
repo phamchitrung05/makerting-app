@@ -7,23 +7,18 @@
   `/v1/admin/visual-style/styles` & `/v1/admin/visual-style/styles/options`:
   - Page Header chuẩn Vuexy kèm nút CTA Tạo Visual Style.
   - Hàng 4 thẻ KPI tổng quan và số lượng từng tab trạng thái từ `status_counts` server.
-  - Bộ lọc server-side: tab trạng thái, tìm kiếm (debounce 350ms), tỷ lệ khung hình,
-  nhóm ánh sáng (đọc động từ `config/dna_field.php`) và sắp xếp.
-  - Lưới 6 cột thẻ `VisualDnaCard` kèm skeleton khi tải, trạng thái lỗi/rỗng và
-  `TablePagination` server-side.
-  - Hộp thoại xem chi tiết 5 phân vùng DNA + quy tắc chủ thể + shots + tóm tắt DNA,
-  cùng thao tác thật: Nhân bản (`POST /styles`), Lưu trữ/Khôi phục (`PUT /styles/{id}`)
-  và Xóa (`DELETE /styles/{id}` có hộp thoại xác nhận).
+  - Thanh lọc server-side `VisualStyleFilterToolbar` (tab trạng thái, tìm kiếm debounce
+  350ms, tỷ lệ khung hình, nhóm ánh sáng, sắp xếp).
+  - Lưới 6 cột thẻ `VisualDnaCard` kèm skeleton, trạng thái lỗi/rỗng và `TablePagination`.
+  - Hộp thoại chi tiết `VisualStyleDetailDialog` và hộp thoại xác nhận xóa
+  `VisualStyleDeleteDialog` trong `components/dialogs/`.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - mapStyleToCard(): Chuyển VisualStyleResource sang model hiển thị cho Card & Preview.
+  - buildQueryParams(): Dựng query params gửi GET /styles.
   - loadStyles(): Gọi API danh sách có AbortController hủy request cũ.
   - resetFilters(): Đưa toàn bộ bộ lọc và trang hiện tại về mặc định.
-  - openPreview(): Mở hộp thoại xem chi tiết 5 phân vùng DNA của thẻ được chọn.
-  - handleDuplicate(): Nhân bản hồ sơ thành bản nháp mới qua `POST /styles`.
-  - handleToggleArchive(): Chuyển đổi lưu trữ / khôi phục qua `PUT /styles/{id}`.
-  - openDeleteDialog() & confirmDelete(): Xác nhận và xóa hồ sơ qua `DELETE /styles/{id}`.
-  - goToCreate(): Điều hướng sang trang tạo mới `admin-visual-style-visual-styles-create`.
+  - openPreview(), handleDuplicate(), handleToggleArchive(), openDeleteDialog(),
+  resetDeleteAfterLeave(), confirmDelete(), goToCreate(), handleEditStyle().
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Route `/admin/visual-style/visual-styles/list`, state `useVisualStyleStore`.
@@ -34,20 +29,19 @@
 /* eslint-disable camelcase */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import VisualDnaCard from '../components/VisualDnaCard.vue'
-import VisualStyleDetailDialog from '../components/VisualStyleDetailDialog.vue'
-import { useVisualStyleStore } from '../stores/visualStyle'
+import VisualStyleFilterToolbar from '../components/VisualStyleFilterToolbar.vue'
+import VisualStyleDeleteDialog from '../components/dialogs/VisualStyleDeleteDialog.vue'
+import VisualStyleDetailDialog from '../components/dialogs/VisualStyleDetailDialog.vue'
 import {
-  buildClientPromptPreview,
-  confidenceToPercent,
-  dnaFieldOptions,
-  dnaValueLabel,
-  hasCoreDnaValues,
-  serializeDnaForApi,
-} from '../utils/visualDna'
+  VISUAL_STYLE_ASPECT_RATIO_LABELS,
+  VISUAL_STYLE_SORT_OPTIONS,
+} from '../data/visualStyleStaticData'
+import { useVisualStyleStore } from '../stores/visualStyle'
+import { dnaFieldOptions, hasCoreDnaValues } from '../utils/visualDna'
+import { buildDuplicateStylePayload, mapStyleToCard } from '../utils/visualStyleMapper'
 
 const router = useRouter()
 const snackbar = useSnackbar()
@@ -75,20 +69,6 @@ const deleting = ref(false)
 let listController = null
 let searchDebounceTimer = null
 
-const ASPECT_RATIO_LABELS = {
-  '1:1': 'Vuông 1:1',
-  '4:3': 'Ngang 4:3',
-  '3:4': 'Dọc 3:4',
-  '16:9': 'Ngang rộng 16:9',
-  '9:16': 'Dọc dài 9:16',
-}
-
-const sortOptions = [
-  { title: 'Mới nhất', value: 'newest' },
-  { title: 'Độ tin cậy cao nhất', value: 'confidence' },
-  { title: 'Tên A–Z', value: 'name' },
-]
-
 const dnaFields = computed(() => store.options?.dna_fields || {})
 
 const rawAspectRatios = computed(() => {
@@ -105,171 +85,31 @@ const aspectRatioOptions = computed(() => {
   const fromMedia = store.options?.image_aspect_ratios
   if (Array.isArray(fromMedia) && fromMedia.length) {
     return fromMedia.map(item => ({
-      title: `${item.value} — ${item.label || ASPECT_RATIO_LABELS[item.value] || item.value}`,
+      title: `${item.value} — ${item.label || VISUAL_STYLE_ASPECT_RATIO_LABELS[item.value] || item.value}`,
       value: item.value,
     }))
   }
 
   return rawAspectRatios.value.map(ratio => ({
-    title: ASPECT_RATIO_LABELS[ratio] || ratio,
+    title: VISUAL_STYLE_ASPECT_RATIO_LABELS[ratio] || ratio,
     value: ratio,
   }))
 })
 
 const lightingOptions = computed(() => dnaFieldOptions(dnaFields.value, 'lighting', 'tone'))
 
-/*
- * CHỨC NĂNG: Định dạng thời gian cập nhật ngắn gọn theo ngôn ngữ Việt.
- * INPUT: isoString (string|null).
- * OUTPUT: string.
- */
-function formatUpdatedAt(isoString) {
-  if (!isoString)
-    return 'Chưa cập nhật'
-
-  const date = new Date(isoString)
-  if (Number.isNaN(date.getTime()))
-    return 'Chưa cập nhật'
-
-  const now = new Date()
-  const isToday = date.toDateString() === now.toDateString()
-  if (isToday) {
-    return `Hôm nay, ${date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
-  }
-
-  return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
-}
-
-/*
- * CHỨC NĂNG: Chuyển bản ghi API VisualStyleResource thành dữ liệu hiển thị cho VisualDnaCard & Dialog.
- * INPUT: raw (Object từ GET /styles).
- * OUTPUT: Object chuẩn cho Card + giữ nguyên `_raw` cho thao tác API.
- */
-function mapStyleToCard(raw) {
-  const dna = raw?.dna_json || {}
-  const fields = dnaFields.value
-
-  const compositionParts = [
-    dnaValueLabel('composition', 'framing_rule', dna.composition?.framing_rule, fields),
-    dnaValueLabel('composition', 'camera_angle', dna.composition?.camera_angle, fields),
-    dnaValueLabel('composition', 'depth_of_field', dna.composition?.depth_of_field, fields),
-    dnaValueLabel('composition', 'negative_space', dna.composition?.negative_space, fields),
-  ].filter(Boolean)
-
-  const cameraParts = [
-    dnaValueLabel('camera', 'photography_style', dna.camera?.photography_style, fields),
-    dnaValueLabel('camera', 'shot_medium', dna.camera?.shot_medium, fields),
-    dnaValueLabel('camera', 'lens_type', dna.camera?.lens_type, fields),
-    dnaValueLabel('camera', 'perspective', dna.camera?.perspective, fields),
-  ].filter(Boolean)
-
-  const lightingParts = [
-    dnaValueLabel('lighting', 'tone', dna.lighting?.tone, fields),
-    dnaValueLabel('lighting', 'key_light', dna.lighting?.key_light, fields),
-    dnaValueLabel('lighting', 'shadow_style', dna.lighting?.shadow_style, fields),
-  ].filter(Boolean)
-
-  const environmentParts = [
-    dnaValueLabel('environment', 'setting', dna.environment?.setting, fields),
-    dnaValueLabel('environment', 'atmosphere', dna.environment?.atmosphere, fields),
-    String(dna.environment?.backdrop || '').trim(),
-  ].filter(Boolean)
-
-  const colorParts = [
-    dnaValueLabel('color_mood', 'color_aesthetic', dna.color_mood?.color_aesthetic, fields),
-    dnaValueLabel('color_mood', 'temperature', dna.color_mood?.temperature, fields),
-    dnaValueLabel('color_mood', 'contrast', dna.color_mood?.contrast, fields),
-    dnaValueLabel('color_mood', 'grade', dna.color_mood?.grade, fields),
-  ].filter(Boolean)
-
-  const shots = Array.isArray(raw?.shots) ? raw.shots : []
-  const activeShots = shots.filter(s => s?.is_active !== false)
-  const ratiosSource = activeShots.length ? activeShots : shots
-  const aspectRatios = [...new Set(ratiosSource.map(s => s?.suggested_aspect_ratio).filter(Boolean))]
-
-  const categoryNames = Array.isArray(raw?.categories) ? raw.categories.map(c => c?.name).filter(Boolean) : []
-  const tagNames = Array.isArray(raw?.tags) ? raw.tags.map(t => t?.name).filter(Boolean) : []
-  const taxonomyTags = [...new Set([...categoryNames, ...tagNames])]
-
-  const refMedia = raw?.reference_media || null
-  const thumbnailUrl = refMedia?.conversions?.featured || refMedia?.url || refMedia?.thumb_url || ''
-
-  const toneLabel = dnaValueLabel('lighting', 'tone', dna.lighting?.tone, fields)
-  const lensLabel = dnaValueLabel('camera', 'lens_type', dna.camera?.lens_type, fields)
-  const angleLabel = dnaValueLabel('composition', 'camera_angle', dna.composition?.camera_angle, fields)
-
-  return {
-    id: raw.id,
-    name: raw.name || 'Hồ sơ chưa đặt tên',
-    slug: raw.slug || '',
-    description: raw.description || 'Chưa có mô tả tổng quan phong cách.',
-    thumbnailUrl,
-    version: Number(raw.version ?? 1),
-    status: raw.status || 'draft',
-    isEnabled: Boolean(raw.is_enabled ?? true),
-    confidence: confidenceToPercent(dna.confidence),
-    shotsCount: Number(raw.shots_count ?? shots.length),
-    shots,
-    aspectRatios,
-    categories: categoryNames,
-    tags: tagNames,
-    taxonomyTags,
-    accentColor: raw.status === 'failed' ? 'error' : 'primary',
-    icon: 'tabler-photo-spark',
-    updatedAt: formatUpdatedAt(raw.updated_at),
-    negativePrompt: raw.negative_prompt || '',
-    compiledPromptPreview: raw.compiled_prompt_preview
-      || buildClientPromptPreview(dna, raw.name, raw.negative_prompt, fields),
-    lastError: raw.analysis_meta_json?.last_error || '',
-    analysisModel: raw.analysis_meta_json?.model || '',
-    dna: {
-      composition: {
-        label: compositionParts.length ? compositionParts.join(' • ') : 'Chưa thiết lập',
-      },
-      camera: {
-        lensLabel,
-        angleLabel,
-        summaryLabel: cameraParts.length ? cameraParts.join(' • ') : 'Chưa thiết lập',
-      },
-      lighting: {
-        toneKey: dna.lighting?.tone || '',
-        toneLabel,
-        summaryLabel: lightingParts.length ? lightingParts.join(' • ') : 'Chưa thiết lập',
-      },
-      environment: {
-        settingLabel: environmentParts.length ? environmentParts.join(' • ') : 'Chưa thiết lập',
-      },
-      colorMood: {
-        moodLabel: colorParts.length ? colorParts.join(' • ') : 'Chưa thiết lập',
-        paletteHex: Array.isArray(dna.color_mood?.palette_hex) ? dna.color_mood.palette_hex : [],
-      },
-      subjectRules: {
-        preserve: Array.isArray(dna.subject_rules?.preserve) ? dna.subject_rules.preserve : [],
-        forbidden: Array.isArray(dna.subject_rules?.forbidden) ? dna.subject_rules.forbidden : [],
-      },
-      styleConstraints: String(dna.style_constraints || '').trim(),
-    },
-    _raw: raw,
-  }
-}
-
-const styleCards = computed(() => store.items.map(mapStyleToCard))
+const styleCards = computed(() => store.items.map(raw => mapStyleToCard(raw, dnaFields.value)))
 
 const statusCounts = computed(() => store.statusCounts)
 
 const hasActiveFilters = computed(() => Boolean(
   selectedStatus.value !== 'all'
-  || searchQuery.value.trim()
+  || (searchQuery.value || '').trim()
   || selectedRatio.value
   || selectedLighting.value
   || sortBy.value !== 'newest',
 ))
 
-/*
- * CHỨC NĂNG: Dữ liệu 4 thẻ KPI tổng quan phía trên danh sách từ statusCounts của server.
- * INPUT: statusCounts.value.
- * OUTPUT: Mảng 4 object KPI { label, value, color, icon }.
- */
 const kpiCards = computed(() => [
   {
     label: 'Tổng hồ sơ DNA',
@@ -305,10 +145,8 @@ const statusTabs = computed(() => [
   { value: 'archived', title: 'Lưu trữ', count: statusCounts.value.archived, color: 'secondary' },
 ])
 
-/*
+/**
  * CHỨC NĂNG: Dựng query params sạch để gửi tới GET /v1/admin/visual-style/styles.
- * INPUT: các ref bộ lọc, sắp xếp và phân trang.
- * OUTPUT: Object query params.
  */
 function buildQueryParams() {
   const params = {
@@ -319,7 +157,7 @@ function buildQueryParams() {
 
   if (selectedStatus.value && selectedStatus.value !== 'all')
     params.status = selectedStatus.value
-  if (searchQuery.value.trim())
+  if ((searchQuery.value || '').trim())
     params.search = searchQuery.value.trim()
   if (selectedRatio.value)
     params.aspect_ratio = selectedRatio.value
@@ -329,10 +167,8 @@ function buildQueryParams() {
   return params
 }
 
-/*
+/**
  * CHỨC NĂNG: Gọi API lấy danh sách Visual Style từ Backend, tự hủy request cũ nếu người dùng đổi filter nhanh.
- * INPUT: không.
- * OUTPUT: Promise<void>.
  */
 async function loadStyles() {
   if (listController)
@@ -376,10 +212,8 @@ watch(searchQuery, () => {
   }, 350)
 })
 
-/*
+/**
  * CHỨC NĂNG: Đặt lại toàn bộ bộ lọc tìm kiếm về trạng thái mặc định.
- * INPUT: không có tham số.
- * OUTPUT: void.
  */
 function resetFilters() {
   if (searchDebounceTimer) {
@@ -395,20 +229,16 @@ function resetFilters() {
   loadStyles()
 }
 
-/*
+/**
  * CHỨC NĂNG: Mở hộp thoại xem trước chi tiết 5 phân vùng DNA của thẻ được chọn.
- * INPUT: item (Object card Visual Style).
- * OUTPUT: void.
  */
 function openPreview(item) {
   activePreviewItem.value = item
   previewDialog.value = true
 }
 
-/*
+/**
  * CHỨC NĂNG: Nhân bản một hồ sơ Visual Style thật vào DB (trạng thái Nháp, slug tự sinh mới).
- * INPUT: item (Object card hồ sơ nguồn).
- * OUTPUT: Promise<void>.
  */
 async function handleDuplicate(item) {
   if (actionBusyId.value)
@@ -420,32 +250,7 @@ async function handleDuplicate(item) {
 
   actionBusyId.value = item.id
   try {
-    const payload = {
-      name: `${raw.name} (Bản sao)`,
-      description: raw.description || null,
-      reference_media_id: raw.reference_media_id || null,
-      dna_json: raw.dna_json ? serializeDnaForApi(raw.dna_json) : null,
-      negative_prompt: raw.negative_prompt || null,
-      status: 'draft',
-      is_enabled: true,
-      category_ids: Array.isArray(raw.categories) ? raw.categories.map(c => c.id) : [],
-      tag_ids: Array.isArray(raw.tags) ? raw.tags.map(t => t.id) : [],
-      shots: Array.isArray(raw.shots)
-        ? raw.shots.map((shot, idx) => ({
-          code: shot.code,
-          name: shot.name,
-          description: shot.description || null,
-          composition_override_json: shot.composition_override_json || null,
-          camera_override_json: shot.camera_override_json || null,
-          prompt_suffix: shot.prompt_suffix || null,
-          suggested_aspect_ratio: shot.suggested_aspect_ratio || '16:9',
-          sort_order: shot.sort_order ?? idx * 10,
-          is_active: shot.is_active !== false,
-        }))
-        : [],
-    }
-
-    await store.createStyle(payload)
+    await store.createStyle(buildDuplicateStylePayload(raw))
     snackbar.success(`Đã nhân bản hồ sơ "${raw.name}" ở trạng thái Nháp.`)
     await loadStyles()
   } catch (err) {
@@ -455,10 +260,8 @@ async function handleDuplicate(item) {
   }
 }
 
-/*
+/**
  * CHỨC NĂNG: Chuyển đổi trạng thái giữa Lưu trữ và Hoạt động/Nháp qua API PUT /styles/{id}.
- * INPUT: item (Object card hồ sơ cần chuyển trạng thái).
- * OUTPUT: Promise<void>.
  */
 async function handleToggleArchive(item) {
   if (actionBusyId.value)
@@ -492,40 +295,24 @@ async function handleToggleArchive(item) {
   }
 }
 
-/*
+/**
  * CHỨC NĂNG: Mở hộp thoại xác nhận trước khi xóa vĩnh viễn hồ sơ Visual Style.
- * INPUT: item (Object card hồ sơ cần xóa).
- * OUTPUT: void.
  */
 function openDeleteDialog(item) {
   deletingItem.value = item
   deleteDialog.value = true
 }
 
-/*
- * CHỨC NĂNG: Đóng dialog xác nhận xóa nếu không đang gọi API.
- * INPUT: không.
- * OUTPUT: void.
- */
-function closeDeleteDialog() {
-  if (!deleting.value)
-    deleteDialog.value = false
-}
-
-/*
+/**
  * CHỨC NĂNG: Dọn dữ liệu mục đang xóa sau khi hiệu ứng đóng dialog hoàn tất.
- * INPUT: không.
- * OUTPUT: void.
  */
 function resetDeleteAfterLeave() {
   if (!deleteDialog.value)
     deletingItem.value = null
 }
 
-/*
+/**
  * CHỨC NĂNG: Gọi API DELETE /styles/{id} sau khi người dùng xác nhận xóa.
- * INPUT: không.
- * OUTPUT: Promise<void>.
  */
 async function confirmDelete() {
   const target = deletingItem.value
@@ -553,19 +340,15 @@ async function confirmDelete() {
   }
 }
 
-/*
+/**
  * CHỨC NĂNG: Điều hướng tới trang tạo mới Visual Style.
- * INPUT: không.
- * OUTPUT: Promise điều hướng qua Vue Router.
  */
 function goToCreate() {
   router.push({ name: 'admin-visual-style-visual-styles-create' })
 }
 
-/*
+/**
  * CHỨC NĂNG: Điều hướng tới trang chỉnh sửa hồ sơ Visual Style theo ID.
- * INPUT: item (Object card hồ sơ).
- * OUTPUT: void.
  */
 function handleEditStyle(item) {
   const id = item?.id || item?._raw?.id
@@ -665,93 +448,18 @@ onBeforeUnmount(() => {
     </VRow>
 
     <!-- Bộ lọc trạng thái & thanh tìm kiếm -->
-    <VCard class="mb-6">
-      <VProgressLinear
-        v-if="store.loading && initialLoaded"
-        indeterminate
-        color="primary"
-        height="2"
-      />
-      <VCardText>
-        <VTabs
-          v-model="selectedStatus"
-          show-arrows
-        >
-          <VTab
-            v-for="tab in statusTabs"
-            :key="tab.value"
-            :value="tab.value"
-          >
-            {{ tab.title }}
-            <VChip
-              size="x-small"
-              variant="tonal"
-              :color="tab.color"
-              class="ms-2"
-            >
-              {{ tab.count }}
-            </VChip>
-          </VTab>
-        </VTabs>
-
-        <VDivider class="my-4" />
-
-        <VRow>
-          <VCol
-            cols="12"
-            md="5"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              label="Tìm kiếm hồ sơ"
-              placeholder="Tìm theo tên, mô tả, danh mục hoặc thẻ..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="selectedRatio"
-              label="Tỷ lệ khung hình"
-              :items="aspectRatioOptions"
-              placeholder="Tất cả tỷ lệ"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="selectedLighting"
-              label="Nhóm ánh sáng"
-              :items="lightingOptions"
-              placeholder="Tất cả"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="sortBy"
-              label="Sắp xếp"
-              :items="sortOptions"
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
-    </VCard>
+    <VisualStyleFilterToolbar
+      v-model:status="selectedStatus"
+      v-model:search="searchQuery"
+      v-model:ratio="selectedRatio"
+      v-model:lighting="selectedLighting"
+      v-model:sort="sortBy"
+      :loading="store.loading && initialLoaded"
+      :status-tabs="statusTabs"
+      :aspect-ratio-options="aspectRatioOptions"
+      :lighting-options="lightingOptions"
+      :sort-options="VISUAL_STYLE_SORT_OPTIONS"
+    />
 
     <!-- Trạng thái lỗi kết nối API -->
     <VAlert
@@ -878,70 +586,13 @@ onBeforeUnmount(() => {
     />
 
     <!-- Hộp thoại xác nhận xóa hồ sơ (chuẩn AppDialogLayout 3 vùng) -->
-    <VDialog
+    <VisualStyleDeleteDialog
       v-model="deleteDialog"
-      max-width="480"
-      scrollable
-      :persistent="deleting"
+      :item="deletingItem"
+      :deleting="deleting"
+      @confirm="confirmDelete"
       @after-leave="resetDeleteAfterLeave"
-    >
-      <AppDialogLayout
-        v-if="deletingItem"
-        :close-disabled="deleting"
-        close-label="Đóng hộp thoại xác nhận xóa"
-        @close="closeDeleteDialog"
-      >
-        <template #header>
-          <VCardItem>
-            <template #prepend>
-              <VAvatar
-                color="error"
-                variant="tonal"
-                rounded
-              >
-                <VIcon icon="tabler-trash" />
-              </VAvatar>
-            </template>
-            <template #title>
-              <span class="text-subtitle-1 font-weight-medium">
-                Xác nhận xóa hồ sơ
-              </span>
-            </template>
-            <template #subtitle>
-              <span class="text-body-2 text-medium-emphasis">
-                Thao tác xóa vĩnh viễn và giải phóng slug
-              </span>
-            </template>
-          </VCardItem>
-        </template>
-
-        <VCardText class="text-body-1">
-          Bạn có chắc muốn xóa vĩnh viễn hồ sơ Visual Style <strong>"{{ deletingItem.name }}"</strong>? Toàn bộ định dạng kênh kèm theo sẽ bị xóa và không thể hoàn tác.
-        </VCardText>
-
-        <template #footer>
-          <VCardActions class="justify-end">
-            <VBtn
-              variant="tonal"
-              color="secondary"
-              :disabled="deleting"
-              @click="closeDeleteDialog"
-            >
-              Hủy
-            </VBtn>
-            <VBtn
-              variant="flat"
-              color="error"
-              prepend-icon="tabler-trash"
-              :loading="deleting"
-              @click="confirmDelete"
-            >
-              Xóa hồ sơ
-            </VBtn>
-          </VCardActions>
-        </template>
-      </AppDialogLayout>
-    </VDialog>
+    />
   </div>
 </template>
 

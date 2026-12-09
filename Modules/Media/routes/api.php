@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Media\Http\Controllers\MediaAiImageController;
 use Modules\Media\Http\Controllers\MediaAssetController;
+use Modules\Media\Http\Controllers\MediaUsageController;
 use Modules\Media\Http\Controllers\StorageSettingsController;
 
 /*
@@ -22,7 +23,7 @@ use Modules\Media\Http\Controllers\StorageSettingsController;
 
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/media')->name('media.')->group(function () {
     // Metadata slot + folder + thống kê + thao tác hàng loạt — đặt trước để tránh nuốt bởi {asset}.
-    Route::get('slots', [MediaAssetController::class, 'slots'])
+    Route::get('slots', [MediaUsageController::class, 'slots'])
         ->middleware('permission:media.view')->name('slots');
     Route::get('assets/options', [MediaAssetController::class, 'options'])
         ->middleware('permission:media.view')->name('assets.options');
@@ -59,11 +60,11 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/media')->name('media.')->g
         ->middleware('permission:media.view')->name('assets.share-link');
 
     // Gán/gỡ media vào Domain Model theo slot.
-    Route::get('usages', [MediaAssetController::class, 'usages'])
+    Route::get('usages', [MediaUsageController::class, 'usages'])
         ->middleware('permission:media.view')->name('usages.list');
-    Route::post('usages', [MediaAssetController::class, 'attach'])
+    Route::post('usages', [MediaUsageController::class, 'attach'])
         ->middleware('permission:media.manage')->name('usages.attach');
-    Route::delete('usages', [MediaAssetController::class, 'detach'])
+    Route::delete('usages', [MediaUsageController::class, 'detach'])
         ->middleware('permission:media.manage')->name('usages.detach');
 
     // Sinh ảnh preview AI cho dialog & lưu chọn lọc vào Media Library.

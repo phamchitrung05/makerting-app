@@ -3,6 +3,7 @@
 namespace Modules\Settings\Providers;
 
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Settings\Console\Commands\SyncSettingsCommand;
 use Modules\Settings\Registries\SettingsRegistry;
 use Modules\Settings\Services\ModularSettingsService;
 use Modules\Settings\Settings\GeneralSettings;
@@ -65,6 +66,10 @@ class SettingsServiceProvider extends ModuleServiceProvider
         $this->app->singleton(ModularSettingsService::class, fn ($app) => new ModularSettingsService(
             $app->make(SettingsRegistry::class),
         ));
+
+        $this->commands([
+            SyncSettingsCommand::class,
+        ]);
     }
 
     /**

@@ -12,7 +12,7 @@
 <script setup>
 /* eslint-disable camelcase */
 import { onMounted, ref } from 'vue'
-import MediaPickerDialog from '@modules/Media/resources/js/components/MediaPickerDialog.vue'
+import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import { useSettingsGroup } from '../../composables/useSettingsGroup'
 
 const {

@@ -3,15 +3,19 @@
   CHỨC NĂNG FILE: Trang danh sách & quản lý hồ sơ Writing Profile nối API thật.
   =====================================================================
 
-  - Page Header chuẩn Vuexy với 1 nút CTA duy nhất "Tạo Writing Profile"
-  dẫn vào luồng AI Agent (100% giải mã từ bài mẫu, không phân mode).
+  - Page Header chuẩn Vuexy với nút CTA "Tạo Writing Profile".
   - Hàng 4 thẻ KPI đọc từ `status_counts` server-side.
-  - Bộ lọc server-side: tab trạng thái, tìm kiếm (debounce 350ms), loại nội
-  dung và sắp xếp.
-  - Lưới thẻ Writing Profile hiển thị tóm tắt chân dung, xưng hô, tổng từ,
-  độ tin cậy, danh mục/thẻ, cùng thao tác thật: Xem & Phòng thử Văn phong,
-  Chỉnh sửa (`?id=`), Bật/Tắt hoạt động, Đặt làm mặc định và Xóa mềm.
-  - Tự động refresh danh sách khi `TaskCenter` hoàn tất job giải mã đang chạy.
+  - Thanh lọc `WritingProfileFilterToolbar` (tab trạng thái, tìm kiếm debounce
+  350ms, loại nội dung, sắp xếp).
+  - Lưới thẻ `WritingProfileCard` kèm skeleton, trạng thái lỗi/rỗng và
+  `TablePagination` server-side.
+  - Hộp thoại chi tiết `WritingProfileDetailDialog` và hộp thoại xác nhận xóa
+  `WritingProfileDeleteDialog` trong `components/dialogs/`.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - loadProfiles(), resetFilters(), goToCreate(), goToEdit(), openDetail(),
+  handleEditFromDialog(), toggleActive(), setAsDefault(), openDeleteDialog(),
+  resetDeleteAfterLeave(), confirmDelete().
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Route `/admin/writing-style/writing-profiles/list`, `useWritingStyleStore`.
@@ -23,16 +27,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
-import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
-import WritingProfileDetailDialog from '../components/WritingProfileDetailDialog.vue'
+import WritingProfileCard from '../components/WritingProfileCard.vue'
+import WritingProfileFilterToolbar from '../components/WritingProfileFilterToolbar.vue'
+import WritingProfileDeleteDialog from '../components/dialogs/WritingProfileDeleteDialog.vue'
+import WritingProfileDetailDialog from '../components/dialogs/WritingProfileDetailDialog.vue'
+import { WRITING_LIST_SORT_OPTIONS } from '../data/writingStyleStaticData'
 import { useWritingStyleStore } from '../stores/writingStyle'
-import {
-  contentTypeLabel,
-  profileStatusMeta,
-  writingConfidenceToPercent,
-} from '../utils/writingDna'
 
 const router = useRouter()
 const snackbar = useSnackbar()
@@ -60,17 +62,9 @@ const deleting = ref(false)
 let listController = null
 let searchDebounceTimer = null
 
-const sortOptions = [
-  { title: 'Mặc định & Mới nhất', value: 'newest' },
-  { title: 'Độ tin cậy cao nhất', value: 'confidence' },
-  { title: 'Tên A–Z', value: 'name' },
-]
+const contentTypes = computed(() => (Array.isArray(store.options?.content_types) ? store.options.content_types : []))
 
-const contentTypeOptions = computed(() => {
-  const list = Array.isArray(store.options?.content_types) ? store.options.content_types : []
-
-  return list.map(item => ({ title: item.label, value: item.value }))
-})
+const contentTypeOptions = computed(() => contentTypes.value.map(item => ({ title: item.label, value: item.value })))
 
 const statusTabs = computed(() => [
   { value: 'all', label: 'Tất cả', count: store.statusCounts.all || 0 },
@@ -113,11 +107,14 @@ const kpiCards = computed(() => [
 
 const hasActiveFilters = computed(() => Boolean(
   selectedStatus.value !== 'all'
-  || searchQuery.value.trim()
+  || (searchQuery.value || '').trim()
   || selectedContentType.value
   || sortBy.value !== 'newest',
 ))
 
+/**
+ * CHỨC NĂNG: Gọi API lấy danh sách Writing Profile theo bộ lọc, tự hủy request cũ.
+ */
 async function loadProfiles() {
   if (listController)
     listController.abort()
@@ -133,7 +130,7 @@ async function loadProfiles() {
 
   if (selectedStatus.value && selectedStatus.value !== 'all')
     params.status = selectedStatus.value
-  if (searchQuery.value.trim())
+  if ((searchQuery.value || '').trim())
     params.search = searchQuery.value.trim()
   if (selectedContentType.value)
     params.content_type = selectedContentType.value
@@ -149,6 +146,9 @@ async function loadProfiles() {
   }
 }
 
+/**
+ * CHỨC NĂNG: Đặt lại toàn bộ bộ lọc tìm kiếm về mặc định.
+ */
 function resetFilters() {
   selectedStatus.value = 'all'
   searchQuery.value = ''
@@ -183,6 +183,9 @@ function handleEditFromDialog(item) {
     goToEdit(item.id)
 }
 
+/**
+ * CHỨC NĂNG: Bật/tắt sử dụng cho 1 hồ sơ Writing Profile qua API PUT /profiles/{id}.
+ */
 async function toggleActive(item) {
   if (!item?.id || actionBusyId.value)
     return
@@ -204,6 +207,9 @@ async function toggleActive(item) {
   }
 }
 
+/**
+ * CHỨC NĂNG: Đặt hồ sơ làm văn phong mặc định.
+ */
 async function setAsDefault(item) {
   if (!item?.id || actionBusyId.value || item.is_default)
     return
@@ -225,16 +231,14 @@ function openDeleteDialog(item) {
   deleteDialog.value = true
 }
 
-function closeDeleteDialog() {
-  if (!deleting.value)
-    deleteDialog.value = false
-}
-
 function resetDeleteAfterLeave() {
   if (!deleteDialog.value)
     deletingItem.value = null
 }
 
+/**
+ * CHỨC NĂNG: Xác nhận và gọi API xóa mềm hồ sơ Writing Profile.
+ */
 async function confirmDelete() {
   const target = deletingItem.value
   if (!target || deleting.value)
@@ -258,20 +262,6 @@ async function confirmDelete() {
   } finally {
     deleting.value = false
   }
-}
-
-function profileSelfPronouns(item) {
-  const dna = item?.effective_dna_json || item?.dna_json
-  const val = dna?.persona_stance?.self_pronouns?.value
-
-  return Array.isArray(val) && val.length ? val.join(', ') : null
-}
-
-function profileAudiencePronouns(item) {
-  const dna = item?.effective_dna_json || item?.dna_json
-  const val = dna?.persona_stance?.audience_pronouns?.value
-
-  return Array.isArray(val) && val.length ? val.join(', ') : null
 }
 
 watch([selectedStatus, selectedContentType, sortBy], () => {
@@ -379,85 +369,17 @@ onBeforeUnmount(() => {
     </VRow>
 
     <!-- Bộ lọc -->
-    <VCard class="mb-6">
-      <VCardText>
-        <VTabs
-          v-model="selectedStatus"
-          show-arrows
-          class="mb-4"
-        >
-          <VTab
-            v-for="tab in statusTabs"
-            :key="tab.value"
-            :value="tab.value"
-          >
-            {{ tab.label }}
-            <VChip
-              size="x-small"
-              variant="tonal"
-              class="ms-2"
-            >
-              {{ tab.count }}
-            </VChip>
-          </VTab>
-        </VTabs>
-
-        <VRow dense>
-          <VCol
-            cols="12"
-            md="5"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              placeholder="Tìm theo tên, mô tả, danh mục hoặc thẻ..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="selectedContentType"
-              :items="contentTypeOptions"
-              placeholder="Loại nội dung"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="sortBy"
-              :items="sortOptions"
-              placeholder="Sắp xếp"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="1"
-            class="d-flex align-center"
-          >
-            <VBtn
-              v-if="hasActiveFilters"
-              variant="tonal"
-              color="secondary"
-              block
-              icon="tabler-refresh"
-              title="Xóa bộ lọc"
-              @click="resetFilters"
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
-    </VCard>
+    <WritingProfileFilterToolbar
+      v-model:status="selectedStatus"
+      v-model:search="searchQuery"
+      v-model:content-type="selectedContentType"
+      v-model:sort="sortBy"
+      :status-tabs="statusTabs"
+      :content-type-options="contentTypeOptions"
+      :sort-options="WRITING_LIST_SORT_OPTIONS"
+      :has-active-filters="hasActiveFilters"
+      @reset="resetFilters"
+    />
 
     <!-- Lỗi tải dữ liệu -->
     <VAlert
@@ -505,167 +427,16 @@ onBeforeUnmount(() => {
         md="6"
         lg="4"
       >
-        <VCard class="h-100 d-flex flex-column">
-          <VCardItem>
-            <template #title>
-              <div class="d-flex align-center flex-wrap gap-2">
-                <span
-                  class="text-subtitle-1 font-weight-semibold cursor-pointer text-primary"
-                  @click="openDetail(item)"
-                >
-                  {{ item.name }}
-                </span>
-                <VChip
-                  v-if="item.is_default"
-                  size="x-small"
-                  color="primary"
-                  variant="flat"
-                  prepend-icon="tabler-star"
-                >
-                  Mặc định
-                </VChip>
-              </div>
-            </template>
-
-            <template #subtitle>
-              <span>{{ contentTypeLabel(item.content_type, store.options?.content_types) }}</span>
-            </template>
-
-            <template #append>
-              <VChip
-                size="small"
-                :color="profileStatusMeta(item.status).color"
-                variant="tonal"
-                :prepend-icon="profileStatusMeta(item.status).icon"
-              >
-                {{ profileStatusMeta(item.status).label }}
-              </VChip>
-            </template>
-          </VCardItem>
-
-          <VCardText class="flex-grow-1 d-flex flex-column gap-3 pt-0">
-            <div
-              class="text-body-2 text-medium-emphasis"
-              style="display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;"
-            >
-              {{ item.dna_json?.style_summary || item.description || 'Chưa có tóm tắt văn phong.' }}
-            </div>
-
-            <!-- Xưng hô & Thống kê nhanh -->
-            <div class="d-flex flex-wrap gap-2 text-caption">
-              <VChip
-                v-if="profileSelfPronouns(item)"
-                size="x-small"
-                variant="tonal"
-                color="primary"
-              >
-                Xưng: {{ profileSelfPronouns(item) }}
-              </VChip>
-              <VChip
-                v-if="profileAudiencePronouns(item)"
-                size="x-small"
-                variant="tonal"
-                color="info"
-              >
-                Gọi: {{ profileAudiencePronouns(item) }}
-              </VChip>
-              <VChip
-                size="x-small"
-                variant="tonal"
-                color="secondary"
-              >
-                {{ item.samples_count ?? item.samples?.length ?? 0 }} mẫu • {{ item.metrics_json?.total_words || 0 }} từ
-              </VChip>
-              <VChip
-                v-if="item.dna_json?.confidence"
-                size="x-small"
-                variant="tonal"
-                color="success"
-              >
-                {{ writingConfidenceToPercent(item.dna_json.confidence) }}% tin cậy
-              </VChip>
-            </div>
-
-            <!-- Danh mục / Thẻ -->
-            <div
-              v-if="item.categories?.length || item.tags?.length"
-              class="d-flex flex-wrap gap-1"
-            >
-              <VChip
-                v-for="cat in (item.categories || []).slice(0, 2)"
-                :key="`c-${cat.id}`"
-                size="x-small"
-                variant="outlined"
-                color="primary"
-              >
-                {{ cat.name }}
-              </VChip>
-              <VChip
-                v-for="tag in (item.tags || []).slice(0, 3)"
-                :key="`t-${tag.id}`"
-                size="x-small"
-                variant="outlined"
-                color="secondary"
-              >
-                #{{ tag.name }}
-              </VChip>
-            </div>
-          </VCardText>
-
-          <VDivider />
-
-          <VCardActions class="justify-space-between px-4 py-2">
-            <div class="d-flex gap-1">
-              <VBtn
-                size="small"
-                variant="tonal"
-                color="primary"
-                prepend-icon="tabler-eye"
-                @click="openDetail(item)"
-              >
-                Chi tiết &amp; Thử
-              </VBtn>
-              <VBtn
-                size="small"
-                variant="text"
-                color="secondary"
-                icon="tabler-edit"
-                title="Chỉnh sửa"
-                @click="goToEdit(item.id)"
-              />
-            </div>
-
-            <div class="d-flex align-center gap-1">
-              <VBtn
-                v-if="!item.is_default"
-                size="small"
-                variant="text"
-                color="primary"
-                icon="tabler-star"
-                title="Đặt làm mặc định"
-                :loading="actionBusyId === item.id"
-                @click="setAsDefault(item)"
-              />
-              <VBtn
-                size="small"
-                variant="text"
-                :color="item.is_active ? 'success' : 'secondary'"
-                :icon="item.is_active ? 'tabler-toggle-right' : 'tabler-toggle-left'"
-                :title="item.is_active ? 'Đang bật (bấm để tắt)' : 'Đang tắt (bấm để bật)'"
-                :loading="actionBusyId === item.id"
-                @click="toggleActive(item)"
-              />
-              <VBtn
-                size="small"
-                variant="text"
-                color="error"
-                icon="tabler-trash"
-                title="Xóa hồ sơ"
-                @click="openDeleteDialog(item)"
-              />
-            </div>
-          </VCardActions>
-        </VCard>
+        <WritingProfileCard
+          :item="item"
+          :content-types="contentTypes"
+          :busy="actionBusyId === item.id"
+          @open-detail="openDetail"
+          @edit="goToEdit"
+          @set-default="setAsDefault"
+          @toggle-active="toggleActive"
+          @delete="openDeleteDialog"
+        />
       </VCol>
     </VRow>
 
@@ -740,62 +511,12 @@ onBeforeUnmount(() => {
     />
 
     <!-- Dialog xác nhận xóa hồ sơ -->
-    <VDialog
+    <WritingProfileDeleteDialog
       v-model="deleteDialog"
-      max-width="480"
-      scrollable
-      :persistent="deleting"
+      :item="deletingItem"
+      :deleting="deleting"
+      @confirm="confirmDelete"
       @after-leave="resetDeleteAfterLeave"
-    >
-      <AppDialogLayout
-        v-if="deletingItem"
-        :close-disabled="deleting"
-        close-label="Đóng hộp thoại xác nhận xóa"
-        @close="closeDeleteDialog"
-      >
-        <template #header>
-          <VCardItem>
-            <template #prepend>
-              <VAvatar
-                color="error"
-                variant="tonal"
-                rounded
-              >
-                <VIcon icon="tabler-trash" />
-              </VAvatar>
-            </template>
-            <template #title>
-              <span class="text-subtitle-1 font-weight-medium">
-                Xác nhận xóa Writing Profile
-              </span>
-            </template>
-          </VCardItem>
-        </template>
-
-        <div class="pa-6 text-body-1">
-          Bạn có chắc muốn xóa hồ sơ <strong>"{{ deletingItem.name }}"</strong>? Hồ sơ sẽ được chuyển vào trạng thái đã xóa mềm để bảo toàn lịch sử.
-        </div>
-
-        <template #footer>
-          <VCardActions class="justify-end px-6 py-3">
-            <VBtn
-              variant="tonal"
-              color="secondary"
-              :disabled="deleting"
-              @click="closeDeleteDialog"
-            >
-              Hủy
-            </VBtn>
-            <VBtn
-              color="error"
-              :loading="deleting"
-              @click="confirmDelete"
-            >
-              Xóa hồ sơ
-            </VBtn>
-          </VCardActions>
-        </template>
-      </AppDialogLayout>
-    </VDialog>
+    />
   </div>
 </template>

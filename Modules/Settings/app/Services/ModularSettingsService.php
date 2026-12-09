@@ -6,6 +6,12 @@ use Illuminate\Support\Facades\DB;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Settings\Registries\SettingsRegistry;
 use Modules\Settings\Settings\GeneralSettings;
+use ReflectionClass;
+use ReflectionNamedType;
+use ReflectionProperty;
+use Spatie\LaravelSettings\Exceptions\MissingSettings;
+use Spatie\LaravelSettings\Exceptions\SettingAlreadyExists;
+use Spatie\LaravelSettings\Migrations\SettingsMigrator;
 use Spatie\LaravelSettings\Models\SettingsProperty;
 use Spatie\LaravelSettings\Settings;
 use Throwable;
@@ -22,8 +28,9 @@ use Throwable;
  * - update()           : ghi group với khóa version.
  * - maskSecrets()      : biến secret thành {name}_configured cờ bool.
  * - buildWritePayload(): tách secret rỗng ra khỏi payload ghi.
- * - load()             : nạp/cache instance Settings của group.
- * - ensureRegistered() : thêm class vào config('settings.settings').
+ * - load()                  : nạp/cache instance Settings của group (tự bù key thiếu).
+ * - syncMissingProperties() : đồng bộ các key còn thiếu từ defaults() xuống bảng settings.
+ * - ensureRegistered()      : thêm class vào config('settings.settings').
  * - currentVersion()   : đọc version trong transaction.
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : group string, payload array, expected_version int.
@@ -275,11 +282,76 @@ class ModularSettingsService
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Đồng bộ tự động các key còn thiếu trong bảng `settings` từ
+     * `defaults()` & khai báo property của các Settings class đã đăng ký.
+     * =====================================================================
+     * - Khi `$group === null`: duyệt toàn bộ nhóm trong `SettingsRegistry`.
+     * - Chỉ truy vấn 1 SELECT/group để tìm key thiếu; tôn trọng `encrypted()`
+     *   của Spatie Settings và bỏ qua an toàn khi có race `SettingAlreadyExists`.
+     *
+     * INPUT: ?string $group (null = tất cả các nhóm đã đăng ký).
+     * OUTPUT: array<string, list<string>> map group => danh sách key vừa bổ sung.
+     * SIDE EFFECT: INSERT các dòng còn thiếu vào bảng `settings`, xóa instance cache.
+     * =====================================================================
+     *
+     * @return array<string, list<string>>
+     */
+    public function syncMissingProperties(?string $group = null): array
+    {
+        $groups = $group !== null ? [$group] : $this->registry->groups();
+        $migrator = app(SettingsMigrator::class);
+        $synced = [];
+
+        foreach ($groups as $targetGroup) {
+            $class = $this->ensureRegistered($targetGroup);
+            $defaults = $this->resolveDefaultProperties($class);
+
+            $existing = SettingsProperty::query()
+                ->where('group', $targetGroup)
+                ->pluck('name')
+                ->all();
+
+            $existingMap = array_flip($existing);
+            $encrypted = $class::encrypted();
+            $added = [];
+
+            foreach ($defaults as $name => $defaultValue) {
+                if (isset($existingMap[$name])) {
+                    continue;
+                }
+
+                try {
+                    $migrator->add(
+                        "{$targetGroup}.{$name}",
+                        $defaultValue,
+                        in_array($name, $encrypted, true),
+                    );
+                    $added[] = $name;
+                } catch (SettingAlreadyExists) {
+                    // Request đồng thời khác đã vừa tạo dòng này — an toàn bỏ qua.
+                }
+            }
+
+            if ($added !== []) {
+                app()->forgetInstance($class);
+                unset($this->requestCache[$targetGroup]);
+            }
+
+            $synced[$targetGroup] = $added;
+        }
+
+        return $synced;
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Nạp (hoặc lấy cache) instance Settings của group
      * =====================================================================
      * - $fresh=false: trả requestCache (1 lần resolve DB/request).
      * - $fresh=true : tạo instance mới và force loadValues lại — chặn cả
      *   stale-cache lẫn scoped-instance khi update() cần đọc version thật.
+     * - Tự đồng bộ key còn thiếu trong nhánh `catch (MissingSettings)` để không
+     *   gây query thừa khi DB đã đủ dữ liệu.
      * INPUT: $group string; $fresh bool.
      * OUTPUT: Settings instance đã load từ DB.
      * SIDE EFFECT: đăng ký class vào config settings + ghi requestCache.
@@ -293,6 +365,23 @@ class ModularSettingsService
 
         $class = $this->ensureRegistered($group);
 
+        try {
+            $settings = $this->resolveSettingsInstance($class, $fresh);
+        } catch (MissingSettings) {
+            $this->syncMissingProperties($group);
+            app()->forgetInstance($class);
+            $settings = $this->resolveSettingsInstance($class, true);
+        }
+
+        return $this->requestCache[$group] = $settings;
+    }
+
+    /**
+     * CHỨC NĂNG: Khởi tạo hoặc lấy instance Spatie Settings của class đích.
+     * INPUT: class-string<Settings> $class, bool $fresh. OUTPUT: Settings.
+     */
+    private function resolveSettingsInstance(string $class, bool $fresh): Settings
+    {
         if ($fresh) {
             // Tạo instance mới (không qua scoped container) để tránh dùng
             // lại instance đã loaded (giá trị cũ) của request khác.
@@ -300,13 +389,69 @@ class ModularSettingsService
             // Buộc loadValues() gọi lại DB — bỏ qua flag loaded của scoped.
             $settings->refresh();
 
-            return $this->requestCache[$group] = $settings;
+            return $settings;
         }
 
         /** @var Settings $settings */
         $settings = app($class);
+        // Ép Spatie nạp giá trị (lazy-load) ngay bên trong khối try/catch của load()
+        // để bắt MissingSettings và tự đồng bộ key thiếu khi cần.
+        $settings->toArray();
 
-        return $this->requestCache[$group] = $settings;
+        return $settings;
+    }
+
+    /**
+     * CHỨC NĂNG: Tổng hợp đầy đủ map `property => defaultValue` của 1 Settings class
+     * (gộp `version => 1`, `$class::defaults()` và fallback theo kiểu cho mọi public property).
+     * INPUT: class-string<Settings> $class. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    private function resolveDefaultProperties(string $class): array
+    {
+        $declaredDefaults = $class::defaults();
+        $resolved = ['version' => 1];
+
+        foreach ($declaredDefaults as $name => $value) {
+            $resolved[$name] = $value;
+        }
+
+        $reflection = new ReflectionClass($class);
+        foreach ($reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            if ($property->isStatic() || $property->getDeclaringClass()->getName() === Settings::class) {
+                continue;
+            }
+
+            $name = $property->getName();
+            if (array_key_exists($name, $resolved)) {
+                continue;
+            }
+
+            if ($property->hasDefaultValue()) {
+                $resolved[$name] = $property->getDefaultValue();
+
+                continue;
+            }
+
+            $type = $property->getType();
+            if ($type instanceof ReflectionNamedType) {
+                $resolved[$name] = $type->allowsNull()
+                    ? null
+                    : match ($type->getName()) {
+                        'array' => [],
+                        'bool' => false,
+                        'int' => 0,
+                        'float' => 0.0,
+                        'string' => '',
+                        default => null,
+                    };
+            } else {
+                $resolved[$name] = null;
+            }
+        }
+
+        return $resolved;
     }
 
     /**

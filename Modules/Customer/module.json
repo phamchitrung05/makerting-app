@@ -1,0 +1,11 @@
+{
+    "name": "Customer",
+    "alias": "customer",
+    "description": "Quản lý hồ sơ khách hàng CRM, phân nhóm/thẻ, ảnh đại diện và nhật ký chăm sóc khách hàng.",
+    "keywords": [],
+    "priority": 35,
+    "providers": [
+        "Modules\\Customer\\Providers\\CustomerServiceProvider"
+    ],
+    "files": []
+}

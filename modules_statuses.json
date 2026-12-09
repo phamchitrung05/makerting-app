@@ -15,5 +15,6 @@
     "Blog": true,
     "ContentPlanner": true,
     "SocialPublisher": true,
-    "OmniInbox": true
+    "OmniInbox": true,
+    "Customer": true
 }

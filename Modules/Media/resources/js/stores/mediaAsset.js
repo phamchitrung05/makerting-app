@@ -1,34 +1,54 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Pinia store quản lý thư viện Media cho UI chọn/lọc.
+ * CHỨC NĂNG FILE: Pinia store quản lý thư viện Media (Single Source of Truth)
+ * làm trung gian giao tiếp đa vùng cho trang Media và các picker nhúng.
  * =====================================================================
- * - items      : danh sách asset hiện tại (dataTable).
- * - total      : tổng số (itemsLength) cho phân trang.
- * - filters    : {kind,visibility,folder,channel_group_id,search}.
- * - folders    : danh sách folder distinct (cho dropdown).
- * - slots      : metadata slot registry (kind/maxItems/visibility/label).
- * - loading    : cờ đang fetch.
- * - pagination : {page,itemsPerPage,sortBy,orderBy}.
- *
- * Các action:
- * - refresh()           : gọi GET /assets với filters + pagination.
- * - setFilter(key,val)  : đổi filter -> reset page=1 -> refresh().
- * - setPage(n)          : đổi trang -> refresh().
- * - upload(file,opts)   : upload 1 file -> prepend vào items (hoặc dedupe trả cũ).
- * - uploadMany(files)   : upload nhiều file -> prepend vào items.
- * - remove(id)          : xóa asset khỏi items (sau khi DELETE thành công).
- * - loadFolders()       : nạp distinct folder.
- * - loadSlots()         : nạp metadata slot.
- * - attach/detach       : gán/gỡ media vào model đích (dùng trong MediaSlotField).
+ * - Shared state : items, total, folders, slots, stats, loading, filters,
+ *                  pagination, viewMode, isDetailOpen, selectedId, selectedIds,
+ *                  uploading, uploadingFiles, aiGenerateDialog.
+ * - Getters      : itemCount, hasActiveFilters, totalAssets, folderTree,
+ *                  isTrashMode, activeQuickFilter, sortKey, quickFilters,
+ *                  footerStats, selectedAsset, selectedIndex, canSelectPrev,
+ *                  canSelectNext, selectedIdSet, selectedCount, selectedAssets,
+ *                  selectedAssetsSizeBytes, selectedSizeBytes, allPageSelected,
+ *                  somePageSelected, slotInfo.
+ * - Actions      : initWorkspace, refresh, setFilter, clearFilters, setQuickFilter,
+ *                  toggleFolderFilter, setSort, setPage, setPerPage, setViewMode,
+ *                  setDetailOpen, selectAsset, stepSelectedAsset, toggleSelectId,
+ *                  clearSelectionId, toggleSelectAllOnPage, clearSelection,
+ *                  openAiGenerateDialog, closeAiGenerateDialog, prependUploaded,
+ *                  syncViewAfterUpload, upload, uploadMany, remove, loadFolders,
+ *                  loadStats, bulkMoveFolder, bulkMoveFolderSelected,
+ *                  bulkDeleteSelected, bulkRestoreSelected, bulkForceDeleteSelected,
+ *                  syncPaginationAfterRemoval, handleDetailAssetUpdated,
+ *                  handleDetailAssetRemoved, deleteAsset, restoreAsset,
+ *                  forceDeleteAsset, updateAsset, loadSlots, attach, detach.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : không (Pinia store global 'mediaAsset').
- * - OUTPUT: state + actions cho component MediaPickerDialog/MediaSlotField/
- *           MediaGalleryField/trang media/index.
+ * - OUTPUT: state, getters và actions một chiều cho MediaLibraryWorkspace,
+ *           MediaNavSidebar, MediaDetailSidebar, MediaPickerDialog,
+ *           MediaSlotField, MediaGalleryField và MediaUploadZone.
  * =====================================================================
  */
 import { defineStore } from 'pinia'
 import { mediaApi } from '../services/mediaApi'
+
+const DEFAULT_FILTERS = () => ({
+  kind: '',
+  visibility: '',
+  folder: '',
+  'channel_group_id': '', // eslint-disable-line camelcase
+  search: '',
+  quick: '',      // bộ lọc nhanh cột trái: 'recent'|'shared'|'ai' ('' = tất cả)
+  trashed: '',    // '1' = chỉ asset đã xóa (nhóm Thùng rác)
+})
+
+const SORT_MAP = {
+  newest: ['id', 'desc'],
+  oldest: ['id', 'asc'],
+  name: ['title', 'asc'],
+}
 
 export const useMediaAssetStore = defineStore('mediaAsset', {
   state: () => ({
@@ -43,20 +63,26 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       trashedSizeBytes: 0,
     },
     loading: false,
-    filters: {
-      kind: '',
-      visibility: '',
-      folder: '',
-      'channel_group_id': '', // eslint-disable-line camelcase,
-      search: '',
-      quick: '',      // bộ lọc nhanh cột trái: 'recent'|'shared'|'ai' ('' = tất cả)
-      trashed: '',    // '1' = chỉ asset đã xóa (nhóm Thùng rác)
-    },
+    filters: DEFAULT_FILTERS(),
     pagination: {
       page: 1,
       itemsPerPage: 24,
       sortBy: 'id',
       orderBy: 'desc',
+    },
+
+    /* Trạng thái điều phối chung giữa 3 cột trang Quản lý Thư viện Media. */
+    viewMode: 'grid',
+    isDetailOpen: true,
+    selectedId: null,
+    selectedIds: [],
+    uploading: false,
+    uploadingFiles: [],
+    aiGenerateDialog: {
+      open: false,
+      initialPrompt: '',
+      initialStyle: '',
+      initialAspectRatio: '',
     },
   }),
 
@@ -68,11 +94,110 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
     hasActiveFilters: state =>
       Object.values(state.filters).some(v => v !== '' && v !== null),
 
+    /* Đang ở chế độ xem Thùng rác hay không. */
+    isTrashMode: state => state.filters.trashed === '1',
+
+    /* Mã bộ lọc nhanh đang active ở cột trái ('all'|'recent'|'shared'|'ai'|'trash'). */
+    activeQuickFilter: state => {
+      if (state.filters.trashed === '1')
+        return 'trash'
+
+      return state.filters.quick || 'all'
+    },
+
+    /* Khóa sắp xếp hiển thị trên toolbar ('newest'|'oldest'|'name'). */
+    sortKey: state => {
+      if (state.pagination.sortBy === 'title')
+        return 'name'
+      if (state.pagination.sortBy === 'id' && state.pagination.orderBy === 'asc')
+        return 'oldest'
+
+      return 'newest'
+    },
+
+    /* Danh sách bộ lọc nhanh cột trái kèm bộ đếm từ store.stats & store.total. */
+    quickFilters: state => [
+      { id: 'all', name: 'Tất cả tệp tin', icon: 'tabler-folders', count: state.stats.totalFiles || state.total },
+      { id: 'recent', name: 'Gần đây', icon: 'tabler-clock', count: null },
+      { id: 'shared', name: 'Đã chia sẻ', icon: 'tabler-share', count: null },
+      { id: 'ai', name: 'Ảnh AI', icon: 'tabler-wand', count: null },
+      { id: 'trash', name: 'Thùng rác', icon: 'tabler-trash', count: state.stats.trashedFiles > 0 ? state.stats.trashedFiles : null },
+    ],
+
+    /* Khối thống kê dung lượng ở đáy cột trái (toàn thư viện hoặc thùng rác). */
+    footerStats: state => (
+      state.filters.trashed === '1'
+        ? {
+          label: 'Dung lượng thùng rác',
+          sizeBytes: state.stats.trashedSizeBytes,
+          filesCount: state.stats.trashedFiles,
+        }
+        : {
+          label: 'Dung lượng thư viện',
+          sizeBytes: state.stats.totalSizeBytes,
+          filesCount: state.stats.totalFiles,
+        }
+    ),
+
     /* Tổng số asset hiện có (không tính thùng rác) — chip "Tất cả tệp tin". */
     totalAssets: state => {
       const keep = state.items.length
-      
+
       return state.filters.trashed ? keep : state.total
+    },
+
+    /* Asset đang chọn xem chi tiết ở cột phải. */
+    selectedAsset: state => (
+      state.selectedId === null
+        ? null
+        : (state.items.find(i => i.id === state.selectedId) || null)
+    ),
+
+    /* Vị trí của asset đang xem trong danh sách trang hiện tại. */
+    selectedIndex: state => (
+      state.selectedId === null
+        ? -1
+        : state.items.findIndex(i => i.id === state.selectedId)
+    ),
+
+    /* Có thể chuyển sang tệp trước / sau ở panel chi tiết hay không. */
+    canSelectPrev() {
+      return this.items.length > 1 && this.selectedIndex >= 0
+    },
+
+    canSelectNext() {
+      return this.items.length > 1 && this.selectedIndex >= 0
+    },
+
+    /* Tập Set các ID đang tick checkbox để tra cứu O(1). */
+    selectedIdSet: state => new Set(state.selectedIds),
+
+    /* Số lượng tệp đang được tick checkbox. */
+    selectedCount: state => state.selectedIds.length,
+
+    /* Danh sách asset đang được tick trên trang hiện tại. */
+    selectedAssets() {
+      const set = this.selectedIdSet
+
+      return this.items.filter(i => set.has(i.id))
+    },
+
+    /* Tổng dung lượng (bytes) của các asset đang tick trên trang hiện tại. */
+    selectedAssetsSizeBytes() {
+      return this.selectedAssets.reduce((sum, a) => sum + (Number(a.size) || 0), 0)
+    },
+
+    /* Đã chọn toàn bộ / một phần các tệp trên trang hiện tại. */
+    allPageSelected() {
+      const set = this.selectedIdSet
+
+      return this.items.length > 0 && this.items.every(i => set.has(i.id))
+    },
+
+    somePageSelected() {
+      const set = this.selectedIdSet
+
+      return this.items.some(i => set.has(i.id)) && !this.allPageSelected
     },
 
     /* Cây thư mục cho cột trái trang media — dựng từ API folders [{name,count}]
@@ -160,7 +285,7 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       return roots
     },
 
-    /* Tổng dung lượng các item trên trang hiện tại (bytes) — chip đã chọn. */
+    /* Tổng dung lượng các item truyền vào (bytes) — giữ tương thích ngược. */
     selectedSizeBytes: () => (items = []) =>
       items.reduce((sum, a) => sum + (Number(a.size) || 0), 0),
 
@@ -170,6 +295,53 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
   },
 
   actions: {
+    /**
+     * CHỨC NĂNG: Đồng bộ `selectedId` khớp với danh sách `items` trang hiện tại.
+     * INPUT: không. OUTPUT: void.
+     */
+    syncSelectedAssetWithItems() {
+      if (!this.items.length) {
+        this.selectedId = null
+
+        return
+      }
+
+      const exists = this.selectedId !== null && this.items.some(i => i.id === this.selectedId)
+      if (!exists)
+        this.selectedId = this.items[0].id
+    },
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi tạo sạch trạng thái workspace cho trang Quản lý Media,
+     * cô lập hoàn toàn khỏi bộ lọc mà `MediaPickerDialog` có thể đã dùng trước đó.
+     * =====================================================================
+     * INPUT: { itemsPerPage?: number }.
+     * OUTPUT: Promise<void>.
+     * SIDE EFFECT: reset filters/pagination/selection và nạp song song assets, folders, slots, stats.
+     * =====================================================================
+     */
+    async initWorkspace({ itemsPerPage = 18 } = {}) {
+      this.filters = DEFAULT_FILTERS()
+      this.pagination = {
+        page: 1,
+        itemsPerPage,
+        sortBy: 'id',
+        orderBy: 'desc',
+      }
+      this.selectedIds = []
+      this.selectedId = null
+      this.isDetailOpen = true
+      this.closeAiGenerateDialog()
+
+      await Promise.all([
+        this.refresh(),
+        this.loadFolders(),
+        this.loadSlots(),
+        this.loadStats(),
+      ])
+    },
+
     /* Nạp danh sách asset theo filters + pagination hiện tại. */
     async refresh() {
       this.loading = true
@@ -186,6 +358,7 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
         // $api unwrap data -> data.items + itemsLength ở cùng cấp.
         this.items = res.items || []
         this.total = res.itemsLength || 0
+        this.syncSelectedAssetWithItems()
       } finally {
         this.loading = false
       }
@@ -195,35 +368,183 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
     setFilter(key, value) {
       this.filters[key] = value
       this.pagination.page = 1
-      this.refresh()
+
+      return this.refresh()
     },
 
     /* Xóa toàn bộ filter. */
     clearFilters() {
-      this.filters = { kind: '', visibility: '', folder: '', 'channel_group_id': '', search: '', quick: '', trashed: '' } // eslint-disable-line camelcase
+      this.filters = DEFAULT_FILTERS()
       this.pagination.page = 1
-      this.refresh()
+      this.selectedIds = []
+
+      return this.refresh()
     },
 
     /* Chọn bộ lọc nhanh cột trái — 'trash' đi qua trashed riêng, còn lại qua quick. */
     setQuickFilter(id) {
+      this.selectedIds = []
       this.filters.quick = (id === 'all' || id === 'trash') ? '' : id
       this.filters.trashed = id === 'trash' ? '1' : ''
       this.pagination.page = 1
-      this.refresh()
+
+      return this.refresh()
+    },
+
+    /**
+     * CHỨC NĂNG: Chọn hoặc bỏ lọc theo thư mục ở cột trái (click lần 2 = bỏ lọc).
+     * INPUT: folderId (string). OUTPUT: Promise<void>.
+     */
+    toggleFolderFilter(folderId) {
+      const normalized = folderId || ''
+      const nextFolder = !normalized || this.filters.folder === normalized ? '' : normalized
+
+      this.selectedIds = []
+      this.filters.folder = nextFolder
+      this.pagination.page = 1
+
+      return this.refresh()
+    },
+
+    /**
+     * CHỨC NĂNG: Đổi kiểu sắp xếp trên toolbar ('newest'|'oldest'|'name').
+     * INPUT: sortKey (string). OUTPUT: Promise<void>.
+     */
+    setSort(sortKey) {
+      const [sortBy, orderBy] = SORT_MAP[sortKey] || SORT_MAP.newest
+
+      this.pagination.sortBy = sortBy
+      this.pagination.orderBy = orderBy
+      this.pagination.page = 1
+
+      return this.refresh()
     },
 
     /* Đổi trang. */
     setPage(page) {
       this.pagination.page = page
-      this.refresh()
+
+      return this.refresh()
     },
 
     /* Đổi itemsPerPage. */
     setPerPage(n) {
       this.pagination.itemsPerPage = n
       this.pagination.page = 1
-      this.refresh()
+
+      return this.refresh()
+    },
+
+    /**
+     * CHỨC NĂNG: Chuyển chế độ hiển thị cột giữa ('grid'|'list').
+     * INPUT: mode (string). OUTPUT: void.
+     */
+    setViewMode(mode) {
+      this.viewMode = mode === 'list' ? 'list' : 'grid'
+    },
+
+    /**
+     * CHỨC NĂNG: Đóng hoặc mở cột chi tiết bên phải.
+     * INPUT: open (boolean). OUTPUT: void.
+     */
+    setDetailOpen(open) {
+      this.isDetailOpen = Boolean(open)
+    },
+
+    /**
+     * CHỨC NĂNG: Chọn 1 asset để xem ở cột chi tiết bên phải.
+     * INPUT: assetOrId (Object|number|null), opts ({ openDetail?: boolean }). OUTPUT: void.
+     */
+    selectAsset(assetOrId, { openDetail = true } = {}) {
+      this.selectedId = typeof assetOrId === 'object' ? (assetOrId?.id ?? null) : (assetOrId ?? null)
+      if (openDetail && this.selectedId !== null)
+        this.isDetailOpen = true
+    },
+
+    /**
+     * CHỨC NĂNG: Chuyển chọn sang tệp trước (-1) hoặc tệp sau (+1) trên trang hiện tại.
+     * INPUT: offset (number). OUTPUT: void.
+     */
+    stepSelectedAsset(offset) {
+      const len = this.items.length
+      if (len <= 1)
+        return
+
+      const cur = this.selectedIndex >= 0 ? this.selectedIndex : 0
+
+      this.selectedId = this.items[(cur + offset + len) % len].id
+    },
+
+    /**
+     * CHỨC NĂNG: Bật/tắt chọn checkbox 1 asset trong danh sách đa chọn.
+     * INPUT: id (number). OUTPUT: void.
+     */
+    toggleSelectId(id) {
+      if (this.selectedIds.includes(id))
+        this.selectedIds = this.selectedIds.filter(item => item !== id)
+      else
+        this.selectedIds = [...this.selectedIds, id]
+    },
+
+    /**
+     * CHỨC NĂNG: Gỡ 1 ID khỏi danh sách checkbox đa chọn (sau khi xóa/khôi phục lẻ).
+     * INPUT: id (number). OUTPUT: void.
+     */
+    clearSelectionId(id) {
+      if (!this.selectedIds.includes(id))
+        return
+
+      this.selectedIds = this.selectedIds.filter(item => item !== id)
+    },
+
+    /**
+     * CHỨC NĂNG: Chọn hoặc bỏ chọn toàn bộ asset trên trang hiện tại.
+     * INPUT: không. OUTPUT: void.
+     */
+    toggleSelectAllOnPage() {
+      const next = new Set(this.selectedIds)
+      if (this.allPageSelected) {
+        for (const item of this.items)
+          next.delete(item.id)
+      } else {
+        for (const item of this.items)
+          next.add(item.id)
+      }
+      this.selectedIds = [...next]
+    },
+
+    /**
+     * CHỨC NĂNG: Bỏ chọn toàn bộ checkbox đa chọn.
+     * INPUT: không. OUTPUT: void.
+     */
+    clearSelection() {
+      this.selectedIds = []
+    },
+
+    /**
+     * CHỨC NĂNG: Mở dialog Tạo ảnh bằng AI (có thể truyền sẵn prompt/style/aspectRatio).
+     * INPUT: prefill ({ prompt?, style?, aspectRatio? }). OUTPUT: void.
+     */
+    openAiGenerateDialog(prefill = {}) {
+      this.aiGenerateDialog = {
+        open: true,
+        initialPrompt: prefill?.prompt || '',
+        initialStyle: prefill?.style || '',
+        initialAspectRatio: prefill?.aspectRatio || '',
+      }
+    },
+
+    /**
+     * CHỨC NĂNG: Đóng dialog Tạo ảnh bằng AI và dọn dữ liệu prefill.
+     * INPUT: không. OUTPUT: void.
+     */
+    closeAiGenerateDialog() {
+      this.aiGenerateDialog = {
+        open: false,
+        initialPrompt: '',
+        initialStyle: '',
+        initialAspectRatio: '',
+      }
     },
 
     /* Đưa asset mới upload (hoặc vừa dedupe) lên đầu danh sách cột giữa. */
@@ -248,6 +569,66 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
 
       if (limit > 0 && this.items.length > limit)
         this.items.length = limit
+    },
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đảm bảo bộ lọc & trang hiện tại cho phép asset vừa tải lên
+     * hiển thị ở đầu cột giữa, đồng thời chọn xem chi tiết ngay lập tức.
+     * =====================================================================
+     * INPUT: uploaded (Array<MediaAsset>).
+     * OUTPUT: Promise<void>.
+     * SIDE EFFECT: reset các filter không tương thích nếu cần, prepend items,
+     *              dọn `uploadingFiles` và mở panel chi tiết.
+     * =====================================================================
+     */
+    async syncViewAfterUpload(uploaded) {
+      if (!uploaded?.length) {
+        this.uploadingFiles = []
+
+        return
+      }
+
+      const hasOnlyAiAssets = uploaded.every(a => Boolean(a?.ai_generation))
+      const quick = this.activeQuickFilter
+
+      const incompatQuick = quick === 'trash'
+        || quick === 'shared'
+        || (quick === 'ai' && !hasOnlyAiAssets)
+
+      const incompatKind = Boolean(this.filters.kind && uploaded.some(a => a.kind !== this.filters.kind))
+      const incompatFolder = Boolean(this.filters.folder && uploaded.every(a => a.folder !== this.filters.folder))
+
+      const needsReset = incompatQuick
+        || Boolean(this.filters.search)
+        || incompatKind
+        || this.sortKey !== 'newest'
+        || this.pagination.page !== 1
+        || incompatFolder
+
+      if (needsReset) {
+        if (incompatQuick) {
+          this.filters.quick = ''
+          this.filters.trashed = ''
+        }
+        if (this.filters.search)
+          this.filters.search = ''
+        if (incompatKind)
+          this.filters.kind = ''
+        if (this.sortKey !== 'newest') {
+          this.pagination.sortBy = 'id'
+          this.pagination.orderBy = 'desc'
+        }
+        if (incompatFolder)
+          this.filters.folder = ''
+        this.pagination.page = 1
+        await this.refresh()
+      }
+
+      // Hoán đổi đồng thời card loading -> card asset thật trong 1 tick render.
+      this.prependUploaded(uploaded)
+      this.uploadingFiles = []
+      this.selectAsset(uploaded[0], { openDetail: true })
     },
 
     /* Upload 1 file; mặc định đưa ngay vào đầu danh sách items (có thể trì hoãn qua prepend=false). */
@@ -278,6 +659,7 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
         this.items.splice(idx, 1)
         this.total = Math.max(0, this.total - 1)
       }
+      this.syncSelectedAssetWithItems()
     },
 
     /* Nạp danh sách folder distinct kèm số asset — API trả [{name,count}]. */
@@ -297,6 +679,39 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       }
     },
 
+    /**
+     * CHỨC NĂNG: Đồng bộ phân trang (lùi trang nếu trang hiện tại rỗng) + làm mới folders/stats sau khi xóa/khôi phục.
+     * INPUT: không. OUTPUT: Promise<void>.
+     */
+    async syncPaginationAfterRemoval() {
+      if (!this.items.length && this.pagination.page > 1)
+        this.pagination.page -= 1
+
+      await Promise.all([this.refresh(), this.loadFolders(), this.loadStats()])
+    },
+
+    /**
+     * CHỨC NĂNG: Đồng bộ cây thư mục & thống kê sau khi cột phải cập nhật metadata asset.
+     * INPUT: updatedAsset (Object|null). OUTPUT: Promise<void>.
+     */
+    async handleDetailAssetUpdated(updatedAsset) {
+      if (updatedAsset?.id)
+        this.selectedId = updatedAsset.id
+
+      await Promise.all([this.loadFolders(), this.loadStats()])
+    },
+
+    /**
+     * CHỨC NĂNG: Dọn selection và nạp lại danh sách sau khi cột phải xóa/khôi phục asset.
+     * INPUT: assetId (number|null). OUTPUT: Promise<void>.
+     */
+    async handleDetailAssetRemoved(assetId) {
+      if (assetId)
+        this.clearSelectionId(assetId)
+
+      await this.syncPaginationAfterRemoval()
+    },
+
     /* Chuyển hàng loạt asset sang thư mục đích rồi làm mới lưới/thư mục. */
     async bulkMoveFolder(ids, folder) {
       const res = await mediaApi.bulkMoveFolder(ids, folder)
@@ -304,6 +719,47 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       await Promise.all([this.refresh(), this.loadFolders()])
 
       return res
+    },
+
+    /**
+     * CHỨC NĂNG: Chuyển toàn bộ các asset đang tick sang thư mục mới và dọn selection.
+     * INPUT: folder (string). OUTPUT: Promise<Object|null>.
+     */
+    async bulkMoveFolderSelected(folder) {
+      if (!this.selectedIds.length)
+        return null
+
+      const res = await this.bulkMoveFolder([...this.selectedIds], folder)
+
+      this.clearSelection()
+      await this.loadStats()
+
+      return res
+    },
+
+    /**
+     * CHỨC NĂNG: Thực thi xóa mềm / khôi phục / xóa vĩnh viễn hàng loạt cho `selectedIds`.
+     * INPUT: mode ('delete'|'restore'|'forceDelete'). OUTPUT: Promise<number> số tệp đã xử lý.
+     */
+    async runBulkSelectedAction(mode) {
+      const isTrash = this.isTrashMode
+      const requireTrash = mode !== 'delete'
+
+      if (!this.selectedIds.length || isTrash !== requireTrash)
+        return 0
+
+      const ids = [...this.selectedIds]
+
+      const mutate = mode === 'delete'
+        ? id => this.deleteAsset(id)
+        : (mode === 'restore' ? id => this.restoreAsset(id) : id => this.forceDeleteAsset(id))
+
+      await Promise.all(ids.map(mutate))
+      this.clearSelection()
+      await this.syncPaginationAfterRemoval()
+      this.selectedId = this.items[0]?.id ?? null
+
+      return ids.length
     },
 
     /* Xóa mềm asset trên server rồi gỡ khỏi items. */
@@ -342,7 +798,7 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       if (idx >= 0) {
         this.items.splice(idx, 1, asset)
       }
-      
+
       return asset
     },
 

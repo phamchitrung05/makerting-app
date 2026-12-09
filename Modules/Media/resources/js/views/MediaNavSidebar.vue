@@ -4,95 +4,67 @@
   Cây thư mục và Khối thống kê dung lượng ở đáy cột).
   =====================================================================
 
-  Tuân thủ Section 5 & 7 của `VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md`:
+  Tuân thủ Mục 5.2 & 7.4 của `VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md`:
+  - Smart View trong `views/`: đọc trực tiếp `useMediaAssetStore()` và gọi
+  Store Actions (`setQuickFilter`, `toggleFolderFilter`), không nhận chuỗi
+  props/emits trung chuyển từ `pages/index.vue`.
+  - Chỉ giữ `expandedFolders` làm local `ref({})` nội bộ vì chỉ cột trái cần.
   - `VCol` (cols="12" md="2") là `d-flex flex-column`, vùng điều hướng giữa
   cuộn độc lập bằng `PerfectScrollbar`, khối dung lượng ghim cố định đáy cột.
-  - Không tự gọi store/API trực tiếp; nhận dữ liệu qua props và phát sự kiện
-  lên trang cha điều phối.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - onSelectQuick(id): phát `selectQuick` khi chọn bộ lọc nhanh.
-  - onSelectFolder(node): phát `selectFolder` khi chọn/bỏ chọn thư mục.
-  - onToggleFolder(node): phát `toggleFolder` khi mở/thu gọn thư mục con.
-  - getScrollRef() / updateScrollbar(): expose cho cha đồng bộ `ResizeObserver`.
+  - onSelectQuick(id)   : gọi `store.setQuickFilter(id)` khi chọn bộ lọc nhanh.
+  - onSelectFolder(node): gọi `store.toggleFolderFilter(node?.id)` khi chọn/bỏ lọc thư mục.
+  - onToggleFolder(node): mở/thu gọn nhánh thư mục con cục bộ (`expandedFolders`).
+  - getScrollRef() / updateScrollbar(): expose cho `useMediaScrollSync`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : props `quickFilters`, `activeQuickFilter`, `folderTree`,
-  `activeFolder`, `expandedFolders`, `footerStats`.
-  - OUTPUT: emits `selectQuick`, `selectFolder`, `toggleFolder`.
+  - INPUT : `useMediaAssetStore` (`quickFilters`, `activeQuickFilter`, `folderTree`,
+  `filters.folder`, `footerStats`).
+  - OUTPUT: UI cột trái `VCol(md=2)` và dispatch action trực tiếp lên Pinia Store.
   =====================================================================
 -->
 <script setup>
 import { ref } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
-import { fmtSize } from '../utils/mediaFormat'
 import MediaFolderTreeItem from '../components/MediaFolderTreeItem.vue'
+import { useMediaAssetStore } from '../stores/mediaAsset'
+import { fmtSize } from '../utils/mediaFormat'
 
-defineProps({
-  quickFilters: {
-    type: Array,
-    default: () => [],
-  },
-  activeQuickFilter: {
-    type: String,
-    default: 'all',
-  },
-  folderTree: {
-    type: Array,
-    default: () => [],
-  },
-  activeFolder: {
-    type: String,
-    default: '',
-  },
-  expandedFolders: {
-    type: Object,
-    default: () => ({}),
-  },
-  footerStats: {
-    type: Object,
-    default: () => ({
-      label: 'Dung lượng thư viện',
-      sizeBytes: 0,
-      filesCount: 0,
-    }),
-  },
-})
+const store = useMediaAssetStore()
 
-const emit = defineEmits([
-  'selectQuick',
-  'selectFolder',
-  'toggleFolder',
-])
-
+const expandedFolders = ref({})
 const leftScrollRef = ref(null)
 
 /**
- * CHỨC NĂNG: Phát sự kiện chọn bộ lọc nhanh lên component cha.
+ * CHỨC NĂNG: Chọn bộ lọc nhanh trên cột trái thông qua action Pinia Store.
  * INPUT: id (string). OUTPUT: void.
  */
 function onSelectQuick(id) {
-  emit('selectQuick', id)
+  store.setQuickFilter(id)
 }
 
 /**
- * CHỨC NĂNG: Phát sự kiện chọn/bỏ lọc thư mục lên component cha.
+ * CHỨC NĂNG: Chọn hoặc bỏ lọc theo thư mục thông qua action Pinia Store.
  * INPUT: node (Object). OUTPUT: void.
  */
 function onSelectFolder(node) {
-  emit('selectFolder', node)
+  store.toggleFolderFilter(node?.id || '')
 }
 
 /**
- * CHỨC NĂNG: Phát sự kiện đóng/mở nhánh thư mục con lên component cha.
+ * CHỨC NĂNG: Đóng/mở nhánh thư mục con (state UI cục bộ của cột trái).
  * INPUT: node (Object). OUTPUT: void.
  */
 function onToggleFolder(node) {
-  emit('toggleFolder', node)
+  expandedFolders.value = {
+    ...expandedFolders.value,
+    [node.id]: !expandedFolders.value[node.id],
+  }
 }
 
 /**
- * CHỨC NĂNG: Trả về instance `PerfectScrollbar` để component cha gắn ResizeObserver.
+ * CHỨC NĂNG: Trả về instance `PerfectScrollbar` để `useMediaScrollSync` gắn ResizeObserver.
  * INPUT: không. OUTPUT: ComponentPublicInstance|null.
  */
 function getScrollRef() {
@@ -127,22 +99,22 @@ defineExpose({
       <!-- Bộ lọc nhanh -->
       <div class="d-flex flex-column gap-2">
         <div
-          v-for="item in quickFilters"
+          v-for="item in store.quickFilters"
           :key="item.id"
           class="nav-item rounded pa-2 d-flex align-center justify-space-between gap-2 cursor-pointer"
-          :class="{ 'nav-item--active': activeQuickFilter === item.id }"
+          :class="{ 'nav-item--active': store.activeQuickFilter === item.id }"
           @click="onSelectQuick(item.id)"
         >
           <div class="d-flex align-center flex-grow-1 media-truncate-wrap">
             <VIcon
               :icon="item.icon"
               size="18"
-              :color="activeQuickFilter === item.id ? 'white' : undefined"
+              :color="store.activeQuickFilter === item.id ? 'white' : undefined"
               class="me-2 flex-shrink-0"
             />
             <span
               class="text-body-1 font-weight-medium text-truncate"
-              :class="activeQuickFilter === item.id ? 'text-white' : 'text-high-emphasis'"
+              :class="store.activeQuickFilter === item.id ? 'text-white' : 'text-high-emphasis'"
             >
               {{ item.name }}
             </span>
@@ -150,9 +122,9 @@ defineExpose({
           <VChip
             v-if="item.count !== null && item.count !== undefined"
             size="x-small"
-            :variant="activeQuickFilter === item.id ? 'flat' : 'tonal'"
-            :color="activeQuickFilter === item.id ? undefined : 'secondary'"
-            :class="activeQuickFilter === item.id ? 'nav-count--active flex-shrink-0' : 'flex-shrink-0'"
+            :variant="store.activeQuickFilter === item.id ? 'flat' : 'tonal'"
+            :color="store.activeQuickFilter === item.id ? undefined : 'secondary'"
+            :class="store.activeQuickFilter === item.id ? 'nav-count--active flex-shrink-0' : 'flex-shrink-0'"
             label
           >
             {{ item.count }}
@@ -168,7 +140,7 @@ defineExpose({
           Thư mục
         </span>
         <VBtn
-          v-if="activeFolder"
+          v-if="store.filters.folder"
           variant="text"
           size="x-small"
           color="secondary"
@@ -180,16 +152,16 @@ defineExpose({
 
       <div class="d-flex flex-column gap-2 media-folder-tree">
         <MediaFolderTreeItem
-          v-for="folder in folderTree"
+          v-for="folder in store.folderTree"
           :key="folder.id"
           :node="folder"
-          :active-folder="activeFolder"
+          :active-folder="store.filters.folder"
           :expanded-folders="expandedFolders"
           @select="onSelectFolder"
           @toggle="onToggleFolder"
         />
         <p
-          v-if="!folderTree.length"
+          v-if="!store.folderTree.length"
           class="text-caption text-medium-emphasis px-2 py-1"
         >
           Chưa có thư mục nào
@@ -201,11 +173,11 @@ defineExpose({
     <VDivider class="flex-shrink-0" />
     <div class="pa-4 flex-shrink-0">
       <div class="text-body-1 font-weight-medium text-high-emphasis mb-2">
-        {{ footerStats.label }}
+        {{ store.footerStats.label }}
       </div>
       <div class="d-flex justify-space-between align-center text-caption text-medium-emphasis">
-        <span>{{ fmtSize(footerStats.sizeBytes) }}</span>
-        <span class="font-weight-medium text-high-emphasis">{{ footerStats.filesCount }} tệp</span>
+        <span>{{ fmtSize(store.footerStats.sizeBytes) }}</span>
+        <span class="font-weight-medium text-high-emphasis">{{ store.footerStats.filesCount }} tệp</span>
       </div>
     </div>
   </VCol>

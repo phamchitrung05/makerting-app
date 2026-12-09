@@ -2,125 +2,63 @@
 
 namespace Modules\Media\Services;
 
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Modules\Media\Models\MediaAsset;
+use Modules\Media\Services\GoogleDrive\GoogleDriveAuthService;
+use Modules\Media\Services\GoogleDrive\GoogleDriveTransferService;
 use Modules\Media\Settings\MediaStorageSettings;
-use RuntimeException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Spatie\MediaLibrary\Support\PathGenerator\PathGeneratorFactory;
 use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Xác thực, kiểm tra kết nối & đồng bộ Media lên
- * Google Drive API v3 (hỗ trợ Service Account JSON & OAuth 2.0).
+ * CHỨC NĂNG FILE: Facade điều phối đồng bộ Media lên Google Drive API v3.
+ * =====================================================================
+ * Giữ nguyên toàn bộ public API cho controller, command, job và stream
+ * fallback; ủy quyền xác thực OAuth/JWT cho GoogleDriveAuthService và
+ * giao tiếp HTTP Google Drive v3 cho GoogleDriveTransferService.
  * =====================================================================
  */
 class GoogleDriveStorageService
 {
-    private const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
-    private const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
-    private const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
-    private const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
-    private const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
-    private const RESUMABLE_CHUNK_BYTES = 4 * 1024 * 1024;
+    private readonly GoogleDriveAuthService $auth;
+    private readonly GoogleDriveTransferService $transfer;
 
-    /** @var array<string, string> */
-    private array $folderCache = [];
+    public function __construct(
+        ?GoogleDriveAuthService $auth = null,
+        ?GoogleDriveTransferService $transfer = null,
+    ) {
+        $this->auth = $auth ?? new GoogleDriveAuthService();
+        $this->transfer = $transfer ?? new GoogleDriveTransferService();
+    }
 
     /**
-     * Kiểm tra kết nối Google Drive & thông tin tài khoản / thư mục gốc.
-     *
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
+     * CHỨC NĂNG: Kiểm tra kết nối Google Drive & thông tin tài khoản / thư mục gốc.
+     * INPUT: array<string, mixed> $overrides.
+     * OUTPUT: array<string, mixed> {ok, message, account?, quota?, folder?}.
      */
     public function testConnection(array $overrides = []): array
     {
         $config = $this->resolveConfig($overrides);
-        $tokenResult = $this->getAccessToken($config);
+        $tokenResult = $this->auth->getAccessToken($config);
         if (! ($tokenResult['ok'] ?? false)) {
             return $tokenResult;
         }
 
-        $accessToken = (string) $tokenResult['access_token'];
-
-        $aboutRes = Http::timeout(15)
-            ->withToken($accessToken)
-            ->get(self::DRIVE_API_BASE . '/about', [
-                'fields' => 'user(displayName,emailAddress),storageQuota(limit,usage)',
-            ]);
-
-        if (! $aboutRes->successful()) {
-            $err = data_get($aboutRes->json(), 'error.message') ?? ('HTTP ' . $aboutRes->status());
-
-            return [
-                'ok'      => false,
-                'message' => "Không đọc được thông tin tài khoản Google Drive: {$err}",
-            ];
-        }
-
-        $about = $aboutRes->json();
-        $folderInfo = null;
-        $folderId = trim((string) ($config['google_drive_folder_id'] ?? ''));
-
-        if ($folderId !== '') {
-            $folderRes = Http::timeout(15)
-                ->withToken($accessToken)
-                ->get(self::DRIVE_API_BASE . '/files/' . rawurlencode($folderId), [
-                    'fields'            => 'id,name,mimeType',
-                    'supportsAllDrives' => 'true',
-                ]);
-
-            if (! $folderRes->successful()) {
-                $err = data_get($folderRes->json(), 'error.message') ?? ('HTTP ' . $folderRes->status());
-
-                return [
-                    'ok'      => false,
-                    'message' => "Xác thực Google thành công nhưng không truy cập được Root Folder ID [{$folderId}]: {$err}",
-                ];
-            }
-
-            $folderJson = $folderRes->json();
-            if (($folderJson['mimeType'] ?? '') !== 'application/vnd.google-apps.folder') {
-                return [
-                    'ok'      => false,
-                    'message' => "ID [{$folderId}] không phải là thư mục Google Drive hợp lệ.",
-                ];
-            }
-
-            $folderInfo = [
-                'id'   => (string) ($folderJson['id'] ?? $folderId),
-                'name' => (string) ($folderJson['name'] ?? ''),
-            ];
-        }
-
-        $email = (string) data_get($about, 'user.emailAddress', $tokenResult['service_email'] ?? '');
-        $name = (string) data_get($about, 'user.displayName', 'Google Drive');
-
-        return [
-            'ok'      => true,
-            'message' => $folderInfo !== null
-                ? "Kết nối Google Drive thành công ({$email} — Thư mục: {$folderInfo['name']})."
-                : "Kết nối Google Drive thành công ({$email}).",
-            'account' => [
-                'name'  => $name,
-                'email' => $email,
-            ],
-            'quota'   => [
-                'usage' => data_get($about, 'storageQuota.usage'),
-                'limit' => data_get($about, 'storageQuota.limit'),
-            ],
-            'folder'  => $folderInfo,
-        ];
+        return $this->transfer->inspectAccountAndFolder(
+            (string) $tokenResult['access_token'],
+            trim((string) ($config['google_drive_folder_id'] ?? '')),
+            (string) ($tokenResult['service_email'] ?? ''),
+        );
     }
 
     /**
-     * Đồng bộ một MediaAsset lên Google Drive (lưu metadata vào custom_properties['google_drive']).
-     *
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
+     * CHỨC NĂNG: Đồng bộ một MediaAsset lên Google Drive (lưu metadata vào custom_properties['google_drive']).
+     * INPUT: MediaAsset $asset, bool $force, array<string, mixed> $overrides, bool $deleteLocal.
+     * OUTPUT: array<string, mixed> {ok, status, asset_id, local_deleted, message, drive?}.
+     * SIDE EFFECT: Upload/cập nhật Drive, cập nhật Media::custom_properties, có thể xóa file local.
      */
     public function syncMediaAsset(
         MediaAsset $asset,
@@ -131,24 +69,12 @@ class GoogleDriveStorageService
         $config = $this->resolveConfig($overrides);
 
         if (! ($config['google_drive_enabled'] ?? false)) {
-            return [
-                'ok'            => false,
-                'status'        => 'disabled',
-                'asset_id'      => $asset->id,
-                'local_deleted' => false,
-                'message'       => 'Google Drive chưa được kích hoạt trong Cài đặt Lưu trữ.',
-            ];
+            return $this->syncFailure($asset, 'disabled', 'Google Drive chưa được kích hoạt trong Cài đặt Lưu trữ.');
         }
 
         $media = $asset->mediaFile();
         if (! $media instanceof Media) {
-            return [
-                'ok'            => false,
-                'status'        => 'failed',
-                'asset_id'      => $asset->id,
-                'local_deleted' => false,
-                'message'       => "MediaAsset #{$asset->id} chưa gắn file Spatie.",
-            ];
+            return $this->syncFailure($asset, 'failed', "MediaAsset #{$asset->id} chưa gắn file Spatie.");
         }
 
         $rootFolderId = trim((string) ($config['google_drive_folder_id'] ?? ''));
@@ -167,68 +93,39 @@ class GoogleDriveStorageService
             && ($existingSync['folder'] ?? null) === $relativeFolder
             && ($existingSync['root_folder_id'] ?? '') === $rootFolderId
         ) {
-            $deletedNow = false;
-            if ($deleteLocal && $this->hasLocalMediaFiles($media)) {
-                $deletedNow = $this->deleteLocalMediaFiles($media);
-                if ($deletedNow) {
-                    $existingSync['local_deleted'] = true;
-                    $existingSync['local_deleted_at'] = now()->toIso8601String();
-                    $media->setCustomProperty('google_drive', $existingSync);
-                    $media->save();
-                    $asset->unsetRelation('media');
-                }
-            }
+            $deletedNow = $this->offloadLocalMediaIfRequested($asset, $media, $existingSync, $deleteLocal, true);
 
-            return [
-                'ok'            => true,
-                'status'        => 'skipped',
-                'asset_id'      => $asset->id,
-                'title'         => $asset->title,
-                'local_deleted' => $deletedNow,
-                'drive'         => $existingSync,
-                'message'       => $deletedNow
-                    ? 'Đã có trên Google Drive — đã xóa file local trong storage.'
-                    : 'Đã đồng bộ trước đó (bỏ qua).',
-            ];
+            return $this->syncSuccess(
+                $asset,
+                'skipped',
+                $deletedNow,
+                $existingSync,
+                $deletedNow ? 'Đã có trên Google Drive — đã xóa file local trong storage.' : 'Đã đồng bộ trước đó (bỏ qua).',
+            );
         }
 
         $localPath = $media->getPath();
         if (! is_file($localPath)) {
-            return [
-                'ok'            => false,
-                'status'        => 'failed',
-                'asset_id'      => $asset->id,
-                'local_deleted' => false,
-                'message'       => "Không tìm thấy file vật lý trên disk cho MediaAsset #{$asset->id}.",
-            ];
+            return $this->syncFailure($asset, 'failed', "Không tìm thấy file vật lý trên disk cho MediaAsset #{$asset->id}.");
         }
 
-        $tokenResult = $this->getAccessToken($config);
+        $tokenResult = $this->auth->getAccessToken($config);
         if (! ($tokenResult['ok'] ?? false)) {
-            return [
-                'ok'            => false,
-                'status'        => 'failed',
-                'asset_id'      => $asset->id,
-                'local_deleted' => false,
-                'message'       => (string) ($tokenResult['message'] ?? 'Không lấy được Access Token Google Drive.'),
-            ];
+            return $this->syncFailure($asset, 'failed', (string) ($tokenResult['message'] ?? 'Không lấy được Access Token Google Drive.'));
         }
 
         $accessToken = (string) $tokenResult['access_token'];
+        $rootOrNull = $rootFolderId !== '' ? $rootFolderId : null;
+        $sharedDriveOrNull = $sharedDriveId !== '' ? $sharedDriveId : null;
 
         try {
-            $targetFolderId = $this->resolveTargetFolderId(
-                $accessToken,
-                $rootFolderId !== '' ? $rootFolderId : null,
-                $relativeFolder,
-                $sharedDriveId !== '' ? $sharedDriveId : null,
-            );
+            $targetFolderId = $this->transfer->resolveTargetFolderId($accessToken, $rootOrNull, $relativeFolder, $sharedDriveOrNull);
 
             $existingDriveFileId = is_array($existingSync) && ! empty($existingSync['file_id'])
                 ? (string) $existingSync['file_id']
-                : $this->findExistingAssetFileId($accessToken, $asset->id, $targetFolderId, $sharedDriveId !== '' ? $sharedDriveId : null);
+                : $this->transfer->findExistingAssetFileId($accessToken, $asset->id, $targetFolderId, $sharedDriveOrNull);
 
-            $uploaded = $this->uploadOrUpdateFile(
+            $uploaded = $this->transfer->uploadOrUpdateFile(
                 $accessToken,
                 $localPath,
                 $media->file_name,
@@ -240,7 +137,7 @@ class GoogleDriveStorageService
 
             $makePublic = (bool) ($config['google_drive_make_public_link'] ?? false);
             if ($makePublic && ! empty($uploaded['id'])) {
-                $this->ensurePublicReaderPermission($accessToken, (string) $uploaded['id']);
+                $this->transfer->ensurePublicReaderPermission($accessToken, (string) $uploaded['id']);
             }
 
             $driveMeta = [
@@ -261,49 +158,27 @@ class GoogleDriveStorageService
             $media->setCustomProperty('google_drive', $driveMeta);
             $media->save();
 
-            $deletedLocal = false;
-            if ($deleteLocal) {
-                $deletedLocal = $this->deleteLocalMediaFiles($media);
-                if ($deletedLocal) {
-                    $driveMeta['local_deleted'] = true;
-                    $driveMeta['local_deleted_at'] = now()->toIso8601String();
-                    $media->setCustomProperty('google_drive', $driveMeta);
-                    $media->save();
-                }
-            }
-
+            $deletedLocal = $this->offloadLocalMediaIfRequested($asset, $media, $driveMeta, $deleteLocal);
             $asset->unsetRelation('media');
 
-            return [
-                'ok'            => true,
-                'status'        => $existingDriveFileId !== null ? 'updated' : 'uploaded',
-                'asset_id'      => $asset->id,
-                'title'         => $asset->title,
-                'local_deleted' => $deletedLocal,
-                'drive'         => $driveMeta,
-                'message'       => $deletedLocal
-                    ? 'Đã đẩy lên Google Drive và xóa tệp khỏi storage.'
-                    : 'Đồng bộ lên Google Drive thành công.',
-            ];
+            return $this->syncSuccess(
+                $asset,
+                $existingDriveFileId !== null ? 'updated' : 'uploaded',
+                $deletedLocal,
+                $driveMeta,
+                $deletedLocal ? 'Đã đẩy lên Google Drive và xóa tệp khỏi storage.' : 'Đồng bộ lên Google Drive thành công.',
+            );
         } catch (Throwable $e) {
             Log::warning("Google Drive sync failed for MediaAsset #{$asset->id}: {$e->getMessage()}");
 
-            return [
-                'ok'            => false,
-                'status'        => 'failed',
-                'asset_id'      => $asset->id,
-                'title'         => $asset->title,
-                'local_deleted' => false,
-                'message'       => $e->getMessage(),
-            ];
+            return $this->syncFailure($asset, 'failed', $e->getMessage(), includeTitle: true);
         }
     }
 
     /**
-     * Đồng bộ toàn bộ MediaAsset hiện có lên Google Drive.
-     *
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
+     * CHỨC NĂNG: Đồng bộ toàn bộ MediaAsset hiện có lên Google Drive theo thứ tự ID.
+     * INPUT: bool $force, ?int $limit, array<string, mixed> $overrides, bool $deleteLocal.
+     * OUTPUT: array<string, mixed> báo cáo tổng hợp {ok, message, total, uploaded, updated, skipped, failed, local_deleted, errors, items}.
      */
     public function syncAllMedia(
         bool $force = false,
@@ -314,16 +189,9 @@ class GoogleDriveStorageService
         $config = $this->resolveConfig($overrides);
         if (! ($config['google_drive_enabled'] ?? false)) {
             return [
-                'ok'            => false,
-                'message'       => 'Google Drive chưa được kích hoạt trong Cài đặt Lưu trữ.',
-                'total'         => 0,
-                'uploaded'      => 0,
-                'updated'       => 0,
-                'skipped'       => 0,
-                'failed'        => 0,
-                'local_deleted' => 0,
-                'errors'        => [],
-                'items'         => [],
+                'ok' => false, 'message' => 'Google Drive chưa được kích hoạt trong Cài đặt Lưu trữ.',
+                'total' => 0, 'uploaded' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0,
+                'local_deleted' => 0, 'errors' => [], 'items' => [],
             ];
         }
 
@@ -333,11 +201,7 @@ class GoogleDriveStorageService
         }
 
         $assets = $query->get();
-        $uploaded = 0;
-        $updated = 0;
-        $skipped = 0;
-        $failed = 0;
-        $localDeletedCount = 0;
+        $counts = ['uploaded' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0, 'local_deleted' => 0];
         $errors = [];
         $items = [];
 
@@ -346,17 +210,13 @@ class GoogleDriveStorageService
             $status = (string) ($res['status'] ?? 'failed');
 
             if (! empty($res['local_deleted'])) {
-                $localDeletedCount++;
+                $counts['local_deleted']++;
             }
 
-            if ($status === 'uploaded') {
-                $uploaded++;
-            } elseif ($status === 'updated') {
-                $updated++;
-            } elseif ($status === 'skipped') {
-                $skipped++;
+            if (isset($counts[$status]) && $status !== 'failed') {
+                $counts[$status]++;
             } else {
-                $failed++;
+                $counts['failed']++;
                 $errors[] = [
                     'asset_id' => $asset->id,
                     'title'    => $asset->title,
@@ -376,33 +236,28 @@ class GoogleDriveStorageService
         }
 
         $total = $assets->count();
-        $ok = $failed === 0;
+        $ok = $counts['failed'] === 0;
 
         return [
-            'ok'            => $ok,
-            'message'       => $ok
-                ? "Đồng bộ hoàn tất {$total} tệp media (tải mới: {$uploaded}, cập nhật: {$updated}, bỏ qua: {$skipped}, đã xóa local: {$localDeletedCount})."
-                : "Đồng bộ {$total} tệp media: thành công " . ($uploaded + $updated + $skipped) . ", lỗi {$failed}, đã xóa local: {$localDeletedCount}.",
-            'total'         => $total,
-            'uploaded'      => $uploaded,
-            'updated'       => $updated,
-            'skipped'       => $skipped,
-            'failed'        => $failed,
-            'local_deleted' => $localDeletedCount,
-            'errors'        => $errors,
-            'items'         => $items,
+            'ok' => $ok,
+            'message' => $ok
+                ? "Đồng bộ hoàn tất {$total} tệp media (tải mới: {$counts['uploaded']}, cập nhật: {$counts['updated']}, bỏ qua: {$counts['skipped']}, đã xóa local: {$counts['local_deleted']})."
+                : "Đồng bộ {$total} tệp media: thành công " . ($counts['uploaded'] + $counts['updated'] + $counts['skipped']) . ", lỗi {$counts['failed']}, đã xóa local: {$counts['local_deleted']}.",
+            'total' => $total,
+            ...$counts,
+            'errors' => $errors,
+            'items' => $items,
         ];
     }
 
     /**
-     * Tải nội dung nhị phân của tệp đã đẩy lên Google Drive (hỗ trợ proxy stream).
-     *
-     * @return array{ok: bool, status: int, body?: string, content_type?: string, content_range?: string, message?: string}
+     * CHỨC NĂNG: Tải nội dung nhị phân của tệp đã đẩy lên Google Drive (hỗ trợ proxy stream).
+     * INPUT: string $fileId, ?string $rangeHeader.
+     * OUTPUT: array{ok: bool, status: int, body?: string, content_type?: string, content_range?: ?string, message?: string}.
      */
     public function downloadFile(string $fileId, ?string $rangeHeader = null): array
     {
-        $config = $this->resolveConfig();
-        $tokenResult = $this->getAccessToken($config);
+        $tokenResult = $this->auth->getAccessToken($this->resolveConfig());
         if (! ($tokenResult['ok'] ?? false)) {
             return [
                 'ok'      => false,
@@ -411,60 +266,23 @@ class GoogleDriveStorageService
             ];
         }
 
-        $request = Http::timeout(60)->withToken((string) $tokenResult['access_token']);
-        if ($rangeHeader !== null && $rangeHeader !== '') {
-            $request = $request->withHeaders(['Range' => $rangeHeader]);
-        }
-
-        $res = $request->get(self::DRIVE_API_BASE . '/files/' . rawurlencode($fileId), [
-            'alt'               => 'media',
-            'supportsAllDrives' => 'true',
-        ]);
-
-        if (! $res->successful()) {
-            $err = data_get($res->json(), 'error.message') ?? ('HTTP ' . $res->status());
-
-            return [
-                'ok'      => false,
-                'status'  => $res->status() === 404 ? 404 : ($res->status() === 416 ? 416 : 502),
-                'message' => "Không tải được tệp từ Google Drive: {$err}",
-            ];
-        }
-
-        return [
-            'ok'            => true,
-            'status'        => $res->status(),
-            'body'          => $res->body(),
-            'content_type'  => $res->header('Content-Type') ?: 'application/octet-stream',
-            'content_range' => $res->header('Content-Range') ?: null,
-        ];
+        return $this->transfer->downloadFile((string) $tokenResult['access_token'], $fileId, $rangeHeader);
     }
 
     /**
-     * Mở PHP stream đọc từ tệp đã lưu trên Google Drive (dùng cho FFmpeg / SocialPublisher).
+     * CHỨC NĂNG: Mở PHP stream đọc từ tệp đã lưu trên Google Drive (dùng cho FFmpeg / SocialPublisher).
+     * INPUT: string $fileId. OUTPUT: resource. EXCEPTION: RuntimeException.
      *
      * @return resource
      */
     public function openDriveReadStream(string $fileId)
     {
-        $downloaded = $this->downloadFile($fileId);
-        if (! ($downloaded['ok'] ?? false)) {
-            throw new RuntimeException((string) ($downloaded['message'] ?? 'Không đọc được tệp từ Google Drive.'));
-        }
-
-        $stream = fopen('php://temp', 'w+b');
-        if ($stream === false) {
-            throw new RuntimeException('Không tạo được buffer stream tạm.');
-        }
-
-        fwrite($stream, (string) ($downloaded['body'] ?? ''));
-        rewind($stream);
-
-        return $stream;
+        return $this->transfer->createReadStreamFromDownload($this->downloadFile($fileId));
     }
 
     /**
-     * Xóa tệp vật lý trên Google Drive (dùng khi forceDestroy() dọn vĩnh viễn).
+     * CHỨC NĂNG: Xóa tệp vật lý trên Google Drive (dùng khi forceDestroy() dọn vĩnh viễn).
+     * INPUT: string $fileId. OUTPUT: bool.
      */
     public function deleteFile(string $fileId): bool
     {
@@ -473,20 +291,18 @@ class GoogleDriveStorageService
             return false;
         }
 
-        $tokenResult = $this->getAccessToken($config);
+        $tokenResult = $this->auth->getAccessToken($config);
         if (! ($tokenResult['ok'] ?? false)) {
             return false;
         }
 
-        $res = Http::timeout(20)
-            ->withToken((string) $tokenResult['access_token'])
-            ->delete(self::DRIVE_API_BASE . '/files/' . rawurlencode($fileId), [
-                'supportsAllDrives' => 'true',
-            ]);
-
-        return $res->successful() || $res->status() === 404;
+        return $this->transfer->deleteFile((string) $tokenResult['access_token'], $fileId);
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm tra bản ghi Spatie Media còn tệp vật lý trên local disk hay không.
+     * INPUT: Media $media. OUTPUT: bool.
+     */
     public function hasLocalMediaFiles(Media $media): bool
     {
         foreach (array_unique(array_filter([$media->disk, $media->conversions_disk])) as $diskName) {
@@ -504,8 +320,9 @@ class GoogleDriveStorageService
     }
 
     /**
-     * Xóa toàn bộ tệp gốc & conversions trên local disk của một bản ghi Media
-     * (chỉ áp dụng với local disk và giữ nguyên bản ghi metadata trong DB).
+     * CHỨC NĂNG: Xóa toàn bộ tệp gốc & conversions trên local disk của 1 bản ghi Media (giữ metadata DB).
+     * INPUT: Media $media. OUTPUT: bool (true nếu có ít nhất 1 tệp/thư mục bị xóa).
+     * SIDE EFFECT: Xóa thư mục hoặc tệp trên local filesystem.
      */
     public function deleteLocalMediaFiles(Media $media): bool
     {
@@ -537,10 +354,8 @@ class GoogleDriveStorageService
     }
 
     /**
-     * Đọc cấu hình Google Drive đã lưu + merge override (nếu có).
-     *
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
+     * CHỨC NĂNG: Đọc cấu hình Google Drive đã lưu từ MediaStorageSettings và merge override (nếu có).
+     * INPUT: array<string, mixed> $overrides. OUTPUT: array<string, mixed>.
      */
     public function resolveConfig(array $overrides = []): array
     {
@@ -565,6 +380,10 @@ class GoogleDriveStorageService
         return $saved;
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm tra hệ thống có đang bật đồng bộ tự động media lên Google Drive hay không.
+     * INPUT: không. OUTPUT: bool.
+     */
     public function shouldAutoSyncMedia(): bool
     {
         $config = $this->resolveConfig();
@@ -574,435 +393,57 @@ class GoogleDriveStorageService
     }
 
     /**
-     * @param  array<string, mixed>  $config
-     * @return array<string, mixed>
+     * CHỨC NĂNG: Xóa tệp local nếu bật $deleteLocal và cập nhật cờ local_deleted vào custom_properties.
+     * INPUT: MediaAsset $asset, Media $media, array &$driveMeta, bool $deleteLocal, bool $requireExists.
+     * OUTPUT: bool (true nếu đã xóa tệp local thành công).
      */
-    protected function getAccessToken(array $config): array
+    private function offloadLocalMediaIfRequested(MediaAsset $asset, Media $media, array &$driveMeta, bool $deleteLocal, bool $requireExists = false): bool
     {
-        $authMode = (string) ($config['google_drive_auth_mode'] ?? 'service_account');
-
-        try {
-            return $authMode === 'oauth2'
-                ? $this->fetchOAuth2AccessToken($config)
-                : $this->fetchServiceAccountAccessToken($config);
-        } catch (Throwable $e) {
-            return [
-                'ok'      => false,
-                'message' => 'Xác thực Google Drive thất bại: ' . $e->getMessage(),
-            ];
+        if (! $deleteLocal || ($requireExists && ! $this->hasLocalMediaFiles($media)) || ! $this->deleteLocalMediaFiles($media)) {
+            return false;
         }
+
+        $driveMeta['local_deleted'] = true;
+        $driveMeta['local_deleted_at'] = now()->toIso8601String();
+        $media->setCustomProperty('google_drive', $driveMeta);
+        $media->save();
+        $asset->unsetRelation('media');
+
+        return true;
     }
 
     /**
-     * Đảm bảo đường dẫn thư mục con (`visual-styles`, `dna-lab`, `a/b`) tồn tại dưới rootFolderId.
+     * CHỨC NĂNG: Dựng mảng kết quả thành công thống nhất cho syncMediaAsset().
+     * INPUT: MediaAsset $asset, string $status, bool $localDeleted, array<string, mixed> $drive, string $message.
+     * OUTPUT: array<string, mixed>.
      */
-    protected function resolveTargetFolderId(
-        string $accessToken,
-        ?string $rootFolderId,
-        string $relativeFolder,
-        ?string $sharedDriveId = null,
-    ): ?string {
-        if ($relativeFolder === '' || $relativeFolder === 'root') {
-            return $rootFolderId;
-        }
-
-        $cacheKey = ($rootFolderId ?? 'my-drive-root') . '|' . $relativeFolder;
-        if (isset($this->folderCache[$cacheKey])) {
-            return $this->folderCache[$cacheKey];
-        }
-
-        $segments = array_values(array_filter(explode('/', $relativeFolder), static fn (string $s): bool => $s !== ''));
-        $currentParent = $rootFolderId;
-
-        foreach ($segments as $segment) {
-            $currentParent = $this->findOrCreateFolder($accessToken, $segment, $currentParent, $sharedDriveId);
-        }
-
-        if ($currentParent !== null) {
-            $this->folderCache[$cacheKey] = $currentParent;
-        }
-
-        return $currentParent;
+    private function syncSuccess(MediaAsset $asset, string $status, bool $localDeleted, array $drive, string $message): array
+    {
+        return [
+            'ok' => true, 'status' => $status, 'asset_id' => $asset->id, 'title' => $asset->title,
+            'local_deleted' => $localDeleted, 'drive' => $drive, 'message' => $message,
+        ];
     }
 
-    protected function findOrCreateFolder(
-        string $accessToken,
-        string $folderName,
-        ?string $parentId,
-        ?string $sharedDriveId = null,
-    ): string {
-        $escapedName = $this->escapeDriveQueryValue($folderName);
-        $parentClause = $parentId !== null ? "'" . $this->escapeDriveQueryValue($parentId) . "' in parents" : "'root' in parents";
-
-        $query = "name = '{$escapedName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false and {$parentClause}";
-
-        $params = [
-            'q'                         => $query,
-            'fields'                    => 'files(id,name)',
-            'pageSize'                  => 1,
-            'supportsAllDrives'         => 'true',
-            'includeItemsFromAllDrives' => 'true',
-        ];
-        if ($sharedDriveId !== null) {
-            $params['corpora'] = 'drive';
-            $params['driveId'] = $sharedDriveId;
-        }
-
-        $searchRes = Http::timeout(15)
-            ->withToken($accessToken)
-            ->get(self::DRIVE_API_BASE . '/files', $params);
-
-        if (! $searchRes->successful()) {
-            $err = data_get($searchRes->json(), 'error.message') ?? ('HTTP ' . $searchRes->status());
-            throw new \RuntimeException("Không tìm kiếm được thư mục [{$folderName}] trên Drive: {$err}");
-        }
-
-        $existingId = data_get($searchRes->json(), 'files.0.id');
-        if (is_string($existingId) && $existingId !== '') {
-            return $existingId;
-        }
-
+    /**
+     * CHỨC NĂNG: Dựng mảng kết quả lỗi thống nhất cho syncMediaAsset().
+     * INPUT: MediaAsset $asset, string $status, string $message, bool $includeTitle.
+     * OUTPUT: array<string, mixed>.
+     */
+    private function syncFailure(MediaAsset $asset, string $status, string $message, bool $includeTitle = false): array
+    {
         $payload = [
-            'name'     => $folderName,
-            'mimeType' => 'application/vnd.google-apps.folder',
+            'ok'            => false,
+            'status'        => $status,
+            'asset_id'      => $asset->id,
+            'local_deleted' => false,
+            'message'       => $message,
         ];
-        if ($parentId !== null) {
-            $payload['parents'] = [$parentId];
+
+        if ($includeTitle) {
+            $payload['title'] = $asset->title;
         }
 
-        $createRes = Http::timeout(15)
-            ->withToken($accessToken)
-            ->post(self::DRIVE_API_BASE . '/files?supportsAllDrives=true&fields=id,name', $payload);
-
-        if (! $createRes->successful() || ! $createRes->json('id')) {
-            $err = data_get($createRes->json(), 'error.message') ?? ('HTTP ' . $createRes->status());
-            throw new \RuntimeException("Không tạo được thư mục [{$folderName}] trên Drive: {$err}");
-        }
-
-        return (string) $createRes->json('id');
-    }
-
-    protected function findExistingAssetFileId(
-        string $accessToken,
-        int $assetId,
-        ?string $parentId,
-        ?string $sharedDriveId = null,
-    ): ?string {
-        $parentClause = $parentId !== null ? " and '" . $this->escapeDriveQueryValue($parentId) . "' in parents" : '';
-        $query = "appProperties has { key='media_asset_id' and value='{$assetId}' } and trashed = false{$parentClause}";
-
-        $params = [
-            'q'                         => $query,
-            'fields'                    => 'files(id,name)',
-            'pageSize'                  => 1,
-            'supportsAllDrives'         => 'true',
-            'includeItemsFromAllDrives' => 'true',
-        ];
-        if ($sharedDriveId !== null) {
-            $params['corpora'] = 'drive';
-            $params['driveId'] = $sharedDriveId;
-        }
-
-        $res = Http::timeout(15)
-            ->withToken($accessToken)
-            ->get(self::DRIVE_API_BASE . '/files', $params);
-
-        if (! $res->successful()) {
-            return null;
-        }
-
-        $id = data_get($res->json(), 'files.0.id');
-
-        return is_string($id) && $id !== '' ? $id : null;
-    }
-
-    /**
-     * Upload file mới hoặc cập nhật nội dung file cũ trên Google Drive.
-     *
-     * @return array<string, mixed>
-     */
-    protected function uploadOrUpdateFile(
-        string $accessToken,
-        string $localPath,
-        string $fileName,
-        string $mimeType,
-        ?string $parentFolderId,
-        MediaAsset $asset,
-        ?string $existingFileId = null,
-    ): array {
-        $size = filesize($localPath);
-        if ($size === false) {
-            throw new \RuntimeException("Không đọc được kích thước file [{$localPath}].");
-        }
-
-        $metadata = [
-            'name'          => $fileName,
-            'description'   => $asset->description ?: $asset->title,
-            'appProperties' => [
-                'media_asset_id'  => (string) $asset->id,
-                'checksum_sha256' => (string) ($asset->checksum_sha256 ?? ''),
-            ],
-        ];
-        if ($existingFileId === null && $parentFolderId !== null) {
-            $metadata['parents'] = [$parentFolderId];
-        }
-
-        if ($size <= self::MULTIPART_THRESHOLD_BYTES) {
-            return $this->uploadMultipart($accessToken, $localPath, $mimeType, $metadata, $existingFileId);
-        }
-
-        return $this->uploadResumable($accessToken, $localPath, $mimeType, $size, $metadata, $existingFileId);
-    }
-
-    /**
-     * @param  array<string, mixed>  $metadata
-     * @return array<string, mixed>
-     */
-    protected function uploadMultipart(
-        string $accessToken,
-        string $localPath,
-        string $mimeType,
-        array $metadata,
-        ?string $existingFileId = null,
-    ): array {
-        $content = file_get_contents($localPath);
-        if ($content === false) {
-            throw new \RuntimeException("Không đọc được nội dung file [{$localPath}].");
-        }
-
-        $boundary = 'makerting_' . bin2hex(random_bytes(8));
-        $jsonMeta = json_encode($metadata, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
-
-        $body = "--{$boundary}\r\n"
-            . "Content-Type: application/json; charset=UTF-8\r\n\r\n"
-            . $jsonMeta . "\r\n"
-            . "--{$boundary}\r\n"
-            . "Content-Type: {$mimeType}\r\n\r\n"
-            . $content . "\r\n"
-            . "--{$boundary}--";
-
-        $fields = 'id,name,size,mimeType,webViewLink,webContentLink,parents';
-        $url = $existingFileId !== null
-            ? self::DRIVE_UPLOAD_BASE . '/files/' . rawurlencode($existingFileId) . "?uploadType=multipart&supportsAllDrives=true&fields={$fields}"
-            : self::DRIVE_UPLOAD_BASE . "/files?uploadType=multipart&supportsAllDrives=true&fields={$fields}";
-
-        $request = Http::timeout(60)
-            ->withToken($accessToken)
-            ->withBody($body, "multipart/related; boundary={$boundary}");
-
-        $res = $existingFileId !== null ? $request->patch($url) : $request->post($url);
-
-        if (! $res->successful() || ! $res->json('id')) {
-            $err = data_get($res->json(), 'error.message') ?? ('HTTP ' . $res->status());
-            throw new \RuntimeException("Upload Google Drive thất bại: {$err}");
-        }
-
-        return (array) $res->json();
-    }
-
-    /**
-     * @param  array<string, mixed>  $metadata
-     * @return array<string, mixed>
-     */
-    protected function uploadResumable(
-        string $accessToken,
-        string $localPath,
-        string $mimeType,
-        int $totalSize,
-        array $metadata,
-        ?string $existingFileId = null,
-    ): array {
-        $fields = 'id,name,size,mimeType,webViewLink,webContentLink,parents';
-        $initUrl = $existingFileId !== null
-            ? self::DRIVE_UPLOAD_BASE . '/files/' . rawurlencode($existingFileId) . "?uploadType=resumable&supportsAllDrives=true&fields={$fields}"
-            : self::DRIVE_UPLOAD_BASE . "/files?uploadType=resumable&supportsAllDrives=true&fields={$fields}";
-
-        $initReq = Http::timeout(30)
-            ->withToken($accessToken)
-            ->withHeaders([
-                'X-Upload-Content-Type'   => $mimeType,
-                'X-Upload-Content-Length' => (string) $totalSize,
-            ]);
-
-        $initRes = $existingFileId !== null
-            ? $initReq->patch($initUrl, $metadata)
-            : $initReq->post($initUrl, $metadata);
-
-        $uploadSessionUrl = $initRes->header('Location');
-        if (! $initRes->successful() || ! is_string($uploadSessionUrl) || $uploadSessionUrl === '') {
-            $err = data_get($initRes->json(), 'error.message') ?? ('HTTP ' . $initRes->status());
-            throw new \RuntimeException("Không khởi tạo được phiên resumable upload Google Drive: {$err}");
-        }
-
-        $handle = fopen($localPath, 'rb');
-        if ($handle === false) {
-            throw new \RuntimeException("Không mở được stream file [{$localPath}].");
-        }
-
-        try {
-            $offset = 0;
-            $lastResponse = null;
-
-            while ($offset < $totalSize) {
-                $chunk = fread($handle, self::RESUMABLE_CHUNK_BYTES);
-                if ($chunk === false || $chunk === '') {
-                    break;
-                }
-
-                $chunkLen = strlen($chunk);
-                $end = $offset + $chunkLen - 1;
-
-                $lastResponse = Http::timeout(120)
-                    ->withHeaders([
-                        'Content-Length' => (string) $chunkLen,
-                        'Content-Range'  => "bytes {$offset}-{$end}/{$totalSize}",
-                    ])
-                    ->withBody($chunk, $mimeType)
-                    ->put($uploadSessionUrl);
-
-                if ($lastResponse->status() !== 308 && ! $lastResponse->successful()) {
-                    $err = data_get($lastResponse->json(), 'error.message') ?? ('HTTP ' . $lastResponse->status());
-                    throw new \RuntimeException("Upload chunk Google Drive thất bại ở byte {$offset}: {$err}");
-                }
-
-                $offset += $chunkLen;
-            }
-
-            if ($lastResponse === null || ! $lastResponse->successful() || ! $lastResponse->json('id')) {
-                throw new \RuntimeException('Upload resumable Google Drive kết thúc nhưng không nhận được thông tin tệp.');
-            }
-
-            return (array) $lastResponse->json();
-        } finally {
-            fclose($handle);
-        }
-    }
-
-    protected function ensurePublicReaderPermission(string $accessToken, string $fileId): void
-    {
-        $res = Http::timeout(15)
-            ->withToken($accessToken)
-            ->post(self::DRIVE_API_BASE . '/files/' . rawurlencode($fileId) . '/permissions?supportsAllDrives=true', [
-                'role' => 'reader',
-                'type' => 'anyone',
-            ]);
-
-        if (! $res->successful()) {
-            $err = data_get($res->json(), 'error.message') ?? ('HTTP ' . $res->status());
-            Log::warning("Could not grant public read permission for Drive file {$fileId}: {$err}");
-        }
-    }
-
-    /**
-     * @param  array<string, mixed>  $config
-     * @return array<string, mixed>
-     */
-    protected function fetchServiceAccountAccessToken(array $config): array
-    {
-        $rawJson = trim((string) ($config['google_drive_service_account_json'] ?? ''));
-        if ($rawJson === '') {
-            return [
-                'ok'      => false,
-                'message' => 'Chưa cấu hình Service Account JSON.',
-            ];
-        }
-
-        $creds = json_decode($rawJson, true);
-        if (! is_array($creds) || empty($creds['client_email']) || empty($creds['private_key'])) {
-            return [
-                'ok'      => false,
-                'message' => 'Service Account JSON không hợp lệ (thiếu client_email hoặc private_key).',
-            ];
-        }
-
-        $now = time();
-        $header = $this->base64UrlEncode(json_encode(['alg' => 'RS256', 'typ' => 'JWT']) ?: '');
-        $claim = $this->base64UrlEncode(json_encode([
-            'iss'   => (string) $creds['client_email'],
-            'scope' => self::DRIVE_SCOPE,
-            'aud'   => self::TOKEN_ENDPOINT,
-            'exp'   => $now + 3600,
-            'iat'   => $now,
-        ]) ?: '');
-
-        $unsigned = "{$header}.{$claim}";
-        $signature = '';
-        if (! @openssl_sign($unsigned, $signature, (string) $creds['private_key'], OPENSSL_ALGO_SHA256)) {
-            return [
-                'ok'      => false,
-                'message' => 'Không ký được JWT từ private_key trong Service Account JSON.',
-            ];
-        }
-
-        $jwt = $unsigned . '.' . $this->base64UrlEncode($signature);
-
-        $res = Http::asForm()->timeout(15)->post(self::TOKEN_ENDPOINT, [
-            'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-            'assertion'  => $jwt,
-        ]);
-
-        if (! $res->successful() || ! $res->json('access_token')) {
-            $err = $res->json('error_description') ?? $res->json('error') ?? ('HTTP ' . $res->status());
-
-            return [
-                'ok'      => false,
-                'message' => "Google OAuth từ chối Service Account: {$err}",
-            ];
-        }
-
-        return [
-            'ok'            => true,
-            'access_token'  => (string) $res->json('access_token'),
-            'service_email' => (string) $creds['client_email'],
-        ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $config
-     * @return array<string, mixed>
-     */
-    protected function fetchOAuth2AccessToken(array $config): array
-    {
-        $clientId = trim((string) ($config['google_drive_client_id'] ?? ''));
-        $clientSecret = trim((string) ($config['google_drive_client_secret'] ?? ''));
-        $refreshToken = trim((string) ($config['google_drive_refresh_token'] ?? ''));
-
-        if ($clientId === '' || $clientSecret === '' || $refreshToken === '') {
-            return [
-                'ok'      => false,
-                'message' => 'Thiếu Client ID, Client Secret hoặc Refresh Token để xác thực OAuth 2.0.',
-            ];
-        }
-
-        $res = Http::asForm()->timeout(15)->post(self::TOKEN_ENDPOINT, [
-            'client_id'     => $clientId,
-            'client_secret' => $clientSecret,
-            'refresh_token' => $refreshToken,
-            'grant_type'    => 'refresh_token',
-        ]);
-
-        if (! $res->successful() || ! $res->json('access_token')) {
-            $err = $res->json('error_description') ?? $res->json('error') ?? ('HTTP ' . $res->status());
-
-            return [
-                'ok'      => false,
-                'message' => "Không đổi được Access Token Google Drive: {$err}",
-            ];
-        }
-
-        return [
-            'ok'           => true,
-            'access_token' => (string) $res->json('access_token'),
-        ];
-    }
-
-    protected function escapeDriveQueryValue(string $value): string
-    {
-        return str_replace(['\\', "'"], ['\\\\', "\\'"], $value);
-    }
-
-    protected function base64UrlEncode(string $data): string
-    {
-        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+        return $payload;
     }
 }
