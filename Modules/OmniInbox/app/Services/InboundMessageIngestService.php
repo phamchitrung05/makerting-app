@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
+use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
 use Modules\OmniInbox\Enums\ConversationStatus;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
@@ -13,6 +14,7 @@ use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\InboundMessageReceived;
+use Modules\OmniInbox\Events\OutboundMessageSent;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -89,14 +91,19 @@ class InboundMessageIngestService
                 ],
             );
 
-            $contactUpdates = ['last_seen_at' => $now];
+            $contactUpdates = [];
+            if (! $dto->isEcho) {
+                $contactUpdates['last_seen_at'] = $now;
+            }
             if ($dto->senderDisplayName && (! $contact->display_name || str_starts_with($contact->display_name, 'Khách '))) {
                 $contactUpdates['display_name'] = $dto->senderDisplayName;
             }
             if ($dto->senderAvatarUrl && ! $contact->avatar_url) {
                 $contactUpdates['avatar_url'] = $dto->senderAvatarUrl;
             }
-            $contact->forceFill($contactUpdates)->save();
+            if ($contactUpdates !== []) {
+                $contact->forceFill($contactUpdates)->save();
+            }
 
             /** @var InboxConversation $conversation */
             $conversation = InboxConversation::query()->firstOrCreate(
@@ -126,16 +133,23 @@ class InboundMessageIngestService
                 }
             }
 
+            // Chống trùng echo cho tin do chính hệ thống (AI / nhân viên trên web OmniInbox) vừa gửi.
+            if ($dto->isEcho && $this->matchesRecentAppOutbound($conversation, $dto)) {
+                return ['message' => null, 'contact' => $contact, 'conversation' => $conversation];
+            }
+
+            $isEcho = $dto->isEcho;
+
             /** @var InboxMessage $message */
             $message = InboxMessage::query()->create([
                 'conversation_id'       => $conversation->id,
-                'direction'             => MessageDirection::Inbound->value,
-                'sender_type'           => MessageSenderType::Customer->value,
+                'direction'             => $isEcho ? MessageDirection::Outbound->value : MessageDirection::Inbound->value,
+                'sender_type'           => $isEcho ? MessageSenderType::Staff->value : MessageSenderType::Customer->value,
                 'external_message_id'   => $dto->externalMessageId,
                 'message_type'          => $dto->messageType,
                 'content'               => $dto->content,
                 'attachments_json'      => $dto->attachments !== [] ? $dto->attachments : null,
-                'delivery_status'       => MessageDeliveryStatus::Delivered->value,
+                'delivery_status'       => $isEcho ? MessageDeliveryStatus::Sent->value : MessageDeliveryStatus::Delivered->value,
                 'platform_payload_json' => $dto->rawPayload !== [] ? $dto->rawPayload : null,
                 'sent_at'               => $now,
             ]);
@@ -145,17 +159,36 @@ class InboundMessageIngestService
                 ? array_merge($conversation->context_json ?? [], $dto->context)
                 : $conversation->context_json;
 
-            $conversation->forceFill([
-                'status'                   => $conversation->status === ConversationStatus::Resolved->value
-                    ? ConversationStatus::Open->value
-                    : $conversation->status,
-                'unread_count'             => ((int) $conversation->unread_count) + 1,
-                'debounce_token'           => Str::random(24),
-                'last_message_preview'     => $preview,
-                'last_message_at'          => $now,
-                'last_customer_message_at' => $now,
-                'context_json'             => $mergedContext,
-            ])->save();
+            if ($isEcho) {
+                $convUpdates = array_merge([
+                    'unread_count'               => 0,
+                    'needs_human_attention'      => false,
+                    'debounce_token'             => Str::random(24),
+                    'pending_ai_draft_text'      => null,
+                    'pending_ai_draft_meta_json' => null,
+                    'last_message_preview'       => $preview,
+                    'last_message_at'            => $now,
+                    'context_json'               => $mergedContext,
+                ], app(ConversationSeenWatermarkService::class)->staffMessageAttributes($conversation, $message, $now));
+
+                if ($conversation->ai_mode === ConversationAiMode::AiAuto->value) {
+                    $convUpdates['ai_paused_until'] = $now->copy()->addMinutes($channel->humanPauseMinutes());
+                }
+
+                $conversation->forceFill($convUpdates)->save();
+            } else {
+                $conversation->forceFill([
+                    'status'                   => $conversation->status === ConversationStatus::Resolved->value
+                        ? ConversationStatus::Open->value
+                        : $conversation->status,
+                    'unread_count'             => ((int) $conversation->unread_count) + 1,
+                    'debounce_token'           => Str::random(24),
+                    'last_message_preview'     => $preview,
+                    'last_message_at'          => $now,
+                    'last_customer_message_at' => $now,
+                    'context_json'             => $mergedContext,
+                ])->save();
+            }
 
             $channel->forceFill(['last_webhook_at' => now()])->save();
 
@@ -175,9 +208,66 @@ class InboundMessageIngestService
 
         $this->enrichContactProfileIfMissing($channel, $contact);
 
-        InboundMessageReceived::dispatch($conversation, $message);
+        if ($dto->isEcho) {
+            OutboundMessageSent::dispatch($conversation, $message);
+        } else {
+            InboundMessageReceived::dispatch($conversation, $message);
+        }
 
         return $message;
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra echo có khớp với tin outbound do chính OmniInbox/AI vừa gửi (tránh trùng do race-condition
+     * hoặc khi driver tách 1 tin thành nhiều request text + ảnh trên Facebook/Zalo).
+     * INPUT: InboxConversation $conversation, InboundMessageDto $dto. OUTPUT: bool.
+     */
+    private function matchesRecentAppOutbound(InboxConversation $conversation, InboundMessageDto $dto): bool
+    {
+        $recentOutbounds = InboxMessage::query()
+            ->where('conversation_id', $conversation->id)
+            ->where('direction', MessageDirection::Outbound->value)
+            ->where(static function ($q): void {
+                $q->where('sender_type', MessageSenderType::AiAuto->value)
+                    ->orWhereNotNull('sender_user_id');
+            })
+            ->where('created_at', '>=', now()->subSeconds(20))
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+
+        if ($recentOutbounds->isEmpty()) {
+            return false;
+        }
+
+        $incomingText = trim((string) ($dto->content ?? ''));
+
+        foreach ($recentOutbounds as $candidate) {
+            $candidateText = trim((string) ($candidate->content ?? ''));
+
+            if ($incomingText !== '' && $candidateText !== '' && $candidateText === $incomingText) {
+                if (
+                    ($candidate->external_message_id === null || $candidate->external_message_id === '')
+                    && $dto->externalMessageId !== null
+                    && $dto->externalMessageId !== ''
+                ) {
+                    $candidate->forceFill(['external_message_id' => $dto->externalMessageId])->save();
+                }
+
+                return true;
+            }
+
+            if (
+                $incomingText === ''
+                && $dto->attachments !== []
+                && is_array($candidate->attachments_json)
+                && $candidate->attachments_json !== []
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

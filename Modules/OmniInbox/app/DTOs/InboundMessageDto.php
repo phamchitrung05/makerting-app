@@ -45,5 +45,6 @@ final readonly class InboundMessageDto
         public ?string $senderAvatarUrl = null,
         public array $context = [],
         public array $rawPayload = [],
+        public bool $isEcho = false,
     ) {}
 }

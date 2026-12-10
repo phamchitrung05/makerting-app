@@ -99,22 +99,44 @@ class ZaloOaWebhookParser
         }
 
         $eventName = trim((string) ($payload['event_name'] ?? ''));
-        if ($eventName === '' || ! str_starts_with($eventName, 'user_send_')) {
-            return [];
-        }
+        $isInbound = str_starts_with($eventName, 'user_send_');
+        $isEcho = str_starts_with($eventName, 'oa_send_');
 
-        $recipientOaId = trim((string) data_get($payload, 'recipient.id', ''));
-        if (
-            $channel->external_channel_id
-            && $recipientOaId !== ''
-            && $recipientOaId !== (string) $channel->external_channel_id
-        ) {
+        if ($eventName === '' || (! $isInbound && ! $isEcho)) {
             return [];
         }
 
         $senderId = trim((string) data_get($payload, 'sender.id', ''));
-        if ($senderId === '' || ($channel->external_channel_id && $senderId === (string) $channel->external_channel_id)) {
-            return [];
+        $recipientId = trim((string) data_get($payload, 'recipient.id', ''));
+
+        if ($isEcho) {
+            $oaId = $senderId;
+            if (
+                $channel->external_channel_id
+                && $oaId !== ''
+                && $oaId !== (string) $channel->external_channel_id
+            ) {
+                return [];
+            }
+
+            $customerExternalId = $recipientId;
+            if ($customerExternalId === '' || ($channel->external_channel_id && $customerExternalId === (string) $channel->external_channel_id)) {
+                return [];
+            }
+        } else {
+            $oaId = $recipientId;
+            if (
+                $channel->external_channel_id
+                && $oaId !== ''
+                && $oaId !== (string) $channel->external_channel_id
+            ) {
+                return [];
+            }
+
+            $customerExternalId = $senderId;
+            if ($customerExternalId === '' || ($channel->external_channel_id && $customerExternalId === (string) $channel->external_channel_id)) {
+                return [];
+            }
         }
 
         $message = is_array($payload['message'] ?? null) ? $payload['message'] : [];
@@ -133,20 +155,30 @@ class ZaloOaWebhookParser
             return [];
         }
 
+        $context = [
+            'event_name' => $eventName,
+            'oa_id'      => $oaId !== '' ? $oaId : $channel->external_channel_id,
+            'app_id'     => isset($payload['app_id']) ? (string) $payload['app_id'] : null,
+        ];
+        if ($isEcho) {
+            $context['source'] = 'zalo_oa_echo';
+            $adminId = data_get($payload, 'sender.admin_id');
+            if ($adminId !== null && $adminId !== '') {
+                $context['admin_id'] = (string) $adminId;
+            }
+        }
+
         return [
             new InboundMessageDto(
-                externalUserId: $senderId,
+                externalUserId: $customerExternalId,
                 externalMessageId: $msgId,
                 messageType: $messageType,
                 content: $finalContent,
                 attachments: $attachments,
                 sentAt: $sentAt,
-                context: [
-                    'event_name' => $eventName,
-                    'oa_id'      => $recipientOaId !== '' ? $recipientOaId : $channel->external_channel_id,
-                    'app_id'     => isset($payload['app_id']) ? (string) $payload['app_id'] : null,
-                ],
+                context: $context,
                 rawPayload: $payload,
+                isEcho: $isEcho,
             ),
         ];
     }

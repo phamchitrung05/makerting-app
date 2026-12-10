@@ -115,15 +115,32 @@ class FacebookWebhookParser
     private function parseMessagingEvent(InboxChannel $channel, array $event): ?InboundMessageDto
     {
         $senderId = trim((string) data_get($event, 'sender.id', ''));
-        if ($senderId === '' || ($channel->external_channel_id && $senderId === (string) $channel->external_channel_id)) {
-            return null;
-        }
-
+        $recipientId = trim((string) data_get($event, 'recipient.id', ''));
         $message = is_array($event['message'] ?? null) ? $event['message'] : null;
         $postback = is_array($event['postback'] ?? null) ? $event['postback'] : null;
+        $isEcho = $message !== null && ! empty($message['is_echo']);
 
-        if ($message !== null && ! empty($message['is_echo'])) {
-            return null;
+        if ($isEcho) {
+            if ($channel->external_channel_id && $senderId !== '' && $senderId !== (string) $channel->external_channel_id) {
+                return null;
+            }
+            if ($recipientId === '' || ($channel->external_channel_id && $recipientId === (string) $channel->external_channel_id)) {
+                return null;
+            }
+
+            $ownAppId = $this->resolveOwnAppId($channel);
+            $echoAppId = isset($message['app_id']) ? trim((string) $message['app_id']) : '';
+            if ($ownAppId !== null && $echoAppId !== '' && $echoAppId === $ownAppId) {
+                return null;
+            }
+
+            $customerExternalId = $recipientId;
+        } else {
+            if ($senderId === '' || ($channel->external_channel_id && $senderId === (string) $channel->external_channel_id)) {
+                return null;
+            }
+
+            $customerExternalId = $senderId;
         }
 
         $timestampMs = $event['timestamp'] ?? null;
@@ -132,6 +149,12 @@ class FacebookWebhookParser
             : CarbonImmutable::now();
 
         $context = [];
+        if ($isEcho) {
+            $context['source'] = 'facebook_echo';
+            if (! empty($message['app_id'])) {
+                $context['echo_app_id'] = (string) $message['app_id'];
+            }
+        }
         if (is_array($event['referral'] ?? null)) {
             $context['referral'] = $event['referral'];
         } elseif (is_array($postback['referral'] ?? null)) {
@@ -191,7 +214,7 @@ class FacebookWebhookParser
             }
 
             return new InboundMessageDto(
-                externalUserId: $senderId,
+                externalUserId: $customerExternalId,
                 externalMessageId: $mid,
                 messageType: $resolvedType,
                 content: $text,
@@ -199,6 +222,7 @@ class FacebookWebhookParser
                 sentAt: $sentAt,
                 context: $context,
                 rawPayload: $event,
+                isEcho: $isEcho,
             );
         }
 
@@ -239,5 +263,21 @@ class FacebookWebhookParser
         }
 
         return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy Facebook App ID của chính hệ thống để lọc echo do chính OmniInbox gửi qua Graph API.
+     * INPUT: InboxChannel $channel. OUTPUT: ?string.
+     */
+    private function resolveOwnAppId(InboxChannel $channel): ?string
+    {
+        $appId = trim((string) ($this->tokens->getCredential($channel, 'app_id') ?? ''));
+        if ($appId !== '') {
+            return $appId;
+        }
+
+        $oauthClientId = trim((string) ($channel->oauthApp?->client_id ?? ''));
+
+        return $oauthClientId !== '' ? $oauthClientId : null;
     }
 }

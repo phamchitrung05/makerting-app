@@ -14,6 +14,8 @@ use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Jobs\RefreshChannelTokensJob;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
@@ -328,10 +330,10 @@ class ZaloOaPhase2Test extends TestCase
             'message_type'        => MessageType::Image->value,
         ]);
 
-        // Echo từ OA (`oa_send_text`) -> bỏ qua
+        // Echo từ OA (`oa_send_text`) khi nhân viên nhắn trên Zalo OA -> lưu thành tin outbound (staff) + chống trùng
         $echoPayload = [
             'app_id'     => '123456789012345',
-            'sender'     => ['id' => '998877665544'],
+            'sender'     => ['id' => '998877665544', 'admin_id' => '3253944929875622323'],
             'recipient'  => ['id' => '845123456789012345'],
             'event_name' => 'oa_send_text',
             'timestamp'  => $timestamp,
@@ -352,9 +354,32 @@ class ZaloOaPhase2Test extends TestCase
                 'HTTP_X_ZEVENT_SIGNATURE' => $this->signZaloPayload('123456789012345', $echoRaw, $timestamp, 'ZALO_OA_SECRET_KEY'),
             ],
             $echoRaw,
-        )->assertOk();
+        )->assertOk()
+            ->assertJsonPath('received', 1)
+            ->assertJsonPath('persisted', 1);
 
-        $this->assertDatabaseMissing('inbox_messages', ['external_message_id' => 'zalo_echo_003']);
+        $this->assertDatabaseHas('inbox_messages', [
+            'external_message_id' => 'zalo_echo_003',
+            'direction'           => MessageDirection::Outbound->value,
+            'sender_type'         => MessageSenderType::Staff->value,
+            'delivery_status'     => MessageDeliveryStatus::Sent->value,
+            'content'             => 'Tin echo từ OA app',
+        ]);
+
+        // Gửi lại echo trùng `msg_id` -> idempotent, persisted = 0
+        $this->call(
+            'POST',
+            "/api/v1/webhooks/omni-inbox/zalo_oa/{$channel->code}",
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE'            => 'application/json',
+                'HTTP_X_ZEVENT_SIGNATURE' => $this->signZaloPayload('123456789012345', $echoRaw, $timestamp, 'ZALO_OA_SECRET_KEY'),
+            ],
+            $echoRaw,
+        )->assertOk()
+            ->assertJsonPath('persisted', 0);
     }
 
     /**

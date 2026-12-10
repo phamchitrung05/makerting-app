@@ -3,6 +3,7 @@
 namespace Modules\OmniInbox\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -12,7 +13,12 @@ use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
+use Modules\OmniInbox\Events\InboundMessageReceived;
+use Modules\OmniInbox\Events\OutboundMessageSent;
+use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -232,6 +238,157 @@ class OmniInboxPhase1Test extends TestCase
             'display_name'     => 'Nguyễn Văn Khách',
         ]);
         $this->assertSame(1, InboxMessage::query()->count());
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng Facebook `message_echoes` khi chủ Page nhắn từ web/điện thoại được đồng bộ thành tin outbound
+     * của nhân viên, tự tạm dừng AI, phát `OutboundMessageSent`, không kích hoạt AI và chống trùng tin từ chính app.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_facebook_message_echo_syncs_as_staff_outbound_pauses_ai_and_deduplicates(): void
+    {
+        Queue::fake();
+        Event::fake([InboundMessageReceived::class, OutboundMessageSent::class]);
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'fb-echo-sync-test',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_ECHO_111',
+            'name'                => 'FB Echo Sync Test',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+        ]);
+        $appSecret = 'fb-echo-secret';
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'verify_token'      => 'verify-echo',
+            'app_secret'        => $appSecret,
+            'app_id'            => 'OUR_APP_999',
+            'page_access_token' => 'page-token-echo',
+        ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/PSID_ECHO_777*' => Http::response([
+                'name'        => 'Khách Echo',
+                'profile_pic' => 'https://example.com/echo.jpg',
+            ], 200),
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_ECHO_777',
+            'display_name'     => 'Khách Echo',
+        ]);
+        $conversation = $channel->conversations()->create([
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiAuto->value,
+            'unread_count'             => 2,
+            'debounce_token'           => 'old-debounce-token',
+            'last_customer_message_at' => now()->subMinute(),
+        ]);
+
+        // Tạo sẵn 1 tin AI vừa gửi trên OmniInbox (chưa kịp lưu external_message_id -> kiểm tra chống trùng race-condition)
+        InboxMessage::query()->create([
+            'conversation_id'  => $conversation->id,
+            'direction'        => MessageDirection::Outbound->value,
+            'sender_type'      => MessageSenderType::AiAuto->value,
+            'message_type'     => MessageType::Text->value,
+            'content'          => 'Tin AI vừa gửi trên web',
+            'delivery_status'  => MessageDeliveryStatus::Pending->value,
+            'sent_at'          => now(),
+        ]);
+
+        $payload = [
+            'object' => 'page',
+            'entry'  => [[
+                'id'        => 'PAGE_ECHO_111',
+                'messaging' => [
+                    // 1. Echo từ nhân viên nhắn trên Facebook Web / điện thoại (app_id Meta Suite hoặc rỗng) -> PHẢI LƯU
+                    [
+                        'sender'    => ['id' => 'PAGE_ECHO_111'],
+                        'recipient' => ['id' => 'PSID_ECHO_777'],
+                        'timestamp' => now()->getTimestampMs(),
+                        'message'   => [
+                            'mid'     => 'm_page_human_001',
+                            'is_echo' => true,
+                            'app_id'  => 263902037430900,
+                            'text'    => 'Chào bạn, mình trả lời trực tiếp trên điện thoại nhé',
+                        ],
+                    ],
+                    // 2. Echo từ chính app OmniInbox (`app_id` khớp OUR_APP_999) -> PHẢI BỎ QUA
+                    [
+                        'sender'    => ['id' => 'PAGE_ECHO_111'],
+                        'recipient' => ['id' => 'PSID_ECHO_777'],
+                        'timestamp' => now()->getTimestampMs(),
+                        'message'   => [
+                            'mid'     => 'm_own_app_002',
+                            'is_echo' => true,
+                            'app_id'  => 'OUR_APP_999',
+                            'text'    => 'Tin gửi từ chính app',
+                        ],
+                    ],
+                    // 3. Echo khớp nội dung tin AI vừa gửi (không có app_id) -> PHẢI CHỐNG TRÙNG
+                    [
+                        'sender'    => ['id' => 'PAGE_ECHO_111'],
+                        'recipient' => ['id' => 'PSID_ECHO_777'],
+                        'timestamp' => now()->getTimestampMs(),
+                        'message'   => [
+                            'mid'     => 'm_ai_race_003',
+                            'is_echo' => true,
+                            'text'    => 'Tin AI vừa gửi trên web',
+                        ],
+                    ],
+                ],
+            ]],
+        ];
+
+        $rawBody = json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $validSig = 'sha256=' . hash_hmac('sha256', (string) $rawBody, $appSecret);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/facebook_messenger/fb-echo-sync-test', [], [], [], [
+            'CONTENT_TYPE'             => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => $validSig,
+        ], $rawBody)
+            ->assertOk()
+            ->assertJsonPath('received', 2)
+            ->assertJsonPath('persisted', 1);
+
+        // Tin nhân viên nhắn trên điện thoại đã được lưu thành outbound staff + sent
+        $this->assertDatabaseHas('inbox_messages', [
+            'conversation_id'     => $conversation->id,
+            'external_message_id' => 'm_page_human_001',
+            'direction'           => MessageDirection::Outbound->value,
+            'sender_type'         => MessageSenderType::Staff->value,
+            'delivery_status'     => MessageDeliveryStatus::Sent->value,
+            'content'             => 'Chào bạn, mình trả lời trực tiếp trên điện thoại nhé',
+        ]);
+        $this->assertDatabaseMissing('inbox_messages', ['external_message_id' => 'm_own_app_002']);
+
+        // Tin AI gốc được backfill external_message_id và không bị nhân đôi
+        $this->assertDatabaseHas('inbox_messages', [
+            'conversation_id'     => $conversation->id,
+            'sender_type'         => MessageSenderType::AiAuto->value,
+            'external_message_id' => 'm_ai_race_003',
+        ]);
+        $this->assertSame(2, InboxMessage::query()->where('conversation_id', $conversation->id)->count());
+
+        // Hội thoại: xóa unread, hủy debounce cũ, bật tạm dừng AI
+        $conversation->refresh();
+        $this->assertSame(0, (int) $conversation->unread_count);
+        $this->assertNotSame('old-debounce-token', $conversation->debounce_token);
+        $this->assertNotNull($conversation->ai_paused_until);
+        $this->assertTrue($conversation->ai_paused_until->isFuture());
+
+        // Phát OutboundMessageSent (để đẩy WebSocket) và KHÔNG phát InboundMessageReceived / không đẩy job AI
+        Event::assertDispatched(OutboundMessageSent::class, 1);
+        Event::assertNotDispatched(InboundMessageReceived::class);
+        Queue::assertNotPushed(ProcessInboundDebounceJob::class);
+
+        // Gửi lại webhook trùng -> idempotent, persisted = 0
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/facebook_messenger/fb-echo-sync-test', [], [], [], [
+            'CONTENT_TYPE'             => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => $validSig,
+        ], $rawBody)
+            ->assertOk()
+            ->assertJsonPath('persisted', 0);
     }
 
     /**
