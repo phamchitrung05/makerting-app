@@ -987,4 +987,152 @@ class ZaloPersonalDriverTest extends TestCase
             'avatar_url'       => 'https://s120-ava-talk.zadn.vn/u_av_303.jpg',
         ]);
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi Chủ shop (`owner_zalo_uids`) `@tag` nick bot hoặc gõ `@Trợ lý` trong Nhóm,
+     * hệ thống tự gỡ tạm dừng AI (kể cả từ `human_takeover`), kích hoạt `ProcessInboundDebounceJob(..., analysisOnly: false)`
+     * để trả lời ngay và chèn chỉ dẫn trả lời khách vào prompt.
+     * INPUT: không. OUTPUT: void.
+     */
+    public function test_owner_mentioning_bot_in_group_unpauses_and_triggers_ai_reply_immediately(): void
+    {
+        Queue::fake();
+        Config::set('omniinbox.zca_bridge.webhook_hmac_secret', 'owner-mention-secret');
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-owner-mention',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'In Ấn Malibu Print',
+            'status'              => ChannelStatus::Active->value,
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'settings_json'       => [
+                'owner_zalo_uids'     => ['7907651484552574851'],
+                'group_enabled'       => true,
+                'group_reply_mode'    => 'away_auto',
+                'group_grace_seconds' => 35,
+                'owner_pause_minutes' => 20,
+                'mention_keywords'    => ['@Trợ lý', '@AI'],
+            ],
+        ]);
+
+        // 1. Khách hỏi trong nhóm
+        $custPayload = json_encode([
+            'event_id'            => 'zca_own_call_1',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_summon_100',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Nhóm Khách VIP',
+            'sender_uid'          => 'u_vip_1',
+            'sender_name'         => 'Hoàng Kim',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Cho mình hỏi in 500 hộp giấy giá sao shop?',
+            'external_message_id' => 'm_oc_1',
+            'sent_at_ms'          => now()->subSeconds(30)->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-owner-mention', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $custPayload, 'owner-mention-secret'),
+        ], $custPayload)->assertOk();
+
+        // 2. Chủ shop nhắn bình thường không tag -> AI bị tạm dừng 20p & ép human_takeover giả lập sau đó
+        $ownerPlain = json_encode([
+            'event_id'            => 'zca_own_call_2',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_summon_100',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Nhóm Khách VIP',
+            'sender_uid'          => '7907651484552574851',
+            'sender_name'         => 'Huệ - Malibu',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Để chị xem lại file thiết kế đã nhé',
+            'external_message_id' => 'm_oc_2',
+            'sent_at_ms'          => now()->subSeconds(10)->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-owner-mention', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $ownerPlain, 'owner-mention-secret'),
+        ], $ownerPlain)->assertOk();
+
+        /** @var InboxConversation $conv */
+        $conv = InboxConversation::query()->where('inbox_channel_id', $channel->id)->firstOrFail();
+        $this->assertNotNull($conv->ai_paused_until);
+        $conv->forceFill(['ai_mode' => ConversationAiMode::HumanTakeover->value])->save();
+
+        // 3. Chủ shop @tag nick bot bằng Zalo mention UID -> tự gỡ tạm dừng, chuyển lại ai_auto và gọi AI ngay
+        $ownerTag = json_encode([
+            'event_id'            => 'zca_own_call_3',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_summon_100',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Nhóm Khách VIP',
+            'sender_uid'          => '7907651484552574851',
+            'sender_name'         => 'Huệ - Malibu',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => '@In Ấn Malibu Print tư vấn mẫu hộp & báo giá cho khách giúp chị nhé',
+            'mentions'            => [['uid' => '617393004545834671', 'pos' => 0, 'len' => 19, 'type' => 0]],
+            'external_message_id' => 'm_oc_3',
+            'sent_at_ms'          => now()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        Queue::fake();
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-owner-mention', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $ownerTag, 'owner-mention-secret'),
+        ], $ownerTag)->assertOk()->assertJsonPath('persisted', 1);
+
+        $conv->refresh();
+        $this->assertNull($conv->ai_paused_until);
+        $this->assertSame(ConversationAiMode::AiAuto->value, $conv->ai_mode);
+
+        Queue::assertPushed(ProcessInboundDebounceJob::class, function (ProcessInboundDebounceJob $job) use ($conv): bool {
+            return $job->conversationId === $conv->id && $job->analysisOnly === false;
+        });
+
+        // Kiểm tra Prompt đưa vào AI nhận biết Chủ shop vừa @tag gọi vào tư vấn cho khách
+        $orch = app(ConversationAiOrchestrator::class);
+        $windowMethod = new \ReflectionMethod($orch, 'resolveOfflineWindow');
+        $windowMethod->setAccessible(true);
+        $bundle = $windowMethod->invoke($orch, $conv);
+
+        $promptMethod = new \ReflectionMethod($orch, 'buildPrompt');
+        $promptMethod->setAccessible(true);
+        $prompt = $promptMethod->invoke($orch, $channel, $conv, null, null, true, $bundle, false);
+
+        $this->assertStringContainsString('Chủ shop - Huệ - Malibu: @In Ấn Malibu Print tư vấn mẫu hộp & báo giá cho khách giúp chị nhé', $prompt);
+        $this->assertStringContainsString('Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm', $prompt);
+
+        // 4. Chủ shop dùng từ khóa @Trợ lý khi không có mảng mentions cũng kích hoạt tương tự
+        Queue::fake();
+        $ownerKeyword = json_encode([
+            'event_id'            => 'zca_own_call_4',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_summon_100',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Nhóm Khách VIP',
+            'sender_uid'          => '7907651484552574851',
+            'sender_name'         => 'Huệ - Malibu',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => '@Trợ lý gửi bảng giá gấp nhé',
+            'external_message_id' => 'm_oc_4',
+            'sent_at_ms'          => now()->addSecond()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-owner-mention', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $ownerKeyword, 'owner-mention-secret'),
+        ], $ownerKeyword)->assertOk()->assertJsonPath('persisted', 1);
+
+        Queue::assertPushed(ProcessInboundDebounceJob::class, function (ProcessInboundDebounceJob $job) use ($conv): bool {
+            return $job->conversationId === $conv->id && $job->analysisOnly === false;
+        });
+    }
 }

@@ -622,9 +622,17 @@ class ConversationAiOrchestrator
                     : ' Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
             }
 
+            $latestMsg = $windowBundle['all']->last();
+            $latestPayload = $latestMsg instanceof InboxMessage && is_array($latestMsg->platform_payload_json)
+                ? $latestMsg->platform_payload_json
+                : [];
+            $ownerSummonHint = $isGroup && (($latestPayload['sender_role'] ?? null) === 'owner')
+                ? ' Lưu ý: tin mới nhất là Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm — hãy trả lời thẳng cho khách hàng trong nhóm theo yêu cầu của Chủ shop và câu hỏi của khách trước đó (không chỉ đáp "dạ vâng" với Chủ shop).'
+                : '';
+
             $sections[] = "## YÊU CẦU\n"
                 . "Hãy trả về JSON chuẩn theo schema gồm `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
-                . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
+                . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$ownerSummonHint}{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
                 . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
                 . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
                 . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng còn thiếu trong Bộ sườn 3 chặng.";

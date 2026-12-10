@@ -406,27 +406,51 @@ class OmniInboxConfigService
         }
 
         if ($mode === 'mention_only') {
-            $content = (string) ($message->content ?? '');
-            foreach ($this->groupMentionKeywords($channel) as $kw) {
-                if ($kw !== '' && mb_stripos($content, $kw, 0, 'UTF-8') !== false) {
-                    return true;
-                }
-            }
-
-            $ownUid = trim((string) ($channel->external_channel_id ?? ''));
-            if ($ownUid !== '') {
-                $mentionedUids = array_map(
-                    'strval',
-                    (array) data_get($message->platform_payload_json, 'mentions.*.uid', [])
-                );
-                if (in_array($ownUid, $mentionedUids, true)) {
-                    return true;
-                }
-            }
-
-            return false;
+            return $this->messageMentionsBot($channel, $message);
         }
 
         return true;
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra tin nhắn có `@tag` trực tiếp nick bot (`mentions.*.uid` hoặc `@TênKênh`)
+     * hay chứa từ khóa kích hoạt (`mention_keywords`, mặc định `@Trợ lý`, `@AI`) hay không.
+     * INPUT: InboxChannel $channel, InboxMessage|array<string, mixed> $source.
+     * OUTPUT: bool.
+     *
+     * @param  InboxMessage|array{content?: ?string, payload?: array<string, mixed>}  $source
+     */
+    public function messageMentionsBot(InboxChannel $channel, InboxMessage|array $source): bool
+    {
+        $content = $source instanceof InboxMessage
+            ? (string) ($source->content ?? '')
+            : (string) ($source['content'] ?? '');
+        $payload = $source instanceof InboxMessage
+            ? (is_array($source->platform_payload_json) ? $source->platform_payload_json : [])
+            : (is_array($source['payload'] ?? null) ? $source['payload'] : []);
+
+        foreach ($this->groupMentionKeywords($channel) as $kw) {
+            if ($kw !== '' && mb_stripos($content, $kw, 0, 'UTF-8') !== false) {
+                return true;
+            }
+        }
+
+        $channelName = trim((string) ($channel->name ?? ''));
+        if ($channelName !== '' && mb_stripos($content, '@' . $channelName, 0, 'UTF-8') !== false) {
+            return true;
+        }
+
+        $ownUid = trim((string) ($channel->external_channel_id ?? ''));
+        if ($ownUid !== '') {
+            $mentionedUids = array_map(
+                'strval',
+                (array) data_get($payload, 'mentions.*.uid', [])
+            );
+            if (in_array($ownUid, $mentionedUids, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

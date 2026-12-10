@@ -169,6 +169,8 @@ class InboundMessageIngestService
                 ? array_merge($conversation->context_json ?? [], $dto->context)
                 : $conversation->context_json;
 
+            $shouldSummonAiReply = false;
+
             if ($isEcho) {
                 $configService = app(OmniInboxConfigService::class);
                 $convUpdates = array_merge([
@@ -184,11 +186,17 @@ class InboundMessageIngestService
                 ], app(ConversationSeenWatermarkService::class)->staffMessageAttributes($conversation, $message, $now));
 
                 $cmdText = mb_strtolower(trim((string) ($dto->content ?? '')), 'UTF-8');
-                if ($cmdText === '/ai on') {
+                $isOwnerSummoningBot = $dto->senderRole === 'owner'
+                    && $cmdText !== '/ai off'
+                    && $channel->setting('group_enabled') !== false
+                    && $configService->messageMentionsBot($channel, $message);
+
+                if ($cmdText === '/ai on' || $isOwnerSummoningBot) {
                     $convUpdates['ai_paused_until'] = null;
                     if ($conversation->ai_mode === ConversationAiMode::HumanTakeover->value) {
                         $convUpdates['ai_mode'] = ConversationAiMode::AiAuto->value;
                     }
+                    $shouldSummonAiReply = $isOwnerSummoningBot;
                 } elseif ($cmdText === '/ai off') {
                     $convUpdates['ai_mode'] = ConversationAiMode::HumanTakeover->value;
                     $convUpdates['ai_paused_until'] = null;
@@ -217,7 +225,12 @@ class InboundMessageIngestService
 
             $channel->forceFill(['last_webhook_at' => now()])->save();
 
-            return ['message' => $message, 'contact' => $contact, 'conversation' => $conversation];
+            return [
+                'message'              => $message,
+                'contact'              => $contact,
+                'conversation'         => $conversation,
+                'shouldSummonAiReply'  => $shouldSummonAiReply,
+            ];
         });
 
         /** @var ?InboxMessage $message */
@@ -230,13 +243,20 @@ class InboundMessageIngestService
         $contact = $result['contact'];
         /** @var InboxConversation $conversation */
         $conversation = $result['conversation'];
+        $shouldSummonAiReply = (bool) ($result['shouldSummonAiReply'] ?? false);
 
         $this->enrichContactProfileIfMissing($channel, $contact);
 
         if ($dto->isEcho) {
             OutboundMessageSent::dispatch($conversation, $message);
 
-            if ($dto->senderRole === 'owner' && ! empty($conversation->debounce_token)) {
+            if ($shouldSummonAiReply && ! empty($conversation->debounce_token)) {
+                ProcessInboundDebounceJob::dispatch(
+                    $conversation->id,
+                    (string) $conversation->debounce_token,
+                    false,
+                )->delay(now()->addSeconds(app(OmniInboxConfigService::class)->debounceSeconds($channel)));
+            } elseif ($dto->senderRole === 'owner' && ! empty($conversation->debounce_token)) {
                 ProcessInboundDebounceJob::dispatch(
                     $conversation->id,
                     (string) $conversation->debounce_token,
