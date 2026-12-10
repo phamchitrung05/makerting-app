@@ -24,17 +24,17 @@ export const setupGuards = router => {
          */
     if (to.meta.unauthenticatedOnly) {
       if (isLoggedIn)
-        return '/'
+        return { name: 'admin-omni-inbox-chat' }
       else
         return undefined
     }
 
     if (!isLoggedIn) {
       return {
-        name: 'login',
+        name: 'admin-login',
         query: {
           ...to.query,
-          to: to.fullPath !== '/' ? to.path : undefined,
+          to: to.path !== '/admin' ? to.path : undefined,
         },
       }
     }
@@ -42,6 +42,6 @@ export const setupGuards = router => {
     const hasRoutePermissionRule = to.matched.some(route => route.meta?.action && route.meta?.subject)
 
     if (hasRoutePermissionRule && !canNavigate(to) && to.matched.length)
-      return { name: 'not-authorized' }
+      return { name: 'admin-not-authorized' }
   })
 }

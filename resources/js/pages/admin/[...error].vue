@@ -7,7 +7,7 @@ import miscMaskLight from '@images/pages/misc-mask-light.png'
 const authThemeMask = useGenerateImageVariant(miscMaskLight, miscMaskDark)
 
 definePage({
-  alias: '/pages/misc/not-found/:error(.*)',
+  alias: '/admin/pages/misc/not-found/:error(.*)',
   meta: {
     layout: 'blank',
     public: true,
@@ -24,7 +24,7 @@ definePage({
     />
 
     <VBtn
-      to="/"
+      to="/admin"
       class="mb-11"
     >
       Back to Home

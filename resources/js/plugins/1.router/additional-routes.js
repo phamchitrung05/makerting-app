@@ -1,25 +1,27 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Khai báo redirect gốc và route bổ sung cho Vue Router.
+ * CHỨC NĂNG FILE: Khai báo redirect gốc của khu vực Admin và route bổ sung
+ * cho Vue Router (chỉ hoạt động dưới tiền tố `/admin/*`).
  * =====================================================================
  *
  * INPUT/OUTPUT:
- * - redirects: chuyển hướng `/` theo trạng thái đăng nhập về `login` hoặc `admin-omni-inbox-chat`.
- * - routes: mảng route bổ sung (hiện chỉ giữ redirect tương thích).
+ * - redirects: chuyển hướng `/admin` theo trạng thái đăng nhập về `admin-login`
+ *   hoặc `admin-omni-inbox-chat`; giữ redirect tương thích media cũ.
+ * - routes: mảng route bổ sung.
  * =====================================================================
  */
 
 export const redirects = [
   {
-    path: '/',
-    name: 'index',
+    path: '/admin',
+    name: 'admin-index',
     redirect: to => {
       const userData = useCookie('userData')
       const accessToken = useCookie('accessToken')
       const isLoggedIn = !!(userData.value && accessToken.value)
 
       if (!isLoggedIn)
-        return { name: 'login', query: to.query }
+        return { name: 'admin-login', query: to.query }
 
       return { name: 'admin-omni-inbox-chat' }
     },

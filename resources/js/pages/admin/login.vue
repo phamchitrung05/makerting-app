@@ -60,11 +60,16 @@ const login = async () => {
     useCookie('userData').value = userData
     useCookie('accessToken').value = accessToken
 
-    // Redirect to `to` query if exist or redirect to index route
+    // Chuyển hướng về đường dẫn nội bộ `/admin/*` đã yêu cầu hoặc trang chính Admin
+    const rawTarget = route.query.to ? String(route.query.to) : ''
+
+    const safeTarget = rawTarget.startsWith('/admin') && rawTarget !== '/admin/login'
+      ? rawTarget
+      : '/admin'
 
     // ❗ nextTick is required to wait for DOM updates and later redirect
     await nextTick(() => {
-      router.replace(route.query.to ? String(route.query.to) : '/')
+      router.replace(safeTarget)
     })
   } catch (err) {
     console.error(err)
@@ -80,7 +85,7 @@ const onSubmit = () => {
 </script>
 
 <template>
-  <RouterLink to="/">
+  <RouterLink to="/admin">
     <div class="auth-logo d-flex align-center gap-x-3">
       <VNodeRenderer :nodes="themeConfig.app.logo" />
       <h1 class="auth-title">

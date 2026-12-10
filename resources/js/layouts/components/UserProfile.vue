@@ -23,8 +23,8 @@ const logout = async () => {
   // Remove "userData" from cookie
   userData.value = null
 
-  // Redirect to login page
-  await router.push('/login')
+  // Redirect to admin login page
+  await router.push({ name: 'admin-login' })
 
   // ℹ️ We had to remove abilities in then block because if we don't nav menu items mutation is visible while redirecting user to login page
 

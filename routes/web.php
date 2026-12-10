@@ -23,9 +23,16 @@ Route::get('build/{path}', function (string $path) {
 })->where('path', '^(?!assets/|manifest\.json$|\.vite/|hot$).*$');
 
 /*
- * Catch-all SPA Vuexy: trả về view application cho mọi route KHÔNG phải /api.
- * Ngoại trừ prefix api/* để các API route (module) được Laravel xử lý JSON.
+ * Trang chủ Public Website (tách biệt hoàn toàn với hệ thống quản trị /admin).
+ * Không gắn link dẫn sang khu vực quản trị trên giao diện công khai.
  */
-Route::get('{any?}', function () {
+Route::get('/', function () {
+    return view('public.home');
+})->name('public.home');
+
+/*
+ * Catch-all Admin SPA (Vuexy): chỉ phục vụ trong phạm vi /admin và /admin/*.
+ */
+Route::get('admin/{any?}', function () {
     return view('application');
-})->where('any', '^(?!api).*$');
+})->where('any', '.*')->name('admin.spa');

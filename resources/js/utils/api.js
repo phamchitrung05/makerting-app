@@ -40,19 +40,19 @@ function currentToken() {
 }
 
 /*
- * CHỨC NĂNG: Xóa phiên đăng nhập và đẩy người dùng về trang /login.
+ * CHỨC NĂNG: Xóa phiên đăng nhập và đẩy người dùng về trang `/admin/login`.
  * INPUT: fullPath hiện tại để gắn vào query `to` quay lại sau khi login.
  * OUTPUT: không (điều hướng router).
- * SIDE EFFECT: xóa 2 cookie auth + chuyển route sang { name: 'login' }.
+ * SIDE EFFECT: xóa 2 cookie auth + chuyển route sang { name: 'admin-login' }.
  */
 function forceLogout(toPath) {
   useCookie(ACCESS_TOKEN_KEY).value = null
   useCookie(USER_DATA_KEY).value = null
 
-  if (router && router.currentRoute.value.name !== 'login') {
+  if (router && router.currentRoute.value.name !== 'admin-login') {
     router.push({
-      name: 'login',
-      query: { to: toPath !== '/' ? toPath : undefined },
+      name: 'admin-login',
+      query: { to: toPath && toPath !== '/admin' ? toPath : undefined },
     })
   }
 }

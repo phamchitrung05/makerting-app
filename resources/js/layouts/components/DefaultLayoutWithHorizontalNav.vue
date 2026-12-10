@@ -19,7 +19,7 @@ import { VNodeRenderer } from '@layouts/components/VNodeRenderer'
     <!-- 👉 navbar -->
     <template #navbar>
       <RouterLink
-        to="/"
+        to="/admin"
         class="app-logo d-flex align-center gap-x-3"
       >
         <VNodeRenderer :nodes="themeConfig.app.logo" />

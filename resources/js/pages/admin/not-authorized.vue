@@ -5,7 +5,7 @@ import miscMaskLight from '@images/pages/misc-mask-light.png'
 import { useGenerateImageVariant } from '@core/composable/useGenerateImageVariant'
 
 definePage({
-  alias: '/pages/misc/not-authorized',
+  alias: '/admin/pages/misc/not-authorized',
   meta: {
     layout: 'blank',
     public: true,
@@ -25,7 +25,7 @@ const authThemeMask = useGenerateImageVariant(miscMaskLight, miscMaskDark)
 
     <VBtn
       class="mb-11"
-      to="/"
+      to="/admin"
     >
       Back To Home
     </VBtn>
