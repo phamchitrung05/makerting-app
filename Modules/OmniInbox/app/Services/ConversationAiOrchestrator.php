@@ -16,6 +16,7 @@ use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
+use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
@@ -172,6 +173,27 @@ class ConversationAiOrchestrator
             ], static fn ($v): bool => $v !== null),
         );
 
+        $replyWindowOpen = true;
+        $replyWindowReason = null;
+        $driver = $this->drivers->supports((string) $channel->platform)
+            ? $this->drivers->forChannel($channel)
+            : null;
+
+        if ($driver !== null) {
+            $window = $driver->checkReplyWindow($channel, $conversation);
+            $replyWindowOpen = $window->canSendFreeReply;
+            $replyWindowReason = $window->reason;
+        }
+
+        // Bật bong bóng 3 chấm (`typing_on`) trên máy khách khi AI sắp tự động trả lời.
+        if (! $forceDraftOnly
+            && $conversation->ai_mode === ConversationAiMode::AiAuto->value
+            && $replyWindowOpen
+            && $driver instanceof TypingIndicatorDriverContract
+        ) {
+            $driver->sendTypingIndicator($channel, $conversation, 'typing_on');
+        }
+
         $result = $this->runner->runSync(new AgentRunInputDto(
             agentCodeOrId: $presetCode,
             prompt: $prompt,
@@ -189,14 +211,6 @@ class ConversationAiOrchestrator
                     $mediaService->attachAsset($conversation, (int) $att['media_asset_id'], 'ai_design');
                 }
             }
-        }
-
-        $replyWindowOpen = true;
-        $replyWindowReason = null;
-        if ($this->drivers->supports((string) $channel->platform)) {
-            $window = $this->drivers->forChannel($channel)->checkReplyWindow($channel, $conversation);
-            $replyWindowOpen = $window->canSendFreeReply;
-            $replyWindowReason = $window->reason;
         }
 
         $shouldAutoSend = ! $forceDraftOnly
@@ -225,12 +239,13 @@ class ConversationAiOrchestrator
             ]);
 
             $preview = $replyText !== '' ? Str::limit($replyText, 280) : '[AI đã gửi hình ảnh]';
+            // Không xóa `unread_count` hay đẩy `staff_last_seen_message_id` khi AI Auto tự trả lời
+            // để nhân viên quay lại vẫn thấy đoạn trao đổi giữa khách và AI là phần chưa xem.
             $conversation->forceFill([
                 'pending_ai_draft_text'      => null,
                 'pending_ai_draft_meta_json' => null,
                 'last_message_preview'       => $preview,
                 'last_message_at'            => $now,
-                'unread_count'               => 0,
             ])->save();
 
             SendOutboundMessageJob::dispatch($outbound->id);
@@ -394,8 +409,22 @@ class ConversationAiOrchestrator
             '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
+        $instructionLines = [];
         if ($globalNotes = $this->config->globalSalesInstructions()) {
-            $sections[] = "## 2. CHỈ DẪN BÁN HÀNG CHUNG TỪ HỆ THỐNG\n{$globalNotes}";
+            $instructionLines[] = $globalNotes;
+        }
+
+        $specialCases = $this->config->specialCaseScenarios();
+        if ($specialCases !== []) {
+            $instructionLines[] = '### Tình huống đặc biệt (áp dụng khi đúng ngữ cảnh hội thoại)';
+            foreach ($specialCases as $case) {
+                $cond = $case['condition'] !== '' ? " (Khi: {$case['condition']})" : '';
+                $instructionLines[] = "- **{$case['title']}**{$cond}: Dựa theo hướng dẫn sau để diễn đạt linh hoạt cho khớp văn phong: \"{$case['guidance']}\"";
+            }
+        }
+
+        if ($instructionLines !== []) {
+            $sections[] = "## 2. CHỈ DẪN BÁN HÀNG CHUNG & KỊCH BẢN ĐẶC BIỆT\n" . implode("\n", $instructionLines);
         }
 
         if ($writingProfile !== null) {
@@ -462,7 +491,19 @@ class ConversationAiOrchestrator
             ? ' Nếu khách có nhắn hoặc cập nhật SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.'
             : '';
 
-        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
+        $isFirstOutboundReply = ! $conversation->messages()
+            ->where('direction', MessageDirection::Outbound->value)
+            ->exists();
+        $firstGreeting = $this->config->firstReplyGreeting($channel);
+
+        $greetingHint = '';
+        if ($firstGreeting !== null) {
+            $greetingHint = $isFirstOutboundReply
+                ? " Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\", sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
+                : ' Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
+        }
+
+        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
 
         return implode("\n\n", $sections);
     }

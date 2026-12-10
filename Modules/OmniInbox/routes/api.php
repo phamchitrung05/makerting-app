@@ -56,6 +56,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
 
     Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');
     Route::get('conversations/{conversation}', [ConversationController::class, 'show'])->name('conversations.show');
+    Route::post('conversations/{conversation}/mark-seen', [ConversationController::class, 'markSeen'])
+        ->name('conversations.mark-seen');
     Route::patch('conversations/{conversation}', [ConversationController::class, 'update'])->name('conversations.update');
     Route::post('conversations/{conversation}/messages', [ConversationController::class, 'sendMessage'])
         ->name('conversations.messages.store');

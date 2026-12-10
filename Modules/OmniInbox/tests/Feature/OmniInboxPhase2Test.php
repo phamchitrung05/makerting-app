@@ -1119,4 +1119,206 @@ class OmniInboxPhase2Test extends TestCase
                 && in_array($zaloConv->id, $threadIds, true);
         });
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng AI bật `typing_on` sang Messenger trước khi phản hồi tự động và bỏ qua lỗi `typing_on` an toàn.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_facebook_orchestrator_sends_typing_on_before_auto_reply_and_ignores_typing_failures(): void
+    {
+        $admin = $this->adminUser();
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'fb-typing-test',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_TYPING',
+            'name'                => 'FB Typing Channel',
+            'default_ai_mode'     => ConversationAiMode::AiDraft->value,
+            'created_by'          => $admin->id,
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($channel, [
+            'page_access_token' => 'PAGE_TOK_TYPING',
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_TYPE',
+            'display_name'     => 'Khách Typing Test',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinutes(3),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'content'         => 'Báo giá in namecard giúp mình nhé',
+            'sent_at'         => now()->subMinutes(3),
+        ]);
+
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->times(3)
+            ->andReturn(new AgentRunResultDto(
+                executionId: 'exec-typing',
+                agentId: 1,
+                agentCode: 'sales_consultant',
+                conversationId: null,
+                text: 'Dạ namecard 300gsm cán mờ 5 hộp giá 180k ạ!',
+                aiRunId: 'run-typing',
+            ));
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/me/messages*' => Http::sequence()
+                ->push(['error' => ['message' => 'Temp typing error']], 500)
+                ->push(['recipient_id' => 'PSID_TYPE', 'message_id' => 'm_typing_ok_1'], 200),
+        ]);
+
+        /** @var ConversationAiOrchestrator $orchestrator */
+        $orchestrator = app(ConversationAiOrchestrator::class);
+
+        // 1. Chế độ ai_draft -> không gửi typing_on ra máy khách.
+        $orchestrator->handleConversation($conv->id);
+        Http::assertNothingSent();
+
+        // 2. Chế độ ai_auto trong 24h -> gọi typing_on trước rồi mới gửi tin nhắn (kể cả typing_on trả 500 vẫn không gãy luồng gửi).
+        $conv->forceFill(['ai_mode' => ConversationAiMode::AiAuto->value])->save();
+        $resAuto = $orchestrator->handleConversation($conv->id);
+
+        $this->assertSame('auto_sent', $resAuto['status']);
+        $this->assertDatabaseHas('inbox_messages', [
+            'id'                  => $resAuto['message_id'],
+            'delivery_status'     => MessageDeliveryStatus::Sent->value,
+            'external_message_id' => 'm_typing_ok_1',
+        ]);
+
+        $sentPayloads = [];
+        Http::assertSent(function (\Illuminate\Http\Client\Request $req) use (&$sentPayloads): bool {
+            $sentPayloads[] = $req->data();
+
+            return str_contains($req->url(), '/me/messages');
+        });
+
+        $this->assertCount(2, $sentPayloads);
+        $this->assertSame('PSID_TYPE', $sentPayloads[0]['recipient']['id'] ?? null);
+        $this->assertSame('typing_on', $sentPayloads[0]['sender_action'] ?? null);
+        $this->assertSame('Dạ namecard 300gsm cán mờ 5 hộp giá 180k ạ!', $sentPayloads[1]['message']['text'] ?? null);
+
+        // 3. Quá 24h -> không gửi thêm typing_on (tổng số request vẫn giữ nguyên 2).
+        $conv->forceFill(['last_customer_message_at' => now()->subHours(30)])->save();
+        $resExpired = $orchestrator->handleConversation($conv->id);
+        $this->assertSame('draft_saved', $resExpired['status']);
+        Http::assertSentCount(2);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng lưu & tiêm `first_reply_greeting` (chỉ lượt đầu) và `special_case_scenarios` từ Settings.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_omni_inbox_settings_first_greeting_and_special_scenarios_inject_into_prompt_on_first_turn_only(): void
+    {
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin, ['*']);
+
+        $getRes = $this->getJson('/api/v1/admin/settings/omni_inbox')->assertOk();
+        $version = (int) $getRes->json('data.version');
+
+        $this->putJson('/api/v1/admin/settings/omni_inbox', [
+            'expected_version' => $version,
+            'values'           => [
+                'first_reply_greeting'   => 'Xin chào bạn, mình là trợ lý tư vấn của {channel_name}, mình có thể giúp gì cho bạn?',
+                'special_case_scenarios' => [
+                    [
+                        'title'     => 'Khách cần in gấp',
+                        'condition' => 'Khi khách hỏi lấy hàng trong ngày',
+                        'guidance'  => 'Báo hỗ trợ in nhanh và xin kích thước + số lượng.',
+                        'is_active' => true,
+                    ],
+                    [
+                        'title'     => 'Tình huống đã tắt',
+                        'condition' => 'Không bao giờ dùng',
+                        'guidance'  => 'Nội dung bị tắt không được đưa vào prompt.',
+                        'is_active' => false,
+                    ],
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.values.first_reply_greeting', 'Xin chào bạn, mình là trợ lý tư vấn của {channel_name}, mình có thể giúp gì cho bạn?')
+            ->assertJsonCount(2, 'data.values.special_case_scenarios');
+
+        $channel = InboxChannel::query()->create([
+            'code'     => 'fb-greeting-test',
+            'platform' => InboxPlatform::FacebookMessenger->value,
+            'name'     => 'Malibu In Ấn',
+        ]);
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_GREET',
+            'display_name'     => 'Khách Mới',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now(),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'content'         => 'Chào shop, bên mình in túi giấy lấy gấp trong ngày được không?',
+            'sent_at'         => now()->subMinutes(2),
+        ]);
+
+        $capturedPrompts = [];
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->twice()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedPrompts): AgentRunResultDto {
+                $capturedPrompts[] = $input->prompt;
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-greet-' . count($capturedPrompts),
+                    agentId: 1,
+                    agentCode: (string) $input->agentCodeOrId,
+                    conversationId: null,
+                    text: 'Dạ bên mình có hỗ trợ in nhanh ạ!',
+                    aiRunId: 'run-greet-' . count($capturedPrompts),
+                );
+            });
+
+        /** @var ConversationAiOrchestrator $orchestrator */
+        $orchestrator = app(ConversationAiOrchestrator::class);
+
+        // Lượt 1 (chưa có tin outbound): prompt chứa lời chào thay {channel_name} và kịch bản đang bật.
+        $orchestrator->handleConversation($conv->id);
+        $this->assertStringContainsString('Xin chào bạn, mình là trợ lý tư vấn của Malibu In Ấn, mình có thể giúp gì cho bạn?', $capturedPrompts[0]);
+        $this->assertStringContainsString('lượt phản hồi ĐẦU TIÊN', $capturedPrompts[0]);
+        $this->assertStringContainsString('Khách cần in gấp', $capturedPrompts[0]);
+        $this->assertStringNotContainsString('Tình huống đã tắt', $capturedPrompts[0]);
+
+        // Sau khi shop đã có 1 tin outbound, lượt 2 không tiêm lại câu chào mở đầu nữa.
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Outbound->value,
+            'sender_type'     => MessageSenderType::Staff->value,
+            'content'         => 'Dạ chào bạn, bên mình có hỗ trợ in nhanh ạ.',
+            'sent_at'         => now()->subMinute(),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'content'         => 'Cho mình xin bảng giá nhé',
+            'sent_at'         => now(),
+        ]);
+
+        $orchestrator->handleConversation($conv->id);
+        $this->assertStringNotContainsString('Xin chào bạn, mình là trợ lý tư vấn của Malibu In Ấn', $capturedPrompts[1]);
+        $this->assertStringContainsString('không lặp lại lời chào giới thiệu bản thân', $capturedPrompts[1]);
+    }
 }

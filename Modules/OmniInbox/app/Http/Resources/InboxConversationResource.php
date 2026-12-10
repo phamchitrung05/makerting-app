@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Services\ConversationGroupingService;
+use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
@@ -55,6 +56,13 @@ class InboxConversationResource extends JsonResource
         $mergedGroupKey = $this->merged_group_key
             ?? ($phoneNormalized !== '' ? 'phone:' . $phoneNormalized : 'conv:' . $this->id);
 
+        $rawUnseenSinceCheckpoint = $this->resource->getAttribute('unseen_since_checkpoint_count');
+        $unseenSinceCheckpoint = $rawUnseenSinceCheckpoint !== null
+            ? (int) $rawUnseenSinceCheckpoint
+            : ($this->relationLoaded('messages')
+                ? app(ConversationSeenWatermarkService::class)->countUnseenSinceCheckpoint($this->resource)
+                : 0);
+
         return [
             'id'                           => $this->id,
             'inbox_channel_id'             => $this->inbox_channel_id,
@@ -74,6 +82,9 @@ class InboxConversationResource extends JsonResource
             'last_message_preview'         => $this->last_message_preview,
             'last_message_at'              => $this->last_message_at?->toIso8601String(),
             'last_customer_message_at'     => $this->last_customer_message_at?->toIso8601String(),
+            'staff_last_seen_message_id'   => $this->staff_last_seen_message_id !== null ? (int) $this->staff_last_seen_message_id : null,
+            'staff_last_seen_at'           => $this->staff_last_seen_at?->toIso8601String(),
+            'unseen_since_checkpoint_count' => $unseenSinceCheckpoint,
             'pending_ai_draft_text'        => $this->pending_ai_draft_text,
             'pending_ai_draft_meta_json'   => $this->pending_ai_draft_meta_json,
             'context_json'             => $this->context_json ?? [],

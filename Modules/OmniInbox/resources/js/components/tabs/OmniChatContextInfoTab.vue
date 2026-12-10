@@ -3,11 +3,10 @@
   CHỨC NĂNG FILE: Tab "Thông tin" bên trong cột ngữ cảnh `OmniChatContextSidebar.vue`.
   =====================================================================
 
-  Gồm 4 khối phân tách bằng `<VDivider />` bên trong `PerfectScrollbar`:
+  Gồm 3 khối phân tách bằng `<VDivider />` bên trong `PerfectScrollbar`:
   1. Thông tin CRM khách hàng, chỉnh sửa nhanh, Tags, Cảm xúc & Trạng thái.
-  2. AI Assistant (Tóm tắt hội thoại, Đề xuất hành động, Gợi ý trả lời).
-  3. Sub-tabs Ghi chú nội bộ / Lịch sử / Công việc.
-  4. Chỉ số hội thoại.
+  2. Khối 4 tab: AI Assistant, Công việc, Ghi chú nội bộ, Lịch sử.
+  3. Chỉ số hội thoại.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - toggleContactEdit() / submitContactEdit(): Bật & lưu form CRM nhanh.
@@ -16,9 +15,9 @@
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : `conversation`, `customerTags`, `customerStatus`, `aiSummary`,
-  `aiNextActions`, `aiSmartReplies`, `internalTasks`, `interactionHistory`, `metrics`.
+  `aiNextActions`, `internalTasks`, `interactionHistory`, `metrics`.
   - OUTPUT: Emit `update:customerStatus`, `addTag`, `saveContact`,
-  `useSmartReply`, `addTask`, `toggleTask`.
+  `addTask`, `toggleTask`.
   =====================================================================
 -->
 <script setup>
@@ -46,10 +45,6 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
-  aiSmartReplies: {
-    type: Array,
-    default: () => [],
-  },
   internalTasks: {
     type: Array,
     default: () => [],
@@ -62,13 +57,17 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  markingSeen: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits([
   'update:customerStatus',
   'addTag',
   'saveContact',
-  'useSmartReply',
+  'markSeen',
   'addTask',
   'toggleTask',
 ])
@@ -81,7 +80,7 @@ const customerStatusItems = [
 ]
 
 const sidebarScrollRef = ref(null)
-const rightNoteTab = ref('notes')
+const rightNoteTab = ref('ai')
 const newInternalNote = ref('')
 const editingContact = ref(false)
 const addingTag = ref(false)
@@ -437,120 +436,31 @@ defineExpose({
 
     <VDivider />
 
-    <!-- Khối 2: AI Assistant -->
-    <div class="pa-5">
-      <div class="d-flex justify-space-between align-center mb-4">
-        <div class="d-flex align-center gap-2">
-          <VIcon
-            icon="tabler-sparkles"
-            color="primary"
-            size="18"
-          />
-          <span class="text-subtitle-1 font-weight-medium text-high-emphasis">
-            AI Assistant
-          </span>
-        </div>
-
-        <VChip
-          size="small"
-          color="primary"
-          variant="tonal"
-          label
-          prepend-icon="tabler-wand"
-        >
-          Tóm tắt &amp; gợi ý
-        </VChip>
-      </div>
-
-      <div class="mb-3">
-        <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-1">
-          <VIcon
-            icon="tabler-file-text"
-            size="16"
-            color="primary"
-          />
-          <span>Tóm tắt hội thoại</span>
-        </div>
-        <div class="text-body-2 text-medium-emphasis">
-          {{ aiSummary }}
-        </div>
-      </div>
-
-      <div class="mb-4">
-        <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-2">
-          <VIcon
-            icon="tabler-bulb"
-            size="16"
-            color="primary"
-          />
-          <span>Đề xuất hành động tiếp theo</span>
-        </div>
-        <div class="d-flex flex-column gap-2 text-body-2 text-medium-emphasis">
-          <div
-            v-for="(action, idx) in aiNextActions"
-            :key="idx"
-            class="d-flex align-start gap-2"
-          >
-            <VIcon
-              icon="tabler-circle-check"
-              size="16"
-              color="success"
-              class="mt-1 flex-shrink-0"
-            />
-            <span>{{ action }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="pt-3 border-t">
-        <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-3">
-          <VIcon
-            icon="tabler-message-bolt"
-            size="16"
-            color="primary"
-          />
-          <span>Gợi ý trả lời thông minh</span>
-        </div>
-
-        <div class="d-flex flex-column gap-2">
-          <div
-            v-for="(reply, rIdx) in aiSmartReplies"
-            :key="rIdx"
-            class="px-3 py-2 rounded border d-flex align-center justify-space-between gap-2 omni-soft-panel"
-          >
-            <div class="d-flex align-center gap-2 text-truncate text-body-2 text-high-emphasis min-w-0">
-              <VIcon
-                icon="tabler-file-description"
-                size="16"
-                color="primary"
-                class="flex-shrink-0"
-              />
-              <span class="text-truncate">{{ reply.preview }}</span>
-            </div>
-
-            <VBtn
-              variant="tonal"
-              color="primary"
-              size="small"
-              class="flex-shrink-0"
-              @click="emit('useSmartReply', reply)"
-            >
-              Dùng
-            </VBtn>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <VDivider />
-
-    <!-- Khối 3: Ghi chú nội bộ / Lịch sử / Công việc -->
+    <!-- Khối 2: 4 Tab (AI Assistant / Công việc / Ghi chú nội bộ / Lịch sử) -->
     <div class="pa-5">
       <VTabs
         v-model="rightNoteTab"
         color="primary"
-        class="mb-4"
+        density="compact"
+        show-arrows
+        class="omni-info-subtabs mb-4"
       >
+        <VTab value="ai">
+          <VIcon
+            icon="tabler-sparkles"
+            size="16"
+            class="me-1"
+          />
+          AI Assistant
+        </VTab>
+        <VTab value="tasks">
+          <VIcon
+            icon="tabler-checklist"
+            size="16"
+            class="me-1"
+          />
+          Công việc
+        </VTab>
         <VTab value="notes">
           <VIcon
             icon="tabler-note"
@@ -567,25 +477,125 @@ defineExpose({
           />
           Lịch sử
         </VTab>
-        <VTab value="tasks">
-          <VIcon
-            icon="tabler-checklist"
-            size="16"
-            class="me-1"
-          />
-          Công việc
-        </VTab>
       </VTabs>
 
       <VWindow
         v-model="rightNoteTab"
+        :touch="false"
         class="disable-tab-transition"
       >
-        <VWindowItem value="notes">
+        <VWindowItem value="ai">
+          <div class="d-flex justify-space-between align-center gap-2 mb-3">
+            <div class="d-flex align-center gap-2">
+              <VIcon
+                icon="tabler-sparkles"
+                color="primary"
+                size="18"
+              />
+              <span class="text-subtitle-1 font-weight-medium text-high-emphasis">
+                AI Assistant
+              </span>
+            </div>
+
+            <VChip
+              size="small"
+              color="primary"
+              variant="tonal"
+              label
+              prepend-icon="tabler-wand"
+            >
+              Tóm tắt &amp; gợi ý
+            </VChip>
+          </div>
+
+          <div
+            v-if="conversation.unseenSinceCheckpointCount > 0 || conversation.staffLastSeenTimeLabel"
+            class="d-flex flex-wrap align-center justify-space-between gap-2 pa-2 rounded border omni-soft-panel mb-4"
+          >
+            <VChip
+              v-if="conversation.unseenSinceCheckpointCount > 0"
+              size="x-small"
+              color="warning"
+              variant="tonal"
+              label
+              prepend-icon="tabler-bookmark"
+            >
+              Chưa xem • {{ conversation.unseenSinceCheckpointCount }} tin mới
+            </VChip>
+            <VChip
+              v-else
+              size="x-small"
+              color="success"
+              variant="tonal"
+              label
+              prepend-icon="tabler-checks"
+            >
+              Đã xem • {{ conversation.staffLastSeenTimeLabel }}
+            </VChip>
+
+            <VBtn
+              v-if="conversation.unseenSinceCheckpointCount > 0"
+              size="x-small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="tabler-check"
+              :loading="markingSeen"
+              @click="emit('markSeen')"
+            >
+              Đánh dấu đã xem
+            </VBtn>
+          </div>
+
+          <div class="mb-4">
+            <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-1">
+              <VIcon
+                icon="tabler-file-text"
+                size="16"
+                color="primary"
+              />
+              <span>Tóm tắt hội thoại</span>
+            </div>
+            <div class="text-body-2 text-medium-emphasis">
+              {{ aiSummary }}
+            </div>
+          </div>
+
+          <div>
+            <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-2">
+              <VIcon
+                icon="tabler-bulb"
+                size="16"
+                color="primary"
+              />
+              <span>Đề xuất hành động tiếp theo</span>
+            </div>
+            <div class="d-flex flex-column gap-2 text-body-2 text-medium-emphasis">
+              <div
+                v-for="(action, idx) in aiNextActions"
+                :key="idx"
+                class="d-flex align-start gap-2"
+              >
+                <VIcon
+                  icon="tabler-circle-check"
+                  size="16"
+                  color="success"
+                  class="mt-1 flex-shrink-0"
+                />
+                <span>{{ action }}</span>
+              </div>
+            </div>
+          </div>
+        </VWindowItem>
+
+        <VWindowItem value="tasks">
+          <div class="text-body-2 text-medium-emphasis mb-3">
+            Đang có <strong class="text-high-emphasis">{{ internalTasks.filter(t => !t.done).length }} công việc</strong> cần hoàn thành cho khách hàng {{ conversation.name }}.
+          </div>
+
           <VForm @submit.prevent="submitTask">
             <AppTextField
               v-model="newInternalNote"
-              placeholder="Thêm ghi chú nội bộ (chỉ team nhìn thấy)..."
+              placeholder="Thêm công việc cho hội thoại..."
               class="mb-3"
             />
           </VForm>
@@ -619,6 +629,12 @@ defineExpose({
           </div>
         </VWindowItem>
 
+        <VWindowItem value="notes">
+          <div class="text-body-2 text-medium-emphasis">
+            Chưa có ghi chú nội bộ cho khách hàng {{ conversation.name }}.
+          </div>
+        </VWindowItem>
+
         <VWindowItem value="history">
           <div class="d-flex flex-column gap-2 text-body-2 text-medium-emphasis">
             <div
@@ -627,12 +643,6 @@ defineExpose({
             >
               • <strong class="text-high-emphasis">{{ item.time }}:</strong> {{ item.text }}
             </div>
-          </div>
-        </VWindowItem>
-
-        <VWindowItem value="tasks">
-          <div class="text-body-2 text-medium-emphasis">
-            Đang có <strong class="text-high-emphasis">{{ internalTasks.filter(t => !t.done).length }} công việc</strong> cần hoàn thành cho khách hàng {{ conversation.name }}.
           </div>
         </VWindowItem>
       </VWindow>
@@ -706,6 +716,12 @@ defineExpose({
 .omni-sentiment-box {
   background-color: rgba(var(--v-theme-success), 0.08);
   border-color: rgba(var(--v-theme-success), 0.28) !important;
+}
+
+.omni-info-subtabs :deep(.v-tab) {
+  min-inline-size: auto;
+  padding-inline: 10px;
+  font-size: 0.8125rem;
 }
 
 .min-w-0 {

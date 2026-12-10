@@ -14,6 +14,7 @@ use Modules\OmniInbox\Http\Resources\InboxMessageResource;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationGroupingService;
+use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 use Throwable;
 
 /**
@@ -42,6 +43,7 @@ class BroadcastOmniInboxRealtime
             $conversation = $event->conversation->fresh(['channel', 'contact', 'tags']) ?? $event->conversation;
             $conversation->loadMissing(['channel', 'contact', 'tags']);
             app(ConversationGroupingService::class)->attachGroupMetadata($conversation);
+            app(ConversationSeenWatermarkService::class)->attachUnseenCounts([$conversation]);
 
             $message = null;
             if ($event instanceof InboundMessageReceived || $event instanceof OutboundMessageSent) {

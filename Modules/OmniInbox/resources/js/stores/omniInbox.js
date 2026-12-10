@@ -51,6 +51,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const activeConversation = ref(null)
   const activeLoading = ref(false)
   const sending = ref(false)
+  const markingSeen = ref(false)
   const aiGenerating = ref(false)
   const conversationMedia = ref({ items: [], counts: { all: 0, ai: 0, staff: 0, customer: 0 } })
   const conversationMediaLoading = ref(false)
@@ -215,7 +216,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     if (!opts.silent)
       activeLoading.value = true
     try {
-      const detail = await omniInboxApi.showConversation(id, { signal: opts.signal })
+      const detail = await omniInboxApi.showConversation(id, {
+        signal: opts.signal,
+        markSeen: opts.markSeen,
+      })
 
       activeConversation.value = detail
       if (detail?.id) {
@@ -240,6 +244,23 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     } finally {
       if (!opts.silent)
         activeLoading.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Đánh dấu nhân viên đã xem hội thoại tới tin mới nhất (đẩy `staff_last_seen_message_id`).
+   * INPUT: id (number), upToMessageId (number|null). OUTPUT: Promise<Object>.
+   */
+  async function markConversationSeen(id, upToMessageId = null) {
+    markingSeen.value = true
+    try {
+      const updated = await omniInboxApi.markConversationSeen(id, upToMessageId)
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      markingSeen.value = false
     }
   }
 
@@ -583,6 +604,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     activeConversation,
     activeLoading,
     sending,
+    markingSeen,
     aiGenerating,
     conversationMedia,
     conversationMediaLoading,
@@ -598,6 +620,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     refreshChannelToken,
     fetchConversations,
     fetchConversation,
+    markConversationSeen,
     updateConversation,
     sendMessage,
     retryMessage,

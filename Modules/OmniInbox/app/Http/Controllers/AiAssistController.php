@@ -20,6 +20,7 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
 use Modules\OmniInbox\Services\ConversationMediaService;
+use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 
 /**
  * =====================================================================
@@ -44,11 +45,13 @@ use Modules\OmniInbox\Services\ConversationMediaService;
 class AiAssistController extends Controller
 {
     /**
-     * CHỨC NĂNG: Khởi tạo controller với ConversationAiOrchestrator.
-     * INPUT: ConversationAiOrchestrator $orchestrator. OUTPUT: instance controller.
+     * CHỨC NĂNG: Khởi tạo controller với ConversationAiOrchestrator và ConversationSeenWatermarkService.
+     * INPUT: ConversationAiOrchestrator $orchestrator, ConversationSeenWatermarkService $seenWatermark.
+     * OUTPUT: instance controller.
      */
     public function __construct(
         protected readonly ConversationAiOrchestrator $orchestrator,
+        protected readonly ConversationSeenWatermarkService $seenWatermark,
     ) {}
 
     /**
@@ -174,14 +177,14 @@ class AiAssistController extends Controller
             ]);
 
             $preview = $finalText !== '' ? Str::limit($finalText, 280) : '[Đã gửi hình ảnh từ AI]';
-            $conversation->forceFill([
+            $conversation->forceFill(array_merge([
                 'pending_ai_draft_text'      => null,
                 'pending_ai_draft_meta_json' => null,
                 'unread_count'               => 0,
                 'needs_human_attention'      => false,
                 'last_message_preview'       => $preview,
                 'last_message_at'            => $now,
-            ])->save();
+            ], $this->seenWatermark->staffMessageAttributes($conversation, $msg, $now)))->save();
 
             SendOutboundMessageJob::dispatch($msg->id);
 

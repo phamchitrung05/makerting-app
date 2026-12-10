@@ -11,7 +11,7 @@
  * - options(): lấy enum cấu hình, danh sách WritingProfile, VisualStyle, AI Agents & defaults.
  * - listChannels() / createChannel() / updateChannel() / deleteChannel() / testChannel(): CRUD & test kênh.
  * - oauthRedirect(id) / refreshChannelToken(id): ủy quyền OAuth v4 & làm mới Access Token.
- * - listConversations() / showConversation() / updateConversation(): Live Chat hội thoại.
+ * - listConversations() / showConversation() / markConversationSeen() / updateConversation(): Live Chat hội thoại.
  * - sendMessage() / retryMessage(): gửi tin nhắn nhân viên và gửi lại tin lỗi.
  * - generateAiDraft() / approveAiDraft() / discardAiDraft(): tạo, duyệt và hủy nháp AI.
  *
@@ -20,6 +20,7 @@
  * - OUTPUT: Promise dữ liệu đã unwrap bởi `$api` (nếu lỗi ném HTTP/validation error).
  * =====================================================================
  */
+/* eslint-disable camelcase */
 import { $api } from '@/utils/api'
 
 const BASE = '/v1/admin/omni-inbox'
@@ -118,12 +119,29 @@ export const omniInboxApi = {
   },
 
   /**
-   * CHỨC NĂNG: Lấy chi tiết một hội thoại (kèm tin nhắn, reply_window, CRM) và reset unread_count.
-   * INPUT: id (number), opts ({ signal?: AbortSignal }). OUTPUT: Promise<Object>.
+   * CHỨC NĂNG: Lấy chi tiết một hội thoại (kèm tin nhắn, reply_window, CRM).
+   * Truyền `markSeen: false` khi polling ngầm để không làm dịch dấu kẹp `staff_last_seen_message_id`.
+   * INPUT: id (number), opts ({ signal?: AbortSignal, markSeen?: boolean }). OUTPUT: Promise<Object>.
    */
   showConversation(id, opts = {}) {
+    const params = opts.markSeen === undefined
+      ? undefined
+      : { mark_seen: opts.markSeen ? 1 : 0 }
+
     return $api(`${BASE}/conversations/${id}`, {
+      params,
       signal: opts.signal,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Xác nhận nhân viên đã xem hội thoại tới tin nhắn mới nhất (tiến dấu kẹp `staff_last_seen_message_id`).
+   * INPUT: id (number), upToMessageId (number|null). OUTPUT: Promise<Object>.
+   */
+  markConversationSeen(id, upToMessageId = null) {
+    return $api(`${BASE}/conversations/${id}/mark-seen`, {
+      method: 'POST',
+      body: upToMessageId ? { up_to_message_id: upToMessageId } : {},
     })
   },
 

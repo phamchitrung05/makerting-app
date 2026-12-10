@@ -7,14 +7,15 @@
   - Writing Style & Visual Style mặc định (kế thừa 3 tầng).
   - Chế độ AI mặc định, AI Agent Preset, chỉ dẫn bán hàng chung.
   - Tham số debounce, tạm dừng AI khi nhân viên chat, lịch sử chat,
-    bật/tắt tự sinh ảnh mockup, rate limit và cảnh báo TaskCenter.
+  bật/tắt tự sinh ảnh mockup, rate limit và cảnh báo TaskCenter.
   =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { omniInboxApi } from '@modules/OmniInbox/resources/js/services/omniInboxApi'
 import { useSettingsGroup } from '../../composables/useSettingsGroup'
+import OmniInboxScenariosTab from './OmniInboxScenariosTab.vue'
 
 defineProps({
   showSaveButton: {
@@ -34,13 +35,19 @@ const {
   save,
 } = useSettingsGroup('omni_inbox')
 
-const optionsLoading = ref(false)
+const activeSubTab = shallowRef('general')
+const optionsLoading = shallowRef(false)
+
 const optionsData = ref({
   writing_profiles: [],
   visual_styles: [],
   ai_modes: [],
   ai_agents: [],
 })
+
+const activeScenarioCount = computed(() =>
+  (form.value.special_case_scenarios || []).filter(s => s && s.is_active !== false).length,
+)
 
 const writingProfileItems = computed(() => [
   { title: '— Chưa chọn mặc định —', value: null },
@@ -103,11 +110,18 @@ async function fetchOptions() {
   }
 }
 
+async function saveSettings() {
+  if (!Array.isArray(form.value.special_case_scenarios))
+    form.value.special_case_scenarios = []
+
+  return save()
+}
+
 onMounted(async () => {
   await Promise.allSettled([load(), fetchOptions()])
 })
 
-defineExpose({ saveSettings: save })
+defineExpose({ saveSettings })
 </script>
 
 <template>
@@ -130,203 +144,255 @@ defineExpose({ saveSettings: save })
       </template>
     </VAlert>
 
-    <VCard
-      title="Phong cách & AI Mặc định (OmniInbox)"
-      subtitle="Giá trị mặc định toàn hệ thống cho mọi kênh và hội thoại mới nếu không bị ghi đè riêng."
-      :loading="loading || optionsLoading"
+    <VTabs
+      v-model="activeSubTab"
+      color="primary"
+      class="v-tabs-pill"
     >
-      <VCardText>
-        <VRow>
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppSelect
-              v-model="form.default_writing_profile_id"
-              label="Writing Style mặc định"
-              :items="writingProfileItems"
-              item-title="title"
-              item-value="value"
-              clearable
-              :error-messages="errors.default_writing_profile_id"
-              hint="AI dùng văn phong này khi soạn nháp/trả lời nếu kênh & hội thoại không chọn riêng."
-              persistent-hint
-            />
-          </VCol>
+      <VTab value="general">
+        <VIcon
+          icon="tabler-adjustments"
+          size="18"
+          class="me-2"
+        />
+        Cấu hình chung &amp; Vận hành
+      </VTab>
 
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppSelect
-              v-model="form.default_visual_style_id"
-              label="Visual Style mặc định"
-              :items="visualStyleItems"
-              item-title="title"
-              item-value="value"
-              clearable
-              :error-messages="errors.default_visual_style_id"
-              hint="Dùng làm phong cách chuẩn khi AI tạo ảnh mockup / concept minh họa cho khách."
-              persistent-hint
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppSelect
-              v-model="form.default_ai_mode"
-              label="Chế độ AI mặc định cho kênh mới"
-              :items="aiModeItems"
-              item-title="title"
-              item-value="value"
-              :error-messages="errors.default_ai_mode"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppSelect
-              v-model="form.ai_agent_preset_key"
-              label="AI Agent Preset sử dụng"
-              :items="agentPresetItems"
-              item-title="title"
-              item-value="value"
-              :error-messages="errors.ai_agent_preset_key"
-            />
-          </VCol>
-
-          <VCol cols="12">
-            <AppTextarea
-              v-model="form.global_sales_instructions"
-              label="Chỉ dẫn bán hàng & quy tắc chung cho AI"
-              placeholder="Ví dụ: Giờ làm việc 8:00–17:30. Báo giá sơ bộ rõ ràng, xin kích thước + số lượng trước khi chốt mẫu..."
-              rows="3"
-              :error-messages="errors.global_sales_instructions"
-              hint="Tiêm bổ sung vào ngữ cảnh mọi lần AI Agent tư vấn trên OmniInbox."
-              persistent-hint
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
-    </VCard>
-
-    <VCard
-      title="Điều phối, Thời gian & An toàn Vận hành"
-      subtitle="Kiểm soát nhịp gom tin nhắn, tạm dừng khi nhân viên trực chat, giới hạn gửi và chi phí sinh ảnh."
-      :loading="loading"
-    >
-      <VCardText>
-        <VRow>
-          <VCol
-            cols="12"
-            md="3"
-          >
-            <AppTextField
-              v-model.number="form.debounce_seconds"
-              label="Gom tin nhắn (giây)"
-              type="number"
-              min="1"
-              max="30"
-              :error-messages="errors.debounce_seconds"
-              hint="Chờ khách ngừng gõ 1–30s."
-              persistent-hint
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="3"
-          >
-            <AppTextField
-              v-model.number="form.human_pause_minutes"
-              label="Tạm dừng AI (phút)"
-              type="number"
-              min="1"
-              max="1440"
-              :error-messages="errors.human_pause_minutes"
-              hint="Khi nhân viên gõ tay."
-              persistent-hint
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="3"
-          >
-            <AppTextField
-              v-model.number="form.max_history_messages"
-              label="Số tin ngữ cảnh AI"
-              type="number"
-              min="5"
-              max="50"
-              :error-messages="errors.max_history_messages"
-              hint="5–50 tin gần nhất."
-              persistent-hint
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="3"
-          >
-            <AppTextField
-              v-model.number="form.rate_limit_per_min"
-              label="Giới hạn gửi / phút"
-              type="number"
-              min="5"
-              max="120"
-              :error-messages="errors.rate_limit_per_min"
-              hint="Tối đa tin/phút/kênh."
-              persistent-hint
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <VSwitch
-              v-model="form.ai_auto_generate_image"
-              label="Cho phép AI tự sinh ảnh mockup từ Visual Style"
-              hint="Bật để Agent có thể gọi media.generate_image kèm Visual Style khi khách hỏi mẫu thiết kế."
-              persistent-hint
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <VSwitch
-              v-model="form.escalate_notify_enabled"
-              label="Gửi cảnh báo TaskCenter khi AI chuyển giao nhân viên"
-              hint="Ghi sự kiện cảnh báo lên TaskCenter khi khách yêu cầu gặp người thật."
-              persistent-hint
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
-
-      <VCardActions
-        v-if="showSaveButton"
-        class="justify-end pa-4 pt-0"
-      >
-        <VBtn
-          variant="flat"
-          color="primary"
-          prepend-icon="tabler-device-floppy"
-          :loading="saving"
-          :disabled="loading"
-          @click="save"
+      <VTab value="scenarios">
+        <VIcon
+          icon="tabler-message-chatbot"
+          size="18"
+          class="me-2"
+        />
+        Câu mở đầu &amp; Tình huống đặc biệt
+        <VChip
+          size="x-small"
+          :color="activeSubTab === 'scenarios'
+            ? 'white'
+            : ((activeScenarioCount > 0 || form.first_reply_greeting) ? 'primary' : 'secondary')"
+          variant="tonal"
+          class="ms-2 font-weight-medium"
+          :class="{ 'text-white': activeSubTab === 'scenarios' }"
         >
-          Lưu cài đặt OmniInbox
-        </VBtn>
-      </VCardActions>
-    </VCard>
+          {{ activeScenarioCount + (form.first_reply_greeting ? 1 : 0) }}
+        </VChip>
+      </VTab>
+    </VTabs>
+
+    <VWindow v-model="activeSubTab">
+      <VWindowItem value="general">
+        <div class="d-flex flex-column gap-6">
+          <VCard
+            title="Phong cách & AI Mặc định (OmniInbox)"
+            subtitle="Giá trị mặc định toàn hệ thống cho mọi kênh và hội thoại mới nếu không bị ghi đè riêng."
+            :loading="loading || optionsLoading"
+          >
+            <VCardText>
+              <VRow>
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <AppSelect
+                    v-model="form.default_writing_profile_id"
+                    label="Writing Style mặc định"
+                    :items="writingProfileItems"
+                    item-title="title"
+                    item-value="value"
+                    clearable
+                    :error-messages="errors.default_writing_profile_id"
+                    hint="AI dùng văn phong này khi soạn nháp/trả lời nếu kênh & hội thoại không chọn riêng."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <AppSelect
+                    v-model="form.default_visual_style_id"
+                    label="Visual Style mặc định"
+                    :items="visualStyleItems"
+                    item-title="title"
+                    item-value="value"
+                    clearable
+                    :error-messages="errors.default_visual_style_id"
+                    hint="Dùng làm phong cách chuẩn khi AI tạo ảnh mockup / concept minh họa cho khách."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <AppSelect
+                    v-model="form.default_ai_mode"
+                    label="Chế độ AI mặc định cho kênh mới"
+                    :items="aiModeItems"
+                    item-title="title"
+                    item-value="value"
+                    :error-messages="errors.default_ai_mode"
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <AppSelect
+                    v-model="form.ai_agent_preset_key"
+                    label="AI Agent Preset sử dụng"
+                    :items="agentPresetItems"
+                    item-title="title"
+                    item-value="value"
+                    :error-messages="errors.ai_agent_preset_key"
+                  />
+                </VCol>
+
+                <VCol cols="12">
+                  <AppTextarea
+                    v-model="form.global_sales_instructions"
+                    label="Chỉ dẫn bán hàng & quy tắc chung cho AI"
+                    placeholder="Ví dụ: Giờ làm việc 8:00–17:30. Báo giá sơ bộ rõ ràng, xin kích thước + số lượng trước khi chốt mẫu..."
+                    rows="3"
+                    :error-messages="errors.global_sales_instructions"
+                    hint="Tiêm bổ sung vào ngữ cảnh mọi lần AI Agent tư vấn trên OmniInbox."
+                    persistent-hint
+                  />
+                </VCol>
+              </VRow>
+            </VCardText>
+          </VCard>
+
+          <VCard
+            title="Điều phối, Thời gian & An toàn Vận hành"
+            subtitle="Kiểm soát nhịp gom tin nhắn, tạm dừng khi nhân viên trực chat, giới hạn gửi và chi phí sinh ảnh."
+            :loading="loading"
+          >
+            <VCardText>
+              <VRow>
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.debounce_seconds"
+                    label="Gom tin nhắn (giây)"
+                    type="number"
+                    min="1"
+                    max="30"
+                    :error-messages="errors.debounce_seconds"
+                    hint="Chờ khách ngừng gõ 1–30s."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.human_pause_minutes"
+                    label="Tạm dừng AI (phút)"
+                    type="number"
+                    min="1"
+                    max="1440"
+                    :error-messages="errors.human_pause_minutes"
+                    hint="Khi nhân viên gõ tay."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.max_history_messages"
+                    label="Số tin ngữ cảnh AI"
+                    type="number"
+                    min="5"
+                    max="50"
+                    :error-messages="errors.max_history_messages"
+                    hint="5–50 tin gần nhất."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.rate_limit_per_min"
+                    label="Giới hạn gửi / phút"
+                    type="number"
+                    min="5"
+                    max="120"
+                    :error-messages="errors.rate_limit_per_min"
+                    hint="Tối đa tin/phút/kênh."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <VSwitch
+                    v-model="form.ai_auto_generate_image"
+                    label="Cho phép AI tự sinh ảnh mockup từ Visual Style"
+                    hint="Bật để Agent có thể gọi media.generate_image kèm Visual Style khi khách hỏi mẫu thiết kế."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <VSwitch
+                    v-model="form.escalate_notify_enabled"
+                    label="Gửi cảnh báo TaskCenter khi AI chuyển giao nhân viên"
+                    hint="Ghi sự kiện cảnh báo lên TaskCenter khi khách yêu cầu gặp người thật."
+                    persistent-hint
+                  />
+                </VCol>
+              </VRow>
+            </VCardText>
+          </VCard>
+        </div>
+      </VWindowItem>
+
+      <VWindowItem value="scenarios">
+        <OmniInboxScenariosTab
+          :first-reply-greeting="form.first_reply_greeting || ''"
+          :special-case-scenarios="Array.isArray(form.special_case_scenarios) ? form.special_case_scenarios : []"
+          :errors="errors"
+          :loading="loading"
+          @update:first-reply-greeting="val => { form.first_reply_greeting = val || null }"
+          @update:special-case-scenarios="val => { form.special_case_scenarios = val }"
+        />
+      </VWindowItem>
+    </VWindow>
+
+    <div
+      v-if="showSaveButton"
+      class="d-flex justify-end"
+    >
+      <VBtn
+        variant="flat"
+        color="primary"
+        prepend-icon="tabler-device-floppy"
+        :loading="saving"
+        :disabled="loading"
+        @click="saveSettings"
+      >
+        Lưu cài đặt OmniInbox
+      </VBtn>
+    </div>
 
     <VSnackbar
       v-model="snack.show"

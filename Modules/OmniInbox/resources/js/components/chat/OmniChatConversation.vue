@@ -120,14 +120,6 @@ const emit = defineEmits([
     </div>
 
     <template v-else>
-      <VProgressLinear
-        v-if="loading"
-        indeterminate
-        color="primary"
-        height="2"
-        class="flex-shrink-0"
-      />
-
       <OmniChatConversationHeader
         :conversation="conversation"
         @update-status="val => emit('updateStatus', val)"
@@ -135,13 +127,22 @@ const emit = defineEmits([
         @switch-channel="id => emit('switchChannel', id)"
       />
 
-      <OmniChatMessageFeed
-        :conversation="conversation"
-        :messages="messages"
-        :agent-avatar="agentAvatar"
-        :agent-name="agentName"
-        @retry-message="id => emit('retryMessage', id)"
-      />
+      <AppCardLoader
+        :loading="loading"
+        :has-data="messages.length > 0"
+        skeleton-type="list-item-avatar-two-line, list-item-two-line, list-item-avatar-two-line, list-item-two-line"
+        min-height="240px"
+        class="omni-chat-loader"
+      >
+        <OmniChatMessageFeed
+          :conversation="conversation"
+          :messages="messages"
+          :ai-generating="aiGenerating"
+          :agent-avatar="agentAvatar"
+          :agent-name="agentName"
+          @retry-message="id => emit('retryMessage', id)"
+        />
+      </AppCardLoader>
 
       <VDivider />
 
@@ -163,3 +164,13 @@ const emit = defineEmits([
     </template>
   </VCol>
 </template>
+
+<style scoped>
+.omni-chat-loader {
+  display: flex;
+  overflow: hidden;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-block-size: 0;
+}
+</style>

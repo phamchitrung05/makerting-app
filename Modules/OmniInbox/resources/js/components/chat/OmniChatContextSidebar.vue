@@ -16,9 +16,9 @@
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : props `conversation`, `customerTags`, `customerStatus`, `aiSummary`,
-  `aiNextActions`, `aiSmartReplies`, `internalTasks`, `interactionHistory`,
+  `aiNextActions`, `internalTasks`, `interactionHistory`,
   `metrics`, `mediaItems`, `mediaCounts`, `mediaLoading`, `savingMediaKey`, `sending`.
-  - OUTPUT: emit `update:customerStatus`, `addTag`, `saveContact`, `useSmartReply`,
+  - OUTPUT: emit `update:customerStatus`, `addTag`, `saveContact`,
   `addTask`, `toggleTask`, `refreshMedia`, `openMediaPicker`, `sendMedia`, `saveInboundMedia`.
   =====================================================================
 -->
@@ -47,10 +47,6 @@ const props = defineProps({
     default: '',
   },
   aiNextActions: {
-    type: Array,
-    default: () => [],
-  },
-  aiSmartReplies: {
     type: Array,
     default: () => [],
   },
@@ -86,13 +82,17 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  markingSeen: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits([
   'update:customerStatus',
   'addTag',
   'saveContact',
-  'useSmartReply',
+  'markSeen',
   'addTask',
   'toggleTask',
   'refreshMedia',
@@ -190,14 +190,14 @@ watch(
             :customer-status="customerStatus"
             :ai-summary="aiSummary"
             :ai-next-actions="aiNextActions"
-            :ai-smart-replies="aiSmartReplies"
             :internal-tasks="internalTasks"
             :interaction-history="interactionHistory"
             :metrics="metrics"
+            :marking-seen="markingSeen"
             @update:customer-status="val => emit('update:customerStatus', val)"
             @add-tag="val => emit('addTag', val)"
             @save-contact="val => emit('saveContact', val)"
-            @use-smart-reply="val => emit('useSmartReply', val)"
+            @mark-seen="emit('markSeen')"
             @add-task="val => emit('addTask', val)"
             @toggle-task="val => emit('toggleTask', val)"
           />

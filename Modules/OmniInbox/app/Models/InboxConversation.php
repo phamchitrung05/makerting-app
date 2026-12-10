@@ -62,6 +62,8 @@ class InboxConversation extends Model
         'last_message_preview',
         'last_message_at',
         'last_customer_message_at',
+        'staff_last_seen_message_id',
+        'staff_last_seen_at',
         'pending_ai_draft_text',
         'pending_ai_draft_meta_json',
         'context_json',
@@ -80,6 +82,8 @@ class InboxConversation extends Model
             'needs_human_attention'      => 'boolean',
             'last_message_at'            => 'datetime',
             'last_customer_message_at'   => 'datetime',
+            'staff_last_seen_message_id' => 'integer',
+            'staff_last_seen_at'         => 'datetime',
             'pending_ai_draft_meta_json' => 'array',
             'context_json'               => 'array',
         ];

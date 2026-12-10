@@ -20,6 +20,7 @@ use RuntimeException;
  * - fetchSenderProfile()             : Lấy tên & ảnh đại diện khách theo PSID.
  * - fetchNameFromPageConversations() : Fallback lấy tên khách từ `/{page_id}/conversations`.
  * - postGraphMessages()              : Gửi POST `/me/messages` và chuẩn hóa lỗi `[FB #code]`.
+ * - sendSenderAction()               : Gửi `sender_action` (`typing_on`/`typing_off`/`mark_seen`) best-effort.
  * - resolvePageAccessToken()         : Đọc `page_access_token` (fallback `access_token`) đã giải mã.
  * - graphUrl()                       : Ghép URL đầy đủ theo `graph_base_url` và `graph_version`.
  * =====================================================================
@@ -171,6 +172,35 @@ class FacebookGraphClient
         }
 
         return $json;
+    }
+
+    /**
+     * CHỨC NĂNG: Gửi `sender_action` (`typing_on`, `typing_off`, `mark_seen`) tới khách hàng Messenger.
+     * Bỏ qua lỗi mạng/API (best-effort) để không làm chậm hoặc ngắt luồng AI trả lời.
+     * INPUT: string $pageAccessToken, string $recipientId, string $senderAction.
+     * OUTPUT: bool (true nếu Facebook xác nhận HTTP 2xx).
+     */
+    public function sendSenderAction(
+        string $pageAccessToken,
+        string $recipientId,
+        string $senderAction = 'typing_on',
+    ): bool {
+        if ($pageAccessToken === '' || $recipientId === '') {
+            return false;
+        }
+
+        try {
+            $response = Http::timeout(5)
+                ->withQueryParameters(['access_token' => $pageAccessToken])
+                ->post($this->graphUrl('/me/messages'), [
+                    'recipient'     => ['id' => $recipientId],
+                    'sender_action' => $senderAction,
+                ]);
+
+            return $response->successful();
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

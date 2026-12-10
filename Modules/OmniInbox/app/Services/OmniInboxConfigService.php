@@ -185,6 +185,64 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Lấy lời chào mẫu cho lượt phản hồi đầu tiên (thay thế `{channel_name}` nếu có).
+     * INPUT: ?InboxChannel $channel. OUTPUT: ?string.
+     */
+    public function firstReplyGreeting(?InboxChannel $channel = null): ?string
+    {
+        $template = trim((string) ($this->globalDefaults()['first_reply_greeting'] ?? ''));
+        if ($template === '') {
+            return null;
+        }
+
+        $channelName = trim((string) ($channel?->name ?? ''));
+        if ($channelName === '') {
+            $channelName = 'Shop';
+        }
+
+        return str_replace('{channel_name}', $channelName, $template);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy danh sách tình huống đặc biệt đang bật từ Settings OmniInbox.
+     * INPUT: không. OUTPUT: list<array{title: string, condition: string, guidance: string}>.
+     *
+     * @return list<array{title: string, condition: string, guidance: string}>
+     */
+    public function specialCaseScenarios(): array
+    {
+        $raw = $this->globalDefaults()['special_case_scenarios'] ?? [];
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $items = [];
+        foreach ($raw as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            if (array_key_exists('is_active', $entry) && ! (bool) $entry['is_active']) {
+                continue;
+            }
+
+            $title = trim((string) ($entry['title'] ?? ''));
+            $condition = trim((string) ($entry['condition'] ?? ''));
+            $guidance = trim((string) ($entry['guidance'] ?? ''));
+            if ($title === '' || $guidance === '') {
+                continue;
+            }
+
+            $items[] = [
+                'title'     => $title,
+                'condition' => $condition,
+                'guidance'  => $guidance,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
      * CHỨC NĂNG: Kiểm tra kênh/hệ thống có cho phép AI tự gọi sinh ảnh mockup hay không.
      * INPUT: ?InboxChannel $channel. OUTPUT: bool.
      */

@@ -25,6 +25,7 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationGroupingService;
 use Modules\OmniInbox\Services\ConversationMediaService;
+use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 
 /**
  * =====================================================================
@@ -37,7 +38,8 @@ use Modules\OmniInbox\Services\ConversationMediaService;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - index(Request $request): liệt kê hội thoại phân trang kèm tổng unread/attention.
- * - show(Request $request, InboxConversation $conversation): xem chi tiết & xóa unread_count.
+ * - show(Request $request, InboxConversation $conversation): xem chi tiết & cập nhật dấu kẹp khi `mark_seen=1`.
+ * - markSeen(Request $request, InboxConversation $conversation): đánh dấu nhân viên đã xem tới tin mới nhất.
  * - update(UpdateConversationRequest $request, InboxConversation $conversation): cập nhật metadata/CRM/tags.
  * - sendMessage(SendInboxMessageRequest $request, InboxConversation $conversation): tạo tin outbound & đẩy queue.
  * - retryMessage(Request $request, InboxConversation $conversation, InboxMessage $message): gửi lại tin lỗi.
@@ -50,11 +52,13 @@ use Modules\OmniInbox\Services\ConversationMediaService;
 class ConversationController extends Controller
 {
     /**
-     * CHỨC NĂNG: Inject service gộp hội thoại đa nền tảng theo SĐT chuẩn hóa.
-     * INPUT: ConversationGroupingService $grouping. OUTPUT: instance controller.
+     * CHỨC NĂNG: Inject service gộp hội thoại đa nền tảng và service dấu kẹp đã xem của nhân viên.
+     * INPUT: ConversationGroupingService $grouping, ConversationSeenWatermarkService $seenWatermark.
+     * OUTPUT: instance controller.
      */
     public function __construct(
         protected readonly ConversationGroupingService $grouping,
+        protected readonly ConversationSeenWatermarkService $seenWatermark,
     ) {}
 
     /**
@@ -87,6 +91,8 @@ class ConversationController extends Controller
             'search'         => $request->query('search', ''),
         ], $perPage, $page);
 
+        $this->seenWatermark->attachUnseenCounts($grouped['items']);
+
         $statsBase = InboxConversation::query();
         if ($channelId !== null && $channelId > 0) {
             $statsBase->where('inbox_channel_id', $channelId);
@@ -110,20 +116,22 @@ class ConversationController extends Controller
      * =====================================================================
      *
      * INPUT:
-     * - $request: Request.
+     * - $request: Request (hỗ trợ query `mark_seen`: mặc định `1`; polling ngầm truyền `0` để giữ nguyên dấu kẹp).
      * - $conversation: InboxConversation cần xem.
      *
      * OUTPUT:
      * - JsonResponse: `InboxConversationResource` (eager load `channel`, `contact`, `tags`, `messages.senderUser`).
      *
      * SIDE EFFECT:
-     * - Đặt `unread_count = 0` nếu trước đó > 0.
+     * - Nếu `mark_seen=1`: tiến `staff_last_seen_message_id` lên tin mới nhất và đặt `unread_count = 0`.
      * =====================================================================
      */
     public function show(Request $request, InboxConversation $conversation): JsonResponse
     {
-        if ($conversation->unread_count > 0) {
-            $conversation->forceFill(['unread_count' => 0])->save();
+        $shouldMarkSeen = $request->has('mark_seen') ? $request->boolean('mark_seen') : true;
+
+        if ($shouldMarkSeen) {
+            $this->seenWatermark->advanceToLatest($conversation, clearUnread: true);
         }
 
         $conversation->load([
@@ -138,6 +146,55 @@ class ConversationController extends Controller
         return BaseResponse::success(
             (new InboxConversationResource($conversation))->resolve($request),
             'Lấy chi tiết hội thoại thành công',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Xác nhận nhân viên đã xem hội thoại tới tin nhắn mới nhất
+     * (hoặc tới `up_to_message_id`), tiến dấu kẹp `staff_last_seen_message_id`.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request (`up_to_message_id` nullable integer).
+     * - $conversation: InboxConversation cần chốt mốc đã xem.
+     *
+     * OUTPUT:
+     * - JsonResponse: `InboxConversationResource` sau khi cập nhật dấu kẹp.
+     *
+     * SIDE EFFECT:
+     * - UPDATE `staff_last_seen_message_id`, `staff_last_seen_at`, `unread_count = 0` và phát `ConversationUpdated`.
+     * =====================================================================
+     */
+    public function markSeen(Request $request, InboxConversation $conversation): JsonResponse
+    {
+        $validated = $request->validate([
+            'up_to_message_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $upToMessageId = isset($validated['up_to_message_id']) ? (int) $validated['up_to_message_id'] : null;
+
+        $this->seenWatermark->advanceToLatest(
+            conversation: $conversation,
+            upToMessageId: $upToMessageId,
+            clearUnread: true,
+            touchTimestamp: true,
+        );
+
+        $conversation->load([
+            'channel',
+            'contact',
+            'tags',
+            'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
+        ]);
+
+        $this->grouping->attachGroupMetadata($conversation);
+
+        ConversationUpdated::dispatch($conversation, null, 'staff_marked_seen');
+
+        return BaseResponse::success(
+            (new InboxConversationResource($conversation))->resolve($request),
+            'Đã đánh dấu nhân viên đã xem hội thoại',
         );
     }
 
@@ -183,12 +240,12 @@ class ConversationController extends Controller
                 $updates['needs_human_attention'] = false;
             }
 
-            if (! empty($data['mark_read'])) {
-                $updates['unread_count'] = 0;
-            }
-
             if ($updates !== []) {
                 $conversation->forceFill($updates)->save();
+            }
+
+            if (! empty($data['mark_read'])) {
+                $this->seenWatermark->advanceToLatest($conversation, clearUnread: true, touchTimestamp: true);
             }
 
             if (! empty($data['contact']) && is_array($data['contact']) && $conversation->contact !== null) {
@@ -288,12 +345,12 @@ class ConversationController extends Controller
 
             $preview = $text !== null && $text !== '' ? Str::limit($text, 280) : '[Đã gửi hình ảnh]';
             $channel = $conversation->channel;
-            $convUpdates = [
+            $convUpdates = array_merge([
                 'unread_count'          => 0,
                 'needs_human_attention' => false,
                 'last_message_preview'  => $preview,
                 'last_message_at'       => $now,
-            ];
+            ], $this->seenWatermark->staffMessageAttributes($conversation, $msg, $now));
 
             // Khi nhân viên nhắn thủ công trên hội thoại AI tự động -> tự tạm dừng AI nhường người thật.
             if ($conversation->ai_mode === ConversationAiMode::AiAuto->value && $channel !== null) {

@@ -172,6 +172,10 @@ export function mapOmniConversationToUi(conv) {
     time: formatOmniShortTime(conv.last_message_at || conv.created_at) || '—',
     unread: effectiveUnread,
     ownUnread: Number(conv.unread_count || 0),
+    staffLastSeenMessageId: conv.staff_last_seen_message_id ?? null,
+    staffLastSeenAt: conv.staff_last_seen_at || null,
+    staffLastSeenTimeLabel: formatOmniShortTime(conv.staff_last_seen_at),
+    unseenSinceCheckpointCount: Number(conv.unseen_since_checkpoint_count || 0),
     isPriority: effectiveAttention,
     isAssigned: Boolean(conv.assigned_user_id),
     platform: platformKey,
@@ -244,7 +248,7 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
 
   let fallbackText = ''
   if (!msg.content) {
-    if (stickers.length > 0)
+    if (stickers.length > 0 || images.length > 0 || firstFile)
       fallbackText = ''
     else if (msg.message_type === 'sticker')
       fallbackText = '[Sticker]'
@@ -252,11 +256,13 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
       fallbackText = '[Tệp đính kèm]'
   }
 
+  const isAiSender = msg.sender_type === 'ai_auto' || msg.sender_type === 'ai_agent'
+
   return {
     id: msg.id,
     sender: msg.direction === 'inbound' ? 'customer' : 'agent',
     senderType: msg.sender_type,
-    senderName: msg.sender_name || (msg.sender_type === 'ai_agent' ? 'AI Agent' : defaultAgentName),
+    senderName: msg.sender_name || (isAiSender ? 'AI Agent' : defaultAgentName),
     messageType: msg.message_type,
     text: msg.content || fallbackText,
     stickers,

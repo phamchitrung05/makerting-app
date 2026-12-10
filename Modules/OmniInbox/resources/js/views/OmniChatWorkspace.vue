@@ -52,6 +52,7 @@ const {
   activeMetrics,
   selectConversation,
   loadConversations,
+  markActiveConversationSeen,
   sendMessage,
   retryMessage,
   handleGenerateAiDraft,
@@ -140,7 +141,6 @@ const {
             :customer-status="selectedConv?.customerStatus || 'Khách hàng tiềm năng'"
             :ai-summary="activeAiSummary"
             :ai-next-actions="CHAT_AI_NEXT_ACTIONS"
-            :ai-smart-replies="activeAiSmartReplies"
             :internal-tasks="internalTasks"
             :interaction-history="activeInteractionHistory"
             :metrics="activeMetrics"
@@ -149,10 +149,11 @@ const {
             :media-loading="store.conversationMediaLoading"
             :saving-media-key="store.savingInboundMediaKey"
             :sending="store.sending"
+            :marking-seen="store.markingSeen"
             @update:customer-status="updateCustomerStatus"
             @add-tag="addCustomerTag"
             @save-contact="saveCustomerContact"
-            @use-smart-reply="useSmartReply"
+            @mark-seen="markActiveConversationSeen"
             @add-task="addInternalTask"
             @toggle-task="toggleInternalTask"
             @refresh-media="refreshConversationMedia"

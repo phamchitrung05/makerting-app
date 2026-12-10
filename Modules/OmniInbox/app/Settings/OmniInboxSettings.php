@@ -52,6 +52,12 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var string|null Chỉ dẫn chung áp dụng cho mọi cuộc tư vấn (giờ làm việc, chính sách...). */
     public ?string $global_sales_instructions;
 
+    /** @var string|null Lời chào mẫu gợi ý cho lượt phản hồi đầu tiên (AI biến tấu theo WritingStyle). */
+    public ?string $first_reply_greeting;
+
+    /** Danh sách tình huống đặc biệt & hướng dẫn phản hồi cho AI. */
+    public array $special_case_scenarios;
+
     /** @var int Số giây gom tin nhắn liên tiếp trước khi kích hoạt AI (1–30s). */
     public int $debounce_seconds;
 
@@ -93,6 +99,8 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'default_ai_mode'            => ConversationAiMode::AiDraft->value,
             'ai_agent_preset_key'        => 'omni_inbox.sales_consultant',
             'global_sales_instructions'  => null,
+            'first_reply_greeting'       => null,
+            'special_case_scenarios'     => [],
             'debounce_seconds'           => 4,
             'human_pause_minutes'        => 30,
             'max_history_messages'       => 15,
@@ -115,8 +123,14 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'default_visual_style_id'    => ['nullable', 'integer', 'exists:visual_styles,id'],
             'default_ai_mode'            => ['sometimes', 'required', 'string', Rule::in(ConversationAiMode::values())],
             'ai_agent_preset_key'        => ['sometimes', 'required', 'string', 'max:100'],
-            'global_sales_instructions'  => ['nullable', 'string', 'max:5000'],
-            'debounce_seconds'           => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],
+            'global_sales_instructions'           => ['nullable', 'string', 'max:5000'],
+            'first_reply_greeting'                => ['nullable', 'string', 'max:500'],
+            'special_case_scenarios'              => ['sometimes', 'array', 'max:20'],
+            'special_case_scenarios.*.title'      => ['required', 'string', 'max:120'],
+            'special_case_scenarios.*.condition'  => ['nullable', 'string', 'max:500'],
+            'special_case_scenarios.*.guidance'   => ['required', 'string', 'max:1000'],
+            'special_case_scenarios.*.is_active'  => ['sometimes', 'boolean'],
+            'debounce_seconds'                    => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],
             'human_pause_minutes'        => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
             'max_history_messages'       => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],
             'ai_auto_generate_image'     => ['sometimes', 'required', 'boolean'],

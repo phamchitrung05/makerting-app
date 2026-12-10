@@ -1,25 +1,29 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Vùng hiển thị danh sách tin nhắn cuộn độc lập
-  (`PerfectScrollbar`) bên trong `OmniChatConversation.vue`.
+  CHỨC NĂNG FILE: Vùng hiển thị danh sách tin nhắn cuộn mượt độc lập
+  bên trong `OmniChatConversation.vue`.
   =====================================================================
 
   Render bóng chat khách hàng & nhân viên/AI, sticker kèm fallback khi lỗi ảnh,
   tệp/hình ảnh đính kèm, trạng thái gửi (pending/sent/failed) + nút Gửi lại,
-  và tự động cuộn xuống cuối khi đổi hội thoại hoặc có tin mới.
+  hiệu ứng xuất hiện mượt bằng Vue TransitionGroup cho tin nhắn mới, chỉ báo AI
+  đang soạn phản hồi và nút nổi cuộn thông minh xuống tin nhắn mới nhất.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - scrollToBottom(): Cuộn khung tin nhắn xuống đáy và cập nhật PerfectScrollbar.
+  - scrollToBottom(behavior): Cuộn vùng tin nhắn xuống đáy ('auto' hoặc 'smooth').
+  - handleFeedScroll(): Theo dõi vị trí cuộn để bật nút xuống cuối khi đọc tin cũ.
+  - jumpToLatest(): Cuộn mượt xuống cuối và xóa đếm tin mới bên dưới.
   - markStickerFailed() / isStickerFailed(): Dự phòng hiển thị chip Sticker khi URL lỗi.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : `conversation`, `messages`, `agentAvatar`, `agentName`.
+  - INPUT : `conversation`, `messages`, `aiGenerating`, `agentAvatar`, `agentName`.
   - OUTPUT: Emit `retryMessage(messageId)`.
   =====================================================================
 -->
 <script setup>
-import { nextTick, ref, watch } from 'vue'
-import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
+import OmniChatMessageImages from './OmniChatMessageImages.vue'
 
 const props = defineProps({
   conversation: {
@@ -29,6 +33,10 @@ const props = defineProps({
   messages: {
     type: Array,
     default: () => [],
+  },
+  aiGenerating: {
+    type: Boolean,
+    default: false,
   },
   agentAvatar: {
     type: String,
@@ -42,8 +50,37 @@ const props = defineProps({
 
 const emit = defineEmits(['retryMessage'])
 
+const NEAR_BOTTOM_THRESHOLD_PX = 120
+
 const chatScrollRef = ref(null)
+const feedListRef = ref(null)
 const failedStickerKeys = ref({})
+const animateMessages = shallowRef(false)
+const isNearBottom = shallowRef(true)
+const unreadBelowCount = shallowRef(0)
+const previewImageUrl = shallowRef('')
+const previewDialogOpen = shallowRef(false)
+
+let hydratedConversationId = null
+let prevMessageCount = 0
+let enableAnimRafId = null
+let listResizeObserver = null
+let scrollRafId = null
+let wheelTargetTop = null
+let smoothScrollActiveUntil = 0
+let lastObservedListHeight = 0
+
+function isAiSender(msg) {
+  return msg?.senderType === 'ai_auto' || msg?.senderType === 'ai_agent'
+}
+
+function stopScrollAnimation() {
+  if (scrollRafId !== null) {
+    cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
+  }
+  wheelTargetTop = null
+}
 
 function markStickerFailed(url) {
   if (!url)
@@ -60,204 +97,362 @@ function isStickerFailed(url) {
 }
 
 /**
- * CHỨC NĂNG: Cuộn vùng tin nhắn xuống tin mới nhất và cập nhật PerfectScrollbar.
+ * CHỨC NĂNG: Mở dialog phóng to hình ảnh đính kèm trong tin nhắn chat.
+ * INPUT: url (string). OUTPUT: void.
  */
-async function scrollToBottom() {
+function openImagePreview(url) {
+  if (!url)
+    return
+
+  previewImageUrl.value = url
+  previewDialogOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Cập nhật cờ gần đáy khi người dùng cuộn khung tin nhắn.
+ */
+function handleFeedScroll() {
+  const el = chatScrollRef.value
+  if (!el)
+    return
+
+  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  const near = distanceToBottom <= NEAR_BOTTOM_THRESHOLD_PX
+
+  isNearBottom.value = near
+  if (near && unreadBelowCount.value > 0)
+    unreadBelowCount.value = 0
+}
+
+/**
+ * CHỨC NĂNG: Tạo quán tính lăn mượt cho chuột rời trên desktop mà giữ nguyên trackpad gốc.
+ * INPUT: WheelEvent $e. OUTPUT: void.
+ */
+function handleFeedWheel(e) {
+  const el = chatScrollRef.value
+  if (!el || e.ctrlKey)
+    return
+
+  const maxScroll = el.scrollHeight - el.clientHeight
+  if (maxScroll <= 1)
+    return
+
+  // Giữ trackpad (pixel nhỏ, tần số cao) cuộn native; chỉ nội suy mượt cho bánh xe chuột rời.
+  const isDiscreteWheel = e.deltaMode !== 0 || Math.abs(e.deltaY) >= 40
+  if (!isDiscreteWheel) {
+    stopScrollAnimation()
+
+    return
+  }
+
+  e.preventDefault()
+
+  let step = e.deltaY
+  if (e.deltaMode === 1)
+    step *= 32
+  else if (e.deltaMode === 2)
+    step *= el.clientHeight * 0.85
+  else
+    step *= 1.15
+
+  const baseTop = wheelTargetTop !== null ? wheelTargetTop : el.scrollTop
+
+  wheelTargetTop = Math.max(0, Math.min(maxScroll, baseTop + step))
+
+  if (scrollRafId !== null)
+    return
+
+  const glideStep = () => {
+    const container = chatScrollRef.value
+    if (!container || wheelTargetTop === null) {
+      stopScrollAnimation()
+
+      return
+    }
+
+    const latestMax = container.scrollHeight - container.clientHeight
+    const target = Math.max(0, Math.min(latestMax, wheelTargetTop))
+    const diff = target - container.scrollTop
+
+    if (Math.abs(diff) < 0.75) {
+      container.scrollTop = target
+      stopScrollAnimation()
+
+      return
+    }
+
+    container.scrollTop += diff * 0.22
+    scrollRafId = requestAnimationFrame(glideStep)
+  }
+
+  scrollRafId = requestAnimationFrame(glideStep)
+}
+
+/**
+ * CHỨC NĂNG: Cuộn vùng tin nhắn xuống tin mới nhất bằng easing rAF mượt.
+ * INPUT: behavior ('auto' | 'smooth'). OUTPUT: Promise<void>.
+ */
+async function scrollToBottom(behavior = 'auto') {
+  if (behavior === 'smooth')
+    smoothScrollActiveUntil = performance.now() + 550
+
   await nextTick()
 
-  const el = chatScrollRef.value?.$el || chatScrollRef.value
-  if (el) {
+  const el = chatScrollRef.value
+  if (!el)
+    return
+
+  stopScrollAnimation()
+
+  if (behavior !== 'smooth') {
+    smoothScrollActiveUntil = 0
     el.scrollTop = el.scrollHeight
-    chatScrollRef.value?.ps?.update()
+
+    return
   }
+
+  const startTop = el.scrollTop
+  const startTime = performance.now()
+  const durationMs = 360
+
+  smoothScrollActiveUntil = startTime + durationMs + 100
+
+  const tweenStep = now => {
+    const container = chatScrollRef.value
+    if (!container) {
+      scrollRafId = null
+      smoothScrollActiveUntil = 0
+
+      return
+    }
+
+    const endTop = Math.max(0, container.scrollHeight - container.clientHeight)
+    const elapsed = Math.min(1, (now - startTime) / durationMs)
+    const eased = 1 - ((1 - elapsed) ** 3)
+
+    container.scrollTop = startTop + (endTop - startTop) * eased
+
+    if (elapsed < 1) {
+      scrollRafId = requestAnimationFrame(tweenStep)
+    } else {
+      container.scrollTop = endTop
+      scrollRafId = null
+      smoothScrollActiveUntil = 0
+    }
+  }
+
+  scrollRafId = requestAnimationFrame(tweenStep)
+}
+
+/**
+ * CHỨC NĂNG: Bật lại animation cho các tin nhắn mới đến sau khi nạp xong lịch sử.
+ */
+function scheduleEnableMessageAnimation() {
+  if (enableAnimRafId !== null)
+    cancelAnimationFrame(enableAnimRafId)
+
+  enableAnimRafId = requestAnimationFrame(() => {
+    animateMessages.value = true
+    enableAnimRafId = null
+  })
+}
+
+/**
+ * CHỨC NĂNG: Người dùng bấm nút nổi để trượt mượt xuống tin nhắn mới nhất.
+ */
+function jumpToLatest() {
+  unreadBelowCount.value = 0
+  isNearBottom.value = true
+  scrollToBottom('smooth')
+}
+
+function setupResizeObserver() {
+  if (listResizeObserver) {
+    listResizeObserver.disconnect()
+    listResizeObserver = null
+  }
+
+  const listEl = feedListRef.value?.$el || feedListRef.value
+  if (!listEl || typeof ResizeObserver === 'undefined')
+    return
+
+  lastObservedListHeight = listEl.offsetHeight
+  listResizeObserver = new ResizeObserver(() => {
+    const nextHeight = listEl.offsetHeight
+    if (nextHeight === lastObservedListHeight)
+      return
+
+    lastObservedListHeight = nextHeight
+
+    // Không chen ngang khi đang chạy tween scroll mượt hoặc quán tính chuột.
+    if (scrollRafId !== null || performance.now() < smoothScrollActiveUntil)
+      return
+
+    if (isNearBottom.value && chatScrollRef.value)
+      scrollToBottom('smooth')
+  })
+  listResizeObserver.observe(listEl)
 }
 
 watch(
-  () => [props.conversation?.id, props.messages.length],
-  () => {
-    scrollToBottom()
+  () => props.conversation?.id,
+  async newId => {
+    if (enableAnimRafId !== null) {
+      cancelAnimationFrame(enableAnimRafId)
+      enableAnimRafId = null
+    }
+
+    animateMessages.value = false
+    unreadBelowCount.value = 0
+    isNearBottom.value = true
+    hydratedConversationId = null
+    prevMessageCount = 0
+
+    if (props.messages.length > 0) {
+      hydratedConversationId = newId ?? null
+      prevMessageCount = props.messages.length
+      await scrollToBottom('auto')
+      setupResizeObserver()
+      scheduleEnableMessageAnimation()
+    }
   },
   { immediate: true },
 )
+
+watch(
+  () => props.messages.length,
+  async newLen => {
+    const convId = props.conversation?.id ?? null
+
+    if (convId !== hydratedConversationId) {
+      if (newLen === 0)
+        return
+
+      hydratedConversationId = convId
+      prevMessageCount = newLen
+      unreadBelowCount.value = 0
+      isNearBottom.value = true
+      animateMessages.value = false
+
+      await scrollToBottom('auto')
+      setupResizeObserver()
+      scheduleEnableMessageAnimation()
+
+      return
+    }
+
+    if (newLen > prevMessageCount) {
+      const diff = newLen - prevMessageCount
+      const newest = props.messages[newLen - 1]
+      const shouldAutoFollow = newest?.sender === 'agent' || isNearBottom.value
+
+      prevMessageCount = newLen
+      if (shouldAutoFollow) {
+        unreadBelowCount.value = 0
+        scrollToBottom('smooth')
+      } else {
+        unreadBelowCount.value += diff
+      }
+
+      return
+    }
+
+    prevMessageCount = newLen
+  },
+)
+
+watch(
+  () => props.aiGenerating,
+  active => {
+    if (active && isNearBottom.value)
+      scrollToBottom('smooth')
+  },
+)
+
+onMounted(() => {
+  setupResizeObserver()
+})
+
+onBeforeUnmount(() => {
+  stopScrollAnimation()
+
+  if (enableAnimRafId !== null)
+    cancelAnimationFrame(enableAnimRafId)
+
+  if (listResizeObserver) {
+    listResizeObserver.disconnect()
+    listResizeObserver = null
+  }
+})
 </script>
 
 <template>
-  <PerfectScrollbar
-    ref="chatScrollRef"
-    :options="{ wheelPropagation: false, suppressScrollX: true }"
-    class="omni-chat-scroll omni-chat-canvas pa-4"
-  >
+  <div class="omni-feed-shell position-relative d-flex flex-column">
     <div
-      v-if="messages.length === 0"
-      class="text-center text-body-2 text-medium-emphasis my-10"
-    >
-      Chưa có tin nhắn nào trong cuộc hội thoại này.
-    </div>
-
-    <div
-      v-else
-      class="d-flex flex-column gap-4"
+      ref="chatScrollRef"
+      class="omni-chat-scroll omni-chat-canvas pa-4"
+      @scroll.passive="handleFeedScroll"
+      @wheel="handleFeedWheel"
+      @pointerdown="stopScrollAnimation"
+      @touchstart.passive="stopScrollAnimation"
     >
       <div
-        v-for="msg in messages"
-        :key="msg.id"
-        class="d-flex flex-column"
-        :class="msg.sender === 'agent' ? 'align-end' : 'align-start'"
+        v-if="messages.length === 0 && !aiGenerating"
+        class="text-center text-body-2 text-medium-emphasis my-10"
       >
-        <!-- Tin nhắn từ khách hàng -->
+        Chưa có tin nhắn nào trong cuộc hội thoại này.
+      </div>
+
+      <TransitionGroup
+        v-else
+        ref="feedListRef"
+        :name="animateMessages ? 'omni-msg' : undefined"
+        tag="div"
+        class="d-flex flex-column gap-4"
+      >
         <div
-          v-if="msg.sender === 'customer'"
-          class="d-flex align-start omni-bubble-wrap"
+          v-for="msg in messages"
+          :key="msg.id"
+          class="d-flex flex-column"
+          :class="[
+            msg.sender === 'agent' ? 'align-end omni-msg-row--agent' : 'align-start omni-msg-row--customer',
+          ]"
         >
-          <VAvatar
-            size="32"
-            color="primary"
-            variant="tonal"
-            class="me-3 mt-1 flex-shrink-0 border"
+          <!-- Tin nhắn từ khách hàng -->
+          <div
+            v-if="msg.sender === 'customer'"
+            class="d-flex align-start omni-bubble-wrap"
           >
-            <VImg
-              v-if="conversation.avatar"
-              :src="conversation.avatar"
-              :alt="conversation.name"
-              cover
-            />
-            <VIcon
-              v-else
-              icon="tabler-user"
-              size="16"
-            />
-          </VAvatar>
-
-          <div>
-            <div
-              v-if="msg.text"
-              class="omni-customer-bubble pa-3 rounded bg-surface border text-body-2 text-high-emphasis"
+            <VAvatar
+              size="32"
+              color="primary"
+              variant="tonal"
+              class="me-3 mt-1 flex-shrink-0 border"
             >
-              {{ msg.text }}
-            </div>
+              <VImg
+                v-if="conversation.avatar"
+                :src="conversation.avatar"
+                :alt="conversation.name"
+                cover
+              />
+              <VIcon
+                v-else
+                icon="tabler-user"
+                size="16"
+              />
+            </VAvatar>
 
-            <div
-              v-if="msg.stickers?.length"
-              class="d-flex align-center flex-wrap gap-2"
-              :class="{ 'mt-2': Boolean(msg.text) }"
-            >
-              <template
-                v-for="(sticker, sIdx) in msg.stickers"
-                :key="sticker.key || sIdx"
-              >
-                <VChip
-                  v-if="isStickerFailed(sticker.url)"
-                  size="small"
-                  variant="tonal"
-                  color="secondary"
-                  prepend-icon="tabler-mood-smile"
-                >
-                  Sticker
-                </VChip>
-                <img
-                  v-else
-                  :src="sticker.url"
-                  alt="Sticker"
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                  class="omni-sticker-img"
-                  @error="markStickerFailed(sticker.url)"
-                >
-              </template>
-            </div>
-
-            <!-- Đính kèm hình ảnh / tệp từ khách hàng -->
-            <div
-              v-if="msg.attachments"
-              class="d-flex align-center flex-wrap gap-2"
-              :class="{ 'mt-2': Boolean(msg.text || msg.stickers?.length) }"
-            >
-              <div
-                v-if="msg.attachments.file"
-                class="pa-2 rounded border bg-surface d-flex align-center gap-2"
-              >
-                <VAvatar
-                  color="info"
-                  size="32"
-                  rounded
-                >
-                  <VIcon
-                    icon="tabler-file"
-                    size="16"
-                    color="white"
-                  />
-                </VAvatar>
-                <div>
-                  <div class="text-body-2 font-weight-medium text-high-emphasis">
-                    {{ msg.attachments.file.name }}
-                  </div>
-                  <div class="text-caption text-disabled">
-                    {{ msg.attachments.file.size }}
-                  </div>
-                </div>
-                <IconBtn
-                  v-if="msg.attachments.file.url"
-                  :href="msg.attachments.file.url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  size="small"
-                >
-                  <VIcon
-                    icon="tabler-download"
-                    size="18"
-                  />
-                </IconBtn>
-              </div>
-
-              <VAvatar
-                v-for="(imgUrl, imgIdx) in msg.attachments.images || []"
-                :key="imgIdx"
-                rounded
-                size="72"
-                class="border"
-              >
-                <VImg
-                  :src="imgUrl"
-                  cover
-                />
-              </VAvatar>
-
-              <VAvatar
-                v-if="msg.attachments.extraImagesCount"
-                rounded
-                size="72"
-                color="secondary"
-                variant="tonal"
-              >
-                <span class="text-body-2 font-weight-medium">
-                  +{{ msg.attachments.extraImagesCount }}
-                </span>
-              </VAvatar>
-            </div>
-
-            <div class="text-caption text-disabled mt-1 ms-1">
-              {{ msg.time }}
-            </div>
-          </div>
-        </div>
-
-        <!-- Tin nhắn từ nhân viên / AI -->
-        <div
-          v-else
-          class="d-flex flex-column align-end omni-bubble-wrap"
-        >
-          <div class="d-flex align-start justify-end">
-            <div class="d-flex flex-column align-end me-3">
+            <div>
               <div
                 v-if="msg.text"
-                class="omni-agent-bubble pa-3 rounded bg-primary text-white text-body-2"
+                class="omni-customer-bubble pa-3 rounded bg-surface border text-body-2 text-high-emphasis"
               >
                 {{ msg.text }}
               </div>
 
               <div
                 v-if="msg.stickers?.length"
-                class="d-flex align-center flex-wrap justify-end gap-2"
+                class="d-flex align-center flex-wrap gap-2"
                 :class="{ 'mt-2': Boolean(msg.text) }"
               >
                 <template
@@ -284,135 +479,350 @@ watch(
                   >
                 </template>
               </div>
+
+              <!-- Đính kèm hình ảnh / tệp từ khách hàng -->
+              <div
+                v-if="msg.attachments"
+                class="d-flex align-center flex-wrap gap-2"
+                :class="{ 'mt-2': Boolean(msg.text || msg.stickers?.length) }"
+              >
+                <div
+                  v-if="msg.attachments.file"
+                  class="pa-2 rounded border bg-surface d-flex align-center gap-2"
+                >
+                  <VAvatar
+                    color="info"
+                    size="32"
+                    rounded
+                  >
+                    <VIcon
+                      icon="tabler-file"
+                      size="16"
+                      color="white"
+                    />
+                  </VAvatar>
+                  <div>
+                    <div class="text-body-2 font-weight-medium text-high-emphasis">
+                      {{ msg.attachments.file.name }}
+                    </div>
+                    <div class="text-caption text-disabled">
+                      {{ msg.attachments.file.size }}
+                    </div>
+                  </div>
+                  <IconBtn
+                    v-if="msg.attachments.file.url"
+                    :href="msg.attachments.file.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    size="small"
+                  >
+                    <VIcon
+                      icon="tabler-download"
+                      size="18"
+                    />
+                  </IconBtn>
+                </div>
+
+                <OmniChatMessageImages
+                  :images="msg.attachments.images || []"
+                  :extra-count="msg.attachments.extraImagesCount || 0"
+                  @preview="openImagePreview"
+                />
+              </div>
+
+              <div class="text-caption text-disabled mt-1 ms-1">
+                {{ msg.time }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Tin nhắn từ nhân viên / AI -->
+          <div
+            v-else
+            class="d-flex flex-column align-end omni-bubble-wrap"
+          >
+            <div class="d-flex align-start justify-end">
+              <div class="d-flex flex-column align-end me-3">
+                <div
+                  v-if="msg.text"
+                  class="omni-agent-bubble pa-3 rounded bg-primary text-white text-body-2"
+                >
+                  {{ msg.text }}
+                </div>
+
+                <div
+                  v-if="msg.stickers?.length"
+                  class="d-flex align-center flex-wrap justify-end gap-2"
+                  :class="{ 'mt-2': Boolean(msg.text) }"
+                >
+                  <template
+                    v-for="(sticker, sIdx) in msg.stickers"
+                    :key="sticker.key || sIdx"
+                  >
+                    <VChip
+                      v-if="isStickerFailed(sticker.url)"
+                      size="small"
+                      variant="tonal"
+                      color="secondary"
+                      prepend-icon="tabler-mood-smile"
+                    >
+                      Sticker
+                    </VChip>
+                    <img
+                      v-else
+                      :src="sticker.url"
+                      alt="Sticker"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                      class="omni-sticker-img"
+                      @error="markStickerFailed(sticker.url)"
+                    >
+                  </template>
+                </div>
+
+                <!-- Đính kèm hình ảnh / tệp từ nhân viên / AI -->
+                <div
+                  v-if="msg.attachments"
+                  class="d-flex align-center flex-wrap justify-end gap-2"
+                  :class="{ 'mt-2': Boolean(msg.text || msg.stickers?.length) }"
+                >
+                  <div
+                    v-if="msg.attachments.file"
+                    class="pa-2 rounded border bg-surface d-flex align-center gap-2"
+                  >
+                    <VAvatar
+                      color="error"
+                      size="32"
+                      rounded
+                    >
+                      <VIcon
+                        icon="tabler-file"
+                        size="16"
+                        color="white"
+                      />
+                    </VAvatar>
+                    <div>
+                      <div class="text-body-2 font-weight-medium text-high-emphasis">
+                        {{ msg.attachments.file.name }}
+                      </div>
+                      <div class="text-caption text-disabled">
+                        {{ msg.attachments.file.size }}
+                      </div>
+                    </div>
+                    <IconBtn
+                      v-if="msg.attachments.file.url"
+                      :href="msg.attachments.file.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      size="small"
+                    >
+                      <VIcon
+                        icon="tabler-download"
+                        size="18"
+                      />
+                    </IconBtn>
+                  </div>
+
+                  <OmniChatMessageImages
+                    :images="msg.attachments.images || []"
+                    :extra-count="msg.attachments.extraImagesCount || 0"
+                    align-end
+                    @preview="openImagePreview"
+                  />
+                </div>
+              </div>
+
+              <VAvatar
+                size="32"
+                :color="isAiSender(msg) ? 'info' : 'secondary'"
+                variant="tonal"
+                class="mt-1 flex-shrink-0 border"
+              >
+                <VImg
+                  v-if="!isAiSender(msg) && agentAvatar"
+                  :src="agentAvatar"
+                  :alt="agentName"
+                  cover
+                />
+                <VIcon
+                  v-else
+                  :icon="isAiSender(msg) ? 'tabler-robot' : 'tabler-headset'"
+                  size="16"
+                />
+              </VAvatar>
             </div>
 
-            <VAvatar
-              size="32"
-              color="secondary"
-              variant="tonal"
-              class="mt-1 flex-shrink-0 border"
-            >
-              <VImg
-                v-if="agentAvatar"
-                :src="agentAvatar"
-                :alt="agentName"
-                cover
+            <div class="d-flex align-center text-caption text-disabled mt-1 me-11 gap-1">
+              <span
+                v-if="isAiSender(msg)"
+                class="text-info font-weight-medium"
+              >
+                AI Agent •
+              </span>
+              <span>{{ msg.time }}</span>
+              <VIcon
+                v-if="msg.deliveryStatus === 'failed'"
+                icon="tabler-alert-circle"
+                color="error"
+                size="14"
+              />
+              <VIcon
+                v-else-if="msg.deliveryStatus === 'pending'"
+                icon="tabler-clock"
+                color="warning"
+                size="14"
               />
               <VIcon
                 v-else
-                :icon="msg.senderType === 'ai_agent' ? 'tabler-robot' : 'tabler-headset'"
+                icon="tabler-checks"
+                color="primary"
+                size="14"
+              />
+              <VBtn
+                v-if="msg.deliveryStatus === 'failed'"
+                size="x-small"
+                variant="text"
+                color="error"
+                @click="emit('retryMessage', msg.id)"
+              >
+                Gửi lại
+              </VBtn>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chỉ báo AI đang soạn phản hồi -->
+        <div
+          v-if="aiGenerating"
+          key="__ai_typing_indicator__"
+          class="d-flex flex-column align-end omni-msg-row--agent"
+        >
+          <div class="d-flex align-center justify-end gap-2">
+            <div class="omni-typing-pill px-3 py-2 rounded bg-surface border d-flex align-center gap-2">
+              <span class="text-caption text-medium-emphasis">AI đang soạn</span>
+              <span class="omni-typing-dots">
+                <span />
+                <span />
+                <span />
+              </span>
+            </div>
+            <VAvatar
+              size="32"
+              color="info"
+              variant="tonal"
+              class="flex-shrink-0 border"
+            >
+              <VIcon
+                icon="tabler-robot"
                 size="16"
               />
             </VAvatar>
           </div>
-
-          <div class="d-flex align-center text-caption text-disabled mt-1 me-11 gap-1">
-            <span>{{ msg.time }}</span>
-            <VIcon
-              v-if="msg.deliveryStatus === 'failed'"
-              icon="tabler-alert-circle"
-              color="error"
-              size="14"
-            />
-            <VIcon
-              v-else-if="msg.deliveryStatus === 'pending'"
-              icon="tabler-clock"
-              color="warning"
-              size="14"
-            />
-            <VIcon
-              v-else
-              icon="tabler-checks"
-              color="primary"
-              size="14"
-            />
-            <VBtn
-              v-if="msg.deliveryStatus === 'failed'"
-              size="x-small"
-              variant="text"
-              color="error"
-              @click="emit('retryMessage', msg.id)"
-            >
-              Gửi lại
-            </VBtn>
-          </div>
-
-          <!-- Đính kèm tin nhắn -->
-          <div
-            v-if="msg.attachments"
-            class="d-flex align-center flex-wrap gap-2 mt-2 me-11"
-          >
-            <div
-              v-if="msg.attachments.file"
-              class="pa-2 rounded border bg-surface d-flex align-center gap-2"
-            >
-              <VAvatar
-                color="error"
-                size="32"
-                rounded
-              >
-                <VIcon
-                  icon="tabler-file"
-                  size="16"
-                  color="white"
-                />
-              </VAvatar>
-              <div>
-                <div class="text-body-2 font-weight-medium text-high-emphasis">
-                  {{ msg.attachments.file.name }}
-                </div>
-                <div class="text-caption text-disabled">
-                  {{ msg.attachments.file.size }}
-                </div>
-              </div>
-              <IconBtn
-                v-if="msg.attachments.file.url"
-                :href="msg.attachments.file.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                size="small"
-              >
-                <VIcon
-                  icon="tabler-download"
-                  size="18"
-                />
-              </IconBtn>
-            </div>
-
-            <VAvatar
-              v-for="(imgUrl, imgIdx) in msg.attachments.images || []"
-              :key="imgIdx"
-              rounded
-              size="72"
-              class="border"
-            >
-              <VImg
-                :src="imgUrl"
-                cover
-              />
-            </VAvatar>
-
-            <VAvatar
-              v-if="msg.attachments.extraImagesCount"
-              rounded
-              size="72"
-              color="secondary"
-              variant="tonal"
-            >
-              <span class="text-body-2 font-weight-medium">
-                +{{ msg.attachments.extraImagesCount }}
-              </span>
-            </VAvatar>
-          </div>
         </div>
-      </div>
+      </TransitionGroup>
     </div>
-  </PerfectScrollbar>
+
+    <!-- Nút nổi cuộn xuống cuối / báo tin nhắn mới -->
+    <Transition name="omni-fab">
+      <div
+        v-if="!isNearBottom || unreadBelowCount > 0"
+        class="omni-scroll-fab-wrap"
+      >
+        <VBtn
+          size="small"
+          :color="unreadBelowCount > 0 ? 'primary' : 'surface'"
+          :variant="unreadBelowCount > 0 ? 'flat' : 'elevated'"
+          rounded="pill"
+          prepend-icon="tabler-arrow-down"
+          class="omni-scroll-fab"
+          @click="jumpToLatest"
+        >
+          {{ unreadBelowCount > 0 ? `Tin nhắn mới (${unreadBelowCount})` : 'Xuống cuối' }}
+        </VBtn>
+      </div>
+    </Transition>
+
+    <!-- Hộp thoại xem lớn hình ảnh trong khung chat -->
+    <VDialog
+      v-model="previewDialogOpen"
+      max-width="820"
+    >
+      <AppDialogLayout
+        title="Xem trước hình ảnh"
+        close-label="Đóng xem trước"
+        @close="previewDialogOpen = false"
+      >
+        <VCardText class="d-flex justify-center bg-var-theme-background pa-4">
+          <img
+            v-if="previewImageUrl"
+            :src="previewImageUrl"
+            alt="Hình ảnh phóng to"
+            class="omni-lightbox-img rounded border"
+          >
+        </VCardText>
+        <template #footer>
+          <VCardActions class="justify-end gap-2">
+            <VBtn
+              v-if="previewImageUrl"
+              :href="previewImageUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="tonal"
+              color="primary"
+              prepend-icon="tabler-external-link"
+            >
+              Mở ảnh gốc
+            </VBtn>
+            <VBtn
+              variant="flat"
+              color="secondary"
+              @click="previewDialogOpen = false"
+            >
+              Đóng
+            </VBtn>
+          </VCardActions>
+        </template>
+      </AppDialogLayout>
+    </VDialog>
+  </div>
 </template>
 
 <style scoped>
-.omni-chat-canvas {
+.omni-feed-shell {
+  overflow: hidden;
+  flex: 1 1 0%;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.omni-feed-shell > .omni-chat-canvas {
+  flex: 1 1 0%;
   background-color: rgba(var(--v-theme-on-surface), 0.03);
+  block-size: auto;
+  min-block-size: 0;
+  overflow-anchor: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(var(--v-theme-on-surface), 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+.omni-chat-canvas::-webkit-scrollbar {
+  inline-size: 6px;
+}
+
+.omni-chat-canvas::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.omni-chat-canvas::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background-color: rgba(var(--v-theme-on-surface), 0.22);
+}
+
+.omni-chat-canvas::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.36);
 }
 
 .omni-bubble-wrap {
@@ -433,11 +843,114 @@ watch(
 
 .omni-sticker-img {
   display: block;
-  max-inline-size: 112px;
-  max-block-size: 112px;
-  inline-size: auto;
-  block-size: auto;
-  object-fit: contain;
   border-radius: 8px;
+  block-size: auto;
+  inline-size: auto;
+  max-block-size: 112px;
+  max-inline-size: 112px;
+  object-fit: contain;
+}
+
+.omni-lightbox-img {
+  display: block;
+  block-size: auto;
+  inline-size: auto;
+  max-block-size: 72vh;
+  max-inline-size: 100%;
+  object-fit: contain;
+}
+
+/* Hiệu ứng xuất hiện mượt cho tin nhắn mới (GPU composited) */
+.omni-msg-move,
+.omni-msg-enter-active {
+  transition:
+    opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.omni-msg-row--customer.omni-msg-enter-from {
+  opacity: 0;
+  transform: translate3d(-12px, 14px, 0) scale(0.96);
+}
+
+.omni-msg-row--agent.omni-msg-enter-from {
+  opacity: 0;
+  transform: translate3d(12px, 14px, 0) scale(0.96);
+}
+
+/* Chỉ báo 3 chấm nhịp nhàng khi AI đang xử lý */
+.omni-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.omni-typing-dots span {
+  border-radius: 50%;
+  animation: omni-dot-bounce 1.2s infinite ease-in-out both;
+  background-color: rgb(var(--v-theme-primary));
+  block-size: 5px;
+  inline-size: 5px;
+}
+
+.omni-typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.omni-typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes omni-dot-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.8);
+  }
+
+  40% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1);
+  }
+}
+
+/* Nút cuộn xuống cuối nổi giữa đáy khung chat */
+.omni-scroll-fab-wrap {
+  position: absolute;
+  z-index: 4;
+  inset-block-end: 12px;
+  inset-inline-start: 50%;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.omni-scroll-fab {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 14%);
+  pointer-events: auto;
+}
+
+.omni-fab-enter-active,
+.omni-fab-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.omni-fab-enter-from,
+.omni-fab-leave-to {
+  opacity: 0;
+  transform: translate3d(-50%, 10px, 0) scale(0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omni-msg-enter-active,
+  .omni-fab-enter-active,
+  .omni-fab-leave-active,
+  .omni-typing-dots span {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 </style>

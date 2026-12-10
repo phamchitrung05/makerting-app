@@ -218,16 +218,22 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
 
   /**
    * CHỨC NĂNG: Chọn hội thoại từ cột trái và tải đầy đủ tin nhắn + media từ backend API.
+   * Tự động gửi `markSeen: true` khi nhân viên chủ động mở lúc tab đang hiển thị;
+   * bỏ qua markSeen khi tải ngầm (`silent: true`) hoặc tab đang ẩn.
    */
   async function selectConversation(convOrId, opts = {}) {
     const id = typeof convOrId === 'object' ? convOrId?.id : convOrId
     if (!id)
       return
 
+    const shouldMarkSeen = opts.markSeen !== undefined
+      ? Boolean(opts.markSeen)
+      : (!opts.silent && document.visibilityState === 'visible')
+
     selectedConversationId.value = id
     try {
       await Promise.all([
-        store.fetchConversation(id, opts),
+        store.fetchConversation(id, { ...opts, markSeen: shouldMarkSeen }),
         store.fetchConversationMedia(id, { silent: opts.silent, signal: opts.signal }),
       ])
     } catch (err) {
@@ -270,10 +276,14 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       if (!selectedConversationId.value || !currentStillExists) {
         const targetId = hasConversationInItems(queryId) ? queryId : items[0].id
 
-        await selectConversation(targetId, { silent })
+        await selectConversation(targetId, {
+          silent,
+          markSeen: false,
+        })
       } else {
         await store.fetchConversation(selectedConversationId.value, {
           silent: true,
+          markSeen: false,
           signal: activePollAbort?.signal,
         })
       }
@@ -309,7 +319,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       await store.sendMessage(selectedConv.value.id, { content: txt })
       messageInput.value = ''
       await Promise.all([
-        store.fetchConversation(selectedConv.value.id, { silent: true }),
+        store.fetchConversation(selectedConv.value.id, { silent: true, markSeen: false }),
         store.fetchConversationMedia(selectedConv.value.id, { silent: true }),
       ])
     } catch (err) {
@@ -470,6 +480,21 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       snackbar.success('Đã lưu thông tin khách hàng.')
     } catch (err) {
       snackbar.error(firstErrorMessage(err) || 'Không lưu được thông tin khách hàng.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Chốt mốc dấu kẹp đã xem của nhân viên cho hội thoại đang mở.
+   */
+  async function markActiveConversationSeen() {
+    if (!selectedConv.value || store.markingSeen)
+      return
+
+    try {
+      await store.markConversationSeen(selectedConv.value.id)
+      snackbar.success('Đã đánh dấu đã xem hội thoại.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được trạng thái đã xem.')
     }
   }
 
@@ -651,6 +676,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     activeMetrics,
     selectConversation,
     loadConversations,
+    markActiveConversationSeen,
     sendMessage,
     retryMessage,
     handleGenerateAiDraft,

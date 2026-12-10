@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Modules\Core\Services\CredentialVault;
 use Modules\OmniInbox\Contracts\InboxChannelDriverContract;
+use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\Facebook\FacebookGraphClient;
 use Modules\OmniInbox\Drivers\Facebook\FacebookWebhookParser;
 use Modules\OmniInbox\DTOs\OutboundMessageDto;
@@ -32,7 +33,7 @@ use RuntimeException;
  * - baseBody() / mapButtons()                 : Helper dựng payload gửi `/me/messages`.
  * =====================================================================
  */
-class FacebookMessengerDriver implements InboxChannelDriverContract
+class FacebookMessengerDriver implements InboxChannelDriverContract, TypingIndicatorDriverContract
 {
     private readonly FacebookWebhookParser $webhook;
     private readonly FacebookGraphClient $graph;
@@ -197,6 +198,29 @@ class FacebookMessengerDriver implements InboxChannelDriverContract
             'delivery_status'     => 'sent',
             'raw'                 => $lastRaw,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Gửi `sender_action` (`typing_on`/`typing_off`/`mark_seen`) tới khách trên Facebook Messenger.
+     * INPUT: InboxChannel $channel, InboxConversation $conversation, string $action.
+     * OUTPUT: void. SIDE EFFECT: HTTP POST best-effort tới Graph API `/me/messages`.
+     */
+    public function sendTypingIndicator(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        string $action = 'typing_on',
+    ): void {
+        if (! in_array($action, ['typing_on', 'typing_off', 'mark_seen'], true)) {
+            return;
+        }
+
+        $pageAccessToken = $this->graph->resolvePageAccessToken($channel);
+        $recipientId = trim((string) ($conversation->contact?->external_user_id ?? ''));
+        if ($pageAccessToken === null || $recipientId === '') {
+            return;
+        }
+
+        $this->graph->sendSenderAction($pageAccessToken, $recipientId, $action);
     }
 
     /**
