@@ -267,12 +267,14 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
   }
 
   const nonStickerAtts = atts.filter(a => !isStickerAtt(a))
+  const isContactCardAtt = a => a.type === 'contact_card' || (a.url === 'https://zaloapp.com' && Boolean(a.title))
+  const contactCardAtt = nonStickerAtts.find(isContactCardAtt) || null
   const images = nonStickerAtts.filter(a => a.type === 'image' && a.url).map(a => a.url)
-  const firstFile = nonStickerAtts.find(a => a.type !== 'image' && a.url)
+  const firstFile = nonStickerAtts.find(a => a.type !== 'image' && !isContactCardAtt(a) && a.url)
 
   let fallbackText = ''
   if (!msg.content) {
-    if (stickers.length > 0 || images.length > 0 || firstFile)
+    if (stickers.length > 0 || images.length > 0 || firstFile || contactCardAtt)
       fallbackText = ''
     else if (msg.message_type === 'sticker')
       fallbackText = '[Sticker]'
@@ -311,10 +313,17 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
     time: formatOmniShortTime(msg.sent_at || msg.created_at),
     deliveryStatus: msg.delivery_status,
     errorMessage: msg.error_message,
-    attachments: (images.length || firstFile)
+    attachments: (images.length || firstFile || contactCardAtt)
       ? {
         images: images.slice(0, 3),
         extraImagesCount: images.length > 3 ? images.length - 3 : 0,
+        contactCard: contactCardAtt
+          ? {
+            title: contactCardAtt.title || msg.content || 'Danh thiếp Zalo',
+            phone: contactCardAtt.phone || null,
+            avatar: contactCardAtt.thumb || null,
+          }
+          : null,
         file: firstFile
           ? {
             name: firstFile.name || 'Tệp đính kèm',

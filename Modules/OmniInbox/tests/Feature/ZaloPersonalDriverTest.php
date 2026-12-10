@@ -12,6 +12,7 @@ use Laravel\Sanctum\Sanctum;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Contracts\QrSessionCapableDriverContract;
@@ -1224,5 +1225,111 @@ class ZaloPersonalDriverTest extends TestCase
         $this->assertTrue($members[1]['is_owner']);
         $this->assertSame('6583750047793799776', $members[2]['uid']);
         $this->assertSame('Khách hàng', $members[2]['role_label']);
+    }
+
+    /**
+     * CHỨC NĂNG: Danh thiếp Zalo (`chat.recommended`) không bị nhận nhầm là tệp tin thiết kế/logo
+     * trong DB lẫn trong transcript đưa cho AI.
+     */
+    public function test_chat_recommended_contact_card_is_not_treated_as_file_and_summarized_for_ai(): void
+    {
+        $channel = $this->createZaloPersonalChannel([
+            'settings_json' => [
+                'bridge_session_code' => 'zalo-card-test',
+                'own_zalo_uid'        => '617393004545834671',
+                'owner_zalo_uids'     => ['6583750047793799776'],
+            ],
+        ]);
+
+        $parser = app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalWebhookParser::class);
+        $ingest = app(InboundMessageIngestService::class);
+
+        $dtos = $parser->parseWebhook($channel, [
+            'event'               => 'message',
+            'session_code'        => 'zalo-card-test',
+            'thread_type'         => 'group',
+            'thread_id'           => 'g_card_100',
+            'thread_name'         => 'Tư Vấn Khách Mới',
+            'sender_uid'          => '7907651484552574851',
+            'sender_name'         => 'Huệ - Malibu',
+            'external_message_id' => 'card_msg_1',
+            'message_type'        => 'contact_card',
+            'raw_msg_type'        => 'chat.recommended',
+            'content'             => 'Huệ - Malibu',
+            'attachments'         => [
+                [
+                    'type'        => 'contact_card',
+                    'title'       => 'Huệ - Malibu',
+                    'phone'       => '0901234567',
+                    'contact_uid' => '7907651484552574851',
+                    'url'         => 'https://zaloapp.com',
+                    'thumb'       => 'https://cdn.test/hue.jpg',
+                ],
+            ],
+        ]);
+
+        $this->assertCount(1, $dtos);
+        $this->assertSame('text', $dtos[0]->messageType);
+
+        Queue::fake();
+        $msg = $ingest->ingest($channel, $dtos[0]);
+
+        $this->assertSame('text', $msg->message_type);
+        $this->assertSame('contact_card', $msg->attachments_json[0]['type']);
+        $this->assertSame('0901234567', $msg->attachments_json[0]['phone']);
+
+        $capturedInput = null;
+        $runner = \Mockery::mock(AgentStudioRunner::class);
+        $runner->shouldReceive('run')
+            ->once()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedInput): AgentRunResultDto {
+                $capturedInput = $input;
+
+                return new AgentRunResultDto(
+                    runId: 'run-card-1',
+                    status: 'succeeded',
+                    text: 'Dạ em đã nhận thông tin liên hệ của chị Huệ ạ.',
+                    stepsCount: 1,
+                    latencyMs: 100,
+                );
+            });
+        $this->app->instance(AgentStudioRunner::class, $runner);
+
+        Http::fake([
+            'http://127.0.0.1:3099/*' => Http::response(['ok' => true, 'external_message_id' => 'zalo_reply_1'], 200),
+        ]);
+
+        app(ConversationAiOrchestrator::class)->handleConversation($msg->inbox_conversation_id);
+
+        $this->assertNotNull($capturedInput);
+        $prompt = (string) $capturedInput->userPrompt;
+        $this->assertStringContainsString('Danh thiếp liên hệ Zalo: Huệ - Malibu (SĐT: 0901234567)', $prompt);
+        $this->assertStringContainsString('KHÔNG phải tệp thiết kế hay logo', $prompt);
+        $this->assertStringNotContainsString('tệp tin', $prompt);
+    }
+
+    /**
+     * CHỨC NĂNG: Khi AI gateway ném lỗi tạm thời (`provider_error`/`timeout`), `ProcessInboundDebounceJob`
+     * tự `release(2)` để worker thử lại thay vì im lặng bỏ qua tin nhắn khách/@tag.
+     */
+    public function test_debounce_job_releases_for_retry_on_transient_ai_gateway_error(): void
+    {
+        $job = new ProcessInboundDebounceJob(123, 'tok-retry');
+
+        $queueJob = \Mockery::mock(\Illuminate\Contracts\Queue\Job::class);
+        $queueJob->shouldReceive('attempts')->andReturn(1);
+        $queueJob->shouldReceive('isDeleted')->andReturn(false);
+        $queueJob->shouldReceive('isReleased')->andReturn(false);
+        $queueJob->shouldReceive('release')->once()->with(2);
+        $job->setJob($queueJob);
+
+        $orchestrator = \Mockery::mock(ConversationAiOrchestrator::class);
+        $orchestrator->shouldReceive('handleConversation')
+            ->once()
+            ->with(123, 'tok-retry', false)
+            ->andThrow(new AiGatewayException('Timeout connecting to provider', 'provider_error'));
+
+        $job->handle($orchestrator);
+        $this->addToAssertionCount(1);
     }
 }

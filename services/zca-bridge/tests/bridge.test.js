@@ -464,3 +464,39 @@ test('HTTP Bridge API: auth, QR login, bàn giao credentials 1 lần, webhook HM
     await new Promise(resolve => server.close(resolve))
   }
 })
+
+test('normalizeMessageEvent nhận diện Danh thiếp Zalo (chat.recommended) là contact_card chứ không phải file', () => {
+  const rawMessage = {
+    type: ThreadType.Group,
+    threadId: '6371216913582257503',
+    isSelf: false,
+    data: {
+      msgId: 'card_msg_55',
+      uidFrom: '7907651484552574851',
+      dName: 'Huệ - Malibu',
+      ts: '1796916080000',
+      msgType: 'chat.recommended',
+      content: {
+        title: 'Huệ - Malibu',
+        description: '',
+        href: 'https://zaloapp.com',
+        thumb: 'https://s160-26-ava-talk.zadn.vn/avatar.jpg',
+        action: 'recommened.user',
+        params: JSON.stringify({ phone: '0901234567', userId: '7907651484552574851' }),
+      },
+    },
+  }
+
+  const normalized = normalizeMessageEvent(rawMessage, {
+    ownUid: '617393004545834671',
+  })
+
+  assert.equal(normalized.message_type, 'contact_card')
+  assert.equal(normalized.raw_msg_type, 'chat.recommended')
+  assert.equal(normalized.content, 'Huệ - Malibu')
+  assert.equal(normalized.attachments.length, 1)
+  assert.equal(normalized.attachments[0].type, 'contact_card')
+  assert.equal(normalized.attachments[0].title, 'Huệ - Malibu')
+  assert.equal(normalized.attachments[0].phone, '0901234567')
+  assert.equal(normalized.attachments[0].contact_uid, '7907651484552574851')
+})

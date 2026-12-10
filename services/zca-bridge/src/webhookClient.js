@@ -41,6 +41,29 @@ export function signWebhookPayload(rawBody, secret) {
  * INPUT: data (Object).
  * OUTPUT: { messageType: string, content: string, attachments: Array<Object> }.
  */
+function parseRecommendedParams(rawParams) {
+  let parsed = rawParams
+  if (typeof rawParams === 'string' && rawParams.trim() !== '') {
+    try {
+      parsed = JSON.parse(rawParams)
+    } catch {
+      parsed = null
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return { phone: null, uid: null }
+  }
+
+  const rawPhone = parsed.phone ?? parsed.phoneNumber ?? parsed.number ?? null
+  const rawUid = parsed.uid ?? parsed.userId ?? parsed.contactUid ?? parsed.id ?? null
+
+  return {
+    phone: rawPhone ? String(rawPhone).trim() : null,
+    uid: rawUid ? String(rawUid).trim() : null,
+  }
+}
+
 function extractMessageBody(data) {
   const rawContent = data?.content
   const rawMsgType = String(data?.msgType || '').toLowerCase()
@@ -58,13 +81,18 @@ function extractMessageBody(data) {
     const thumb = typeof rawContent.thumb === 'string' ? rawContent.thumb.trim() : ''
     const title = typeof rawContent.title === 'string' ? rawContent.title.trim() : ''
     const description = typeof rawContent.description === 'string' ? rawContent.description.trim() : ''
+    const action = typeof rawContent.action === 'string' ? rawContent.action.toLowerCase() : ''
 
     const isSticker = rawMsgType.includes('sticker')
       || Boolean(rawContent.id && rawContent.catId)
-    const isPhoto = rawMsgType.includes('photo')
+    const isContactCard = rawMsgType.includes('recommended')
+      || action.includes('recommend')
+    const isPhoto = !isContactCard && (
+      rawMsgType.includes('photo')
       || rawMsgType.includes('image')
       || rawMsgType.includes('gif')
       || Boolean(href && /\.(?:png|jpe?g|webp|gif)(?:\?|$)/i.test(href))
+    )
 
     if (isSticker) {
       const stickerId = rawContent.id ? String(rawContent.id) : null
@@ -76,6 +104,24 @@ function extractMessageBody(data) {
             type: 'sticker',
             sticker_id: stickerId,
             url: href || thumb || null,
+            thumb: thumb || null,
+          },
+        ],
+      }
+    }
+
+    if (isContactCard) {
+      const { phone, uid } = parseRecommendedParams(rawContent.params)
+      return {
+        messageType: 'contact_card',
+        content: title || description || 'Danh thiếp Zalo',
+        attachments: [
+          {
+            type: 'contact_card',
+            title: title || description || 'Danh thiếp Zalo',
+            phone,
+            contact_uid: uid,
+            url: href || null,
             thumb: thumb || null,
           },
         ],

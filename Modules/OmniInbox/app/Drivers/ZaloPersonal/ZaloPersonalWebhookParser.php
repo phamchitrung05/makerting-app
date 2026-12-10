@@ -117,11 +117,16 @@ class ZaloPersonalWebhookParser
 
         $rawAttachments = is_array($payload['attachments'] ?? null) ? $payload['attachments'] : [];
         $rawMsgType = strtolower(trim((string) ($payload['message_type'] ?? 'text')));
-        [$messageType, $attachments] = $this->normalizeAttachments($rawAttachments, $rawMsgType);
+        $rawZaloMsgType = strtolower(trim((string) ($payload['raw_msg_type'] ?? '')));
+        [$messageType, $attachments] = $this->normalizeAttachments($rawAttachments, $rawMsgType, $rawZaloMsgType);
 
         $content = isset($payload['content']) && is_string($payload['content'])
             ? $payload['content']
             : null;
+        if (($content === null || trim($content) === '') && ($attachments[0]['type'] ?? null) === 'contact_card') {
+            $cardTitle = trim((string) ($attachments[0]['title'] ?? ''));
+            $content = $cardTitle !== '' ? $cardTitle : 'Danh thiếp Zalo';
+        }
         if (($content === null || trim($content) === '') && $attachments === []) {
             return [];
         }
@@ -250,7 +255,7 @@ class ZaloPersonalWebhookParser
      * @param  array<int, mixed>  $rawAttachments
      * @return array{0: string, 1: list<array<string, mixed>>}
      */
-    protected function normalizeAttachments(array $rawAttachments, string $fallbackType): array
+    protected function normalizeAttachments(array $rawAttachments, string $fallbackType, string $rawZaloMsgType = ''): array
     {
         $attachments = [];
         $resolvedType = match ($fallbackType) {
@@ -259,6 +264,9 @@ class ZaloPersonalWebhookParser
             'file'    => MessageType::File->value,
             default   => MessageType::Text->value,
         };
+        if (str_contains($rawZaloMsgType, 'recommended') || $fallbackType === 'contact_card') {
+            $resolvedType = MessageType::Text->value;
+        }
 
         foreach ($rawAttachments as $att) {
             if (! is_array($att)) {
@@ -268,14 +276,26 @@ class ZaloPersonalWebhookParser
             $type = strtolower(trim((string) ($att['type'] ?? 'file')));
             $url = isset($att['url']) && is_string($att['url']) ? trim($att['url']) : null;
             $thumb = isset($att['thumb']) && is_string($att['thumb']) ? trim($att['thumb']) : null;
+            $title = isset($att['title']) && is_string($att['title']) ? trim($att['title']) : null;
             $stickerId = isset($att['sticker_id']) ? (string) $att['sticker_id'] : null;
 
+            $isContactCard = $type === 'contact_card'
+                || str_contains($type, 'recommended')
+                || $fallbackType === 'contact_card'
+                || str_contains($rawZaloMsgType, 'recommended')
+                || (strtolower((string) $url) === 'https://zaloapp.com' && $title !== null && $title !== '');
+            if ($isContactCard) {
+                $type = 'contact_card';
+            }
+
             $item = array_filter([
-                'type'       => $type !== '' ? $type : 'file',
-                'url'        => $url !== '' ? $url : null,
-                'thumb'      => $thumb !== '' ? $thumb : null,
-                'sticker_id' => $stickerId !== '' ? $stickerId : null,
-                'title'      => isset($att['title']) && is_string($att['title']) ? trim($att['title']) : null,
+                'type'        => $type !== '' ? $type : 'file',
+                'url'         => $url !== '' ? $url : null,
+                'thumb'       => $thumb !== '' ? $thumb : null,
+                'sticker_id'  => $stickerId !== '' ? $stickerId : null,
+                'title'       => $title !== '' ? $title : null,
+                'phone'       => isset($att['phone']) && is_string($att['phone']) ? trim($att['phone']) : null,
+                'contact_uid' => isset($att['contact_uid']) && is_string($att['contact_uid']) ? trim($att['contact_uid']) : null,
             ], static fn ($v): bool => $v !== null && $v !== '');
 
             if ($item === []) {
@@ -286,6 +306,11 @@ class ZaloPersonalWebhookParser
 
             if ($type === MessageType::Sticker->value || $stickerId !== null) {
                 $resolvedType = MessageType::Sticker->value;
+            } elseif ($type === 'contact_card') {
+                // Danh thiếp Zalo hiển thị như tin nhắn kèm thẻ liên hệ, không coi là tệp tin thiết kế.
+                if ($resolvedType === MessageType::File->value) {
+                    $resolvedType = MessageType::Text->value;
+                }
             } elseif ($type === MessageType::Image->value && $resolvedType !== MessageType::Sticker->value) {
                 $resolvedType = MessageType::Image->value;
             } elseif ($resolvedType === MessageType::Text->value) {

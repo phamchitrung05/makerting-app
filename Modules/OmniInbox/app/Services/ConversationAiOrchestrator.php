@@ -857,6 +857,7 @@ class ConversationAiOrchestrator
         $seenStickers = [];
         $imageCount = 0;
         $fileCount = 0;
+        $contactCards = [];
 
         foreach ($attachments as $att) {
             if (! is_array($att)) {
@@ -880,14 +881,23 @@ class ConversationAiOrchestrator
                 continue;
             }
 
-            if ($type === MessageType::Image->value || $type === 'gif') {
+            $attUrl = strtolower(trim((string) ($att['url'] ?? '')));
+            $attTitle = trim((string) ($att['title'] ?? ''));
+            $isContactCard = $type === 'contact_card'
+                || ($attUrl === 'https://zaloapp.com' && $attTitle !== '');
+
+            if ($isContactCard) {
+                $cardLabel = $attTitle !== '' ? $attTitle : trim((string) ($message->content ?? 'Danh thiếp Zalo'));
+                $phone = trim((string) ($att['phone'] ?? ''));
+                $contactCards[] = $phone !== '' ? "{$cardLabel} (SĐT: {$phone})" : $cardLabel;
+            } elseif ($type === MessageType::Image->value || $type === 'gif') {
                 $imageCount++;
             } else {
                 $fileCount++;
             }
         }
 
-        if ($stickerCount === 0 && $imageCount === 0 && $fileCount === 0) {
+        if ($stickerCount === 0 && $imageCount === 0 && $fileCount === 0 && $contactCards === []) {
             if ($message->message_type === MessageType::Sticker->value) {
                 $stickerCount = 1;
             } elseif ($message->message_type === MessageType::Image->value) {
@@ -898,6 +908,11 @@ class ConversationAiOrchestrator
         }
 
         $parts = [];
+        foreach ($contactCards as $cardLabel) {
+            $parts[] = $isInbound
+                ? "[Khách gửi Danh thiếp liên hệ Zalo: {$cardLabel} — KHÔNG phải tệp thiết kế hay logo]"
+                : "[Đã gửi Danh thiếp liên hệ Zalo: {$cardLabel}]";
+        }
         if ($stickerCount > 0) {
             $parts[] = $isInbound
                 ? '[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]'

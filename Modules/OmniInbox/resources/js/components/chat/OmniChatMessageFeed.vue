@@ -511,6 +511,32 @@ onBeforeUnmount(() => {
                 :class="{ 'mt-2': Boolean(msg.text || msg.stickers?.length) }"
               >
                 <div
+                  v-if="msg.attachments.contactCard"
+                  class="pa-2 rounded border bg-surface d-flex align-center gap-2"
+                >
+                  <VAvatar
+                    :image="msg.attachments.contactCard.avatar || undefined"
+                    color="primary"
+                    variant="tonal"
+                    size="34"
+                  >
+                    <VIcon
+                      v-if="!msg.attachments.contactCard.avatar"
+                      icon="tabler-address-book"
+                      size="18"
+                    />
+                  </VAvatar>
+                  <div>
+                    <div class="text-body-2 font-weight-medium text-high-emphasis">
+                      {{ msg.attachments.contactCard.title }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      {{ msg.attachments.contactCard.phone ? `Danh thiếp Zalo · ${msg.attachments.contactCard.phone}` : 'Danh thiếp Zalo' }}
+                    </div>
+                  </div>
+                </div>
+
+                <div
                   v-if="msg.attachments.file"
                   class="pa-2 rounded border bg-surface d-flex align-center gap-2"
                 >
@@ -610,6 +636,32 @@ onBeforeUnmount(() => {
                   class="d-flex align-center flex-wrap justify-end gap-2"
                   :class="{ 'mt-2': Boolean(msg.text || msg.stickers?.length) }"
                 >
+                  <div
+                    v-if="msg.attachments.contactCard"
+                    class="pa-2 rounded border bg-surface d-flex align-center gap-2"
+                  >
+                    <VAvatar
+                      :image="msg.attachments.contactCard.avatar || undefined"
+                      color="primary"
+                      variant="tonal"
+                      size="34"
+                    >
+                      <VIcon
+                        v-if="!msg.attachments.contactCard.avatar"
+                        icon="tabler-address-book"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div>
+                      <div class="text-body-2 font-weight-medium text-high-emphasis">
+                        {{ msg.attachments.contactCard.title }}
+                      </div>
+                      <div class="text-caption text-medium-emphasis">
+                        {{ msg.attachments.contactCard.phone ? `Danh thiếp Zalo · ${msg.attachments.contactCard.phone}` : 'Danh thiếp Zalo' }}
+                      </div>
+                    </div>
+                  </div>
+
                   <div
                     v-if="msg.attachments.file"
                     class="pa-2 rounded border bg-surface d-flex align-center gap-2"

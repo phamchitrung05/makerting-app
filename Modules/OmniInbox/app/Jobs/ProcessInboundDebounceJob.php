@@ -35,9 +35,9 @@ class ProcessInboundDebounceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 2;
+    public int $tries = 3;
 
-    public int $timeout = 120;
+    public int $timeout = 180;
 
     /**
      * CHỨC NĂNG: Khởi tạo job debounce, chỉ chạy sau commit DB và đẩy vào queue AI.
@@ -77,10 +77,28 @@ class ProcessInboundDebounceJob implements ShouldQueue
                 analysisOnly: $this->analysisOnly,
             );
         } catch (AiGatewayException $e) {
+            $retryableCodes = ['provider_error', 'network', 'timeout', 'rate_limit', 'provider_timeout', 'rate_limited'];
+            $isTransient = in_array($e->errorCode(), $retryableCodes, true);
+
+            if ($isTransient && $this->job !== null && $this->attempts() < $this->tries) {
+                Log::warning('OmniInbox AI debounce transient failure, releasing job for retry', [
+                    'conversation_id' => $this->conversationId,
+                    'error_code'      => $e->errorCode(),
+                    'attempt'         => $this->attempts(),
+                    'max_tries'       => $this->tries,
+                    'message'         => $e->getMessage(),
+                ]);
+
+                $this->release(2);
+
+                return;
+            }
+
             // Không làm sập luồng webhook nếu hệ thống chưa cấu hình AI Provider/Model (đặc biệt khi QUEUE_CONNECTION=sync).
             Log::warning('OmniInbox AI debounce skipped due to AI gateway state', [
                 'conversation_id' => $this->conversationId,
                 'error_code'      => $e->errorCode(),
+                'attempt'         => $this->attempts(),
                 'message'         => $e->getMessage(),
             ]);
         }

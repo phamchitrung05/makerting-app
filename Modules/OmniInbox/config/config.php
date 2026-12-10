@@ -26,7 +26,7 @@ return [
     ],
 
     'ai' => [
-        'timeout_seconds' => (int) env('OMNI_INBOX_AI_TIMEOUT_SECONDS', 45),
+        'timeout_seconds' => (int) env('OMNI_INBOX_AI_TIMEOUT_SECONDS', 75),
     ],
 
     'facebook' => [
