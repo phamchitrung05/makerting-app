@@ -32,18 +32,18 @@ import { useRoute, useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import {
+  CHAT_AI_NEXT_ACTIONS,
   CHAT_AI_SMART_REPLIES,
   CHAT_AI_SUMMARY,
   CHAT_DEFAULT_AGENT_NAME,
-  CHAT_INITIAL_TASKS,
   CHAT_INTERACTION_HISTORY,
   CHAT_METRICS,
-  createMessageId,
 } from '../data/omniChatStaticData'
 import { useOmniInboxStore } from '../stores/omniInbox'
 import {
   OMNI_STATUS_TO_OUTCOME,
   formatOmniShortTime,
+  formatOmniWindowRange,
   mapOmniConversationToUi,
   mapOmniMessageToUi,
 } from '../utils/omniChatMapper'
@@ -63,7 +63,6 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   const messageInput = ref('')
   const selectedConversationId = ref(null)
   const mediaPickerMode = ref('attach')
-  const internalTasks = ref(CHAT_INITIAL_TASKS.map(task => ({ ...task })))
 
   let pollTimer = null
   let activePollAbort = null
@@ -144,10 +143,70 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   })
 
   const activeAiSummary = computed(() => (
-    selectedConv.value?.pendingAiDraftMeta?.summary
+    selectedConv.value?.aiInsights?.summary
+    || selectedConv.value?.pendingAiDraftMeta?.summary
     || selectedConv.value?.raw?.escalation_reason
     || CHAT_AI_SUMMARY
   ))
+
+  const activeAiNextActions = computed(() => {
+    const actions = selectedConv.value?.aiInsights?.next_actions
+    if (Array.isArray(actions) && actions.length)
+      return actions
+
+    return CHAT_AI_NEXT_ACTIONS.map(title => ({
+      title,
+      stage_key: null,
+      category: 'sales',
+      priority: 'normal',
+      isFallback: true,
+    }))
+  })
+
+  const activeAiInsightsMeta = computed(() => {
+    const insights = selectedConv.value?.aiInsights
+    if (!insights)
+      return null
+
+    return {
+      windowRange: formatOmniWindowRange(insights.window_from_at, insights.window_to_at),
+      deltaCount: Number(insights.delta_messages_count || 0),
+      updatedAtLabel: formatOmniShortTime(insights.updated_at),
+    }
+  })
+
+  const activeWorkChecklist = computed(() => {
+    const checklist = selectedConv.value?.workChecklist
+    if (checklist && Array.isArray(checklist.stages)) {
+      return {
+        ...checklist,
+        extra_tasks: Array.isArray(checklist.extra_tasks)
+          ? checklist.extra_tasks.map(t => ({
+            ...t,
+            time: formatOmniShortTime(t.created_at) || 'Mới',
+          }))
+          : [],
+      }
+    }
+
+    return {
+      stages: [],
+      extra_tasks: [],
+      completed_stages_count: 0,
+      total_stages_count: 3,
+    }
+  })
+
+  const activeInternalNotes = computed(() => {
+    const notes = selectedConv.value?.internalNotes
+    if (!Array.isArray(notes))
+      return []
+
+    return notes.map(n => ({
+      ...n,
+      timeLabel: formatOmniShortTime(n.created_at) || 'Vừa xong',
+    }))
+  })
 
   const activeAiSmartReplies = computed(() => {
     const draft = selectedConv.value?.pendingAiDraftText?.trim()
@@ -499,19 +558,90 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   }
 
-  function addInternalTask(title) {
-    internalTasks.value.push({
-      id: createMessageId(),
-      title,
-      time: 'Vừa xong',
-      done: false,
-    })
+  /**
+   * CHỨC NĂNG: Bấm "Phân tích lại" để AI Assistant tóm tắt đợt hội thoại,
+   * cập nhật Bộ sườn 3 chặng và sinh Đề xuất hành động mà không gửi tin khách.
+   */
+  async function handleRefreshAiInsights() {
+    if (!selectedConv.value || store.aiInsightsRefreshing)
+      return
+
+    try {
+      await store.refreshAiInsights(selectedConv.value.id)
+      snackbar.success('AI Assistant đã cập nhật tóm tắt và đề xuất.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể phân tích lại hội thoại.')
+    }
   }
 
-  function toggleInternalTask(taskId) {
-    const target = internalTasks.value.find(item => item.id === taskId)
-    if (target)
-      target.done = !target.done
+  /**
+   * CHỨC NĂNG: Nhân viên tick/bỏ tick 1 chặng trong Bộ sườn Công việc 3 chặng (lưu DB + khóa ghi đè AI).
+   */
+  async function handleToggleWorkStage(stage) {
+    if (!selectedConv.value || !stage?.key || store.workChecklistSaving)
+      return
+
+    try {
+      await store.updateWorkStage(selectedConv.value.id, stage.key, !stage.done)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được tiến độ chặng công việc.')
+    }
+  }
+
+  async function addInternalTask(title) {
+    if (!selectedConv.value || !title?.trim() || store.workChecklistSaving)
+      return
+
+    try {
+      await store.addWorkTask(selectedConv.value.id, title.trim())
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thêm được công việc mới.')
+    }
+  }
+
+  async function toggleInternalTask(taskId) {
+    if (!selectedConv.value || !taskId || store.workChecklistSaving)
+      return
+
+    try {
+      await store.toggleWorkTask(selectedConv.value.id, taskId)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được công việc.')
+    }
+  }
+
+  async function deleteInternalTask(taskId) {
+    if (!selectedConv.value || !taskId || store.workChecklistSaving)
+      return
+
+    try {
+      await store.deleteWorkTask(selectedConv.value.id, taskId)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không xóa được công việc.')
+    }
+  }
+
+  async function addInternalNote(content) {
+    if (!selectedConv.value || !content?.trim() || store.noteSaving)
+      return
+
+    try {
+      await store.addInternalNote(selectedConv.value.id, content.trim())
+      snackbar.success('Đã lưu ghi chú nội bộ.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không lưu được ghi chú nội bộ.')
+    }
+  }
+
+  async function deleteInternalNote(noteId) {
+    if (!selectedConv.value || !noteId || store.noteSaving)
+      return
+
+    try {
+      await store.deleteInternalNote(selectedConv.value.id, noteId)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không xóa được ghi chú nội bộ.')
+    }
   }
 
   function goToChannels() {
@@ -663,7 +793,6 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     activeListFilter,
     messageInput,
     mediaPickerMode,
-    internalTasks,
     currentAgentName,
     currentAgentAvatar,
     uiConversations,
@@ -672,12 +801,18 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     selectedConv,
     activeMessages,
     activeAiSummary,
+    activeAiNextActions,
+    activeAiInsightsMeta,
     activeAiSmartReplies,
+    activeWorkChecklist,
+    activeInternalNotes,
     activeInteractionHistory,
     activeMetrics,
     selectConversation,
     loadConversations,
     markActiveConversationSeen,
+    handleRefreshAiInsights,
+    handleToggleWorkStage,
     sendMessage,
     retryMessage,
     handleGenerateAiDraft,
@@ -691,6 +826,9 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     saveCustomerContact,
     addInternalTask,
     toggleInternalTask,
+    deleteInternalTask,
+    addInternalNote,
+    deleteInternalNote,
     goToChannels,
     refreshConversationMedia,
     openMediaPicker,

@@ -477,6 +477,7 @@
     "ensureSiteDateFormat": true,
     "syncSiteDateFormat": true,
     "useSiteDateFormat": true,
-    "mapLinkedThreadToUi": true
+    "mapLinkedThreadToUi": true,
+    "formatOmniWindowRange": true
   }
 }

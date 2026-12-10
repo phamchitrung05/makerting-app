@@ -6,7 +6,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Services\ConversationGroupingService;
+use Modules\OmniInbox\Services\ConversationNoteService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
+use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
@@ -85,6 +87,9 @@ class InboxConversationResource extends JsonResource
             'staff_last_seen_message_id'   => $this->staff_last_seen_message_id !== null ? (int) $this->staff_last_seen_message_id : null,
             'staff_last_seen_at'           => $this->staff_last_seen_at?->toIso8601String(),
             'unseen_since_checkpoint_count' => $unseenSinceCheckpoint,
+            'ai_insights_json'             => $this->ai_insights_json,
+            'work_checklist'               => app(ConversationWorkChecklistService::class)->normalize($this->resource),
+            'internal_notes'               => app(ConversationNoteService::class)->normalize($this->resource),
             'pending_ai_draft_text'        => $this->pending_ai_draft_text,
             'pending_ai_draft_meta_json'   => $this->pending_ai_draft_meta_json,
             'context_json'             => $this->context_json ?? [],

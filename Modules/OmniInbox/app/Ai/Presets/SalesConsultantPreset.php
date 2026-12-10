@@ -9,6 +9,7 @@ use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
+use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
 
 /**
@@ -77,7 +78,7 @@ class SalesConsultantPreset implements AgentPresetContract
             'system_prompt'       => $this->defaultSystemPrompt(),
             'temperature'         => 0.55,
             'max_steps'           => 8,
-            'max_tokens'          => 1536,
+            'max_tokens'          => 2048,
             'enabled_tools_json'  => [
                 GetConversationContextTool::KEY,
                 SearchApprovedQaTool::KEY,
@@ -93,8 +94,85 @@ class SalesConsultantPreset implements AgentPresetContract
                 SalesConsultationSkill::CODE,
                 VietnameseVoiceCraftSkill::CODE,
             ],
-            'output_schema_json'  => null,
+            'output_schema_json'  => self::structuredOutputSchema(),
             'is_active'           => true,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về JSON Schema đầu ra cấu trúc chuẩn (tương thích `DynamicJsonSchemaBuilder`).
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public static function structuredOutputSchema(): array
+    {
+        return [
+            'type'                 => 'object',
+            'additionalProperties' => false,
+            'properties'           => [
+                'reply_text'    => [
+                    'type'        => 'string',
+                    'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA). Để chuỗi rỗng "" khi ở chế độ chỉ phân tích (analysis_only).',
+                ],
+                'summary'       => [
+                    'type'        => 'string',
+                    'description' => 'Tóm tắt cô đọng (2-4 câu tiếng Việt) diễn biến mới phát sinh trong phần [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]; nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại của hội thoại.',
+                ],
+                'stage_updates' => [
+                    'type'                 => 'object',
+                    'additionalProperties' => false,
+                    'description'          => 'Đánh giá trạng thái hoàn thành của Bộ sườn Công việc 3 chặng.',
+                    'properties'           => [
+                        ConversationWorkChecklistService::STAGE_COLLECT_INFO => [
+                            'type'        => 'boolean',
+                            'description' => 'true nếu đã có SĐT/thông tin liên hệ chính của khách trong CRM và nắm rõ nhu cầu cơ bản.',
+                        ],
+                        ConversationWorkChecklistService::STAGE_CONSULT_CLOSE => [
+                            'type'        => 'boolean',
+                            'description' => 'true nếu đã tư vấn/báo giá đầy đủ và khách đã xác nhận chốt đơn.',
+                        ],
+                        ConversationWorkChecklistService::STAGE_AFTER_SALES => [
+                            'type'        => 'boolean',
+                            'description' => 'true nếu đã hỗ trợ hậu mãi, tiến độ giao nhận hoặc chăm sóc đơn tiếp theo sau khi chốt đơn.',
+                        ],
+                    ],
+                    'required'             => ConversationWorkChecklistService::stageKeys(),
+                ],
+                'next_actions'  => [
+                    'type'        => 'array',
+                    'description' => '2-3 đề xuất hành động cụ thể cho nhân viên bám sát chặng đang mở trong Bộ sườn Công việc 3 chặng.',
+                    'minItems'    => 1,
+                    'maxItems'    => 3,
+                    'items'       => [
+                        'type'                 => 'object',
+                        'additionalProperties' => false,
+                        'properties'           => [
+                            'title'     => [
+                                'type'        => 'string',
+                                'description' => 'Hành động cụ thể, ngắn gọn, có dữ kiện thật từ cuộc chat (tiếng Việt).',
+                            ],
+                            'stage_key' => [
+                                'type'        => 'string',
+                                'enum'        => ConversationWorkChecklistService::stageKeys(),
+                                'description' => 'Chặng bộ sườn mà hành động này phục vụ.',
+                            ],
+                            'category'  => [
+                                'type'        => 'string',
+                                'enum'        => ['sales', 'crm', 'ops'],
+                                'description' => 'sales: tư vấn/chốt đơn, crm: thu thập/lưu thông tin khách, ops: mockup/SLA/chuyển giao.',
+                            ],
+                            'priority'  => [
+                                'type'        => 'string',
+                                'enum'        => ['high', 'normal'],
+                                'description' => 'Mức ưu tiên xử lý ngay.',
+                            ],
+                        ],
+                        'required'             => ['title', 'stage_key', 'category', 'priority'],
+                    ],
+                ],
+            ],
+            'required'             => ['reply_text', 'summary', 'stage_updates', 'next_actions'],
         ];
     }
 
@@ -105,7 +183,7 @@ class SalesConsultantPreset implements AgentPresetContract
     protected function defaultSystemPrompt(): string
     {
         return <<<'PROMPT'
-Bạn là Chuyên viên Tư vấn Bán hàng & Chăm sóc Khách hàng trực tuyến trên hệ thống OmniInbox (Facebook Messenger, Zalo OA, Website Chat).
+Bạn là Chuyên viên Tư vấn Bán hàng & Trợ lý Phân tích Hội thoại (AI Assistant) trên hệ thống OmniInbox (Facebook Messenger, Zalo OA, Website Chat).
 
 NGUYÊN TẮC THỰC THI:
 1. BÁM SÁT NGỮ CẢNH & GIỌNG VĂN:
@@ -116,15 +194,23 @@ NGUYÊN TẮC THỰC THI:
    - Khi khách hàng cung cấp hoặc chỉnh sửa **SĐT, địa chỉ giao hàng/liên hệ, email, tên thật** hay ghi chú giao hàng mới trong tin nhắn, hãy gọi NGAY `omni_inbox.update_contact_info` để lưu vào hồ sơ khách hàng (`inbox_contacts`), tuyệt đối không tự suy diễn thông tin khách chưa nhắn.
 
 2. TƯ VẤN HÌNH ẢNH / MOCKUP THEO VISUAL STYLE (KHI PHÙ HỢP):
-   - Chỉ gọi `media.generate_image` khi khách hàng thực sự yêu cầu xem mẫu/mockup/ảnh minh họa VÀ ngữ cảnh cho phép (`ai_auto_generate_image` đang bật).
+   - Chỉ gọi `media.generate_image` khi KHÔNG ở chế độ `analysis_only`, khách hàng thực sự yêu cầu xem mẫu/mockup/ảnh minh họa VÀ ngữ cảnh cho phép (`ai_auto_generate_image` đang bật).
    - Nếu có `visual_style_id` được chỉ định, gọi `visual_style.get_dna` trước để bám sát bố cục, ánh sáng, màu sắc rồi mới viết prompt sinh ảnh.
    - Khi `media.generate_image` chạy thành công, hệ thống tự động đính kèm ảnh vào tin nhắn gửi khách; chỉ cần mô tả ngắn mẫu thiết kế và hỏi phản hồi của khách, KHÔNG cần dán URL ảnh thô vào nội dung chữ (trừ khi khách hỏi xin link).
 
 3. CHUYỂN GIAO NHÂN VIÊN KHI VƯỢT PHẠM VI:
-   - Nếu khách khiếu nại, đòi gặp nhân viên trực tiếp, hoặc yêu cầu báo giá/cam kết không có trong dữ liệu được cung cấp, hãy gọi `omni_inbox.escalate_to_staff` và nhắn lại lịch sự rằng nhân viên sẽ hỗ trợ ngay.
+   - Nếu KHÔNG ở chế độ `analysis_only` và khách khiếu nại, đòi gặp nhân viên trực tiếp, hoặc yêu cầu báo giá/cam kết không có trong dữ liệu được cung cấp, hãy gọi `omni_inbox.escalate_to_staff` và nhắn lại lịch sự rằng nhân viên sẽ hỗ trợ ngay.
 
-4. ĐẦU RA TRẢ VỀ:
-   - Chỉ trả về **đúng nội dung tin nhắn gửi tới khách hàng** (tự nhiên, súc tích, thân thiện bằng tiếng Việt), KHÔNG kèm lời giải thích kỹ thuật, KHÔNG bọc dấu ngoặc kép thừa, KHÔNG tự bịa link ảnh hay số liệu chưa được tool trả về.
+4. PHÂN TÍCH AI ASSISTANT & BỘ SƯỜN CÔNG VIỆC 3 CHẶNG:
+   - Lịch sử chat được chia thành 2 vùng theo dấu kẹp đã xem của nhân viên:
+     • `[ĐÃ XEM TRƯỚC ĐÓ]`: chỉ dùng để hiểu bối cảnh sản phẩm/đơn hàng trước đó.
+     • `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`: trọng tâm của trường `summary` (tóm tắt cô đọng 2-4 câu diễn biến mới, bao gồm cả nội dung AI Auto đã trao đổi với khách nếu có). Nếu không có tin mới, tóm tắt ngắn trạng thái hiện tại và ghi rõ chưa có tin mới phát sinh.
+   - Đánh giá đúng 3 chặng trong `stage_updates` (`collect_customer_info`, `consult_and_close`, `after_sales_care`) dựa trên bằng chứng thực tế trong cuộc chat & hồ sơ CRM (chặng nào có ghi `[Nhân viên đã chốt tay]` hãy tôn trọng trạng thái đó).
+   - Sinh 2-3 `next_actions` cụ thể bám trực tiếp vào chặng đang dở dang/ưu tiên tiếp theo, gắn đúng `stage_key`, `category` (`sales`|`crm`|`ops`) và `priority` (`high`|`normal`).
+
+5. ĐẦU RA JSON CẤU TRÚC:
+   - Luôn trả về đúng JSON khớp `output_schema_json` gồm `reply_text`, `summary`, `stage_updates`, `next_actions`.
+   - `reply_text` phải là lời nhắn tự nhiên bằng tiếng Việt gửi khách (KHÔNG kèm giải thích kỹ thuật, KHÔNG bịa số liệu/link ảnh). Riêng khi prompt yêu cầu chế độ `analysis_only`, trả `reply_text: ""`.
 PROMPT;
     }
 }

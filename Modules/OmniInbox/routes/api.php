@@ -59,6 +59,18 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
     Route::post('conversations/{conversation}/mark-seen', [ConversationController::class, 'markSeen'])
         ->name('conversations.mark-seen');
     Route::patch('conversations/{conversation}', [ConversationController::class, 'update'])->name('conversations.update');
+    Route::patch('conversations/{conversation}/work-checklist/stages/{stageKey}', [ConversationController::class, 'updateWorkStage'])
+        ->name('conversations.work-checklist.stages.update');
+    Route::post('conversations/{conversation}/work-checklist/tasks', [ConversationController::class, 'addWorkTask'])
+        ->name('conversations.work-checklist.tasks.store');
+    Route::patch('conversations/{conversation}/work-checklist/tasks/{taskId}/toggle', [ConversationController::class, 'toggleWorkTask'])
+        ->name('conversations.work-checklist.tasks.toggle');
+    Route::delete('conversations/{conversation}/work-checklist/tasks/{taskId}', [ConversationController::class, 'deleteWorkTask'])
+        ->name('conversations.work-checklist.tasks.destroy');
+    Route::post('conversations/{conversation}/notes', [ConversationController::class, 'addInternalNote'])
+        ->name('conversations.notes.store');
+    Route::delete('conversations/{conversation}/notes/{noteId}', [ConversationController::class, 'deleteInternalNote'])
+        ->name('conversations.notes.destroy');
     Route::post('conversations/{conversation}/messages', [ConversationController::class, 'sendMessage'])
         ->name('conversations.messages.store');
     Route::post('conversations/{conversation}/messages/{message}/retry', [ConversationController::class, 'retryMessage'])
@@ -70,6 +82,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
     Route::post('conversations/{conversation}/media/save-inbound', [ConversationController::class, 'saveInboundMedia'])
         ->name('conversations.media.save-inbound');
 
+    Route::post('conversations/{conversation}/ai-insights/refresh', [AiAssistController::class, 'refreshInsights'])
+        ->name('conversations.ai-insights.refresh');
     Route::post('conversations/{conversation}/ai-draft/generate', [AiAssistController::class, 'generateDraft'])
         ->name('conversations.ai-draft.generate');
     Route::post('conversations/{conversation}/ai-draft/approve', [AiAssistController::class, 'approveDraft'])

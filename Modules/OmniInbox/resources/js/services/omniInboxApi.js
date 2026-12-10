@@ -178,6 +178,80 @@ export const omniInboxApi = {
   },
 
   /**
+   * CHỨC NĂNG: Yêu cầu AI Assistant phân tích lại tóm tắt, Bộ sườn 3 chặng & Đề xuất hành động (không gửi tin khách).
+   * INPUT: conversationId (number). OUTPUT: Promise<{ conversation: Object, insights: Object|null }>.
+   */
+  refreshAiInsights(conversationId) {
+    return $api(`${BASE}/conversations/${conversationId}/ai-insights/refresh`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Nhân viên đánh dấu hoàn thành / chưa hoàn thành 1 chặng trong Bộ sườn Công việc 3 chặng.
+   * INPUT: conversationId (number), stageKey (string), payload ({ done: boolean, note?: string|null }).
+   * OUTPUT: Promise<Object> chi tiết hội thoại mới nhất.
+   */
+  updateWorkStage(conversationId, stageKey, payload) {
+    return $api(`${BASE}/conversations/${conversationId}/work-checklist/stages/${stageKey}`, {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Thêm công việc phát sinh vào hội thoại.
+   * INPUT: conversationId (number), title (string). OUTPUT: Promise<Object>.
+   */
+  addWorkTask(conversationId, title) {
+    return $api(`${BASE}/conversations/${conversationId}/work-checklist/tasks`, {
+      method: 'POST',
+      body: { title },
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Đảo trạng thái hoàn thành một công việc phát sinh.
+   * INPUT: conversationId (number), taskId (string). OUTPUT: Promise<Object>.
+   */
+  toggleWorkTask(conversationId, taskId) {
+    return $api(`${BASE}/conversations/${conversationId}/work-checklist/tasks/${taskId}/toggle`, {
+      method: 'PATCH',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Xóa một công việc phát sinh theo ID.
+   * INPUT: conversationId (number), taskId (string). OUTPUT: Promise<Object>.
+   */
+  deleteWorkTask(conversationId, taskId) {
+    return $api(`${BASE}/conversations/${conversationId}/work-checklist/tasks/${taskId}`, {
+      method: 'DELETE',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Thêm ghi chú nội bộ lưu theo hội thoại.
+   * INPUT: conversationId (number), content (string). OUTPUT: Promise<Object>.
+   */
+  addInternalNote(conversationId, content) {
+    return $api(`${BASE}/conversations/${conversationId}/notes`, {
+      method: 'POST',
+      body: { content },
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Xóa một ghi chú nội bộ theo ID.
+   * INPUT: conversationId (number), noteId (string). OUTPUT: Promise<Object>.
+   */
+  deleteInternalNote(conversationId, noteId) {
+    return $api(`${BASE}/conversations/${conversationId}/notes/${noteId}`, {
+      method: 'DELETE',
+    })
+  },
+
+  /**
    * CHỨC NĂNG: Yêu cầu AI Agent soạn ngay bản nháp trả lời cho hội thoại.
    * INPUT: conversationId (number). OUTPUT: Promise<{ conversation: Object, draft: Object }>.
    */

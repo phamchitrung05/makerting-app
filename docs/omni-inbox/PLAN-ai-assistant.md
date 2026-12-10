@@ -1,7 +1,7 @@
 # PLAN: Nâng cấp AI Assistant & Bộ sườn Công việc cho OmniInbox
 
 - **Module phạm vi:** `Modules/OmniInbox` (tích hợp `Modules/AiAgentStudio`, `Modules/WritingStyle`, `Modules/VisualStyle`)
-- **Trạng thái:** Đang hoàn thiện thiết kế (đã gộp UI 4 tab; chờ chốt điểm mở trước khi code backend Phase 1–4)
+- **Trạng thái:** Đã triển khai hoàn tất (Phase 1–4 theo Phương án A; tạm hoãn `smart_replies` theo yêu cầu)
 - **Ngày cập nhật:** 2026-12-10
 
 > [!NOTE]

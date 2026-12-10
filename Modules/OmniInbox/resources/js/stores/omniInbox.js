@@ -57,6 +57,9 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const sending = ref(false)
   const markingSeen = ref(false)
   const aiGenerating = ref(false)
+  const aiInsightsRefreshing = ref(false)
+  const workChecklistSaving = ref(false)
+  const noteSaving = ref(false)
   const conversationMedia = ref(emptyConversationMedia())
   const activeMediaConversationId = ref(null)
   let mediaRequestSeq = 0
@@ -493,6 +496,125 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Yêu cầu AI Assistant phân tích lại tóm tắt, Bộ sườn 3 chặng & Đề xuất hành động.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object>.
+   */
+  async function refreshAiInsights(conversationId) {
+    aiInsightsRefreshing.value = true
+    try {
+      const res = await omniInboxApi.refreshAiInsights(conversationId)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      aiInsightsRefreshing.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Nhân viên tick/bỏ tick 1 chặng trong Bộ sườn Công việc 3 chặng.
+   * INPUT: conversationId (number), stageKey (string), done (boolean). OUTPUT: Promise<Object>.
+   */
+  async function updateWorkStage(conversationId, stageKey, done) {
+    workChecklistSaving.value = true
+    try {
+      const updated = await omniInboxApi.updateWorkStage(conversationId, stageKey, { done })
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      workChecklistSaving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Thêm công việc phát sinh vào DB theo hội thoại.
+   * INPUT: conversationId (number), title (string). OUTPUT: Promise<Object>.
+   */
+  async function addWorkTask(conversationId, title) {
+    workChecklistSaving.value = true
+    try {
+      const updated = await omniInboxApi.addWorkTask(conversationId, title)
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      workChecklistSaving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Đảo trạng thái hoàn thành 1 công việc phát sinh.
+   * INPUT: conversationId (number), taskId (string). OUTPUT: Promise<Object>.
+   */
+  async function toggleWorkTask(conversationId, taskId) {
+    workChecklistSaving.value = true
+    try {
+      const updated = await omniInboxApi.toggleWorkTask(conversationId, taskId)
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      workChecklistSaving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Xóa 1 công việc phát sinh khỏi hội thoại.
+   * INPUT: conversationId (number), taskId (string). OUTPUT: Promise<Object>.
+   */
+  async function deleteWorkTask(conversationId, taskId) {
+    workChecklistSaving.value = true
+    try {
+      const updated = await omniInboxApi.deleteWorkTask(conversationId, taskId)
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      workChecklistSaving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Thêm ghi chú nội bộ vào DB theo hội thoại.
+   * INPUT: conversationId (number), content (string). OUTPUT: Promise<Object>.
+   */
+  async function addInternalNote(conversationId, content) {
+    noteSaving.value = true
+    try {
+      const updated = await omniInboxApi.addInternalNote(conversationId, content)
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      noteSaving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Xóa ghi chú nội bộ theo ID.
+   * INPUT: conversationId (number), noteId (string). OUTPUT: Promise<Object>.
+   */
+  async function deleteInternalNote(conversationId, noteId) {
+    noteSaving.value = true
+    try {
+      const updated = await omniInboxApi.deleteInternalNote(conversationId, noteId)
+      if (updated?.id)
+        syncUpdatedConversation(updated)
+
+      return updated
+    } finally {
+      noteSaving.value = false
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Yêu cầu tạo bản nháp AI cho hội thoại và đồng bộ kết quả vào store.
    * INPUT: conversationId (number). OUTPUT: Promise<Object>. SIDE EFFECT: bật/tắt `aiGenerating`.
    */
@@ -554,7 +676,9 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
 
     const switchingConversation = activeMediaConversationId.value !== targetId
+
     activeMediaConversationId.value = targetId
+
     const reqSeq = ++mediaRequestSeq
 
     if (switchingConversation)
@@ -603,6 +727,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
    */
   async function saveInboundConversationMedia(conversationId, payload, itemKey = '') {
     const targetId = Number(conversationId || 0)
+
     savingInboundMediaKey.value = itemKey
     try {
       const res = await omniInboxApi.saveInboundConversationMedia(targetId, payload)
@@ -635,6 +760,9 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     sending,
     markingSeen,
     aiGenerating,
+    aiInsightsRefreshing,
+    workChecklistSaving,
+    noteSaving,
     conversationMedia,
     conversationMediaLoading,
     savingInboundMediaKey,
@@ -656,6 +784,13 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     generateAiDraft,
     approveAiDraft,
     discardAiDraft,
+    refreshAiInsights,
+    updateWorkStage,
+    addWorkTask,
+    toggleWorkTask,
+    deleteWorkTask,
+    addInternalNote,
+    deleteInternalNote,
     fetchConversationMedia,
     resetConversationMedia,
     attachConversationMedia,

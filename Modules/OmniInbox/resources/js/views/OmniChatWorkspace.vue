@@ -26,7 +26,6 @@ import OmniChatConversation from '../components/chat/OmniChatConversation.vue'
 import OmniChatThreadList from '../components/chat/OmniChatThreadList.vue'
 import { useOmniChatWorkspace } from '../composables/useOmniChatWorkspace'
 import {
-  CHAT_AI_NEXT_ACTIONS,
   CHAT_QUICK_REPLIES,
 } from '../data/omniChatStaticData'
 
@@ -38,7 +37,6 @@ const {
   activeListFilter,
   messageInput,
   mediaPickerMode,
-  internalTasks,
   currentAgentName,
   currentAgentAvatar,
   uiConversations,
@@ -47,12 +45,18 @@ const {
   selectedConv,
   activeMessages,
   activeAiSummary,
+  activeAiNextActions,
+  activeAiInsightsMeta,
   activeAiSmartReplies,
+  activeWorkChecklist,
+  activeInternalNotes,
   activeInteractionHistory,
   activeMetrics,
   selectConversation,
   loadConversations,
   markActiveConversationSeen,
+  handleRefreshAiInsights,
+  handleToggleWorkStage,
   sendMessage,
   retryMessage,
   handleGenerateAiDraft,
@@ -66,6 +70,9 @@ const {
   saveCustomerContact,
   addInternalTask,
   toggleInternalTask,
+  deleteInternalTask,
+  addInternalNote,
+  deleteInternalNote,
   goToChannels,
   refreshConversationMedia,
   openMediaPicker,
@@ -140,8 +147,10 @@ const {
             :customer-tags="selectedConv?.tags || []"
             :customer-status="selectedConv?.customerStatus || 'Khách hàng tiềm năng'"
             :ai-summary="activeAiSummary"
-            :ai-next-actions="CHAT_AI_NEXT_ACTIONS"
-            :internal-tasks="internalTasks"
+            :ai-next-actions="activeAiNextActions"
+            :ai-insights-meta="activeAiInsightsMeta"
+            :work-checklist="activeWorkChecklist"
+            :internal-notes="activeInternalNotes"
             :interaction-history="activeInteractionHistory"
             :metrics="activeMetrics"
             :media-items="store.conversationMedia.items"
@@ -150,12 +159,20 @@ const {
             :saving-media-key="store.savingInboundMediaKey"
             :sending="store.sending"
             :marking-seen="store.markingSeen"
+            :ai-insights-refreshing="store.aiInsightsRefreshing"
+            :work-checklist-saving="store.workChecklistSaving"
+            :note-saving="store.noteSaving"
             @update:customer-status="updateCustomerStatus"
             @add-tag="addCustomerTag"
             @save-contact="saveCustomerContact"
             @mark-seen="markActiveConversationSeen"
+            @refresh-ai-insights="handleRefreshAiInsights"
+            @toggle-work-stage="handleToggleWorkStage"
             @add-task="addInternalTask"
             @toggle-task="toggleInternalTask"
+            @delete-task="deleteInternalTask"
+            @add-note="addInternalNote"
+            @delete-note="deleteInternalNote"
             @refresh-media="refreshConversationMedia"
             @open-media-picker="openMediaPicker('attach')"
             @send-media="sendMediaFromTab"

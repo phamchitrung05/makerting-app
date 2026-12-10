@@ -23,6 +23,7 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
 import { nextTick, ref, watch } from 'vue'
 import { useOmniChatContextMedia } from '../../composables/useOmniChatContextMedia'
 import OmniChatMediaPreviewDialog from '../dialogs/OmniChatMediaPreviewDialog.vue'
@@ -50,7 +51,20 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
-  internalTasks: {
+  aiInsightsMeta: {
+    type: Object,
+    default: null,
+  },
+  workChecklist: {
+    type: Object,
+    default: () => ({
+      stages: [],
+      extra_tasks: [],
+      completed_stages_count: 0,
+      total_stages_count: 3,
+    }),
+  },
+  internalNotes: {
     type: Array,
     default: () => [],
   },
@@ -86,6 +100,18 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  aiInsightsRefreshing: {
+    type: Boolean,
+    default: false,
+  },
+  workChecklistSaving: {
+    type: Boolean,
+    default: false,
+  },
+  noteSaving: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits([
@@ -93,8 +119,13 @@ const emit = defineEmits([
   'addTag',
   'saveContact',
   'markSeen',
+  'refreshAiInsights',
+  'toggleWorkStage',
   'addTask',
   'toggleTask',
+  'deleteTask',
+  'addNote',
+  'deleteNote',
   'refreshMedia',
   'openMediaPicker',
   'sendMedia',
@@ -190,16 +221,26 @@ watch(
             :customer-status="customerStatus"
             :ai-summary="aiSummary"
             :ai-next-actions="aiNextActions"
-            :internal-tasks="internalTasks"
+            :ai-insights-meta="aiInsightsMeta"
+            :work-checklist="workChecklist"
+            :internal-notes="internalNotes"
             :interaction-history="interactionHistory"
             :metrics="metrics"
             :marking-seen="markingSeen"
+            :ai-insights-refreshing="aiInsightsRefreshing"
+            :work-checklist-saving="workChecklistSaving"
+            :note-saving="noteSaving"
             @update:customer-status="val => emit('update:customerStatus', val)"
             @add-tag="val => emit('addTag', val)"
             @save-contact="val => emit('saveContact', val)"
             @mark-seen="emit('markSeen')"
+            @refresh-ai-insights="emit('refreshAiInsights')"
+            @toggle-work-stage="val => emit('toggleWorkStage', val)"
             @add-task="val => emit('addTask', val)"
             @toggle-task="val => emit('toggleTask', val)"
+            @delete-task="val => emit('deleteTask', val)"
+            @add-note="val => emit('addNote', val)"
+            @delete-note="val => emit('deleteNote', val)"
           />
         </VWindowItem>
 

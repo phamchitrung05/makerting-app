@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
@@ -25,7 +26,9 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationGroupingService;
 use Modules\OmniInbox\Services\ConversationMediaService;
+use Modules\OmniInbox\Services\ConversationNoteService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
+use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 
 /**
  * =====================================================================
@@ -502,5 +505,165 @@ class ConversationController extends Controller
             'items'  => $listing['items'],
             'counts' => $listing['counts'],
         ], 'Đã lưu ảnh khách gửi vào thư viện Media');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nhân viên đánh dấu hoàn thành / chưa hoàn thành 1 chặng
+     * trong Bộ sườn Công việc 3 chặng (gắn `manual_override = true`).
+     * =====================================================================
+     */
+    public function updateWorkStage(
+        Request $request,
+        InboxConversation $conversation,
+        string $stageKey,
+        ConversationWorkChecklistService $checklistService,
+    ): JsonResponse {
+        if (! in_array($stageKey, ConversationWorkChecklistService::stageKeys(), true)) {
+            return BaseResponse::error('Chặng công việc không hợp lệ.', 422);
+        }
+
+        $validated = $request->validate([
+            'done' => ['required', 'boolean'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $checklistService->toggleStage(
+            conversation: $conversation,
+            stageKey: $stageKey,
+            done: (bool) $validated['done'],
+            note: array_key_exists('note', $validated) ? $validated['note'] : null,
+        );
+
+        return BaseResponse::success(
+            $this->serializeUpdatedConversation($request, $conversation, 'work_checklist_updated'),
+            'Đã cập nhật tiến độ chặng công việc',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Thêm một công việc phát sinh vào hội thoại.
+     * =====================================================================
+     */
+    public function addWorkTask(
+        Request $request,
+        InboxConversation $conversation,
+        ConversationWorkChecklistService $checklistService,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:240'],
+        ]);
+
+        $checklistService->addExtraTask($conversation, (string) $validated['title']);
+
+        return BaseResponse::success(
+            $this->serializeUpdatedConversation($request, $conversation, 'work_checklist_updated'),
+            'Đã thêm công việc mới',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đảo trạng thái hoàn thành một công việc phát sinh theo ID.
+     * =====================================================================
+     */
+    public function toggleWorkTask(
+        Request $request,
+        InboxConversation $conversation,
+        string $taskId,
+        ConversationWorkChecklistService $checklistService,
+    ): JsonResponse {
+        $checklistService->toggleExtraTask($conversation, $taskId);
+
+        return BaseResponse::success(
+            $this->serializeUpdatedConversation($request, $conversation, 'work_checklist_updated'),
+            'Đã cập nhật trạng thái công việc',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Xóa một công việc phát sinh khỏi hội thoại.
+     * =====================================================================
+     */
+    public function deleteWorkTask(
+        Request $request,
+        InboxConversation $conversation,
+        string $taskId,
+        ConversationWorkChecklistService $checklistService,
+    ): JsonResponse {
+        $checklistService->deleteExtraTask($conversation, $taskId);
+
+        return BaseResponse::success(
+            $this->serializeUpdatedConversation($request, $conversation, 'work_checklist_updated'),
+            'Đã xóa công việc',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Thêm một Ghi chú nội bộ vào hội thoại (chỉ team thấy).
+     * =====================================================================
+     */
+    public function addInternalNote(
+        Request $request,
+        InboxConversation $conversation,
+        ConversationNoteService $noteService,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'content' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $noteService->addNote($conversation, (string) $validated['content'], $request->user());
+
+        return BaseResponse::success(
+            $this->serializeUpdatedConversation($request, $conversation, 'internal_note_updated'),
+            'Đã lưu ghi chú nội bộ',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Xóa một Ghi chú nội bộ theo ID.
+     * =====================================================================
+     */
+    public function deleteInternalNote(
+        Request $request,
+        InboxConversation $conversation,
+        string $noteId,
+        ConversationNoteService $noteService,
+    ): JsonResponse {
+        $noteService->deleteNote($conversation, $noteId);
+
+        return BaseResponse::success(
+            $this->serializeUpdatedConversation($request, $conversation, 'internal_note_updated'),
+            'Đã xóa ghi chú nội bộ',
+        );
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp lại quan hệ, gắn metadata nhóm + dấu kẹp, phát realtime và tuần tự hóa hội thoại.
+     * INPUT: Request $request, InboxConversation $conversation, string $reason.
+     * OUTPUT: array<string, mixed>.
+     */
+    protected function serializeUpdatedConversation(
+        Request $request,
+        InboxConversation $conversation,
+        string $reason,
+    ): array {
+        $fresh = $conversation->fresh([
+            'channel',
+            'contact',
+            'tags',
+            'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
+        ]);
+
+        $this->grouping->attachGroupMetadata($fresh);
+        $this->seenWatermark->attachUnseenCounts([$fresh]);
+
+        ConversationUpdated::dispatch($fresh, null, $reason);
+
+        return (new InboxConversationResource($fresh))->resolve($request);
     }
 }

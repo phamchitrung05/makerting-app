@@ -47,6 +47,7 @@ class ProcessInboundDebounceJob implements ShouldQueue
     public function __construct(
         public readonly int $conversationId,
         public readonly string $debounceToken,
+        public readonly bool $analysisOnly = false,
     ) {
         $this->afterCommit();
         $this->onQueue((string) config('omniinbox.queues.ai', 'ai-agent'));
@@ -73,6 +74,7 @@ class ProcessInboundDebounceJob implements ShouldQueue
             $orchestrator->handleConversation(
                 conversationId: $this->conversationId,
                 expectedDebounceToken: $this->debounceToken,
+                analysisOnly: $this->analysisOnly,
             );
         } catch (AiGatewayException $e) {
             // Không làm sập luồng webhook nếu hệ thống chưa cấu hình AI Provider/Model (đặc biệt khi QUEUE_CONNECTION=sync).

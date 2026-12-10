@@ -19,6 +19,7 @@ use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
+use Modules\OmniInbox\Services\ConversationGroupingService;
 use Modules\OmniInbox\Services\ConversationMediaService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 
@@ -45,12 +46,14 @@ use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 class AiAssistController extends Controller
 {
     /**
-     * CHỨC NĂNG: Khởi tạo controller với ConversationAiOrchestrator và ConversationSeenWatermarkService.
-     * INPUT: ConversationAiOrchestrator $orchestrator, ConversationSeenWatermarkService $seenWatermark.
+     * CHỨC NĂNG: Khởi tạo controller với ConversationAiOrchestrator, ConversationGroupingService
+     * và ConversationSeenWatermarkService.
+     * INPUT: ConversationAiOrchestrator, ConversationGroupingService, ConversationSeenWatermarkService.
      * OUTPUT: instance controller.
      */
     public function __construct(
         protected readonly ConversationAiOrchestrator $orchestrator,
+        protected readonly ConversationGroupingService $grouping,
         protected readonly ConversationSeenWatermarkService $seenWatermark,
     ) {}
 
@@ -92,15 +95,8 @@ class AiAssistController extends Controller
             );
         }
 
-        $fresh = $conversation->fresh([
-            'channel',
-            'contact',
-            'tags',
-            'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
-        ]);
-
         return BaseResponse::success([
-            'conversation' => (new InboxConversationResource($fresh))->resolve($request),
+            'conversation' => $this->serializeConversation($request, $conversation),
             'draft'        => $result,
         ], 'Đã tạo bản nháp phản hồi AI');
     }
@@ -199,18 +195,13 @@ class AiAssistController extends Controller
 
             return [
                 'message'      => $msg->load('senderUser'),
-                'conversation' => $conversation->fresh([
-                    'channel',
-                    'contact',
-                    'tags',
-                    'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
-                ]),
+                'conversation' => $conversation,
             ];
         });
 
         return BaseResponse::accepted([
             'message'      => (new InboxMessageResource($payload['message']))->resolve($request),
-            'conversation' => (new InboxConversationResource($payload['conversation']))->resolve($request),
+            'conversation' => $this->serializeConversation($request, $payload['conversation']),
         ], 'Đã duyệt bản nháp AI và đưa vào hàng đợi gửi đi');
     }
 
@@ -237,6 +228,53 @@ class AiAssistController extends Controller
             'pending_ai_draft_meta_json' => null,
         ])->save();
 
+        return BaseResponse::success(
+            $this->serializeConversation($request, $conversation),
+            'Đã hủy bản nháp AI',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nhân viên bấm "Phân tích lại" để AI Assistant tóm tắt đợt
+     * hội thoại hiện tại, đánh giá Bộ sườn 3 chặng và sinh Đề xuất hành động
+     * (không gửi tin khách, không ghi đè bản nháp đang chờ duyệt).
+     * =====================================================================
+     */
+    public function refreshInsights(Request $request, InboxConversation $conversation): JsonResponse
+    {
+        try {
+            $result = $this->orchestrator->handleConversation(
+                conversationId: $conversation->id,
+                expectedDebounceToken: null,
+                forceDraftOnly: false,
+                initiatorUserId: $request->user()?->id,
+                analysisOnly: true,
+            );
+        } catch (AiGatewayException $e) {
+            return BaseResponse::error($e->getMessage(), 422);
+        }
+
+        if (($result['status'] ?? '') === 'skipped') {
+            return BaseResponse::error(
+                'Không thể phân tích hội thoại (' . ($result['reason'] ?? 'skipped') . ').',
+                422,
+            );
+        }
+
+        return BaseResponse::success([
+            'conversation' => $this->serializeConversation($request, $conversation),
+            'insights'     => $result['insights'] ?? null,
+        ], 'Đã cập nhật phân tích AI Assistant');
+    }
+
+    /**
+     * CHỨC NĂNG: Tải lại đầy đủ quan hệ + metadata nhóm kênh (`linked_threads`) và dấu kẹp
+     * rồi tuần tự hóa `InboxConversationResource` để không làm mất switcher Zalo/Facebook trên UI.
+     * INPUT: Request $request, InboxConversation $conversation. OUTPUT: array<string, mixed>.
+     */
+    protected function serializeConversation(Request $request, InboxConversation $conversation): array
+    {
         $fresh = $conversation->fresh([
             'channel',
             'contact',
@@ -244,9 +282,9 @@ class AiAssistController extends Controller
             'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
         ]);
 
-        return BaseResponse::success(
-            (new InboxConversationResource($fresh))->resolve($request),
-            'Đã hủy bản nháp AI',
-        );
+        $this->grouping->attachGroupMetadata($fresh);
+        $this->seenWatermark->attachUnseenCounts([$fresh]);
+
+        return (new InboxConversationResource($fresh))->resolve($request);
     }
 }

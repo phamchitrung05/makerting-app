@@ -59,6 +59,20 @@ export function formatOmniShortTime(iso) {
 }
 
 /**
+ * CHỨC NĂNG: Định dạng khoảng giờ đợt tin nhắn (ví dụ `09:08 – 11:47` hoặc `09:08`).
+ */
+export function formatOmniWindowRange(fromIso, toIso) {
+  const from = formatOmniShortTime(fromIso)
+  const to = formatOmniShortTime(toIso)
+  if (!from && !to)
+    return ''
+  if (!to || from === to)
+    return from || to
+
+  return `${from} – ${to}`
+}
+
+/**
  * CHỨC NĂNG: Định dạng nhãn cửa sổ phản hồi 24h Meta / 48h Zalo OA từ `reply_window` API.
  */
 export function resolveOmniSlaMeta(conv) {
@@ -193,6 +207,9 @@ export function mapOmniConversationToUi(conv) {
     isAiPaused: Boolean(conv.is_ai_paused),
     pendingAiDraftText: conv.pending_ai_draft_text || '',
     pendingAiDraftMeta: conv.pending_ai_draft_meta_json || null,
+    aiInsights: conv.ai_insights_json || null,
+    workChecklist: conv.work_checklist || null,
+    internalNotes: Array.isArray(conv.internal_notes) ? conv.internal_notes : [],
     phone: contact.phone || 'Chưa cập nhật',
     email: contact.email || 'Chưa cập nhật',
     address: contact.address || 'Chưa cập nhật',

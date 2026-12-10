@@ -21,7 +21,8 @@
   =====================================================================
 -->
 <script setup>
-import { nextTick, reactive, ref, watch } from 'vue'
+/* eslint-disable camelcase */
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 
 const props = defineProps({
@@ -45,7 +46,20 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
-  internalTasks: {
+  aiInsightsMeta: {
+    type: Object,
+    default: null,
+  },
+  workChecklist: {
+    type: Object,
+    default: () => ({
+      stages: [],
+      extra_tasks: [],
+      completed_stages_count: 0,
+      total_stages_count: 3,
+    }),
+  },
+  internalNotes: {
     type: Array,
     default: () => [],
   },
@@ -61,6 +75,18 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  aiInsightsRefreshing: {
+    type: Boolean,
+    default: false,
+  },
+  workChecklistSaving: {
+    type: Boolean,
+    default: false,
+  },
+  noteSaving: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits([
@@ -68,8 +94,13 @@ const emit = defineEmits([
   'addTag',
   'saveContact',
   'markSeen',
+  'refreshAiInsights',
+  'toggleWorkStage',
   'addTask',
   'toggleTask',
+  'deleteTask',
+  'addNote',
+  'deleteNote',
 ])
 
 const customerStatusItems = [
@@ -79,12 +110,36 @@ const customerStatusItems = [
   'Ngừng quan tâm',
 ]
 
+const STAGE_BADGE_META = {
+  collect_customer_info: { label: '1. Lấy thông tin', color: 'info' },
+  consult_and_close: { label: '2. Chốt đơn', color: 'primary' },
+  after_sales_care: { label: '3. Về sau', color: 'success' },
+}
+
+const CATEGORY_BADGE_META = {
+  sales: { label: 'Tư vấn', color: 'primary' },
+  crm: { label: 'CRM', color: 'info' },
+  ops: { label: 'Vận hành', color: 'warning' },
+}
+
 const sidebarScrollRef = ref(null)
 const rightNoteTab = ref('ai')
+const newTaskTitle = ref('')
 const newInternalNote = ref('')
 const editingContact = ref(false)
 const addingTag = ref(false)
 const newTagText = ref('')
+
+const workStages = computed(() => (Array.isArray(props.workChecklist?.stages) ? props.workChecklist.stages : []))
+const extraTasks = computed(() => (Array.isArray(props.workChecklist?.extra_tasks) ? props.workChecklist.extra_tasks : []))
+const completedStagesCount = computed(() => Number(props.workChecklist?.completed_stages_count || 0))
+const totalStagesCount = computed(() => Number(props.workChecklist?.total_stages_count || workStages.value.length || 3))
+
+const stageProgressPercent = computed(() => (
+  totalStagesCount.value > 0
+    ? Math.round((completedStagesCount.value / totalStagesCount.value) * 100)
+    : 0
+))
 
 const contactDraft = reactive({
   phone: '',
@@ -140,22 +195,48 @@ function updateCustomerStatus(value) {
 }
 
 /**
- * CHỨC NĂNG: Thêm ghi chú nội bộ / công việc mới từ ô nhập.
+ * CHỨC NĂNG: Thêm công việc phát sinh mới cho hội thoại.
  */
 function submitTask() {
-  const title = newInternalNote.value.trim()
+  const title = newTaskTitle.value.trim()
   if (!title)
     return
 
   emit('addTask', title)
+  newTaskTitle.value = ''
+}
+
+/**
+ * CHỨC NĂNG: Đảo trạng thái hoàn thành công việc phát sinh.
+ */
+function toggleTask(taskId) {
+  emit('toggleTask', taskId)
+}
+
+/**
+ * CHỨC NĂNG: Lưu ghi chú nội bộ mới cho hội thoại.
+ */
+function submitInternalNote() {
+  const content = newInternalNote.value.trim()
+  if (!content)
+    return
+
+  emit('addNote', content)
   newInternalNote.value = ''
 }
 
 /**
- * CHỨC NĂNG: Đảo trạng thái hoàn thành công việc nội bộ.
+ * CHỨC NĂNG: Trả về nhãn & màu hiển thị cho mã chặng bộ sườn (`stage_key`).
  */
-function toggleTask(taskId) {
-  emit('toggleTask', taskId)
+function stageBadgeFor(stageKey) {
+  return STAGE_BADGE_META[stageKey] || null
+}
+
+/**
+ * CHỨC NĂNG: Trả về nhãn & màu hiển thị cho nhóm hành động (`category`).
+ */
+function categoryBadgeFor(category) {
+  return CATEGORY_BADGE_META[category] || null
 }
 
 /**
@@ -165,6 +246,8 @@ function resetTransientForms() {
   editingContact.value = false
   addingTag.value = false
   newTagText.value = ''
+  newTaskTitle.value = ''
+  newInternalNote.value = ''
 }
 
 /**
@@ -497,41 +580,55 @@ defineExpose({
               </span>
             </div>
 
-            <VChip
-              size="small"
+            <VBtn
+              size="x-small"
               color="primary"
               variant="tonal"
-              label
-              prepend-icon="tabler-wand"
+              prepend-icon="tabler-refresh"
+              :loading="aiInsightsRefreshing"
+              @click="emit('refreshAiInsights')"
             >
-              Tóm tắt &amp; gợi ý
-            </VChip>
+              Phân tích lại
+            </VBtn>
           </div>
 
           <div
-            v-if="conversation.unseenSinceCheckpointCount > 0 || conversation.staffLastSeenTimeLabel"
+            v-if="conversation.unseenSinceCheckpointCount > 0 || conversation.staffLastSeenTimeLabel || aiInsightsMeta?.windowRange"
             class="d-flex flex-wrap align-center justify-space-between gap-2 pa-2 rounded border omni-soft-panel mb-4"
           >
-            <VChip
-              v-if="conversation.unseenSinceCheckpointCount > 0"
-              size="x-small"
-              color="warning"
-              variant="tonal"
-              label
-              prepend-icon="tabler-bookmark"
-            >
-              Chưa xem • {{ conversation.unseenSinceCheckpointCount }} tin mới
-            </VChip>
-            <VChip
-              v-else
-              size="x-small"
-              color="success"
-              variant="tonal"
-              label
-              prepend-icon="tabler-checks"
-            >
-              Đã xem • {{ conversation.staffLastSeenTimeLabel }}
-            </VChip>
+            <div class="d-flex flex-wrap align-center gap-1">
+              <VChip
+                v-if="conversation.unseenSinceCheckpointCount > 0"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                label
+                prepend-icon="tabler-bookmark"
+              >
+                Chưa xem • {{ conversation.unseenSinceCheckpointCount }} tin mới
+              </VChip>
+              <VChip
+                v-else-if="conversation.staffLastSeenTimeLabel"
+                size="x-small"
+                color="success"
+                variant="tonal"
+                label
+                prepend-icon="tabler-checks"
+              >
+                Đã xem • {{ conversation.staffLastSeenTimeLabel }}
+              </VChip>
+
+              <VChip
+                v-if="aiInsightsMeta?.windowRange"
+                size="x-small"
+                color="secondary"
+                variant="tonal"
+                label
+                prepend-icon="tabler-clock"
+              >
+                Đợt {{ aiInsightsMeta.windowRange }}
+              </VChip>
+            </div>
 
             <VBtn
               v-if="conversation.unseenSinceCheckpointCount > 0"
@@ -547,13 +644,21 @@ defineExpose({
           </div>
 
           <div class="mb-4">
-            <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-1">
-              <VIcon
-                icon="tabler-file-text"
-                size="16"
-                color="primary"
-              />
-              <span>Tóm tắt hội thoại</span>
+            <div class="d-flex align-center justify-space-between gap-2 text-body-2 font-weight-medium text-high-emphasis mb-1">
+              <div class="d-flex align-center gap-2">
+                <VIcon
+                  icon="tabler-file-text"
+                  size="16"
+                  color="primary"
+                />
+                <span>Tóm tắt hội thoại</span>
+              </div>
+              <span
+                v-if="aiInsightsMeta?.updatedAtLabel"
+                class="text-caption text-disabled font-weight-regular"
+              >
+                Cập nhật {{ aiInsightsMeta.updatedAtLabel }}
+              </span>
             </div>
             <div class="text-body-2 text-medium-emphasis">
               {{ aiSummary }}
@@ -573,41 +678,158 @@ defineExpose({
               <div
                 v-for="(action, idx) in aiNextActions"
                 :key="idx"
-                class="d-flex align-start gap-2"
+                class="pa-2 rounded border omni-soft-panel d-flex align-start gap-2"
               >
                 <VIcon
-                  icon="tabler-circle-check"
+                  :icon="action?.priority === 'high' ? 'tabler-alert-circle' : 'tabler-circle-check'"
                   size="16"
-                  color="success"
+                  :color="action?.priority === 'high' ? 'warning' : 'success'"
                   class="mt-1 flex-shrink-0"
                 />
-                <span>{{ action }}</span>
+                <div class="min-w-0 flex-grow-1">
+                  <div class="text-body-2 text-high-emphasis">
+                    {{ typeof action === 'string' ? action : action.title }}
+                  </div>
+                  <div
+                    v-if="typeof action === 'object' && !action.isFallback"
+                    class="d-flex flex-wrap align-center gap-1 mt-1"
+                  >
+                    <VChip
+                      v-if="stageBadgeFor(action.stage_key)"
+                      size="x-small"
+                      :color="stageBadgeFor(action.stage_key).color"
+                      variant="tonal"
+                      label
+                    >
+                      {{ stageBadgeFor(action.stage_key).label }}
+                    </VChip>
+                    <VChip
+                      v-if="categoryBadgeFor(action.category)"
+                      size="x-small"
+                      :color="categoryBadgeFor(action.category).color"
+                      variant="outlined"
+                      label
+                    >
+                      {{ categoryBadgeFor(action.category).label }}
+                    </VChip>
+                    <VChip
+                      v-if="action.priority === 'high'"
+                      size="x-small"
+                      color="error"
+                      variant="tonal"
+                      label
+                    >
+                      Ưu tiên cao
+                    </VChip>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </VWindowItem>
 
         <VWindowItem value="tasks">
-          <div class="text-body-2 text-medium-emphasis mb-3">
-            Đang có <strong class="text-high-emphasis">{{ internalTasks.filter(t => !t.done).length }} công việc</strong> cần hoàn thành cho khách hàng {{ conversation.name }}.
+          <div class="d-flex justify-space-between align-center mb-2">
+            <span class="text-body-2 font-weight-medium text-high-emphasis">
+              Bộ sườn 3 chặng hội thoại
+            </span>
+            <VChip
+              size="x-small"
+              :color="completedStagesCount === totalStagesCount ? 'success' : 'primary'"
+              variant="tonal"
+              label
+            >
+              {{ completedStagesCount }}/{{ totalStagesCount }} chặng
+            </VChip>
+          </div>
+
+          <VProgressLinear
+            :model-value="stageProgressPercent"
+            :color="completedStagesCount === totalStagesCount ? 'success' : 'primary'"
+            height="6"
+            rounded
+            class="mb-3"
+          />
+
+          <div class="d-flex flex-column gap-2 mb-4">
+            <div
+              v-for="stage in workStages"
+              :key="stage.key"
+              class="pa-2 rounded border d-flex align-start gap-2 cursor-pointer omni-soft-panel"
+              :class="{ 'opacity-75': workChecklistSaving }"
+              @click="emit('toggleWorkStage', stage)"
+            >
+              <VIcon
+                :icon="stage.done ? 'tabler-square-check-filled' : 'tabler-square'"
+                :color="stage.done ? 'success' : 'secondary'"
+                size="19"
+                class="mt-1 flex-shrink-0"
+              />
+              <div class="min-w-0 flex-grow-1">
+                <div class="d-flex flex-wrap align-center justify-space-between gap-1">
+                  <span
+                    class="text-body-2 font-weight-medium"
+                    :class="stage.done ? 'text-decoration-line-through text-disabled' : 'text-high-emphasis'"
+                  >
+                    {{ stage.order }}. {{ stage.title }}
+                  </span>
+
+                  <VChip
+                    v-if="stage.source === 'staff'"
+                    size="x-small"
+                    color="primary"
+                    variant="tonal"
+                    label
+                    prepend-icon="tabler-lock"
+                  >
+                    Nhân viên chốt
+                  </VChip>
+                  <VChip
+                    v-else-if="stage.source === 'ai' && stage.done"
+                    size="x-small"
+                    color="success"
+                    variant="tonal"
+                    label
+                    prepend-icon="tabler-sparkles"
+                  >
+                    AI nhận diện
+                  </VChip>
+                </div>
+                <div class="text-caption text-medium-emphasis mt-1">
+                  {{ stage.description }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <VDivider class="mb-3" />
+
+          <div class="text-body-2 font-weight-medium text-high-emphasis mb-2">
+            Công việc phát sinh
           </div>
 
           <VForm @submit.prevent="submitTask">
             <AppTextField
-              v-model="newInternalNote"
-              placeholder="Thêm công việc cho hội thoại..."
+              v-model="newTaskTitle"
+              placeholder="Thêm công việc phát sinh rồi nhấn Enter..."
+              :disabled="workChecklistSaving"
               class="mb-3"
             />
           </VForm>
 
-          <div class="d-flex flex-column gap-2">
+          <div
+            v-if="extraTasks.length"
+            class="d-flex flex-column gap-2"
+          >
             <div
-              v-for="task in internalTasks"
+              v-for="task in extraTasks"
               :key="task.id"
-              class="d-flex align-center justify-space-between gap-2 text-body-2 cursor-pointer"
-              @click="toggleTask(task.id)"
+              class="d-flex align-center justify-space-between gap-2 text-body-2"
             >
-              <div class="d-flex align-center gap-2 text-truncate min-w-0">
+              <div
+                class="d-flex align-center gap-2 text-truncate min-w-0 cursor-pointer flex-grow-1"
+                @click="toggleTask(task.id)"
+              >
                 <VIcon
                   :icon="task.done ? 'tabler-square-check-filled' : 'tabler-square'"
                   :color="task.done ? 'primary' : 'secondary'"
@@ -622,15 +844,97 @@ defineExpose({
                 </span>
               </div>
 
-              <span class="text-caption text-disabled flex-shrink-0">
-                {{ task.time }}
-              </span>
+              <div class="d-flex align-center gap-1 flex-shrink-0">
+                <span class="text-caption text-disabled">
+                  {{ task.time }}
+                </span>
+                <IconBtn
+                  size="x-small"
+                  color="secondary"
+                  aria-label="Xóa công việc"
+                  @click.stop="emit('deleteTask', task.id)"
+                >
+                  <VIcon
+                    icon="tabler-trash"
+                    size="14"
+                  />
+                </IconBtn>
+              </div>
             </div>
+          </div>
+          <div
+            v-else
+            class="text-caption text-disabled"
+          >
+            Chưa có công việc phát sinh nào cho hội thoại này.
           </div>
         </VWindowItem>
 
         <VWindowItem value="notes">
-          <div class="text-body-2 text-medium-emphasis">
+          <VForm
+            class="mb-3"
+            @submit.prevent="submitInternalNote"
+          >
+            <AppTextarea
+              v-model="newInternalNote"
+              rows="2"
+              auto-grow
+              placeholder="Nhập ghi chú nội bộ (chỉ team nhìn thấy)..."
+              class="mb-2"
+            />
+            <div class="d-flex justify-end">
+              <VBtn
+                size="small"
+                color="primary"
+                type="submit"
+                prepend-icon="tabler-note"
+                :loading="noteSaving"
+                :disabled="!newInternalNote.trim()"
+              >
+                Lưu ghi chú
+              </VBtn>
+            </div>
+          </VForm>
+
+          <div
+            v-if="internalNotes.length"
+            class="d-flex flex-column gap-2"
+          >
+            <div
+              v-for="note in internalNotes"
+              :key="note.id"
+              class="pa-3 rounded border omni-soft-panel"
+            >
+              <div class="d-flex justify-space-between align-center gap-2 mb-1">
+                <span class="text-caption font-weight-medium text-high-emphasis">
+                  {{ note.user_name }}
+                </span>
+                <div class="d-flex align-center gap-1">
+                  <span class="text-caption text-disabled">
+                    {{ note.timeLabel }}
+                  </span>
+                  <IconBtn
+                    size="x-small"
+                    color="secondary"
+                    aria-label="Xóa ghi chú"
+                    @click="emit('deleteNote', note.id)"
+                  >
+                    <VIcon
+                      icon="tabler-trash"
+                      size="14"
+                    />
+                  </IconBtn>
+                </div>
+              </div>
+              <div class="text-body-2 text-medium-emphasis whitespace-pre-wrap">
+                {{ note.content }}
+              </div>
+            </div>
+          </div>
+          <div
+            v-else
+            class="text-body-2 text-medium-emphasis"
+          >
             Chưa có ghi chú nội bộ cho khách hàng {{ conversation.name }}.
           </div>
         </VWindowItem>
@@ -722,6 +1026,10 @@ defineExpose({
   min-inline-size: auto;
   padding-inline: 10px;
   font-size: 0.8125rem;
+}
+
+.whitespace-pre-wrap {
+  white-space: pre-wrap;
 }
 
 .min-w-0 {

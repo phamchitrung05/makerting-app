@@ -100,6 +100,7 @@ declare global {
   const formatOmniMediaDate: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaDate']
   const formatOmniMediaSize: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']
   const formatOmniShortTime: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniShortTime']
+  const formatOmniWindowRange: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniWindowRange']
   const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
   const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
   const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
@@ -576,6 +577,7 @@ declare module 'vue' {
     readonly formatOmniMediaDate: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaDate']>
     readonly formatOmniMediaSize: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']>
     readonly formatOmniShortTime: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniShortTime']>
+    readonly formatOmniWindowRange: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniWindowRange']>
     readonly formatTaskDuration: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']>
     readonly formatTaskJson: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']>
     readonly formatTaskTime: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']>

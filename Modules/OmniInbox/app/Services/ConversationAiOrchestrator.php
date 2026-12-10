@@ -2,9 +2,11 @@
 
 namespace Modules\OmniInbox\Services;
 
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
+use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
@@ -83,6 +85,8 @@ class ConversationAiOrchestrator
         protected readonly AgentPresetSyncService $presetSync,
         protected readonly AgentSkillRegistryContract $skillRegistry,
         protected readonly AgentSkillSyncService $skillSync,
+        protected readonly ConversationSeenWatermarkService $seenWatermark,
+        protected readonly ConversationWorkChecklistService $workChecklist,
     ) {}
 
     /**
@@ -112,6 +116,7 @@ class ConversationAiOrchestrator
         ?string $expectedDebounceToken = null,
         bool $forceDraftOnly = false,
         ?int $initiatorUserId = null,
+        bool $analysisOnly = false,
     ): array {
         $conversation = InboxConversation::query()
             ->with(['channel', 'contact', 'tags'])
@@ -132,7 +137,7 @@ class ConversationAiOrchestrator
             return ['status' => 'skipped', 'reason' => 'debounce_superseded'];
         }
 
-        if (! $forceDraftOnly) {
+        if (! $forceDraftOnly && ! $analysisOnly) {
             if ($conversation->ai_mode === ConversationAiMode::HumanTakeover->value) {
                 return ['status' => 'skipped', 'reason' => 'human_takeover'];
             }
@@ -146,15 +151,18 @@ class ConversationAiOrchestrator
 
         $writingProfile = $this->resolveWritingProfile($channel, $conversation);
         $visualStyle = $this->resolveVisualStyle($channel, $conversation);
-        $autoImageAllowed = $this->config->autoGenerateImageEnabled($channel);
+        $autoImageAllowed = ! $analysisOnly && $this->config->autoGenerateImageEnabled($channel);
         $presetCode = $this->config->agentPresetKey($channel);
 
+        $windowBundle = $this->resolveOfflineWindow($conversation);
         $prompt = $this->buildPrompt(
             channel: $channel,
             conversation: $conversation,
             writingProfile: $writingProfile,
             visualStyle: $visualStyle,
             autoImageAllowed: $autoImageAllowed,
+            windowBundle: $windowBundle,
+            analysisOnly: $analysisOnly,
         );
 
         $actingUserId = $initiatorUserId ?? $conversation->assigned_user_id ?? $channel->created_by;
@@ -170,6 +178,7 @@ class ConversationAiOrchestrator
                 'visual_style_id'         => $visualStyle?->id,
                 'ai_auto_generate_image'  => $autoImageAllowed,
                 'preferred_image_folder'  => 'omni-inbox',
+                'analysis_only'           => $analysisOnly,
             ], static fn ($v): bool => $v !== null),
         );
 
@@ -186,7 +195,8 @@ class ConversationAiOrchestrator
         }
 
         // Bật bong bóng 3 chấm (`typing_on`) trên máy khách khi AI sắp tự động trả lời.
-        if (! $forceDraftOnly
+        if (! $analysisOnly
+            && ! $forceDraftOnly
             && $conversation->ai_mode === ConversationAiMode::AiAuto->value
             && $replyWindowOpen
             && $driver instanceof TypingIndicatorDriverContract
@@ -194,15 +204,44 @@ class ConversationAiOrchestrator
             $driver->sendTypingIndicator($channel, $conversation, 'typing_on');
         }
 
+        $operation = match (true) {
+            $analysisOnly   => 'inbox_ai_insights',
+            $forceDraftOnly => 'inbox_manual_draft',
+            default         => 'inbox_auto_consult',
+        };
+
         $result = $this->runner->runSync(new AgentRunInputDto(
             agentCodeOrId: $presetCode,
             prompt: $prompt,
             context: $context,
-            operation: $forceDraftOnly ? 'inbox_manual_draft' : 'inbox_auto_consult',
+            operation: $operation,
             timeout: max(15, (int) config('omniinbox.ai.timeout_seconds', 45)),
         ));
 
-        $replyText = trim($result->text);
+        $parsed = $this->parseAgentOutput($result, $analysisOnly);
+        $replyText = $parsed['reply_text'];
+        $insightsUpdates = $this->buildInsightPersistenceAttributes(
+            conversation: $conversation,
+            parsed: $parsed,
+            windowMeta: $windowBundle['meta'],
+            result: $result,
+        );
+
+        if ($analysisOnly) {
+            if ($insightsUpdates !== []) {
+                $conversation->forceFill($insightsUpdates)->save();
+            }
+
+            ConversationUpdated::dispatch($conversation, null, 'ai_insights_updated');
+
+            return [
+                'status'       => 'insights_updated',
+                'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
+                'execution_id' => $result->executionId,
+                'ai_run_id'    => $result->aiRunId,
+            ];
+        }
+
         $attachments = $this->extractGeneratedAttachments($result->toolTraces);
         if ($attachments !== []) {
             $mediaService = app(ConversationMediaService::class);
@@ -241,12 +280,12 @@ class ConversationAiOrchestrator
             $preview = $replyText !== '' ? Str::limit($replyText, 280) : '[AI đã gửi hình ảnh]';
             // Không xóa `unread_count` hay đẩy `staff_last_seen_message_id` khi AI Auto tự trả lời
             // để nhân viên quay lại vẫn thấy đoạn trao đổi giữa khách và AI là phần chưa xem.
-            $conversation->forceFill([
+            $conversation->forceFill(array_merge([
                 'pending_ai_draft_text'      => null,
                 'pending_ai_draft_meta_json' => null,
                 'last_message_preview'       => $preview,
                 'last_message_at'            => $now,
-            ])->save();
+            ], $insightsUpdates))->save();
 
             SendOutboundMessageJob::dispatch($outbound->id);
             ConversationUpdated::dispatch($conversation, $outbound, 'ai_auto_queued');
@@ -257,6 +296,7 @@ class ConversationAiOrchestrator
                 'execution_id' => $result->executionId,
                 'ai_run_id'    => $result->aiRunId,
                 'attachments'  => $attachments,
+                'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
             ];
         }
 
@@ -274,10 +314,10 @@ class ConversationAiOrchestrator
             'reply_window_reason'  => $replyWindowReason,
         ];
 
-        $conversation->forceFill([
+        $conversation->forceFill(array_merge([
             'pending_ai_draft_text'      => $replyText,
             'pending_ai_draft_meta_json' => $draftMeta,
-        ])->save();
+        ], $insightsUpdates))->save();
 
         ConversationUpdated::dispatch($conversation, null, 'ai_draft_saved');
 
@@ -287,6 +327,7 @@ class ConversationAiOrchestrator
             'draft_meta'   => $draftMeta,
             'execution_id' => $result->executionId,
             'ai_run_id'    => $result->aiRunId,
+            'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
         ];
     }
 
@@ -306,14 +347,34 @@ class ConversationAiOrchestrator
         $preset = $this->presetRegistry->get(SalesConsultantPreset::CODE);
         if ($preset !== null) {
             $agent = $this->presetSync->syncOne($preset, false);
+            $dirty = false;
+
             if (class_exists(UpdateContactInfoTool::class)) {
                 $tools = is_array($agent->enabled_tools_json) ? $agent->enabled_tools_json : [];
                 if (! in_array(UpdateContactInfoTool::KEY, $tools, true)) {
                     $tools[] = UpdateContactInfoTool::KEY;
-                    $agent->forceFill([
-                        'enabled_tools_json' => array_values(array_unique($tools)),
-                    ])->save();
+                    $agent->enabled_tools_json = array_values(array_unique($tools));
+                    $dirty = true;
                 }
+            }
+
+            // Tự nâng cấp schema Structured Output + max_tokens trên DB cũ khi chưa có `stage_updates`
+            $currentSchema = is_array($agent->output_schema_json) ? $agent->output_schema_json : [];
+            if (! isset($currentSchema['properties']['stage_updates'])) {
+                $def = $preset->definition();
+                $agent->output_schema_json = $def['output_schema_json'] ?? SalesConsultantPreset::structuredOutputSchema();
+                if ((int) ($agent->max_tokens ?? 0) < 2048) {
+                    $agent->max_tokens = 2048;
+                }
+                if (is_string($agent->system_prompt)
+                    && str_contains($agent->system_prompt, 'Chỉ trả về **đúng nội dung tin nhắn gửi tới khách hàng**')) {
+                    $agent->system_prompt = (string) ($def['system_prompt'] ?? $agent->system_prompt);
+                }
+                $dirty = true;
+            }
+
+            if ($dirty) {
+                $agent->save();
             }
         }
     }
@@ -365,27 +426,15 @@ class ConversationAiOrchestrator
     }
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Tổng hợp prompt 5 phần đưa vào `AgentStudioRunner`.
-     * =====================================================================
+     * CHỨC NĂNG: Tách lịch sử tin nhắn gần đây thành 2 vùng `[ĐÃ XEM TRƯỚC ĐÓ]` và
+     * `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` dựa theo dấu kẹp `staff_last_seen_message_id`.
+     * INPUT: InboxConversation $conversation.
+     * OUTPUT: array{seen: Collection, unseen: Collection, all: Collection, meta: array<string, mixed>}.
      *
-     * INPUT:
-     * - $channel, $conversation: ngữ cảnh kênh & hội thoại hiện tại.
-     * - $writingProfile, $visualStyle: hồ sơ giọng văn & hình ảnh (có thể null).
-     * - $autoImageAllowed: bool cho phép AI gọi sinh ảnh mockup hay không.
-     *
-     * OUTPUT:
-     * - string: prompt Markdown hoàn chỉnh (CRM, Global instructions, Writing DNA,
-     *   Visual DNA, lịch sử N tin nhắn gần nhất và yêu cầu đầu ra).
-     * =====================================================================
+     * @return array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}
      */
-    protected function buildPrompt(
-        InboxChannel $channel,
-        InboxConversation $conversation,
-        ?WritingProfile $writingProfile,
-        ?VisualStyle $visualStyle,
-        bool $autoImageAllowed,
-    ): string {
+    protected function resolveOfflineWindow(InboxConversation $conversation): array
+    {
         $historyLimit = $this->config->maxHistoryMessages();
         $messages = $conversation->messages()
             ->reorder()
@@ -395,6 +444,56 @@ class ConversationAiOrchestrator
             ->reverse()
             ->values();
 
+        $checkpointId = $this->seenWatermark->resolveEffectiveCheckpointId($conversation);
+
+        if ($checkpointId !== null) {
+            $seen = $messages->filter(static fn (InboxMessage $m): bool => (int) $m->id <= $checkpointId)->values();
+            $unseen = $messages->filter(static fn (InboxMessage $m): bool => (int) $m->id > $checkpointId)->values();
+        } else {
+            $seen = collect();
+            $unseen = $messages->values();
+        }
+
+        $firstUnseen = $unseen->first();
+        $lastUnseen = $unseen->last();
+
+        return [
+            'seen'   => $seen,
+            'unseen' => $unseen,
+            'all'    => $messages,
+            'meta'   => [
+                'checkpoint_message_id'  => $checkpointId,
+                'window_from_message_id' => $firstUnseen?->id !== null ? (int) $firstUnseen->id : null,
+                'window_to_message_id'   => $lastUnseen?->id !== null ? (int) $lastUnseen->id : null,
+                'window_from_at'         => $firstUnseen?->sent_at?->toIso8601String(),
+                'window_to_at'           => $lastUnseen?->sent_at?->toIso8601String(),
+                'delta_messages_count'   => $unseen->count(),
+                'customer_delta_count'   => $unseen->where('direction', MessageDirection::Inbound->value)->count(),
+                'ai_delta_count'         => $unseen->where('sender_type', MessageSenderType::AiAuto->value)->count(),
+            ],
+        ];
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tổng hợp prompt 6 phần đưa vào `AgentStudioRunner` (kèm phân vùng
+     * trước/sau dấu kẹp đã xem và trạng thái Bộ sườn Công việc 3 chặng).
+     * =====================================================================
+     *
+     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
+     */
+    protected function buildPrompt(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        ?WritingProfile $writingProfile,
+        ?VisualStyle $visualStyle,
+        bool $autoImageAllowed,
+        array $windowBundle,
+        bool $analysisOnly = false,
+    ): string {
+        $seenMessages = $windowBundle['seen'];
+        $unseenMessages = $windowBundle['unseen'];
+        $windowMeta = $windowBundle['meta'];
         $sections = [];
 
         $contact = $conversation->contact;
@@ -466,23 +565,30 @@ class ConversationAiOrchestrator
             $sections[] = "## 4. HÌNH ẢNH MOCKUP\n- ai_auto_generate_image: " . ($autoImageAllowed ? 'CÓ (chưa chỉ định Visual Style mặc định)' : 'KHÔNG');
         }
 
-        $transcriptLines = ['## 5. LỊCH SỬ TIN NHẮN GẦN ĐÂY (THEO THỨ TỰ THỜI GIAN)'];
-        if ($messages->isEmpty()) {
+        $sections[] = "## 5. BỘ SƯỜN CÔNG VIỆC 3 CHẶNG CỦA HỘI THOẠI\n" . $this->workChecklist->formatForPrompt($conversation);
+
+        $transcriptLines = ['## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY (PHÂN VÙNG THEO MỐC ĐÃ XEM CỦA NHÂN VIÊN)'];
+        if ($seenMessages->isEmpty() && $unseenMessages->isEmpty()) {
             $transcriptLines[] = '(Chưa có tin nhắn nào)';
         } else {
-            foreach ($messages as $m) {
-                $role = match ($m->direction) {
-                    MessageDirection::Inbound->value  => 'Khách',
-                    MessageDirection::Outbound->value => $m->sender_type === MessageSenderType::AiAuto->value ? 'AI' : 'Nhân viên',
-                    default                           => (string) $m->direction,
-                };
-                $time = $m->sent_at ? $m->sent_at->format('d/m H:i') : '';
-                $body = trim((string) $m->content);
-                $attSummary = $this->summarizeMessageAttachments($m);
-                if ($attSummary !== '') {
-                    $body = $body !== '' ? "{$body} {$attSummary}" : $attSummary;
+            if ($seenMessages->isNotEmpty()) {
+                $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
+                foreach ($seenMessages as $m) {
+                    $transcriptLines[] = $this->formatTranscriptLine($m);
                 }
-                $transcriptLines[] = "- [{$time}] {$role}: {$body}";
+            }
+
+            if ($unseenMessages->isNotEmpty()) {
+                $fromLabel = $unseenMessages->first()?->sent_at?->format('H:i') ?? '';
+                $toLabel = $unseenMessages->last()?->sent_at?->format('H:i') ?? '';
+                $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
+                $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
+                foreach ($unseenMessages as $m) {
+                    $transcriptLines[] = $this->formatTranscriptLine($m);
+                }
+            } else {
+                $seenAtLabel = $conversation->staff_last_seen_at ? $conversation->staff_last_seen_at->format('d/m H:i') : 'lần xem gần nhất';
+                $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]\n(Không có tin nhắn mới kể từ {$seenAtLabel})";
             }
         }
         $sections[] = implode("\n", $transcriptLines);
@@ -491,21 +597,223 @@ class ConversationAiOrchestrator
             ? ' Nếu khách có nhắn hoặc cập nhật SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.'
             : '';
 
-        $isFirstOutboundReply = ! $conversation->messages()
-            ->where('direction', MessageDirection::Outbound->value)
-            ->exists();
-        $firstGreeting = $this->config->firstReplyGreeting($channel);
+        if ($analysisOnly) {
+            $sections[] = "## YÊU CẦU (CHẾ ĐỘ CHỈ PHÂN TÍCH — analysis_only)\n"
+                . "Chỉ phân tích hội thoại cho AI Assistant, KHÔNG soạn tin gửi khách (`reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.{$updateContactHint}\n"
+                . "- `summary`: tóm tắt cô đọng 2-4 câu phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` (nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại và ghi rõ chưa có tin mới).\n"
+                . "- `stage_updates`: đánh giá đúng 3 chặng (`collect_customer_info`, `consult_and_close`, `after_sales_care`).\n"
+                . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng đang cần hoàn thành tiếp theo.";
+        } else {
+            $isFirstOutboundReply = ! $conversation->messages()
+                ->where('direction', MessageDirection::Outbound->value)
+                ->exists();
+            $firstGreeting = $this->config->firstReplyGreeting($channel);
 
-        $greetingHint = '';
-        if ($firstGreeting !== null) {
-            $greetingHint = $isFirstOutboundReply
-                ? " Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\", sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
-                : ' Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
+            $greetingHint = '';
+            if ($firstGreeting !== null) {
+                $greetingHint = $isFirstOutboundReply
+                    ? " Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\", sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
+                    : ' Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
+            }
+
+            $sections[] = "## YÊU CẦU\n"
+                . "Hãy trả về JSON chuẩn theo schema gồm `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
+                . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
+                . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
+                . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
+                . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng còn thiếu trong Bộ sườn 3 chặng.";
         }
 
-        $sections[] = "## YÊU CẦU\nHãy soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`. Chỉ xuất nội dung tin nhắn gửi khách.";
-
         return implode("\n\n", $sections);
+    }
+
+    /**
+     * CHỨC NĂNG: Định dạng 1 dòng lịch sử tin nhắn (kèm đính kèm/sticker) đưa vào prompt.
+     * INPUT: InboxMessage $m. OUTPUT: string.
+     */
+    protected function formatTranscriptLine(InboxMessage $m): string
+    {
+        $role = match ($m->direction) {
+            MessageDirection::Inbound->value  => 'Khách',
+            MessageDirection::Outbound->value => $m->sender_type === MessageSenderType::AiAuto->value ? 'AI' : 'Nhân viên',
+            default                           => (string) $m->direction,
+        };
+        $time = $m->sent_at ? $m->sent_at->format('d/m H:i') : '';
+        $body = trim((string) $m->content);
+        $attSummary = $this->summarizeMessageAttachments($m);
+        if ($attSummary !== '') {
+            $body = $body !== '' ? "{$body} {$attSummary}" : $attSummary;
+        }
+
+        return "- [{$time}] {$role}: {$body}";
+    }
+
+    /**
+     * CHỨC NĂNG: Giải mã đầu ra Structured Output từ Agent (có fallback JSON trong text hoặc text thuần).
+     * INPUT: AgentRunResultDto $result, bool $analysisOnly.
+     * OUTPUT: array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array<string, string>>, structured: bool}.
+     *
+     * @return array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool}
+     */
+    protected function parseAgentOutput(AgentRunResultDto $result, bool $analysisOnly): array
+    {
+        $data = is_array($result->structuredData) && $result->structuredData !== []
+            ? $result->structuredData
+            : $this->tryDecodeJsonText($result->text);
+
+        if (! is_array($data)) {
+            return [
+                'reply_text'    => $analysisOnly ? '' : trim($result->text),
+                'summary'       => $analysisOnly ? trim($result->text) : '',
+                'stage_updates' => [],
+                'next_actions'  => [],
+                'structured'    => false,
+            ];
+        }
+
+        $replyText = trim((string) ($data['reply_text'] ?? ''));
+        if (! $analysisOnly && $replyText === '' && ! array_key_exists('reply_text', $data)) {
+            $replyText = trim($result->text);
+        }
+
+        $summary = trim((string) ($data['summary'] ?? ''));
+
+        $stageUpdates = [];
+        if (is_array($data['stage_updates'] ?? null)) {
+            foreach (ConversationWorkChecklistService::stageKeys() as $key) {
+                if (array_key_exists($key, $data['stage_updates'])) {
+                    $stageUpdates[$key] = (bool) $data['stage_updates'][$key];
+                }
+            }
+        }
+
+        $nextActions = [];
+        $validStages = ConversationWorkChecklistService::stageKeys();
+        if (is_array($data['next_actions'] ?? null)) {
+            foreach ($data['next_actions'] as $item) {
+                if (is_string($item) && trim($item) !== '') {
+                    $nextActions[] = [
+                        'title'     => Str::limit(trim($item), 240, ''),
+                        'stage_key' => ConversationWorkChecklistService::STAGE_CONSULT_CLOSE,
+                        'category'  => 'sales',
+                        'priority'  => 'normal',
+                    ];
+                    continue;
+                }
+
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $title = trim((string) ($item['title'] ?? ''));
+                if ($title === '') {
+                    continue;
+                }
+
+                $stageKey = (string) ($item['stage_key'] ?? ConversationWorkChecklistService::STAGE_CONSULT_CLOSE);
+                if (! in_array($stageKey, $validStages, true)) {
+                    $stageKey = ConversationWorkChecklistService::STAGE_CONSULT_CLOSE;
+                }
+
+                $category = (string) ($item['category'] ?? 'sales');
+                if (! in_array($category, ['sales', 'crm', 'ops'], true)) {
+                    $category = 'sales';
+                }
+
+                $priority = (string) ($item['priority'] ?? 'normal');
+                if (! in_array($priority, ['high', 'normal'], true)) {
+                    $priority = 'normal';
+                }
+
+                $nextActions[] = [
+                    'title'     => Str::limit($title, 240, ''),
+                    'stage_key' => $stageKey,
+                    'category'  => $category,
+                    'priority'  => $priority,
+                ];
+
+                if (count($nextActions) >= 4) {
+                    break;
+                }
+            }
+        }
+
+        return [
+            'reply_text'    => $analysisOnly ? '' : $replyText,
+            'summary'       => $summary,
+            'stage_updates' => $stageUpdates,
+            'next_actions'  => $nextActions,
+            'structured'    => true,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Thử giải mã chuỗi JSON (kể cả khi bọc trong fenced markdown ```json ... ```).
+     * INPUT: string $text. OUTPUT: ?array<string, mixed>.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function tryDecodeJsonText(string $text): ?array
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (preg_match('/```(?:json)?\s*(\{.*\})\s*```/s', $trimmed, $m) === 1) {
+            $trimmed = trim($m[1]);
+        }
+
+        if (! str_starts_with($trimmed, '{')) {
+            return null;
+        }
+
+        $decoded = json_decode($trimmed, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Dựng mảng cột `ai_insights_json` & `work_checklist_json` để lưu đồng thời xuống DB.
+     *
+     * @param  array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array<string, string>>, structured: bool}  $parsed
+     * @param  array<string, mixed>  $windowMeta
+     * @return array<string, mixed>
+     */
+    protected function buildInsightPersistenceAttributes(
+        InboxConversation $conversation,
+        array $parsed,
+        array $windowMeta,
+        AgentRunResultDto $result,
+    ): array {
+        $updates = [];
+
+        if ($parsed['summary'] !== '' || $parsed['next_actions'] !== []) {
+            $updates['ai_insights_json'] = [
+                'summary'                => $parsed['summary'],
+                'next_actions'           => $parsed['next_actions'],
+                'checkpoint_message_id'  => $windowMeta['checkpoint_message_id'] ?? null,
+                'window_from_message_id' => $windowMeta['window_from_message_id'] ?? null,
+                'window_to_message_id'   => $windowMeta['window_to_message_id'] ?? null,
+                'window_from_at'         => $windowMeta['window_from_at'] ?? null,
+                'window_to_at'           => $windowMeta['window_to_at'] ?? null,
+                'delta_messages_count'   => (int) ($windowMeta['delta_messages_count'] ?? 0),
+                'customer_delta_count'   => (int) ($windowMeta['customer_delta_count'] ?? 0),
+                'ai_delta_count'         => (int) ($windowMeta['ai_delta_count'] ?? 0),
+                'updated_at'             => now()->toIso8601String(),
+                'execution_id'           => $result->executionId,
+                'ai_run_id'              => $result->aiRunId,
+            ];
+        }
+
+        if ($parsed['stage_updates'] !== []) {
+            $updates['work_checklist_json'] = $this->workChecklist->mergeAiStageUpdates(
+                $conversation,
+                $parsed['stage_updates'],
+            );
+        }
+
+        return $updates;
     }
 
     /**

@@ -287,4 +287,96 @@ class ConversationSeenWatermarkTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.unseen_since_checkpoint_count', 2);
     }
+
+    public function test_ai_draft_endpoints_preserve_linked_threads_metadata(): void
+    {
+        Queue::fake();
+        Sanctum::actingAs($this->adminUser(), ['*']);
+
+        $fbChannel = InboxChannel::query()->create([
+            'name'                => 'Fanpage Group',
+            'code'                => 'fp_group_draft',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_account_id' => 'PAGE_GRP_1',
+            'status'              => ChannelStatus::Active->value,
+            'default_ai_mode'     => ConversationAiMode::AiDraft->value,
+        ]);
+
+        $zaloChannel = InboxChannel::query()->create([
+            'name'                => 'Zalo Group',
+            'code'                => 'zalo_group_draft',
+            'platform'            => InboxPlatform::ZaloOa->value,
+            'external_account_id' => 'OA_GRP_1',
+            'status'              => ChannelStatus::Active->value,
+            'default_ai_mode'     => ConversationAiMode::AiDraft->value,
+        ]);
+
+        $fbContact = InboxContact::query()->create([
+            'inbox_channel_id' => $fbChannel->id,
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_GRP_1',
+            'display_name'     => 'Khách Gộp Kênh',
+            'phone'            => '0909123456',
+        ]);
+
+        $zaloContact = InboxContact::query()->create([
+            'inbox_channel_id' => $zaloChannel->id,
+            'platform'         => InboxPlatform::ZaloOa->value,
+            'external_user_id' => 'ZUID_GRP_1',
+            'display_name'     => 'Khách Gộp Kênh - Zalo',
+            'phone'            => '0909123456',
+        ]);
+
+        $fbConv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $fbChannel->id,
+            'inbox_contact_id'         => $fbContact->id,
+            'status'                   => 'open',
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinutes(5),
+            'last_message_at'          => now()->subMinutes(5),
+        ]);
+
+        InboxConversation::query()->create([
+            'inbox_channel_id'         => $zaloChannel->id,
+            'inbox_contact_id'         => $zaloContact->id,
+            'status'                   => 'open',
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinutes(10),
+            'last_message_at'          => now()->subMinutes(10),
+        ]);
+
+        $this->addMessage($fbConv, MessageDirection::Inbound->value, MessageSenderType::Customer->value, 'Báo giá tem nhãn giúp chị');
+
+        $mockRunner = $this->createMock(AgentStudioRunner::class);
+        $mockRunner->expects($this->once())
+            ->method('runSync')
+            ->willReturn(new AgentRunResultDto(
+                executionId: 202,
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: null,
+                text: 'Dạ bên em gửi chị bảng giá tem nhãn ạ.',
+                structuredData: null,
+                toolTraces: [],
+                aiRunId: 602,
+                usage: ['input_tokens' => 80, 'output_tokens' => 25, 'total_tokens' => 105],
+            ));
+
+        $this->app->instance(AgentStudioRunner::class, $mockRunner);
+
+        $genRes = $this->postJson("/api/v1/admin/omni-inbox/conversations/{$fbConv->id}/ai-draft/generate")
+            ->assertOk();
+
+        $this->assertCount(2, $genRes->json('data.conversation.linked_threads'));
+
+        $approveRes = $this->postJson("/api/v1/admin/omni-inbox/conversations/{$fbConv->id}/ai-draft/approve")
+            ->assertStatus(202);
+
+        $this->assertCount(2, $approveRes->json('data.conversation.linked_threads'));
+
+        $discardRes = $this->deleteJson("/api/v1/admin/omni-inbox/conversations/{$fbConv->id}/ai-draft")
+            ->assertOk();
+
+        $this->assertCount(2, $discardRes->json('data.linked_threads'));
+    }
 }
