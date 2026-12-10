@@ -68,11 +68,14 @@ function resolveDurationMs(sticker) {
   const frames = Math.max(2, Number(sticker.totalFrames || 2))
   const raw = Number(sticker.duration || 0)
   if (!Number.isFinite(raw) || raw <= 0)
-    return frames * 85
+    return frames * 120
 
-  const ms = raw < 30 ? raw * 1000 : raw
+  // Zalo trả `duration` dưới dạng độ trễ mỗi frame (vd: 100ms, 150ms); nếu > 450 coi là tổng chu kỳ ms.
+  const totalMs = raw < 30
+    ? raw * 1000
+    : (raw <= 450 ? frames * raw : raw)
 
-  return Math.max(400, Math.round(ms))
+  return Math.max(400, Math.round(totalMs))
 }
 
 function spriteImgStyle(sticker) {
