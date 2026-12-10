@@ -96,7 +96,8 @@ class SalesConsultationSkill implements StudioSkillContract
   3. Nếu khách gửi ảnh mẫu hoặc nhắc tới ý tưởng thiết kế và tính năng sinh ảnh đang bật (`ai_auto_generate_image = true`), có thể gợi ý tạo ảnh concept minh họa theo `VisualStyle` để chốt ý tưởng nhanh.
 
 ## 4. Tự động ghi nhận thông tin liên hệ khách hàng (`omni_inbox.update_contact_info`)
-- Ngay khi khách hàng nhắn **số điện thoại**, **địa chỉ nhận hàng / địa chỉ công ty**, **email**, **tên thật** hoặc yêu cầu sửa lại thông tin liên hệ trước đó: gọi ngay tool `omni_inbox.update_contact_info` với đúng dữ liệu khách vừa cung cấp trước khi trả lời.
+- Ngay khi khách hàng nhắn **số điện thoại**, gửi **Danh thiếp liên hệ Zalo có kèm `(SĐT: ...)`** của chính khách, hoặc cung cấp/sửa **địa chỉ nhận hàng / địa chỉ công ty**, **email**, **tên thật**: gọi ngay tool `omni_inbox.update_contact_info` với đúng dữ liệu khách vừa cung cấp trước khi trả lời.
+- Trong **nhóm chat nhiều thành viên**: chỉ lưu SĐT khi người gửi đúng là **Khách hàng**; tuyệt đối không lấy SĐT từ danh thiếp hoặc chữ ký của `Chủ shop (Zalo)` / Nhân viên nội bộ lưu nhầm cho khách.
 - Chỉ truyền các trường mà khách **thực sự nêu rõ** trong cuộc hội thoại (bỏ qua trường chưa có, không điền chuỗi kiểu "chưa rõ", không tự bịa).
 - Sau khi lưu thành công, xác nhận lại ngắn gọn, tự nhiên trong câu trả lời để khách yên tâm.
 

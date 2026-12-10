@@ -41,6 +41,41 @@ export function signWebhookPayload(rawBody, secret) {
  * INPUT: data (Object).
  * OUTPUT: { messageType: string, content: string, attachments: Array<Object> }.
  */
+/**
+ * CHỨC NĂNG: Chuẩn hóa & kiểm tra SĐT hợp lệ từ Zalo (loại bỏ chuỗi bị che `***` hoặc quá ngắn).
+ * INPUT: rawPhone (unknown).
+ * OUTPUT: string|null.
+ */
+export function sanitizePhoneNumber(rawPhone) {
+  if (rawPhone === null || rawPhone === undefined)
+    return null
+
+  const text = String(rawPhone).trim()
+  if (!text || text.includes('*'))
+    return null
+
+  const digits = text.replace(/[^\d+]/g, '')
+  const plainDigits = digits.startsWith('+84')
+    ? `0${digits.slice(3)}`
+    : (digits.startsWith('84') && digits.length >= 11 ? `0${digits.slice(2)}` : digits.replace(/\+/g, ''))
+
+  if (!/^\d{9,15}$/.test(plainDigits))
+    return null
+
+  return plainDigits
+}
+
+function extractPhoneFromText(text) {
+  if (typeof text !== 'string' || text.trim() === '')
+    return null
+
+  const match = text.match(/(?:(?:\+?84)|0)(?:[.\-\s]?\d){8,10}/)
+  if (!match)
+    return null
+
+  return sanitizePhoneNumber(match[0])
+}
+
 function parseRecommendedParams(rawParams) {
   let parsed = rawParams
   if (typeof rawParams === 'string' && rawParams.trim() !== '') {
@@ -55,11 +90,34 @@ function parseRecommendedParams(rawParams) {
     return { phone: null, uid: null }
   }
 
-  const rawPhone = parsed.phone ?? parsed.phoneNumber ?? parsed.number ?? null
-  const rawUid = parsed.uid ?? parsed.userId ?? parsed.contactUid ?? parsed.id ?? null
+  let nestedActionInfo = parsed.system_action_info
+  if (typeof nestedActionInfo === 'string' && nestedActionInfo.trim() !== '') {
+    try {
+      nestedActionInfo = JSON.parse(nestedActionInfo)
+    } catch {
+      nestedActionInfo = null
+    }
+  }
+
+  const rawPhone = parsed.phone
+    ?? parsed.phoneNumber
+    ?? parsed.number
+    ?? parsed.phone_number
+    ?? parsed.mobile
+    ?? parsed.tel
+    ?? nestedActionInfo?.phone
+    ?? nestedActionInfo?.phoneNumber
+    ?? null
+  const rawUid = parsed.uid
+    ?? parsed.userId
+    ?? parsed.contactUid
+    ?? parsed.id
+    ?? nestedActionInfo?.uid
+    ?? nestedActionInfo?.userId
+    ?? null
 
   return {
-    phone: rawPhone ? String(rawPhone).trim() : null,
+    phone: sanitizePhoneNumber(rawPhone),
     uid: rawUid ? String(rawUid).trim() : null,
   }
 }
@@ -111,7 +169,8 @@ function extractMessageBody(data) {
     }
 
     if (isContactCard) {
-      const { phone, uid } = parseRecommendedParams(rawContent.params)
+      const { phone: paramPhone, uid } = parseRecommendedParams(rawContent.params)
+      const phone = paramPhone || extractPhoneFromText(description) || extractPhoneFromText(title)
       return {
         messageType: 'contact_card',
         content: title || description || 'Danh thiếp Zalo',

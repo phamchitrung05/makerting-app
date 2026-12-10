@@ -1305,6 +1305,7 @@ class ZaloPersonalDriverTest extends TestCase
         $prompt = (string) $capturedInput->userPrompt;
         $this->assertStringContainsString('Danh thiếp liên hệ Zalo: Huệ - Malibu (SĐT: 0901234567)', $prompt);
         $this->assertStringContainsString('KHÔNG phải tệp thiết kế hay logo', $prompt);
+        $this->assertStringContainsString('CHỈ cập nhật SĐT/liên hệ từ tin nhắn hoặc danh thiếp', $prompt);
         $this->assertStringNotContainsString('tệp tin', $prompt);
     }
 

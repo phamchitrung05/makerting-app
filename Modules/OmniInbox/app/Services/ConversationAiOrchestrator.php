@@ -599,8 +599,12 @@ class ConversationAiOrchestrator
         }
         $sections[] = implode("\n", $transcriptLines);
 
+        $groupContactGuard = $isGroup
+            ? ' Trong nhóm chat nhiều người, CHỈ cập nhật SĐT/liên hệ từ tin nhắn hoặc danh thiếp (`Danh thiếp liên hệ Zalo` có kèm `(SĐT: ...)`) do chính Khách hàng gửi; tuyệt đối KHÔNG lấy SĐT từ danh thiếp hay chữ ký của Chủ shop (`Chủ shop (Zalo)`) hoặc Nhân viên.'
+            : '';
+
         $updateContactHint = class_exists(UpdateContactInfoTool::class)
-            ? ' Nếu khách có nhắn hoặc cập nhật SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.'
+            ? ' Nếu khách có nhắn hoặc cập nhật SĐT, gửi danh thiếp có kèm SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.' . $groupContactGuard
             : '';
 
         if ($analysisOnly) {

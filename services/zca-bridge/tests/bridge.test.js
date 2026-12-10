@@ -22,6 +22,7 @@ import { ZaloSessionManager } from '../src/sessionManager.js'
 import {
   WebhookClient,
   normalizeMessageEvent,
+  sanitizePhoneNumber,
   signWebhookPayload,
 } from '../src/webhookClient.js'
 
@@ -499,4 +500,34 @@ test('normalizeMessageEvent nhận diện Danh thiếp Zalo (chat.recommended) l
   assert.equal(normalized.attachments[0].title, 'Huệ - Malibu')
   assert.equal(normalized.attachments[0].phone, '0901234567')
   assert.equal(normalized.attachments[0].contact_uid, '7907651484552574851')
+})
+
+test('sanitizePhoneNumber & extractMessageBody lọc số bị che *** và bắt SĐT từ description', () => {
+  assert.equal(sanitizePhoneNumber('090****123'), null)
+  assert.equal(sanitizePhoneNumber('*******'), null)
+  assert.equal(sanitizePhoneNumber('+84 912 345 678'), '0912345678')
+
+  const rawMessage = {
+    type: ThreadType.Group,
+    threadId: '6371216913582257503',
+    isSelf: false,
+    data: {
+      msgId: 'card_desc_phone',
+      uidFrom: '7907651484552574851',
+      dName: 'Huệ - Malibu',
+      ts: '1796916080000',
+      msgType: 'chat.recommended',
+      content: {
+        title: 'Huệ - Malibu',
+        description: 'Số điện thoại: +84 912.345.678',
+        href: 'https://zaloapp.com',
+        action: 'recommened.user',
+        params: JSON.stringify({ phone: '090****123', userId: '7907651484552574851' }),
+      },
+    },
+  }
+
+  const normalized = normalizeMessageEvent(rawMessage, { ownUid: '617393004545834671' })
+  assert.equal(normalized.message_type, 'contact_card')
+  assert.equal(normalized.attachments[0].phone, '0912345678')
 })

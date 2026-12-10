@@ -34,6 +34,7 @@ import {
   normalizeMessageEvent,
   normalizeReactionEvent,
   normalizeUndoEvent,
+  sanitizePhoneNumber,
 } from './webhookClient.js'
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
@@ -453,6 +454,24 @@ export class ZaloSessionManager {
           senderAvatar,
           ownUid: record.ownUid,
         })
+
+        // Nếu danh thiếp Zalo chưa kèm sẵn SĐT trong params/description, thử fallback lấy phoneNumber từ getUserInfo(uid).
+        if (payload.message_type === 'contact_card' && Array.isArray(payload.attachments) && payload.attachments[0] && !payload.attachments[0].phone) {
+          const cardAtt = payload.attachments[0]
+          const sameAsSender = Boolean(
+            cardAtt.title
+            && payload.sender_name
+            && cardAtt.title.trim() === payload.sender_name.trim(),
+          )
+          const cardUid = String(cardAtt.contact_uid || (sameAsSender ? payload.sender_uid : '') || '').trim()
+          if (cardUid) {
+            const cardProfile = await this.resolveUserProfile(record, cardUid)
+            if (cardProfile?.phone) {
+              cardAtt.phone = cardProfile.phone
+            }
+          }
+        }
+
         await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
       } catch (err) {
         this.logger.error?.(`[zca-bridge] Lỗi xử lý message (${record.channelCode}): ${err?.message || err}`)
@@ -586,10 +605,11 @@ export class ZaloSessionManager {
 
     const cached = record.userProfileCache.get(cleanUid)
     if (cached && cached.expiresAt > Date.now())
-      return { name: cached.name, avatar: cached.avatar }
+      return { name: cached.name, avatar: cached.avatar, phone: cached.phone ?? null }
 
     let name = null
     let avatar = null
+    let phone = null
 
     if (typeof record.api?.getUserInfo === 'function') {
       try {
@@ -605,6 +625,7 @@ export class ZaloSessionManager {
         if (profile && typeof profile === 'object') {
           name = String(profile.displayName || profile.zaloName || '').trim() || null
           avatar = String(profile.avatar || '').trim() || null
+          phone = sanitizePhoneNumber(profile.phoneNumber ?? profile.phone ?? null)
         }
       } catch {
         // Bỏ qua lỗi getUserInfo để không chặn webhook tin nhắn
@@ -621,13 +642,13 @@ export class ZaloSessionManager {
       }
     }
 
-    if (!name && !avatar)
+    if (!name && !avatar && !phone)
       return null
 
-    const entry = { name, avatar, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS }
+    const entry = { name, avatar, phone, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS }
     record.userProfileCache.set(cleanUid, entry)
 
-    return { name, avatar }
+    return { name, avatar, phone }
   }
 
   /**
@@ -858,6 +879,7 @@ export class ZaloSessionManager {
             id: threadId,
             name: resolved.name,
             avatar_url: resolved.avatar,
+            phone: resolved.phone ?? null,
           }
         : null,
     }
