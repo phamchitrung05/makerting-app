@@ -122,7 +122,7 @@ class ConversationMediaService
         $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
         $matchedIndex = null;
         foreach ($attachments as $idx => $att) {
-            if (is_array($att) && trim((string) ($att['url'] ?? '')) === $cleanUrl && ! $this->isStickerAttachment($att, $message)) {
+            if (is_array($att) && trim((string) ($att['url'] ?? '')) === $cleanUrl && ! $this->isNonMediaAttachment($att, $message)) {
                 $matchedIndex = $idx;
                 break;
             }
@@ -297,7 +297,7 @@ class ConversationMediaService
             $msgTime = ($msg->sent_at ?? $msg->created_at)?->toIso8601String();
 
             foreach ($attachments as $att) {
-                if (! is_array($att) || $this->isStickerAttachment($att, $msg)) {
+                if (! is_array($att) || $this->isNonMediaAttachment($att, $msg)) {
                     continue;
                 }
 
@@ -552,6 +552,27 @@ class ConversationMediaService
             'ai_prompt'      => is_string($aiPrompt) && trim($aiPrompt) !== '' ? trim($aiPrompt) : null,
             'created_at'     => $createdAt ?? $dto->createdAt,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Nhận diện attachment không phải ảnh/tệp thiết kế (sticker, danh thiếp Zalo)
+     * để không đưa nhầm vào Tab Ảnh/Media.
+     *
+     * @param  array<string, mixed>  $att
+     */
+    private function isNonMediaAttachment(array $att, InboxMessage $message): bool
+    {
+        if ($this->isStickerAttachment($att, $message)) {
+            return true;
+        }
+
+        $type = strtolower(trim((string) ($att['type'] ?? '')));
+        $url = strtolower(trim((string) ($att['url'] ?? '')));
+        $title = trim((string) ($att['title'] ?? ''));
+
+        return $type === 'contact_card'
+            || str_contains($type, 'recommended')
+            || ($url === 'https://zaloapp.com' && $title !== '');
     }
 
     /**

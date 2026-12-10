@@ -1333,4 +1333,69 @@ class ZaloPersonalDriverTest extends TestCase
         $job->handle($orchestrator);
         $this->addToAssertionCount(1);
     }
+
+    /**
+     * CHỨC NĂNG: Danh thiếp Zalo (`contact_card` lẫn dữ liệu cũ `https://zaloapp.com`)
+     * không bị đưa vào Tab Media của hội thoại.
+     */
+    public function test_contact_card_messages_are_excluded_from_conversation_media_tab(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        $channel = $this->createZaloPersonalChannel([
+            'settings_json' => [
+                'bridge_session_code' => 'zalo-media-filter',
+            ],
+        ]);
+
+        $contact = \Modules\OmniInbox\Models\InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'external_user_id' => 'g_media_1',
+            'display_name'     => 'Nhóm Test Media',
+        ]);
+
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'last_message_at'  => now(),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'     => $conv->id,
+            'direction'           => MessageDirection::Inbound->value,
+            'sender_type'         => MessageSenderType::Customer->value,
+            'external_message_id' => 'card_legacy_55',
+            'message_type'        => 'file',
+            'content'             => 'Huệ - Malibu',
+            'attachments_json'    => [[
+                'type'  => 'file',
+                'url'   => 'https://zaloapp.com',
+                'title' => 'Huệ - Malibu',
+            ]],
+            'sent_at'             => now(),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'     => $conv->id,
+            'direction'           => MessageDirection::Inbound->value,
+            'sender_type'         => MessageSenderType::Customer->value,
+            'external_message_id' => 'card_new_73',
+            'message_type'        => 'text',
+            'content'             => 'Huệ - Malibu',
+            'attachments_json'    => [[
+                'type'  => 'contact_card',
+                'url'   => 'https://zaloapp.com',
+                'title' => 'Huệ - Malibu',
+                'phone' => '0931948343',
+            ]],
+            'sent_at'             => now(),
+        ]);
+
+        $this->getJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/media")
+            ->assertOk()
+            ->assertJsonPath('data.counts.all', 0)
+            ->assertJsonCount(0, 'data.items');
+    }
 }
