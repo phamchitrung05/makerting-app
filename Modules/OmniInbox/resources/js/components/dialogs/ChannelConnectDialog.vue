@@ -33,8 +33,8 @@ import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import { useOmniInboxStore } from '../../stores/omniInbox'
-import ZaloPersonalGroupSettings from './ZaloPersonalGroupSettings.vue'
-import ZaloPersonalQrPanel from './ZaloPersonalQrPanel.vue'
+import ZaloPersonalGroupSettings from '../ZaloPersonalGroupSettings.vue'
+import ZaloPersonalQrPanel from '../ZaloPersonalQrPanel.vue'
 
 const props = defineProps({
   channel: {

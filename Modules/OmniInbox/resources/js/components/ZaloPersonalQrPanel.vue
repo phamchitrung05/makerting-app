@@ -22,7 +22,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
-import { useOmniInboxStore } from '../../stores/omniInbox'
+import { useOmniInboxStore } from '../stores/omniInbox'
 
 const props = defineProps({
   channel: {

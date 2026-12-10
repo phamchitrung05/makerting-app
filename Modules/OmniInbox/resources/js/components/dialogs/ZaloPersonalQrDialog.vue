@@ -16,7 +16,7 @@
 /* eslint-disable camelcase */
 import { computed, ref, watch } from 'vue'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
-import ZaloPersonalQrPanel from './ZaloPersonalQrPanel.vue'
+import ZaloPersonalQrPanel from '../ZaloPersonalQrPanel.vue'
 
 const props = defineProps({
   channel: {
