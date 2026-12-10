@@ -119,6 +119,20 @@ function createFakeZaloApi({ ownId = '999000111', displayName = 'Trợ lý Malib
         avatar: 'https://cdn.example.test/lan.png',
       }
     },
+    getStickersDetail: async ids => {
+      const list = Array.isArray(ids) ? ids : [ids]
+      return list.map(id => ({
+        id: Number(id),
+        cateId: 10,
+        type: 7,
+        text: 'Vỗ tay',
+        stickerUrl: `https://zalo-api.test/sticker/${id}.png`,
+        stickerWebpUrl: `https://zalo-api.test/sticker/${id}.webp`,
+        stickerSpriteUrl: `https://zalo-api.test/sticker/${id}_sprite.png`,
+        totalFrames: 12,
+        duration: 1200,
+      }))
+    },
   }
 
   return api
@@ -530,4 +544,87 @@ test('sanitizePhoneNumber & extractMessageBody lọc số bị che *** và bắt
   const normalized = normalizeMessageEvent(rawMessage, { ownUid: '617393004545834671' })
   assert.equal(normalized.message_type, 'contact_card')
   assert.equal(normalized.attachments[0].phone, '0912345678')
+})
+
+test('ZaloSessionManager tự động tra getStickersDetail làm giàu webp_url & sprite animation cho chat.sticker', async () => {
+  const receivedPayloads = []
+  const fakeApi = createFakeZaloApi()
+
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: '0',
+    BRIDGE_SECRET: 'secret-123',
+    WEBHOOK_HMAC_SECRET: 'hook-sec',
+    LARAVEL_BASE_URL: 'http://laravel.test',
+    SEND_MIN_DELAY_MS: '0',
+    SEND_MAX_JITTER_MS: '0',
+  })
+
+  const sessionManager = new ZaloSessionManager({
+    config,
+    createZaloClient: () => ({}),
+    rateLimiter: new ChannelSendRateLimiter({ minDelayMs: 0, maxJitterMs: 0 }),
+    webhookClient: {
+      dispatch: async (_code, payload) => {
+        receivedPayloads.push(payload)
+      },
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+  })
+
+  const { app } = createBridgeApp({ config, sessionManager })
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s))
+  })
+  const { port } = server.address()
+
+  try {
+    const record = sessionManager.getOrCreateRecord('zalo-sticker-1')
+    record.state = 'connected'
+    record.ownUid = '999000111'
+    record.api = fakeApi
+    record.webhookUrl = 'http://127.0.0.1/hook'
+    record.webhookSecret = 'hook-sec'
+    sessionManager.attachListeners(record, fakeApi)
+
+    fakeApi.listener.emit('message', {
+      type: ThreadType.Group,
+      threadId: 'g_sticker',
+      isSelf: false,
+      data: {
+        msgId: 'st_msg_1',
+        uidFrom: 'u_cus_1',
+        idTo: 'g_sticker',
+        dName: 'Chị Lan',
+        ts: '1796916080000',
+        msgType: 'chat.sticker',
+        content: { id: 46984, catId: 10, type: 7 },
+      },
+    })
+
+    await new Promise(r => setTimeout(r, 30))
+    assert.equal(receivedPayloads.length, 1)
+    const stPayload = receivedPayloads[0]
+    assert.equal(stPayload.message_type, 'sticker')
+    assert.equal(stPayload.attachments[0].sticker_id, '46984')
+    assert.equal(stPayload.attachments[0].webp_url, 'https://zalo-api.test/sticker/46984.webp')
+    assert.equal(stPayload.attachments[0].sprite_url, 'https://zalo-api.test/sticker/46984_sprite.png')
+    assert.equal(stPayload.attachments[0].total_frames, 12)
+    assert.equal(stPayload.attachments[0].duration, 1200)
+
+    const res = await fetch(`http://127.0.0.1:${port}/sessions/zalo-sticker-1/sticker-detail`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Secret': 'secret-123',
+      },
+      body: JSON.stringify({ sticker_id: '46984' }),
+    })
+    const body = await res.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.sticker.webp_url, 'https://zalo-api.test/sticker/46984.webp')
+  } finally {
+    sessionManager.shutdownAll()
+    await new Promise(resolve => server.close(resolve))
+  }
 })

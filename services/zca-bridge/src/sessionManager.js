@@ -123,6 +123,7 @@ export class ZaloSessionManager {
     this.fetchFn = fetchFn
     this.logger = logger
     this.sessions = new Map()
+    this.stickerDetailCache = new Map()
   }
 
   /**
@@ -455,6 +456,29 @@ export class ZaloSessionManager {
           ownUid: record.ownUid,
         })
 
+        if (payload.message_type === 'sticker' && Array.isArray(payload.attachments) && payload.attachments[0]?.sticker_id) {
+          const stickerAtt = payload.attachments[0]
+          if (!stickerAtt.url || !stickerAtt.sprite_url) {
+            const detail = await this.resolveStickerDetail(record, stickerAtt.sticker_id)
+            if (detail) {
+              if (detail.url)
+                stickerAtt.url = detail.url
+              if (detail.thumb)
+                stickerAtt.thumb = detail.thumb
+              if (detail.webp_url)
+                stickerAtt.webp_url = detail.webp_url
+              if (detail.sprite_url)
+                stickerAtt.sprite_url = detail.sprite_url
+              if (detail.total_frames)
+                stickerAtt.total_frames = detail.total_frames
+              if (detail.duration)
+                stickerAtt.duration = detail.duration
+              if (detail.text && !stickerAtt.title)
+                stickerAtt.title = detail.text
+            }
+          }
+        }
+
         // Nếu danh thiếp Zalo chưa kèm sẵn SĐT trong params/description, thử fallback lấy phoneNumber từ getUserInfo(uid).
         if (payload.message_type === 'contact_card' && Array.isArray(payload.attachments) && payload.attachments[0] && !payload.attachments[0].phone) {
           const cardAtt = payload.attachments[0]
@@ -649,6 +673,83 @@ export class ZaloSessionManager {
     record.userProfileCache.set(cleanUid, entry)
 
     return { name, avatar, phone }
+  }
+
+  /**
+   * CHỨC NĂNG: Tra cứu & cache chi tiết Sticker Zalo (WebP động / Sprite chuyển động / URL tĩnh) theo `sticker_id`.
+   * INPUT: record (SessionRecord), stickerId (string|number).
+   * OUTPUT: Promise<{ id: string, url: string|null, thumb: string|null, webp_url: string|null, sprite_url: string|null, total_frames: number|null, duration: number|null, text: string|null }|null>.
+   */
+  async resolveStickerDetail(record, stickerId) {
+    const cleanId = String(stickerId || '').trim()
+    if (!cleanId)
+      return null
+
+    const cached = this.stickerDetailCache.get(cleanId)
+    if (cached && cached.expiresAt > Date.now())
+      return cached.data
+
+    if (typeof record.api?.getStickersDetail !== 'function')
+      return null
+
+    try {
+      const numericId = Number(cleanId)
+      const queryId = Number.isFinite(numericId) && numericId > 0 ? numericId : cleanId
+      const list = await record.api.getStickersDetail([queryId])
+      const detail = Array.isArray(list) ? (list[0] || null) : list
+      if (!detail || typeof detail !== 'object')
+        return null
+
+      const webpUrl = String(detail.stickerWebpUrl || '').trim() || null
+      const spriteUrl = String(detail.stickerSpriteUrl || '').trim() || null
+      const staticUrl = String(detail.stickerUrl || '').trim() || null
+      const totalFrames = Number(detail.totalFrames || 0)
+      const duration = Number(detail.duration || 0)
+      const text = String(detail.text || '').trim() || null
+
+      const data = {
+        id: cleanId,
+        url: webpUrl || staticUrl || spriteUrl || null,
+        thumb: staticUrl || webpUrl || null,
+        webp_url: webpUrl,
+        sprite_url: spriteUrl,
+        total_frames: Number.isFinite(totalFrames) && totalFrames > 0 ? totalFrames : null,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : null,
+        text,
+      }
+
+      if (!data.url && !data.sprite_url)
+        return null
+
+      this.stickerDetailCache.set(cleanId, {
+        data,
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      })
+
+      return data
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Endpoint `/sticker-detail` tra cứu thông tin sticker Zalo từ phiên đang kết nối.
+   * INPUT: channelCode (string), stickerId (string|number).
+   * OUTPUT: Promise<{ ok: true, sticker: Object|null }>.
+   */
+  async getStickerDetail(channelCode, stickerId) {
+    this.requireConnectedApi(channelCode)
+    const record = this.sessions.get(String(channelCode || '').trim())
+    const cleanId = String(stickerId || '').trim()
+    if (!cleanId)
+      throw new BridgeError('Thiếu sticker_id để tra cứu sticker Zalo.', 400, 'missing_sticker_id')
+
+    const sticker = await this.resolveStickerDetail(record, cleanId)
+
+    return {
+      ok: true,
+      sticker,
+    }
   }
 
   /**

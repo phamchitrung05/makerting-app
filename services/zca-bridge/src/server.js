@@ -195,6 +195,15 @@ export function createBridgeApp(deps = {}) {
     }
   })
 
+  app.post('/sessions/:code/sticker-detail', async (req, res, next) => {
+    try {
+      const result = await sessionManager.getStickerDetail(req.params.code, req.body?.sticker_id)
+      res.json(result)
+    } catch (err) {
+      next(err)
+    }
+  })
+
   app.use((err, _req, res, _next) => {
     if (err instanceof BridgeError) {
       res.status(err.statusCode).json({

@@ -289,13 +289,21 @@ class ZaloPersonalWebhookParser
             }
 
             $item = array_filter([
-                'type'        => $type !== '' ? $type : 'file',
-                'url'         => $url !== '' ? $url : null,
-                'thumb'       => $thumb !== '' ? $thumb : null,
-                'sticker_id'  => $stickerId !== '' ? $stickerId : null,
-                'title'       => $title !== '' ? $title : null,
-                'phone'       => isset($att['phone']) && is_string($att['phone']) ? trim($att['phone']) : null,
-                'contact_uid' => isset($att['contact_uid']) && is_string($att['contact_uid']) ? trim($att['contact_uid']) : null,
+                'type'         => $type !== '' ? $type : 'file',
+                'url'          => $url !== '' ? $url : null,
+                'thumb'        => $thumb !== '' ? $thumb : null,
+                'webp_url'     => isset($att['webp_url']) && is_string($att['webp_url']) ? trim($att['webp_url']) : null,
+                'sprite_url'   => isset($att['sprite_url']) && is_string($att['sprite_url']) ? trim($att['sprite_url']) : null,
+                'total_frames' => isset($att['total_frames']) && is_numeric($att['total_frames']) && (int) $att['total_frames'] > 0
+                    ? (int) $att['total_frames']
+                    : null,
+                'duration'     => isset($att['duration']) && is_numeric($att['duration']) && (int) $att['duration'] > 0
+                    ? (int) $att['duration']
+                    : null,
+                'sticker_id'   => $stickerId !== '' ? $stickerId : null,
+                'title'        => $title !== '' ? $title : null,
+                'phone'        => isset($att['phone']) && is_string($att['phone']) ? trim($att['phone']) : null,
+                'contact_uid'  => isset($att['contact_uid']) && is_string($att['contact_uid']) ? trim($att['contact_uid']) : null,
             ], static fn ($v): bool => $v !== null && $v !== '');
 
             if ($item === []) {

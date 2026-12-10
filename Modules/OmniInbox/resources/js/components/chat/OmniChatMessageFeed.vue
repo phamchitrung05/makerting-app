@@ -24,6 +24,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import OmniChatMessageImages from './OmniChatMessageImages.vue'
+import OmniChatMessageStickers from './OmniChatMessageStickers.vue'
 
 const props = defineProps({
   conversation: {
@@ -54,7 +55,6 @@ const NEAR_BOTTOM_THRESHOLD_PX = 120
 
 const chatScrollRef = ref(null)
 const feedListRef = ref(null)
-const failedStickerKeys = ref({})
 const animateMessages = shallowRef(false)
 const isNearBottom = shallowRef(true)
 const unreadBelowCount = shallowRef(0)
@@ -97,20 +97,6 @@ function stopScrollAnimation() {
     scrollRafId = null
   }
   wheelTargetTop = null
-}
-
-function markStickerFailed(url) {
-  if (!url)
-    return
-
-  failedStickerKeys.value = {
-    ...failedStickerKeys.value,
-    [url]: true,
-  }
-}
-
-function isStickerFailed(url) {
-  return Boolean(url && failedStickerKeys.value[url])
 }
 
 /**
@@ -474,35 +460,10 @@ onBeforeUnmount(() => {
                 {{ msg.text }}
               </div>
 
-              <div
-                v-if="msg.stickers?.length"
-                class="d-flex align-center flex-wrap gap-2"
-                :class="{ 'mt-2': Boolean(msg.text) }"
-              >
-                <template
-                  v-for="(sticker, sIdx) in msg.stickers"
-                  :key="sticker.key || sIdx"
-                >
-                  <VChip
-                    v-if="isStickerFailed(sticker.url)"
-                    size="small"
-                    variant="tonal"
-                    color="secondary"
-                    prepend-icon="tabler-mood-smile"
-                  >
-                    Sticker
-                  </VChip>
-                  <img
-                    v-else
-                    :src="sticker.url"
-                    alt="Sticker"
-                    loading="lazy"
-                    referrerpolicy="no-referrer"
-                    class="omni-sticker-img"
-                    @error="markStickerFailed(sticker.url)"
-                  >
-                </template>
-              </div>
+              <OmniChatMessageStickers
+                :stickers="msg.stickers || []"
+                :has-text="Boolean(msg.text)"
+              />
 
               <!-- Đính kèm hình ảnh / tệp từ khách hàng -->
               <div
@@ -600,35 +561,11 @@ onBeforeUnmount(() => {
                   {{ msg.text }}
                 </div>
 
-                <div
-                  v-if="msg.stickers?.length"
-                  class="d-flex align-center flex-wrap justify-end gap-2"
-                  :class="{ 'mt-2': Boolean(msg.text) }"
-                >
-                  <template
-                    v-for="(sticker, sIdx) in msg.stickers"
-                    :key="sticker.key || sIdx"
-                  >
-                    <VChip
-                      v-if="isStickerFailed(sticker.url)"
-                      size="small"
-                      variant="tonal"
-                      color="secondary"
-                      prepend-icon="tabler-mood-smile"
-                    >
-                      Sticker
-                    </VChip>
-                    <img
-                      v-else
-                      :src="sticker.url"
-                      alt="Sticker"
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                      class="omni-sticker-img"
-                      @error="markStickerFailed(sticker.url)"
-                    >
-                  </template>
-                </div>
+                <OmniChatMessageStickers
+                  :stickers="msg.stickers || []"
+                  :has-text="Boolean(msg.text)"
+                  align-end
+                />
 
                 <!-- Đính kèm hình ảnh / tệp từ nhân viên / AI -->
                 <div
@@ -916,16 +853,6 @@ onBeforeUnmount(() => {
   border-start-end-radius: 4px !important;
   line-height: 1.5;
   white-space: pre-line;
-}
-
-.omni-sticker-img {
-  display: block;
-  border-radius: 8px;
-  block-size: auto;
-  inline-size: auto;
-  max-block-size: 112px;
-  max-inline-size: 112px;
-  object-fit: contain;
 }
 
 .omni-lightbox-img {

@@ -253,15 +253,21 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
   const seenStickerKeys = new Set()
   const stickers = []
   for (const att of atts) {
-    if (!isStickerAtt(att) || !att.url)
+    const stickerUrl = att?.webp_url || att?.url || att?.thumb || att?.sprite_url || null
+    if (!isStickerAtt(att) || !stickerUrl)
       continue
-    const key = att.sticker_id ? `id:${att.sticker_id}` : `url:${att.url}`
+    const key = att.sticker_id ? `id:${att.sticker_id}` : `url:${stickerUrl}`
     if (seenStickerKeys.has(key))
       continue
     seenStickerKeys.add(key)
     stickers.push({
       key,
-      url: att.url,
+      url: stickerUrl,
+      webpUrl: att.webp_url || null,
+      spriteUrl: att.sprite_url || null,
+      totalFrames: Number(att.total_frames || 0) || null,
+      duration: Number(att.duration || 0) || null,
+      title: att.title || null,
       stickerId: att.sticker_id ?? null,
     })
   }

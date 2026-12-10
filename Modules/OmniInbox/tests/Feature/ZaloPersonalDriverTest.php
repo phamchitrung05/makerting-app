@@ -1398,4 +1398,52 @@ class ZaloPersonalDriverTest extends TestCase
             ->assertJsonPath('data.counts.all', 0)
             ->assertJsonCount(0, 'data.items');
     }
+
+    /**
+     * CHỨC NĂNG: Parser giữ nguyên thông tin sticker động (`webp_url`, `sprite_url`, `total_frames`, `duration`)
+     * từ `zca-bridge` để giao diện chat render hiệu ứng chuyển động.
+     */
+    public function test_parser_preserves_animated_sticker_metadata_fields(): void
+    {
+        $channel = $this->createZaloPersonalChannel([
+            'settings_json' => [
+                'bridge_session_code' => 'zalo-sticker-parser',
+                'own_zalo_uid'        => '617393004545834671',
+            ],
+        ]);
+
+        $parser = app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalWebhookParser::class);
+        $dtos = $parser->parseWebhook($channel, [
+            'event'               => 'message',
+            'session_code'        => 'zalo-sticker-parser',
+            'thread_type'         => 'group',
+            'thread_id'           => 'g_st_1',
+            'sender_uid'          => '7907651484552574851',
+            'sender_name'         => 'Huệ - Malibu',
+            'external_message_id' => 'st_meta_1',
+            'message_type'        => 'sticker',
+            'raw_msg_type'        => 'chat.sticker',
+            'content'             => '',
+            'attachments'         => [[
+                'type'         => 'sticker',
+                'sticker_id'   => '46984',
+                'url'          => 'https://zalo-api.test/sticker/46984.webp',
+                'thumb'        => 'https://zalo-api.test/sticker/46984.png',
+                'webp_url'     => 'https://zalo-api.test/sticker/46984.webp',
+                'sprite_url'   => 'https://zalo-api.test/sticker/46984_sprite.png',
+                'total_frames' => 12,
+                'duration'     => 1200,
+                'title'        => 'Vỗ tay',
+            ]],
+        ]);
+
+        $this->assertCount(1, $dtos);
+        $this->assertSame('sticker', $dtos[0]->messageType);
+        $att = $dtos[0]->attachments[0];
+        $this->assertSame('46984', $att['sticker_id']);
+        $this->assertSame('https://zalo-api.test/sticker/46984.webp', $att['webp_url']);
+        $this->assertSame('https://zalo-api.test/sticker/46984_sprite.png', $att['sprite_url']);
+        $this->assertSame(12, $att['total_frames']);
+        $this->assertSame(1200, $att['duration']);
+    }
 }
