@@ -45,6 +45,7 @@ function createFakeZaloApi({ ownId = '999000111', displayName = 'Trợ lý Malib
     sendTypingEvent: [],
     findUser: [],
     getGroupInfo: [],
+    getUserInfo: [],
   }
 
   const api = {
@@ -61,7 +62,21 @@ function createFakeZaloApi({ ownId = '999000111', displayName = 'Trợ lý Malib
       calls.getGroupInfo.push(groupId)
       return {
         gridInfoMap: {
-          [groupId]: { name: groupName },
+          [groupId]: {
+            name: groupName,
+            fullAvt: 'https://cdn.example.test/group-avatar.png',
+          },
+        },
+      }
+    },
+    getUserInfo: async userId => {
+      calls.getUserInfo.push(userId)
+      return {
+        changed_profiles: {
+          [String(userId)]: {
+            displayName: 'Chị Lan',
+            avatar: 'https://cdn.example.test/lan-avatar.png',
+          },
         },
       }
     },
@@ -316,9 +331,41 @@ test('HTTP Bridge API: auth, QR login, bàn giao credentials 1 lần, webhook HM
     const sentPayload = JSON.parse(webhookDeliveries[0].body)
     assert.equal(sentPayload.thread_type, 'group')
     assert.equal(sentPayload.thread_name, 'Đơn In Chị Lan')
+    assert.equal(sentPayload.thread_avatar, 'https://cdn.example.test/group-avatar.png')
     assert.equal(sentPayload.sender_name, 'Chị Lan')
+    assert.equal(sentPayload.sender_avatar, 'https://cdn.example.test/lan-avatar.png')
 
-    // 7. Gửi tin nhắn Group, gửi typing và find-user
+    // 6b. Tin nhắn 1-1 từ khách hàng -> lấy avatar cá nhân và lưu cache
+    fakeApi.listener.emit('message', {
+      type: ThreadType.User,
+      threadId: 'u_cus_1',
+      isSelf: false,
+      data: {
+        msgId: 'msg_usr_1',
+        msgType: 'webchat',
+        uidFrom: 'u_cus_1',
+        idTo: '999000111',
+        dName: 'Chị Lan',
+        ts: '1733830015000',
+        content: 'Tư vấn in tem nhãn',
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(webhookDeliveries.length, 2)
+    const userPayload = JSON.parse(webhookDeliveries[1].body)
+    assert.equal(userPayload.thread_type, 'user')
+    assert.equal(userPayload.sender_avatar, 'https://cdn.example.test/lan-avatar.png')
+    assert.equal(userPayload.thread_avatar, 'https://cdn.example.test/lan-avatar.png')
+    assert.equal(fakeApi.calls.getUserInfo.length, 1)
+
+    // 7. Gửi tin nhắn Group, gửi typing, profile và find-user
+    const profileRes = await (await fetch(`${base}/sessions/zalo-bot-1/profile`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ thread_id: 'u_cus_1', thread_type: 'user' }),
+    })).json()
+    assert.equal(profileRes.ok, true)
+    assert.equal(profileRes.profile.avatar_url, 'https://cdn.example.test/lan-avatar.png')
     const sendRes = await (await fetch(`${base}/sessions/zalo-bot-1/send`, {
       method: 'POST',
       headers: authHeaders,

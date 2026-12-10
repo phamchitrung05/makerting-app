@@ -869,4 +869,122 @@ class ZaloPersonalDriverTest extends TestCase
             $capturedSendBody['attachments'][1]['url'] ?? null,
         );
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng tự động lưu avatar khách 1-1, avatar nhóm và fallback `fetchSenderProfile()` qua `/profile`.
+     * INPUT: không. OUTPUT: void.
+     */
+    public function test_webhook_and_fetch_sender_profile_persist_contact_and_group_avatars(): void
+    {
+        Queue::fake();
+        Config::set('omniinbox.zca_bridge.url', 'http://127.0.0.1:3099');
+        Config::set('omniinbox.zca_bridge.secret', 'avatar-bridge-secret');
+        Config::set('omniinbox.zca_bridge.webhook_hmac_secret', 'avatar-bridge-secret');
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-avatar-test',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '999000111',
+            'name'                => 'Trợ lý Avatar',
+            'status'              => ChannelStatus::Active->value,
+        ]);
+
+        // 1. Khách 1-1 gửi tin kèm sender_avatar -> lưu ngay avatar_url lên contact
+        $userPayload = json_encode([
+            'event_id'            => 'zca_av_usr_1',
+            'event_type'          => 'message',
+            'thread_id'           => 'u_av_101',
+            'thread_type'         => 'user',
+            'thread_name'         => 'Hoàng Kim',
+            'thread_avatar'       => 'https://s120-ava-talk.zadn.vn/u_av_101.jpg',
+            'sender_uid'          => 'u_av_101',
+            'sender_name'         => 'Hoàng Kim',
+            'sender_avatar'       => 'https://s120-ava-talk.zadn.vn/u_av_101.jpg',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Chào shop',
+            'external_message_id' => 'm_av_1',
+            'sent_at_ms'          => now()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-avatar-test', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $userPayload, 'avatar-bridge-secret'),
+        ], $userPayload)->assertOk()->assertJsonPath('persisted', 1);
+
+        $this->assertDatabaseHas('inbox_contacts', [
+            'inbox_channel_id' => $channel->id,
+            'external_user_id' => 'u_av_101',
+            'display_name'     => 'Hoàng Kim',
+            'avatar_url'       => 'https://s120-ava-talk.zadn.vn/u_av_101.jpg',
+        ]);
+
+        // 2. Nhóm 3 bên gửi tin kèm thread_avatar -> lưu avatar nhóm lên contact
+        $groupPayload = json_encode([
+            'event_id'            => 'zca_av_grp_1',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_av_202',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Nhóm Thiết Kế',
+            'thread_avatar'       => 'https://s120-ava-talk.zadn.vn/g_av_202.jpg',
+            'sender_uid'          => 'u_av_101',
+            'sender_name'         => 'Hoàng Kim',
+            'sender_avatar'       => 'https://s120-ava-talk.zadn.vn/u_av_101.jpg',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Gửi file nhé',
+            'external_message_id' => 'm_av_2',
+            'sent_at_ms'          => now()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-avatar-test', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $groupPayload, 'avatar-bridge-secret'),
+        ], $groupPayload)->assertOk()->assertJsonPath('persisted', 1);
+
+        $this->assertDatabaseHas('inbox_contacts', [
+            'inbox_channel_id' => $channel->id,
+            'external_user_id' => 'g_av_202',
+            'display_name'     => 'Nhóm Thiết Kế',
+            'avatar_url'       => 'https://s120-ava-talk.zadn.vn/g_av_202.jpg',
+        ]);
+
+        // 3. Nếu contact cũ thiếu avatar -> InboundMessageIngestService tự gọi fetchSenderProfile() qua /profile
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-avatar-test/profile' => Http::response([
+                'ok'      => true,
+                'profile' => [
+                    'id'         => 'u_av_303',
+                    'name'       => 'Anh Minh',
+                    'avatar_url' => 'https://s120-ava-talk.zadn.vn/u_av_303.jpg',
+                ],
+            ], 200),
+        ]);
+
+        $noAvatarPayload = json_encode([
+            'event_id'            => 'zca_av_usr_3',
+            'event_type'          => 'message',
+            'thread_id'           => 'u_av_303',
+            'thread_type'         => 'user',
+            'sender_uid'          => 'u_av_303',
+            'sender_name'         => 'Anh Minh',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Alo shop',
+            'external_message_id' => 'm_av_3',
+            'sent_at_ms'          => now()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-avatar-test', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $noAvatarPayload, 'avatar-bridge-secret'),
+        ], $noAvatarPayload)->assertOk()->assertJsonPath('persisted', 1);
+
+        $this->assertDatabaseHas('inbox_contacts', [
+            'inbox_channel_id' => $channel->id,
+            'external_user_id' => 'u_av_303',
+            'avatar_url'       => 'https://s120-ava-talk.zadn.vn/u_av_303.jpg',
+        ]);
+    }
 }

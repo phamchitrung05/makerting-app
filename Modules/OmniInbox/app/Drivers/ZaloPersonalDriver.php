@@ -360,6 +360,52 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
     }
 
     /**
+     * CHỨC NĂNG: Lấy tên và ảnh đại diện của người dùng hoặc nhóm Zalo theo `thread_id` từ `zca-bridge`.
+     * INPUT: InboxChannel $channel, string $externalUserId.
+     * OUTPUT: ?array{name?: ?string, avatar_url?: ?string}.
+     *
+     * @return array{name?: ?string, avatar_url?: ?string}|null
+     */
+    public function fetchSenderProfile(InboxChannel $channel, string $externalUserId): ?array
+    {
+        $threadId = trim($externalUserId);
+        if ($threadId === '') {
+            return null;
+        }
+
+        $threadType = InboxConversation::query()
+            ->where('inbox_channel_id', $channel->id)
+            ->whereHas('contact', static fn ($q) => $q->where('external_user_id', $threadId))
+            ->value('thread_type');
+
+        try {
+            $res = $this->bridge->getProfile(
+                $channel,
+                $threadId,
+                is_string($threadType) && $threadType !== '' ? $threadType : null,
+            );
+            $profile = is_array($res['profile'] ?? null) ? $res['profile'] : null;
+            if ($profile === null) {
+                return null;
+            }
+
+            $name = isset($profile['name']) && is_string($profile['name']) ? trim($profile['name']) : null;
+            $avatarUrl = isset($profile['avatar_url']) && is_string($profile['avatar_url']) ? trim($profile['avatar_url']) : null;
+
+            if (($name === null || $name === '') && ($avatarUrl === null || $avatarUrl === '')) {
+                return null;
+            }
+
+            return array_filter([
+                'name'       => $name !== '' ? $name : null,
+                'avatar_url' => $avatarUrl !== '' ? $avatarUrl : null,
+            ], static fn ($v): bool => $v !== null);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * CHỨC NĂNG: Chuẩn hóa URL đính kèm tương đối (`/storage/...`) thành URL đầy đủ `http(s)://...`
      * để `zca-bridge` tải được Buffer trên cả local lẫn VPS.
      * INPUT: string $rawUrl. OUTPUT: string.

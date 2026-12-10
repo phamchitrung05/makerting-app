@@ -37,7 +37,7 @@ import {
 } from './webhookClient.js'
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
-const GROUP_NAME_CACHE_TTL_MS = 30 * 60 * 1000
+const PROFILE_CACHE_TTL_MS = 30 * 60 * 1000
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 export class BridgeError extends Error {
@@ -153,7 +153,8 @@ export class ZaloSessionManager {
         lastError: null,
         connectedAt: null,
         manualStop: false,
-        groupNameCache: new Map(),
+        groupInfoCache: new Map(),
+        userProfileCache: new Map(),
       }
       this.sessions.set(code, record)
     }
@@ -417,12 +418,39 @@ export class ZaloSessionManager {
 
     listener.on('message', async message => {
       try {
+        const isGroup = message?.type === ThreadType.Group || message?.type === 1
+        const threadId = String(message?.threadId || (isGroup ? message?.data?.idTo : message?.data?.uidFrom) || '').trim()
+        const senderUid = String(message?.data?.uidFrom || (message?.isSelf ? (record.ownUid || '') : threadId)).trim()
+
         let threadName = null
-        if (message?.type === ThreadType.Group || message?.type === 1)
-          threadName = await this.resolveGroupName(record, String(message.threadId || ''))
+        let threadAvatar = null
+        let senderAvatar = null
+
+        if (isGroup) {
+          const [groupInfo, senderProfile] = await Promise.all([
+            this.resolveGroupInfo(record, threadId),
+            senderUid ? this.resolveUserProfile(record, senderUid) : Promise.resolve(null),
+          ])
+          threadName = groupInfo?.name || null
+          threadAvatar = groupInfo?.avatar || null
+          senderAvatar = senderProfile?.avatar || (message?.isSelf ? (record.avatarUrl || null) : null)
+        } else if (message?.isSelf) {
+          const peerProfile = threadId ? await this.resolveUserProfile(record, threadId) : null
+          threadName = peerProfile?.name || null
+          threadAvatar = peerProfile?.avatar || null
+          senderAvatar = record.avatarUrl || null
+        } else {
+          const targetUid = senderUid || threadId
+          const senderProfile = targetUid ? await this.resolveUserProfile(record, targetUid) : null
+          threadName = senderProfile?.name || null
+          threadAvatar = senderProfile?.avatar || null
+          senderAvatar = senderProfile?.avatar || null
+        }
 
         const payload = normalizeMessageEvent(message, {
           threadName,
+          threadAvatar,
+          senderAvatar,
           ownUid: record.ownUid,
         })
         await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
@@ -489,33 +517,117 @@ export class ZaloSessionManager {
   }
 
   /**
-   * CHỨC NĂNG: Tra cứu & cache tên nhóm Zalo (`getGroupInfo`) trong 30 phút để gắn `thread_name`.
+   * CHỨC NĂNG: Tra cứu & cache thông tin nhóm Zalo (`getGroupInfo`: tên + avatar + thành viên) trong 30 phút.
    * INPUT: record (SessionRecord), groupId (string).
-   * OUTPUT: Promise<string|null>.
+   * OUTPUT: Promise<{ name: string|null, avatar: string|null }|null>.
    */
-  async resolveGroupName(record, groupId) {
-    if (!groupId || typeof record.api?.getGroupInfo !== 'function')
+  async resolveGroupInfo(record, groupId) {
+    const cleanId = String(groupId || '').trim()
+    if (!cleanId || typeof record.api?.getGroupInfo !== 'function')
       return null
 
-    const cached = record.groupNameCache.get(groupId)
+    const cached = record.groupInfoCache.get(cleanId)
     if (cached && cached.expiresAt > Date.now())
-      return cached.name
+      return { name: cached.name, avatar: cached.avatar }
 
     try {
-      const res = await record.api.getGroupInfo(groupId)
-      const info = res?.gridInfoMap?.[groupId]
+      const res = await record.api.getGroupInfo(cleanId)
+      const info = res?.gridInfoMap?.[cleanId] || Object.values(res?.gridInfoMap || {})[0] || null
+      if (!info)
+        return null
+
       const name = String(info?.name || '').trim() || null
-      if (name) {
-        record.groupNameCache.set(groupId, {
+      const avatar = String(info?.fullAvt || info?.avt || info?.avatar || '').trim() || null
+
+      if (Array.isArray(info?.currentMems)) {
+        const expiresAt = Date.now() + PROFILE_CACHE_TTL_MS
+        for (const mem of info.currentMems) {
+          const memUid = String(mem?.id || '').trim()
+          const memAvatar = String(mem?.avatar || '').trim() || null
+          const memName = String(mem?.dName || mem?.zaloName || '').trim() || null
+          if (memUid && (memAvatar || memName))
+            record.userProfileCache.set(memUid, { name: memName, avatar: memAvatar, expiresAt })
+        }
+      }
+
+      if (name || avatar) {
+        record.groupInfoCache.set(cleanId, {
           name,
-          expiresAt: Date.now() + GROUP_NAME_CACHE_TTL_MS,
+          avatar,
+          expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
         })
       }
 
-      return name
+      return { name, avatar }
     } catch {
       return null
     }
+  }
+
+  /**
+   * CHỨC NĂNG: Tra cứu & cache tên nhóm Zalo (wrapper giữ tương thích cho `resolveGroupInfo`).
+   * INPUT: record (SessionRecord), groupId (string). OUTPUT: Promise<string|null>.
+   */
+  async resolveGroupName(record, groupId) {
+    const info = await this.resolveGroupInfo(record, groupId)
+
+    return info?.name || null
+  }
+
+  /**
+   * CHỨC NĂNG: Tra cứu & cache tên + avatar người dùng Zalo theo UID (`getUserInfo`, fallback `getAvatarUrlProfile`).
+   * INPUT: record (SessionRecord), userId (string).
+   * OUTPUT: Promise<{ name: string|null, avatar: string|null }|null>.
+   */
+  async resolveUserProfile(record, userId) {
+    const cleanUid = String(userId || '').trim()
+    if (!cleanUid)
+      return null
+
+    const cached = record.userProfileCache.get(cleanUid)
+    if (cached && cached.expiresAt > Date.now())
+      return { name: cached.name, avatar: cached.avatar }
+
+    let name = null
+    let avatar = null
+
+    if (typeof record.api?.getUserInfo === 'function') {
+      try {
+        const res = await record.api.getUserInfo(cleanUid)
+        const profile = res?.changed_profiles?.[cleanUid]
+          || res?.changed_profiles?.[`${cleanUid}_0`]
+          || res?.unchanged_profiles?.[cleanUid]
+          || res?.unchanged_profiles?.[`${cleanUid}_0`]
+          || Object.values(res?.changed_profiles || {})[0]
+          || Object.values(res?.unchanged_profiles || {})[0]
+          || null
+
+        if (profile && typeof profile === 'object') {
+          name = String(profile.displayName || profile.zaloName || '').trim() || null
+          avatar = String(profile.avatar || '').trim() || null
+        }
+      } catch {
+        // Bỏ qua lỗi getUserInfo để không chặn webhook tin nhắn
+      }
+    }
+
+    if (!avatar && typeof record.api?.getAvatarUrlProfile === 'function') {
+      try {
+        const avRes = await record.api.getAvatarUrlProfile(cleanUid)
+        const candidate = avRes?.avatar || avRes?.[cleanUid]?.avatar || ''
+        avatar = String(candidate).trim() || null
+      } catch {
+        // Bỏ qua lỗi fallback avatar
+      }
+    }
+
+    if (!name && !avatar)
+      return null
+
+    const entry = { name, avatar, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS }
+    record.userProfileCache.set(cleanUid, entry)
+
+    return { name, avatar }
   }
 
   /**
@@ -712,6 +824,43 @@ export class ZaloSessionManager {
     await api.sendTypingEvent(threadId, threadType)
 
     return { ok: true }
+  }
+
+  /**
+   * CHỨC NĂNG: Tra cứu profile (tên & avatar) theo `thread_id` (User hoặc Group) cho Laravel đồng bộ lại contact.
+   * INPUT: channelCode (string), payload ({ thread_id, thread_type? }).
+   * OUTPUT: Promise<{ ok: true, profile: Object|null }>.
+   */
+  async getProfile(channelCode, payload) {
+    this.requireConnectedApi(channelCode)
+    const record = this.sessions.get(String(channelCode || '').trim())
+    const threadId = String(payload?.thread_id || '').trim()
+    if (!threadId)
+      throw new BridgeError('Thiếu thread_id để tra cứu thông tin Zalo.', 400, 'missing_thread_id')
+
+    const explicitType = String(payload?.thread_type || '').toLowerCase()
+    let resolved = null
+
+    if (explicitType === 'group') {
+      resolved = await this.resolveGroupInfo(record, threadId)
+    } else if (explicitType === 'user') {
+      resolved = await this.resolveUserProfile(record, threadId)
+    } else {
+      resolved = await this.resolveUserProfile(record, threadId)
+      if (!resolved)
+        resolved = await this.resolveGroupInfo(record, threadId)
+    }
+
+    return {
+      ok: true,
+      profile: resolved
+        ? {
+            id: threadId,
+            name: resolved.name,
+            avatar_url: resolved.avatar,
+          }
+        : null,
+    }
   }
 
   /**

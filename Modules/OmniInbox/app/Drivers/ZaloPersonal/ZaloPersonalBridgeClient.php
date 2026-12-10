@@ -163,6 +163,20 @@ class ZaloPersonalBridgeClient
     }
 
     /**
+     * CHỨC NĂNG: Tra cứu tên & avatar người dùng hoặc nhóm Zalo theo `thread_id` thông qua `zca-bridge`.
+     * INPUT: InboxChannel $channel, string $threadId, ?string $threadType. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public function getProfile(InboxChannel $channel, string $threadId, ?string $threadType = null): array
+    {
+        return $this->postJson($channel, "/sessions/{$this->encodeCode($channel)}/profile", array_filter([
+            'thread_id'   => $threadId,
+            'thread_type' => $threadType,
+        ], static fn ($v): bool => $v !== null && $v !== ''));
+    }
+
+    /**
      * CHỨC NĂNG: Thực hiện HTTP POST JSON kèm `X-Bridge-Secret` và chuẩn hóa lỗi trả về.
      * INPUT: InboxChannel $channel, string $path, array<string, mixed> $body.
      * OUTPUT: array<string, mixed>. EXCEPTION: RuntimeException.

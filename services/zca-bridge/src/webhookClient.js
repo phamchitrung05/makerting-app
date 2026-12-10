@@ -144,9 +144,12 @@ export function normalizeMessageEvent(message, meta = {}) {
 
   const senderUid = String(data.uidFrom || (message?.isSelf ? (meta.ownUid || '') : threadId))
   const senderName = String(data.dName || '').trim() || null
+  const fallbackUserName = message?.isSelf
+    ? (String(meta.threadName || '').trim() || `Khách Zalo ${threadId.slice(-6)}`)
+    : (senderName || String(meta.threadName || '').trim() || `Khách Zalo ${threadId.slice(-6)}`)
   const threadName = isGroup
     ? (String(meta.threadName || '').trim() || `Nhóm Zalo ${threadId.slice(-6)}`)
-    : (senderName || `Khách Zalo ${threadId.slice(-6)}`)
+    : fallbackUserName
 
   return {
     event_id: `zca_msg_${msgId}`,
@@ -154,6 +157,7 @@ export function normalizeMessageEvent(message, meta = {}) {
     thread_id: threadId,
     thread_type: threadType,
     thread_name: threadName,
+    thread_avatar: meta.threadAvatar || null,
     sender_uid: senderUid,
     sender_name: senderName,
     sender_avatar: meta.senderAvatar || null,

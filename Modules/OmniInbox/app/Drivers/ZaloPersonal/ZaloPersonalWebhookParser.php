@@ -134,6 +134,9 @@ class ZaloPersonalWebhookParser
         $threadName = isset($payload['thread_name']) && is_string($payload['thread_name'])
             ? trim($payload['thread_name'])
             : null;
+        $threadAvatar = isset($payload['thread_avatar']) && is_string($payload['thread_avatar'])
+            ? trim($payload['thread_avatar'])
+            : null;
         $senderName = isset($payload['sender_name']) && is_string($payload['sender_name'])
             ? trim($payload['sender_name'])
             : null;
@@ -141,13 +144,17 @@ class ZaloPersonalWebhookParser
             ? trim($payload['sender_avatar'])
             : null;
 
-        // Với Nhóm: giữ tên nhóm làm displayName; với 1-1: chỉ cập nhật tên khách từ tin nhắn đến của khách.
+        // Với Nhóm: giữ tên & avatar nhóm; với 1-1: ưu tiên tên & avatar khách (kể cả khi echo dùng thread_name/thread_avatar của khách).
         $contactDisplayName = $threadType === 'group'
             ? ($threadName ?: null)
-            : ($isEcho ? null : ($senderName ?: $threadName ?: null));
-        $contactAvatar = $threadType === 'user' && ! $isEcho && $senderAvatar !== ''
-            ? $senderAvatar
-            : null;
+            : ($isEcho
+                ? (($threadName && ! str_starts_with($threadName, 'Khách Zalo ') && $threadName !== $channel->name) ? $threadName : null)
+                : ($senderName ?: $threadName ?: null));
+        $contactAvatar = $threadType === 'group'
+            ? ($threadAvatar !== '' ? $threadAvatar : null)
+            : ($isEcho
+                ? ($threadAvatar !== '' ? $threadAvatar : null)
+                : ($senderAvatar !== '' ? $senderAvatar : ($threadAvatar !== '' ? $threadAvatar : null)));
 
         $senderRole = $isOwner ? 'owner' : ($isSelf ? 'assistant' : 'customer');
         $enrichedPayload = array_merge($payload, [
