@@ -32,6 +32,7 @@ import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import ChannelConnectDialog from '../components/dialogs/ChannelConnectDialog.vue'
+import ZaloPersonalQrDialog from '../components/dialogs/ZaloPersonalQrDialog.vue'
 import { useOmniInboxStore } from '../stores/omniInbox'
 
 const route = useRoute()
@@ -43,9 +44,26 @@ const searchQuery = ref('')
 const selectedPlatform = ref('')
 const dialogOpen = ref(false)
 const editingChannel = ref(null)
+const qrDialogOpen = ref(false)
+const qrChannel = ref(null)
 const testingId = ref(null)
 const oauthLoadingId = ref(null)
 const refreshingId = ref(null)
+const restoringId = ref(null)
+const disconnectingId = ref(null)
+
+const platformFilterItems = computed(() => {
+  const fromApi = store.options?.platforms
+  if (Array.isArray(fromApi) && fromApi.length)
+    return fromApi.map(item => ({ title: item.label, value: item.value }))
+
+  return [
+    { title: 'Facebook Messenger', value: 'facebook_messenger' },
+    { title: 'Zalo OA', value: 'zalo_oa' },
+    { title: 'Zalo Cá nhân', value: 'zalo_personal' },
+    { title: 'Website Chat', value: 'web_widget' },
+  ]
+})
 
 const deleteDialog = ref(false)
 const deletingChannel = ref(null)
@@ -69,13 +87,13 @@ const filteredChannels = computed(() => {
 const kpiCards = computed(() => {
   const total = store.channels.length
   const active = store.channels.filter(c => c.status === 'active').length
-  const zaloCount = store.channels.filter(c => c.platform === 'zalo_oa').length
+  const zaloCount = store.channels.filter(c => c.platform === 'zalo_oa' || c.platform === 'zalo_personal').length
   const convTotal = store.channels.reduce((sum, c) => sum + Number(c.conversations_count || 0), 0)
 
   return [
     { label: 'Tổng kênh kết nối', value: total, color: 'primary', icon: 'tabler-plug-connected' },
     { label: 'Đang hoạt động', value: active, color: 'success', icon: 'tabler-circle-check' },
-    { label: 'Kênh Zalo OA', value: zaloCount, color: 'info', icon: 'tabler-message-circle-2' },
+    { label: 'Kênh Zalo (OA + Cá nhân)', value: zaloCount, color: 'info', icon: 'tabler-message-circle-2' },
     { label: 'Hội thoại đã tiếp nhận', value: convTotal, color: 'warning', icon: 'tabler-messages' },
   ]
 })
@@ -109,6 +127,53 @@ function openCreateDialog() {
 function openEditDialog(channel) {
   editingChannel.value = channel
   dialogOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Mở hộp thoại quét mã QR nhanh cho kênh Zalo Cá nhân.
+ * INPUT: channel (Object). OUTPUT: void.
+ */
+function openQrDialog(channel) {
+  qrChannel.value = channel
+  qrDialogOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Khôi phục nhanh phiên Zalo Cá nhân từ credentials đã lưu Vault.
+ * INPUT: channel (Object). OUTPUT: Promise<void>.
+ */
+async function handleRestoreQrSession(channel) {
+  if (!channel?.id || restoringId.value)
+    return
+
+  restoringId.value = channel.id
+  try {
+    await store.restoreChannelQr(channel.id)
+    snackbar.success(`Đã khôi phục phiên Zalo Cá nhân cho "${channel.name}".`)
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || `Khôi phục phiên "${channel.name}" thất bại.`)
+  } finally {
+    restoringId.value = null
+  }
+}
+
+/**
+ * CHỨC NĂNG: Ngắt phiên Zalo Cá nhân đang chạy cho một kênh.
+ * INPUT: channel (Object). OUTPUT: Promise<void>.
+ */
+async function handleDisconnectQrSession(channel) {
+  if (!channel?.id || disconnectingId.value)
+    return
+
+  disconnectingId.value = channel.id
+  try {
+    await store.disconnectChannelQr(channel.id)
+    snackbar.success(`Đã ngắt phiên Zalo Cá nhân "${channel.name}".`)
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err) || `Không thể ngắt phiên "${channel.name}".`)
+  } finally {
+    disconnectingId.value = null
+  }
 }
 
 /**
@@ -320,7 +385,7 @@ onMounted(async () => {
           Kênh kết nối OmniInbox
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Quản lý cấu hình Webhook, OAuth &amp; Token cho Facebook Messenger và Zalo OA
+          Quản lý cấu hình Webhook, OAuth, Token &amp; Quét mã QR (Facebook Messenger, Zalo OA, Zalo Cá nhân)
         </div>
       </div>
 
@@ -400,11 +465,9 @@ onMounted(async () => {
               v-model="selectedPlatform"
               placeholder="Tất cả nền tảng"
               clearable
-              :items="[
-                { title: 'Facebook Messenger', value: 'facebook_messenger' },
-                { title: 'Zalo OA', value: 'zalo_oa' },
-                { title: 'Website Chat', value: 'web_widget' },
-              ]"
+              :items="platformFilterItems"
+              item-title="title"
+              item-value="value"
             />
           </VCol>
           <VCol
@@ -554,6 +617,24 @@ onMounted(async () => {
                 >
                   Hết hạn: {{ new Date(ch.token_expires_at).toLocaleString('vi-VN') }}
                 </span>
+                <span
+                  v-else-if="ch.qr_capable && ch.qr_ready"
+                  class="text-caption text-success"
+                >
+                  Phiên QR đang kết nối
+                </span>
+                <span
+                  v-else-if="ch.qr_capable && ch.has_qr_session"
+                  class="text-caption text-warning"
+                >
+                  Đã lưu phiên — cần khôi phục hoặc quét lại QR
+                </span>
+                <span
+                  v-else-if="ch.qr_capable"
+                  class="text-caption text-medium-emphasis"
+                >
+                  Chưa đăng nhập mã QR
+                </span>
               </div>
             </td>
 
@@ -563,6 +644,36 @@ onMounted(async () => {
 
             <td class="text-end">
               <div class="d-flex justify-end gap-1 flex-wrap">
+                <VBtn
+                  v-if="ch.qr_capable"
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="tabler-qrcode"
+                  @click="openQrDialog(ch)"
+                >
+                  Quét QR
+                </VBtn>
+                <VBtn
+                  v-if="ch.qr_capable && ch.has_qr_session && !ch.qr_ready"
+                  icon="tabler-refresh"
+                  size="small"
+                  variant="text"
+                  color="warning"
+                  title="Khôi phục phiên Zalo Cá nhân đã lưu"
+                  :loading="restoringId === ch.id"
+                  @click="handleRestoreQrSession(ch)"
+                />
+                <VBtn
+                  v-if="ch.qr_capable && ch.qr_ready"
+                  icon="tabler-plug-off"
+                  size="small"
+                  variant="text"
+                  color="error"
+                  title="Ngắt kết nối phiên Zalo Cá nhân"
+                  :loading="disconnectingId === ch.id"
+                  @click="handleDisconnectQrSession(ch)"
+                />
                 <VBtn
                   v-if="ch.oauth_capable"
                   size="small"
@@ -618,6 +729,12 @@ onMounted(async () => {
       v-model="dialogOpen"
       :channel="editingChannel"
       @saved="store.fetchChannels()"
+    />
+
+    <ZaloPersonalQrDialog
+      v-model="qrDialogOpen"
+      :channel="qrChannel"
+      @updated="ch => { qrChannel = ch }"
     />
 
     <!-- Dialog xác nhận xóa -->

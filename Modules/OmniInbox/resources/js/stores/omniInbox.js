@@ -10,6 +10,7 @@
  * CÁC HÀM/ACTION TRONG FILE:
  * - fetchOptions(force): tải và cache metadata nền tảng, style và default settings.
  * - fetchChannels / createChannel / updateChannel / deleteChannel / testChannel: quản lý kênh.
+ * - startChannelQr / pollChannelQrStatus / restoreChannelQr / disconnectChannelQr: quản lý phiên QR Zalo Cá nhân.
  * - setSelectedChannelId(channelId): cập nhật bộ lọc tài khoản kênh đang chọn (Single Source of Truth).
  * - fetchConversations / fetchConversation / updateConversation: tải & cập nhật hội thoại.
  * - sendMessage / retryMessage: gửi tin nhắn và đồng bộ lạc quan vào `activeConversation`.
@@ -172,18 +173,68 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Đồng bộ bản ghi kênh vừa cập nhật vào danh sách `channels` theo ID.
+   * INPUT: channel (Object|null). OUTPUT: void. SIDE EFFECT: cập nhật phần tử tương ứng trong `channels`.
+   */
+  function syncChannelInList(channel) {
+    if (!channel?.id)
+      return
+
+    const idx = channels.value.findIndex(c => c.id === channel.id)
+    if (idx !== -1)
+      channels.value.splice(idx, 1, channel)
+  }
+
+  /**
+   * CHỨC NĂNG: Gọi endpoint thao tác kênh trả `{ channel, ... }` và đồng bộ ngay vào store.
+   * INPUT: promiseFn (() => Promise<Object>). OUTPUT: Promise<Object>.
+   */
+  async function executeChannelSyncAction(promiseFn) {
+    const res = await promiseFn()
+
+    syncChannelInList(res?.channel)
+
+    return res
+  }
+
+  /**
    * CHỨC NĂNG: Ép làm mới Access Token cho kênh OAuth và đồng bộ bản ghi kênh trong store.
    * INPUT: id (number). OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `channels` nếu API trả về `channel`.
    */
   async function refreshChannelToken(id) {
-    const res = await omniInboxApi.refreshChannelToken(id)
-    if (res?.channel?.id) {
-      const idx = channels.value.findIndex(c => c.id === res.channel.id)
-      if (idx !== -1)
-        channels.value.splice(idx, 1, res.channel)
-    }
+    return executeChannelSyncAction(() => omniInboxApi.refreshChannelToken(id))
+  }
 
-    return res
+  /**
+   * CHỨC NĂNG: Bắt đầu tạo mã QR đăng nhập Zalo Cá nhân và đồng bộ thông tin kênh trong store.
+   * INPUT: id (number). OUTPUT: Promise<{ qr: Object, channel: Object }>.
+   */
+  async function startChannelQr(id) {
+    return executeChannelSyncAction(() => omniInboxApi.startChannelQr(id))
+  }
+
+  /**
+   * CHỨC NĂNG: Poll trạng thái quét QR Zalo Cá nhân và tự cập nhật kênh khi chuyển sang `active`.
+   * INPUT: id (number), opts ({ signal?: AbortSignal }). OUTPUT: Promise<{ session: Object, channel: Object }>.
+   */
+  async function pollChannelQrStatus(id, opts = {}) {
+    return executeChannelSyncAction(() => omniInboxApi.pollChannelQrStatus(id, opts))
+  }
+
+  /**
+   * CHỨC NĂNG: Khôi phục phiên Zalo Cá nhân đã lưu Vault sang `zca-bridge` và đồng bộ store.
+   * INPUT: id (number). OUTPUT: Promise<{ session: Object, channel: Object }>.
+   */
+  async function restoreChannelQr(id) {
+    return executeChannelSyncAction(() => omniInboxApi.restoreChannelQr(id))
+  }
+
+  /**
+   * CHỨC NĂNG: Ngắt phiên Zalo Cá nhân hiện tại và cập nhật trạng thái kênh về `disconnected`.
+   * INPUT: id (number). OUTPUT: Promise<{ session: Object, channel: Object }>.
+   */
+  async function disconnectChannelQr(id) {
+    return executeChannelSyncAction(() => omniInboxApi.disconnectChannelQr(id))
   }
 
   /**
@@ -775,6 +826,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     testChannel,
     requestChannelOAuthUrl,
     refreshChannelToken,
+    startChannelQr,
+    pollChannelQrStatus,
+    restoreChannelQr,
+    disconnectChannelQr,
     fetchConversations,
     fetchConversation,
     markConversationSeen,

@@ -496,17 +496,23 @@ class ConversationAiOrchestrator
         $windowMeta = $windowBundle['meta'];
         $sections = [];
 
+        $isGroup = $conversation->thread_type === 'group';
         $contact = $conversation->contact;
-        $sections[] = implode("\n", [
+        $infoLines = [
             '## 1. THÔNG TIN HỘI THOẠI & KHÁCH HÀNG',
             "- ID hội thoại OmniInbox: {$conversation->id}",
             "- Kênh: {$channel->name} ({$channel->platform})",
+            '- Loại hội thoại: ' . ($isGroup ? 'Nhóm chat 3 bên (Chủ shop + Trợ lý AI + Khách hàng)' : 'Chat trực tiếp 1-1'),
             '- Khách hàng: ' . ($contact?->display_name ?? 'Khách'),
             '- SĐT: ' . ($contact?->phone ?: 'Chưa có') . ' | Email: ' . ($contact?->email ?: 'Chưa có'),
             '- Địa chỉ: ' . ($contact?->address ?: 'Chưa có'),
             '- Ghi chú CRM: ' . ($contact?->notes ?: 'Không có'),
             '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ]);
+        ];
+        if ($isGroup) {
+            $infoLines[] = '- Quy tắc Nhóm 3 bên: Tuyệt đối tuân thủ mức giá, chiết khấu, thời hạn và cam kết mà [Chủ shop - ...] đã chốt trước đó trong nhóm; xưng hô đúng vai Trợ lý của shop và không hỏi lại thông tin Chủ shop đã giải quyết.';
+        }
+        $sections[] = implode("\n", $infoLines);
 
         $instructionLines = [];
         if ($globalNotes = $this->config->globalSalesInstructions()) {
@@ -574,7 +580,7 @@ class ConversationAiOrchestrator
             if ($seenMessages->isNotEmpty()) {
                 $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
                 foreach ($seenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup);
                 }
             }
 
@@ -584,7 +590,7 @@ class ConversationAiOrchestrator
                 $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
                 $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
                 foreach ($unseenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup);
                 }
             } else {
                 $seenAtLabel = $conversation->staff_last_seen_at ? $conversation->staff_last_seen_at->format('d/m H:i') : 'lần xem gần nhất';
@@ -628,16 +634,29 @@ class ConversationAiOrchestrator
     }
 
     /**
-     * CHỨC NĂNG: Định dạng 1 dòng lịch sử tin nhắn (kèm đính kèm/sticker) đưa vào prompt.
-     * INPUT: InboxMessage $m. OUTPUT: string.
+     * CHỨC NĂNG: Định dạng 1 dòng lịch sử tin nhắn (kèm vai trò người gửi trong Nhóm & đính kèm/sticker).
+     * INPUT: InboxMessage $m, bool $isGroup. OUTPUT: string.
      */
-    protected function formatTranscriptLine(InboxMessage $m): string
+    protected function formatTranscriptLine(InboxMessage $m, bool $isGroup = false): string
     {
-        $role = match ($m->direction) {
-            MessageDirection::Inbound->value  => 'Khách',
-            MessageDirection::Outbound->value => $m->sender_type === MessageSenderType::AiAuto->value ? 'AI' : 'Nhân viên',
-            default                           => (string) $m->direction,
-        };
+        $payload = is_array($m->platform_payload_json) ? $m->platform_payload_json : [];
+        $senderRole = trim((string) ($payload['sender_role'] ?? ''));
+        $senderName = trim((string) ($payload['sender_name'] ?? ''));
+
+        if ($m->direction === MessageDirection::Inbound->value) {
+            $role = ($isGroup && $senderName !== '') ? "Khách - {$senderName}" : 'Khách';
+        } elseif ($m->direction === MessageDirection::Outbound->value) {
+            if ($m->sender_type === MessageSenderType::AiAuto->value || $senderRole === 'assistant') {
+                $role = $isGroup ? 'Trợ lý AI' : 'AI';
+            } elseif ($senderRole === 'owner') {
+                $role = $senderName !== '' ? "Chủ shop - {$senderName}" : 'Chủ shop';
+            } else {
+                $role = ($isGroup && $senderName !== '') ? "Nhân viên - {$senderName}" : 'Nhân viên';
+            }
+        } else {
+            $role = (string) $m->direction;
+        }
+
         $time = $m->sent_at ? $m->sent_at->format('d/m H:i') : '';
         $body = trim((string) $m->content);
         $attSummary = $this->summarizeMessageAttachments($m);

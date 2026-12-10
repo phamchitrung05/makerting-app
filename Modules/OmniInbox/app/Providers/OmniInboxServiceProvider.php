@@ -4,9 +4,11 @@ namespace Modules\OmniInbox\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\OmniInbox\Console\RestoreZcaSessionsCommand;
 use Modules\OmniInbox\Drivers\FacebookMessengerDriver;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Drivers\ZaloOaDriver;
+use Modules\OmniInbox\Drivers\ZaloPersonalDriver;
 use Modules\OmniInbox\Jobs\RefreshChannelTokensJob;
 use Modules\OmniInbox\Register\RegisterAiStudio;
 use Modules\OmniInbox\Register\RegisterCore;
@@ -48,6 +50,11 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         RouteServiceProvider::class,
     ];
 
+    /** @var list<class-string> */
+    protected array $commands = [
+        RestoreZcaSessionsCommand::class,
+    ];
+
     /** @var array<int, class-string<ModuleRegistrarContract>> */
     protected array $registrars = [
         RegisterCore::class,
@@ -80,6 +87,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
             $manager = new InboxDriverManager();
             $manager->register($app->make(FacebookMessengerDriver::class));
             $manager->register($app->make(ZaloOaDriver::class));
+            $manager->register($app->make(ZaloPersonalDriver::class));
 
             return $manager;
         });

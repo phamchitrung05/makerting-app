@@ -11,6 +11,7 @@
  * - options(): lấy enum cấu hình, danh sách WritingProfile, VisualStyle, AI Agents & defaults.
  * - listChannels() / createChannel() / updateChannel() / deleteChannel() / testChannel(): CRUD & test kênh.
  * - oauthRedirect(id) / refreshChannelToken(id): ủy quyền OAuth v4 & làm mới Access Token.
+ * - startChannelQr(id) / pollChannelQrStatus(id) / restoreChannelQr(id) / disconnectChannelQr(id): phiên QR Zalo Cá nhân.
  * - listConversations() / showConversation() / markConversationSeen() / updateConversation(): Live Chat hội thoại.
  * - sendMessage() / retryMessage(): gửi tin nhắn nhân viên và gửi lại tin lỗi.
  * - generateAiDraft() / approveAiDraft() / discardAiDraft(): tạo, duyệt và hủy nháp AI.
@@ -103,6 +104,46 @@ export const omniInboxApi = {
    */
   refreshChannelToken(id) {
     return $api(`${BASE}/channels/${id}/refresh-token`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Khởi tạo phiên đăng nhập QR mới trên `zca-bridge` cho kênh Zalo Cá nhân.
+   * INPUT: id (number). OUTPUT: Promise<{ qr: Object, channel: Object }>.
+   */
+  startChannelQr(id) {
+    return $api(`${BASE}/channels/${id}/qr/start`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Kiểm tra trạng thái quét QR của kênh; backend tự lưu credentials khi kết nối xong.
+   * INPUT: id (number), opts ({ signal?: AbortSignal }). OUTPUT: Promise<{ session: Object, channel: Object }>.
+   */
+  pollChannelQrStatus(id, opts = {}) {
+    return $api(`${BASE}/channels/${id}/qr/status`, {
+      signal: opts.signal,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Khôi phục phiên WebSocket trên `zca-bridge` từ credentials mã hóa đã lưu ở DB.
+   * INPUT: id (number). OUTPUT: Promise<{ session: Object, channel: Object }>.
+   */
+  restoreChannelQr(id) {
+    return $api(`${BASE}/channels/${id}/qr/restore`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Ngắt phiên Zalo Cá nhân đang chạy và đưa trạng thái kênh về `disconnected`.
+   * INPUT: id (number). OUTPUT: Promise<{ session: Object, channel: Object }>.
+   */
+  disconnectChannelQr(id) {
+    return $api(`${BASE}/channels/${id}/qr/disconnect`, {
       method: 'POST',
     })
   },

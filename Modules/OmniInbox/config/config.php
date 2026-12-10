@@ -43,4 +43,14 @@ return [
         'free_window_hours' => 48,
         'max_window_days' => 7,
     ],
+
+    'zca_bridge' => [
+        'url'                 => env('OMNI_INBOX_ZCA_BRIDGE_URL', 'http://127.0.0.1:3099'),
+        'secret'              => env('OMNI_INBOX_ZCA_BRIDGE_SECRET', ''),
+        'webhook_hmac_secret' => env('OMNI_INBOX_ZCA_WEBHOOK_HMAC_SECRET') ?: env('OMNI_INBOX_ZCA_BRIDGE_SECRET', ''),
+        'webhook_base_url'    => env('OMNI_INBOX_ZCA_WEBHOOK_BASE_URL', ''),
+        'timeout_seconds'     => (int) env('OMNI_INBOX_ZCA_BRIDGE_TIMEOUT', 15),
+        'group_grace_seconds' => (int) env('OMNI_INBOX_ZCA_GROUP_GRACE_SECONDS', 35),
+        'owner_pause_minutes' => (int) env('OMNI_INBOX_ZCA_OWNER_PAUSE_MINUTES', 20),
+    ],
 ];

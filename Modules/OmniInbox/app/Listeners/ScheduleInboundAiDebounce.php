@@ -65,13 +65,19 @@ class ScheduleInboundAiDebounce
             return;
         }
 
-        // Phương án A: ngay cả khi đang ở `human_takeover` hoặc tạm dừng AI (`ai_paused_until`),
-        // vẫn chạy ngầm ở chế độ `analysisOnly: true` để cập nhật Tóm tắt + Bộ sườn 3 chặng + Đề xuất hành động
-        // mà tuyệt đối không gửi tin hay tạo nháp trả lời khách.
-        $analysisOnly = $conversation->ai_mode === ConversationAiMode::HumanTakeover->value
-            || ($conversation->ai_paused_until !== null && $conversation->ai_paused_until->isFuture());
+        $isGroup = $conversation->thread_type === 'group';
+        $channelAllowsReply = $this->config->shouldGroupAiReply($channel, $conversation, $event->message);
 
-        $delaySeconds = $this->config->debounceSeconds($channel);
+        // Phương án A: ngay cả khi đang ở `human_takeover`, tạm dừng AI (`ai_paused_until`),
+        // hoặc Nhóm đang tắt trả lời / chờ @mention / ngoài khung giờ, vẫn chạy ngầm `analysisOnly: true`
+        // để cập nhật Tóm tắt + Bộ sườn 3 chặng + Đề xuất hành động mà tuyệt đối không gửi tin.
+        $analysisOnly = $conversation->ai_mode === ConversationAiMode::HumanTakeover->value
+            || ($conversation->ai_paused_until !== null && $conversation->ai_paused_until->isFuture())
+            || ! $channelAllowsReply;
+
+        $delaySeconds = ($isGroup && ! $analysisOnly)
+            ? $this->config->groupGraceSeconds($channel)
+            : $this->config->debounceSeconds($channel);
 
         ProcessInboundDebounceJob::dispatch($conversation->id, $token, $analysisOnly)
             ->delay(now()->addSeconds($delaySeconds));

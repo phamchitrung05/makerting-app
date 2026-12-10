@@ -46,5 +46,9 @@ final readonly class InboundMessageDto
         public array $context = [],
         public array $rawPayload = [],
         public bool $isEcho = false,
+        public string $threadType = 'user',
+        public ?string $threadTitle = null,
+        public string $senderRole = 'customer',
+        public ?string $senderUid = null,
     ) {}
 }

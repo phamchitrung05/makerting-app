@@ -167,5 +167,8 @@ declare module 'vue' {
     WritingResultEvidenceTab: typeof import('./Modules/WritingStyle/resources/js/components/tabs/WritingResultEvidenceTab.vue')['default']
     WritingResultOverviewTab: typeof import('./Modules/WritingStyle/resources/js/components/tabs/WritingResultOverviewTab.vue')['default']
     WritingResultSectionTab: typeof import('./Modules/WritingStyle/resources/js/components/tabs/WritingResultSectionTab.vue')['default']
+    ZaloPersonalGroupSettings: typeof import('./Modules/OmniInbox/resources/js/components/dialogs/ZaloPersonalGroupSettings.vue')['default']
+    ZaloPersonalQrDialog: typeof import('./Modules/OmniInbox/resources/js/components/dialogs/ZaloPersonalQrDialog.vue')['default']
+    ZaloPersonalQrPanel: typeof import('./Modules/OmniInbox/resources/js/components/dialogs/ZaloPersonalQrPanel.vue')['default']
   }
 }

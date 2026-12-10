@@ -23,6 +23,7 @@ enum ChannelAuthType: string
 {
     case Token = 'token';
     case OAuth = 'oauth';
+    case QrSession = 'qr_session';
     case WidgetKey = 'widget_key';
 
     /**
@@ -34,6 +35,7 @@ enum ChannelAuthType: string
         return match ($this) {
             self::Token     => 'Access Token trực tiếp',
             self::OAuth     => 'OAuth 2.0',
+            self::QrSession => 'Quét mã QR (Zalo Cá nhân)',
             self::WidgetKey => 'Widget Key (Public Site)',
         };
     }

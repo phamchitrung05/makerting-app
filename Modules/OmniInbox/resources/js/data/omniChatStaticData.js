@@ -41,6 +41,15 @@ export const PLATFORM_BRANDS = {
     brandTint: 'rgba(0, 104, 255, 0.14)',
     brandText: '#0068FF',
   },
+  zalo_personal: {
+    platformName: 'Zalo Cá nhân',
+    platformText: 'ZP',
+    platformIcon: 'tabler-message-circle-user',
+    platformColor: 'primary',
+    brandBg: '#0EA5E9',
+    brandTint: 'rgba(14, 165, 233, 0.14)',
+    brandText: '#0284C7',
+  },
   web_widget: {
     platformName: 'Website Chat',
     platformIcon: 'tabler-world-www',

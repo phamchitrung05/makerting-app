@@ -15,6 +15,7 @@ use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\InboundMessageReceived;
 use Modules\OmniInbox\Events\OutboundMessageSent;
+use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -95,8 +96,14 @@ class InboundMessageIngestService
             if (! $dto->isEcho) {
                 $contactUpdates['last_seen_at'] = $now;
             }
-            if ($dto->senderDisplayName && (! $contact->display_name || str_starts_with($contact->display_name, 'Khách '))) {
-                $contactUpdates['display_name'] = $dto->senderDisplayName;
+            $incomingName = $dto->threadType === 'group'
+                ? ($dto->threadTitle ?: $dto->senderDisplayName)
+                : $dto->senderDisplayName;
+            if (
+                $incomingName
+                && (! $contact->display_name || str_starts_with($contact->display_name, 'Khách ') || str_starts_with($contact->display_name, 'Nhóm Zalo '))
+            ) {
+                $contactUpdates['display_name'] = $incomingName;
             }
             if ($dto->senderAvatarUrl && ! $contact->avatar_url) {
                 $contactUpdates['avatar_url'] = $dto->senderAvatarUrl;
@@ -105,6 +112,8 @@ class InboundMessageIngestService
                 $contact->forceFill($contactUpdates)->save();
             }
 
+            $normalizedThreadType = $dto->threadType === 'group' ? 'group' : 'user';
+
             /** @var InboxConversation $conversation */
             $conversation = InboxConversation::query()->firstOrCreate(
                 [
@@ -112,6 +121,7 @@ class InboundMessageIngestService
                     'inbox_contact_id' => $contact->id,
                 ],
                 [
+                    'thread_type'          => $normalizedThreadType,
                     'status'               => ConversationStatus::Open->value,
                     'ai_mode'              => app(OmniInboxConfigService::class)->defaultAiMode($channel),
                     'writing_profile_id'   => $channel->default_writing_profile_id,
@@ -134,7 +144,7 @@ class InboundMessageIngestService
             }
 
             // Chống trùng echo cho tin do chính hệ thống (AI / nhân viên trên web OmniInbox) vừa gửi.
-            if ($dto->isEcho && $this->matchesRecentAppOutbound($conversation, $dto)) {
+            if ($dto->isEcho && $dto->senderRole !== 'owner' && $this->matchesRecentAppOutbound($conversation, $dto)) {
                 return ['message' => null, 'contact' => $contact, 'conversation' => $conversation];
             }
 
@@ -160,7 +170,9 @@ class InboundMessageIngestService
                 : $conversation->context_json;
 
             if ($isEcho) {
+                $configService = app(OmniInboxConfigService::class);
                 $convUpdates = array_merge([
+                    'thread_type'                => $normalizedThreadType,
                     'unread_count'               => 0,
                     'needs_human_attention'      => false,
                     'debounce_token'             => Str::random(24),
@@ -171,13 +183,26 @@ class InboundMessageIngestService
                     'context_json'               => $mergedContext,
                 ], app(ConversationSeenWatermarkService::class)->staffMessageAttributes($conversation, $message, $now));
 
-                if ($conversation->ai_mode === ConversationAiMode::AiAuto->value) {
-                    $convUpdates['ai_paused_until'] = $now->copy()->addMinutes($channel->humanPauseMinutes());
+                $cmdText = mb_strtolower(trim((string) ($dto->content ?? '')), 'UTF-8');
+                if ($cmdText === '/ai on') {
+                    $convUpdates['ai_paused_until'] = null;
+                    if ($conversation->ai_mode === ConversationAiMode::HumanTakeover->value) {
+                        $convUpdates['ai_mode'] = ConversationAiMode::AiAuto->value;
+                    }
+                } elseif ($cmdText === '/ai off') {
+                    $convUpdates['ai_mode'] = ConversationAiMode::HumanTakeover->value;
+                    $convUpdates['ai_paused_until'] = null;
+                } elseif ($conversation->ai_mode === ConversationAiMode::AiAuto->value) {
+                    $pauseMinutes = $dto->senderRole === 'owner'
+                        ? $configService->ownerPauseMinutes($channel)
+                        : $channel->humanPauseMinutes();
+                    $convUpdates['ai_paused_until'] = $now->copy()->addMinutes($pauseMinutes);
                 }
 
                 $conversation->forceFill($convUpdates)->save();
             } else {
                 $conversation->forceFill([
+                    'thread_type'              => $normalizedThreadType,
                     'status'                   => $conversation->status === ConversationStatus::Resolved->value
                         ? ConversationStatus::Open->value
                         : $conversation->status,
@@ -210,6 +235,14 @@ class InboundMessageIngestService
 
         if ($dto->isEcho) {
             OutboundMessageSent::dispatch($conversation, $message);
+
+            if ($dto->senderRole === 'owner' && ! empty($conversation->debounce_token)) {
+                ProcessInboundDebounceJob::dispatch(
+                    $conversation->id,
+                    (string) $conversation->debounce_token,
+                    true,
+                )->delay(now()->addSeconds(min(10, app(OmniInboxConfigService::class)->debounceSeconds($channel))));
+            }
         } else {
             InboundMessageReceived::dispatch($conversation, $message);
         }

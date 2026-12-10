@@ -78,6 +78,7 @@ class UpdateInboxChannelRequest extends FormRequest
             'credentials.app_secret'           => ['nullable', 'string', 'max:500'],
             'credentials.verify_token'         => ['nullable', 'string', 'max:255'],
             'credentials.oa_secret_key'        => ['nullable', 'string', 'max:500'],
+            'credentials.bridge_secret'        => ['nullable', 'string', 'max:255'],
         ];
     }
 

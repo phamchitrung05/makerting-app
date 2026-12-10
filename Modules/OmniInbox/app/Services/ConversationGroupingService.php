@@ -256,6 +256,7 @@ class ConversationGroupingService
         return [
             'id'                    => (int) $thread->id,
             'inbox_channel_id'      => (int) $thread->inbox_channel_id,
+            'thread_type'           => (string) ($thread->thread_type ?: 'user'),
             'channel_name'          => (string) ($thread->channel?->name ?? 'Kênh mặc định'),
             'platform'              => $platformKey,
             'platform_label'        => $platformEnum?->label() ?? $platformKey,

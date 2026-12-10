@@ -1,0 +1,770 @@
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Trình quản lý vòng đời phiên Zalo Cá nhân (`ZaloSessionManager`).
+ * =====================================================================
+ *
+ * Quản lý tập trung toàn bộ phiên `zca-js` trong RAM theo `channelCode`,
+ * bảo đảm mỗi tài khoản Zalo chỉ giữ đúng 1 WebSocket listener tại một thời điểm:
+ * - Khởi tạo đăng nhập QR (`loginQR`) và cập nhật trạng thái quét (`qr_pending` -> `qr_scanned` -> `connected`).
+ * - Bàn giao thông tin phiên (`cookie`, `imei`, `user_agent`) một lần duy nhất cho Laravel mã hóa lưu DB.
+ * - Phục hồi phiên (`restoreSession`) từ credentials đã lưu khi khởi động lại service.
+ * - Gắn `api.listener` bắt tin nhắn 1-1 (`User`) & Nhóm (`Group`), thu hồi (`undo`), cảm xúc (`reaction`),
+ *   báo ngắt kết nối (`session.disconnected`) và đẩy Webhook HMAC về Laravel.
+ * - Gửi tin nhắn (text/ảnh/file) qua `ChannelSendRateLimiter`, gửi typing và tra cứu SĐT (`findUser`).
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - startQrLogin(channelCode, options): mở phiên quét QR mới và trả ảnh QR ngay.
+ * - getSessionStatus(channelCode, opts): trả trạng thái hiện tại + bàn giao credentials 1 lần.
+ * - restoreSession(channelCode, credentials, options): đăng nhập lại bằng cookie đã lưu.
+ * - disconnectSession(channelCode): dừng listener và hủy QR đang chờ.
+ * - sendMessage(channelCode, payload): gửi tin nhắn qua hàng đợi chống spam.
+ * - sendTyping(channelCode, payload): gửi trạng thái đang soạn tin.
+ * - findUser(channelCode, phoneNumber): tìm tài khoản Zalo theo SĐT.
+ * - listSummary() / shutdownAll(): thống kê sức khỏe và tắt an toàn toàn bộ phiên.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `channelCode`, credentials, payload gửi tin từ HTTP server `server.js`.
+ * - OUTPUT: Trạng thái phiên JSON & đẩy Webhook bất đồng bộ qua `WebhookClient`.
+ * =====================================================================
+ */
+import path from 'node:path'
+import { CloseReason, LoginQRCallbackEventType, ThreadType, Zalo } from 'zca-js'
+import {
+  buildDisconnectedPayload,
+  normalizeMessageEvent,
+  normalizeReactionEvent,
+  normalizeUndoEvent,
+} from './webhookClient.js'
+
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
+const GROUP_NAME_CACHE_TTL_MS = 30 * 60 * 1000
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+export class BridgeError extends Error {
+  /**
+   * CHỨC NĂNG: Lỗi nghiệp vụ có kèm mã HTTP và mã lỗi chuẩn cho REST API Bridge.
+   * INPUT: message (string), statusCode (number), errorCode (string).
+   * OUTPUT: instance BridgeError.
+   */
+  constructor(message, statusCode = 400, errorCode = 'bridge_error') {
+    super(message)
+    this.name = 'BridgeError'
+    this.statusCode = statusCode
+    this.errorCode = errorCode
+  }
+}
+
+/**
+ * CHỨC NĂNG: Chuẩn hóa chuỗi ảnh QR sang dạng Data URL PNG (`data:image/png;base64,...`).
+ * INPUT: rawImage (string|null). OUTPUT: string|null.
+ */
+function normalizeQrDataUrl(rawImage) {
+  const val = String(rawImage || '').trim()
+  if (!val)
+    return null
+
+  return val.startsWith('data:') ? val : `data:image/png;base64,${val}`
+}
+
+/**
+ * CHỨC NĂNG: Tạo tên tệp hợp lệ có phần mở rộng cho `AttachmentSource` của `zca-js`.
+ * INPUT: url (string), explicitName (string|undefined), contentType (string|null).
+ * OUTPUT: string (`name.ext`).
+ */
+function resolveAttachmentFilename(url, explicitName, contentType) {
+  const candidate = String(explicitName || '').trim()
+  if (candidate && candidate.includes('.'))
+    return candidate.replace(/[^\w.-]+/g, '_')
+
+  try {
+    const pathname = new URL(url).pathname
+    const base = path.basename(pathname)
+    if (base && base.includes('.'))
+      return base.replace(/[^\w.-]+/g, '_')
+  } catch {
+    // Bỏ qua nếu URL không parse được basename
+  }
+
+  const mime = String(contentType || '').toLowerCase()
+  const ext = mime.includes('png')
+    ? 'png'
+    : (mime.includes('webp')
+        ? 'webp'
+        : (mime.includes('gif')
+            ? 'gif'
+            : (mime.includes('pdf') ? 'pdf' : 'jpg')))
+
+  return `attachment_${Date.now()}.${ext}`
+}
+
+export class ZaloSessionManager {
+  /**
+   * CHỨC NĂNG: Khởi tạo trình quản lý phiên Zalo với DI hỗ trợ kiểm thử độc lập.
+   * INPUT: opts ({ config, webhookClient, rateLimiter, createZaloClient, fetchFn, logger }).
+   * OUTPUT: instance ZaloSessionManager.
+   */
+  constructor({
+    config,
+    webhookClient,
+    rateLimiter,
+    createZaloClient = null,
+    fetchFn = globalThis.fetch,
+    logger = console,
+  }) {
+    this.config = config
+    this.webhookClient = webhookClient
+    this.rateLimiter = rateLimiter
+    this.createZaloClient = createZaloClient || (() => new Zalo({
+      selfListen: this.config.selfListen,
+      checkUpdate: false,
+      logging: false,
+    }))
+    this.fetchFn = fetchFn
+    this.logger = logger
+    this.sessions = new Map()
+  }
+
+  /**
+   * CHỨC NĂNG: Lấy hoặc khởi tạo bản ghi trạng thái phiên cho `channelCode`.
+   * INPUT: channelCode (string). OUTPUT: SessionRecord.
+   */
+  getOrCreateRecord(channelCode) {
+    const code = String(channelCode || '').trim()
+    if (!code)
+      throw new BridgeError('Thiếu mã kênh channelCode.', 400, 'missing_channel_code')
+
+    let record = this.sessions.get(code)
+    if (!record) {
+      record = {
+        channelCode: code,
+        state: 'disconnected',
+        api: null,
+        ownUid: null,
+        displayName: null,
+        avatarUrl: null,
+        qrBase64: null,
+        qrToken: null,
+        qrExpiresAt: null,
+        scannedProfile: null,
+        pendingCredentials: null,
+        abortQr: null,
+        webhookUrl: null,
+        webhookSecret: null,
+        lastError: null,
+        connectedAt: null,
+        manualStop: false,
+        groupNameCache: new Map(),
+      }
+      this.sessions.set(code, record)
+    }
+
+    return record
+  }
+
+  /**
+   * CHỨC NĂNG: Dừng an toàn QR đang chờ và WebSocket listener hiện tại của một kênh.
+   * INPUT: record (SessionRecord). OUTPUT: void.
+   */
+  stopRuntime(record) {
+    record.manualStop = true
+
+    if (typeof record.abortQr === 'function') {
+      try {
+        record.abortQr()
+      } catch {
+        // Bỏ qua lỗi khi abort QR đã đóng
+      }
+      record.abortQr = null
+    }
+
+    if (record.api?.listener) {
+      try {
+        record.api.listener.stop()
+      } catch {
+        // Bỏ qua lỗi khi listener đã dừng
+      }
+    }
+
+    record.api = null
+    this.rateLimiter.clear(record.channelCode)
+  }
+
+  /**
+   * CHỨC NĂNG: Khởi chạy đăng nhập QR (`zalo.loginQR`) và trả ngay ảnh QR PNG base64 cho Admin UI.
+   * INPUT: channelCode (string), options ({ userAgent?, webhookUrl?, webhookSecret? }).
+   * OUTPUT: Promise<Object> gồm `{ ok, channel_code, state, qr_base64, qr_token, expires_in, qr_expires_at }`.
+   */
+  async startQrLogin(channelCode, options = {}) {
+    const record = this.getOrCreateRecord(channelCode)
+    this.stopRuntime(record)
+
+    record.manualStop = false
+    record.state = 'qr_starting'
+    record.qrBase64 = null
+    record.qrToken = null
+    record.qrExpiresAt = null
+    record.scannedProfile = null
+    record.pendingCredentials = null
+    record.lastError = null
+    record.webhookUrl = options.webhookUrl || record.webhookUrl || null
+    record.webhookSecret = options.webhookSecret || record.webhookSecret || null
+
+    const zalo = this.createZaloClient()
+    const userAgent = String(options.userAgent || DEFAULT_USER_AGENT)
+
+    let resolveQrReady
+    let rejectQrReady
+    let qrSettled = false
+
+    const qrReadyPromise = new Promise((resolve, reject) => {
+      resolveQrReady = resolve
+      rejectQrReady = reject
+    })
+
+    const qrTimeout = setTimeout(() => {
+      if (!qrSettled) {
+        qrSettled = true
+        rejectQrReady(new BridgeError('Quá thời gian chờ tạo mã QR từ Zalo.', 504, 'qr_generation_timeout'))
+      }
+    }, 20000)
+
+    const loginPromise = zalo.loginQR({ userAgent, language: 'vi' }, event => {
+      if (!event)
+        return
+
+      switch (event.type) {
+        case LoginQRCallbackEventType.QRCodeGenerated: {
+          record.state = 'qr_pending'
+          record.qrBase64 = normalizeQrDataUrl(event.data?.image)
+          record.qrToken = event.data?.token || null
+          record.qrExpiresAt = new Date(Date.now() + this.config.qrExpireSeconds * 1000).toISOString()
+          record.abortQr = typeof event.actions?.abort === 'function' ? () => event.actions.abort() : null
+
+          if (!qrSettled) {
+            qrSettled = true
+            clearTimeout(qrTimeout)
+            resolveQrReady({
+              ok: true,
+              channel_code: record.channelCode,
+              state: record.state,
+              qr_base64: record.qrBase64,
+              qr_token: record.qrToken,
+              expires_in: this.config.qrExpireSeconds,
+              qr_expires_at: record.qrExpiresAt,
+            })
+          }
+          break
+        }
+
+        case LoginQRCallbackEventType.QRCodeScanned: {
+          record.state = 'qr_scanned'
+          record.scannedProfile = {
+            display_name: event.data?.display_name || null,
+            avatar_url: event.data?.avatar || null,
+          }
+          break
+        }
+
+        case LoginQRCallbackEventType.QRCodeExpired: {
+          record.state = 'qr_expired'
+          record.qrBase64 = null
+          record.abortQr = null
+          break
+        }
+
+        case LoginQRCallbackEventType.QRCodeDeclined: {
+          record.state = 'qr_declined'
+          record.qrBase64 = null
+          record.abortQr = null
+          break
+        }
+
+        case LoginQRCallbackEventType.GotLoginInfo: {
+          record.pendingCredentials = {
+            cookie: event.data?.cookie || [],
+            imei: String(event.data?.imei || ''),
+            user_agent: String(event.data?.userAgent || userAgent),
+          }
+          break
+        }
+
+        default:
+          break
+      }
+    })
+
+    // Vòng đời nền hoàn tất sau khi người dùng bấm Xác nhận trên điện thoại
+    loginPromise
+      .then(async api => {
+        if (record.manualStop) {
+          try {
+            api?.listener?.stop()
+          } catch {
+            // Bỏ qua
+          }
+          return
+        }
+
+        await this.activateConnectedApi(record, api)
+      })
+      .catch(err => {
+        const message = err?.message || String(err)
+        record.lastError = message
+        if (record.state !== 'qr_expired' && record.state !== 'qr_declined')
+          record.state = 'disconnected'
+
+        if (!qrSettled) {
+          qrSettled = true
+          clearTimeout(qrTimeout)
+          rejectQrReady(new BridgeError(`Không khởi tạo được QR Zalo: ${message}`, 502, 'qr_login_failed'))
+        } else if (!record.manualStop) {
+          this.logger.warn?.(`[zca-bridge] Phiên QR (${record.channelCode}) kết thúc lỗi: ${message}`)
+        }
+      })
+
+    return qrReadyPromise
+  }
+
+  /**
+   * CHỨC NĂNG: Đăng nhập lại phiên Zalo bằng `cookie + imei + user_agent` đã mã hóa lưu tại Laravel.
+   * INPUT: channelCode (string), credentials ({ cookie, imei, user_agent|userAgent }), options ({ webhookUrl?, webhookSecret? }).
+   * OUTPUT: Promise<Object> thông tin phiên đã kết nối.
+   */
+  async restoreSession(channelCode, credentials, options = {}) {
+    const cookie = credentials?.cookie
+    const imei = String(credentials?.imei || '').trim()
+    const userAgent = String(credentials?.user_agent || credentials?.userAgent || '').trim()
+
+    if (!cookie || !imei || !userAgent)
+      throw new BridgeError('Thiếu credentials bắt buộc (cookie, imei, user_agent).', 400, 'invalid_credentials')
+
+    const record = this.getOrCreateRecord(channelCode)
+    this.stopRuntime(record)
+
+    record.manualStop = false
+    record.state = 'restoring'
+    record.lastError = null
+    record.webhookUrl = options.webhookUrl || record.webhookUrl || null
+    record.webhookSecret = options.webhookSecret || record.webhookSecret || null
+
+    try {
+      const zalo = this.createZaloClient()
+      const api = await zalo.login({ cookie, imei, userAgent })
+      await this.activateConnectedApi(record, api)
+
+      return {
+        ok: true,
+        ...this.formatStatus(record, false),
+      }
+    } catch (err) {
+      const message = err?.message || String(err)
+      record.state = 'disconnected'
+      record.lastError = message
+      throw new BridgeError(`Khôi phục phiên Zalo thất bại: ${message}`, 502, 'restore_failed')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Kích hoạt đối tượng `api` sau khi login thành công, nạp profile và khởi chạy WebSocket listener.
+   * INPUT: record (SessionRecord), api (Zalo API instance).
+   * OUTPUT: Promise<void>.
+   */
+  async activateConnectedApi(record, api) {
+    record.api = api
+    record.abortQr = null
+    record.qrBase64 = null
+    record.qrExpiresAt = null
+    record.lastError = null
+    record.ownUid = typeof api.getOwnId === 'function' ? String(api.getOwnId() || '') : null
+
+    if (typeof api.fetchAccountInfo === 'function') {
+      try {
+        const info = await api.fetchAccountInfo()
+        const profile = info?.profile || info || {}
+        record.displayName = profile.displayName || profile.zaloName || record.scannedProfile?.display_name || record.displayName
+        record.avatarUrl = profile.avatar || record.scannedProfile?.avatar_url || record.avatarUrl
+      } catch (err) {
+        this.logger.warn?.(`[zca-bridge] Không đọc được accountInfo (${record.channelCode}): ${err?.message || err}`)
+        if (record.scannedProfile) {
+          record.displayName = record.scannedProfile.display_name || record.displayName
+          record.avatarUrl = record.scannedProfile.avatar_url || record.avatarUrl
+        }
+      }
+    }
+
+    this.attachListeners(record, api)
+    api.listener.start({ retryOnClose: true })
+
+    record.state = 'connected'
+    record.connectedAt = new Date().toISOString()
+    this.logger.info?.(`[zca-bridge] Đã kết nối Zalo cá nhân (${record.channelCode}) UID=${record.ownUid}`)
+  }
+
+  /**
+   * CHỨC NĂNG: Gắn toàn bộ sự kiện real-time của `api.listener` để đẩy Webhook về Laravel.
+   * INPUT: record (SessionRecord), api (Zalo API instance).
+   * OUTPUT: void.
+   */
+  attachListeners(record, api) {
+    const listener = api.listener
+    if (!listener)
+      return
+
+    const webhookOpts = () => ({
+      webhookUrl: record.webhookUrl || undefined,
+      hmacSecret: record.webhookSecret || undefined,
+    })
+
+    listener.on('message', async message => {
+      try {
+        let threadName = null
+        if (message?.type === ThreadType.Group || message?.type === 1)
+          threadName = await this.resolveGroupName(record, String(message.threadId || ''))
+
+        const payload = normalizeMessageEvent(message, {
+          threadName,
+          ownUid: record.ownUid,
+        })
+        await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
+      } catch (err) {
+        this.logger.error?.(`[zca-bridge] Lỗi xử lý message (${record.channelCode}): ${err?.message || err}`)
+      }
+    })
+
+    listener.on('undo', async undo => {
+      try {
+        const payload = normalizeUndoEvent(undo)
+        await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
+      } catch (err) {
+        this.logger.error?.(`[zca-bridge] Lỗi xử lý undo (${record.channelCode}): ${err?.message || err}`)
+      }
+    })
+
+    listener.on('reaction', async reaction => {
+      try {
+        const payload = normalizeReactionEvent(reaction)
+        await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
+      } catch (err) {
+        this.logger.error?.(`[zca-bridge] Lỗi xử lý reaction (${record.channelCode}): ${err?.message || err}`)
+      }
+    })
+
+    listener.on('connected', () => {
+      record.state = 'connected'
+      record.lastError = null
+    })
+
+    listener.on('disconnected', (code, reason) => {
+      if (record.manualStop)
+        return
+
+      record.lastError = `Disconnected (${code}): ${reason || ''}`.trim()
+      if (code === CloseReason.DuplicateConnection || code === CloseReason.KickConnection) {
+        record.state = 'disconnected'
+        this.webhookClient.dispatch(
+          record.channelCode,
+          buildDisconnectedPayload(code, reason),
+          webhookOpts(),
+        ).catch(() => {})
+      }
+    })
+
+    listener.on('closed', (code, reason) => {
+      if (record.manualStop)
+        return
+
+      record.state = 'disconnected'
+      record.lastError = `Closed (${code}): ${reason || ''}`.trim()
+      this.webhookClient.dispatch(
+        record.channelCode,
+        buildDisconnectedPayload(code, reason),
+        webhookOpts(),
+      ).catch(() => {})
+    })
+
+    listener.on('error', err => {
+      record.lastError = err?.message || String(err)
+      this.logger.warn?.(`[zca-bridge] Lỗi listener (${record.channelCode}): ${record.lastError}`)
+    })
+  }
+
+  /**
+   * CHỨC NĂNG: Tra cứu & cache tên nhóm Zalo (`getGroupInfo`) trong 30 phút để gắn `thread_name`.
+   * INPUT: record (SessionRecord), groupId (string).
+   * OUTPUT: Promise<string|null>.
+   */
+  async resolveGroupName(record, groupId) {
+    if (!groupId || typeof record.api?.getGroupInfo !== 'function')
+      return null
+
+    const cached = record.groupNameCache.get(groupId)
+    if (cached && cached.expiresAt > Date.now())
+      return cached.name
+
+    try {
+      const res = await record.api.getGroupInfo(groupId)
+      const info = res?.gridInfoMap?.[groupId]
+      const name = String(info?.name || '').trim() || null
+      if (name) {
+        record.groupNameCache.set(groupId, {
+          name,
+          expiresAt: Date.now() + GROUP_NAME_CACHE_TTL_MS,
+        })
+      }
+
+      return name
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Ngắt kết nối phiên Zalo hiện tại và giải phóng listener.
+   * INPUT: channelCode (string). OUTPUT: Object trạng thái sau khi ngắt.
+   */
+  disconnectSession(channelCode) {
+    const code = String(channelCode || '').trim()
+    const record = this.sessions.get(code)
+    if (!record) {
+      return {
+        ok: true,
+        channel_code: code,
+        state: 'disconnected',
+      }
+    }
+
+    this.stopRuntime(record)
+    record.state = 'disconnected'
+    record.qrBase64 = null
+    record.pendingCredentials = null
+
+    return {
+      ok: true,
+      channel_code: record.channelCode,
+      state: record.state,
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Lấy trạng thái phiên hiện tại (tùy chọn lấy & xóa `credentials` 1 lần sau khi quét QR xong).
+   * INPUT: channelCode (string), opts ({ consumeCredentials?: boolean }).
+   * OUTPUT: Object trạng thái JSON.
+   */
+  getSessionStatus(channelCode, { consumeCredentials = false } = {}) {
+    const code = String(channelCode || '').trim()
+    const record = this.sessions.get(code)
+    if (!record) {
+      return {
+        channel_code: code,
+        state: 'disconnected',
+        own_uid: null,
+        display_name: null,
+        avatar_url: null,
+        qr_base64: null,
+        qr_expires_at: null,
+        scanned_profile: null,
+        connected_at: null,
+        last_error: null,
+      }
+    }
+
+    return this.formatStatus(record, consumeCredentials)
+  }
+
+  /**
+   * CHỨC NĂNG: Chuẩn hóa dữ liệu trạng thái trả về cho API `/sessions/:code/status`.
+   * INPUT: record (SessionRecord), consumeCredentials (boolean).
+   * OUTPUT: Object JSON.
+   */
+  formatStatus(record, consumeCredentials = false) {
+    const payload = {
+      channel_code: record.channelCode,
+      state: record.state,
+      own_uid: record.ownUid,
+      display_name: record.displayName,
+      avatar_url: record.avatarUrl,
+      qr_base64: record.state === 'qr_pending' ? record.qrBase64 : null,
+      qr_expires_at: record.state === 'qr_pending' ? record.qrExpiresAt : null,
+      scanned_profile: record.state === 'qr_scanned' ? record.scannedProfile : null,
+      connected_at: record.connectedAt,
+      last_error: record.lastError,
+    }
+
+    if (consumeCredentials && record.state === 'connected' && record.pendingCredentials) {
+      payload.credentials = record.pendingCredentials
+      record.pendingCredentials = null
+    }
+
+    return payload
+  }
+
+  /**
+   * CHỨC NĂNG: Lấy `api` đang hoạt động của một kênh; ném `BridgeError(409)` nếu phiên chưa kết nối.
+   * INPUT: channelCode (string). OUTPUT: Zalo API instance.
+   */
+  requireConnectedApi(channelCode) {
+    const record = this.sessions.get(String(channelCode || '').trim())
+    if (!record || record.state !== 'connected' || !record.api)
+      throw new BridgeError(`Kênh '${channelCode}' chưa kết nối phiên Zalo cá nhân.`, 409, 'session_not_connected')
+
+    return record.api
+  }
+
+  /**
+   * CHỨC NĂNG: Tải đính kèm từ URL HTTP/HTTPS về Buffer để truyền vào `api.sendMessage`.
+   * INPUT: attachments (Array<{ url: string, filename?: string }>).
+   * OUTPUT: Promise<Array<AttachmentSource>>.
+   */
+  async prepareAttachmentBuffers(attachments) {
+    if (!Array.isArray(attachments) || attachments.length === 0)
+      return []
+
+    const prepared = []
+    for (const item of attachments) {
+      const url = String(item?.url || '').trim()
+      if (!url || !/^https?:\/\//i.test(url))
+        throw new BridgeError('URL tệp đính kèm không hợp lệ (chỉ chấp nhận http/https).', 400, 'invalid_attachment_url')
+
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 15000)
+
+      try {
+        const res = await this.fetchFn(url, { signal: controller.signal })
+        if (!res.ok)
+          throw new BridgeError(`Không tải được tệp đính kèm (HTTP ${res.status}).`, 502, 'attachment_download_failed')
+
+        const arrayBuffer = await res.arrayBuffer()
+        const buffer = Buffer.from(arrayBuffer)
+        if (buffer.length === 0 || buffer.length > MAX_ATTACHMENT_BYTES)
+          throw new BridgeError('Dung lượng tệp đính kèm vượt quá giới hạn 15MB hoặc rỗng.', 400, 'attachment_size_invalid')
+
+        prepared.push({
+          data: buffer,
+          filename: resolveAttachmentFilename(url, item?.filename, res.headers.get('content-type')),
+          metadata: {
+            totalSize: buffer.length,
+          },
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
+    return prepared
+  }
+
+  /**
+   * CHỨC NĂNG: Gửi tin nhắn văn bản hoặc đính kèm cho User/Group đi qua hàng đợi chống spam.
+   * INPUT: channelCode (string), payload ({ thread_id, thread_type?, content?, attachments? }).
+   * OUTPUT: Promise<{ ok: true, external_message_id: ?string, sent_at_ms: number, raw: Object }>.
+   */
+  async sendMessage(channelCode, payload) {
+    const api = this.requireConnectedApi(channelCode)
+    const threadId = String(payload?.thread_id || '').trim()
+    const text = String(payload?.content ?? '').trim()
+    const rawAttachments = Array.isArray(payload?.attachments) ? payload.attachments : []
+
+    if (!threadId)
+      throw new BridgeError('Thiếu thread_id người nhận hoặc nhóm Zalo.', 400, 'missing_thread_id')
+    if (!text && rawAttachments.length === 0)
+      throw new BridgeError('Tin nhắn phải có nội dung văn bản hoặc ít nhất 1 tệp đính kèm.', 400, 'empty_message')
+
+    const threadType = String(payload?.thread_type || 'user').toLowerCase() === 'group'
+      ? ThreadType.Group
+      : ThreadType.User
+
+    const attachments = await this.prepareAttachmentBuffers(rawAttachments)
+
+    return this.rateLimiter.enqueue(channelCode, async () => {
+      const messageContent = attachments.length > 0
+        ? { msg: text, attachments }
+        : { msg: text }
+
+      const rawResult = await api.sendMessage(messageContent, threadId, threadType)
+      const primaryId = rawResult?.message?.msgId
+        ?? rawResult?.attachment?.[0]?.msgId
+        ?? null
+
+      return {
+        ok: true,
+        external_message_id: primaryId !== null ? String(primaryId) : null,
+        sent_at_ms: Date.now(),
+        raw: rawResult || {},
+      }
+    })
+  }
+
+  /**
+   * CHỨC NĂNG: Gửi trạng thái đang soạn tin (`sendTypingEvent`) cho đoạn chat cá nhân hoặc nhóm.
+   * INPUT: channelCode (string), payload ({ thread_id, thread_type? }).
+   * OUTPUT: Promise<{ ok: true }>.
+   */
+  async sendTyping(channelCode, payload) {
+    const api = this.requireConnectedApi(channelCode)
+    const threadId = String(payload?.thread_id || '').trim()
+    if (!threadId)
+      throw new BridgeError('Thiếu thread_id để gửi trạng thái typing.', 400, 'missing_thread_id')
+
+    const threadType = String(payload?.thread_type || 'user').toLowerCase() === 'group'
+      ? ThreadType.Group
+      : ThreadType.User
+
+    await api.sendTypingEvent(threadId, threadType)
+
+    return { ok: true }
+  }
+
+  /**
+   * CHỨC NĂNG: Tra cứu tài khoản Zalo theo số điện thoại (`api.findUser`).
+   * INPUT: channelCode (string), phoneNumber (string).
+   * OUTPUT: Promise<{ ok: true, user: Object|null }>.
+   */
+  async findUser(channelCode, phoneNumber) {
+    const api = this.requireConnectedApi(channelCode)
+    const phone = String(phoneNumber || '').trim()
+    if (!phone)
+      throw new BridgeError('Thiếu số điện thoại cần tra cứu.', 400, 'missing_phone')
+
+    const found = await api.findUser(phone)
+
+    return {
+      ok: true,
+      user: found
+        ? {
+            uid: String(found.uid || ''),
+            display_name: found.display_name || found.zalo_name || null,
+            avatar_url: found.avatar || null,
+            raw: found,
+          }
+        : null,
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Tóm tắt số phiên đang kết nối phục vụ endpoint `/health`.
+   * INPUT: không. OUTPUT: { active_sessions: number, total_sessions: number, sessions: Array }.
+   */
+  listSummary() {
+    const list = Array.from(this.sessions.values()).map(record => ({
+      channel_code: record.channelCode,
+      state: record.state,
+      own_uid: record.ownUid,
+      display_name: record.displayName,
+    }))
+
+    return {
+      active_sessions: list.filter(item => item.state === 'connected').length,
+      total_sessions: list.length,
+      sessions: list,
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Đóng sạch toàn bộ listener khi tiến trình Node nhận `SIGINT`/`SIGTERM`.
+   * INPUT: không. OUTPUT: void.
+   */
+  shutdownAll() {
+    for (const record of this.sessions.values())
+      this.stopRuntime(record)
+  }
+}

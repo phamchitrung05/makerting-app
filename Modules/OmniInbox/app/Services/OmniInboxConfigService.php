@@ -2,9 +2,11 @@
 
 namespace Modules\OmniInbox\Services;
 
+use Carbon\CarbonInterface;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Settings\OmniInboxSettings;
 use Throwable;
 
@@ -272,5 +274,159 @@ class OmniInboxConfigService
     public function escalateNotifyEnabled(): bool
     {
         return (bool) ($this->globalDefaults()['escalate_notify_enabled'] ?? true);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy thời gian chờ nhường chủ shop trả lời trước khi AI đáp trong Nhóm (5..300 giây, mặc định 35).
+     * INPUT: ?InboxChannel $channel. OUTPUT: int.
+     */
+    public function groupGraceSeconds(?InboxChannel $channel = null): int
+    {
+        $channelVal = $channel?->setting('group_grace_seconds');
+        if ($channelVal !== null && is_numeric($channelVal)) {
+            return max(5, min(300, (int) $channelVal));
+        }
+
+        return max(5, min(300, (int) config('omniinbox.zca_bridge.group_grace_seconds', 35)));
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy số phút tạm dừng AI sau khi chủ shop nhắn trực tiếp trong Nhóm (1..1440 phút, mặc định 20).
+     * INPUT: ?InboxChannel $channel. OUTPUT: int.
+     */
+    public function ownerPauseMinutes(?InboxChannel $channel = null): int
+    {
+        $channelVal = $channel?->setting('owner_pause_minutes');
+        if ($channelVal !== null && is_numeric($channelVal)) {
+            return max(1, min(1440, (int) $channelVal));
+        }
+
+        return max(1, min(1440, (int) config('omniinbox.zca_bridge.owner_pause_minutes', 20)));
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy chế độ trả lời của Trợ lý AI trong Nhóm (`away_auto` | `mention_only` | `after_hours`).
+     * INPUT: ?InboxChannel $channel. OUTPUT: string.
+     */
+    public function groupReplyMode(?InboxChannel $channel = null): string
+    {
+        $mode = strtolower(trim((string) ($channel?->setting('group_reply_mode', 'away_auto') ?? 'away_auto')));
+
+        return in_array($mode, ['away_auto', 'mention_only', 'after_hours'], true)
+            ? $mode
+            : 'away_auto';
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra kênh có cho phép AI trả lời hội thoại 1-1 trên Zalo Cá nhân hay không.
+     * INPUT: ?InboxChannel $channel. OUTPUT: bool.
+     */
+    public function allowsDirectOneOnOne(?InboxChannel $channel = null): bool
+    {
+        $val = $channel?->setting('allow_direct_1on1');
+
+        return $val === null ? true : (bool) $val;
+    }
+
+    /**
+     * CHỨC NĂNG: Danh sách từ khóa kích hoạt `@mention` khi dùng chế độ `mention_only` trong Nhóm.
+     * INPUT: ?InboxChannel $channel. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    public function groupMentionKeywords(?InboxChannel $channel = null): array
+    {
+        $raw = $channel?->setting('mention_keywords');
+        if (is_string($raw)) {
+            $raw = array_map('trim', preg_split('/[,;\n]+/', $raw) ?: []);
+        }
+        if (! is_array($raw) || $raw === []) {
+            return ['@Trợ lý', '@AI'];
+        }
+
+        $keywords = array_values(array_filter(array_map(
+            static fn ($item): string => trim((string) $item),
+            $raw
+        ), static fn (string $k): bool => $k !== ''));
+
+        return $keywords !== [] ? $keywords : ['@Trợ lý', '@AI'];
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra thời điểm `$at` có nằm trong khung giờ ngoài hành chính (`after_hours_window`) hay không.
+     * Hỗ trợ khung qua đêm như `21:00` -> `08:00`.
+     * INPUT: ?InboxChannel $channel, ?CarbonInterface $at. OUTPUT: bool.
+     */
+    public function isWithinAfterHours(?InboxChannel $channel = null, ?CarbonInterface $at = null): bool
+    {
+        $window = $channel?->setting('after_hours_window');
+        $start = trim((string) (is_array($window) ? ($window['start'] ?? '21:00') : '21:00'));
+        $end = trim((string) (is_array($window) ? ($window['end'] ?? '08:00') : '08:00'));
+
+        if (! preg_match('/^\d{2}:\d{2}$/', $start) || ! preg_match('/^\d{2}:\d{2}$/', $end)) {
+            $start = '21:00';
+            $end = '08:00';
+        }
+
+        $current = ($at ?? now())->format('H:i');
+
+        if ($start === $end) {
+            return true;
+        }
+
+        if ($start < $end) {
+            return $current >= $start && $current < $end;
+        }
+
+        return $current >= $start || $current < $end;
+    }
+
+    /**
+     * CHỨC NĂNG: Quyết định AI có được phép trả lời tin nhắn khách trong Nhóm hay chỉ chạy phân tích ngầm (`analysisOnly`).
+     * INPUT: InboxChannel $channel, InboxConversation $conversation, InboxMessage $message, ?CarbonInterface $at.
+     * OUTPUT: bool.
+     */
+    public function shouldGroupAiReply(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        InboxMessage $message,
+        ?CarbonInterface $at = null,
+    ): bool {
+        if ($conversation->thread_type !== 'group') {
+            return $this->allowsDirectOneOnOne($channel);
+        }
+
+        if ($channel->setting('group_enabled') === false) {
+            return false;
+        }
+
+        $mode = $this->groupReplyMode($channel);
+        if ($mode === 'after_hours') {
+            return $this->isWithinAfterHours($channel, $at);
+        }
+
+        if ($mode === 'mention_only') {
+            $content = (string) ($message->content ?? '');
+            foreach ($this->groupMentionKeywords($channel) as $kw) {
+                if ($kw !== '' && mb_stripos($content, $kw, 0, 'UTF-8') !== false) {
+                    return true;
+                }
+            }
+
+            $ownUid = trim((string) ($channel->external_channel_id ?? ''));
+            if ($ownUid !== '') {
+                $mentionedUids = array_map(
+                    'strval',
+                    (array) data_get($message->platform_payload_json, 'mentions.*.uid', [])
+                );
+                if (in_array($ownUid, $mentionedUids, true)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return true;
     }
 }

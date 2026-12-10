@@ -69,6 +69,7 @@ class InboxConversationResource extends JsonResource
             'id'                           => $this->id,
             'inbox_channel_id'             => $this->inbox_channel_id,
             'inbox_contact_id'             => $this->inbox_contact_id,
+            'thread_type'                  => (string) ($this->thread_type ?: 'user'),
             'status'                       => $this->status,
             'ai_mode'                      => $this->ai_mode,
             'ai_paused_until'              => $this->ai_paused_until?->toIso8601String(),

@@ -49,6 +49,7 @@ class InboxConversation extends Model
     protected $fillable = [
         'inbox_channel_id',
         'inbox_contact_id',
+        'thread_type',
         'status',
         'ai_mode',
         'ai_paused_until',

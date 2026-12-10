@@ -71,7 +71,24 @@ let smoothScrollActiveUntil = 0
 let lastObservedListHeight = 0
 
 function isAiSender(msg) {
-  return msg?.senderType === 'ai_auto' || msg?.senderType === 'ai_agent'
+  return msg?.senderType === 'ai_auto' || msg?.senderType === 'ai_agent' || msg?.senderRole === 'assistant'
+}
+
+function isOwnerSender(msg) {
+  return msg?.senderRole === 'owner'
+}
+
+function groupAgentLabel(msg) {
+  if (isAiSender(msg))
+    return props.conversation?.isGroup ? 'Trợ lý AI' : 'AI Agent'
+
+  if (isOwnerSender(msg)) {
+    const cleanName = String(msg?.senderName || '').trim()
+
+    return cleanName && cleanName !== 'Chủ shop' ? `Chủ shop (${cleanName})` : 'Chủ shop (Zalo)'
+  }
+
+  return props.conversation?.isGroup ? (msg?.senderName || 'Nhân viên') : ''
 }
 
 function stopScrollAnimation() {
@@ -430,9 +447,9 @@ onBeforeUnmount(() => {
               class="me-3 mt-1 flex-shrink-0 border"
             >
               <VImg
-                v-if="conversation.avatar"
-                :src="conversation.avatar"
-                :alt="conversation.name"
+                v-if="msg.senderAvatar || conversation.avatar"
+                :src="msg.senderAvatar || conversation.avatar"
+                :alt="msg.senderName || conversation.name"
                 cover
               />
               <VIcon
@@ -443,6 +460,13 @@ onBeforeUnmount(() => {
             </VAvatar>
 
             <div>
+              <div
+                v-if="conversation.isGroup && msg.senderName"
+                class="text-caption font-weight-medium text-medium-emphasis mb-1 ms-1"
+              >
+                {{ msg.senderName }}
+              </div>
+
               <div
                 v-if="msg.text"
                 class="omni-customer-bubble pa-3 rounded bg-surface border text-body-2 text-high-emphasis"
@@ -634,19 +658,19 @@ onBeforeUnmount(() => {
 
               <VAvatar
                 size="32"
-                :color="isAiSender(msg) ? 'info' : 'secondary'"
+                :color="isAiSender(msg) ? 'info' : (isOwnerSender(msg) ? 'warning' : 'secondary')"
                 variant="tonal"
                 class="mt-1 flex-shrink-0 border"
               >
                 <VImg
-                  v-if="!isAiSender(msg) && agentAvatar"
-                  :src="agentAvatar"
-                  :alt="agentName"
+                  v-if="!isAiSender(msg) && (msg.senderAvatar || (!isOwnerSender(msg) && agentAvatar))"
+                  :src="msg.senderAvatar || agentAvatar"
+                  :alt="groupAgentLabel(msg) || agentName"
                   cover
                 />
                 <VIcon
                   v-else
-                  :icon="isAiSender(msg) ? 'tabler-robot' : 'tabler-headset'"
+                  :icon="isAiSender(msg) ? 'tabler-robot' : (isOwnerSender(msg) ? 'tabler-crown' : 'tabler-headset')"
                   size="16"
                 />
               </VAvatar>
@@ -654,10 +678,11 @@ onBeforeUnmount(() => {
 
             <div class="d-flex align-center text-caption text-disabled mt-1 me-11 gap-1">
               <span
-                v-if="isAiSender(msg)"
-                class="text-info font-weight-medium"
+                v-if="groupAgentLabel(msg)"
+                class="font-weight-medium"
+                :class="isAiSender(msg) ? 'text-info' : (isOwnerSender(msg) ? 'text-warning' : 'text-primary')"
               >
-                AI Agent •
+                {{ groupAgentLabel(msg) }} •
               </span>
               <span>{{ msg.time }}</span>
               <VIcon

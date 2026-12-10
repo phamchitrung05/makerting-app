@@ -352,6 +352,53 @@ class OmniInboxSampleSeeder extends Seeder
                     ['direction' => 'outbound', 'sender_type' => MessageSenderType::Staff->value,    'minutes_ago' => 140, 'content' => 'Dạ em đã lên đơn và chuyển xưởng sản xuất cho Hoàng Nam Coffee rồi ạ. Cảm ơn anh Nam nhiều!'],
                 ],
             ],
+
+            // 6. Khách lạ trên Facebook chưa có SĐT (test AI bóc SĐT/địa chỉ & không gộp nhầm khi phone = null)
+            [
+                'channel'           => $fb,
+                'last_seen_minutes' => 35,
+                'contact'           => [
+                    'external_user_id' => 'sample_fb_ngoc_han_06',
+                    'display_name'     => 'Ngọc Hân (Khách mới)',
+                    'phone'            => null,
+                    'address'          => null,
+                ],
+                'conversation'      => [
+                    'status'                => ConversationStatus::Open->value,
+                    'ai_mode'               => ConversationAiMode::AiDraft->value,
+                    'unread_count'          => 1,
+                    'needs_human_attention' => false,
+                    'outcome'               => 'pending',
+                ],
+                'messages'          => [
+                    ['direction' => 'inbound',  'sender_type' => MessageSenderType::Customer->value, 'minutes_ago' => 50, 'content' => 'Shop ơi bên mình có nhận in sticker logo tiệm bánh kích thước 5cm không ạ?'],
+                    ['direction' => 'outbound', 'sender_type' => MessageSenderType::Staff->value,    'minutes_ago' => 42, 'content' => 'Dạ có ạ! Bên em in decal chống nước cắt bế sẵn theo hình tròn/vuông đều được. Chị dự kiến in tầm bao nhiêu tem để em báo giá nha?'],
+                    ['direction' => 'inbound',  'sender_type' => MessageSenderType::Customer->value, 'minutes_ago' => 35, 'content' => 'Mình in trước 500 tem dùng thử nhé. Số mình 0912 345 678, giao về 210 Hai Bà Trưng, Q.1 ạ.'],
+                ],
+            ],
+
+            // 7. Khách lạ trên Zalo chưa có SĐT (test tách riêng hoàn toàn với khách #6 khi chưa có SĐT & test phân trang > 5)
+            [
+                'channel'           => $zalo,
+                'last_seen_minutes' => 65,
+                'contact'           => [
+                    'external_user_id' => 'sample_zalo_tuan_kiet_07',
+                    'display_name'     => 'Anh Tuấn Kiệt',
+                    'phone'            => null,
+                    'address'          => null,
+                ],
+                'conversation'      => [
+                    'status'                => ConversationStatus::Pending->value,
+                    'ai_mode'               => ConversationAiMode::AiAuto->value,
+                    'unread_count'          => 0,
+                    'needs_human_attention' => false,
+                    'outcome'               => 'pending',
+                ],
+                'messages'          => [
+                    ['direction' => 'inbound',  'sender_type' => MessageSenderType::Customer->value, 'minutes_ago' => 75, 'content' => 'Bên em có làm menu nhựa PVC chống nước cho quán nhậu không?'],
+                    ['direction' => 'outbound', 'sender_type' => MessageSenderType::AiAuto->value,   'minutes_ago' => 65, 'content' => 'Dạ có anh Tuấn Kiệt ơi! Menu PVC 4 lớp bo góc dày dặn chống nước tuyệt đối, in từ 10 cuốn trở lên. Anh cần làm khổ A4 hay A3 ạ?'],
+                ],
+            ],
         ];
     }
 }

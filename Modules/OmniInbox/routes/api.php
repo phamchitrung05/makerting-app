@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\OmniInbox\Http\Controllers\AiAssistController;
+use Modules\OmniInbox\Http\Controllers\ChannelQrSessionController;
 use Modules\OmniInbox\Http\Controllers\ConversationController;
 use Modules\OmniInbox\Http\Controllers\InboxChannelController;
 use Modules\OmniInbox\Http\Controllers\WebhookController;
@@ -52,6 +53,14 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('channels.oauth.redirect');
     Route::post('channels/{channel}/refresh-token', [InboxChannelController::class, 'refreshToken'])
         ->name('channels.refresh-token');
+    Route::post('channels/{channel}/qr/start', [ChannelQrSessionController::class, 'start'])
+        ->name('channels.qr.start');
+    Route::get('channels/{channel}/qr/status', [ChannelQrSessionController::class, 'status'])
+        ->name('channels.qr.status');
+    Route::post('channels/{channel}/qr/restore', [ChannelQrSessionController::class, 'restore'])
+        ->name('channels.qr.restore');
+    Route::post('channels/{channel}/qr/disconnect', [ChannelQrSessionController::class, 'disconnect'])
+        ->name('channels.qr.disconnect');
     Route::apiResource('channels', InboxChannelController::class);
 
     Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');

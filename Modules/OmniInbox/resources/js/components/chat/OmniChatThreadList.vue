@@ -442,7 +442,7 @@ function isConversationActive(conv) {
             />
             <VIcon
               v-else
-              icon="tabler-user"
+              :icon="conv.isGroup ? 'tabler-users-group' : 'tabler-user'"
               size="22"
             />
           </VAvatar>
@@ -453,6 +453,18 @@ function isConversationActive(conv) {
               <span class="text-subtitle-1 font-weight-medium text-high-emphasis text-truncate">
                 {{ conv.name }}
               </span>
+
+              <VChip
+                v-if="conv.isGroup"
+                size="x-small"
+                color="info"
+                variant="tonal"
+                label
+                prepend-icon="tabler-users-group"
+                class="flex-shrink-0"
+              >
+                Nhóm
+              </VChip>
 
               <VChip
                 v-if="conv.tagLabel"

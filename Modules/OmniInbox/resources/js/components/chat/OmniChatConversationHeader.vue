@@ -76,14 +76,26 @@ function onSwitchChannel(channelThread, currentId) {
           />
           <VIcon
             v-else
-            icon="tabler-user"
+            :icon="conversation.isGroup ? 'tabler-users-group' : 'tabler-user'"
             size="20"
           />
         </VAvatar>
 
         <div>
-          <div class="text-h6 font-weight-medium text-high-emphasis">
-            {{ conversation.name }}
+          <div class="d-flex align-center gap-2">
+            <span class="text-h6 font-weight-medium text-high-emphasis">
+              {{ conversation.name }}
+            </span>
+            <VChip
+              v-if="conversation.isGroup"
+              size="x-small"
+              color="info"
+              variant="tonal"
+              label
+              prepend-icon="tabler-users-group"
+            >
+              Nhóm 3 bên
+            </VChip>
           </div>
           <div class="d-flex align-center gap-2 text-caption text-medium-emphasis">
             <VAvatar

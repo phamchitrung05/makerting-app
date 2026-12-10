@@ -1,0 +1,872 @@
+<?php
+
+namespace Modules\OmniInbox\Tests\Feature;
+
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\Sanctum;
+use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
+use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
+use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\Identity\Models\User;
+use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
+use Modules\OmniInbox\Contracts\QrSessionCapableDriverContract;
+use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
+use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\OmniInbox\Drivers\ZaloPersonalDriver;
+use Modules\OmniInbox\DTOs\InboundMessageDto;
+use Modules\OmniInbox\DTOs\OutboundMessageDto;
+use Modules\OmniInbox\Enums\ChannelAuthType;
+use Modules\OmniInbox\Enums\ChannelStatus;
+use Modules\OmniInbox\Enums\ConversationAiMode;
+use Modules\OmniInbox\Enums\InboxPlatform;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
+use Modules\OmniInbox\Models\InboxChannel;
+use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\OmniInbox\Services\ConversationAiOrchestrator;
+use Modules\OmniInbox\Services\InboundMessageIngestService;
+use Tests\TestCase;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Kiểm thử `ZaloPersonalDriver`, `ZaloPersonalBridgeClient`
+ * và `ZaloPersonalWebhookParser` (M2 Phần 2).
+ * =====================================================================
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Các request Webhook HMAC giả lập & `Http::fake()` cho `zca-bridge`.
+ * - OUTPUT: Đảm bảo đăng ký Driver, QR login -> lưu Vault, restore, gửi tin Group/User,
+ *           typing indicator và phân loại tin Chủ shop vs Khách qua `WebhookController`.
+ * =====================================================================
+ */
+class ZaloPersonalDriverTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Config::set('omniinbox.zca_bridge.url', 'http://127.0.0.1:3099');
+        Config::set('omniinbox.zca_bridge.secret', 'test-bridge-secret');
+        Config::set('omniinbox.zca_bridge.webhook_hmac_secret', 'test-bridge-secret');
+    }
+
+    /**
+     * CHỨC NĂNG: Tạo chữ ký HMAC-SHA256 chuẩn `zca-bridge` cho body thô.
+     */
+    private function signWebhook(string $rawBody, string $secret = 'test-bridge-secret'): string
+    {
+        return 'sha256=' . hash_hmac('sha256', $rawBody, $secret);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `InboxDriverManager` đăng ký `ZaloPersonalDriver` đầy đủ capabilities.
+     */
+    public function test_driver_manager_registers_zalo_personal_driver_with_qr_and_typing_capabilities(): void
+    {
+        /** @var InboxDriverManager $manager */
+        $manager = app(InboxDriverManager::class);
+
+        $this->assertTrue($manager->supports(InboxPlatform::ZaloPersonal->value));
+
+        $driver = $manager->driver(InboxPlatform::ZaloPersonal->value);
+        $this->assertInstanceOf(ZaloPersonalDriver::class, $driver);
+        $this->assertInstanceOf(QrSessionCapableDriverContract::class, $driver);
+        $this->assertInstanceOf(TypingIndicatorDriverContract::class, $driver);
+
+        $channel = new InboxChannel([
+            'code'     => 'zalo-p-window',
+            'platform' => InboxPlatform::ZaloPersonal->value,
+            'name'     => 'Zalo Cá nhân',
+        ]);
+        $conv = new InboxConversation();
+
+        $window = $driver->checkReplyWindow($channel, $conv);
+        $this->assertTrue($window->canSendFreeReply);
+        $this->assertFalse($window->requiresTagOrTemplate);
+
+        $this->assertTrue(InboxPlatform::ZaloPersonal->isImplemented());
+
+        $admin = User::query()->create([
+            'name'     => 'Admin Options',
+            'email'    => 'admin.options@makerting.local',
+            'password' => bcrypt('secret123'),
+        ]);
+        Sanctum::actingAs($admin);
+        $optionsRes = $this->getJson('/api/v1/admin/omni-inbox/options')->assertOk();
+        $zaloPersonalOption = collect($optionsRes->json('data.platforms'))
+            ->firstWhere('value', InboxPlatform::ZaloPersonal->value);
+        $this->assertNotNull($zaloPersonalOption);
+        $this->assertTrue((bool) $zaloPersonalOption['is_ready']);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng luồng QR login -> poll lưu credentials mã hóa Vault -> restore -> testConnection -> send & typing.
+     */
+    public function test_driver_handles_qr_flow_vault_encryption_restore_send_and_typing(): void
+    {
+        $channel = InboxChannel::query()->create([
+            'code'      => 'zalo-bot-qr',
+            'platform'  => InboxPlatform::ZaloPersonal->value,
+            'auth_type' => ChannelAuthType::QrSession->value,
+            'name'      => 'Trợ lý Zalo Test',
+            'status'    => ChannelStatus::Disconnected->value,
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-bot-qr/qr' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-bot-qr',
+                'state'        => 'qr_pending',
+                'qr_base64'    => 'data:image/png;base64,FAKEQR==',
+                'expires_in'   => 90,
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zalo-bot-qr/status*' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-bot-qr',
+                'state'        => 'connected',
+                'own_uid'      => '999000111',
+                'display_name' => 'Trợ lý Malibu',
+                'avatar_url'   => 'https://cdn.example.test/bot.png',
+                'credentials'  => [
+                    'cookie'     => [['name' => 'zpw_sek', 'value' => 'cookie-secret']],
+                    'imei'       => 'imei-123456',
+                    'user_agent' => 'ChromeTest/131',
+                ],
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zalo-bot-qr/restore' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-bot-qr',
+                'state'        => 'connected',
+                'own_uid'      => '999000111',
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zalo-bot-qr/typing' => Http::response(['ok' => true], 200),
+            'http://127.0.0.1:3099/sessions/zalo-bot-qr/send'   => Http::response([
+                'ok'                  => true,
+                'external_message_id' => '778899',
+                'sent_at_ms'          => 1733830000000,
+            ], 200),
+        ]);
+
+        /** @var ZaloPersonalDriver $driver */
+        $driver = app(InboxDriverManager::class)->driver(InboxPlatform::ZaloPersonal->value);
+
+        // 1. Start QR
+        $qrRes = $driver->startQrLogin($channel);
+        $this->assertSame('qr_pending', $qrRes['state']);
+        $this->assertSame('data:image/png;base64,FAKEQR==', $qrRes['qr_base64']);
+
+        // 2. Poll QR -> lưu credentials mã hóa vào CredentialVault & active channel
+        $pollRes = $driver->pollQrStatus($channel);
+        $this->assertSame('connected', $pollRes['state']);
+        $this->assertArrayNotHasKey('credentials', $pollRes);
+
+        $freshChannel = $channel->fresh();
+        $this->assertSame(ChannelStatus::Active->value, $freshChannel->status);
+        $this->assertSame('999000111', $freshChannel->external_channel_id);
+        $this->assertSame('https://cdn.example.test/bot.png', $freshChannel->avatar_url);
+
+        $storedCreds = app(ChannelTokenService::class)->readCredentials($freshChannel);
+        $this->assertSame('imei-123456', $storedCreds['imei']);
+        $this->assertSame('999000111', $storedCreds['own_uid']);
+        $this->assertIsArray($storedCreds['cookie']);
+
+        // 3. Test connection & restore session
+        $testRes = $driver->testConnection($freshChannel);
+        $this->assertTrue($testRes['ok']);
+        $this->assertSame('999000111', $testRes['profile']['id']);
+
+        $restoreRes = $driver->restoreSession($freshChannel);
+        $this->assertSame('connected', $restoreRes['state']);
+
+        // 4. Send typing & group message
+        $contact = $freshChannel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_888999',
+            'display_name'     => 'Nhóm Đơn Túi Giấy',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $freshChannel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+        ]);
+
+        $driver->sendTypingIndicator($freshChannel, $conv, 'typing_on');
+        $sendRes = $driver->send($freshChannel, $conv, new OutboundMessageDto(
+            recipientExternalId: 'g_888999',
+            text: 'Dạ em gửi báo giá cho chị Lan ạ',
+            attachments: [['type' => 'image', 'url' => 'https://malibuprint.vn/mockup.png']],
+        ));
+
+        $this->assertSame('sent', $sendRes['delivery_status']);
+        $this->assertSame('778899', $sendRes['external_message_id']);
+
+        Http::assertSent(static function (HttpClientRequest $req): bool {
+            return str_ends_with($req->url(), '/sessions/zalo-bot-qr/send')
+                && $req->hasHeader('X-Bridge-Secret', 'test-bridge-secret')
+                && $req['thread_id'] === 'g_888999'
+                && $req['thread_type'] === 'group';
+        });
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng Webhook Zalo Cá nhân kiểm tra chữ ký HMAC, phân biệt tin khách vs tin chủ shop trong nhóm,
+     * tự tạm dừng AI khi chủ shop nhắn và chuyển kênh về `error` khi nhận `session.disconnected`.
+     */
+    public function test_webhook_verifies_hmac_handles_group_owner_vs_customer_and_disconnect_event(): void
+    {
+        Queue::fake();
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-bot-wh',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '999000111',
+            'name'                => 'Trợ lý Zalo WH',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'owner_zalo_uids' => ['u_owner_trung'],
+            ],
+        ]);
+
+        // 1. Sai chữ ký HMAC -> HTTP 403
+        $badPayload = json_encode(['event_type' => 'message', 'thread_id' => 'g_1', 'content' => 'hi']);
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-bot-wh', [], [], [], [
+            'CONTENT_TYPE'           => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => 'sha256=invalid',
+        ], $badPayload)->assertStatus(403);
+
+        // 2. Tin nhắn từ khách hàng trong nhóm -> Inbound / Customer
+        $customerBody = (string) json_encode([
+            'event_id'            => 'zca_msg_101',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_group_100',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Đơn Túi Kraft - Chị Lan',
+            'sender_uid'          => 'u_customer_lan',
+            'sender_name'         => 'Chị Lan',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Báo giá giúp chị 1.000 túi nha',
+            'external_message_id' => '101',
+            'sent_at_ms'          => now()->subMinute()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-bot-wh', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => $this->signWebhook($customerBody),
+        ], $customerBody)->assertOk()->assertJsonPath('persisted', 1);
+
+        $conv = InboxConversation::query()->where('inbox_channel_id', $channel->id)->firstOrFail();
+        $this->assertSame('Đơn Túi Kraft - Chị Lan', $conv->contact->display_name);
+        $this->assertSame(1, $conv->unread_count);
+
+        // 3. Tin nhắn từ Chủ shop (uid trong owner_zalo_uids) trong cùng nhóm -> lưu Outbound/Staff & tự pause AI
+        $ownerBody = (string) json_encode([
+            'event_id'            => 'zca_msg_102',
+            'event_type'          => 'message',
+            'thread_id'           => 'g_group_100',
+            'thread_type'         => 'group',
+            'thread_name'         => 'Đơn Túi Kraft - Chị Lan',
+            'sender_uid'          => 'u_owner_trung',
+            'sender_name'         => 'Anh Trung',
+            'is_self'             => false,
+            'message_type'        => 'text',
+            'content'             => 'Chị Lan ơi để em tính giá sỉ gửi chị ngay nhé',
+            'external_message_id' => '102',
+            'sent_at_ms'          => now()->getTimestampMs(),
+        ], JSON_UNESCAPED_UNICODE);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-bot-wh', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => $this->signWebhook($ownerBody),
+        ], $ownerBody)->assertOk()->assertJsonPath('persisted', 1);
+
+        $ownerMsg = InboxMessage::query()
+            ->where('conversation_id', $conv->id)
+            ->where('external_message_id', '102')
+            ->firstOrFail();
+        $this->assertSame(MessageDirection::Outbound->value, $ownerMsg->direction);
+        $this->assertSame(MessageSenderType::Staff->value, $ownerMsg->sender_type);
+        $this->assertSame('owner', data_get($ownerMsg->platform_payload_json, 'sender_role'));
+        $this->assertTrue($conv->fresh()->ai_paused_until?->isFuture() ?? false);
+
+        // 4. Sự kiện session.disconnected -> chuyển trạng thái kênh sang disconnected
+        $discBody = (string) json_encode([
+            'event_id'   => 'zca_disc_1',
+            'event_type' => 'session.disconnected',
+            'close_code' => 3003,
+            'reason'     => 'Kicked by another web session',
+        ]);
+
+        $this->call('POST', '/api/v1/webhooks/omni-inbox/zalo_personal/zalo-bot-wh', [], [], [], [
+            'CONTENT_TYPE'                => 'application/json',
+            'HTTP_X_ZCA_BRIDGE_SIGNATURE' => $this->signWebhook($discBody),
+        ], $discBody)->assertOk();
+
+        $this->assertSame(ChannelStatus::Disconnected->value, $channel->fresh()->status);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng 4 endpoint Admin QR API (`/qr/start`, `/qr/status`, `/qr/restore`, `/qr/disconnect`),
+     * cờ `qr_capable`/`qr_ready` trên `InboxChannelResource` và chặn kênh không hỗ trợ QR (HTTP 422).
+     */
+    public function test_admin_qr_session_endpoints_manage_lifecycle_and_guard_non_qr_channels(): void
+    {
+        $admin = User::query()->create([
+            'name'     => 'Admin QR',
+            'email'    => 'admin.qr@makerting.local',
+            'password' => bcrypt('secret123'),
+        ]);
+        Sanctum::actingAs($admin);
+
+        $zaloPersonal = InboxChannel::query()->create([
+            'code'      => 'zalo-api-qr-1',
+            'platform'  => InboxPlatform::ZaloPersonal->value,
+            'auth_type' => ChannelAuthType::QrSession->value,
+            'name'      => 'Zalo Cá nhân API',
+            'status'    => ChannelStatus::Disconnected->value,
+        ]);
+
+        $fbChannel = InboxChannel::query()->create([
+            'code'      => 'fb-non-qr-1',
+            'platform'  => InboxPlatform::FacebookMessenger->value,
+            'auth_type' => ChannelAuthType::Token->value,
+            'name'      => 'FB Non-QR',
+            'status'    => ChannelStatus::Active->value,
+        ]);
+
+        // Kênh Facebook không hỗ trợ QR -> 422
+        $this->postJson("/api/v1/admin/omni-inbox/channels/{$fbChannel->id}/qr/start")
+            ->assertStatus(422);
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-api-qr-1/qr' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-api-qr-1',
+                'state'        => 'qr_pending',
+                'qr_base64'    => 'data:image/png;base64,APIQR==',
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zalo-api-qr-1/status*' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-api-qr-1',
+                'state'        => 'connected',
+                'own_uid'      => '888000111',
+                'display_name' => 'Bot Zalo API',
+                'avatar_url'   => 'https://cdn.example.test/api-bot.png',
+                'credentials'  => [
+                    'cookie'     => [['name' => 'zpw_sek', 'value' => 'api-cookie']],
+                    'imei'       => 'imei-api-001',
+                    'user_agent' => 'ChromeApi/131',
+                ],
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zalo-api-qr-1/restore' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-api-qr-1',
+                'state'        => 'connected',
+                'own_uid'      => '888000111',
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zalo-api-qr-1/disconnect' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-api-qr-1',
+                'state'        => 'disconnected',
+            ], 200),
+        ]);
+
+        // 1. POST /qr/start
+        $this->postJson("/api/v1/admin/omni-inbox/channels/{$zaloPersonal->id}/qr/start")
+            ->assertOk()
+            ->assertJsonPath('data.qr.state', 'qr_pending')
+            ->assertJsonPath('data.qr.qr_base64', 'data:image/png;base64,APIQR==')
+            ->assertJsonPath('data.channel.qr_capable', true)
+            ->assertJsonPath('data.channel.qr_ready', false);
+
+        // 2. GET /qr/status -> lưu Vault & trả qr_ready = true
+        $this->getJson("/api/v1/admin/omni-inbox/channels/{$zaloPersonal->id}/qr/status")
+            ->assertOk()
+            ->assertJsonPath('data.session.state', 'connected')
+            ->assertJsonPath('data.channel.status', ChannelStatus::Active->value)
+            ->assertJsonPath('data.channel.external_channel_id', '888000111')
+            ->assertJsonPath('data.channel.qr_capable', true)
+            ->assertJsonPath('data.channel.qr_ready', true)
+            ->assertJsonPath('data.channel.has_qr_session', true);
+
+        // 3. POST /qr/restore
+        $this->postJson("/api/v1/admin/omni-inbox/channels/{$zaloPersonal->id}/qr/restore")
+            ->assertOk()
+            ->assertJsonPath('data.session.state', 'connected')
+            ->assertJsonPath('data.channel.status', ChannelStatus::Active->value);
+
+        // 4. POST /qr/disconnect -> đặt lại status = disconnected
+        $this->postJson("/api/v1/admin/omni-inbox/channels/{$zaloPersonal->id}/qr/disconnect")
+            ->assertOk()
+            ->assertJsonPath('data.session.state', 'disconnected')
+            ->assertJsonPath('data.channel.status', ChannelStatus::Disconnected->value)
+            ->assertJsonPath('data.channel.qr_ready', false);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng Artisan command `omni-inbox:zca-restore-sessions` chỉ khôi phục các kênh active có credentials.
+     */
+    public function test_artisan_command_restores_active_zalo_personal_sessions_and_skips_incomplete(): void
+    {
+        $activeWithCreds = InboxChannel::query()->create([
+            'code'      => 'zalo-cmd-ok',
+            'platform'  => InboxPlatform::ZaloPersonal->value,
+            'auth_type' => ChannelAuthType::QrSession->value,
+            'name'      => 'Zalo Active Creds',
+            'status'    => ChannelStatus::Active->value,
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($activeWithCreds, [
+            'cookie'     => [['name' => 'zpw_sek', 'value' => 'cmd-cookie']],
+            'imei'       => 'imei-cmd-1',
+            'user_agent' => 'AgentCmd/1.0',
+            'own_uid'    => '777000111',
+        ]);
+
+        InboxChannel::query()->create([
+            'code'      => 'zalo-cmd-missing',
+            'platform'  => InboxPlatform::ZaloPersonal->value,
+            'auth_type' => ChannelAuthType::QrSession->value,
+            'name'      => 'Zalo Missing Creds',
+            'status'    => ChannelStatus::Active->value,
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-cmd-ok/restore' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zalo-cmd-ok',
+                'state'        => 'connected',
+                'own_uid'      => '777000111',
+            ], 200),
+        ]);
+
+        $this->artisan('omni-inbox:zca-restore-sessions')
+            ->expectsOutputToContain('Tổng kết: 1 khôi phục, 1 bỏ qua, 0 lỗi.')
+            ->assertSuccessful();
+
+        Http::assertSentCount(1);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng logic Nhóm 3 bên: lưu `thread_type = group`, chờ `group_grace_seconds`,
+     * lệnh nhanh `/ai off` & `/ai on` của Chủ shop và kích hoạt `analysisOnly` khi Chủ shop chat trực tiếp.
+     */
+    public function test_group_grace_window_owner_pause_analysis_only_and_quick_commands(): void
+    {
+        Queue::fake();
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-group-logic',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '999000111',
+            'name'                => 'Trợ lý Nhóm 3 bên',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'owner_zalo_uids'     => ['u_owner_trung'],
+                'group_grace_seconds' => 35,
+                'owner_pause_minutes' => 20,
+            ],
+        ]);
+
+        /** @var InboundMessageIngestService $ingest */
+        $ingest = app(InboundMessageIngestService::class);
+
+        // 1. Khách nhắn vào nhóm -> hẹn ProcessInboundDebounceJob với analysisOnly=false & delay ~35s
+        $cusMsg = $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'g_3party_1',
+            externalMessageId: 'grp_m_1',
+            content: 'Shop ơi in 500 hộp giấy bao nhiêu ạ?',
+            sentAt: now()->toImmutable(),
+            senderDisplayName: 'Nhóm Đơn Hộp - Chị Lan',
+            threadType: 'group',
+            threadTitle: 'Nhóm Đơn Hộp - Chị Lan',
+            senderRole: 'customer',
+            senderUid: 'u_cus_lan',
+            rawPayload: ['sender_name' => 'Chị Lan', 'sender_role' => 'customer'],
+        ));
+
+        $conv = $cusMsg->conversation;
+        $this->assertSame('group', $conv->thread_type);
+        $customerToken = $conv->debounce_token;
+
+        Queue::assertPushed(ProcessInboundDebounceJob::class, static function (ProcessInboundDebounceJob $job) use ($conv, $customerToken): bool {
+            return $job->conversationId === $conv->id
+                && $job->debounceToken === $customerToken
+                && $job->analysisOnly === false
+                && $job->delay !== null;
+        });
+
+        // 2. Chủ shop gõ /ai off trong nhóm -> khóa human_takeover
+        $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'g_3party_1',
+            externalMessageId: 'grp_m_2',
+            content: '/ai off',
+            sentAt: now()->toImmutable(),
+            isEcho: true,
+            threadType: 'group',
+            threadTitle: 'Nhóm Đơn Hộp - Chị Lan',
+            senderRole: 'owner',
+            senderUid: 'u_owner_trung',
+            rawPayload: ['sender_name' => 'Anh Trung', 'sender_role' => 'owner'],
+        ));
+        $this->assertSame(ConversationAiMode::HumanTakeover->value, $conv->fresh()->ai_mode);
+        $this->assertNotSame($customerToken, $conv->fresh()->debounce_token);
+
+        // 3. Chủ shop gõ /ai on -> mở lại ai_auto và xóa ai_paused_until
+        $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'g_3party_1',
+            externalMessageId: 'grp_m_3',
+            content: '/ai on',
+            sentAt: now()->toImmutable(),
+            isEcho: true,
+            threadType: 'group',
+            threadTitle: 'Nhóm Đơn Hộp - Chị Lan',
+            senderRole: 'owner',
+            senderUid: 'u_owner_trung',
+            rawPayload: ['sender_name' => 'Anh Trung', 'sender_role' => 'owner'],
+        ));
+        $this->assertSame(ConversationAiMode::AiAuto->value, $conv->fresh()->ai_mode);
+        $this->assertNull($conv->fresh()->ai_paused_until);
+
+        // 4. Chủ shop nhắn tư vấn bình thường -> tạm dừng AI ~20 phút và đẩy analysisOnly = true
+        $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'g_3party_1',
+            externalMessageId: 'grp_m_4',
+            content: 'Để anh báo giá ưu đãi cho chị Lan luôn',
+            sentAt: now()->toImmutable(),
+            isEcho: true,
+            threadType: 'group',
+            threadTitle: 'Nhóm Đơn Hộp - Chị Lan',
+            senderRole: 'owner',
+            senderUid: 'u_owner_trung',
+            rawPayload: ['sender_name' => 'Anh Trung', 'sender_role' => 'owner'],
+        ));
+
+        $pausedUntil = $conv->fresh()->ai_paused_until;
+        $this->assertNotNull($pausedUntil);
+        $this->assertTrue($pausedUntil->greaterThan(now()->addMinutes(18)));
+
+        $ownerToken = $conv->fresh()->debounce_token;
+        Queue::assertPushed(ProcessInboundDebounceJob::class, static function (ProcessInboundDebounceJob $job) use ($conv, $ownerToken): bool {
+            return $job->conversationId === $conv->id
+                && $job->debounceToken === $ownerToken
+                && $job->analysisOnly === true;
+        });
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng chế độ nhóm `mention_only` (nhận diện `@Trợ lý` hoặc UID mention) và `after_hours`.
+     */
+    public function test_group_reply_modes_mention_only_and_after_hours_switch_between_analysis_and_reply(): void
+    {
+        Queue::fake();
+        $ingest = app(InboundMessageIngestService::class);
+
+        // A. mention_only
+        $mentionChannel = InboxChannel::query()->create([
+            'code'                => 'zalo-mention-mode',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '999000555',
+            'name'                => 'Zalo Mention Only',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'group_reply_mode' => 'mention_only',
+                'mention_keywords' => ['@Trợ lý'],
+            ],
+        ]);
+
+        // Không có tag -> chỉ analysisOnly=true
+        $m1 = $ingest->ingest($mentionChannel, new InboundMessageDto(
+            externalUserId: 'g_mention_1',
+            externalMessageId: 'mm_1',
+            content: 'Chị đang bàn với anh Trung chút',
+            threadType: 'group',
+            threadTitle: 'Nhóm Bàn Đơn',
+        ));
+        $tok1 = $m1->conversation->debounce_token;
+        Queue::assertPushed(ProcessInboundDebounceJob::class, static fn (ProcessInboundDebounceJob $j): bool => $j->debounceToken === $tok1 && $j->analysisOnly === true);
+
+        // Có từ khóa @Trợ lý -> analysisOnly=false (cho phép trả lời)
+        $m2 = $ingest->ingest($mentionChannel, new InboundMessageDto(
+            externalUserId: 'g_mention_1',
+            externalMessageId: 'mm_2',
+            content: '@Trợ lý gửi lại kích thước giúp chị nhé',
+            threadType: 'group',
+            threadTitle: 'Nhóm Bàn Đơn',
+        ));
+        $tok2 = $m2->conversation->debounce_token;
+        Queue::assertPushed(ProcessInboundDebounceJob::class, static fn (ProcessInboundDebounceJob $j): bool => $j->debounceToken === $tok2 && $j->analysisOnly === false);
+
+        // B. after_hours (21:00 -> 08:00)
+        $afterHoursChannel = InboxChannel::query()->create([
+            'code'                => 'zalo-after-hours',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '999000666',
+            'name'                => 'Zalo After Hours',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'group_reply_mode'   => 'after_hours',
+                'after_hours_window' => ['start' => '21:00', 'end' => '08:00'],
+            ],
+        ]);
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 14, 0, 0));
+        $mDay = $ingest->ingest($afterHoursChannel, new InboundMessageDto(
+            externalUserId: 'g_ah_1',
+            externalMessageId: 'ah_1',
+            content: 'Alo buổi chiều',
+            threadType: 'group',
+            threadTitle: 'Nhóm Ngoài Giờ',
+        ));
+        $tokDay = $mDay->conversation->debounce_token;
+        Queue::assertPushed(ProcessInboundDebounceJob::class, static fn (ProcessInboundDebounceJob $j): bool => $j->debounceToken === $tokDay && $j->analysisOnly === true);
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 22, 30, 0));
+        $mNight = $ingest->ingest($afterHoursChannel, new InboundMessageDto(
+            externalUserId: 'g_ah_1',
+            externalMessageId: 'ah_2',
+            content: 'Alo buổi tối',
+            threadType: 'group',
+            threadTitle: 'Nhóm Ngoài Giờ',
+        ));
+        $tokNight = $mNight->conversation->debounce_token;
+        Queue::assertPushed(ProcessInboundDebounceJob::class, static fn (ProcessInboundDebounceJob $j): bool => $j->debounceToken === $tokNight && $j->analysisOnly === false);
+        Carbon::setTestNow();
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `ConversationAiOrchestrator` gắn đúng vai người nói trong Nhóm 3 bên
+     * và hội thoại `zalo_personal` gộp chung theo SĐT chuẩn hóa với `facebook_messenger`.
+     */
+    public function test_group_multi_speaker_prompt_and_phone_merge_with_facebook(): void
+    {
+        Queue::fake();
+
+        $admin = User::query()->create([
+            'name'     => 'Admin Group Prompt',
+            'email'    => 'admin.grp@makerting.local',
+            'password' => bcrypt('secret123'),
+        ]);
+        Sanctum::actingAs($admin);
+
+        $zaloPersonal = InboxChannel::query()->create([
+            'code'            => 'zalo-prompt-grp',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => ChannelAuthType::QrSession->value,
+            'name'            => 'Trợ lý Zalo Group',
+            'default_ai_mode' => ConversationAiMode::AiDraft->value,
+            'status'          => ChannelStatus::Active->value,
+        ]);
+
+        $fbChannel = InboxChannel::query()->create([
+            'code'            => 'fb-merge-zp',
+            'platform'        => InboxPlatform::FacebookMessenger->value,
+            'auth_type'       => ChannelAuthType::Token->value,
+            'name'            => 'Fanpage Merge',
+            'default_ai_mode' => ConversationAiMode::AiDraft->value,
+            'status'          => ChannelStatus::Active->value,
+        ]);
+
+        // 1. Multi-speaker group prompt
+        $grpContact = $zaloPersonal->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_multi_1',
+            'display_name'     => 'Nhóm In Túi Chị Lan',
+            'phone'            => '+84 909 555 888',
+        ]);
+        $grpConv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $zaloPersonal->id,
+            'inbox_contact_id'         => $grpContact->id,
+            'thread_type'              => 'group',
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinute(),
+            'last_message_at'          => now()->subMinute(),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'       => $grpConv->id,
+            'direction'             => MessageDirection::Inbound->value,
+            'sender_type'           => MessageSenderType::Customer->value,
+            'content'               => 'Chị đặt 1.000 túi kraft nhé',
+            'platform_payload_json' => ['sender_role' => 'customer', 'sender_name' => 'Chị Lan'],
+            'sent_at'               => now()->subMinutes(5),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id'       => $grpConv->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'content'               => 'Đơn này anh giảm riêng 5% cho chị Lan nhé em',
+            'platform_payload_json' => ['sender_role' => 'owner', 'sender_name' => 'Anh Trung'],
+            'sent_at'               => now()->subMinutes(3),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id'       => $grpConv->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::AiAuto->value,
+            'content'               => 'Dạ em đã ghi nhận mức ưu đãi 5% ạ',
+            'platform_payload_json' => ['sender_role' => 'assistant'],
+            'sent_at'               => now()->subMinutes(2),
+        ]);
+
+        $capturedPrompt = '';
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->once()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedPrompt): AgentRunResultDto {
+                $capturedPrompt = (string) $input->prompt;
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-grp-1',
+                    agentId: 1,
+                    agentCode: SalesConsultantPreset::CODE,
+                    conversationId: null,
+                    text: 'Dạ theo mức giảm 5% anh Trung vừa báo, em lên đơn luôn cho chị Lan nhé.',
+                    aiRunId: 'run-grp-1',
+                );
+            });
+
+        app(ConversationAiOrchestrator::class)->handleConversation($grpConv->id);
+
+        $this->assertStringContainsString('Nhóm chat 3 bên', $capturedPrompt);
+        $this->assertStringContainsString('Quy tắc Nhóm 3 bên', $capturedPrompt);
+        $this->assertStringContainsString('Khách - Chị Lan: Chị đặt 1.000 túi kraft nhé', $capturedPrompt);
+        $this->assertStringContainsString('Chủ shop - Anh Trung: Đơn này anh giảm riêng 5% cho chị Lan nhé em', $capturedPrompt);
+        $this->assertStringContainsString('Trợ lý AI: Dạ em đã ghi nhận mức ưu đãi 5% ạ', $capturedPrompt);
+
+        // 2. Gộp theo SĐT chuẩn hóa giữa Facebook và Zalo Cá nhân
+        $fbContact = $fbChannel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_MERGE_ZP',
+            'display_name'     => 'Chị Lan FB',
+            'phone'            => '0909.555.888',
+        ]);
+        InboxConversation::query()->create([
+            'inbox_channel_id' => $fbChannel->id,
+            'inbox_contact_id' => $fbContact->id,
+            'unread_count'     => 2,
+            'last_message_at'  => now(),
+        ]);
+
+        $this->getJson('/api/v1/admin/omni-inbox/conversations')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.merged_group_key', 'phone:0909555888')
+            ->assertJsonCount(2, 'data.items.0.linked_threads');
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng 3 bản vá vận hành VPS:
+     * 1) `webhook_url` không bị đè bởi host trình duyệt khi `webhook_base_url` rỗng (chỉ gửi khi cấu hình rõ).
+     * 2) `resolveWebhookSecret()` fallback sang `secret` kể cả khi `webhook_hmac_secret` là chuỗi rỗng `""`.
+     * 3) `ZaloPersonalDriver::send()` tự chuẩn hóa URL đính kèm tương đối (`/storage/...`) thành `http(s)://...`.
+     */
+    public function test_vps_hardening_webhook_base_url_secret_fallback_and_relative_attachment_urls(): void
+    {
+        Config::set('omniinbox.zca_bridge.url', 'http://127.0.0.1:3099');
+        Config::set('omniinbox.zca_bridge.secret', 'fallback-secret-999');
+        Config::set('omniinbox.zca_bridge.webhook_hmac_secret', '');
+        Config::set('omniinbox.zca_bridge.webhook_base_url', '');
+        Config::set('app.url', 'https://crm.malibuprint.vn');
+
+        $channel = InboxChannel::query()->create([
+            'code'      => 'zalo-vps-hardening',
+            'platform'  => InboxPlatform::ZaloPersonal->value,
+            'auth_type' => ChannelAuthType::QrSession->value,
+            'name'      => 'Zalo VPS Check',
+            'status'    => ChannelStatus::Active->value,
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_vps_100',
+            'display_name'     => 'Nhóm VPS Test',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'last_message_at'  => now(),
+        ]);
+
+        $capturedQrBodyNoBase = null;
+        $capturedQrBodyWithBase = null;
+        $capturedSendBody = null;
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-vps-hardening/qr' => function (HttpClientRequest $req) use (&$capturedQrBodyNoBase, &$capturedQrBodyWithBase) {
+                if ($capturedQrBodyNoBase === null) {
+                    $capturedQrBodyNoBase = $req->data();
+                } else {
+                    $capturedQrBodyWithBase = $req->data();
+                }
+
+                return Http::response([
+                    'ok'        => true,
+                    'state'     => 'qr_pending',
+                    'qr_base64' => 'data:image/png;base64,AAAA',
+                ], 200);
+            },
+            'http://127.0.0.1:3099/sessions/zalo-vps-hardening/send' => function (HttpClientRequest $req) use (&$capturedSendBody) {
+                $capturedSendBody = $req->data();
+
+                return Http::response([
+                    'ok'                  => true,
+                    'external_message_id' => 'msg_vps_01',
+                ], 200);
+            },
+        ]);
+
+        /** @var ZaloPersonalDriver $driver */
+        $driver = app(InboxDriverManager::class)->driver(InboxPlatform::ZaloPersonal->value);
+
+        // 1 & 2: webhook_base_url trống -> không gửi webhook_url; webhook_hmac_secret rỗng -> fallback secret
+        $driver->startQrLogin($channel);
+        $this->assertArrayNotHasKey('webhook_url', $capturedQrBodyNoBase);
+        $this->assertSame('fallback-secret-999', $capturedQrBodyNoBase['webhook_secret'] ?? null);
+
+        // Có cấu hình webhook_base_url nội bộ -> gửi đúng webhook_url theo base nội bộ
+        Config::set('omniinbox.zca_bridge.webhook_base_url', 'http://127.0.0.1:8080/');
+        $driver->startQrLogin($channel);
+        $this->assertSame(
+            'http://127.0.0.1:8080/api/v1/webhooks/omni-inbox/zalo_personal/zalo-vps-hardening',
+            $capturedQrBodyWithBase['webhook_url'] ?? null,
+        );
+
+        // 3: Chuẩn hóa attachment tương đối & giữ nguyên attachment tuyệt đối
+        $driver->send($channel, $conv, new OutboundMessageDto(
+            recipientExternalId: 'g_vps_100',
+            messageType: 'image',
+            text: 'Gửi mẫu thiết kế',
+            attachments: [
+                ['type' => 'image', 'url' => '/storage/media/mockup-1.png', 'filename' => 'mockup-1.png'],
+                ['type' => 'image', 'url' => 'https://cdn.example.com/already-abs.png'],
+            ],
+        ));
+
+        $this->assertSame(
+            'http://127.0.0.1:8080/storage/media/mockup-1.png',
+            $capturedSendBody['attachments'][0]['url'] ?? null,
+        );
+        $this->assertSame(
+            'https://cdn.example.com/already-abs.png',
+            $capturedSendBody['attachments'][1]['url'] ?? null,
+        );
+    }
+}

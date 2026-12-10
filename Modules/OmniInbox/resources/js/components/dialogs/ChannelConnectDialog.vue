@@ -33,6 +33,8 @@ import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import { useOmniInboxStore } from '../../stores/omniInbox'
+import ZaloPersonalGroupSettings from './ZaloPersonalGroupSettings.vue'
+import ZaloPersonalQrPanel from './ZaloPersonalQrPanel.vue'
 
 const props = defineProps({
   channel: {
@@ -50,10 +52,13 @@ const store = useOmniInboxStore()
 const formRef = ref(null)
 const formErrors = ref({})
 const formId = useId()
+const createdChannel = ref(null)
 
-const isEditMode = computed(() => Boolean(props.channel?.id))
+const activeChannel = computed(() => createdChannel.value || props.channel)
+const isEditMode = computed(() => Boolean(activeChannel.value?.id))
 const isZaloOa = computed(() => form.platform === 'zalo_oa')
-const zaloCallbackPreview = computed(() => props.channel?.oauth_callback_url || `${window.location.origin}/api/v1/admin/omni-inbox/channels/oauth/zalo_oa/callback`)
+const isZaloPersonal = computed(() => form.platform === 'zalo_personal')
+const zaloCallbackPreview = computed(() => activeChannel.value?.oauth_callback_url || `${window.location.origin}/api/v1/admin/omni-inbox/channels/oauth/zalo_oa/callback`)
 
 const dialogSubtitle = computed(() => (
   isEditMode.value
@@ -80,7 +85,47 @@ const form = reactive({
   clear_oa_secret_key: false,
   verify_token: '',
   human_pause_minutes: 30,
+  zalo_settings: defaultZaloSettings(),
 })
+
+function defaultZaloSettings(settings = {}) {
+  const ownerUids = Array.isArray(settings.owner_zalo_uids)
+    ? settings.owner_zalo_uids.join(', ')
+    : String(settings.owner_zalo_uids || '')
+
+  const keywords = Array.isArray(settings.mention_keywords)
+    ? settings.mention_keywords.join(', ')
+    : String(settings.mention_keywords || '@Trợ lý, @AI')
+
+  return {
+    group_enabled: settings.group_enabled === undefined ? true : Boolean(settings.group_enabled),
+    allow_direct_1on1: settings.allow_direct_1on1 === undefined ? true : Boolean(settings.allow_direct_1on1),
+    group_reply_mode: settings.group_reply_mode || 'away_auto',
+    group_grace_seconds: Number(settings.group_grace_seconds || 35),
+    owner_pause_minutes: Number(settings.owner_pause_minutes || 20),
+    owner_zalo_uids_text: ownerUids,
+    mention_keywords_text: keywords,
+    after_hours_start: settings.after_hours_window?.start || '21:00',
+    after_hours_end: settings.after_hours_window?.end || '08:00',
+  }
+}
+
+function parseListText(text, separatorRegex) {
+  return [...new Set(
+    String(text || '')
+      .split(separatorRegex)
+      .map(s => s.trim())
+      .filter(Boolean),
+  )]
+}
+
+function clampNumber(val, min, max, fallback) {
+  const num = Number(val)
+  if (!Number.isFinite(num))
+    return fallback
+
+  return Math.max(min, Math.min(max, Math.round(num)))
+}
 
 const writingProfileItems = computed(() => [
   { title: '— Kế thừa cài đặt OmniInbox mặc định —', value: null },
@@ -153,13 +198,14 @@ const statusItems = computed(() => {
  */
 function hydrateFormFromChannel() {
   formErrors.value = {}
+  createdChannel.value = null
 
   const globalDefaults = store.options?.defaults || {}
   if (props.channel) {
     form.name = props.channel.name || ''
     form.code = props.channel.code || ''
     form.platform = props.channel.platform || 'facebook_messenger'
-    form.auth_type = props.channel.auth_type || (form.platform === 'zalo_oa' ? 'oauth' : 'token')
+    form.auth_type = props.channel.auth_type || (form.platform === 'zalo_oa' ? 'oauth' : (form.platform === 'zalo_personal' ? 'qr_session' : 'token'))
     form.external_channel_id = props.channel.external_channel_id || ''
     form.default_ai_mode = props.channel.default_ai_mode || globalDefaults.default_ai_mode || 'ai_draft'
     form.default_writing_profile_id = props.channel.default_writing_profile_id ?? null
@@ -174,6 +220,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = ''
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
+    form.zalo_settings = defaultZaloSettings(props.channel.settings_json || {})
   } else {
     form.name = ''
     form.code = ''
@@ -193,6 +240,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
+    form.zalo_settings = defaultZaloSettings()
   }
 }
 
@@ -208,6 +256,7 @@ function resetAfterLeave() {
   if (isOpen.value)
     return
 
+  createdChannel.value = null
   formErrors.value = {}
   formRef.value?.resetValidation()
 }
@@ -229,13 +278,46 @@ watch(isOpen, open => {
     hydrateFormFromChannel()
 })
 
+watch(() => form.platform, platform => {
+  if (isEditMode.value)
+    return
+
+  if (platform === 'zalo_personal') {
+    form.auth_type = 'qr_session'
+    form.status = 'disconnected'
+  } else if (platform === 'zalo_oa') {
+    form.auth_type = 'oauth'
+    form.status = 'active'
+  } else {
+    form.auth_type = 'token'
+    form.status = 'active'
+  }
+})
+
+function onQrChannelUpdated(updatedChannel) {
+  if (!updatedChannel?.id)
+    return
+
+  if (createdChannel.value?.id === updatedChannel.id)
+    createdChannel.value = updatedChannel
+
+  if (updatedChannel.external_channel_id)
+    form.external_channel_id = updatedChannel.external_channel_id
+
+  if (updatedChannel.status)
+    form.status = updatedChannel.status
+
+  emit('saved', updatedChannel)
+}
+
 /**
  * =====================================================================
  * CHỨC NĂNG: Kiểm tra validation và gửi API tạo mới hoặc cập nhật kênh.
  * INPUT: không (đọc từ reactive `form`).
  * OUTPUT: Promise<void>.
  * SIDE EFFECT: Gọi `store.createChannel` / `store.updateChannel`, đóng dialog
- *              và emit `saved` khi thành công.
+ *              và emit `saved` khi thành công (riêng Zalo Cá nhân mới tạo sẽ
+ *              giữ dialog mở để quét QR ngay lập tức).
  * EXCEPTION: Bắt lỗi HTTP/422 vào `formErrors` và hiển thị snackbar.
  * =====================================================================
  */
@@ -260,7 +342,7 @@ async function handleSubmit() {
       credentials.access_token = form.access_token.trim()
     if (form.refresh_token.trim())
       credentials.refresh_token = form.refresh_token.trim()
-  } else {
+  } else if (!isZaloPersonal.value) {
     if (form.page_access_token.trim())
       credentials.page_access_token = form.page_access_token.trim()
     if (form.app_secret.trim())
@@ -269,30 +351,60 @@ async function handleSubmit() {
       credentials.verify_token = form.verify_token.trim()
   }
 
+  const nextSettings = {
+    ...(activeChannel.value?.settings_json || {}),
+    human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
+  }
+
+  if (isZaloPersonal.value) {
+    const mentionKeywords = parseListText(form.zalo_settings.mention_keywords_text, /[,;\n]+/)
+
+    nextSettings.group_enabled = Boolean(form.zalo_settings.group_enabled)
+    nextSettings.allow_direct_1on1 = Boolean(form.zalo_settings.allow_direct_1on1)
+    nextSettings.group_reply_mode = form.zalo_settings.group_reply_mode || 'away_auto'
+    nextSettings.group_grace_seconds = clampNumber(form.zalo_settings.group_grace_seconds, 5, 300, 35)
+    nextSettings.owner_pause_minutes = clampNumber(form.zalo_settings.owner_pause_minutes, 1, 1440, 20)
+    nextSettings.owner_zalo_uids = parseListText(form.zalo_settings.owner_zalo_uids_text, /[\s,;]+/)
+    nextSettings.mention_keywords = mentionKeywords.length ? mentionKeywords : ['@Trợ lý', '@AI']
+    nextSettings.after_hours_window = {
+      start: String(form.zalo_settings.after_hours_start || '21:00').trim() || '21:00',
+      end: String(form.zalo_settings.after_hours_end || '08:00').trim() || '08:00',
+    }
+  }
+
+  const wasEditMode = isEditMode.value
+  const targetChannelId = activeChannel.value?.id
+
   const payload = {
     name: form.name.trim(),
     platform: form.platform,
-    auth_type: isZaloOa.value ? 'oauth' : (form.auth_type || 'token'),
+    auth_type: isZaloPersonal.value ? 'qr_session' : (isZaloOa.value ? 'oauth' : (form.auth_type || 'token')),
     external_channel_id: form.external_channel_id.trim() || null,
     default_ai_mode: form.default_ai_mode,
     default_writing_profile_id: form.default_writing_profile_id || null,
     default_visual_style_id: form.default_visual_style_id || null,
     status: form.status,
-    settings_json: {
-      human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
-    },
+    settings_json: nextSettings,
     ...(Object.keys(credentials).length ? { credentials } : {}),
   }
 
-  if (!isEditMode.value && form.code.trim())
+  if (!wasEditMode && form.code.trim())
     payload.code = form.code.trim()
 
   try {
-    const saved = isEditMode.value
-      ? await store.updateChannel(props.channel.id, payload)
+    const saved = wasEditMode
+      ? await store.updateChannel(targetChannelId, payload)
       : await store.createChannel(payload)
 
-    snackbar.success(isEditMode.value ? 'Đã cập nhật kết nối nền tảng.' : 'Đã lưu kết nối nền tảng mới.')
+    if (!wasEditMode && isZaloPersonal.value && saved?.id) {
+      createdChannel.value = saved
+      snackbar.success('Đã tạo kênh Zalo Cá nhân! Hãy bấm "Tạo mã QR đăng nhập" để quét.')
+      emit('saved', saved)
+
+      return
+    }
+
+    snackbar.success(wasEditMode ? 'Đã cập nhật kết nối nền tảng.' : 'Đã lưu kết nối nền tảng mới.')
     isOpen.value = false
     emit('saved', saved)
   } catch (err) {
@@ -362,9 +474,10 @@ async function handleSubmit() {
             >
               <AppTextField
                 v-model="form.external_channel_id"
-                :label="isZaloOa ? 'OA ID trên Zalo (không phải App ID)' : 'ID kênh trên nền tảng (Page ID / OA ID)'"
-                :placeholder="isZaloOa ? 'Ví dụ: 579745863508352884 (recipient.id)' : 'Ví dụ: 123456789012345'"
-                :hint="isZaloOa ? 'Điền OA ID (recipient.id trong Webhook), hoặc để trống nếu chỉ dùng 1 OA. KHÔNG điền App ID.' : 'Bắt buộc nếu kết nối nhiều Page để khớp Webhook chính xác.'"
+                :label="isZaloPersonal ? 'UID Zalo Cá nhân (tự điền sau khi quét QR)' : (isZaloOa ? 'OA ID trên Zalo (không phải App ID)' : 'ID kênh trên nền tảng (Page ID / OA ID)')"
+                :placeholder="isZaloPersonal ? 'Tự động cập nhật khi quét QR thành công' : (isZaloOa ? 'Ví dụ: 579745863508352884 (recipient.id)' : 'Ví dụ: 123456789012345')"
+                :hint="isZaloPersonal ? 'UID tài khoản Zalo phụ sẽ tự động đồng bộ sau khi đăng nhập QR.' : (isZaloOa ? 'Điền OA ID (recipient.id trong Webhook), hoặc để trống nếu chỉ dùng 1 OA. KHÔNG điền App ID.' : 'Bắt buộc nếu kết nối nhiều Page để khớp Webhook chính xác.')"
+                :disabled="isZaloPersonal"
                 persistent-hint
               />
             </VCol>
@@ -386,8 +499,20 @@ async function handleSubmit() {
           <VDivider class="mb-4" />
 
           <div class="text-subtitle-1 font-weight-medium mb-3">
-            {{ isZaloOa ? 'Thông tin xác thực Zalo OA & OAuth v4' : 'Thông tin xác thực & Webhook' }}
+            {{ isZaloPersonal ? 'Đăng nhập phiên QR Zalo Cá nhân' : (isZaloOa ? 'Thông tin xác thực Zalo OA & OAuth v4' : 'Thông tin xác thực & Webhook') }}
           </div>
+
+          <template v-if="isZaloPersonal">
+            <ZaloPersonalQrPanel
+              :channel="activeChannel"
+              :active="isOpen"
+              @channel-updated="onQrChannelUpdated"
+            />
+
+            <VDivider class="mb-4" />
+
+            <ZaloPersonalGroupSettings v-model="form.zalo_settings" />
+          </template>
 
           <VAlert
             v-if="isZaloOa"
@@ -478,7 +603,7 @@ async function handleSubmit() {
           </VRow>
 
           <VRow
-            v-else
+            v-else-if="!isZaloPersonal"
             class="mb-4"
           >
             <VCol cols="12">
@@ -607,7 +732,7 @@ async function handleSubmit() {
             prepend-icon="tabler-device-floppy"
             :loading="store.channelSaving"
           >
-            {{ isEditMode ? 'Cập nhật kết nối' : 'Lưu & Kết nối' }}
+            {{ isEditMode ? 'Cập nhật kết nối' : (isZaloPersonal ? 'Lưu & Mở khung quét QR' : 'Lưu & Kết nối') }}
           </VBtn>
         </VCardActions>
       </template>

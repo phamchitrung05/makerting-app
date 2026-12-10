@@ -5,7 +5,9 @@ namespace Modules\OmniInbox\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\OmniInbox\Contracts\OAuthCapableDriverContract;
+use Modules\OmniInbox\Contracts\QrSessionCapableDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Services\ChannelTokenService;
 
@@ -41,9 +43,15 @@ class InboxChannelResource extends JsonResource
         $drivers = app(InboxDriverManager::class);
         $masked = $tokens->maskedCredentials($this->resource);
         $appId = $tokens->getCredential($this->resource, 'app_id');
-        $oauthCapable = $drivers->supports((string) $this->platform)
-            && $drivers->forChannel($this->resource) instanceof OAuthCapableDriverContract;
+        $driver = $drivers->supports((string) $this->platform)
+            ? $drivers->forChannel($this->resource)
+            : null;
+        $oauthCapable = $driver instanceof OAuthCapableDriverContract;
+        $qrCapable = $driver instanceof QrSessionCapableDriverContract;
         $hasRefreshToken = $tokens->getCredential($this->resource, 'refresh_token') !== null;
+        $hasQrSession = $qrCapable
+            && ! empty($masked['imei'])
+            && ! empty($masked['own_uid']);
 
         return [
             'id'                         => $this->id,
@@ -68,6 +76,9 @@ class InboxChannelResource extends JsonResource
             'oauth_callback_url'         => $oauthCapable ? url("/api/v1/admin/omni-inbox/channels/oauth/{$this->platform}/callback") : null,
             'oauth_capable'              => $oauthCapable,
             'oauth_ready'                => $oauthCapable && ($appId !== null || $this->oauthApp !== null),
+            'qr_capable'                 => $qrCapable,
+            'qr_ready'                   => $hasQrSession && $this->status === ChannelStatus::Active->value,
+            'has_qr_session'             => $hasQrSession,
             'has_refresh_token'          => $hasRefreshToken,
             'credentials_masked'         => $masked,
             'has_credentials'            => $masked !== [],

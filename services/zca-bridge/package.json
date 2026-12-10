@@ -1,0 +1,18 @@
+{
+  "name": "omni-inbox-zca-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Node.js Sidecar Bridge kết nối Zalo Cá nhân (zca-js) với Modules/OmniInbox của Laravel.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "zca-js": "^2.0.0"
+  }
+}

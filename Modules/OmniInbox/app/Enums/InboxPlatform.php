@@ -16,7 +16,7 @@ namespace Modules\OmniInbox\Enums;
  * - icon(): tên icon Tabler tương ứng.
  * - color(): màu sắc theme Vuetify tương ứng.
  * - isImplementedInPhase1(): kiểm tra nền tảng đã hỗ trợ kết nối ở Phase 1.
- * - isImplemented(): kiểm tra nền tảng đã sẵn sàng sử dụng (bao gồm Phase 2 Zalo OA).
+ * - isImplemented(): kiểm tra nền tảng đã sẵn sàng kết nối (Phase 1 Messenger, Phase 2 Zalo OA, Zalo Personal).
  * - values(): danh sách mã nền tảng hợp lệ.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -28,6 +28,7 @@ enum InboxPlatform: string
 {
     case FacebookMessenger = 'facebook_messenger';
     case ZaloOa = 'zalo_oa';
+    case ZaloPersonal = 'zalo_personal';
     case WebWidget = 'web_widget';
 
     /**
@@ -39,6 +40,7 @@ enum InboxPlatform: string
         return match ($this) {
             self::FacebookMessenger => 'Facebook Messenger',
             self::ZaloOa            => 'Zalo OA',
+            self::ZaloPersonal      => 'Zalo Cá nhân',
             self::WebWidget         => 'Website Chat',
         };
     }
@@ -52,6 +54,7 @@ enum InboxPlatform: string
         return match ($this) {
             self::FacebookMessenger => 'tabler-brand-messenger',
             self::ZaloOa            => 'tabler-message-circle-2',
+            self::ZaloPersonal      => 'tabler-message-circle-user',
             self::WebWidget         => 'tabler-world-www',
         };
     }
@@ -65,6 +68,7 @@ enum InboxPlatform: string
         return match ($this) {
             self::FacebookMessenger => 'info',
             self::ZaloOa            => 'primary',
+            self::ZaloPersonal      => 'primary',
             self::WebWidget         => 'success',
         };
     }
@@ -79,12 +83,12 @@ enum InboxPlatform: string
     }
 
     /**
-     * CHỨC NĂNG: Kiểm tra nền tảng đã có Driver sẵn sàng kết nối ở bản hiện tại (Phase 1 + Phase 2).
-     * INPUT: không. OUTPUT: bool (true cho `FacebookMessenger` và `ZaloOa`).
+     * CHỨC NĂNG: Kiểm tra nền tảng đã có Driver + UI sẵn sàng kết nối ở bản hiện tại.
+     * INPUT: không. OUTPUT: bool (true cho `FacebookMessenger`, `ZaloOa` và `ZaloPersonal`).
      */
     public function isImplemented(): bool
     {
-        return in_array($this, [self::FacebookMessenger, self::ZaloOa], true);
+        return in_array($this, [self::FacebookMessenger, self::ZaloOa, self::ZaloPersonal], true);
     }
 
     /**

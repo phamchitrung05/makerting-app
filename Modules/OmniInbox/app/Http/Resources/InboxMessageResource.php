@@ -32,13 +32,29 @@ class InboxMessageResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $payload = is_array($this->platform_payload_json) ? $this->platform_payload_json : [];
+        $payloadSenderName = isset($payload['sender_name']) ? trim((string) $payload['sender_name']) : '';
+        $staffSenderName = $this->whenLoaded('senderUser', fn () => $this->senderUser?->name);
+        $resolvedSenderName = (is_string($staffSenderName) && trim($staffSenderName) !== '')
+            ? trim($staffSenderName)
+            : ($payloadSenderName !== '' ? $payloadSenderName : null);
+
         return [
             'id'                  => $this->id,
             'conversation_id'     => $this->conversation_id,
             'direction'           => $this->direction,
             'sender_type'         => $this->sender_type,
             'sender_user_id'      => $this->sender_user_id,
-            'sender_name'         => $this->whenLoaded('senderUser', fn () => $this->senderUser?->name),
+            'sender_name'         => $resolvedSenderName,
+            'sender_role'         => isset($payload['sender_role']) && trim((string) $payload['sender_role']) !== ''
+                ? trim((string) $payload['sender_role'])
+                : null,
+            'sender_uid'          => isset($payload['sender_uid']) && trim((string) $payload['sender_uid']) !== ''
+                ? trim((string) $payload['sender_uid'])
+                : null,
+            'sender_avatar'       => isset($payload['sender_avatar']) && trim((string) $payload['sender_avatar']) !== ''
+                ? trim((string) $payload['sender_avatar'])
+                : null,
             'external_message_id' => $this->external_message_id,
             'message_type'         => $this->message_type,
             'content'              => $this->content,

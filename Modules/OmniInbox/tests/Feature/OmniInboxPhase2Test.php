@@ -29,6 +29,7 @@ use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
+use Modules\OmniInbox\Enums\ChannelAuthType;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
 use Modules\OmniInbox\Enums\InboxPlatform;
@@ -1320,5 +1321,60 @@ class OmniInboxPhase2Test extends TestCase
         $orchestrator->handleConversation($conv->id);
         $this->assertStringNotContainsString('Xin chào bạn, mình là trợ lý tư vấn của Malibu In Ấn', $capturedPrompts[1]);
         $this->assertStringContainsString('không lặp lại lời chào giới thiệu bản thân', $capturedPrompts[1]);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng nền tảng M2 Bước 1 gồm enum `InboxPlatform::ZaloPersonal`,
+     * `ChannelAuthType::QrSession`, cấu hình `omniinbox.zca_bridge` và cột `thread_type`
+     * trên `inbox_conversations` + `InboxConversationResource`.
+     * INPUT: không. OUTPUT: void (assertions).
+     */
+    public function test_zalo_personal_enums_bridge_config_and_conversation_thread_type(): void
+    {
+        $this->assertSame('zalo_personal', InboxPlatform::ZaloPersonal->value);
+        $this->assertSame('Zalo Cá nhân', InboxPlatform::ZaloPersonal->label());
+        $this->assertContains('zalo_personal', InboxPlatform::values());
+
+        $this->assertSame('qr_session', ChannelAuthType::QrSession->value);
+        $this->assertSame('Quét mã QR (Zalo Cá nhân)', ChannelAuthType::QrSession->label());
+        $this->assertContains('qr_session', ChannelAuthType::values());
+
+        $bridgeConfig = config('omniinbox.zca_bridge');
+        $this->assertIsArray($bridgeConfig);
+        $this->assertArrayHasKey('url', $bridgeConfig);
+        $this->assertArrayHasKey('secret', $bridgeConfig);
+        $this->assertArrayHasKey('webhook_hmac_secret', $bridgeConfig);
+        $this->assertSame(35, $bridgeConfig['group_grace_seconds']);
+        $this->assertSame(20, $bridgeConfig['owner_pause_minutes']);
+
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin);
+
+        $channel = InboxChannel::query()->create([
+            'code'      => 'zalo-personal-step1-test',
+            'platform'  => InboxPlatform::ZaloPersonal->value,
+            'auth_type' => ChannelAuthType::QrSession->value,
+            'name'      => 'Trợ lý Zalo Test',
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_step1_999',
+            'display_name'     => 'Nhóm Đơn Túi Giấy',
+        ]);
+
+        $groupConv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'last_message_at'  => now(),
+        ]);
+
+        $this->assertSame('group', $groupConv->fresh()->thread_type);
+
+        $showRes = $this->getJson("/api/v1/admin/omni-inbox/conversations/{$groupConv->id}");
+        $showRes->assertOk()
+            ->assertJsonPath('data.thread_type', 'group')
+            ->assertJsonPath('data.linked_threads.0.thread_type', 'group');
     }
 }

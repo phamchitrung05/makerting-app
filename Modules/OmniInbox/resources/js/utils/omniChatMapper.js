@@ -77,7 +77,11 @@ export function formatOmniWindowRange(fromIso, toIso) {
  */
 export function resolveOmniSlaMeta(conv) {
   const rw = conv?.reply_window
-  const isZalo = conv?.channel?.platform === 'zalo_oa'
+  const platform = conv?.channel?.platform
+  if (platform === 'zalo_personal')
+    return { text: 'Zalo Cá nhân (Tự do)', color: 'success' }
+
+  const isZalo = platform === 'zalo_oa'
   if (!rw)
     return { text: isZalo ? 'Zalo OA (48h)' : 'Meta Messenger (24h)', color: 'secondary' }
 
@@ -175,6 +179,8 @@ export function mapOmniConversationToUi(conv) {
 
   return {
     id: conv.id,
+    threadType: conv.thread_type || 'user',
+    isGroup: (conv.thread_type || 'user') === 'group',
     mergedGroupKey: conv.merged_group_key || `conv:${conv.id}`,
     mergedChannels,
     name: contact.display_name || 'Khách hàng',
@@ -274,12 +280,30 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
   }
 
   const isAiSender = msg.sender_type === 'ai_auto' || msg.sender_type === 'ai_agent'
+  const senderRole = msg.sender_role || (isAiSender ? 'assistant' : (msg.direction === 'inbound' ? 'customer' : 'staff'))
+
+  const senderRoleLabel = {
+    owner: 'Chủ shop (Zalo)',
+    assistant: 'Trợ lý AI',
+    staff: 'Nhân viên',
+    customer: 'Khách hàng',
+  }[senderRole] || 'Nhân viên'
+
+  const fallbackName = senderRole === 'assistant'
+    ? 'Trợ lý AI'
+    : (senderRole === 'owner'
+      ? 'Chủ shop'
+      : (msg.direction === 'inbound' ? 'Khách hàng' : defaultAgentName))
 
   return {
     id: msg.id,
     sender: msg.direction === 'inbound' ? 'customer' : 'agent',
     senderType: msg.sender_type,
-    senderName: msg.sender_name || (isAiSender ? 'AI Agent' : defaultAgentName),
+    senderRole,
+    senderRoleLabel,
+    senderUid: msg.sender_uid || null,
+    senderAvatar: msg.sender_avatar || null,
+    senderName: msg.sender_name || fallbackName,
     messageType: msg.message_type,
     text: msg.content || fallbackText,
     stickers,
