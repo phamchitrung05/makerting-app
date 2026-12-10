@@ -406,6 +406,133 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
     }
 
     /**
+     * CHỨC NĂNG: Lấy danh sách toàn bộ thành viên trong nhóm Zalo Cá nhân (live từ `zca-bridge`,
+     * fallback lịch sử tin nhắn nếu phiên bridge tạm ngắt) kèm gắn nhãn Trợ lý AI / Chủ shop / Khách hàng.
+     * INPUT: InboxChannel $channel, InboxConversation $conversation.
+     * OUTPUT: array{group: array<string, mixed>, members: list<array<string, mixed>>, source: string}.
+     *
+     * @return array{group: array<string, mixed>, members: list<array<string, mixed>>, source: string}
+     */
+    public function fetchGroupMembers(InboxChannel $channel, InboxConversation $conversation): array
+    {
+        $conversation->loadMissing('contact');
+        $groupId = trim((string) ($conversation->contact?->external_user_id ?? ''));
+        $ownUid = trim((string) ($this->tokens->getCredential($channel, 'own_uid') ?? $channel->external_channel_id ?? ''));
+        $ownerUids = $this->resolveOwnerUids($channel);
+
+        $groupMeta = [
+            'id'           => $groupId,
+            'name'         => $conversation->contact?->display_name,
+            'avatar_url'   => $conversation->contact?->avatar_url,
+            'total_member' => 0,
+        ];
+        $members = [];
+        $source = 'history_fallback';
+
+        if ($groupId !== '') {
+            try {
+                $res = $this->bridge->getGroupMembers($channel, $groupId);
+                if (is_array($res['group'] ?? null)) {
+                    $groupMeta = array_merge($groupMeta, array_filter([
+                        'name'         => $res['group']['name'] ?? null,
+                        'avatar_url'   => $res['group']['avatar_url'] ?? null,
+                        'total_member' => isset($res['group']['total_member']) ? (int) $res['group']['total_member'] : null,
+                    ], static fn ($v): bool => $v !== null));
+                }
+
+                foreach ((array) ($res['members'] ?? []) as $item) {
+                    if (! is_array($item)) {
+                        continue;
+                    }
+                    $uid = trim((string) ($item['uid'] ?? ''));
+                    if ($uid === '') {
+                        continue;
+                    }
+                    $isSelf = ! empty($item['is_self']) || ($ownUid !== '' && $uid === $ownUid);
+                    $isOwner = ! $isSelf && in_array($uid, $ownerUids, true);
+
+                    $members[] = [
+                        'uid'          => $uid,
+                        'display_name' => trim((string) ($item['display_name'] ?? '')) ?: ('Thành viên ' . substr($uid, -6)),
+                        'avatar_url'   => ! empty($item['avatar_url']) ? (string) $item['avatar_url'] : null,
+                        'group_role'   => (string) ($item['group_role'] ?? 'member'),
+                        'is_assistant' => $isSelf,
+                        'is_owner'     => $isOwner,
+                        'role_label'   => $isSelf ? 'Trợ lý AI' : ($isOwner ? 'Chủ shop' : 'Khách hàng'),
+                    ];
+                }
+                $source = 'live';
+            } catch (Throwable) {
+                $members = [];
+            }
+        }
+
+        if ($members === []) {
+            $seen = [];
+            $msgs = $conversation->messages()->orderByDesc('id')->limit(120)->get(['platform_payload_json']);
+            foreach ($msgs as $msg) {
+                $payload = is_array($msg->platform_payload_json) ? $msg->platform_payload_json : [];
+                $uid = trim((string) ($payload['sender_uid'] ?? ''));
+                if ($uid === '' || isset($seen[$uid])) {
+                    continue;
+                }
+                $seen[$uid] = true;
+                $isSelf = ! empty($payload['is_self']) || ($ownUid !== '' && $uid === $ownUid) || ($payload['sender_role'] ?? null) === 'assistant';
+                $isOwner = ! $isSelf && (in_array($uid, $ownerUids, true) || ($payload['sender_role'] ?? null) === 'owner');
+                $members[] = [
+                    'uid'          => $uid,
+                    'display_name' => trim((string) ($payload['sender_name'] ?? '')) ?: ('Thành viên ' . substr($uid, -6)),
+                    'avatar_url'   => ! empty($payload['sender_avatar']) ? (string) $payload['sender_avatar'] : null,
+                    'group_role'   => 'member',
+                    'is_assistant' => $isSelf,
+                    'is_owner'     => $isOwner,
+                    'role_label'   => $isSelf ? 'Trợ lý AI' : ($isOwner ? 'Chủ shop' : 'Khách hàng'),
+                ];
+            }
+        }
+
+        usort($members, static function (array $a, array $b): int {
+            $rank = static fn (array $m): int => $m['is_assistant']
+                ? 0
+                : ($m['is_owner'] ? 1 : ($m['group_role'] === 'creator' ? 2 : ($m['group_role'] === 'admin' ? 3 : 4)));
+
+            $cmp = $rank($a) <=> $rank($b);
+
+            return $cmp !== 0 ? $cmp : strcmp((string) $a['display_name'], (string) $b['display_name']);
+        });
+
+        $groupMeta['total_member'] = max((int) ($groupMeta['total_member'] ?? 0), count($members));
+
+        return [
+            'group'   => $groupMeta,
+            'members' => $members,
+            'source'  => $source,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc danh sách UID Zalo của chủ shop / nhân viên nội bộ từ `settings_json`.
+     * INPUT: InboxChannel $channel. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    private function resolveOwnerUids(InboxChannel $channel): array
+    {
+        $raw = data_get($channel->settings_json, 'owner_zalo_uids', []);
+        if (is_string($raw)) {
+            $raw = preg_split('/[\s,;]+/', $raw) ?: [];
+        }
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn ($uid): string => trim((string) $uid), $raw),
+            static fn (string $uid): bool => $uid !== '',
+        )));
+    }
+
+    /**
      * CHỨC NĂNG: Chuẩn hóa URL đính kèm tương đối (`/storage/...`) thành URL đầy đủ `http(s)://...`
      * để `zca-bridge` tải được Buffer trên cả local lẫn VPS.
      * INPUT: string $rawUrl. OUTPUT: string.

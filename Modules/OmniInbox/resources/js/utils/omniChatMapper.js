@@ -210,6 +210,7 @@ export function mapOmniConversationToUi(conv) {
     channelHandle: channel.name || '',
     status: conv.status || 'open',
     aiMode: conv.ai_mode || 'ai_draft',
+    aiPausedUntil: conv.ai_paused_until || null,
     isAiPaused: Boolean(conv.is_ai_paused),
     pendingAiDraftText: conv.pending_ai_draft_text || '',
     pendingAiDraftMeta: conv.pending_ai_draft_meta_json || null,

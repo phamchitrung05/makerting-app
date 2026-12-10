@@ -29,6 +29,7 @@ import { useOmniChatContextMedia } from '../../composables/useOmniChatContextMed
 import OmniChatMediaPreviewDialog from '../dialogs/OmniChatMediaPreviewDialog.vue'
 import OmniChatContextInfoTab from '../tabs/OmniChatContextInfoTab.vue'
 import OmniChatContextMediaTab from '../tabs/OmniChatContextMediaTab.vue'
+import OmniChatContextMembersTab from '../tabs/OmniChatContextMembersTab.vue'
 
 const props = defineProps({
   conversation: {
@@ -88,6 +89,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  groupMembers: {
+    type: Object,
+    default: () => ({ group: null, members: [], total: 0, source: 'idle' }),
+  },
+  groupMembersLoading: {
+    type: Boolean,
+    default: false,
+  },
   savingMediaKey: {
     type: String,
     default: '',
@@ -127,6 +136,7 @@ const emit = defineEmits([
   'addNote',
   'deleteNote',
   'refreshMedia',
+  'refreshMembers',
   'openMediaPicker',
   'sendMedia',
   'saveInboundMedia',
@@ -135,6 +145,7 @@ const emit = defineEmits([
 const rightMainTab = ref('info')
 const infoTabRef = ref(null)
 const mediaTabRef = ref(null)
+const membersTabRef = ref(null)
 
 const {
   mediaOriginFilter,
@@ -150,8 +161,18 @@ const {
 })
 
 watch(
-  () => [rightMainTab.value, mediaOriginFilter.value, props.conversation?.id, props.mediaItems.length],
-  async ([, , newConvId], [, , oldConvId]) => {
+  () => [
+    rightMainTab.value,
+    mediaOriginFilter.value,
+    props.conversation?.id,
+    props.conversation?.isGroup,
+    props.mediaItems.length,
+    props.groupMembers?.members?.length || 0,
+  ],
+  async ([, , newConvId, newIsGroup], [, , oldConvId]) => {
+    if (!newIsGroup && rightMainTab.value === 'members')
+      rightMainTab.value = 'info'
+
     if (newConvId !== oldConvId) {
       infoTabRef.value?.resetTransientForms?.()
       resetMediaUiState()
@@ -160,6 +181,7 @@ watch(
     await nextTick()
     infoTabRef.value?.updateScroll?.()
     mediaTabRef.value?.updateScroll?.()
+    membersTabRef.value?.updateScroll?.()
   },
 )
 </script>
@@ -201,6 +223,27 @@ watch(
             class="ms-2"
           >
             {{ mediaCounts.all }}
+          </VChip>
+        </VTab>
+        <VTab
+          v-if="conversation?.isGroup"
+          value="members"
+        >
+          <VIcon
+            icon="tabler-users-group"
+            size="18"
+            class="me-2"
+          />
+          Thành viên
+          <VChip
+            v-if="Number(groupMembers?.total || groupMembers?.members?.length || 0) > 0"
+            size="x-small"
+            :color="rightMainTab === 'members' ? 'primary' : 'secondary'"
+            variant="tonal"
+            label
+            class="ms-2"
+          >
+            {{ groupMembers.total || groupMembers.members.length }}
           </VChip>
         </VTab>
       </VTabs>
@@ -261,6 +304,19 @@ watch(
             @preview-media="openMediaPreview"
             @save-inbound-media="val => emit('saveInboundMedia', val)"
             @send-media="val => emit('sendMedia', val)"
+          />
+        </VWindowItem>
+
+        <VWindowItem
+          v-if="conversation?.isGroup"
+          value="members"
+          class="omni-right-window-item"
+        >
+          <OmniChatContextMembersTab
+            ref="membersTabRef"
+            :group-members="groupMembers"
+            :loading="groupMembersLoading"
+            @refresh="emit('refreshMembers')"
           />
         </VWindowItem>
       </VWindow>

@@ -186,6 +186,15 @@ export function createBridgeApp(deps = {}) {
     }
   })
 
+  app.post('/sessions/:code/group-members', async (req, res, next) => {
+    try {
+      const result = await sessionManager.getGroupMembers(req.params.code, req.body?.group_id)
+      res.json(result)
+    } catch (err) {
+      next(err)
+    }
+  })
+
   app.use((err, _req, res, _next) => {
     if (err instanceof BridgeError) {
       res.status(err.statusCode).json({

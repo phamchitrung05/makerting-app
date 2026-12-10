@@ -864,6 +864,135 @@ export class ZaloSessionManager {
   }
 
   /**
+   * CHỨC NĂNG: Lấy đầy đủ danh sách thành viên trong nhóm Zalo kèm tên, avatar và vai trò nhóm.
+   * INPUT: channelCode (string), groupId (string).
+   * OUTPUT: Promise<{ ok: true, group: Object, members: Array<Object> }>.
+   */
+  async getGroupMembers(channelCode, groupId) {
+    const api = this.requireConnectedApi(channelCode)
+    const record = this.sessions.get(String(channelCode || '').trim())
+    const cleanGroupId = String(groupId || '').trim()
+    if (!cleanGroupId)
+      throw new BridgeError('Thiếu group_id để lấy danh sách thành viên.', 400, 'missing_group_id')
+
+    if (typeof api.getGroupInfo !== 'function')
+      throw new BridgeError('Phiên Zalo hiện tại không hỗ trợ getGroupInfo.', 501, 'unsupported_operation')
+
+    const res = await api.getGroupInfo(cleanGroupId)
+    const info = res?.gridInfoMap?.[cleanGroupId] || Object.values(res?.gridInfoMap || {})[0] || null
+    if (!info)
+      throw new BridgeError(`Không tìm thấy thông tin nhóm '${cleanGroupId}'.`, 404, 'group_not_found')
+
+    const creatorId = String(info?.creatorId || '').replace(/_0$/, '').trim()
+    const adminSet = new Set(
+      (Array.isArray(info?.adminIds) ? info.adminIds : [])
+        .map(id => String(id).replace(/_0$/, '').trim())
+        .filter(Boolean),
+    )
+
+    const currentMemMap = new Map()
+    if (Array.isArray(info?.currentMems)) {
+      for (const mem of info.currentMems) {
+        const uid = String(mem?.id || '').replace(/_0$/, '').trim()
+        if (!uid)
+          continue
+        currentMemMap.set(uid, {
+          name: String(mem?.dName || mem?.zaloName || '').trim() || null,
+          avatar: String(mem?.avatar || '').trim() || null,
+        })
+      }
+    }
+
+    const orderedIds = []
+    const seenIds = new Set()
+    const collectId = raw => {
+      const uid = String(raw || '').replace(/_0$/, '').trim()
+      if (!uid || seenIds.has(uid))
+        return
+      seenIds.add(uid)
+      orderedIds.push(uid)
+    }
+
+    for (const raw of Array.isArray(info?.memVerList) ? info.memVerList : [])
+      collectId(raw)
+    for (const raw of Array.isArray(info?.memberIds) ? info.memberIds : [])
+      collectId(raw)
+    for (const raw of Array.isArray(info?.adminIds) ? info.adminIds : [])
+      collectId(raw)
+    for (const uid of currentMemMap.keys())
+      collectId(uid)
+    if (creatorId)
+      collectId(creatorId)
+
+    const profileMap = new Map(currentMemMap)
+    if (orderedIds.length > 0 && typeof api.getGroupMembersInfo === 'function') {
+      const expiresAt = Date.now() + PROFILE_CACHE_TTL_MS
+      for (let i = 0; i < orderedIds.length; i += 50) {
+        const chunk = orderedIds.slice(i, i + 50)
+        try {
+          const membersRes = await api.getGroupMembersInfo(chunk)
+          const profiles = membersRes?.profiles || {}
+          for (const [rawKey, prof] of Object.entries(profiles)) {
+            if (!prof || typeof prof !== 'object')
+              continue
+            const uid = String(prof.id || rawKey).replace(/_0$/, '').trim()
+            if (!uid)
+              continue
+            const name = String(prof.displayName || prof.zaloName || '').trim() || null
+            const avatar = String(prof.avatar || '').trim() || null
+            profileMap.set(uid, { name, avatar })
+            if (record && (name || avatar))
+              record.userProfileCache.set(uid, { name, avatar, expiresAt })
+          }
+        } catch {
+          // Tiếp tục fallback với currentMems / userProfileCache nếu getGroupMembersInfo lỗi
+        }
+      }
+    }
+
+    const ownUid = String(record?.ownUid || '').trim()
+    const members = orderedIds.map(uid => {
+      const cached = profileMap.get(uid) || record?.userProfileCache?.get(uid) || null
+      const fallbackSelf = ownUid && uid === ownUid
+        ? { name: record?.displayName || null, avatar: record?.avatarUrl || null }
+        : null
+
+      const displayName = cached?.name || fallbackSelf?.name || `Thành viên ${uid.slice(-6)}`
+      const avatarUrl = cached?.avatar || fallbackSelf?.avatar || null
+
+      return {
+        uid,
+        display_name: displayName,
+        avatar_url: avatarUrl,
+        group_role: uid === creatorId ? 'creator' : (adminSet.has(uid) ? 'admin' : 'member'),
+        is_self: ownUid !== '' && uid === ownUid,
+      }
+    })
+
+    const groupName = String(info?.name || '').trim() || null
+    const groupAvatar = String(info?.fullAvt || info?.avt || info?.avatar || '').trim() || null
+
+    if (record && (groupName || groupAvatar)) {
+      record.groupInfoCache.set(cleanGroupId, {
+        name: groupName,
+        avatar: groupAvatar,
+        expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
+      })
+    }
+
+    return {
+      ok: true,
+      group: {
+        id: cleanGroupId,
+        name: groupName,
+        avatar_url: groupAvatar,
+        total_member: Number(info?.totalMember || members.length || 0),
+      },
+      members,
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Tra cứu tài khoản Zalo theo số điện thoại (`api.findUser`).
    * INPUT: channelCode (string), phoneNumber (string).
    * OUTPUT: Promise<{ ok: true, user: Object|null }>.

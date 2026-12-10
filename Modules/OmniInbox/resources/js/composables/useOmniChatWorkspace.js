@@ -291,10 +291,24 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
 
     selectedConversationId.value = id
     try {
-      await Promise.all([
+      const targetIsGroup = typeof convOrId === 'object'
+        ? Boolean(convOrId?.isGroup || convOrId?.threadType === 'group' || convOrId?.thread_type === 'group')
+        : Boolean(uiConversations.value.find(c => Number(c.id) === Number(id))?.isGroup)
+
+      const tasks = [
         store.fetchConversation(id, { ...opts, markSeen: shouldMarkSeen }),
         store.fetchConversationMedia(id, { silent: opts.silent, signal: opts.signal }),
-      ])
+      ]
+
+      if (targetIsGroup)
+        tasks.push(store.fetchConversationMembers(id, { silent: opts.silent, signal: opts.signal }))
+      else
+        store.resetConversationMembers()
+
+      await Promise.all(tasks)
+
+      if (!targetIsGroup && store.activeConversation?.id === Number(id) && store.activeConversation?.thread_type === 'group')
+        await store.fetchConversationMembers(id, { silent: true, signal: opts.signal })
     } catch (err) {
       if (!opts.silent)
         snackbar.error(firstErrorMessage(err) || 'Không tải được chi tiết hội thoại.')
@@ -329,6 +343,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
         selectedConversationId.value = null
         store.activeConversation = null
         store.resetConversationMedia()
+        store.resetConversationMembers()
 
         return
       }
@@ -659,6 +674,17 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   }
 
+  async function refreshConversationMembers() {
+    if (!selectedConv.value || !selectedConv.value.isGroup)
+      return
+
+    try {
+      await store.fetchConversationMembers(selectedConv.value.id)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không tải được danh sách thành viên nhóm.')
+    }
+  }
+
   function openMediaPicker(mode = 'attach') {
     if (!selectedConv.value)
       return
@@ -831,6 +857,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     deleteInternalNote,
     goToChannels,
     refreshConversationMedia,
+    refreshConversationMembers,
     openMediaPicker,
     onMediaPickerSelected,
     sendMediaFromTab,

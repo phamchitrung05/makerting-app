@@ -11,6 +11,7 @@ use Illuminate\Validation\Rule;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
+use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
@@ -640,6 +641,53 @@ class ConversationController extends Controller
             $this->serializeUpdatedConversation($request, $conversation, 'internal_note_updated'),
             'Đã xóa ghi chú nội bộ',
         );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy danh sách đầy đủ thành viên của cuộc hội thoại Nhóm (Group Chat).
+     * =====================================================================
+     */
+    public function members(
+        InboxConversation $conversation,
+        InboxDriverManager $drivers,
+    ): JsonResponse {
+        $conversation->loadMissing(['channel', 'contact']);
+        if ($conversation->thread_type !== 'group' || $conversation->channel === null) {
+            return BaseResponse::success([
+                'group'   => null,
+                'members' => [],
+                'total'   => 0,
+                'source'  => 'not_group',
+            ], 'Hội thoại hiện tại không phải nhóm chat');
+        }
+
+        $channel = $conversation->channel;
+        if ($drivers->supports((string) $channel->platform)) {
+            $driver = $drivers->forChannel($channel);
+            if (method_exists($driver, 'fetchGroupMembers')) {
+                $bundle = $driver->fetchGroupMembers($channel, $conversation);
+
+                return BaseResponse::success([
+                    'group'   => $bundle['group'] ?? null,
+                    'members' => $bundle['members'] ?? [],
+                    'total'   => count($bundle['members'] ?? []),
+                    'source'  => $bundle['source'] ?? 'live',
+                ], 'Tải danh sách thành viên nhóm thành công');
+            }
+        }
+
+        return BaseResponse::success([
+            'group'   => [
+                'id'           => $conversation->contact?->external_user_id,
+                'name'         => $conversation->contact?->display_name,
+                'avatar_url'   => $conversation->contact?->avatar_url,
+                'total_member' => 0,
+            ],
+            'members' => [],
+            'total'   => 0,
+            'source'  => 'unsupported',
+        ], 'Kênh chưa hỗ trợ lấy danh sách thành viên nhóm');
     }
 
     /**

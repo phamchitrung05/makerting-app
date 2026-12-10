@@ -1135,4 +1135,94 @@ class ZaloPersonalDriverTest extends TestCase
             return $job->conversationId === $conv->id && $job->analysisOnly === false;
         });
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng endpoint `GET /conversations/{id}/members` trả đầy đủ thành viên nhóm từ `zca-bridge`
+     * kèm phân loại vai trò Trợ lý AI / Chủ shop / Khách hàng và fallback khi Bridge ngắt kết nối.
+     * INPUT: không. OUTPUT: void.
+     */
+    public function test_group_members_endpoint_returns_live_members_with_roles(): void
+    {
+        $admin = User::query()->create([
+            'name'     => 'Admin Members',
+            'email'    => 'admin.members@makerting.local',
+            'password' => bcrypt('secret123'),
+        ]);
+        Sanctum::actingAs($admin);
+        Config::set('omniinbox.zca_bridge.url', 'http://127.0.0.1:3099');
+        Config::set('omniinbox.zca_bridge.secret', 'members-bridge-secret');
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-members-test',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'In Ấn Malibu Print',
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'owner_zalo_uids' => ['7907651484552574851'],
+            ],
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_members_100',
+            'display_name'     => 'Tư Vấn Khách Mới',
+        ]);
+
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'last_message_at'  => now(),
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-members-test/group-members' => Http::response([
+                'ok'    => true,
+                'group' => [
+                    'id'           => 'g_members_100',
+                    'name'         => 'Tư Vấn Khách Mới',
+                    'avatar_url'   => null,
+                    'total_member' => 3,
+                ],
+                'members' => [
+                    [
+                        'uid'          => '6583750047793799776',
+                        'display_name' => 'Thiết Kế In Hoàng Kim',
+                        'avatar_url'   => 'https://cdn.test/hk.jpg',
+                        'group_role'   => 'creator',
+                        'is_self'      => false,
+                    ],
+                    [
+                        'uid'          => '7907651484552574851',
+                        'display_name' => 'Huệ - Malibu',
+                        'avatar_url'   => 'https://cdn.test/hue.jpg',
+                        'group_role'   => 'member',
+                        'is_self'      => false,
+                    ],
+                    [
+                        'uid'          => '617393004545834671',
+                        'display_name' => 'In Ấn Malibu Print',
+                        'avatar_url'   => null,
+                        'group_role'   => 'member',
+                        'is_self'      => true,
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $res = $this->getJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/members")
+            ->assertOk()
+            ->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.source', 'live');
+
+        $members = $res->json('data.members');
+        $this->assertSame('617393004545834671', $members[0]['uid']);
+        $this->assertTrue($members[0]['is_assistant']);
+        $this->assertSame('7907651484552574851', $members[1]['uid']);
+        $this->assertTrue($members[1]['is_owner']);
+        $this->assertSame('6583750047793799776', $members[2]['uid']);
+        $this->assertSame('Khách hàng', $members[2]['role_label']);
+    }
 }

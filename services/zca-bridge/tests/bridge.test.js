@@ -65,9 +65,28 @@ function createFakeZaloApi({ ownId = '999000111', displayName = 'Trợ lý Malib
           [groupId]: {
             name: groupName,
             fullAvt: 'https://cdn.example.test/group-avatar.png',
+            creatorId: 'u_owner_1',
+            memVerList: ['u_owner_1_0', 'u_cus_1_0', `${ownId}_0`],
+            totalMember: 3,
           },
         },
       }
+    },
+    getGroupMembersInfo: async ids => {
+      const list = Array.isArray(ids) ? ids : [ids]
+      const profiles = {}
+      for (const rawId of list) {
+        const uid = String(rawId).replace(/_0$/, '')
+        if (uid === 'u_owner_1') {
+          profiles[uid] = { id: uid, displayName: 'Chủ Shop', avatar: 'https://cdn.example.test/owner-avatar.png' }
+        } else if (uid === ownId) {
+          profiles[uid] = { id: uid, displayName, avatar: 'https://cdn.example.test/bot-avatar.png' }
+        } else {
+          profiles[uid] = { id: uid, displayName: 'Chị Lan', avatar: 'https://cdn.example.test/lan-avatar.png' }
+        }
+      }
+
+      return { profiles, unchangeds_profile: [] }
     },
     getUserInfo: async userId => {
       calls.getUserInfo.push(userId)
@@ -366,6 +385,17 @@ test('HTTP Bridge API: auth, QR login, bàn giao credentials 1 lần, webhook HM
     })).json()
     assert.equal(profileRes.ok, true)
     assert.equal(profileRes.profile.avatar_url, 'https://cdn.example.test/lan-avatar.png')
+
+    const groupMembersRes = await (await fetch(`${base}/sessions/zalo-bot-1/group-members`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ group_id: 'g_888999' }),
+    })).json()
+    assert.equal(groupMembersRes.ok, true)
+    assert.equal(groupMembersRes.group.total_member, 3)
+    assert.equal(groupMembersRes.members.length, 3)
+    assert.equal(groupMembersRes.members.some(m => m.uid === 'u_cus_1' && m.display_name === 'Chị Lan'), true)
+    assert.equal(groupMembersRes.members.some(m => m.uid === '999000111' && m.is_self === true), true)
     const sendRes = await (await fetch(`${base}/sessions/zalo-bot-1/send`, {
       method: 'POST',
       headers: authHeaders,

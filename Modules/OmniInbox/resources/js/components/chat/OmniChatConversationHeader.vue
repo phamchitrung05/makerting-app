@@ -16,7 +16,9 @@
   =====================================================================
 -->
 <script setup>
-defineProps({
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+
+const props = defineProps({
   conversation: {
     type: Object,
     required: true,
@@ -24,6 +26,84 @@ defineProps({
 })
 
 const emit = defineEmits(['updateStatus', 'updateAiMode', 'switchChannel'])
+
+const nowMs = ref(Date.now())
+let countdownTimer = null
+
+onMounted(() => {
+  countdownTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
+})
+
+onBeforeUnmount(() => {
+  if (countdownTimer)
+    clearInterval(countdownTimer)
+})
+
+function formatAiCountdown(totalSeconds) {
+  const sec = Math.max(0, Math.floor(totalSeconds))
+  const hours = Math.floor(sec / 3600)
+  const mins = Math.floor((sec % 3600) / 60)
+  const secs = sec % 60
+  const pad = n => String(n).padStart(2, '0')
+
+  return hours > 0
+    ? `${hours}:${pad(mins)}:${pad(secs)}`
+    : `${pad(mins)}:${pad(secs)}`
+}
+
+const aiCountdownSeconds = computed(() => {
+  const iso = props.conversation?.aiPausedUntil
+  if (!iso)
+    return 0
+
+  const targetMs = Date.parse(iso)
+  if (!Number.isFinite(targetMs))
+    return 0
+
+  return Math.max(0, Math.ceil((targetMs - nowMs.value) / 1000))
+})
+
+const aiRuntimeChip = computed(() => {
+  const aiMode = props.conversation?.aiMode || 'ai_draft'
+
+  if (aiMode === 'human_takeover') {
+    return {
+      label: 'AI đang tắt',
+      color: 'secondary',
+      icon: 'tabler-user-check',
+      tooltip: 'Nhân viên đang trực tiếp tiếp quản — AI không tự trả lời.',
+    }
+  }
+
+  if (aiCountdownSeconds.value > 0) {
+    const formatted = formatAiCountdown(aiCountdownSeconds.value)
+
+    return {
+      label: `AI chờ · ${formatted}`,
+      color: 'warning',
+      icon: 'tabler-hourglass',
+      tooltip: `AI đang tạm dừng nhường nhân viên / chủ shop. Tự bật lại sau ${formatted}.`,
+    }
+  }
+
+  if (aiMode === 'ai_auto') {
+    return {
+      label: 'AI đang chạy',
+      color: 'success',
+      icon: 'tabler-robot',
+      tooltip: 'AI đang hoạt động và tự động phản hồi khách.',
+    }
+  }
+
+  return {
+    label: 'AI soạn nháp',
+    color: 'info',
+    icon: 'tabler-wand',
+    tooltip: 'AI đang bật chế độ soạn nháp chờ nhân viên duyệt.',
+  }
+})
 
 const statusOptions = [
   { value: 'open', label: 'Đang xử lý', color: 'success' },
@@ -121,7 +201,23 @@ function onSwitchChannel(channelThread, currentId) {
         </div>
       </div>
 
-      <div class="d-flex align-center gap-1">
+      <div class="d-flex align-center flex-wrap gap-2">
+        <VChip
+          size="small"
+          :color="aiRuntimeChip.color"
+          variant="tonal"
+          label
+          :prepend-icon="aiRuntimeChip.icon"
+        >
+          {{ aiRuntimeChip.label }}
+          <VTooltip
+            activator="parent"
+            location="bottom"
+          >
+            {{ aiRuntimeChip.tooltip }}
+          </VTooltip>
+        </VChip>
+
         <VMenu>
           <template #activator="{ props: menuProps }">
             <VChip

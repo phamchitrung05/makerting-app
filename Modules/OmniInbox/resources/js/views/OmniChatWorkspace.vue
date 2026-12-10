@@ -75,6 +75,7 @@ const {
   deleteInternalNote,
   goToChannels,
   refreshConversationMedia,
+  refreshConversationMembers,
   openMediaPicker,
   onMediaPickerSelected,
   sendMediaFromTab,
@@ -156,6 +157,8 @@ const {
             :media-items="store.conversationMedia.items"
             :media-counts="store.conversationMedia.counts"
             :media-loading="store.conversationMediaLoading"
+            :group-members="store.conversationMembers"
+            :group-members-loading="store.conversationMembersLoading"
             :saving-media-key="store.savingInboundMediaKey"
             :sending="store.sending"
             :marking-seen="store.markingSeen"
@@ -174,6 +177,7 @@ const {
             @add-note="addInternalNote"
             @delete-note="deleteInternalNote"
             @refresh-media="refreshConversationMedia"
+            @refresh-members="refreshConversationMembers"
             @open-media-picker="openMediaPicker('attach')"
             @send-media="sendMediaFromTab"
             @save-inbound-media="saveInboundMediaItem"

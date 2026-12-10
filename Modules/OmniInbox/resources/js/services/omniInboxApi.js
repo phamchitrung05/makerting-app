@@ -335,6 +335,17 @@ export const omniInboxApi = {
   },
 
   /**
+   * CHỨC NĂNG: Lấy đầy đủ danh sách thành viên trong nhóm chat (`thread_type === 'group'`).
+   * INPUT: conversationId (number), opts ({ signal?: AbortSignal }).
+   * OUTPUT: Promise<{ group: Object|null, members: Array, total: number, source: string }>.
+   */
+  listConversationMembers(conversationId, opts = {}) {
+    return $api(`${BASE}/conversations/${conversationId}/members`, {
+      signal: opts.signal,
+    })
+  },
+
+  /**
    * CHỨC NĂNG: Gắn một MediaAsset vào hội thoại theo slot (`ai_design` | `sent` | `customer`).
    * INPUT: conversationId (number), payload ({ media_asset_id: number, slot?: string }).
    * OUTPUT: Promise<{ items: Array, counts: Object }>.

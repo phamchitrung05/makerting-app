@@ -86,6 +86,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('conversations.messages.retry');
     Route::get('conversations/{conversation}/media', [ConversationController::class, 'mediaIndex'])
         ->name('conversations.media.index');
+    Route::get('conversations/{conversation}/members', [ConversationController::class, 'members'])
+        ->name('conversations.members');
     Route::post('conversations/{conversation}/media/attach', [ConversationController::class, 'attachMedia'])
         ->name('conversations.media.attach');
     Route::post('conversations/{conversation}/media/save-inbound', [ConversationController::class, 'saveInboundMedia'])

@@ -52,6 +52,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return { items: [], counts: { all: 0, ai: 0, staff: 0, customer: 0 } }
   }
 
+  function emptyConversationMembers() {
+    return { group: null, members: [], total: 0, source: 'idle' }
+  }
+
   const conversationsLoading = ref(false)
   const activeConversation = ref(null)
   const activeLoading = ref(false)
@@ -66,11 +70,21 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   let mediaRequestSeq = 0
   const conversationMediaLoading = ref(false)
   const savingInboundMediaKey = ref('')
+  const conversationMembers = ref(emptyConversationMembers())
+  const activeMembersConversationId = ref(null)
+  let membersRequestSeq = 0
+  const conversationMembersLoading = ref(false)
 
   function resetConversationMedia() {
     mediaRequestSeq++
     activeMediaConversationId.value = null
     conversationMedia.value = emptyConversationMedia()
+  }
+
+  function resetConversationMembers() {
+    membersRequestSeq++
+    activeMembersConversationId.value = null
+    conversationMembers.value = emptyConversationMembers()
   }
 
   /**
@@ -712,6 +726,51 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Tải danh sách toàn bộ thành viên nhóm chat (chống race condition khi chuyển hội thoại).
+   * INPUT: conversationId (number), opts ({ silent?: boolean, signal?: AbortSignal }).
+   * OUTPUT: Promise<{ group: Object|null, members: Array, total: number, source: string }>.
+   */
+  async function fetchConversationMembers(conversationId, opts = {}) {
+    const targetId = Number(conversationId || 0)
+    if (!targetId) {
+      resetConversationMembers()
+
+      return conversationMembers.value
+    }
+
+    const switchingConversation = activeMembersConversationId.value !== targetId
+
+    activeMembersConversationId.value = targetId
+
+    const reqSeq = ++membersRequestSeq
+
+    if (switchingConversation)
+      conversationMembers.value = emptyConversationMembers()
+
+    if (!opts.silent)
+      conversationMembersLoading.value = true
+
+    try {
+      const res = await omniInboxApi.listConversationMembers(targetId, { signal: opts.signal })
+      if (reqSeq === membersRequestSeq && activeMembersConversationId.value === targetId) {
+        const membersList = Array.isArray(res?.members) ? res.members : []
+
+        conversationMembers.value = {
+          group: res?.group || null,
+          members: membersList,
+          total: Number(res?.total ?? res?.group?.total_member ?? membersList.length),
+          source: res?.source || 'live',
+        }
+      }
+
+      return conversationMembers.value
+    } finally {
+      if (!opts.silent && reqSeq === membersRequestSeq)
+        conversationMembersLoading.value = false
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Tải danh sách toàn bộ media/ảnh thuộc hội thoại đang mở.
    * Sử dụng request sequence + `activeMediaConversationId` để tránh race condition
    * khi gọi song song với `fetchConversation()` lúc chuyển giữa 2 hội thoại khác nhau.
@@ -817,6 +876,8 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     conversationMedia,
     conversationMediaLoading,
     savingInboundMediaKey,
+    conversationMembers,
+    conversationMembersLoading,
     fetchOptions,
     fetchChannels,
     setSelectedChannelId,
@@ -848,6 +909,8 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     deleteInternalNote,
     fetchConversationMedia,
     resetConversationMedia,
+    fetchConversationMembers,
+    resetConversationMembers,
     attachConversationMedia,
     saveInboundConversationMedia,
     applyRealtimeEvent,

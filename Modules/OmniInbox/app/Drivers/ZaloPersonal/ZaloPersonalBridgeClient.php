@@ -177,6 +177,19 @@ class ZaloPersonalBridgeClient
     }
 
     /**
+     * CHỨC NĂNG: Lấy đầy đủ danh sách thành viên nhóm Zalo thông qua `zca-bridge`.
+     * INPUT: InboxChannel $channel, string $groupId. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public function getGroupMembers(InboxChannel $channel, string $groupId): array
+    {
+        return $this->postJson($channel, "/sessions/{$this->encodeCode($channel)}/group-members", [
+            'group_id' => $groupId,
+        ]);
+    }
+
+    /**
      * CHỨC NĂNG: Thực hiện HTTP POST JSON kèm `X-Bridge-Secret` và chuẩn hóa lỗi trả về.
      * INPUT: InboxChannel $channel, string $path, array<string, mixed> $body.
      * OUTPUT: array<string, mixed>. EXCEPTION: RuntimeException.
