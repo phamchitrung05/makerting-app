@@ -269,6 +269,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       if (!items.length) {
         selectedConversationId.value = null
         store.activeConversation = null
+        store.resetConversationMedia()
 
         return
       }
