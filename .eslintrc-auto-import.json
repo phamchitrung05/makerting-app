@@ -479,6 +479,19 @@
     "useSiteDateFormat": true,
     "mapLinkedThreadToUi": true,
     "formatOmniWindowRange": true,
-    "useProductStore": true
+    "useProductStore": true,
+    "SEO_DESC_MAX": true,
+    "SEO_DESC_MIN": true,
+    "SEO_TITLE_MAX": true,
+    "SEO_TITLE_MIN": true,
+    "buildSeoAuditChecks": true,
+    "computeSeoScoreMeta": true,
+    "createBlankSeoMeta": true,
+    "formatRobotsDirective": true,
+    "normalizeOgImageId": true,
+    "resolveSeoLengthMeta": true,
+    "SEO_OG_DESC_MAX": true,
+    "SEO_OG_TITLE_MAX": true,
+    "buildStaticSchemaPreview": true
   }
 }

@@ -23,7 +23,8 @@ import { useMediaAssetStore } from '../stores/mediaAsset'
 
 const props = defineProps({
   modelValue: { type: [Number, String], default: null },
-  slot: { type: String, required: true },
+  slot: { type: String, default: '' },
+  slotName: { type: String, default: '' },
   label: { type: String, default: '' },
   allowedKinds: { type: Array, default: () => [] },
   channelGroupId: { type: [Number, String], default: null },
@@ -35,9 +36,10 @@ const emit = defineEmits(['update:modelValue', 'select'])
 const store = useMediaAssetStore()
 const picker = ref(null)
 const current = ref(null) // asset object đang hiển thị
+const resolvedSlot = computed(() => props.slotName || props.slot)
 
 /* Slot metadata (cho allowedKinds mặc định). */
-const slotInfo = computed(() => store.slotInfo(props.slot))
+const slotInfo = computed(() => store.slotInfo(resolvedSlot.value))
 
 const effectiveKinds = computed(() =>
   props.allowedKinds.length ? props.allowedKinds : (slotInfo.value?.allowedKinds || []),
@@ -172,7 +174,7 @@ function clear() {
 
     <MediaPickerDialog
       ref="picker"
-      :slot-prop="slot"
+      :slot-prop="resolvedSlot"
       :model-value="modelValue"
       :allowed-kinds="effectiveKinds"
       :channel-group-id="channelGroupId"

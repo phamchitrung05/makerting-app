@@ -4,7 +4,7 @@
   =====================================================================
 
   Tuân thủ bố cục chuẩn Vuexy 2 cột (`md="8"` / `md="4"`):
-  - Cột chính (`md="8"`): `ProductInfoCard` (4 tab: Thông tin sản phẩm, Mô tả sản phẩm, Giá bán, Cấu hình SEO), `ProductVariantsCard` (Biến thể).
+  - Cột chính (`md="8"`): `ProductInfoCard` (3 tab: Thông tin sản phẩm, Mô tả sản phẩm, Giá bán), `ProductVariantsCard` (Biến thể), `SeoMetaCard` (Tối ưu SEO — panel riêng nằm dưới Biến thể).
   - Cột phụ (`md="4"`): `ProductSidebarCard` (`section="status"` — Trạng thái & Hiển thị ở trên đầu), `ProductMediaCard` (2 tab: Ảnh đại diện & Gallery), `ProductSidebarCard` (`section="taxonomy"` — Phân loại sản phẩm).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
@@ -21,6 +21,9 @@
 <script setup>
 /* eslint-disable camelcase */
 import { reactive, ref, watch } from 'vue'
+import { useSlugField } from '@modules/Core/resources/js/composables/useSlugField'
+// eslint-disable-next-line case-police/string-check
+import SeoMetaCard from '@modules/Seo/resources/js/components/SeoMetaCard.vue'
 import { createDefaultProductForm } from '../data/productStaticData'
 import ProductInfoCard from './ProductInfoCard.vue'
 import ProductMediaCard from './ProductMediaCard.vue'
@@ -42,13 +45,38 @@ defineOptions({ name: 'ProductForm' })
 const formRef = ref(null)
 const form = reactive(createDefaultProductForm())
 
+const {
+  slugSuggesting,
+  slugAvailable,
+  slugTakenBy,
+  onSlugInput,
+  onSourceBlur: onNameBlur,
+  onSlugBlur,
+  syncInitialSlug,
+  resetSlugState,
+  ensureValidSlug,
+} = useSlugField({
+  sluggableType: 'product',
+  sluggableId: () => (props.mode === 'edit' ? (props.initialData?.id ?? null) : null),
+  slug: {
+    get: () => form.slug,
+    set: value => {
+      form.slug = value
+    },
+  },
+  source: () => form.name,
+})
+
 /**
  * CHỨC NĂNG: Nạp dữ liệu chi tiết sản phẩm từ API vào `form` cục bộ.
  * INPUT: data (Object|null). OUTPUT: void.
  */
 function hydrateFromInitial(data) {
-  if (!data)
+  if (!data) {
+    resetSlugState()
+
     return
+  }
 
   const defaults = createDefaultProductForm()
 
@@ -88,6 +116,8 @@ function hydrateFromInitial(data) {
     ...defaults.seo,
     ...(data.seo && typeof data.seo === 'object' ? data.seo : {}),
   }
+
+  syncInitialSlug({ slugValue: form.slug, sourceValue: form.name })
 }
 
 watch(
@@ -172,6 +202,8 @@ async function handleSubmit() {
   if (result && !result.valid)
     return
 
+  await ensureValidSlug(form.name)
+
   emit('submit', buildPayload())
 }
 
@@ -190,8 +222,15 @@ defineExpose({ submit: handleSubmit })
       >
         <ProductInfoCard
           v-model:form="form"
+          :mode="props.mode"
           :errors="props.errors"
           :disabled="props.saving"
+          :slug-suggesting="slugSuggesting"
+          :slug-available="slugAvailable"
+          :slug-taken-by="slugTakenBy"
+          @name-blur="onNameBlur"
+          @slug-input="onSlugInput"
+          @slug-blur="onSlugBlur"
         />
 
         <ProductVariantsCard
@@ -199,6 +238,8 @@ defineExpose({ submit: handleSubmit })
           :errors="props.errors"
           :disabled="props.saving"
         />
+
+        <SeoMetaCard />
 
         <slot name="extra-left" />
       </VCol>

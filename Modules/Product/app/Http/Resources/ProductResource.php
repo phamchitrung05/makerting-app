@@ -7,6 +7,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
 
 /**
  * =====================================================================
@@ -68,6 +69,13 @@ class ProductResource extends JsonResource
             ->values();
 
         $seoMeta = $this->resource->relationLoaded('seoMetadata') ? $this->seoMetadata : null;
+        $seoResolved = (
+            $this->resource->relationLoaded('seoMetadata')
+            && interface_exists(SeoMetadataServiceContract::class)
+            && app()->bound(SeoMetadataServiceContract::class)
+        )
+            ? app(SeoMetadataServiceContract::class)->resolve($this->resource)
+            : null;
         $variants = $this->resource->relationLoaded('variants')
             ? $this->variants
             : $this->variants()->get();
@@ -131,7 +139,9 @@ class ProductResource extends JsonResource
                 'og_title'        => $seoMeta->og_title,
                 'og_description'  => $seoMeta->og_description,
                 'og_image_id'     => $seoMeta->og_image_id ? (int) $seoMeta->og_image_id : null,
+                'schema_org_json' => $seoMeta->schema_org_json,
             ] : null,
+            'seo_resolved'       => $seoResolved,
             'created_at'         => $this->created_at?->toIso8601String(),
             'updated_at'         => $this->updated_at?->toIso8601String(),
         ];

@@ -21,6 +21,12 @@ declare global {
   const OMNI_OUTCOME_TO_STATUS: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']
   const OMNI_STATUS_TO_OUTCOME: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']
   const PROFILE_STATUS_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']
+  const SEO_DESC_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MAX']
+  const SEO_DESC_MIN: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MIN']
+  const SEO_OG_DESC_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_DESC_MAX']
+  const SEO_OG_TITLE_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_TITLE_MAX']
+  const SEO_TITLE_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_TITLE_MAX']
+  const SEO_TITLE_MIN: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_TITLE_MIN']
   const TASK_CATEGORY_META_MAP: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']
   const TASK_GAUGE_TICKS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']
   const TASK_LOG_SORT_OPTIONS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_LOG_SORT_OPTIONS']
@@ -39,11 +45,14 @@ declare global {
   const buildClientPromptPreview: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']
   const buildDuplicateStylePayload: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']
   const buildEvidenceMap: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']
+  const buildSeoAuditChecks: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildSeoAuditChecks']
+  const buildStaticSchemaPreview: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildStaticSchemaPreview']
   const buildTaskLifecycleSteps: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']
   const buildTaskLogs: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']
   const buildTaskStatCards: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']
   const canCancelTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']
   const computeRadarChartData: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']
+  const computeSeoScoreMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['computeSeoScoreMeta']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
@@ -55,6 +64,7 @@ declare global {
   const controlledComputed: typeof import('@vueuse/core')['controlledComputed']
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
   const createApp: typeof import('vue')['createApp']
+  const createBlankSeoMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['createBlankSeoMeta']
   const createEmptyDna: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']
   const createEventHook: typeof import('@vueuse/core')['createEventHook']
   const createGenericProjection: typeof import('@vueuse/math')['createGenericProjection']
@@ -101,6 +111,7 @@ declare global {
   const formatOmniMediaSize: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']
   const formatOmniShortTime: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniShortTime']
   const formatOmniWindowRange: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniWindowRange']
+  const formatRobotsDirective: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['formatRobotsDirective']
   const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
   const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
   const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
@@ -154,6 +165,7 @@ declare global {
   const markRaw: typeof import('vue')['markRaw']
   const mergeRuleEdits: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['mergeRuleEdits']
   const nextTick: typeof import('vue')['nextTick']
+  const normalizeOgImageId: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeOgImageId']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
   const omniMediaOriginColor: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']
   const omniMediaOriginLabel: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginLabel']
@@ -209,6 +221,7 @@ declare global {
   const resolveOmniSlaMeta: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['resolveOmniSlaMeta']
   const resolvePlatformVisual: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
+  const resolveSeoLengthMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['resolveSeoLengthMeta']
   const resolveSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
@@ -499,6 +512,12 @@ declare module 'vue' {
     readonly OMNI_OUTCOME_TO_STATUS: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']>
     readonly OMNI_STATUS_TO_OUTCOME: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']>
     readonly PROFILE_STATUS_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']>
+    readonly SEO_DESC_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MAX']>
+    readonly SEO_DESC_MIN: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MIN']>
+    readonly SEO_OG_DESC_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_DESC_MAX']>
+    readonly SEO_OG_TITLE_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_TITLE_MAX']>
+    readonly SEO_TITLE_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_TITLE_MAX']>
+    readonly SEO_TITLE_MIN: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_TITLE_MIN']>
     readonly TASK_CATEGORY_META_MAP: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_CATEGORY_META_MAP']>
     readonly TASK_GAUGE_TICKS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_GAUGE_TICKS']>
     readonly TASK_LOG_SORT_OPTIONS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_LOG_SORT_OPTIONS']>
@@ -517,11 +536,14 @@ declare module 'vue' {
     readonly buildClientPromptPreview: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']>
     readonly buildDuplicateStylePayload: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']>
     readonly buildEvidenceMap: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']>
+    readonly buildSeoAuditChecks: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildSeoAuditChecks']>
+    readonly buildStaticSchemaPreview: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildStaticSchemaPreview']>
     readonly buildTaskLifecycleSteps: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']>
     readonly buildTaskLogs: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']>
     readonly buildTaskStatCards: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']>
     readonly canCancelTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']>
     readonly computeRadarChartData: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']>
+    readonly computeSeoScoreMeta: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['computeSeoScoreMeta']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
     readonly computedEager: UnwrapRef<typeof import('@vueuse/core')['computedEager']>
@@ -684,6 +706,7 @@ declare module 'vue' {
     readonly resolveOmniSlaMeta: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['resolveOmniSlaMeta']>
     readonly resolvePlatformVisual: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
+    readonly resolveSeoLengthMeta: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['resolveSeoLengthMeta']>
     readonly resolveSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>

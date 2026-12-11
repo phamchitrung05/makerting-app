@@ -242,4 +242,45 @@ class Product extends Model
 
         return $this->description ? mb_substr(strip_tags($this->description), 0, 160) : null;
     }
+
+    /**
+     * CHỨC NĂNG: Đường dẫn Canonical chuẩn của Product (`/product/<slug>`) cho `SeoMetadataService`.
+     * INPUT: không. OUTPUT: ?string.
+     */
+    public function seoCanonicalPath(): ?string
+    {
+        $slug = trim((string) ($this->slug?->slug ?? ''));
+
+        return $slug !== '' ? "product/{$slug}" : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Sinh Schema.org JSON-LD `@type: Product` chuẩn Google Rich Results.
+     * INPUT: ?string $canonical, ?string $imageUrl, ?string $description.
+     * OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public function toSeoSchemaOrg(?string $canonical = null, ?string $imageUrl = null, ?string $description = null): array
+    {
+        $availability = ($this->stock_qty === null || (int) $this->stock_qty > 0)
+            ? 'https://schema.org/InStock'
+            : 'https://schema.org/OutOfStock';
+
+        return array_filter([
+            '@context'    => 'https://schema.org',
+            '@type'       => 'Product',
+            'name'        => $this->name,
+            'sku'         => $this->sku ?: null,
+            'description' => $description ?: $this->seo_excerpt,
+            'image'       => $imageUrl ? [$imageUrl] : null,
+            'url'         => $canonical ?: null,
+            'offers'      => [
+                '@type'         => 'Offer',
+                'priceCurrency' => 'VND',
+                'price'         => (float) $this->price,
+                'availability'  => $availability,
+            ],
+        ], static fn ($value): bool => $value !== null && $value !== '');
+    }
 }

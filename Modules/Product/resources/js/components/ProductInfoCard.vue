@@ -1,17 +1,16 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Khối thông tin sản phẩm 4 tab (`Thông tin sản phẩm`,
-  `Mô tả sản phẩm`, `Giá bán`, `Cấu hình SEO`).
+  CHỨC NĂNG FILE: Khối thông tin sản phẩm 3 tab (`Thông tin sản phẩm`,
+  `Mô tả sản phẩm`, `Giá bán`).
   =====================================================================
 
   Hiển thị ở cột chính (`md="8"`) trong màn hình Tạo mới / Chỉnh sửa sản phẩm:
   - Tab 1 (`general`): Tên sản phẩm, Mã SKU, Slug, Mô tả ngắn.
   - Tab 2 (`description`): Giới thiệu chi tiết sản phẩm & Lưu ý tư vấn cho AI/Sales.
-  - Tab 3 (`pricing`): Giá bán, Giá gốc so sánh, Đơn vị tính, MOQ, Tồn kho.
-  - Tab 4 (`seo`): Cấu hình SEO & Meta (`SeoMetaCard` chế độ `embedded`).
+  - Tab 3 (`pricing`): Giá bán, Đơn vị tính, Tồn kho.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - hasGeneralError / hasDescriptionError / hasPricingError / hasSeoError (computed): phát hiện tab đang có lỗi validation backend để hiển thị cảnh báo.
+  - hasGeneralError / hasDescriptionError / hasPricingError (computed): phát hiện tab đang có lỗi validation backend để hiển thị cảnh báo.
   - watch(() => props.errors): tự động chuyển sang tab đầu tiên có lỗi.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -22,13 +21,19 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, shallowRef, watch } from 'vue'
-import SeoMetaCard from '@modules/Seo/resources/js/components/SeoMetaCard.vue'
+import SlugField from '@modules/Core/resources/js/components/SlugField.vue'
 import { PRODUCT_UNIT_SUGGESTIONS } from '../data/productStaticData'
 
 const props = defineProps({
+  mode: { type: String, default: 'create' },
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
+  slugSuggesting: { type: Boolean, default: false },
+  slugAvailable: { type: [Boolean, null], default: null },
+  slugTakenBy: { type: [String, null], default: null },
 })
+
+const emit = defineEmits(['nameBlur', 'slugInput', 'slugBlur'])
 
 const form = defineModel('form', { type: Object, required: true })
 
@@ -46,15 +51,8 @@ const hasDescriptionError = computed(() => Boolean(
 
 const hasPricingError = computed(() => Boolean(
   props.errors?.price
-  || props.errors?.compare_at_price
   || props.errors?.unit
-  || props.errors?.min_order_qty
   || props.errors?.stock_qty,
-))
-
-const hasSeoError = computed(() => Boolean(
-  props.errors?.seo
-  || Object.keys(props.errors || {}).some(key => key.startsWith('seo.')),
 ))
 
 watch(
@@ -66,8 +64,6 @@ watch(
       activeTab.value = 'description'
     else if (hasPricingError.value)
       activeTab.value = 'pricing'
-    else if (hasSeoError.value)
-      activeTab.value = 'seo'
   },
   { deep: true },
 )
@@ -126,22 +122,6 @@ watch(
           class="ms-2"
         />
       </VTab>
-
-      <VTab value="seo">
-        <VIcon
-          icon="tabler-seo"
-          size="18"
-          class="me-2"
-        />
-        <span>Cấu hình SEO</span>
-        <VIcon
-          v-if="hasSeoError"
-          icon="tabler-alert-circle"
-          size="16"
-          color="error"
-          class="ms-2"
-        />
-      </VTab>
     </VTabs>
 
     <VDivider />
@@ -169,6 +149,7 @@ watch(
                 :disabled="disabled"
                 :rules="[v => !!(v && v.trim()) || 'Vui lòng nhập tên sản phẩm']"
                 :error-messages="errors.name"
+                @blur="emit('nameBlur')"
               />
             </VCol>
 
@@ -187,14 +168,23 @@ watch(
             </VCol>
 
             <VCol cols="12">
-              <AppTextField
+              <SlugField
                 v-model="form.slug"
                 label="Đường dẫn tĩnh (Slug)"
-                placeholder="Để trống để hệ thống tự tạo từ tên sản phẩm"
-                prepend-inner-icon="tabler-link"
+                placeholder="hop-giay-ivory-dung-my-pham"
+                :hint="mode === 'edit'
+                  ? 'Giữ nguyên slug hiện tại để không gãy liên kết; chỉnh trực tiếp nếu muốn đổi.'
+                  : 'Bỏ trống hoặc nhập tên xong rời ô để tự gợi ý; chỉnh trực tiếp sẽ giữ nguyên slug bạn nhập.'"
+                persistent-hint
+                sluggable-type="product"
+                :suggesting="slugSuggesting"
+                :available="slugAvailable"
+                :taken-by="slugTakenBy"
                 maxlength="191"
                 :disabled="disabled"
                 :error-messages="errors.slug"
+                @update:model-value="v => emit('slugInput', v)"
+                @request-suggest="emit('slugBlur')"
               />
             </VCol>
 
@@ -259,7 +249,7 @@ watch(
           <VRow>
             <VCol
               cols="12"
-              sm="6"
+              sm="4"
             >
               <AppTextField
                 v-model.number="form.price"
@@ -271,23 +261,6 @@ watch(
                 prepend-inner-icon="tabler-currency-dong"
                 :disabled="disabled"
                 :error-messages="errors.price"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              sm="6"
-            >
-              <AppTextField
-                v-model="form.compare_at_price"
-                type="number"
-                min="0"
-                step="100"
-                label="Giá gốc so sánh (tùy chọn)"
-                placeholder="Để trống nếu không áp dụng"
-                prepend-inner-icon="tabler-tag"
-                :disabled="disabled"
-                :error-messages="errors.compare_at_price"
               />
             </VCol>
 
@@ -310,21 +283,6 @@ watch(
               sm="4"
             >
               <AppTextField
-                v-model.number="form.min_order_qty"
-                type="number"
-                min="1"
-                label="Đặt tối thiểu (MOQ)"
-                placeholder="1"
-                :disabled="disabled"
-                :error-messages="errors.min_order_qty"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              sm="4"
-            >
-              <AppTextField
                 v-model="form.stock_qty"
                 type="number"
                 min="0"
@@ -335,21 +293,6 @@ watch(
               />
             </VCol>
           </VRow>
-        </VCardText>
-      </VWindowItem>
-
-      <!-- Tab 4: Cấu hình SEO -->
-      <VWindowItem
-        value="seo"
-        eager
-      >
-        <VCardText>
-          <SeoMetaCard
-            v-model="form.seo"
-            :loading="disabled"
-            :errors="errors"
-            embedded
-          />
         </VCardText>
       </VWindowItem>
     </VWindow>

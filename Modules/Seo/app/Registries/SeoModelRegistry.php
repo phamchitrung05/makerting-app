@@ -2,6 +2,8 @@
 
 namespace Modules\Seo\Registries;
 
+use Modules\Seo\Contracts\SeoModelRegistryContract;
+
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Registry khai báo các Domain Model được phép SEO.
@@ -22,7 +24,7 @@ namespace Modules\Seo\Registries;
  * - OUTPUT: whitelist class được phép SEO.
  * =====================================================================
  */
-class SeoModelRegistry
+class SeoModelRegistry implements SeoModelRegistryContract
 {
     /** @var array<string, class-string> */
     private array $models = [];

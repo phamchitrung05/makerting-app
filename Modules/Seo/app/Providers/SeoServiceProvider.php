@@ -4,6 +4,10 @@ namespace Modules\Seo\Providers;
 
 use Modules\Identity\Registries\PermissionRegistry;
 use Modules\Media\Models\MediaAsset;
+use Modules\Media\Registries\MediaSlotRegistry;
+use Modules\Seo\Actions\SyncSeoMetadataAction;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
+use Modules\Seo\Contracts\SeoModelRegistryContract;
 use Modules\Seo\Registries\SeoModelRegistry;
 use Modules\Seo\Services\SeoMetadataService;
 use Modules\Seo\Settings\SeoSettings;
@@ -71,6 +75,7 @@ class SeoServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(SeoModelRegistry::class, fn () => new SeoModelRegistry());
+        $this->app->alias(SeoModelRegistry::class, SeoModelRegistryContract::class);
 
         $this->app->bind(SeoMetadataService::class, function ($app) {
             try {
@@ -80,8 +85,9 @@ class SeoServiceProvider extends ModuleServiceProvider
                 $config = SeoSettings::defaults();
             }
 
-            return new SeoMetadataService($config);
+            return new SeoMetadataService($config, $app->make(SyncSeoMetadataAction::class));
         });
+        $this->app->bind(SeoMetadataServiceContract::class, SeoMetadataService::class);
     }
 
     /**
@@ -124,5 +130,14 @@ class SeoServiceProvider extends ModuleServiceProvider
                 'seo.manage' => 'Sửa siêu dữ liệu SEO',
             ],
         ]);
+
+        if (class_exists(MediaSlotRegistry::class) && $this->app->bound(MediaSlotRegistry::class)) {
+            $this->app->make(MediaSlotRegistry::class)->register('seo.og_image', [
+                'allowedKinds' => [MediaAsset::KIND_IMAGE],
+                'maxItems'     => 1,
+                'visibility'   => MediaAsset::VISIBILITY_PUBLIC,
+                'label'        => 'Ảnh chia sẻ MXH (OG Image)',
+            ]);
+        }
     }
 }

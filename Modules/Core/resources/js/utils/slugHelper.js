@@ -31,6 +31,7 @@ export const CORE_SLUG_PREFIX_MAP = {
   visual_style: '/visual-style/',
   writing_profile: '/writing-style/',
   ai_agent: '/ai-agent/',
+  product: '/product/',
   category: '/category/',
   tag: '/tag/',
 }

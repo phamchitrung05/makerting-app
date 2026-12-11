@@ -6,6 +6,7 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Product\Register\RegisterAiStudio;
 use Modules\Product\Register\RegisterCore;
 use Modules\Product\Register\RegisterMedia;
+use Modules\Product\Register\RegisterSeo;
 use Modules\Product\Services\ProductService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -15,8 +16,8 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
  * =====================================================================
  *
  * Đăng ký dịch vụ `ProductService` và chạy tuần tự các lớp registrar
- * (`RegisterCore`, `RegisterMedia`, `RegisterAiStudio`) để tích hợp lỏng
- * quyền truy cập, slug, taxonomy, SEO, media slots và AI tools.
+ * (`RegisterCore`, `RegisterMedia`, `RegisterSeo`, `RegisterAiStudio`) để tích hợp lỏng
+ * quyền truy cập, slug, taxonomy, media slots, SEO whitelist và AI tools.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - register(): đăng ký singleton `ProductService` và provider con.
@@ -53,6 +54,7 @@ class ProductServiceProvider extends ModuleServiceProvider
     protected array $registrars = [
         RegisterCore::class,
         RegisterMedia::class,
+        RegisterSeo::class,
         RegisterAiStudio::class,
     ];
 

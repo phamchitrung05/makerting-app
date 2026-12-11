@@ -8,9 +8,9 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Seo\Actions\SyncSeoMetadataAction;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
+use Modules\Seo\Contracts\SeoModelRegistryContract;
 use Modules\Seo\Http\Resources\SeoMetadataResource;
-use Modules\Seo\Registries\SeoModelRegistry;
-use Modules\Seo\Services\SeoMetadataService;
 use Modules\Seo\Traits\HasSeoMeta;
 
 /**
@@ -35,8 +35,9 @@ use Modules\Seo\Traits\HasSeoMeta;
 class SeoController extends Controller
 {
     public function __construct(
-        private readonly SeoMetadataService $service,
-        private readonly SyncSeoMetadataAction $sync,
+        private readonly SeoMetadataServiceContract $service,
+        private readonly ?SyncSeoMetadataAction $sync = null,
+        private readonly ?SeoModelRegistryContract $registry = null,
     ) {}
 
     /**
@@ -97,7 +98,9 @@ class SeoController extends Controller
             'schema_org_json' => ['nullable', 'array'],
         ]);
 
-        $meta = $this->sync->execute($model, $payload);
+        $meta = $this->sync
+            ? $this->sync->execute($model, $payload)
+            : $this->service->sync($model, $payload);
 
         return BaseResponse::success([
             'meta' => new SeoMetadataResource($meta),
@@ -176,6 +179,10 @@ class SeoController extends Controller
             \Modules\Media\Models\MediaAsset::class,
         ];
 
-        return array_merge($defaults, app(SeoModelRegistry::class)->models());
+        $registryModels = $this->registry
+            ? $this->registry->models()
+            : app(SeoModelRegistryContract::class)->models();
+
+        return array_merge($defaults, $registryModels);
     }
 }

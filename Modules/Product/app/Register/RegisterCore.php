@@ -7,20 +7,19 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Identity\Registries\PermissionRegistry;
 use Modules\Product\Models\Product;
-use Modules\Seo\Registries\SeoModelRegistry;
 use Modules\Taxonomy\Registries\TaxonomyRegistry;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Đăng ký quyền, slug, taxonomy và SEO whitelist cho module Product.
+ * CHỨC NĂNG FILE: Đăng ký quyền, slug và taxonomy cho module Product.
  * =====================================================================
  *
  * Được `ProductServiceProvider::boot()` gọi để kết nối lỏng với các module
- * hạ tầng Tầng 0–1 (Identity, Core, Taxonomy, Seo) mà không tạo phụ thuộc vòng.
+ * hạ tầng Tầng 0–1 (Identity, Core, Taxonomy) mà không tạo phụ thuộc vòng.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - register(Container $app): đăng ký `PermissionRegistry`, `SlugRegistry`,
- *   `TaxonomyRegistry` và `SeoModelRegistry`.
+ * - register(Container $app): đăng ký `PermissionRegistry`, `SlugRegistry`
+ *   và `TaxonomyRegistry`.
  * =====================================================================
  */
 class RegisterCore implements ModuleRegistrarContract
@@ -31,7 +30,7 @@ class RegisterCore implements ModuleRegistrarContract
      * =====================================================================
      * INPUT: Container $app.
      * OUTPUT: void.
-     * SIDE EFFECT: cập nhật `PermissionRegistry`, `SlugRegistry`, `TaxonomyRegistry`, `SeoModelRegistry`.
+     * SIDE EFFECT: cập nhật `PermissionRegistry`, `SlugRegistry`, `TaxonomyRegistry`.
      * =====================================================================
      */
     public function register(Container $app): void
@@ -54,10 +53,6 @@ class RegisterCore implements ModuleRegistrarContract
 
         if (class_exists(TaxonomyRegistry::class) && $app->bound(TaxonomyRegistry::class)) {
             $app->make(TaxonomyRegistry::class)->register('product', Product::class);
-        }
-
-        if (class_exists(SeoModelRegistry::class) && $app->bound(SeoModelRegistry::class)) {
-            $app->make(SeoModelRegistry::class)->register(Product::class);
         }
     }
 }

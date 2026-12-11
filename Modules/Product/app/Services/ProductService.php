@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 use Modules\Product\Models\ProductVariant;
-use Modules\Seo\Actions\SyncSeoMetadataAction;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
 use Modules\Taxonomy\Models\Category;
 
 /**
@@ -238,9 +238,10 @@ class ProductService
         if (
             array_key_exists('seo', $data)
             && is_array($data['seo'])
-            && class_exists(SyncSeoMetadataAction::class)
+            && interface_exists(SeoMetadataServiceContract::class)
+            && app()->bound(SeoMetadataServiceContract::class)
         ) {
-            app(SyncSeoMetadataAction::class)->execute($product, $data['seo']);
+            app(SeoMetadataServiceContract::class)->sync($product, $data['seo']);
         }
 
         if (array_key_exists('has_variants', $data) && ! (bool) $data['has_variants']) {

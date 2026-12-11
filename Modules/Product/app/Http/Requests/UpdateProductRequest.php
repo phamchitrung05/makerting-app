@@ -137,6 +137,7 @@ class UpdateProductRequest extends FormRequest
                     ->where('visibility', MediaAsset::VISIBILITY_PUBLIC)
                     ->whereNull('deleted_at')),
             ],
+            'seo.schema_org_json' => ['nullable', 'array'],
         ];
     }
 

@@ -3,6 +3,8 @@
 namespace Modules\Seo\Services;
 
 use Illuminate\Database\Eloquent\Model;
+use Modules\Seo\Actions\SyncSeoMetadataAction;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
 use Modules\Seo\Models\SeoMetadata;
 
 /**
@@ -35,12 +37,26 @@ use Modules\Seo\Models\SeoMetadata;
  * - OUTPUT: array meta đã merge fallback, sẵn sàng render <head>.
  * =====================================================================
  */
-class SeoMetadataService
+class SeoMetadataService implements SeoMetadataServiceContract
 {
     /**
      * @param  array<string,mixed>  $config  Cấu hình nhóm 'seo' (SeoSettings::toArray()).
      */
-    public function __construct(private readonly array $config = []) {}
+    public function __construct(
+        private readonly array $config = [],
+        private readonly ?SyncSeoMetadataAction $syncAction = null,
+    ) {}
+
+    /**
+     * CHỨC NĂNG: Upsert các trường ghi đè `seo_metadata` cho model chủ thông qua `SyncSeoMetadataAction`.
+     * INPUT: Model $model, array<string, mixed> $payload. OUTPUT: SeoMetadata.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function sync(Model $model, array $payload): SeoMetadata
+    {
+        return ($this->syncAction ?? new SyncSeoMetadataAction())->execute($model, $payload);
+    }
 
     /**
      * =====================================================================
@@ -59,18 +75,20 @@ class SeoMetadataService
         $meta = $this->metadata($model);
         $title = $this->titleFor($model, $meta);
         $description = $this->descriptionFor($model, $meta);
+        $canonical = $this->canonicalFor($model, $meta);
+        $ogImage = $this->ogImageFor($model, $meta);
 
         return [
             'title' => $title,
             'description' => $description,
-            'canonical' => $this->canonicalFor($model, $meta),
+            'canonical' => $canonical,
             'robots' => $this->robotsFor($meta),
             'focus_keyword' => $meta?->focus_keyword,
             'og_title' => $meta?->og_title ?: $title,
             'og_description' => $meta?->og_description ?: $description,
-            'og_image' => $this->ogImageFor($model, $meta),
+            'og_image' => $ogImage,
             'twitter_site' => $this->cfg('twitter_site'),
-            'schema_org' => $this->sanitizeSchemaOrg($meta?->schema_org_json),
+            'schema_org' => $this->schemaFor($model, $meta, $canonical, $ogImage, $description),
         ];
     }
 
@@ -95,7 +113,7 @@ class SeoMetadataService
     }
 
     /**
-     * CHỨC NĂNG: Canonical cuối — canonical_url ghi đè > base + slug.
+     * CHỨC NĂNG: Canonical cuối — canonical_url ghi đè > base + path/slug.
      * INPUT: model + ?SeoMetadata. OUTPUT: ?string URL.
      */
     public function canonicalFor(Model $model, ?SeoMetadata $meta = null): ?string
@@ -106,9 +124,13 @@ class SeoMetadataService
         }
 
         $base = rtrim((string) ($this->cfg('canonical_base_url') ?? ''), '/');
-        $slug = $this->modelSlug($model);
+        if ($base === '') {
+            return null;
+        }
 
-        return ($base !== '' && $slug !== null && $slug !== '') ? "{$base}/{$slug}" : null;
+        $path = $this->modelCanonicalPath($model);
+
+        return ($path !== null && $path !== '') ? "{$base}/{$path}" : null;
     }
 
     /**
@@ -124,13 +146,68 @@ class SeoMetadataService
     }
 
     /**
-     * CHỨC NĂNG: Description — ghi đè > excerpt/description model > mặc định.
+     * CHỨC NĂNG: Description — ghi đè > seo_excerpt/excerpt/short_description/description > mặc định.
      * INPUT: model + ?SeoMetadata. OUTPUT: ?string.
      */
     protected function descriptionFor(Model $model, ?SeoMetadata $meta): ?string
     {
-        return $meta?->seo_description
-            ?: ($model->seo_excerpt ?? $model->excerpt ?? $model->description ?? $this->cfg('default_description'));
+        if (is_string($meta?->seo_description) && trim($meta->seo_description) !== '') {
+            return $meta->seo_description;
+        }
+
+        foreach (['seo_excerpt', 'excerpt', 'short_description', 'description'] as $attr) {
+            $value = $model->{$attr} ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                return $value;
+            }
+        }
+
+        return $this->cfg('default_description');
+    }
+
+    /**
+     * CHỨC NĂNG: Schema.org JSON-LD cuối — ưu tiên ghi đè thủ công, fallback sang `toSeoSchemaOrg()` của model nếu có.
+     * INPUT: Model $model, ?SeoMetadata $meta, ?string $canonical, ?string $ogImage, ?string $description.
+     * OUTPUT: ?array.
+     */
+    protected function schemaFor(
+        Model $model,
+        ?SeoMetadata $meta,
+        ?string $canonical,
+        ?string $ogImage,
+        ?string $description,
+    ): ?array {
+        $rawSchema = $meta?->schema_org_json;
+        if (is_array($rawSchema) && $rawSchema !== []) {
+            return $this->sanitizeSchemaOrg($rawSchema);
+        }
+
+        if (method_exists($model, 'toSeoSchemaOrg')) {
+            $generated = $model->toSeoSchemaOrg($canonical, $ogImage, $description);
+            if (is_array($generated) && $generated !== []) {
+                return $this->sanitizeSchemaOrg($generated);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Đường dẫn tương đối dùng cho Canonical (hỗ trợ model tự khai báo prefix qua `seoCanonicalPath()`).
+     * INPUT: Model $model. OUTPUT: ?string.
+     */
+    protected function modelCanonicalPath(Model $model): ?string
+    {
+        if (method_exists($model, 'seoCanonicalPath')) {
+            $customPath = trim((string) $model->seoCanonicalPath(), '/');
+            if ($customPath !== '') {
+                return $customPath;
+            }
+        }
+
+        $slug = $this->modelSlug($model);
+
+        return $slug !== null ? trim((string) $slug, '/') : null;
     }
 
     /**

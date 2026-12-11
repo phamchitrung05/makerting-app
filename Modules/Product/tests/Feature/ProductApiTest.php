@@ -18,6 +18,8 @@ use Modules\Product\Ai\Tools\GetProductDetailTool;
 use Modules\Product\Ai\Tools\SearchProductsTool;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
+use Modules\Seo\Contracts\SeoModelRegistryContract;
 use Modules\Seo\Registries\SeoModelRegistry;
 use Modules\Taxonomy\Registries\TaxonomyRegistry;
 use Spatie\Permission\Models\Permission;
@@ -133,6 +135,7 @@ class ProductApiTest extends TestCase
         $this->assertSame(Product::class, app(TaxonomyRegistry::class)->resolve('product'));
         $this->assertTrue(app(MediaSlotRegistry::class)->has('product.thumbnail'));
         $this->assertTrue(app(MediaSlotRegistry::class)->has('product.gallery'));
+        $this->assertTrue(app(SeoModelRegistryContract::class)->has(Product::class));
         $this->assertTrue(app(SeoModelRegistry::class)->has(Product::class));
 
         $modules = app(PermissionRegistry::class)->all();
@@ -218,11 +221,30 @@ class ProductApiTest extends TestCase
             ->assertJsonPath('data.status', 'draft')
             ->assertJsonPath('data.gallery_media_ids', [$galleryB->id]);
 
-        // Kiểm tra xem chi tiết & xóa mềm.
+        // Kiểm tra xem chi tiết, tích hợp SEO endpoint (`seo_resolved`, `Schema Product`, canonical) & xóa mềm.
         $this->actingAs($admin, 'sanctum')
             ->getJson("/api/v1/admin/product/products/{$productId}")
             ->assertOk()
-            ->assertJsonPath('data.name', 'Hộp Giấy Kraft Cao Cấp V2');
+            ->assertJsonPath('data.name', 'Hộp Giấy Kraft Cao Cấp V2')
+            ->assertJsonPath('data.seo_resolved.title', 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn')
+            ->assertJsonPath('data.seo_resolved.schema_org.@type', 'Product')
+            ->assertJsonPath('data.seo_resolved.schema_org.offers.priceCurrency', 'VND');
+
+        $productModel = Product::query()->with('slug')->findOrFail($productId);
+        $seoWithBase = new \Modules\Seo\Services\SeoMetadataService(['canonical_base_url' => 'https://malibuprint.vn']);
+        $resolvedWithBase = $seoWithBase->resolve($productModel);
+        $this->assertSame('https://malibuprint.vn/product/hop-giay-kraft-cao-cap-v2', $resolvedWithBase['canonical']);
+        $this->assertSame('Product', $resolvedWithBase['schema_org']['@type'] ?? null);
+        $this->assertEquals(4200, $resolvedWithBase['schema_org']['offers']['price'] ?? null);
+
+        Permission::firstOrCreate(['name' => 'seo.view', 'guard_name' => 'admin']);
+        $admin->givePermissionTo('seo.view');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/seo/meta?seoable_type=product&seoable_id={$productId}")
+            ->assertOk()
+            ->assertJsonPath('data.meta.focus_keyword', 'in hộp giấy kraft')
+            ->assertJsonPath('data.resolved.title', 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn')
+            ->assertJsonPath('data.resolved.schema_org.@type', 'Product');
 
         $this->actingAs($admin, 'sanctum')
             ->deleteJson("/api/v1/admin/product/products/{$productId}")

@@ -7,7 +7,10 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Modules\Seo\Actions\SyncSeoMetadataAction;
+use Modules\Seo\Contracts\SeoMetadataServiceContract;
+use Modules\Seo\Contracts\SeoModelRegistryContract;
 use Modules\Seo\Models\SeoMetadata;
+use Modules\Seo\Registries\SeoModelRegistry;
 use Modules\Seo\Services\SeoMetadataService;
 use Modules\Seo\Traits\HasSeoMeta;
 use Tests\TestCase;
@@ -329,6 +332,33 @@ class SeoTest extends TestCase
         $this->assertSame('x<\\/script><script>alert(1)<\\/script>', $name);
         $this->assertStringNotContainsString('</script>', $name);
         $this->assertStringContainsString('<\\/script>', $name);
+    }
+
+    public function test_seo_contracts_bind_to_registry_and_sync_metadata(): void
+    {
+        $registry = app(SeoModelRegistryContract::class);
+        $this->assertInstanceOf(SeoModelRegistry::class, $registry);
+
+        $registry->register(SeoTestPost::class);
+        $this->assertTrue($registry->has(SeoTestPost::class));
+        $this->assertTrue(app(SeoModelRegistry::class)->has(SeoTestPost::class));
+
+        /** @var SeoMetadataServiceContract $service */
+        $service = app(SeoMetadataServiceContract::class);
+        $this->assertInstanceOf(SeoMetadataService::class, $service);
+
+        $post = SeoTestPost::create(['title' => 'Sản phẩm Contract SEO']);
+        $meta = $service->sync($post, [
+            'seo_title'       => 'Title Qua Contract',
+            'focus_keyword'   => 'contract-seo',
+            'robots_index'    => false,
+        ]);
+
+        $this->assertSame('Title Qua Contract', $meta->seo_title);
+        $resolved = $service->resolve($post->fresh());
+        $this->assertSame('Title Qua Contract', $resolved['title']);
+        $this->assertSame('noindex,follow', $resolved['robots']);
+        $this->assertTrue(app(\Modules\Media\Registries\MediaSlotRegistry::class)->has('seo.og_image'));
     }
 }
 
