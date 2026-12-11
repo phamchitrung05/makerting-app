@@ -4,7 +4,10 @@ namespace Modules\OmniInbox\Services;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Support\Testing\Fakes\QueueFake;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
@@ -30,13 +33,16 @@ use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
+use Modules\OmniInbox\Jobs\TypingHeartbeatJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
+use Modules\WritingStyle\DTOs\WritingProfileSnapshotDto;
 use Modules\WritingStyle\Models\WritingProfile;
+use Modules\WritingStyle\Services\DnaBlueprintService;
 use Modules\WritingStyle\Services\WritingProfileSnapshotService;
 use Throwable;
 
@@ -152,6 +158,14 @@ class ConversationAiOrchestrator
         $this->ensureAgentArtifactsSynced();
 
         $writingProfile = $this->resolveWritingProfile($channel, $conversation);
+        $writingSnapshot = null;
+        if ($writingProfile !== null) {
+            try {
+                $writingSnapshot = app(WritingProfileSnapshotService::class)->snapshot($writingProfile);
+            } catch (Throwable) {
+                $writingSnapshot = null;
+            }
+        }
         $visualStyle = $this->resolveVisualStyle($channel, $conversation);
         $autoImageAllowed = ! $analysisOnly && $this->config->autoGenerateImageEnabled($channel);
         $presetCode = $this->config->agentPresetKey($channel);
@@ -165,6 +179,7 @@ class ConversationAiOrchestrator
             autoImageAllowed: $autoImageAllowed,
             windowBundle: $windowBundle,
             analysisOnly: $analysisOnly,
+            writingSnapshot: $writingSnapshot,
         );
 
         $actingUserId = $initiatorUserId ?? $conversation->assigned_user_id ?? $channel->created_by;
@@ -196,15 +211,17 @@ class ConversationAiOrchestrator
             $replyWindowReason = $window->reason;
         }
 
-        // Bật bong bóng 3 chấm (`typing_on`) trên máy khách khi AI sắp tự động trả lời.
-        if (! $analysisOnly
+        $aiTimeoutSeconds = max(15, (int) config('omniinbox.ai.timeout_seconds', 45));
+        $shouldShowTyping = ! $analysisOnly
             && ! $forceDraftOnly
             && $conversation->ai_mode === ConversationAiMode::AiAuto->value
             && $replyWindowOpen
-            && $driver instanceof TypingIndicatorDriverContract
-        ) {
-            $driver->sendTypingIndicator($channel, $conversation, 'typing_on');
-        }
+            && $driver instanceof TypingIndicatorDriverContract;
+
+        // Bật và duy trì bong bóng 3 chấm (`typing_on`) liên tục cho tới khi AI trả lời xong.
+        $typingState = $shouldShowTyping
+            ? $this->startContinuousTyping($channel, $conversation, $driver, $aiTimeoutSeconds)
+            : ['active' => false, 'token' => null];
 
         $operation = match (true) {
             $analysisOnly   => 'inbox_ai_insights',
@@ -212,13 +229,18 @@ class ConversationAiOrchestrator
             default         => 'inbox_auto_consult',
         };
 
-        $result = $this->runner->runSync(new AgentRunInputDto(
-            agentCodeOrId: $presetCode,
-            prompt: $prompt,
-            context: $context,
-            operation: $operation,
-            timeout: max(15, (int) config('omniinbox.ai.timeout_seconds', 45)),
-        ));
+        try {
+            $result = $this->runner->runSync(new AgentRunInputDto(
+                agentCodeOrId: $presetCode,
+                prompt: $prompt,
+                context: $context,
+                operation: $operation,
+                timeout: $aiTimeoutSeconds,
+            ));
+        } catch (Throwable $e) {
+            $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
+            throw $e;
+        }
 
         $parsed = $this->parseAgentOutput($result, $analysisOnly);
         $replyText = $parsed['reply_text'];
@@ -260,8 +282,17 @@ class ConversationAiOrchestrator
             && ($replyText !== '' || $attachments !== []);
 
         if ($shouldAutoSend) {
-            $bubbles = ($replyText !== '' && $this->config->aiSplitBubblesEnabled($channel))
-                ? $this->splitReplyIntoBubbles($replyText, $this->config->aiMaxBubbles($channel))
+            // Dừng heartbeat trên Laravel (không gửi typing_off để tránh thừa request trước khi tin 1 gửi đi).
+            $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: false);
+
+            $splitPolicy = $this->resolveBubbleSplitPolicy($channel, $writingSnapshot);
+            $bubbles = ($replyText !== '' && $splitPolicy['enabled'])
+                ? $this->splitReplyIntoBubbles(
+                    replyText: $replyText,
+                    maxBubbles: $splitPolicy['max_bubbles'],
+                    minTotalChars: $splitPolicy['min_total_chars'],
+                    minBubbleChars: $splitPolicy['min_bubble_chars'],
+                )
                 : [$replyText];
 
             if ($bubbles === []) {
@@ -329,7 +360,8 @@ class ConversationAiOrchestrator
                     $job = new SendOutboundMessageJob(
                         messageId: $msg->id,
                         platformOptions: ($idx === 0 && $firstBubbleMentions !== []) ? ['mentions' => $firstBubbleMentions] : [],
-                        sendTypingBefore: $idx > 0,
+                        sendTypingBefore: false,
+                        sendTypingAfter: $idx < $lastIdx,
                     );
                     if ($idx > 0) {
                         $job->delay(2);
@@ -356,6 +388,9 @@ class ConversationAiOrchestrator
                 'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
             ];
         }
+
+        // Không tự gửi tin (rơi về nháp hoặc rỗng) -> dừng giữ nhịp typing_on ngay lập tức.
+        $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
 
         $draftMeta = [
             'generated_at'         => now()->toIso8601String(),
@@ -547,6 +582,7 @@ class ConversationAiOrchestrator
         bool $autoImageAllowed,
         array $windowBundle,
         bool $analysisOnly = false,
+        ?WritingProfileSnapshotDto $writingSnapshot = null,
     ): string {
         $seenMessages = $windowBundle['seen'];
         $unseenMessages = $windowBundle['unseen'];
@@ -591,7 +627,7 @@ class ConversationAiOrchestrator
 
         if ($writingProfile !== null) {
             try {
-                $snapshot = app(WritingProfileSnapshotService::class)->snapshot($writingProfile);
+                $snapshot = $writingSnapshot ?? app(WritingProfileSnapshotService::class)->snapshot($writingProfile);
                 $voiceLines = [
                     "## 3. HỒ SƠ GIỌNG VĂN ÁP DỤNG (WritingStyle #{$writingProfile->id}: {$writingProfile->name})",
                     $snapshot->compiledSystemPrompt,
@@ -1063,18 +1099,187 @@ class ConversationAiOrchestrator
     }
 
     /**
+     * CHỨC NĂNG: Bật và duy trì trạng thái `typing_on` liên tục trong suốt thời gian AI suy luận.
+     * - Zalo Cá nhân: dùng `typing_keepalive` nội bộ tại Node `zca-bridge` (tự gửi lặp mỗi ~3.5s, tự tắt khi gửi tin).
+     * - Messenger & nền tảng khác: gửi `typing_on` ngay + hẹn `TypingHeartbeatJob` mỗi 10s khi queue chạy bất đồng bộ.
+     * INPUT: InboxChannel $channel, InboxConversation $conversation, TypingIndicatorDriverContract $driver, int $aiTimeoutSeconds.
+     * OUTPUT: array{active: bool, token: ?string}.
+     *
+     * @return array{active: bool, token: ?string}
+     */
+    protected function startContinuousTyping(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        TypingIndicatorDriverContract $driver,
+        int $aiTimeoutSeconds,
+    ): array {
+        if ($channel->platform === InboxPlatform::ZaloPersonal->value) {
+            $driver->sendTypingIndicator($channel, $conversation, 'typing_keepalive');
+
+            return ['active' => true, 'token' => null];
+        }
+
+        $driver->sendTypingIndicator($channel, $conversation, 'typing_on');
+
+        $token = (string) Str::uuid();
+        $ttlSeconds = max(20, $aiTimeoutSeconds + 15);
+        Cache::put(TypingHeartbeatJob::cacheKey($conversation->id), $token, now()->addSeconds($ttlSeconds));
+
+        $isAsyncQueue = config('queue.default') !== 'sync'
+            || Queue::getFacadeRoot() instanceof QueueFake;
+
+        if ($isAsyncQueue) {
+            $intervalSeconds = 10;
+            $maxBeats = max(1, (int) ceil($aiTimeoutSeconds / $intervalSeconds));
+            TypingHeartbeatJob::dispatch(
+                conversationId: $conversation->id,
+                token: $token,
+                intervalSeconds: $intervalSeconds,
+                maxBeats: $maxBeats,
+                beatIndex: 1,
+            )->delay($intervalSeconds);
+        }
+
+        return ['active' => true, 'token' => $token];
+    }
+
+    /**
+     * CHỨC NĂNG: Dừng bộ giữ nhịp `typing_on` sau khi AI chạy xong (và gửi `typing_off` nếu không gửi tin ra ngoài).
+     * INPUT: InboxChannel $channel, InboxConversation $conversation, mixed $driver, array{active: bool, token: ?string} $typingState, bool $sendTypingOff.
+     * OUTPUT: void.
+     *
+     * @param  array{active: bool, token: ?string}  $typingState
+     */
+    protected function stopContinuousTyping(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        mixed $driver,
+        array $typingState,
+        bool $sendTypingOff = false,
+    ): void {
+        if (empty($typingState['active'])) {
+            return;
+        }
+
+        $token = $typingState['token'] ?? null;
+        if (is_string($token) && $token !== '') {
+            $cacheKey = TypingHeartbeatJob::cacheKey($conversation->id);
+            if (Cache::get($cacheKey) === $token) {
+                Cache::forget($cacheKey);
+            }
+        }
+
+        if ($sendTypingOff && $driver instanceof TypingIndicatorDriverContract) {
+            try {
+                $driver->sendTypingIndicator($channel, $conversation, 'typing_off');
+            } catch (Throwable) {
+                // Best-effort: lỗi dừng typing không được ảnh hưởng luồng chính.
+            }
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Suy ra chính sách & ngưỡng tách bong bóng chat từ công tắc Kênh + DNA field `bubble_split_strategy`.
+     * INPUT: InboxChannel $channel, ?WritingProfileSnapshotDto $writingSnapshot.
+     * OUTPUT: array{enabled: bool, strategy: string, max_bubbles: int, min_total_chars: int, min_bubble_chars: int}.
+     *
+     * @return array{enabled: bool, strategy: string, max_bubbles: int, min_total_chars: int, min_bubble_chars: int}
+     */
+    protected function resolveBubbleSplitPolicy(
+        InboxChannel $channel,
+        ?WritingProfileSnapshotDto $writingSnapshot,
+    ): array {
+        if (! $this->config->aiSplitBubblesEnabled($channel)) {
+            return [
+                'enabled'          => false,
+                'strategy'         => 'single_message',
+                'max_bubbles'      => 1,
+                'min_total_chars'  => PHP_INT_MAX,
+                'min_bubble_chars' => 0,
+            ];
+        }
+
+        $strategy = $this->extractBubbleSplitStrategy($writingSnapshot);
+        if ($strategy === 'single_message') {
+            return [
+                'enabled'          => false,
+                'strategy'         => 'single_message',
+                'max_bubbles'      => 1,
+                'min_total_chars'  => PHP_INT_MAX,
+                'min_bubble_chars' => 0,
+            ];
+        }
+
+        $maxBubbles = $this->config->aiMaxBubbles($channel);
+
+        if ($strategy === 'quick_chat_bubbles') {
+            return [
+                'enabled'          => true,
+                'strategy'         => 'quick_chat_bubbles',
+                'max_bubbles'      => $maxBubbles,
+                'min_total_chars'  => 65,
+                'min_bubble_chars' => 16,
+            ];
+        }
+
+        return [
+            'enabled'          => true,
+            'strategy'         => 'natural_by_intent',
+            'max_bubbles'      => $maxBubbles,
+            'min_total_chars'  => 120,
+            'min_bubble_chars' => 28,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trích giá trị `syntax_cadence.bubble_split_strategy` từ Snapshot DNA Văn phong (bỏ qua `unknown`).
+     * INPUT: ?WritingProfileSnapshotDto $writingSnapshot. OUTPUT: string.
+     */
+    protected function extractBubbleSplitStrategy(?WritingProfileSnapshotDto $writingSnapshot): string
+    {
+        if ($writingSnapshot === null) {
+            return 'natural_by_intent';
+        }
+
+        $raw = $writingSnapshot->dnaJson['syntax_cadence']['bubble_split_strategy'] ?? null;
+        if (is_array($raw)) {
+            $state = strtolower(trim((string) ($raw['state'] ?? '')));
+            if ($state === DnaBlueprintService::STATE_UNKNOWN) {
+                return 'natural_by_intent';
+            }
+            $value = trim((string) ($raw['value'] ?? ''));
+        } else {
+            $value = trim((string) $raw);
+        }
+
+        if (in_array($value, ['single_message', 'natural_by_intent', 'quick_chat_bubbles'], true)) {
+            return $value;
+        }
+
+        return 'natural_by_intent';
+    }
+
+    /**
      * CHỨC NĂNG: Tách `reply_text` có dòng trống (`\n\n`) thành tối đa 2–3 bong bóng tin nhắn ngắn tự nhiên,
-     * giữ liền tiêu đề kết thúc bằng `:` với danh sách liệt kê và gộp đoạn quá ngắn.
-     * INPUT: string $replyText, int $maxBubbles.
+     * tôn trọng ngưỡng độ dài tổng để không chẻ vụn câu ngắn, giữ liền tiêu đề kết thúc bằng `:` với danh sách liệt kê.
+     * INPUT: string $replyText, int $maxBubbles, int $minTotalChars, int $minBubbleChars.
      * OUTPUT: list<string>.
      *
      * @return list<string>
      */
-    protected function splitReplyIntoBubbles(string $replyText, int $maxBubbles = 3): array
-    {
+    protected function splitReplyIntoBubbles(
+        string $replyText,
+        int $maxBubbles = 3,
+        int $minTotalChars = 120,
+        int $minBubbleChars = 28,
+    ): array {
         $trimmed = trim($replyText);
         if ($trimmed === '' || $maxBubbles <= 1) {
             return $trimmed === '' ? [] : [$trimmed];
+        }
+
+        if ($minTotalChars > 0 && mb_strlen($trimmed, 'UTF-8') < $minTotalChars) {
+            return [$trimmed];
         }
 
         $rawBlocks = preg_split('/\R{2,}/u', $trimmed) ?: [];
@@ -1091,7 +1296,7 @@ class ConversationAiOrchestrator
         foreach ($rawBlocks as $block) {
             $lastIndex = count($merged) - 1;
             $startsWithBullet = preg_match('/^(?:[-*•–—]|\d+[.)])\s+/u', $block) === 1;
-            $isTinyFragment = mb_strlen($block, 'UTF-8') < 12 && ! str_contains($block, '?') && ! str_contains($block, '!');
+            $isTinyFragment = mb_strlen($block, 'UTF-8') < $minBubbleChars && ! str_contains($block, '?');
 
             if ($lastIndex >= 0 && $startsWithBullet && str_ends_with(rtrim($merged[$lastIndex]), ':')) {
                 $merged[$lastIndex] .= "\n" . $block;
@@ -1104,6 +1309,16 @@ class ConversationAiOrchestrator
             }
 
             $merged[] = $block;
+        }
+
+        // Nếu đoạn đầu chỉ là lời chào/mở đầu quá ngắn không phải câu hỏi, gộp xuống đoạn 2 cho tự nhiên.
+        if (
+            count($merged) >= 2
+            && mb_strlen($merged[0], 'UTF-8') < $minBubbleChars
+            && ! str_contains($merged[0], '?')
+        ) {
+            $first = array_shift($merged);
+            $merged[0] = $first . "\n" . $merged[0];
         }
 
         while (count($merged) > $maxBubbles) {

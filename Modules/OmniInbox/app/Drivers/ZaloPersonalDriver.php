@@ -179,7 +179,7 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
     }
 
     /**
-     * CHỨC NĂNG: Gửi tín hiệu đang nhập (`typing_on`) về phía khách hàng hoặc nhóm qua `zca-bridge`.
+     * CHỨC NĂNG: Gửi hoặc duy trì/dừng trạng thái đang nhập (`typing_on` | `typing_keepalive` | `typing_off`) qua `zca-bridge`.
      * INPUT: InboxChannel $channel, InboxConversation $conversation, string $action. OUTPUT: void.
      */
     public function sendTypingIndicator(
@@ -187,7 +187,7 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         InboxConversation $conversation,
         string $action = 'typing_on',
     ): void {
-        if ($action !== 'typing_on') {
+        if (! in_array($action, ['typing_on', 'typing_keepalive', 'typing_off'], true)) {
             return;
         }
 
@@ -201,8 +201,21 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
             ? 'group'
             : 'user';
 
+        $options = match ($action) {
+            'typing_keepalive' => [
+                'action'      => 'typing_on',
+                'keepalive'   => true,
+                'interval_ms' => 3500,
+                'ttl_ms'      => max(20, (int) config('omniinbox.ai.timeout_seconds', 45) + 15) * 1000,
+            ],
+            'typing_off' => [
+                'action' => 'typing_off',
+            ],
+            default => [],
+        };
+
         try {
-            $this->bridge->sendTyping($channel, $threadId, $threadType);
+            $this->bridge->sendTyping($channel, $threadId, $threadType, $options);
         } catch (Throwable) {
             // Best-effort: lỗi typing tuyệt đối không được chặn luồng gửi tin chính.
         }

@@ -164,6 +164,75 @@ export class ZaloSessionManager {
     this.logger = logger
     this.sessions = new Map()
     this.stickerDetailCache = new Map()
+    this.typingKeepalives = new Map()
+  }
+
+  /**
+   * CHỨC NĂNG: Dừng bộ giữ nhịp `typing_on` cho 1 `thread_id` hoặc toàn bộ kênh.
+   * INPUT: channelCode (string), threadId (?string). OUTPUT: void.
+   */
+  stopTypingKeepalive(channelCode, threadId = null) {
+    const code = String(channelCode || '').trim()
+    if (!code)
+      return
+
+    if (threadId !== null && String(threadId).trim() !== '') {
+      const key = `${code}:${String(threadId).trim()}`
+      const entry = this.typingKeepalives.get(key)
+      if (entry) {
+        clearInterval(entry.intervalTimer)
+        clearTimeout(entry.ttlTimer)
+        this.typingKeepalives.delete(key)
+      }
+      return
+    }
+
+    const prefix = `${code}:`
+    for (const [key, entry] of this.typingKeepalives.entries()) {
+      if (key.startsWith(prefix)) {
+        clearInterval(entry.intervalTimer)
+        clearTimeout(entry.ttlTimer)
+        this.typingKeepalives.delete(key)
+      }
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Khởi động vòng lặp giữ trạng thái đang soạn tin cho tới khi gửi tin hoặc hết TTL.
+   * INPUT: channelCode (string), threadId (string), threadType (ThreadType), opts ({ intervalMs?, ttlMs? }).
+   * OUTPUT: void.
+   */
+  startTypingKeepalive(channelCode, threadId, threadType, { intervalMs = 3500, ttlMs = 45000 } = {}) {
+    const code = String(channelCode || '').trim()
+    const tid = String(threadId || '').trim()
+    if (!code || !tid)
+      return
+
+    this.stopTypingKeepalive(code, tid)
+
+    const safeInterval = Math.min(15000, Math.max(50, Number(intervalMs) || 3500))
+    const safeTtl = Math.min(90000, Math.max(100, Number(ttlMs) || 45000))
+    const key = `${code}:${tid}`
+
+    const intervalTimer = setInterval(() => {
+      const record = this.sessions.get(code)
+      if (!record || record.state !== 'connected' || !record.api) {
+        this.stopTypingKeepalive(code, tid)
+        return
+      }
+
+      Promise.resolve(record.api.sendTypingEvent(tid, threadType)).catch(() => {
+        // Best-effort: lỗi typing tạm thời không làm gián đoạn phiên Zalo.
+      })
+    }, safeInterval)
+    intervalTimer.unref?.()
+
+    const ttlTimer = setTimeout(() => {
+      this.stopTypingKeepalive(code, tid)
+    }, safeTtl)
+    ttlTimer.unref?.()
+
+    this.typingKeepalives.set(key, { intervalTimer, ttlTimer })
   }
 
   /**
@@ -231,6 +300,7 @@ export class ZaloSessionManager {
     }
 
     record.api = null
+    this.stopTypingKeepalive(record.channelCode)
     this.rateLimiter.clear(record.channelCode)
   }
 
@@ -985,7 +1055,11 @@ export class ZaloSessionManager {
     const attachments = await this.prepareAttachmentBuffers(rawAttachments)
     const mentions = normalizeOutgoingMentions(text, payload?.mentions, threadType === ThreadType.Group)
 
+    this.stopTypingKeepalive(channelCode, threadId)
+
     return this.rateLimiter.enqueue(channelCode, async () => {
+      this.stopTypingKeepalive(channelCode, threadId)
+
       const messageContent = {
         msg: text,
         ...(attachments.length > 0 ? { attachments } : {}),
@@ -1007,23 +1081,38 @@ export class ZaloSessionManager {
   }
 
   /**
-   * CHỨC NĂNG: Gửi trạng thái đang soạn tin (`sendTypingEvent`) cho đoạn chat cá nhân hoặc nhóm.
-   * INPUT: channelCode (string), payload ({ thread_id, thread_type? }).
-   * OUTPUT: Promise<{ ok: true }>.
+   * CHỨC NĂNG: Gửi hoặc giữ nhịp trạng thái đang soạn tin (`sendTypingEvent`) cho đoạn chat cá nhân hoặc nhóm.
+   * INPUT: channelCode (string), payload ({ thread_id, thread_type?, action?, keepalive?, interval_ms?, ttl_ms? }).
+   * OUTPUT: Promise<{ ok: true, action: string, keepalive: boolean }>.
    */
   async sendTyping(channelCode, payload) {
-    const api = this.requireConnectedApi(channelCode)
     const threadId = String(payload?.thread_id || '').trim()
     if (!threadId)
       throw new BridgeError('Thiếu thread_id để gửi trạng thái typing.', 400, 'missing_thread_id')
 
+    const action = String(payload?.action || 'typing_on').toLowerCase()
+    if (action === 'typing_off') {
+      this.stopTypingKeepalive(channelCode, threadId)
+
+      return { ok: true, action: 'typing_off', keepalive: false }
+    }
+
+    const api = this.requireConnectedApi(channelCode)
     const threadType = String(payload?.thread_type || 'user').toLowerCase() === 'group'
       ? ThreadType.Group
       : ThreadType.User
 
     await api.sendTypingEvent(threadId, threadType)
 
-    return { ok: true }
+    const keepalive = Boolean(payload?.keepalive)
+    if (keepalive) {
+      this.startTypingKeepalive(channelCode, threadId, threadType, {
+        intervalMs: payload?.interval_ms,
+        ttlMs: payload?.ttl_ms,
+      })
+    }
+
+    return { ok: true, action: 'typing_on', keepalive }
   }
 
   /**

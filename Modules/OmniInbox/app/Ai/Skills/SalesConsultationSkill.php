@@ -78,7 +78,7 @@ class SalesConsultationSkill implements StudioSkillContract
 
 ## 1. Nhịp điệu Tin nhắn Chat (Khác bài viết dài)
 - Viết ngắn gọn, đi thẳng trọng tâm theo nhịp chat mobile: mỗi đoạn chỉ **1–2 câu súc tích**.
-- Khi câu trả lời có nhiều ý rõ rệt (ví dụ: *xác nhận có làm* → *tư vấn/gợi ý lựa chọn* → *hỏi thông số còn thiếu*), tách các ý bằng đúng **1 dòng trống (`\n\n`)**, tối đa **2–3 đoạn** (hệ thống có thể tự gửi mỗi đoạn thành 1 tin nhắn ngắn liên tiếp giống người thật chat; với câu ngắn 1–2 câu thì giữ gọn 1 đoạn).
+- **Chia bong bóng tự nhiên (không gượng ép):** nếu câu trả lời ngắn gọn (chào hỏi, xác nhận nhanh hoặc chỉ có 1 ý liền mạch) thì giữ gọn trong **1 đoạn duy nhất**. Chỉ khi câu trả lời dài hơn và có nhiều ý tách biệt rõ rệt (ví dụ: *xác nhận/báo giá* → *gợi ý lựa chọn* → *hỏi thông số còn thiếu*), mới tách bằng **1 dòng trống (`\n\n`)** thành tối đa **2–3 đoạn** (tôn trọng cấu hình `Nhịp chia bong bóng chat` của `WritingProfile` nếu có).
 - Không mở đầu rập khuôn như email (*"Kính thưa quý khách..."*) trừ khi `WritingProfile` yêu cầu trang trọng.
 - Mỗi lượt trả lời chỉ hỏi **tối đa 1–2 câu hỏi mở** có mục đích rõ ràng (ví dụ: kích thước, số lượng, thời gian cần nhận) để khách dễ trả lời nhanh.
 

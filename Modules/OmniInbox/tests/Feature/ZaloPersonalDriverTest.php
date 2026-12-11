@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Tests\Feature;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpClientRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -28,12 +29,17 @@ use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
+use Modules\OmniInbox\Jobs\TypingHeartbeatJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ChannelTokenService;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
+use Modules\WritingStyle\Enums\WritingContentType;
+use Modules\WritingStyle\Enums\WritingProfileStatus;
+use Modules\WritingStyle\Models\WritingProfile;
+use Modules\WritingStyle\Services\DnaBlueprintService;
 use Tests\TestCase;
 
 /**
@@ -1866,5 +1872,253 @@ class ZaloPersonalDriverTest extends TestCase
         $this->assertArrayNotHasKey('mentions', $sentPayloads[1]);
         $this->assertSame('Có sẵn logo thì gửi qua đây để em lên mẫu trước nha.', $sentPayloads[2]['content']);
         $this->assertArrayNotHasKey('mentions', $sentPayloads[2]);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `ConversationAiOrchestrator` đọc DNA field `bubble_split_strategy` từ `WritingProfile`
+     * và áp dụng ngưỡng tách thông minh (câu ngắn giữ 1 tin, `single_message` không tách, `quick_chat_bubbles` tách nhạy hơn).
+     */
+    public function test_bubble_split_respects_writing_profile_dna_strategy_and_length_thresholds(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $salesType = WritingContentType::SalesConsultation->value;
+
+        $makeProfile = static function (string $name, string $strategy) use ($blueprint, $salesType): WritingProfile {
+            $dna = $blueprint->emptyDna($salesType);
+            $dna['syntax_cadence']['bubble_split_strategy'] = [
+                'value'        => $strategy,
+                'state'        => DnaBlueprintService::STATE_OBSERVED,
+                'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+                'evidence_ids' => [],
+            ];
+
+            return WritingProfile::query()->create([
+                'name'               => $name,
+                'slug'               => \Illuminate\Support\Str::slug($name) . '-' . \Illuminate\Support\Str::random(4),
+                'content_type'       => $salesType,
+                'language'           => 'vi',
+                'status'             => WritingProfileStatus::Active->value,
+                'dna_schema_version' => 1,
+                'dna_json'           => $dna,
+            ]);
+        };
+
+        $naturalProfile = $makeProfile('Natural Chat', 'natural_by_intent');
+        $singleProfile = $makeProfile('Single Message Chat', 'single_message');
+        $quickProfile = $makeProfile('Quick Chat', 'quick_chat_bubbles');
+
+        $channel = InboxChannel::query()->create([
+            'code'                       => 'zalo-dna-split',
+            'platform'                   => InboxPlatform::ZaloPersonal->value,
+            'auth_type'                  => ChannelAuthType::QrSession->value,
+            'external_channel_id'        => '617393004545834671',
+            'name'                       => 'Zalo DNA Split',
+            'default_ai_mode'            => ConversationAiMode::AiAuto->value,
+            'default_writing_profile_id' => $naturalProfile->id,
+            'status'                     => ChannelStatus::Active->value,
+            'settings_json'              => ['ai_split_bubbles' => true],
+        ]);
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'u_dna_split_1',
+            'display_name'     => 'Khách Test DNA',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'user',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        $msgSeq = 0;
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-dna-split/typing' => Http::response(['ok' => true], 200),
+            'http://127.0.0.1:3099/sessions/zalo-dna-split/send'   => function () use (&$msgSeq) {
+                $msgSeq++;
+
+                return Http::response([
+                    'ok'                  => true,
+                    'external_message_id' => 'dna_msg_' . $msgSeq,
+                    'sent_at_ms'          => 1733902000000 + $msgSeq,
+                ], 200);
+            },
+        ]);
+
+        $shortTwoPara = "Dạ bên em có nhận in ạ.\n\nAnh/chị cần in kích thước và số lượng bao nhiêu ạ?";
+        $longTwoPara = "Dạ 500 hộp giấy bên em nhận in trực tiếp tại xưởng, có cán mờ và ép kim theo yêu cầu của anh/chị ạ.\n\nAnh/chị cho em xin kích thước hộp và thời gian cần nhận để em báo giá chi tiết nhé?";
+
+        $mockRun = function (string $replyText): void {
+            $runner = \Mockery::mock(AgentStudioRunner::class);
+            $runner->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+                executionId: 'exec-dna-' . \Illuminate\Support\Str::random(4),
+                agentId: 1,
+                agentCode: SalesConsultantPreset::CODE,
+                conversationId: null,
+                text: (string) json_encode([
+                    'reply_text'    => $replyText,
+                    'summary'       => 'Test DNA split.',
+                    'stage_updates' => [
+                        'collect_customer_info' => false,
+                        'consult_and_close'     => false,
+                        'after_sales_care'      => false,
+                    ],
+                    'next_actions'  => [],
+                ], JSON_UNESCAPED_UNICODE),
+                aiRunId: 'run-dna-' . \Illuminate\Support\Str::random(4),
+            ));
+            $this->app->instance(AgentStudioRunner::class, $runner);
+        };
+
+        // 1. natural_by_intent + câu ngắn (< 120 ký tự) -> giữ gọn 1 tin, không tách vụn
+        $mockRun($shortTwoPara);
+        $resNaturalShort = app(ConversationAiOrchestrator::class)->handleConversation($conv->id);
+        $this->assertCount(1, $resNaturalShort['message_ids']);
+
+        // 2. quick_chat_bubbles + cùng câu ~75 ký tự -> tách thành 2 tin ngắn
+        $channel->forceFill(['default_writing_profile_id' => $quickProfile->id])->save();
+        $mockRun($shortTwoPara);
+        $resQuick = app(ConversationAiOrchestrator::class)->handleConversation($conv->id);
+        $this->assertCount(2, $resQuick['message_ids']);
+
+        // 3. single_message + câu dài 2 đoạn -> luôn giữ 1 tin duy nhất
+        $channel->forceFill(['default_writing_profile_id' => $singleProfile->id])->save();
+        $mockRun($longTwoPara);
+        $resSingle = app(ConversationAiOrchestrator::class)->handleConversation($conv->id);
+        $this->assertCount(1, $resSingle['message_ids']);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `typing_on` liên tục:
+     * - Zalo Cá nhân bật `keepalive: true` trên `/typing` trước khi gọi AI và gọi `typing_off` nếu AI rơi về nháp/rỗng.
+     * - Facebook Messenger dispatch `TypingHeartbeatJob` khi queue bất đồng bộ và job chỉ gửi `typing_on` khi token Cache còn hợp lệ.
+     */
+    public function test_continuous_typing_keepalive_for_zalo_and_heartbeat_for_facebook(): void
+    {
+        // A. Zalo Personal: gửi keepalive=true trước runSync, và gửi action=typing_off khi kết quả rỗng (không auto-send)
+        $zaloChannel = InboxChannel::query()->create([
+            'code'                => 'zalo-typing-keepalive',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'Zalo Keepalive',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+        ]);
+        $zaloContact = $zaloChannel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'u_typing_zalo_1',
+            'display_name'     => 'Khách Zalo Typing',
+        ]);
+        $zaloConv = InboxConversation::query()->create([
+            'inbox_channel_id' => $zaloChannel->id,
+            'inbox_contact_id' => $zaloContact->id,
+            'thread_type'      => 'user',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        $typingCalls = [];
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-typing-keepalive/typing' => function (HttpClientRequest $req) use (&$typingCalls) {
+                $typingCalls[] = $req->data();
+
+                return Http::response(['ok' => true], 200);
+            },
+        ]);
+
+        $runnerEmpty = \Mockery::mock(AgentStudioRunner::class);
+        $runnerEmpty->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+            executionId: 'exec-typing-empty',
+            agentId: 1,
+            agentCode: SalesConsultantPreset::CODE,
+            conversationId: null,
+            text: (string) json_encode([
+                'reply_text'    => '',
+                'summary'       => 'Không cần phản hồi.',
+                'stage_updates' => [
+                    'collect_customer_info' => false,
+                    'consult_and_close'     => false,
+                    'after_sales_care'      => false,
+                ],
+                'next_actions'  => [],
+            ], JSON_UNESCAPED_UNICODE),
+            aiRunId: 'run-typing-empty',
+        ));
+        $this->app->instance(AgentStudioRunner::class, $runnerEmpty);
+
+        $resZalo = app(ConversationAiOrchestrator::class)->handleConversation($zaloConv->id);
+        $this->assertSame('draft_saved', $resZalo['status']);
+        $this->assertCount(2, $typingCalls);
+        $this->assertTrue((bool) ($typingCalls[0]['keepalive'] ?? false));
+        $this->assertSame('typing_on', $typingCalls[0]['action'] ?? null);
+        $this->assertSame('typing_off', $typingCalls[1]['action'] ?? null);
+
+        // B. Facebook Messenger: Queue::fake -> dispatch TypingHeartbeatJob; trực tiếp gọi handle() kiểm chứng token Cache
+        Queue::fake();
+        $fbChannel = InboxChannel::query()->create([
+            'code'                => 'fb-typing-hb',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_HB',
+            'name'                => 'FB Heartbeat',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+        ]);
+        app(ChannelTokenService::class)->writeCredentials($fbChannel, [
+            'page_access_token' => 'FB_TOK_HB',
+        ]);
+        $fbContact = $fbChannel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_HB_1',
+            'display_name'     => 'Khách FB Heartbeat',
+        ]);
+        $fbConv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $fbChannel->id,
+            'inbox_contact_id'         => $fbContact->id,
+            'ai_mode'                  => ConversationAiMode::AiAuto->value,
+            'last_customer_message_at' => now()->subMinutes(2),
+        ]);
+
+        $fbRequests = [];
+        Http::fake([
+            'https://graph.facebook.com/v21.0/me/messages*' => function (HttpClientRequest $req) use (&$fbRequests) {
+                $fbRequests[] = $req->data();
+
+                return Http::response(['recipient_id' => 'PSID_HB_1', 'message_id' => 'fb_hb_1'], 200);
+            },
+        ]);
+
+        $runnerFb = \Mockery::mock(AgentStudioRunner::class);
+        $runnerFb->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+            executionId: 'exec-fb-hb',
+            agentId: 1,
+            agentCode: SalesConsultantPreset::CODE,
+            conversationId: null,
+            text: 'Dạ em chào anh ạ!',
+            aiRunId: 'run-fb-hb',
+        ));
+        $this->app->instance(AgentStudioRunner::class, $runnerFb);
+
+        app(ConversationAiOrchestrator::class)->handleConversation($fbConv->id);
+
+        Queue::assertPushed(TypingHeartbeatJob::class, static function (TypingHeartbeatJob $job) use ($fbConv): bool {
+            return $job->conversationId === $fbConv->id && $job->beatIndex === 1;
+        });
+
+        // Sau khi handleConversation xong, token Cache phải đã bị xóa nên TypingHeartbeatJob chạy trễ sẽ tự dừng (không gửi thêm typing_on).
+        $this->assertNull(Cache::get(TypingHeartbeatJob::cacheKey($fbConv->id)));
+
+        $fbRequests = [];
+        Cache::put(TypingHeartbeatJob::cacheKey($fbConv->id), 'tok-live', 60);
+        (new TypingHeartbeatJob($fbConv->id, 'tok-live', intervalSeconds: 10, maxBeats: 2, beatIndex: 1))
+            ->handle(app(InboxDriverManager::class));
+
+        $this->assertCount(1, $fbRequests);
+        $this->assertSame('typing_on', $fbRequests[0]['sender_action'] ?? null);
+        Queue::assertPushed(TypingHeartbeatJob::class, static fn (TypingHeartbeatJob $j): bool => $j->beatIndex === 2);
+
+        // Xóa token Cache -> nhịp 2 không được gửi thêm typing_on nữa
+        Cache::forget(TypingHeartbeatJob::cacheKey($fbConv->id));
+        (new TypingHeartbeatJob($fbConv->id, 'tok-live', intervalSeconds: 10, maxBeats: 2, beatIndex: 2))
+            ->handle(app(InboxDriverManager::class));
+        $this->assertCount(1, $fbRequests);
     }
 }

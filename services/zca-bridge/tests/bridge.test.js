@@ -759,3 +759,77 @@ test('ZaloSessionManager.sendMessage truyền mentions đúng chuẩn UTF-16 cho
     sessionManager.shutdownAll()
   }
 })
+
+test('ZaloSessionManager.sendTyping keepalive lặp sendTypingEvent và tự tắt khi sendMessage hoặc typing_off', async () => {
+  const fakeApi = createFakeZaloApi()
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: '0',
+    BRIDGE_SECRET: 'secret-123',
+    WEBHOOK_HMAC_SECRET: 'hook-sec',
+    LARAVEL_BASE_URL: 'http://laravel.test',
+    SEND_MIN_DELAY_MS: '0',
+    SEND_MAX_JITTER_MS: '0',
+  })
+
+  const sessionManager = new ZaloSessionManager({
+    config,
+    rateLimiter: new ChannelSendRateLimiter({ minDelayMs: 0, maxJitterMs: 0 }),
+    webhookClient: { dispatch: async () => {} },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    createZaloClient: () => ({}),
+  })
+
+  try {
+    const record = sessionManager.getOrCreateRecord('zalo-typing-ka')
+    record.state = 'connected'
+    record.ownUid = '999000111'
+    record.api = fakeApi
+
+    // 1. Bật keepalive -> phải gửi ngay 1 lần + lặp thêm ít nhất 2 lần sau ~170ms
+    const resOn = await sessionManager.sendTyping('zalo-typing-ka', {
+      thread_id: 'u_ka_1',
+      thread_type: 'user',
+      action: 'typing_on',
+      keepalive: true,
+      interval_ms: 55,
+      ttl_ms: 1000,
+    })
+    assert.equal(resOn.ok, true)
+    assert.equal(resOn.keepalive, true)
+
+    await new Promise(r => setTimeout(r, 175))
+    const countBeforeSend = fakeApi.calls.sendTypingEvent.length
+    assert.ok(countBeforeSend >= 3, `Expected >= 3 typing pings, got ${countBeforeSend}`)
+
+    // 2. Gọi sendMessage cho đúng thread_id -> phải dừng keepalive ngay lập tức
+    await sessionManager.sendMessage('zalo-typing-ka', {
+      thread_id: 'u_ka_1',
+      thread_type: 'user',
+      content: 'Dạ em trả lời rồi ạ!',
+    })
+    const countAfterSend = fakeApi.calls.sendTypingEvent.length
+    await new Promise(r => setTimeout(r, 140))
+    assert.equal(fakeApi.calls.sendTypingEvent.length, countAfterSend)
+
+    // 3. Bật lại keepalive và dừng chủ động bằng action = typing_off
+    await sessionManager.sendTyping('zalo-typing-ka', {
+      thread_id: 'u_ka_1',
+      thread_type: 'user',
+      keepalive: true,
+      interval_ms: 55,
+      ttl_ms: 1000,
+    })
+    const resOff = await sessionManager.sendTyping('zalo-typing-ka', {
+      thread_id: 'u_ka_1',
+      thread_type: 'user',
+      action: 'typing_off',
+    })
+    assert.equal(resOff.action, 'typing_off')
+    const countAfterOff = fakeApi.calls.sendTypingEvent.length
+    await new Promise(r => setTimeout(r, 140))
+    assert.equal(fakeApi.calls.sendTypingEvent.length, countAfterOff)
+  } finally {
+    sessionManager.shutdownAll()
+  }
+})

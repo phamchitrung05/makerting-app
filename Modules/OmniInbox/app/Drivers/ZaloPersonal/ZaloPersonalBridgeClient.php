@@ -136,17 +136,38 @@ class ZaloPersonalBridgeClient
     }
 
     /**
-     * CHỨC NĂNG: Gửi trạng thái đang soạn tin (`sendTypingEvent`) sang `zca-bridge`.
-     * INPUT: InboxChannel $channel, string $threadId, string $threadType. OUTPUT: array<string, mixed>.
+     * CHỨC NĂNG: Gửi hoặc dừng trạng thái đang soạn tin (`sendTypingEvent` / keepalive) sang `zca-bridge`.
+     * INPUT: InboxChannel $channel, string $threadId, string $threadType, array<string, mixed> $options.
+     * OUTPUT: array<string, mixed>.
      *
+     * @param  array<string, mixed>  $options
      * @return array<string, mixed>
      */
-    public function sendTyping(InboxChannel $channel, string $threadId, string $threadType = 'user'): array
-    {
-        return $this->postJson($channel, "/sessions/{$this->encodeCode($channel)}/typing", [
+    public function sendTyping(
+        InboxChannel $channel,
+        string $threadId,
+        string $threadType = 'user',
+        array $options = [],
+    ): array {
+        $payload = [
             'thread_id'   => $threadId,
             'thread_type' => $threadType,
-        ]);
+        ];
+
+        if (isset($options['action'])) {
+            $payload['action'] = (string) $options['action'];
+        }
+        if (array_key_exists('keepalive', $options)) {
+            $payload['keepalive'] = (bool) $options['keepalive'];
+        }
+        if (isset($options['interval_ms'])) {
+            $payload['interval_ms'] = (int) $options['interval_ms'];
+        }
+        if (isset($options['ttl_ms'])) {
+            $payload['ttl_ms'] = (int) $options['ttl_ms'];
+        }
+
+        return $this->postJson($channel, "/sessions/{$this->encodeCode($channel)}/typing", $payload);
     }
 
     /**

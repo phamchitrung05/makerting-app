@@ -54,6 +54,7 @@ class SendOutboundMessageJob implements ShouldQueue
         public readonly array $buttons = [],
         public readonly array $platformOptions = [],
         public readonly bool $sendTypingBefore = false,
+        public readonly bool $sendTypingAfter = false,
     ) {
         $this->afterCommit();
         $this->onQueue((string) config('omniinbox.queues.outbound', 'inbox-outbound'));
@@ -154,6 +155,14 @@ class SendOutboundMessageJob implements ShouldQueue
             ])->save();
 
             OutboundMessageSent::dispatch($conversation, $message);
+
+            if ($this->sendTypingAfter && $driver instanceof TypingIndicatorDriverContract) {
+                try {
+                    $driver->sendTypingIndicator($channel, $conversation, 'typing_on');
+                } catch (Throwable) {
+                    // Best-effort: hiển thị đang soạn tin trong lúc chờ bong bóng kế tiếp.
+                }
+            }
         } catch (Throwable $e) {
             $message->forceFill([
                 'delivery_status' => MessageDeliveryStatus::Failed->value,

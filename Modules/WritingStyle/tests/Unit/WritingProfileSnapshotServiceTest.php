@@ -176,8 +176,39 @@ class WritingProfileSnapshotServiceTest extends TestCase
         $dto = $snapshotService->snapshot($profile);
 
         $this->assertStringContainsString('Xuống dòng rất thoáng (1–2 câu/đoạn, chuẩn mobile)', $dto->compiledSystemPrompt);
-        $this->assertStringContainsString('Quy tắc chia nhịp bong bóng chat (BẮT BUỘC)', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('Định hướng nhịp bong bóng chat tự nhiên', $dto->compiledSystemPrompt);
+        $this->assertStringNotContainsString('(BẮT BUỘC): mỗi đoạn chỉ viết 1–2 câu', $dto->compiledSystemPrompt);
         $this->assertStringContainsString('~13.8 từ/câu', $dto->compiledSystemPrompt);
         $this->assertStringNotContainsString('Độ dài đoạn trung bình', $dto->compiledSystemPrompt);
+    }
+
+    public function test_sales_consultation_compiles_bubble_split_strategy_dna_field(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+        $salesType = WritingContentType::SalesConsultation->value;
+
+        $sections = $blueprint->sections($salesType);
+        $this->assertArrayHasKey('bubble_split_strategy', $sections['syntax_cadence']['fields']);
+
+        $dnaSingle = $blueprint->emptyDna($salesType);
+        $dnaSingle['syntax_cadence']['bubble_split_strategy'] = [
+            'value'        => 'single_message',
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+
+        $singlePrompt = $snapshotService->compilePrompt($dnaSingle, [], [], $salesType);
+        $this->assertStringContainsString('Gọn 1 tin duy nhất', $singlePrompt);
+        $this->assertStringContainsString('gom trọn câu trả lời mạch lạc trong 1 đoạn duy nhất', $singlePrompt);
+
+        $quickPrompt = $snapshotService->compilePrompt($dnaSingle, [], [
+            'syntax_cadence' => [
+                'bubble_split_strategy' => 'quick_chat_bubbles',
+            ],
+        ], $salesType);
+        $this->assertStringContainsString('Thoáng kiểu chat nhanh', $quickPrompt);
+        $this->assertStringContainsString('giữ mỗi đoạn thật ngắn (1–2 câu)', $quickPrompt);
     }
 }

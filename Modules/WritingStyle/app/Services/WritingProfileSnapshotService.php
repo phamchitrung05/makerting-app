@@ -92,6 +92,7 @@ class WritingProfileSnapshotService
         $guardLines = [];
         $hasExplicitParagraphPacing = false;
         $paragraphPacingValue = '';
+        $bubbleSplitStrategy = '';
 
         foreach ($this->blueprint->sections($contentType) as $sectionKey => $section) {
             $sectionLines = [];
@@ -117,6 +118,12 @@ class WritingProfileSnapshotService
                     if ($pacingStr !== '' && $pacingStr !== DnaBlueprintService::STATE_UNKNOWN) {
                         $hasExplicitParagraphPacing = true;
                         $paragraphPacingValue = $pacingStr;
+                    }
+                }
+                if ($sectionKey === 'syntax_cadence' && $fieldKey === 'bubble_split_strategy') {
+                    $strategyStr = trim((string) $value);
+                    if ($strategyStr !== '' && $strategyStr !== DnaBlueprintService::STATE_UNKNOWN) {
+                        $bubbleSplitStrategy = $strategyStr;
                     }
                 }
                 $rendered = $this->renderTemplateValue($value, $spec, $template);
@@ -149,9 +156,14 @@ class WritingProfileSnapshotService
             if (
                 $sectionKey === 'syntax_cadence'
                 && strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
-                && $paragraphPacingValue === 'micro_1_2_lines'
             ) {
-                $sectionLines[] = '- Quy tắc chia nhịp bong bóng chat (BẮT BUỘC): mỗi đoạn chỉ viết 1–2 câu ngắn gọn; khi câu trả lời có nhiều hơn 1 ý (ví dụ: xác nhận → tư vấn/báo giá → hỏi thông số còn thiếu), BẮT BUỘC tách rõ bằng 1 dòng trống (`\n\n`) thành 2–3 đoạn thoáng để khách dễ đọc trên điện thoại và hệ thống có thể gửi từng tin ngắn tự nhiên.';
+                if ($bubbleSplitStrategy === 'single_message') {
+                    $sectionLines[] = '- Định hướng nhịp bong bóng chat: gom trọn câu trả lời mạch lạc trong 1 đoạn duy nhất, không chẻ nhỏ thành nhiều bong bóng rời rạc.';
+                } elseif ($bubbleSplitStrategy === 'quick_chat_bubbles') {
+                    $sectionLines[] = '- Định hướng nhịp bong bóng chat: giữ mỗi đoạn thật ngắn (1–2 câu); khi có từ 2 ý trở lên thì tách bằng 1 dòng trống (`\n\n`) thành tối đa 2–3 đoạn gọn để gửi nối tiếp tự nhiên như người thật đang chat.';
+                } elseif ($bubbleSplitStrategy === 'natural_by_intent' || $paragraphPacingValue === 'micro_1_2_lines') {
+                    $sectionLines[] = '- Định hướng nhịp bong bóng chat tự nhiên: ưu tiên đoạn ngắn gọn (1–2 câu). Nếu chỉ chào hỏi, xác nhận nhanh hoặc trả lời 1 ý ngắn thì giữ gọn trong 1 tin duy nhất; chỉ tách bằng 1 dòng trống (`\n\n`) thành 2–3 đoạn khi câu trả lời thực sự có nhiều ý tách biệt rõ (ví dụ: xác nhận/báo giá → hỏi thông số còn thiếu) để khách dễ đọc trên điện thoại.';
+                }
             }
 
             if ($sectionLines !== []) {

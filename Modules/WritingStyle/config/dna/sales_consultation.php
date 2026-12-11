@@ -70,6 +70,24 @@ return [
             'label'       => '3. Nhịp Chat & Độ gọn tin nhắn',
             'tab_label'   => 'Nhịp Chat',
             'description' => 'Độ dài mỗi lượt phản hồi trên Messenger/Zalo, cách chia ý ngắn gọn dễ đọc trên màn hình điện thoại.',
+            'fields'      => [
+                'bubble_split_strategy' => [
+                    'type'             => 'enum',
+                    'enabled'          => true,
+                    'label'            => 'Nhịp chia bong bóng chat',
+                    'supports_state'   => true,
+                    'options'          => ['single_message', 'natural_by_intent', 'quick_chat_bubbles'],
+                    'option_labels'    => [
+                        'single_message'     => 'Gọn 1 tin duy nhất (không tách thành nhiều bong bóng)',
+                        'natural_by_intent'  => 'Linh hoạt tự nhiên (câu ngắn giữ 1 tin; chỉ tách 2–3 đoạn khi có nhiều ý rõ)',
+                        'quick_chat_bubbles' => 'Thoáng kiểu chat nhanh (ưu tiên tách 2–3 tin ngắn 1–2 câu theo từng ý)',
+                    ],
+                    'ai_instruction'   => 'Quan sát thói quen nhắn tin của Sale trong mẫu: gom hết vào 1 tin nhắn duy nhất, linh hoạt giữ 1 tin khi ngắn và tách 2–3 đoạn khi có nhiều ý rõ, hay thường nhắn nhiều tin rất ngắn nối tiếp nhau.',
+                    'compile_mode'     => 'include',
+                    'compile_template' => 'Nhịp chia bong bóng chat: {{value}}.',
+                    'ui'               => ['widget' => 'select', 'cols' => 6],
+                ],
+            ],
         ],
         'lexicon_mechanics' => [
             'label'       => '4. Ngôn từ Chăm sóc khách & Kính ngữ',
