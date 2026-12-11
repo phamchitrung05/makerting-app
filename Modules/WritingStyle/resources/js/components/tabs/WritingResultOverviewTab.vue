@@ -121,20 +121,31 @@ const displayLinguisticMetrics = computed(() => {
   if (!m || typeof m !== 'object')
     return []
 
-  const pct = key => {
-    const val = Number(m[key])
+  const pickMetric = (...keys) => {
+    for (const k of keys) {
+      if (m[k] !== undefined && m[k] !== null && !Number.isNaN(Number(m[k])))
+        return Number(m[k])
+    }
+
+    return 0
+  }
+
+  const pctValue = raw => {
+    const val = Number(raw)
     if (Number.isNaN(val))
       return '0%'
 
-    return `${Math.round((val <= 1 ? val * 100 : val) * 10) / 10}%`
+    return `${Math.round((val > 0 && val <= 1 ? val * 100 : val) * 10) / 10}%`
   }
 
+  const shortSentencePct = m.sentence_length_distribution?.short_lt_8?.pct ?? m.short_sentence_ratio ?? 0
+
   return [
-    { label: 'Độ dài câu trung bình', value: `${Number(m.avg_words_per_sentence ?? 0)} từ`, icon: 'tabler-letter-case' },
-    { label: 'Đoạn văn trung bình', value: `${Number(m.avg_sentences_per_paragraph ?? 0)} câu`, icon: 'tabler-align-left' },
-    { label: 'Tỷ lệ câu hỏi', value: pct('question_ratio'), icon: 'tabler-help-circle' },
-    { label: 'Tỷ lệ câu cảm thán', value: pct('exclamation_ratio'), icon: 'tabler-exclamation-mark' },
-    { label: 'Câu ngắn (<8 từ)', value: pct('short_sentence_ratio'), icon: 'tabler-bolt' },
+    { label: 'Độ dài câu trung bình', value: `${pickMetric('avg_sentence_words', 'avg_words_per_sentence')} từ`, icon: 'tabler-letter-case' },
+    { label: 'Đoạn văn trung bình', value: `${pickMetric('avg_paragraph_sentences', 'avg_sentences_per_paragraph')} câu`, icon: 'tabler-align-left' },
+    { label: 'Tỷ lệ câu hỏi', value: pctValue(m.question_ratio_pct ?? m.question_ratio ?? 0), icon: 'tabler-help-circle' },
+    { label: 'Tỷ lệ câu cảm thán', value: pctValue(m.exclamation_ratio_pct ?? m.exclamation_ratio ?? 0), icon: 'tabler-exclamation-mark' },
+    { label: 'Câu ngắn (<8 từ)', value: pctValue(shortSentencePct), icon: 'tabler-bolt' },
   ]
 })
 

@@ -1755,4 +1755,116 @@ class ZaloPersonalDriverTest extends TestCase
         $outboundOff = InboxMessage::query()->findOrFail($resOff['message_id']);
         $this->assertSame('Dạ card visit bên em có nhiều mẫu giấy ạ.', $outboundOff->content);
     }
+
+    /**
+     * CHỨC NĂNG: 1 lần gọi AI trả về nhiều đoạn `\n\n` tự tách thành tối đa 3 tin nhắn tuần tự,
+     * chỉ gắn `@mention` ở tin đầu tiên, và giữ nguyên 1 tin khi `ai_split_bubbles = false`.
+     */
+    public function test_ai_group_reply_splits_into_sequential_bubbles_with_mention_only_on_first_bubble(): void
+    {
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-split-1',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'In Ấn Malibu Print',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'group_enabled'           => true,
+                'group_reply_mode'        => 'away_auto',
+                'group_tag_customer_mode' => 'when_mentioned',
+                'ai_split_bubbles'        => true,
+                'owner_zalo_uids'         => ['owner_uid_1'],
+            ],
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_split_1',
+            'display_name'     => 'Thanh Khiêm Hair Salon',
+        ]);
+
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+            'debounce_token'   => 'tok-split-1',
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'       => $conv->id,
+            'direction'             => MessageDirection::Inbound->value,
+            'sender_type'           => MessageSenderType::Customer->value,
+            'message_type'          => 'text',
+            'content'               => '@In Ấn Malibu Print 500 cái nha',
+            'sent_at'               => now(),
+            'platform_payload_json' => [
+                'sender_uid'  => '4295675035975401891',
+                'sender_name' => 'Thanh Khiêm Hair Salon',
+                'sender_role' => 'customer',
+                'mentions'    => [['uid' => '617393004545834671', 'pos' => 0, 'len' => 19, 'type' => 0]],
+            ],
+        ]);
+
+        $runnerMock = \Mockery::mock(AgentStudioRunner::class);
+        $runnerMock->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+            executionId: 'exec-split-1',
+            agentId: 1,
+            agentCode: SalesConsultantPreset::CODE,
+            conversationId: null,
+            text: (string) json_encode([
+                'reply_text'    => "Dạ 500 cái bên em nhận làm được nha anh/chị.\n\nAnh/chị đang muốn in card visit hay thẻ tích điểm cho salon ạ?\n\nCó sẵn logo thì gửi qua đây để em lên mẫu trước nha.",
+                'summary'       => 'Khách hỏi in 500 cái.',
+                'stage_updates' => [
+                    'collect_customer_info' => false,
+                    'consult_and_close'     => false,
+                    'after_sales_care'      => false,
+                ],
+                'next_actions'  => [[
+                    'title'     => 'Xác nhận loại sản phẩm',
+                    'stage_key' => 'consult_and_close',
+                    'category'  => 'sales',
+                    'priority'  => 'normal',
+                ]],
+            ], JSON_UNESCAPED_UNICODE),
+            aiRunId: 'run-split-1',
+        ));
+        $this->app->instance(AgentStudioRunner::class, $runnerMock);
+
+        $sentPayloads = [];
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-split-1/typing' => Http::response(['ok' => true], 200),
+            'http://127.0.0.1:3099/sessions/zalo-split-1/send'   => function (HttpClientRequest $req) use (&$sentPayloads) {
+                $sentPayloads[] = $req->data();
+
+                return Http::response([
+                    'ok'                  => true,
+                    'external_message_id' => 'split_msg_' . count($sentPayloads),
+                    'sent_at_ms'          => 1733901000000 + count($sentPayloads),
+                ], 200);
+            },
+        ]);
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation(
+            conversationId: $conv->id,
+            expectedDebounceToken: 'tok-split-1',
+        );
+
+        $this->assertSame('auto_sent', $res['status']);
+        $this->assertCount(3, $res['message_ids']);
+        $this->assertCount(3, $sentPayloads);
+
+        // Tin 1 có @tag + mentions
+        $this->assertSame('@Thanh Khiêm Hair Salon Dạ 500 cái bên em nhận làm được nha anh/chị.', $sentPayloads[0]['content']);
+        $this->assertCount(1, $sentPayloads[0]['mentions'] ?? []);
+        $this->assertSame('4295675035975401891', $sentPayloads[0]['mentions'][0]['uid']);
+
+        // Tin 2 & Tin 3 KHÔNG lặp @tag
+        $this->assertSame('Anh/chị đang muốn in card visit hay thẻ tích điểm cho salon ạ?', $sentPayloads[1]['content']);
+        $this->assertArrayNotHasKey('mentions', $sentPayloads[1]);
+        $this->assertSame('Có sẵn logo thì gửi qua đây để em lên mẫu trước nha.', $sentPayloads[2]['content']);
+        $this->assertArrayNotHasKey('mentions', $sentPayloads[2]);
+    }
 }

@@ -113,7 +113,7 @@ class SalesConsultantPreset implements AgentPresetContract
             'properties'           => [
                 'reply_text'    => [
                     'type'        => 'string',
-                    'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA). Để chuỗi rỗng "" khi ở chế độ chỉ phân tích (analysis_only).',
+                    'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA; mỗi đoạn 1–2 câu ngắn, dùng dòng trống \\n\\n tách thành tối đa 2–3 đoạn khi có nhiều ý để gửi từng tin gọn trên mobile). Để chuỗi rỗng "" khi ở chế độ chỉ phân tích (analysis_only).',
                 ],
                 'summary'       => [
                     'type'        => 'string',

@@ -3,6 +3,7 @@
 namespace Modules\OmniInbox\Services;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
@@ -259,49 +260,96 @@ class ConversationAiOrchestrator
             && ($replyText !== '' || $attachments !== []);
 
         if ($shouldAutoSend) {
-            $groupMentionBundle = $this->resolveGroupReplyMention($channel, $conversation, $windowBundle, $replyText);
-            $replyText = $groupMentionBundle['reply_text'];
-            $outboundMentions = $groupMentionBundle['mentions'];
+            $bubbles = ($replyText !== '' && $this->config->aiSplitBubblesEnabled($channel))
+                ? $this->splitReplyIntoBubbles($replyText, $this->config->aiMaxBubbles($channel))
+                : [$replyText];
 
-            $messageType = $attachments !== [] && $replyText === ''
-                ? MessageType::Image->value
-                : MessageType::Text->value;
+            if ($bubbles === []) {
+                $bubbles = [''];
+            }
+
+            // Chỉ gắn @TênKhách cho bong bóng đầu tiên trong Nhóm Zalo để tránh ping lặp lại ở tin 2–3.
+            $firstMentionBundle = $this->resolveGroupReplyMention($channel, $conversation, $windowBundle, $bubbles[0]);
+            $bubbles[0] = $firstMentionBundle['reply_text'];
+            $firstBubbleMentions = $firstMentionBundle['mentions'];
 
             $now = now();
-            /** @var InboxMessage $outbound */
-            $outbound = InboxMessage::query()->create([
-                'conversation_id'       => $conversation->id,
-                'direction'             => MessageDirection::Outbound->value,
-                'sender_type'           => MessageSenderType::AiAuto->value,
-                'message_type'          => $messageType,
-                'content'               => $replyText !== '' ? $replyText : null,
-                'attachments_json'      => $attachments !== [] ? $attachments : null,
-                'platform_payload_json' => $outboundMentions !== [] ? ['mentions' => $outboundMentions] : null,
-                'delivery_status'       => MessageDeliveryStatus::Pending->value,
-                'ai_run_id'             => $result->aiRunId,
-                'ai_suggested_content'  => $replyText !== '' ? $replyText : null,
-                'sent_at'               => $now,
-            ]);
+            $lastIdx = count($bubbles) - 1;
+            /** @var list<InboxMessage> $outboundMessages */
+            $outboundMessages = [];
 
-            $preview = $replyText !== '' ? Str::limit($replyText, 280) : '[AI đã gửi hình ảnh]';
+            foreach ($bubbles as $idx => $bubbleText) {
+                $bubbleAttachments = ($idx === $lastIdx) ? $attachments : [];
+                $bubbleMentions = ($idx === 0) ? $firstBubbleMentions : [];
+                $bubbleMessageType = ($bubbleAttachments !== [] && $bubbleText === '')
+                    ? MessageType::Image->value
+                    : MessageType::Text->value;
+                $bubbleSentAt = $now->copy()->addSeconds($idx * 2);
+
+                /** @var InboxMessage $outbound */
+                $outbound = InboxMessage::query()->create([
+                    'conversation_id'       => $conversation->id,
+                    'direction'             => MessageDirection::Outbound->value,
+                    'sender_type'           => MessageSenderType::AiAuto->value,
+                    'message_type'          => $bubbleMessageType,
+                    'content'               => $bubbleText !== '' ? $bubbleText : null,
+                    'attachments_json'      => $bubbleAttachments !== [] ? $bubbleAttachments : null,
+                    'platform_payload_json' => $bubbleMentions !== [] ? ['mentions' => $bubbleMentions] : null,
+                    'delivery_status'       => MessageDeliveryStatus::Pending->value,
+                    'ai_run_id'             => $result->aiRunId,
+                    'ai_suggested_content'  => $bubbleText !== '' ? $bubbleText : null,
+                    'sent_at'               => $bubbleSentAt,
+                ]);
+
+                $outboundMessages[] = $outbound;
+            }
+
+            $lastOutbound = $outboundMessages[$lastIdx];
+            $preview = ($lastOutbound->content !== null && trim((string) $lastOutbound->content) !== '')
+                ? Str::limit((string) $lastOutbound->content, 280)
+                : '[AI đã gửi hình ảnh]';
+
             // Không xóa `unread_count` hay đẩy `staff_last_seen_message_id` khi AI Auto tự trả lời
             // để nhân viên quay lại vẫn thấy đoạn trao đổi giữa khách và AI là phần chưa xem.
             $conversation->forceFill(array_merge([
                 'pending_ai_draft_text'      => null,
                 'pending_ai_draft_meta_json' => null,
                 'last_message_preview'       => $preview,
-                'last_message_at'            => $now,
+                'last_message_at'            => $lastOutbound->sent_at ?? $now,
             ], $insightsUpdates))->save();
 
-            SendOutboundMessageJob::dispatch(
-                $outbound->id,
-                platformOptions: $outboundMentions !== [] ? ['mentions' => $outboundMentions] : [],
-            );
-            ConversationUpdated::dispatch($conversation, $outbound, 'ai_auto_queued');
+            if (count($outboundMessages) === 1) {
+                SendOutboundMessageJob::dispatch(
+                    $outboundMessages[0]->id,
+                    platformOptions: $firstBubbleMentions !== [] ? ['mentions' => $firstBubbleMentions] : [],
+                );
+            } else {
+                $chain = [];
+                foreach ($outboundMessages as $idx => $msg) {
+                    $job = new SendOutboundMessageJob(
+                        messageId: $msg->id,
+                        platformOptions: ($idx === 0 && $firstBubbleMentions !== []) ? ['mentions' => $firstBubbleMentions] : [],
+                        sendTypingBefore: $idx > 0,
+                    );
+                    if ($idx > 0) {
+                        $job->delay(2);
+                    }
+                    $chain[] = $job;
+                }
+
+                Bus::chain($chain)
+                    ->onQueue((string) config('omniinbox.queues.outbound', 'inbox-outbound'))
+                    ->dispatch();
+            }
+
+            foreach ($outboundMessages as $msg) {
+                ConversationUpdated::dispatch($conversation, $msg, 'ai_auto_queued');
+            }
 
             return [
                 'status'       => 'auto_sent',
-                'message_id'   => $outbound->id,
+                'message_id'   => $outboundMessages[0]->id,
+                'message_ids'  => array_map(static fn (InboxMessage $m): int => $m->id, $outboundMessages),
                 'execution_id' => $result->executionId,
                 'ai_run_id'    => $result->aiRunId,
                 'attachments'  => $attachments,
@@ -1012,6 +1060,58 @@ class ConversationAiOrchestrator
         }
 
         return $attachments;
+    }
+
+    /**
+     * CHỨC NĂNG: Tách `reply_text` có dòng trống (`\n\n`) thành tối đa 2–3 bong bóng tin nhắn ngắn tự nhiên,
+     * giữ liền tiêu đề kết thúc bằng `:` với danh sách liệt kê và gộp đoạn quá ngắn.
+     * INPUT: string $replyText, int $maxBubbles.
+     * OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    protected function splitReplyIntoBubbles(string $replyText, int $maxBubbles = 3): array
+    {
+        $trimmed = trim($replyText);
+        if ($trimmed === '' || $maxBubbles <= 1) {
+            return $trimmed === '' ? [] : [$trimmed];
+        }
+
+        $rawBlocks = preg_split('/\R{2,}/u', $trimmed) ?: [];
+        $rawBlocks = array_values(array_filter(
+            array_map(static fn (string $b): string => trim($b), $rawBlocks),
+            static fn (string $b): bool => $b !== '',
+        ));
+
+        if (count($rawBlocks) <= 1) {
+            return [$trimmed];
+        }
+
+        $merged = [];
+        foreach ($rawBlocks as $block) {
+            $lastIndex = count($merged) - 1;
+            $startsWithBullet = preg_match('/^(?:[-*•–—]|\d+[.)])\s+/u', $block) === 1;
+            $isTinyFragment = mb_strlen($block, 'UTF-8') < 12 && ! str_contains($block, '?') && ! str_contains($block, '!');
+
+            if ($lastIndex >= 0 && $startsWithBullet && str_ends_with(rtrim($merged[$lastIndex]), ':')) {
+                $merged[$lastIndex] .= "\n" . $block;
+                continue;
+            }
+
+            if ($lastIndex >= 0 && $isTinyFragment) {
+                $merged[$lastIndex] .= "\n" . $block;
+                continue;
+            }
+
+            $merged[] = $block;
+        }
+
+        while (count($merged) > $maxBubbles) {
+            $tail = array_pop($merged);
+            $merged[count($merged) - 1] .= "\n\n" . $tail;
+        }
+
+        return array_values($merged);
     }
 
     /**

@@ -8,6 +8,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Modules\Core\Services\AccountRateLimiter;
+use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\DTOs\OutboundMessageDto;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
@@ -52,6 +53,7 @@ class SendOutboundMessageJob implements ShouldQueue
         public readonly int $messageId,
         public readonly array $buttons = [],
         public readonly array $platformOptions = [],
+        public readonly bool $sendTypingBefore = false,
     ) {
         $this->afterCommit();
         $this->onQueue((string) config('omniinbox.queues.outbound', 'inbox-outbound'));
@@ -118,6 +120,14 @@ class SendOutboundMessageJob implements ShouldQueue
             $rateLimiter->hit((string) $channel->platform, $channel->id, 60);
 
             $driver = $drivers->forChannel($channel);
+            if ($this->sendTypingBefore && $driver instanceof TypingIndicatorDriverContract) {
+                try {
+                    $driver->sendTypingIndicator($channel, $conversation, 'typing_on');
+                } catch (Throwable) {
+                    // Best-effort: lỗi typing không được chặn tin chính.
+                }
+            }
+
             $platformOptions = $this->platformOptions;
             if (empty($platformOptions['mentions']) && is_array($message->platform_payload_json['mentions'] ?? null)) {
                 $platformOptions['mentions'] = $message->platform_payload_json['mentions'];

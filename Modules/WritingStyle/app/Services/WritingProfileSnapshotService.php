@@ -90,6 +90,8 @@ class WritingProfileSnapshotService
         $includeBlocks = [];
         $anchorLines = [];
         $guardLines = [];
+        $hasExplicitParagraphPacing = false;
+        $paragraphPacingValue = '';
 
         foreach ($this->blueprint->sections($contentType) as $sectionKey => $section) {
             $sectionLines = [];
@@ -110,6 +112,13 @@ class WritingProfileSnapshotService
                 }
 
                 $value = $this->blueprint->unwrapValue($rawField, $spec);
+                if ($sectionKey === 'syntax_cadence' && $fieldKey === 'paragraph_pacing') {
+                    $pacingStr = trim((string) $value);
+                    if ($pacingStr !== '' && $pacingStr !== DnaBlueprintService::STATE_UNKNOWN) {
+                        $hasExplicitParagraphPacing = true;
+                        $paragraphPacingValue = $pacingStr;
+                    }
+                }
                 $rendered = $this->renderTemplateValue($value, $spec, $template);
                 if ($rendered === '' || $rendered === []) {
                     continue;
@@ -137,6 +146,14 @@ class WritingProfileSnapshotService
                 $sectionLines[] = '- Quy tắc ghép cặp xưng hô chuẩn tiếng Việt (BẮT BUỘC): chỉ ghép cặp đại từ tương xứng theo đúng vai vế ("mình"/"bên mình"/"shop" ↔ "bạn"; "em"/"bên em" ↔ "anh"/"chị"/"anh/chị"; "anh"/"chị" ↔ "em"). Tuyệt đối KHÔNG ghép chéo lệch vai kiểu tự xưng "em" nhưng gọi khách "bạn", tự xưng "chị" gọi khách "bạn", hay tự xưng "mình" gọi khách "mình". Khi chưa rõ danh xưng của khách, ưu tiên cặp "mình ↔ bạn" (hoặc tuân thủ đúng `pronoun_pairing_rules` nếu đã chỉ định).';
             }
 
+            if (
+                $sectionKey === 'syntax_cadence'
+                && strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
+                && $paragraphPacingValue === 'micro_1_2_lines'
+            ) {
+                $sectionLines[] = '- Quy tắc chia nhịp bong bóng chat (BẮT BUỘC): mỗi đoạn chỉ viết 1–2 câu ngắn gọn; khi câu trả lời có nhiều hơn 1 ý (ví dụ: xác nhận → tư vấn/báo giá → hỏi thông số còn thiếu), BẮT BUỘC tách rõ bằng 1 dòng trống (`\n\n`) thành 2–3 đoạn thoáng để khách dễ đọc trên điện thoại và hệ thống có thể gửi từng tin ngắn tự nhiên.';
+            }
+
             if ($sectionLines !== []) {
                 $sectionLabel = (string) ($section['label'] ?? $sectionKey);
                 $includeBlocks[] = "### {$sectionLabel}\n" . implode("\n", $sectionLines);
@@ -148,7 +165,9 @@ class WritingProfileSnapshotService
             $parts[] = "[ĐẶC TRƯNG VĂN PHONG]\n" . implode("\n\n", $includeBlocks);
         }
 
-        $metricSummary = $this->formatMetricsSummary($metrics);
+        $skipParagraphMetric = strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
+            || $hasExplicitParagraphPacing;
+        $metricSummary = $this->formatMetricsSummary($metrics, $skipParagraphMetric);
         if ($metricSummary !== '') {
             $parts[] = "[CHỈ SỐ NHỊP ĐIỆU ĐỊNH LƯỢNG]\n" . $metricSummary;
         }
@@ -272,7 +291,7 @@ class WritingProfileSnapshotService
     /**
      * @param  array<string, mixed>  $metrics
      */
-    private function formatMetricsSummary(array $metrics): string
+    private function formatMetricsSummary(array $metrics, bool $skipParagraphMetric = false): string
     {
         if ($metrics === []) {
             return '';
@@ -292,7 +311,7 @@ class WritingProfileSnapshotService
         if ($avgSent !== null) {
             $lines[] = "- Độ dài câu trung bình mục tiêu: ~{$avgSent} từ/câu.";
         }
-        if ($avgPara !== null) {
+        if ($avgPara !== null && ! $skipParagraphMetric) {
             $lines[] = "- Độ dài đoạn trung bình: ~{$avgPara} câu/đoạn.";
         }
         if ($qRatio !== null && $exRatio !== null) {

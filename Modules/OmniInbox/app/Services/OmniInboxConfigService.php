@@ -331,6 +331,31 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra kênh có bật chế độ tách câu trả lời AI thành nhiều tin nhắn ngắn liên tiếp không.
+     * INPUT: ?InboxChannel $channel. OUTPUT: bool (mặc định true).
+     */
+    public function aiSplitBubblesEnabled(?InboxChannel $channel = null): bool
+    {
+        $val = $channel?->setting('ai_split_bubbles');
+
+        return $val === null ? true : (bool) $val;
+    }
+
+    /**
+     * CHỨC NĂNG: Số bong bóng tin nhắn tối đa mỗi lượt AI tự trả lời (1..3, mặc định 3).
+     * INPUT: ?InboxChannel $channel. OUTPUT: int.
+     */
+    public function aiMaxBubbles(?InboxChannel $channel = null): int
+    {
+        $val = $channel?->setting('ai_max_bubbles');
+        if ($val !== null && is_numeric($val)) {
+            return max(1, min(3, (int) $val));
+        }
+
+        return 3;
+    }
+
+    /**
      * CHỨC NĂNG: Kiểm tra kênh có cho phép AI trả lời hội thoại 1-1 trên Zalo Cá nhân hay không.
      * INPUT: ?InboxChannel $channel. OUTPUT: bool.
      */

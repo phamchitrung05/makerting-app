@@ -141,4 +141,43 @@ class WritingProfileSnapshotServiceTest extends TestCase
         $this->assertStringContainsString('Cặp xưng hô bắt buộc (Khách xưng anh/chị trước): tự xưng "em" ↔ gọi khách "anh/chị".', $dto->compiledSystemPrompt);
         $this->assertStringContainsString('Quy tắc ghép cặp xưng hô chuẩn tiếng Việt (BẮT BUỘC)', $dto->compiledSystemPrompt);
     }
+
+    public function test_sales_consultation_omits_conflicting_avg_paragraph_sentences_and_adds_chat_rhythm_rule(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+
+        $salesType = WritingContentType::SalesConsultation->value;
+        $dna = $blueprint->emptyDna($salesType);
+        $dna['syntax_cadence']['paragraph_pacing'] = [
+            'value'        => 'micro_1_2_lines',
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+
+        $profile = new WritingProfile([
+            'name'               => 'Tư Vấn Malibu 2',
+            'content_type'       => $salesType,
+            'language'           => 'vi',
+            'status'             => WritingProfileStatus::Active->value,
+            'dna_schema_version' => 1,
+            'dna_json'           => $dna,
+            'metrics_json'       => [
+                'total_words'             => 1520,
+                'avg_sentence_words'      => 13.8,
+                'avg_paragraph_sentences' => 13.8,
+                'question_ratio_pct'      => 0,
+                'exclamation_ratio_pct'   => 0,
+            ],
+        ]);
+        $profile->id = 2;
+
+        $dto = $snapshotService->snapshot($profile);
+
+        $this->assertStringContainsString('Xuống dòng rất thoáng (1–2 câu/đoạn, chuẩn mobile)', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('Quy tắc chia nhịp bong bóng chat (BẮT BUỘC)', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('~13.8 từ/câu', $dto->compiledSystemPrompt);
+        $this->assertStringNotContainsString('Độ dài đoạn trung bình', $dto->compiledSystemPrompt);
+    }
 }

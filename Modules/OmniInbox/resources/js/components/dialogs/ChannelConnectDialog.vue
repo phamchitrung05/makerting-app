@@ -85,6 +85,7 @@ const form = reactive({
   clear_oa_secret_key: false,
   verify_token: '',
   human_pause_minutes: 30,
+  ai_split_bubbles: true,
   zalo_settings: defaultZaloSettings(),
 })
 
@@ -221,6 +222,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = ''
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
+    form.ai_split_bubbles = props.channel.settings_json?.ai_split_bubbles === undefined ? true : Boolean(props.channel.settings_json.ai_split_bubbles)
     form.zalo_settings = defaultZaloSettings(props.channel.settings_json || {})
   } else {
     form.name = ''
@@ -241,6 +243,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
+    form.ai_split_bubbles = true
     form.zalo_settings = defaultZaloSettings()
   }
 }
@@ -355,6 +358,7 @@ async function handleSubmit() {
   const nextSettings = {
     ...(activeChannel.value?.settings_json || {}),
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
+    ai_split_bubbles: Boolean(form.ai_split_bubbles),
   }
 
   if (isZaloPersonal.value) {
@@ -710,6 +714,16 @@ async function handleSubmit() {
                 item-title="title"
                 item-value="value"
                 clearable
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <VSwitch
+                v-model="form.ai_split_bubbles"
+                label="Tự tách câu trả lời AI thành 2–3 tin nhắn ngắn liên tiếp (chỉ gọi AI 1 lần)"
+                color="primary"
+                hint="Khi AI trả lời nhiều ý cách nhau bằng dòng trống, hệ thống tự gửi nối tiếp từng bong bóng gọn (tối đa 3 tin) giống nhịp chat tự nhiên."
+                persistent-hint
               />
             </VCol>
           </VRow>
