@@ -3,7 +3,7 @@
  * CHỨC NĂNG FILE: Khai báo nhóm header 'TAXANOMY' và các mục menu Sidebar
  * (Danh mục, Thẻ) cho module Taxonomy.
  * =====================================================================
- * Đặt ngay sau nhóm 'SYSTEM' (order = 65) và trước nhóm 'ASSET' (order = 70).
+ * Đặt ngay dưới nhóm `'SẢN PHẨM'` (`order = 60.5`) và trên nhóm `'ASSET'` (`order = 61.5`).
  *
  * CÁC HÀM/METHOD TRONG FILE: export order, position + default mảng nav item.
  * INPUT/OUTPUT CỦA FILE (tổng thể):
@@ -13,7 +13,7 @@
  * SIDE EFFECT: được navigation/vertical|horizontal/index.js gom lúc build.
  * =====================================================================
  */
-export const order = 66
+export const order = 61
 
 // Ghim lên đầu sidebar cùng nhóm top.
 export const position = 'top'

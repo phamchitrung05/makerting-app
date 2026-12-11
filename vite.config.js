@@ -138,6 +138,18 @@ export default defineConfig({
       ],
     }),
     svgLoader(),
+    {
+      name: 'watch-modules-statuses',
+      configureServer(server) {
+        const statusFile = abs('modules_statuses.json')
+
+        server.watcher.add(statusFile)
+        server.watcher.on('change', file => {
+          if (path.resolve(file) === statusFile)
+            server.restart()
+        })
+      },
+    },
   ],
 
   // Buộc vite dev server lắng nghe trên IPv4 — tránh trình duyệt không resolve

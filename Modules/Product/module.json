@@ -1,0 +1,11 @@
+{
+    "name": "Product",
+    "alias": "product",
+    "description": "Quản lý sản phẩm, quy cách, giá bán, media trưng bày, phân loại SEO và công cụ tra cứu tư vấn cho AI Agent.",
+    "keywords": [],
+    "priority": 36,
+    "providers": [
+        "Modules\\Product\\Providers\\ProductServiceProvider"
+    ],
+    "files": []
+}

@@ -1,0 +1,28 @@
+{
+    "name": "makerting/product",
+    "description": "Module quản lý sản phẩm & danh mục tư vấn (Tầng 3).",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Product\\": "app/",
+            "Modules\\Product\\Database\\Factories\\": "database/factories/",
+            "Modules\\Product\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\Product\\Tests\\": "tests/"
+        }
+    }
+}

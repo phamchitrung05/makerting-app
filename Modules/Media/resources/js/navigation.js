@@ -1,7 +1,7 @@
 /*
  * =====================================================================
  * CHỨC NĂNG FILE: Khai báo nhóm header 'ASSET' và mục menu Sidebar
- * cho module Media.
+ * cho module Media (đặt ngay dưới nhóm 'TAXANOMY' ở order = 61).
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE: export order, position + default mảng nav item.
  * INPUT/OUTPUT CỦA FILE (tổng thể):
@@ -11,7 +11,7 @@
  * SIDE EFFECT: được navigation/vertical|horizontal/index.js gom lúc build.
  * =====================================================================
  */
-export const order = 70
+export const order = 61.5
 
 // Ghim lên đầu sidebar cùng nhóm top.
 export const position = 'top'

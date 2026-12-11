@@ -31,6 +31,19 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
   const aiInitialStyle = ref('')
   const aiInitialAspectRatio = ref('')
 
+  let openSeq = 0
+  let userModifiedSelection = false
+
+  function readInitialIds() {
+    const raw = Array.isArray(props.modelValue)
+      ? props.modelValue
+      : (props.modelValue ? [props.modelValue] : [])
+
+    return raw
+      .map(id => Number(id))
+      .filter(id => Number.isInteger(id) && id > 0)
+  }
+
   const effectiveMax = computed(() => {
     if (props.maxItems !== null)
       return props.maxItems
@@ -104,8 +117,30 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
     if (!isOpen)
       return
 
+    const seq = ++openSeq
+
+    userModifiedSelection = false
+
     if (!allowsAiGeneration.value && activeTab.value === 'ai')
       activeTab.value = 'library'
+
+    // Khởi tạo selected ngay trước khi await API để không ghi đè cú click đầu tiên của người dùng
+    // nếu lưới đã có sẵn items từ Pinia store trong lúc refresh() đang chạy nền.
+    const initialIds = readInitialIds()
+
+    selected.value = new Set(initialIds)
+    for (const item of store.items) {
+      if (selected.value.has(item.id))
+        selectedAssetCache.value.set(item.id, item)
+    }
+
+    const initialFirstId = initialIds[0]
+    if (initialFirstId)
+      inspectedAsset.value = selectedAssetCache.value.get(initialFirstId) || store.items.find(i => i.id === initialFirstId) || null
+    else
+      inspectedAsset.value = store.items[0] || null
+
+    isRightSidebarOpen.value = true
 
     store.filters.quick = ''
     store.filters.trashed = ''
@@ -121,23 +156,22 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
       store.loadStats(),
     ])
 
-    const initialIds = Array.isArray(props.modelValue)
-      ? props.modelValue
-      : (props.modelValue ? [props.modelValue] : [])
+    if (!dialog.value || seq !== openSeq)
+      return
 
-    selected.value = new Set(initialIds)
     for (const item of store.items) {
       if (selected.value.has(item.id))
         selectedAssetCache.value.set(item.id, item)
     }
 
-    const firstSelectedId = initialIds[0]
-    if (firstSelectedId)
-      inspectedAsset.value = selectedAssetCache.value.get(firstSelectedId) || store.items.find(i => i.id === firstSelectedId) || null
-    else
-      inspectedAsset.value = store.items[0] || null
+    if (!userModifiedSelection) {
+      const firstSelectedId = initialIds[0]
+      if (firstSelectedId)
+        inspectedAsset.value = selectedAssetCache.value.get(firstSelectedId) || store.items.find(i => i.id === firstSelectedId) || null
+      else
+        inspectedAsset.value = store.items[0] || null
+    }
 
-    isRightSidebarOpen.value = true
     onSyncScrollbars?.()
   })
 
@@ -197,6 +231,8 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
   }
 
   function toggle(asset) {
+    userModifiedSelection = true
+
     const id = asset.id
     const nextSet = new Set(selected.value)
 
@@ -242,6 +278,7 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
   }
 
   async function onAssetDeleted(deletedId) {
+    userModifiedSelection = true
     if (deletedId) {
       const nextSet = new Set(selected.value)
 
@@ -292,6 +329,8 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
     const valid = (assets || []).filter(a => a?.id)
     if (!valid.length)
       return
+
+    userModifiedSelection = true
 
     if (!props.multiple || effectiveMax.value === 1) {
       selected.value = new Set([valid[0].id])
