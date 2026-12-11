@@ -318,6 +318,19 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Chế độ AI tự `@tag` lại khách khi trả lời trong Nhóm Zalo (`when_mentioned` | `always` | `off`).
+     * INPUT: ?InboxChannel $channel. OUTPUT: string.
+     */
+    public function groupTagCustomerMode(?InboxChannel $channel = null): string
+    {
+        $mode = strtolower(trim((string) ($channel?->setting('group_tag_customer_mode', 'when_mentioned') ?? 'when_mentioned')));
+
+        return in_array($mode, ['when_mentioned', 'always', 'off'], true)
+            ? $mode
+            : 'when_mentioned';
+    }
+
+    /**
      * CHỨC NĂNG: Kiểm tra kênh có cho phép AI trả lời hội thoại 1-1 trên Zalo Cá nhân hay không.
      * INPUT: ?InboxChannel $channel. OUTPUT: bool.
      */

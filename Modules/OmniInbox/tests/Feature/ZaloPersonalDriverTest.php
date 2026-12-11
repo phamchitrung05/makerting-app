@@ -1582,4 +1582,177 @@ class ZaloPersonalDriverTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    /**
+     * CHỨC NĂNG: Khi khách `@tag` AI trong Nhóm Zalo, AI tự `@tag` lại đúng `sender_uid` và truyền `mentions` sang `zca-bridge`,
+     * đồng thời tôn trọng chế độ `when_mentioned` / `off`.
+     */
+    public function test_ai_group_reply_mentions_customer_back_when_customer_tagged_bot(): void
+    {
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-tag-back',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'In Ấn Malibu Print',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'group_enabled'           => true,
+                'group_reply_mode'        => 'away_auto',
+                'group_tag_customer_mode' => 'when_mentioned',
+                'owner_zalo_uids'         => ['owner_uid_1'],
+            ],
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'g_salon_tag',
+            'display_name'     => 'Thanh Khiêm Hair Salon',
+        ]);
+
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+            'debounce_token'   => 'tok-tag-1',
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'       => $conv->id,
+            'direction'             => MessageDirection::Inbound->value,
+            'sender_type'           => MessageSenderType::Customer->value,
+            'message_type'          => 'text',
+            'content'               => '@In Ấn Malibu Print 500 cái nha',
+            'sent_at'               => now(),
+            'platform_payload_json' => [
+                'sender_uid'  => '4295675035975401891',
+                'sender_name' => 'Thanh Khiêm Hair Salon',
+                'sender_role' => 'customer',
+                'mentions'    => [['uid' => '617393004545834671', 'pos' => 0, 'len' => 19, 'type' => 0]],
+            ],
+        ]);
+
+        $runnerMock = \Mockery::mock(AgentStudioRunner::class);
+        $runnerMock->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+            executionId: 'exec-tag-1',
+            agentId: 1,
+            agentCode: SalesConsultantPreset::CODE,
+            conversationId: null,
+            text: (string) json_encode([
+                'reply_text'    => 'Dạ 500 cái bên em nhận làm ạ, mình in card hay tem ạ?',
+                'summary'       => 'Khách hỏi 500 cái.',
+                'stage_updates' => [
+                    'collect_customer_info' => false,
+                    'consult_and_close'     => false,
+                    'after_sales_care'      => false,
+                ],
+                'next_actions'  => [[
+                    'title'     => 'Hỏi loại sản phẩm',
+                    'stage_key' => 'consult_and_close',
+                    'category'  => 'sales',
+                    'priority'  => 'normal',
+                ]],
+            ], JSON_UNESCAPED_UNICODE),
+            aiRunId: 'run-tag-1',
+        ));
+        $this->app->instance(AgentStudioRunner::class, $runnerMock);
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zalo-tag-back/typing' => Http::response(['ok' => true], 200),
+            'http://127.0.0.1:3099/sessions/zalo-tag-back/send'   => Http::sequence()
+                ->push([
+                    'ok'                  => true,
+                    'external_message_id' => '998877',
+                    'sent_at_ms'          => 1733900000000,
+                ], 200)
+                ->push([
+                    'ok'                  => true,
+                    'external_message_id' => '998878',
+                    'sent_at_ms'          => 1733900001000,
+                ], 200),
+        ]);
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation(
+            conversationId: $conv->id,
+            expectedDebounceToken: 'tok-tag-1',
+        );
+
+        $this->assertSame('auto_sent', $res['status']);
+        $outbound = InboxMessage::query()->findOrFail($res['message_id']);
+        $this->assertSame(
+            '@Thanh Khiêm Hair Salon Dạ 500 cái bên em nhận làm ạ, mình in card hay tem ạ?',
+            $outbound->content
+        );
+
+        Http::assertSent(static function (HttpClientRequest $req): bool {
+            if (! str_ends_with($req->url(), '/sessions/zalo-tag-back/send')) {
+                return false;
+            }
+            $mentions = $req['mentions'] ?? [];
+
+            return ($req['thread_type'] ?? null) === 'group'
+                && is_array($mentions)
+                && count($mentions) === 1
+                && ($mentions[0]['uid'] ?? null) === '4295675035975401891'
+                && ($mentions[0]['pos'] ?? null) === 0
+                && ($mentions[0]['mention_text'] ?? null) === '@Thanh Khiêm Hair Salon';
+        });
+
+        // Kiểm tra chế độ 'off': dù khách có @tag bot thì AI cũng không gắn lại @tag
+        $channel->forceFill([
+            'settings_json' => array_merge($channel->settings_json ?? [], [
+                'group_tag_customer_mode' => 'off',
+            ]),
+        ])->save();
+
+        InboxMessage::query()->create([
+            'conversation_id'       => $conv->id,
+            'direction'             => MessageDirection::Inbound->value,
+            'sender_type'           => MessageSenderType::Customer->value,
+            'message_type'          => 'text',
+            'content'               => '@In Ấn Malibu Print in card visit nha',
+            'sent_at'               => now(),
+            'platform_payload_json' => [
+                'sender_uid'  => '4295675035975401891',
+                'sender_name' => 'Thanh Khiêm Hair Salon',
+                'sender_role' => 'customer',
+                'mentions'    => [['uid' => '617393004545834671', 'pos' => 0, 'len' => 19, 'type' => 0]],
+            ],
+        ]);
+
+        $conv->forceFill(['debounce_token' => 'tok-tag-off'])->save();
+        $runnerOff = \Mockery::mock(AgentStudioRunner::class);
+        $runnerOff->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+            executionId: 'exec-tag-2',
+            agentId: 1,
+            agentCode: SalesConsultantPreset::CODE,
+            conversationId: null,
+            text: (string) json_encode([
+                'reply_text'    => 'Dạ card visit bên em có nhiều mẫu giấy ạ.',
+                'summary'       => 'Khách hỏi in card.',
+                'stage_updates' => [
+                    'collect_customer_info' => false,
+                    'consult_and_close'     => false,
+                    'after_sales_care'      => false,
+                ],
+                'next_actions'  => [[
+                    'title'     => 'Gửi báo giá card',
+                    'stage_key' => 'consult_and_close',
+                    'category'  => 'sales',
+                    'priority'  => 'normal',
+                ]],
+            ], JSON_UNESCAPED_UNICODE),
+            aiRunId: 'run-tag-2',
+        ));
+        $this->app->instance(AgentStudioRunner::class, $runnerOff);
+
+        $resOff = app(ConversationAiOrchestrator::class)->handleConversation(
+            conversationId: $conv->id,
+            expectedDebounceToken: 'tok-tag-off',
+        );
+        $outboundOff = InboxMessage::query()->findOrFail($resOff['message_id']);
+        $this->assertSame('Dạ card visit bên em có nhiều mẫu giấy ạ.', $outboundOff->content);
+    }
 }

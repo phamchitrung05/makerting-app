@@ -151,12 +151,21 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
             ? 'group'
             : 'user';
 
-        $res = $this->bridge->sendMessage($channel, [
+        $mentions = $threadType === 'group' && $text !== ''
+            ? $this->sanitizeOutgoingMentions($message->platformOptions['mentions'] ?? [])
+            : [];
+
+        $payload = [
             'thread_id'   => $message->recipientExternalId,
             'thread_type' => $threadType,
             'content'     => $text,
             'attachments' => $attachments,
-        ]);
+        ];
+        if ($mentions !== []) {
+            $payload['mentions'] = $mentions;
+        }
+
+        $res = $this->bridge->sendMessage($channel, $payload);
 
         $externalMsgId = isset($res['external_message_id']) && $res['external_message_id'] !== ''
             ? (string) $res['external_message_id']
@@ -617,5 +626,46 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         }
 
         return $settings;
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa danh sách `@mention` hợp lệ gửi sang `zca-bridge` cho Nhóm Zalo.
+     * INPUT: mixed $rawMentions. OUTPUT: list<array<string, mixed>>.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function sanitizeOutgoingMentions(mixed $rawMentions): array
+    {
+        if (! is_array($rawMentions)) {
+            return [];
+        }
+
+        $mentions = [];
+        foreach ($rawMentions as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $uid = trim((string) ($item['uid'] ?? ''));
+            if ($uid === '') {
+                continue;
+            }
+
+            $entry = [
+                'uid' => $uid,
+                'pos' => max(0, (int) ($item['pos'] ?? 0)),
+                'len' => max(0, (int) ($item['len'] ?? 0)),
+            ];
+            if (! empty($item['mention_text']) && is_string($item['mention_text'])) {
+                $entry['mention_text'] = $item['mention_text'];
+                if ($entry['len'] <= 0) {
+                    $entry['len'] = mb_strlen($entry['mention_text'], 'UTF-8');
+                }
+            }
+            if ($entry['len'] > 0 || ! empty($entry['mention_text'])) {
+                $mentions[] = $entry;
+            }
+        }
+
+        return $mentions;
     }
 }

@@ -98,6 +98,46 @@ function resolveAttachmentFilename(url, explicitName, contentType) {
   return `attachment_${Date.now()}.${ext}`
 }
 
+/**
+ * CHỨC NĂNG: Chuẩn hóa danh sách `@mention` gửi đi trong Nhóm Zalo theo độ dài UTF-16 của JS.
+ * INPUT: text (string), rawMentions (Array|undefined), isGroup (boolean).
+ * OUTPUT: Array<{ uid: string, pos: number, len: number }>.
+ */
+function normalizeOutgoingMentions(text, rawMentions, isGroup) {
+  if (!isGroup || !text || !Array.isArray(rawMentions) || rawMentions.length === 0)
+    return []
+
+  const normalized = []
+  let totalLen = 0
+
+  for (const item of rawMentions) {
+    const uid = String(item?.uid || '').trim()
+    if (!uid)
+      continue
+
+    const mentionText = typeof item?.mention_text === 'string' ? item.mention_text : ''
+    let pos = Number.isInteger(item?.pos) ? item.pos : -1
+    let len = Number.isInteger(item?.len) ? item.len : 0
+
+    if (mentionText) {
+      if (pos < 0 || text.slice(pos, pos + mentionText.length) !== mentionText) {
+        pos = text.indexOf(mentionText)
+      }
+      len = pos >= 0 ? mentionText.length : 0
+    }
+
+    if (pos < 0 || len <= 0 || pos + len > text.length)
+      continue
+    if (totalLen + len > text.length)
+      break
+
+    totalLen += len
+    normalized.push({ uid, pos, len })
+  }
+
+  return normalized
+}
+
 export class ZaloSessionManager {
   /**
    * CHỨC NĂNG: Khởi tạo trình quản lý phiên Zalo với DI hỗ trợ kiểm thử độc lập.
@@ -943,11 +983,14 @@ export class ZaloSessionManager {
       : ThreadType.User
 
     const attachments = await this.prepareAttachmentBuffers(rawAttachments)
+    const mentions = normalizeOutgoingMentions(text, payload?.mentions, threadType === ThreadType.Group)
 
     return this.rateLimiter.enqueue(channelCode, async () => {
-      const messageContent = attachments.length > 0
-        ? { msg: text, attachments }
-        : { msg: text }
+      const messageContent = {
+        msg: text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+        ...(mentions.length > 0 ? { mentions } : {}),
+      }
 
       const rawResult = await api.sendMessage(messageContent, threadId, threadType)
       const primaryId = rawResult?.message?.msgId

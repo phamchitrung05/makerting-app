@@ -697,3 +697,65 @@ test('createBridgeLogger gắn timestamp và ZaloSessionManager không bị QR c
     sessionManager.shutdownAll()
   }
 })
+
+test('ZaloSessionManager.sendMessage truyền mentions đúng chuẩn UTF-16 cho Group và bỏ qua cho User 1-1', async () => {
+  const fakeApi = createFakeZaloApi()
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: '0',
+    BRIDGE_SECRET: 'secret-123',
+    WEBHOOK_HMAC_SECRET: 'hook-sec',
+    LARAVEL_BASE_URL: 'http://laravel.test',
+    SEND_MIN_DELAY_MS: '0',
+    SEND_MAX_JITTER_MS: '0',
+  })
+
+  const sessionManager = new ZaloSessionManager({
+    config,
+    rateLimiter: new ChannelSendRateLimiter({ minDelayMs: 0, maxJitterMs: 0 }),
+    webhookClient: { dispatch: async () => {} },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    createZaloClient: () => ({}),
+  })
+
+  try {
+    const record = sessionManager.getOrCreateRecord('zalo-mention-1')
+    record.state = 'connected'
+    record.ownUid = '999000111'
+    record.api = fakeApi
+
+    const content = '@Thanh Khiêm ✨ Dạ 500 cái bên em nhận làm ạ'
+    await sessionManager.sendMessage('zalo-mention-1', {
+      thread_id: 'g_group_1',
+      thread_type: 'group',
+      content,
+      mentions: [{
+        uid: '4295675035975401891',
+        pos: 0,
+        len: 12,
+        mention_text: '@Thanh Khiêm ✨',
+      }],
+    })
+
+    assert.equal(fakeApi.calls.sendMessage.length, 1)
+    const sentGroup = fakeApi.calls.sendMessage[0]
+    assert.equal(sentGroup.threadType, ThreadType.Group)
+    assert.deepEqual(sentGroup.messageContent.mentions, [{
+      uid: '4295675035975401891',
+      pos: 0,
+      len: '@Thanh Khiêm ✨'.length,
+    }])
+
+    await sessionManager.sendMessage('zalo-mention-1', {
+      thread_id: '4295675035975401891',
+      thread_type: 'user',
+      content,
+      mentions: [{ uid: '4295675035975401891', pos: 0, len: 14, mention_text: '@Thanh Khiêm ✨' }],
+    })
+
+    assert.equal(fakeApi.calls.sendMessage.length, 2)
+    assert.equal(fakeApi.calls.sendMessage[1].messageContent.mentions, undefined)
+  } finally {
+    sessionManager.shutdownAll()
+  }
+})

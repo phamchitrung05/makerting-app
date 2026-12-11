@@ -35,6 +35,12 @@ const groupReplyModeItems = [
   { title: 'Chỉ trả lời ngoài giờ hành chính', value: 'after_hours' },
 ]
 
+const groupTagCustomerModeItems = [
+  { title: 'Chỉ @tag lại khi khách vừa @tag AI (Mặc định)', value: 'when_mentioned' },
+  { title: 'Luôn @tag lại khách đang hỏi khi AI trả lời', value: 'always' },
+  { title: 'Không tự @tag lại khách', value: 'off' },
+]
+
 const isMentionOnly = computed(() => props.modelValue?.group_reply_mode === 'mention_only')
 const isAfterHours = computed(() => props.modelValue?.group_reply_mode === 'after_hours')
 
@@ -83,7 +89,10 @@ function updateField(key, value) {
         />
       </VCol>
 
-      <VCol cols="12">
+      <VCol
+        cols="12"
+        md="6"
+      >
         <AppSelect
           :model-value="modelValue.group_reply_mode || 'away_auto'"
           label="Chế độ phản hồi trong Nhóm 3 bên"
@@ -91,6 +100,20 @@ function updateField(key, value) {
           item-title="title"
           item-value="value"
           @update:model-value="val => updateField('group_reply_mode', val)"
+        />
+      </VCol>
+
+      <VCol
+        cols="12"
+        md="6"
+      >
+        <AppSelect
+          :model-value="modelValue.group_tag_customer_mode || 'when_mentioned'"
+          label="Tự @Tag lại khách khi AI trả lời nhóm"
+          :items="groupTagCustomerModeItems"
+          item-title="title"
+          item-value="value"
+          @update:model-value="val => updateField('group_tag_customer_mode', val)"
         />
       </VCol>
 

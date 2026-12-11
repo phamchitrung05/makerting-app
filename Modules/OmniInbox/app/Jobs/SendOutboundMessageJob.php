@@ -118,13 +118,18 @@ class SendOutboundMessageJob implements ShouldQueue
             $rateLimiter->hit((string) $channel->platform, $channel->id, 60);
 
             $driver = $drivers->forChannel($channel);
+            $platformOptions = $this->platformOptions;
+            if (empty($platformOptions['mentions']) && is_array($message->platform_payload_json['mentions'] ?? null)) {
+                $platformOptions['mentions'] = $message->platform_payload_json['mentions'];
+            }
+
             $outbound = new OutboundMessageDto(
                 recipientExternalId: $contact->external_user_id,
                 messageType: (string) $message->message_type,
                 text: $message->content,
                 attachments: is_array($message->attachments_json) ? $message->attachments_json : [],
                 buttons: $this->buttons,
-                platformOptions: $this->platformOptions,
+                platformOptions: $platformOptions,
             );
 
             $result = $driver->send($channel, $conversation, $outbound);

@@ -101,6 +101,7 @@ function defaultZaloSettings(settings = {}) {
     group_enabled: settings.group_enabled === undefined ? true : Boolean(settings.group_enabled),
     allow_direct_1on1: settings.allow_direct_1on1 === undefined ? true : Boolean(settings.allow_direct_1on1),
     group_reply_mode: settings.group_reply_mode || 'away_auto',
+    group_tag_customer_mode: settings.group_tag_customer_mode || 'when_mentioned',
     group_grace_seconds: Number(settings.group_grace_seconds || 35),
     owner_pause_minutes: Number(settings.owner_pause_minutes || 20),
     owner_zalo_uids_text: ownerUids,
@@ -362,6 +363,7 @@ async function handleSubmit() {
     nextSettings.group_enabled = Boolean(form.zalo_settings.group_enabled)
     nextSettings.allow_direct_1on1 = Boolean(form.zalo_settings.allow_direct_1on1)
     nextSettings.group_reply_mode = form.zalo_settings.group_reply_mode || 'away_auto'
+    nextSettings.group_tag_customer_mode = form.zalo_settings.group_tag_customer_mode || 'when_mentioned'
     nextSettings.group_grace_seconds = clampNumber(form.zalo_settings.group_grace_seconds, 5, 300, 35)
     nextSettings.owner_pause_minutes = clampNumber(form.zalo_settings.owner_pause_minutes, 1, 1440, 20)
     nextSettings.owner_zalo_uids = parseListText(form.zalo_settings.owner_zalo_uids_text, /[\s,;]+/)

@@ -22,6 +22,7 @@ use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
+use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
@@ -258,6 +259,10 @@ class ConversationAiOrchestrator
             && ($replyText !== '' || $attachments !== []);
 
         if ($shouldAutoSend) {
+            $groupMentionBundle = $this->resolveGroupReplyMention($channel, $conversation, $windowBundle, $replyText);
+            $replyText = $groupMentionBundle['reply_text'];
+            $outboundMentions = $groupMentionBundle['mentions'];
+
             $messageType = $attachments !== [] && $replyText === ''
                 ? MessageType::Image->value
                 : MessageType::Text->value;
@@ -271,6 +276,7 @@ class ConversationAiOrchestrator
                 'message_type'          => $messageType,
                 'content'               => $replyText !== '' ? $replyText : null,
                 'attachments_json'      => $attachments !== [] ? $attachments : null,
+                'platform_payload_json' => $outboundMentions !== [] ? ['mentions' => $outboundMentions] : null,
                 'delivery_status'       => MessageDeliveryStatus::Pending->value,
                 'ai_run_id'             => $result->aiRunId,
                 'ai_suggested_content'  => $replyText !== '' ? $replyText : null,
@@ -287,7 +293,10 @@ class ConversationAiOrchestrator
                 'last_message_at'            => $now,
             ], $insightsUpdates))->save();
 
-            SendOutboundMessageJob::dispatch($outbound->id);
+            SendOutboundMessageJob::dispatch(
+                $outbound->id,
+                platformOptions: $outboundMentions !== [] ? ['mentions' => $outboundMentions] : [],
+            );
             ConversationUpdated::dispatch($conversation, $outbound, 'ai_auto_queued');
 
             return [
@@ -1003,5 +1012,107 @@ class ConversationAiOrchestrator
         }
 
         return $attachments;
+    }
+
+    /**
+     * CHỨC NĂNG: Gắn `@TênKhách` và payload `mentions` cho `zca-bridge` khi AI tự trả lời trong Nhóm Zalo.
+     * INPUT: InboxChannel $channel, InboxConversation $conversation, array<string, mixed> $windowBundle, string $replyText.
+     * OUTPUT: array{reply_text: string, mentions: list<array<string, mixed>>}.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     * @return array{reply_text: string, mentions: list<array<string, mixed>>}
+     */
+    protected function resolveGroupReplyMention(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        array $windowBundle,
+        string $replyText,
+    ): array {
+        if (
+            $channel->platform !== InboxPlatform::ZaloPersonal->value
+            || $conversation->thread_type !== 'group'
+            || trim($replyText) === ''
+        ) {
+            return ['reply_text' => $replyText, 'mentions' => []];
+        }
+
+        $tagMode = $this->config->groupTagCustomerMode($channel);
+        if ($tagMode === 'off') {
+            return ['reply_text' => $replyText, 'mentions' => []];
+        }
+
+        $ownUid = trim((string) ($channel->external_channel_id ?? ''));
+        $ownerUids = array_values(array_filter(array_map(
+            static fn ($v): string => trim((string) $v),
+            (array) $channel->setting('owner_zalo_uids', [])
+        ), static fn (string $v): bool => $v !== ''));
+
+        /** @var Collection<int, InboxMessage> $allMessages */
+        $allMessages = $windowBundle['all'] instanceof Collection
+            ? $windowBundle['all']
+            : collect();
+
+        $targetUid = null;
+        $targetName = null;
+        $customerTaggedBot = false;
+
+        foreach ($allMessages->reverse() as $msg) {
+            if (! $msg instanceof InboxMessage) {
+                continue;
+            }
+            if ($msg->direction === MessageDirection::Outbound->value && $msg->sender_type === MessageSenderType::AiAuto->value) {
+                break;
+            }
+            if ($msg->direction !== MessageDirection::Inbound->value || $msg->sender_type !== MessageSenderType::Customer->value) {
+                continue;
+            }
+
+            $payload = is_array($msg->platform_payload_json) ? $msg->platform_payload_json : [];
+            $uid = trim((string) ($payload['sender_uid'] ?? ''));
+            $name = ltrim(trim((string) ($payload['sender_name'] ?? '')), '@ ');
+
+            if ($uid === '' || $name === '' || ($ownUid !== '' && $uid === $ownUid) || in_array($uid, $ownerUids, true)) {
+                continue;
+            }
+
+            if ($targetUid === null) {
+                $targetUid = $uid;
+                $targetName = $name;
+            }
+
+            if ($uid === $targetUid && $this->config->messageMentionsBot($channel, $msg)) {
+                $customerTaggedBot = true;
+            }
+        }
+
+        if ($targetUid === null || $targetName === null) {
+            return ['reply_text' => $replyText, 'mentions' => []];
+        }
+
+        if ($tagMode === 'when_mentioned' && ! $customerTaggedBot) {
+            return ['reply_text' => $replyText, 'mentions' => []];
+        }
+
+        $mentionText = "@{$targetName}";
+        $trimmedReply = ltrim($replyText);
+        if (str_starts_with(mb_strtolower($trimmedReply, 'UTF-8'), mb_strtolower($mentionText, 'UTF-8'))) {
+            $mentionLen = mb_strlen($mentionText, 'UTF-8');
+            $actualMentionText = mb_substr($trimmedReply, 0, $mentionLen, 'UTF-8');
+            $finalText = $trimmedReply;
+        } else {
+            $actualMentionText = $mentionText;
+            $mentionLen = mb_strlen($mentionText, 'UTF-8');
+            $finalText = "{$mentionText} {$trimmedReply}";
+        }
+
+        return [
+            'reply_text' => $finalText,
+            'mentions'   => [[
+                'uid'          => $targetUid,
+                'pos'          => 0,
+                'len'          => $mentionLen,
+                'mention_text' => $actualMentionText,
+            ]],
+        ];
     }
 }
