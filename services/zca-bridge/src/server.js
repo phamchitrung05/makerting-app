@@ -21,6 +21,7 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { loadConfig } from './config.js'
+import { createBridgeLogger } from './logger.js'
 import { ChannelSendRateLimiter } from './rateLimiter.js'
 import { BridgeError, ZaloSessionManager } from './sessionManager.js'
 import { WebhookClient } from './webhookClient.js'
@@ -48,6 +49,7 @@ function safeSecretEquals(provided, expected) {
  */
 export function createBridgeApp(deps = {}) {
   const config = deps.config || loadConfig()
+  const logger = deps.logger || createBridgeLogger()
   const rateLimiter = deps.rateLimiter || new ChannelSendRateLimiter({
     minDelayMs: config.sendMinDelayMs,
     maxJitterMs: config.sendMaxJitterMs,
@@ -56,11 +58,13 @@ export function createBridgeApp(deps = {}) {
     laravelBaseUrl: config.laravelBaseUrl,
     hmacSecret: config.webhookHmacSecret,
     timeoutMs: config.webhookTimeoutMs,
+    logger,
   })
   const sessionManager = deps.sessionManager || new ZaloSessionManager({
     config,
     webhookClient,
     rateLimiter,
+    logger,
   })
 
   const app = express()
@@ -221,7 +225,7 @@ export function createBridgeApp(deps = {}) {
     })
   })
 
-  return { app, sessionManager, config }
+  return { app, sessionManager, config, logger }
 }
 
 /**
@@ -229,18 +233,18 @@ export function createBridgeApp(deps = {}) {
  * INPUT: không. OUTPUT: http.Server.
  */
 export function startServer() {
-  const { app, sessionManager, config } = createBridgeApp()
+  const { app, sessionManager, config, logger } = createBridgeApp()
 
   if (!config.bridgeSecret) {
-    console.warn('[zca-bridge] CẢNH BÁO: BRIDGE_SECRET đang trống. Mọi route /sessions/* sẽ trả 503 cho tới khi cấu hình .env.')
+    logger.warn('[zca-bridge] CẢNH BÁO: BRIDGE_SECRET đang trống. Mọi route /sessions/* sẽ trả 503 cho tới khi cấu hình .env.')
   }
 
   const server = app.listen(config.port, config.host, () => {
-    console.log(`[zca-bridge] Đang lắng nghe tại http://${config.host}:${config.port} (Laravel: ${config.laravelBaseUrl})`)
+    logger.info(`[zca-bridge] Đang lắng nghe tại http://${config.host}:${config.port} (Laravel: ${config.laravelBaseUrl})`)
   })
 
   const shutdown = () => {
-    console.log('[zca-bridge] Đang dừng toàn bộ phiên Zalo và đóng server...')
+    logger.info('[zca-bridge] Đang dừng toàn bộ phiên Zalo và đóng server...')
     sessionManager.shutdownAll()
     server.close(() => process.exit(0))
   }

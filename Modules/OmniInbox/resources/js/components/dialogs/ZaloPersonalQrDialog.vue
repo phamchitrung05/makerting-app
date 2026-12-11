@@ -72,7 +72,7 @@ function resetAfterLeave() {
         <ZaloPersonalQrPanel
           :channel="currentChannel"
           :active="isOpen"
-          :auto-start="!currentChannel?.qr_ready"
+          :auto-start="!currentChannel?.qr_ready && !currentChannel?.has_qr_session"
           @channel-updated="handleChannelUpdated"
         />
       </VCardText>

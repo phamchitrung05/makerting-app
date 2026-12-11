@@ -9,6 +9,7 @@ use Modules\OmniInbox\Drivers\FacebookMessengerDriver;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Drivers\ZaloOaDriver;
 use Modules\OmniInbox\Drivers\ZaloPersonalDriver;
+use Modules\OmniInbox\Jobs\EnsureZcaSessionsJob;
 use Modules\OmniInbox\Jobs\RefreshChannelTokensJob;
 use Modules\OmniInbox\Register\RegisterAiStudio;
 use Modules\OmniInbox\Register\RegisterCore;
@@ -142,6 +143,10 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
     {
         $schedule->job(RefreshChannelTokensJob::class)
             ->hourly()
+            ->withoutOverlapping();
+
+        $schedule->job(EnsureZcaSessionsJob::class)
+            ->everyMinute()
             ->withoutOverlapping();
     }
 }

@@ -279,8 +279,9 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
             ], static fn ($v): bool => $v !== null && $v !== ''), merge: true);
 
             $updates = [
-                'auth_type' => ChannelAuthType::QrSession->value,
-                'status'    => ChannelStatus::Active->value,
+                'auth_type'     => ChannelAuthType::QrSession->value,
+                'status'        => ChannelStatus::Active->value,
+                'settings_json' => $this->buildCleanedAutoRestoreSettings($channel, false),
             ];
             if ($ownUid !== '') {
                 $this->releaseArchivedExternalChannelId((string) $channel->platform, $ownUid);
@@ -324,7 +325,10 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         ]);
 
         if (($res['state'] ?? '') === 'connected') {
-            $updates = ['status' => ChannelStatus::Active->value];
+            $updates = [
+                'status'        => ChannelStatus::Active->value,
+                'settings_json' => $this->buildCleanedAutoRestoreSettings($channel, false),
+            ];
             if (! empty($res['own_uid']) && ! $channel->external_channel_id) {
                 $updates['external_channel_id'] = (string) $res['own_uid'];
             }
@@ -338,14 +342,20 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
     }
 
     /**
-     * CHỨC NĂNG: Ngắt phiên WebSocket hiện tại trên `zca-bridge`.
+     * CHỨC NĂNG: Ngắt phiên WebSocket hiện tại trên `zca-bridge` và đánh dấu ngắt thủ công.
      * INPUT: InboxChannel $channel. OUTPUT: array<string, mixed>.
      *
      * @return array<string, mixed>
      */
     public function disconnectSession(InboxChannel $channel): array
     {
-        return $this->bridge->disconnectSession($channel);
+        $res = $this->bridge->disconnectSession($channel);
+
+        $channel->forceFill([
+            'settings_json' => $this->buildCleanedAutoRestoreSettings($channel, true),
+        ])->save();
+
+        return $res;
     }
 
     /**
@@ -583,5 +593,29 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
                     'settings_json'       => $settings,
                 ])->save();
             });
+    }
+
+    /**
+     * CHỨC NĂNG: Xóa bộ đếm lỗi/dừng auto-restore trong `settings_json` và cập nhật cờ ngắt thủ công.
+     * INPUT: InboxChannel $channel, bool $manualDisconnect. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildCleanedAutoRestoreSettings(InboxChannel $channel, bool $manualDisconnect): array
+    {
+        $settings = is_array($channel->settings_json) ? $channel->settings_json : [];
+        unset(
+            $settings['zca_manual_disconnect'],
+            $settings['zca_auto_restore_attempts'],
+            $settings['zca_auto_restore_stopped'],
+            $settings['zca_auto_restore_last_attempt_at'],
+            $settings['zca_auto_restore_last_error'],
+        );
+
+        if ($manualDisconnect) {
+            $settings['zca_manual_disconnect'] = true;
+        }
+
+        return $settings;
     }
 }

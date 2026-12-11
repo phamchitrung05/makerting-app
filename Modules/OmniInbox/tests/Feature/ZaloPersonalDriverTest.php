@@ -1446,4 +1446,140 @@ class ZaloPersonalDriverTest extends TestCase
         $this->assertSame(12, $att['total_frames']);
         $this->assertSame(1200, $att['duration']);
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `EnsureZcaSessionsJob` tự khôi phục kênh khi Bridge mất phiên trong RAM,
+     * bỏ qua kênh ngắt thủ công hoặc đang quét QR, và dừng retry sau 3 lần thất bại liên tiếp.
+     */
+    public function test_ensure_zca_sessions_job_auto_restores_and_respects_manual_disconnect_and_retry_cap(): void
+    {
+        $tokens = app(ChannelTokenService::class);
+        $driver = app(InboxDriverManager::class)->driver(InboxPlatform::ZaloPersonal->value);
+
+        $activeMissing = InboxChannel::query()->create([
+            'code'                => 'zca-auto-1',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '111000111',
+            'name'                => 'Kênh Tự Nối Lại',
+            'status'              => ChannelStatus::Active->value,
+        ]);
+        $tokens->writeCredentials($activeMissing, [
+            'cookie'     => [['key' => 'zpw_sek', 'value' => 'alive']],
+            'imei'       => 'imei-1',
+            'user_agent' => 'Chrome/131',
+            'own_uid'    => '111000111',
+        ]);
+
+        $manualOff = InboxChannel::query()->create([
+            'code'                => 'zca-manual-off',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '222000222',
+            'name'                => 'Kênh Ngắt Thủ Công',
+            'status'              => ChannelStatus::Disconnected->value,
+        ]);
+        $tokens->writeCredentials($manualOff, [
+            'cookie'     => [['key' => 'zpw_sek', 'value' => 'alive']],
+            'imei'       => 'imei-2',
+            'user_agent' => 'Chrome/131',
+            'own_uid'    => '222000222',
+        ]);
+
+        $qrScanning = InboxChannel::query()->create([
+            'code'                => 'zca-qr-scanning',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '333000333',
+            'name'                => 'Kênh Đang Quét QR',
+            'status'              => ChannelStatus::Disconnected->value,
+        ]);
+        $tokens->writeCredentials($qrScanning, [
+            'cookie'     => [['key' => 'zpw_sek', 'value' => 'alive']],
+            'imei'       => 'imei-3',
+            'user_agent' => 'Chrome/131',
+            'own_uid'    => '333000333',
+        ]);
+
+        $deadCookie = InboxChannel::query()->create([
+            'code'                => 'zca-dead-cookie',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'external_channel_id' => '444000444',
+            'name'                => 'Kênh Cookie Hết Hạn',
+            'status'              => ChannelStatus::Disconnected->value,
+        ]);
+        $tokens->writeCredentials($deadCookie, [
+            'cookie'     => [['key' => 'zpw_sek', 'value' => 'expired']],
+            'imei'       => 'imei-4',
+            'user_agent' => 'Chrome/131',
+            'own_uid'    => '444000444',
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:3099/sessions/zca-manual-off/disconnect' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zca-manual-off',
+                'state'        => 'disconnected',
+            ], 200),
+            'http://127.0.0.1:3099/health' => Http::response([
+                'ok'       => true,
+                'sessions' => [
+                    ['channel_code' => 'zca-qr-scanning', 'state' => 'qr_pending'],
+                ],
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zca-auto-1/restore' => Http::response([
+                'ok'           => true,
+                'channel_code' => 'zca-auto-1',
+                'state'        => 'connected',
+                'own_uid'      => '111000111',
+            ], 200),
+            'http://127.0.0.1:3099/sessions/zca-dead-cookie/restore' => Http::response([
+                'ok'      => false,
+                'error'   => 'restore_failed',
+                'message' => 'Khôi phục phiên Zalo thất bại: Đăng nhập thất bại',
+            ], 502),
+        ]);
+
+        // Đánh dấu kênh ngắt thủ công qua driver
+        $driver->disconnectSession($manualOff);
+        $this->assertTrue((bool) data_get($manualOff->fresh()->settings_json, 'zca_manual_disconnect'));
+
+        // Lần chạy 1: khôi phục zca-auto-1, tăng attempt=1 cho zca-dead-cookie, bỏ qua manual-off & qr-scanning
+        app(\Modules\OmniInbox\Jobs\EnsureZcaSessionsJob::class)->handle(
+            app(InboxDriverManager::class),
+            $tokens,
+            app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalBridgeClient::class),
+        );
+
+        Http::assertNotSent(static fn (HttpClientRequest $req): bool => str_contains($req->url(), 'zca-manual-off/restore'));
+        Http::assertNotSent(static fn (HttpClientRequest $req): bool => str_contains($req->url(), 'zca-qr-scanning/restore'));
+        Http::assertSent(static fn (HttpClientRequest $req): bool => str_ends_with($req->url(), '/sessions/zca-auto-1/restore'));
+
+        $this->assertSame(ChannelStatus::Active->value, $activeMissing->fresh()->status);
+        $deadFresh = $deadCookie->fresh();
+        $this->assertSame(1, (int) data_get($deadFresh->settings_json, 'zca_auto_restore_attempts'));
+        $this->assertFalse((bool) data_get($deadFresh->settings_json, 'zca_auto_restore_stopped'));
+
+        // Đưa zca-auto-1 lên connected trên /health và tua thời gian qua cooldown để thử lần 2 & lần 3 cho zca-dead-cookie
+        Carbon::setTestNow(now()->addMinutes(3));
+        app(\Modules\OmniInbox\Jobs\EnsureZcaSessionsJob::class)->handle(
+            app(InboxDriverManager::class),
+            $tokens,
+            app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalBridgeClient::class),
+        );
+        $this->assertSame(2, (int) data_get($deadCookie->fresh()->settings_json, 'zca_auto_restore_attempts'));
+
+        Carbon::setTestNow(now()->addMinutes(6));
+        app(\Modules\OmniInbox\Jobs\EnsureZcaSessionsJob::class)->handle(
+            app(InboxDriverManager::class),
+            $tokens,
+            app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalBridgeClient::class),
+        );
+        $deadFinal = $deadCookie->fresh();
+        $this->assertSame(3, (int) data_get($deadFinal->settings_json, 'zca_auto_restore_attempts'));
+        $this->assertTrue((bool) data_get($deadFinal->settings_json, 'zca_auto_restore_stopped'));
+
+        Carbon::setTestNow();
+    }
 }

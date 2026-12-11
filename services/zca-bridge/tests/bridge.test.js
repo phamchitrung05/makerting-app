@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events'
 import test from 'node:test'
 import { LoginQRCallbackEventType, ThreadType } from 'zca-js'
 import { loadConfig } from '../src/config.js'
+import { createBridgeLogger } from '../src/logger.js'
 import { ChannelSendRateLimiter } from '../src/rateLimiter.js'
 import { createBridgeApp } from '../src/server.js'
 import { ZaloSessionManager } from '../src/sessionManager.js'
@@ -626,5 +627,73 @@ test('ZaloSessionManager tự động tra getStickersDetail làm giàu webp_url 
   } finally {
     sessionManager.shutdownAll()
     await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('createBridgeLogger gắn timestamp và ZaloSessionManager không bị QR cũ ghi đè sau restoreSession', async () => {
+  const logs = []
+  const logger = createBridgeLogger({
+    info: (prefix, msg) => logs.push({ level: 'info', line: `${prefix} ${msg}` }),
+    warn: (prefix, msg) => logs.push({ level: 'warn', line: `${prefix} ${msg}` }),
+    error: (prefix, msg) => logs.push({ level: 'error', line: `${prefix} ${msg}` }),
+    log: (prefix, msg) => logs.push({ level: 'log', line: `${prefix} ${msg}` }),
+  })
+
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: '0',
+    BRIDGE_SECRET: 'secret-123',
+    WEBHOOK_HMAC_SECRET: 'hook-sec',
+    LARAVEL_BASE_URL: 'http://laravel.test',
+    SEND_MIN_DELAY_MS: '0',
+    SEND_MAX_JITTER_MS: '0',
+  })
+
+  const fakeApi = createFakeZaloApi({ ownId: '777888999', displayName: 'Malibu Auto' })
+  let rejectAbortedQr = null
+
+  const sessionManager = new ZaloSessionManager({
+    config,
+    rateLimiter: new ChannelSendRateLimiter({ minDelayMs: 0, maxJitterMs: 0 }),
+    webhookClient: { dispatch: async () => {} },
+    logger,
+    createZaloClient: () => ({
+      loginQR: (_opts, cb) => {
+        cb({
+          type: LoginQRCallbackEventType.QRCodeGenerated,
+          data: { image: 'QUJD', token: 'qr-tok' },
+          actions: {
+            abort: () => {
+              queueMicrotask(() => rejectAbortedQr?.(new Error('Operation aborted')))
+            },
+          },
+        })
+
+        return new Promise((_resolve, reject) => {
+          rejectAbortedQr = reject
+        })
+      },
+      login: async () => fakeApi,
+    }),
+  })
+
+  try {
+    await sessionManager.startQrLogin('zalo-race-1')
+    const restored = await sessionManager.restoreSession('zalo-race-1', {
+      cookie: [{ key: 'zpw_sek', value: 'ok' }],
+      imei: 'imei-race',
+      user_agent: 'Chrome/131',
+    })
+
+    await new Promise(r => setTimeout(r, 20))
+
+    assert.equal(restored.state, 'connected')
+    const status = sessionManager.getSessionStatus('zalo-race-1')
+    assert.equal(status.state, 'connected')
+    assert.equal(status.last_error, null)
+    assert.ok(logs.some(entry => /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\]/.test(entry.line)))
+    assert.ok(!logs.some(entry => entry.line.includes('Operation aborted')))
+  } finally {
+    sessionManager.shutdownAll()
   }
 })

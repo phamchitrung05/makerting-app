@@ -299,6 +299,11 @@ async function handleRestoreSession() {
   if (!props.channel?.id || isBusy.value)
     return
 
+  stopPolling()
+  qrImage.value = ''
+  qrExpiresAt.value = null
+  secondsLeft.value = 0
+  scannedProfile.value = null
   restoring.value = true
   lastError.value = ''
   try {

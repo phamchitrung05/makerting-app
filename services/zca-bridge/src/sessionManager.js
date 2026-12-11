@@ -155,6 +155,7 @@ export class ZaloSessionManager {
         lastError: null,
         connectedAt: null,
         manualStop: false,
+        runtimeToken: null,
         groupInfoCache: new Map(),
         userProfileCache: new Map(),
       }
@@ -170,6 +171,7 @@ export class ZaloSessionManager {
    */
   stopRuntime(record) {
     record.manualStop = true
+    record.runtimeToken = null
 
     if (typeof record.abortQr === 'function') {
       try {
@@ -201,7 +203,9 @@ export class ZaloSessionManager {
     const record = this.getOrCreateRecord(channelCode)
     this.stopRuntime(record)
 
+    const qrGenToken = Symbol('qr')
     record.manualStop = false
+    record.runtimeToken = qrGenToken
     record.state = 'qr_starting'
     record.qrBase64 = null
     record.qrToken = null
@@ -232,7 +236,7 @@ export class ZaloSessionManager {
     }, 20000)
 
     const loginPromise = zalo.loginQR({ userAgent, language: 'vi' }, event => {
-      if (!event)
+      if (!event || record.runtimeToken !== qrGenToken)
         return
 
       switch (event.type) {
@@ -299,7 +303,7 @@ export class ZaloSessionManager {
     // Vòng đời nền hoàn tất sau khi người dùng bấm Xác nhận trên điện thoại
     loginPromise
       .then(async api => {
-        if (record.manualStop) {
+        if (record.manualStop || record.runtimeToken !== qrGenToken) {
           try {
             api?.listener?.stop()
           } catch {
@@ -312,17 +316,27 @@ export class ZaloSessionManager {
       })
       .catch(err => {
         const message = err?.message || String(err)
+        if (!qrSettled) {
+          qrSettled = true
+          clearTimeout(qrTimeout)
+          if (record.runtimeToken === qrGenToken) {
+            record.lastError = message
+            if (record.state !== 'qr_expired' && record.state !== 'qr_declined')
+              record.state = 'disconnected'
+          }
+          this.logger.warn?.(`[zca-bridge] Tạo QR thất bại (${record.channelCode}): ${message}`)
+          rejectQrReady(new BridgeError(`Không khởi tạo được QR Zalo: ${message}`, 502, 'qr_login_failed'))
+          return
+        }
+
+        if (record.runtimeToken !== qrGenToken || record.manualStop)
+          return
+
         record.lastError = message
         if (record.state !== 'qr_expired' && record.state !== 'qr_declined')
           record.state = 'disconnected'
 
-        if (!qrSettled) {
-          qrSettled = true
-          clearTimeout(qrTimeout)
-          rejectQrReady(new BridgeError(`Không khởi tạo được QR Zalo: ${message}`, 502, 'qr_login_failed'))
-        } else if (!record.manualStop) {
-          this.logger.warn?.(`[zca-bridge] Phiên QR (${record.channelCode}) kết thúc lỗi: ${message}`)
-        }
+        this.logger.warn?.(`[zca-bridge] Phiên QR (${record.channelCode}) kết thúc lỗi: ${message}`)
       })
 
     return qrReadyPromise
@@ -344,15 +358,26 @@ export class ZaloSessionManager {
     const record = this.getOrCreateRecord(channelCode)
     this.stopRuntime(record)
 
+    const restoreToken = Symbol('restore')
     record.manualStop = false
+    record.runtimeToken = restoreToken
     record.state = 'restoring'
     record.lastError = null
     record.webhookUrl = options.webhookUrl || record.webhookUrl || null
     record.webhookSecret = options.webhookSecret || record.webhookSecret || null
+    this.logger.info?.(`[zca-bridge] Bắt đầu khôi phục phiên (${record.channelCode})...`)
 
     try {
       const zalo = this.createZaloClient()
       const api = await zalo.login({ cookie, imei, userAgent })
+      if (record.runtimeToken !== restoreToken) {
+        try {
+          api?.listener?.stop()
+        } catch {
+          // Bỏ qua nếu phiên đã bị thay thế
+        }
+        throw new BridgeError('Phiên khôi phục đã bị thay thế bởi thao tác mới.', 409, 'restore_superseded')
+      }
       await this.activateConnectedApi(record, api)
 
       return {
@@ -360,9 +385,15 @@ export class ZaloSessionManager {
         ...this.formatStatus(record, false),
       }
     } catch (err) {
+      if (err instanceof BridgeError)
+        throw err
+
       const message = err?.message || String(err)
-      record.state = 'disconnected'
-      record.lastError = message
+      if (record.runtimeToken === restoreToken) {
+        record.state = 'disconnected'
+        record.lastError = message
+      }
+      this.logger.warn?.(`[zca-bridge] Khôi phục phiên thất bại (${record.channelCode}): ${message}`)
       throw new BridgeError(`Khôi phục phiên Zalo thất bại: ${message}`, 502, 'restore_failed')
     }
   }
@@ -523,6 +554,7 @@ export class ZaloSessionManager {
     listener.on('connected', () => {
       record.state = 'connected'
       record.lastError = null
+      this.logger.info?.(`[zca-bridge] WebSocket listener connected (${record.channelCode}) UID=${record.ownUid || ''}`)
     })
 
     listener.on('disconnected', (code, reason) => {
@@ -530,6 +562,7 @@ export class ZaloSessionManager {
         return
 
       record.lastError = `Disconnected (${code}): ${reason || ''}`.trim()
+      this.logger.warn?.(`[zca-bridge] WebSocket listener disconnected (${record.channelCode}) code=${code} reason=${reason || 'none'}`)
       if (code === CloseReason.DuplicateConnection || code === CloseReason.KickConnection) {
         record.state = 'disconnected'
         this.webhookClient.dispatch(
@@ -546,6 +579,7 @@ export class ZaloSessionManager {
 
       record.state = 'disconnected'
       record.lastError = `Closed (${code}): ${reason || ''}`.trim()
+      this.logger.warn?.(`[zca-bridge] WebSocket listener closed (${record.channelCode}) code=${code} reason=${reason || 'none'}`)
       this.webhookClient.dispatch(
         record.channelCode,
         buildDisconnectedPayload(code, reason),
@@ -771,6 +805,7 @@ export class ZaloSessionManager {
     record.state = 'disconnected'
     record.qrBase64 = null
     record.pendingCredentials = null
+    this.logger.info?.(`[zca-bridge] Đã ngắt phiên thủ công (${record.channelCode})`)
 
     return {
       ok: true,
