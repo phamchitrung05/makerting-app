@@ -80,6 +80,8 @@ declare module 'vue' {
     MediaDetailPreviewBox: typeof import('./Modules/Media/resources/js/components/detail/MediaDetailPreviewBox.vue')['default']
     MediaDetailPromptTab: typeof import('./Modules/Media/resources/js/components/tabs/MediaDetailPromptTab.vue')['default']
     MediaDetailSidebar: typeof import('./Modules/Media/resources/js/views/MediaDetailSidebar.vue')['default']
+    MediaFolderDeleteDialog: typeof import('./Modules/Media/resources/js/components/dialogs/MediaFolderDeleteDialog.vue')['default']
+    MediaFolderFormDialog: typeof import('./Modules/Media/resources/js/components/dialogs/MediaFolderFormDialog.vue')['default']
     MediaFolderTreeItem: typeof import('./Modules/Media/resources/js/components/MediaFolderTreeItem.vue')['default']
     MediaGalleryField: typeof import('./Modules/Media/resources/js/components/MediaGalleryField.vue')['default']
     MediaLibraryGrid: typeof import('./Modules/Media/resources/js/components/MediaLibraryGrid.vue')['default']

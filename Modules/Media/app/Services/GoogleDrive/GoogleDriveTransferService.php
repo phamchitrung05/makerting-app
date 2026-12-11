@@ -117,6 +117,88 @@ class GoogleDriveTransferService
     }
 
     /**
+     * CHỨC NĂNG: Xác minh 1 Folder ID Google Drive có tồn tại, đúng là thư mục và tài khoản có quyền truy cập.
+     * INPUT: string $accessToken, string $folderId.
+     * OUTPUT: array{ok: bool, message: string, folder?: array{id: string, name: string}}.
+     */
+    public function inspectFolderOnly(string $accessToken, string $folderId): array
+    {
+        $folderRes = Http::timeout(15)
+            ->withToken($accessToken)
+            ->get(self::DRIVE_API_BASE . '/files/' . rawurlencode($folderId), [
+                'fields'            => 'id,name,mimeType,trashed',
+                'supportsAllDrives' => 'true',
+            ]);
+
+        if (! $folderRes->successful()) {
+            $err = data_get($folderRes->json(), 'error.message') ?? ('HTTP ' . $folderRes->status());
+
+            return [
+                'ok'      => false,
+                'message' => "Không truy cập được thư mục Google Drive [{$folderId}]: {$err}",
+            ];
+        }
+
+        $folderJson = $folderRes->json();
+        if (($folderJson['mimeType'] ?? '') !== 'application/vnd.google-apps.folder') {
+            return [
+                'ok'      => false,
+                'message' => "ID [{$folderId}] không phải là thư mục Google Drive hợp lệ.",
+            ];
+        }
+
+        if (! empty($folderJson['trashed'])) {
+            return [
+                'ok'      => false,
+                'message' => "Thư mục Google Drive [{$folderId}] đang nằm trong thùng rác.",
+            ];
+        }
+
+        return [
+            'ok'      => true,
+            'message' => 'Xác minh thư mục Google Drive thành công.',
+            'folder'  => [
+                'id'   => (string) ($folderJson['id'] ?? $folderId),
+                'name' => (string) ($folderJson['name'] ?? ''),
+            ],
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Di chuyển trực tiếp tệp đã có sẵn trên Google Drive sang thư mục đích mới
+     * (dùng khi tệp đã xóa bản local nhưng người dùng đổi thư mục hoặc đổi Google Drive Folder ID).
+     * INPUT: string $accessToken, string $fileId, ?string $newParentId, ?string $oldParentId.
+     * OUTPUT: array<string, mixed> metadata tệp sau khi di chuyển. EXCEPTION: RuntimeException.
+     */
+    public function moveFileToFolder(
+        string $accessToken,
+        string $fileId,
+        ?string $newParentId,
+        ?string $oldParentId = null,
+    ): array {
+        $query = [
+            'supportsAllDrives' => 'true',
+            'fields'            => 'id,name,parents,webViewLink,webContentLink',
+        ];
+        if ($newParentId !== null && $newParentId !== '') {
+            $query['addParents'] = $newParentId;
+        }
+        if ($oldParentId !== null && $oldParentId !== '' && $oldParentId !== $newParentId) {
+            $query['removeParents'] = $oldParentId;
+        }
+
+        $url = self::DRIVE_API_BASE . '/files/' . rawurlencode($fileId) . '?' . http_build_query($query);
+        $res = Http::timeout(20)->withToken($accessToken)->patch($url, new \stdClass());
+
+        if (! $res->successful() || ! $res->json('id')) {
+            $err = data_get($res->json(), 'error.message') ?? ('HTTP ' . $res->status());
+            throw new RuntimeException("Không thể di chuyển tệp [{$fileId}] trên Google Drive: {$err}");
+        }
+
+        return $res->json();
+    }
+
+    /**
      * CHỨC NĂNG: Bảo đảm cây thư mục con (`visual-styles`, `a/b`) tồn tại dưới rootFolderId.
      * INPUT: string $accessToken, ?string $rootFolderId, string $relativeFolder, ?string $sharedDriveId.
      * OUTPUT: ?string ID thư mục đích trên Drive.

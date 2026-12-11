@@ -15,6 +15,7 @@ use Modules\Media\Http\Requests\MediaAssetIndexRequest;
 use Modules\Media\Http\Requests\MediaAssetStoreRequest;
 use Modules\Media\Http\Requests\MediaAssetUpdateRequest;
 use Modules\Media\Http\Resources\MediaAssetResource;
+use Modules\Media\Jobs\SyncMediaAssetToGoogleDriveJob;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Services\GoogleDriveStorageService;
 use Modules\Media\Services\MediaAssetQueryService;
@@ -41,6 +42,7 @@ class MediaAssetController extends Controller
         private readonly UploadMediaAssetAction $upload,
         private readonly MediaAssetQueryService $queries,
         private readonly MediaStreamResponder $streamer,
+        private readonly GoogleDriveStorageService $googleDrive,
     ) {}
 
     /**
@@ -93,7 +95,14 @@ class MediaAssetController extends Controller
     public function bulkMoveFolder(MediaAssetBulkMoveRequest $request)
     {
         $folder = $request->normalizedFolder();
-        $updated = $this->queries->bulkMoveFolder($request->assetIds(), $folder);
+        $ids = $request->assetIds();
+        $updated = $this->queries->bulkMoveFolder($ids, $folder);
+
+        if ($updated > 0 && $this->googleDrive->shouldAutoSyncMedia()) {
+            foreach ($ids as $assetId) {
+                SyncMediaAssetToGoogleDriveJob::dispatch((int) $assetId)->afterCommit();
+            }
+        }
 
         return BaseResponse::success(
             ['updated' => $updated, 'folder' => $folder],
@@ -188,7 +197,12 @@ class MediaAssetController extends Controller
             }
         }
 
+        $oldFolder = (string) $asset->folder;
         $asset->update($data);
+
+        if (isset($data['folder']) && (string) $data['folder'] !== $oldFolder && $this->googleDrive->shouldAutoSyncMedia()) {
+            SyncMediaAssetToGoogleDriveJob::dispatch($asset->id)->afterCommit();
+        }
 
         $fresh = $this->queries->loadAssetDetails($asset->fresh());
 

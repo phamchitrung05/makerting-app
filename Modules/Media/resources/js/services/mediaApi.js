@@ -41,9 +41,34 @@ export const mediaApi = {
     return $api(`${BASE}/assets/options`, { params })
   },
 
-  /* Danh sách folder distinct đang dùng. */
+  /* Danh sách folder distinct đang dùng kèm metadata Google Drive. */
   folders() {
     return $api(`${BASE}/assets/folders`)
+  },
+
+  /* Tạo thư mục Media mới (tự tạo trên Google Drive nếu không nhập Folder ID riêng). */
+  createFolder(payload) {
+    return $api(`${BASE}/folders`, { method: 'POST', body: payload })
+  },
+
+  /* Gắn, đổi hoặc gỡ Google Drive Folder ID riêng cho một thư mục. */
+  updateFolder(payload) {
+    return $api(`${BASE}/folders`, { method: 'PUT', body: payload })
+  },
+
+  /* Xóa thư mục Media theo chế độ an toàn ('move_to_parent' | 'trash_assets'). */
+  deleteFolder(payload) {
+    return $api(`${BASE}/folders`, { method: 'DELETE', body: payload })
+  },
+
+  /* Đồng bộ ngay các tệp của một thư mục cụ thể lên Google Drive. */
+  syncFolderDrive(payload) {
+    return $api(`${BASE}/folders/sync-drive`, { method: 'POST', body: payload })
+  },
+
+  /* Lấy thông tin dung lượng ổ đĩa Google Drive (có cache 5 phút, truyền refresh: 1 để làm mới). */
+  googleDriveQuota(params = {}) {
+    return $api(`${BASE}/storage/google-drive/quota`, { params })
   },
 
   /* Thống kê tổng số tệp & dung lượng toàn thư viện (active + trash). */

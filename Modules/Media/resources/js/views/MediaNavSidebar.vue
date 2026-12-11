@@ -1,40 +1,72 @@
 <!--
   =====================================================================
   CHỨC NĂNG FILE: Cột trái điều hướng thư viện Media (Bộ lọc nhanh,
-  Cây thư mục và Khối thống kê dung lượng ở đáy cột).
+  Cây thư mục kèm CRUD/Google Drive và Khối thống kê dung lượng + Drive
+  quota bar ở đáy cột).
   =====================================================================
 
   Tuân thủ Mục 5.2 & 7.4 của `VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md`:
   - Smart View trong `views/`: đọc trực tiếp `useMediaAssetStore()` và gọi
-  Store Actions (`setQuickFilter`, `toggleFolderFilter`), không nhận chuỗi
-  props/emits trung chuyển từ `pages/index.vue`.
-  - Chỉ giữ `expandedFolders` làm local `ref({})` nội bộ vì chỉ cột trái cần.
+  Store Actions (`setQuickFilter`, `toggleFolderFilter`, `createFolder`,
+  `updateFolder`, `deleteFolder`, `syncFolderToDrive`, `loadDriveQuota`),
+  không nhận chuỗi props/emits trung chuyển từ `pages/index.vue`.
+  - Chỉ giữ `expandedFolders` và state mở dialog làm local `ref()` nội bộ.
   - `VCol` (cols="12" md="2") là `d-flex flex-column`, vùng điều hướng giữa
   cuộn độc lập bằng `PerfectScrollbar`, khối dung lượng ghim cố định đáy cột.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - onSelectQuick(id)   : gọi `store.setQuickFilter(id)` khi chọn bộ lọc nhanh.
-  - onSelectFolder(node): gọi `store.toggleFolderFilter(node?.id)` khi chọn/bỏ lọc thư mục.
-  - onToggleFolder(node): mở/thu gọn nhánh thư mục con cục bộ (`expandedFolders`).
+  - onSelectQuick(id)         : gọi `store.setQuickFilter(id)`.
+  - onSelectFolder(node)      : gọi `store.toggleFolderFilter(node?.id)`.
+  - onToggleFolder(node)      : mở/thu gọn nhánh thư mục con cục bộ.
+  - openCreateFolder(node)    : mở dialog tạo thư mục mới (gốc hoặc con).
+  - openEditFolderDrive(node) : mở dialog gắn/đổi Google Drive Folder ID.
+  - openDeleteFolder(node)    : mở dialog xóa thư mục an toàn.
+  - onSubmitFolderForm(data)  : gửi API tạo/cập nhật thư mục và thông báo.
+  - onConfirmDeleteFolder(d)  : gửi API xóa thư mục và thông báo.
+  - onSyncFolderDrive(node)   : đồng bộ ngay thư mục lên Google Drive.
   - getScrollRef() / updateScrollbar(): expose cho `useMediaScrollSync`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : `useMediaAssetStore` (`quickFilters`, `activeQuickFilter`, `folderTree`,
-  `filters.folder`, `footerStats`).
-  - OUTPUT: UI cột trái `VCol(md=2)` và dispatch action trực tiếp lên Pinia Store.
+  `filters.folder`, `footerStats`, `driveQuota`).
+  - OUTPUT: UI cột trái `VCol(md=2)` + 2 dialog quản lý thư mục.
   =====================================================================
 -->
 <script setup>
-import { ref } from 'vue'
+/* eslint-disable camelcase */
+import { computed, ref } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
+import { useSnackbar } from '@/composables/useSnackbar'
+import { firstErrorMessage } from '@/utils/api'
+import MediaFolderDeleteDialog from '../components/dialogs/MediaFolderDeleteDialog.vue'
+import MediaFolderFormDialog from '../components/dialogs/MediaFolderFormDialog.vue'
 import MediaFolderTreeItem from '../components/MediaFolderTreeItem.vue'
 import { useMediaAssetStore } from '../stores/mediaAsset'
 import { fmtSize } from '../utils/mediaFormat'
 
 const store = useMediaAssetStore()
+const snackbar = useSnackbar()
 
 const expandedFolders = ref({})
 const leftScrollRef = ref(null)
+
+const folderFormOpen = ref(false)
+const folderFormMode = ref('create')
+const folderFormParentPath = ref('')
+const folderFormTarget = ref(null)
+
+const folderDeleteOpen = ref(false)
+const folderDeleteTarget = ref(null)
+
+const driveQuotaColor = computed(() => {
+  const pct = Number(store.driveQuota.percentUsed) || 0
+  if (pct >= 90)
+    return 'error'
+  if (pct >= 70)
+    return 'warning'
+
+  return 'success'
+})
 
 /**
  * CHỨC NĂNG: Chọn bộ lọc nhanh trên cột trái thông qua action Pinia Store.
@@ -61,6 +93,135 @@ function onToggleFolder(node) {
     ...expandedFolders.value,
     [node.id]: !expandedFolders.value[node.id],
   }
+}
+
+/**
+ * CHỨC NĂNG: Tự động mở các nhánh cha để người dùng thấy ngay thư mục con vừa tạo.
+ * INPUT: fullPath (string). OUTPUT: void.
+ */
+function expandAncestors(fullPath) {
+  const segments = String(fullPath || '').split('/').filter(Boolean)
+  if (segments.length <= 1)
+    return
+
+  const next = { ...expandedFolders.value }
+  for (let i = 1; i < segments.length; i++)
+    next[segments.slice(0, i).join('/')] = true
+
+  expandedFolders.value = next
+}
+
+/**
+ * CHỨC NĂNG: Mở hộp thoại tạo thư mục mới (ở gốc hoặc bên trong một thư mục cha).
+ * INPUT: parentNode (Object|null). OUTPUT: void.
+ */
+function openCreateFolder(parentNode = null) {
+  folderFormMode.value = 'create'
+  folderFormParentPath.value = parentNode?.id && parentNode.id !== 'root' ? parentNode.id : ''
+  folderFormTarget.value = null
+  folderFormOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Mở hộp thoại cấu hình Google Drive Folder ID riêng cho một thư mục.
+ * INPUT: node (Object). OUTPUT: void.
+ */
+function openEditFolderDrive(node) {
+  if (!node?.id || node.id === 'root')
+    return
+
+  folderFormMode.value = 'edit'
+  folderFormParentPath.value = ''
+  folderFormTarget.value = node
+  folderFormOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Mở hộp thoại xác nhận xóa thư mục.
+ * INPUT: node (Object). OUTPUT: void.
+ */
+function openDeleteFolder(node) {
+  if (!node?.id || node.id === 'root')
+    return
+
+  folderDeleteTarget.value = node
+  folderDeleteOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Xử lý submit tạo mới hoặc cập nhật Google Drive Folder ID của thư mục.
+ * INPUT: payload ({ mode, path, google_drive_folder_id }). OUTPUT: Promise<void>.
+ */
+async function onSubmitFolderForm(payload) {
+  try {
+    if (payload.mode === 'edit') {
+      const res = await store.updateFolder({
+        path: payload.path,
+        google_drive_folder_id: payload.google_drive_folder_id,
+      })
+
+      folderFormOpen.value = false
+      snackbar.success(res?.message || 'Đã cập nhật cấu hình Google Drive cho thư mục.')
+
+      return
+    }
+
+    const res = await store.createFolder({
+      path: payload.path,
+      google_drive_folder_id: payload.google_drive_folder_id,
+    })
+
+    expandAncestors(payload.path)
+    folderFormOpen.value = false
+    snackbar.success(res?.message || `Đã tạo thư mục "${payload.path}".`)
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err, 'Không thể lưu thư mục.'))
+  }
+}
+
+/**
+ * CHỨC NĂNG: Xác nhận xóa thư mục theo chế độ người dùng đã chọn.
+ * INPUT: payload ({ path, mode }). OUTPUT: Promise<void>.
+ */
+async function onConfirmDeleteFolder(payload) {
+  try {
+    const res = await store.deleteFolder(payload)
+
+    folderDeleteOpen.value = false
+    snackbar.success(res?.message || 'Đã xóa thư mục.')
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err, 'Không thể xóa thư mục.'))
+  }
+}
+
+/**
+ * CHỨC NĂNG: Đồng bộ ngay các tệp của một thư mục lên Google Drive.
+ * INPUT: node (Object). OUTPUT: Promise<void>.
+ */
+async function onSyncFolderDrive(node) {
+  if (!node?.id || node.id === 'root')
+    return
+
+  try {
+    const res = await store.syncFolderToDrive(node.id)
+    const synced = Number(res?.synced || 0)
+    const failed = Number(res?.failed || 0)
+
+    if (failed > 0)
+      snackbar.warning(res?.message || `Đồng bộ xong: ${synced} thành công, ${failed} lỗi.`)
+    else
+      snackbar.success(res?.message || `Đã đồng bộ thư mục "${node.id}" lên Google Drive.`)
+  } catch (err) {
+    snackbar.error(firstErrorMessage(err, 'Đồng bộ Google Drive thất bại.'))
+  }
+}
+
+/**
+ * CHỨC NĂNG: Làm mới dung lượng Google Drive (bỏ qua cache 5 phút).
+ * INPUT: không. OUTPUT: Promise<void>.
+ */
+async function onRefreshDriveQuota() {
+  await store.loadDriveQuota(true)
 }
 
 /**
@@ -135,19 +296,38 @@ defineExpose({
       <VDivider class="my-4" />
 
       <!-- Cây thư mục -->
-      <div class="d-flex justify-space-between align-center mb-2">
+      <div class="d-flex justify-space-between align-center mb-2 gap-1">
         <span class="text-caption font-weight-medium text-medium-emphasis text-uppercase">
           Thư mục
         </span>
-        <VBtn
-          v-if="store.filters.folder"
-          variant="text"
-          size="x-small"
-          color="secondary"
-          @click="onSelectFolder({ id: '' })"
-        >
-          Bỏ lọc
-        </VBtn>
+        <div class="d-flex align-center gap-1">
+          <VBtn
+            v-if="store.filters.folder"
+            variant="text"
+            size="x-small"
+            color="secondary"
+            @click="onSelectFolder({ id: '' })"
+          >
+            Bỏ lọc
+          </VBtn>
+          <VTooltip location="top">
+            <template #activator="{ props: tipProps }">
+              <IconBtn
+                v-bind="tipProps"
+                size="x-small"
+                density="compact"
+                aria-label="Tạo thư mục mới"
+                @click="openCreateFolder(null)"
+              >
+                <VIcon
+                  icon="tabler-folder-plus"
+                  size="16"
+                />
+              </IconBtn>
+            </template>
+            <span>Tạo thư mục mới</span>
+          </VTooltip>
+        </div>
       </div>
 
       <div class="d-flex flex-column gap-2 media-folder-tree">
@@ -157,8 +337,14 @@ defineExpose({
           :node="folder"
           :active-folder="store.filters.folder"
           :expanded-folders="expandedFolders"
+          :syncing-path="store.folderSyncingPath"
+          :drive-enabled="store.driveQuota.enabled"
           @select="onSelectFolder"
           @toggle="onToggleFolder"
+          @create-subfolder="openCreateFolder"
+          @edit-drive="openEditFolderDrive"
+          @sync-drive="onSyncFolderDrive"
+          @delete-folder="openDeleteFolder"
         />
         <p
           v-if="!store.folderTree.length"
@@ -169,17 +355,118 @@ defineExpose({
       </div>
     </PerfectScrollbar>
 
-    <!-- Dung lượng lưu trữ cố định dưới cùng cột trái (tổng toàn thư viện hoặc thùng rác) -->
+    <!-- Dung lượng lưu trữ cố định dưới cùng cột trái (Thư viện + Google Drive Quota Bar) -->
     <VDivider class="flex-shrink-0" />
     <div class="pa-4 flex-shrink-0">
-      <div class="text-body-1 font-weight-medium text-high-emphasis mb-2">
+      <div class="text-body-1 font-weight-medium text-high-emphasis mb-1">
         {{ store.footerStats.label }}
       </div>
       <div class="d-flex justify-space-between align-center text-caption text-medium-emphasis">
         <span>{{ fmtSize(store.footerStats.sizeBytes) }}</span>
         <span class="font-weight-medium text-high-emphasis">{{ store.footerStats.filesCount }} tệp</span>
       </div>
+
+      <!-- Thanh tiến trình dung lượng ổ đĩa Google Drive -->
+      <VDivider class="my-3" />
+      <div class="d-flex align-center justify-space-between gap-1">
+        <VTooltip
+          :disabled="!store.driveQuota.accountEmail"
+          location="top"
+        >
+          <template #activator="{ props: tipProps }">
+            <div
+              v-bind="tipProps"
+              class="d-flex align-center gap-1 media-truncate-wrap"
+            >
+              <VIcon
+                icon="tabler-brand-google-drive"
+                size="16"
+                :color="store.driveQuota.connected ? 'primary' : 'secondary'"
+                class="flex-shrink-0"
+              />
+              <span class="text-body-2 font-weight-medium text-high-emphasis text-truncate">
+                Google Drive
+              </span>
+            </div>
+          </template>
+          <span>{{ store.driveQuota.accountEmail }}</span>
+        </VTooltip>
+
+        <IconBtn
+          size="x-small"
+          density="compact"
+          :loading="store.driveQuota.loading"
+          aria-label="Làm mới dung lượng Google Drive"
+          @click="onRefreshDriveQuota"
+        >
+          <VIcon
+            icon="tabler-refresh"
+            size="14"
+          />
+        </IconBtn>
+      </div>
+
+      <template v-if="store.driveQuota.enabled && store.driveQuota.connected">
+        <VProgressLinear
+          :model-value="store.driveQuota.percentUsed"
+          :color="driveQuotaColor"
+          height="6"
+          rounded
+          class="my-2"
+        />
+        <div class="d-flex justify-space-between align-center text-caption text-medium-emphasis">
+          <span>Đã dùng {{ fmtSize(store.driveQuota.usageBytes) }}</span>
+          <span class="font-weight-medium text-high-emphasis">
+            {{ store.driveQuota.limitBytes > 0 ? fmtSize(store.driveQuota.limitBytes) : 'Không giới hạn' }}
+          </span>
+        </div>
+        <div
+          v-if="store.driveQuota.limitBytes > 0"
+          class="d-flex justify-space-between align-center text-caption text-medium-emphasis mt-1"
+        >
+          <span>Còn lại {{ fmtSize(store.driveQuota.remainingBytes || 0) }}</span>
+          <span
+            class="font-weight-medium"
+            :class="`text-${driveQuotaColor}`"
+          >
+            {{ store.driveQuota.percentUsed }}%
+          </span>
+        </div>
+      </template>
+
+      <div
+        v-else-if="!store.driveQuota.enabled"
+        class="text-caption text-disabled mt-1"
+      >
+        Chưa bật đồng bộ Google Drive
+      </div>
+
+      <div
+        v-else
+        class="text-caption text-warning mt-1 text-truncate"
+        :title="store.driveQuota.message || 'Không kết nối được Google Drive'"
+      >
+        {{ store.driveQuota.message || 'Không kết nối được Google Drive' }}
+      </div>
     </div>
+
+    <MediaFolderFormDialog
+      v-model="folderFormOpen"
+      :mode="folderFormMode"
+      :folders="store.folders"
+      :parent-path="folderFormParentPath"
+      :target-node="folderFormTarget"
+      :loading="store.folderSaving"
+      :drive-enabled="store.driveQuota.enabled"
+      @submit="onSubmitFolderForm"
+    />
+
+    <MediaFolderDeleteDialog
+      v-model="folderDeleteOpen"
+      :target-node="folderDeleteTarget"
+      :loading="store.folderSaving"
+      @confirm="onConfirmDeleteFolder"
+    />
   </VCol>
 </template>
 

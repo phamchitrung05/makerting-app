@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Media\Http\Controllers\MediaAiImageController;
 use Modules\Media\Http\Controllers\MediaAssetController;
+use Modules\Media\Http\Controllers\MediaFolderController;
 use Modules\Media\Http\Controllers\MediaUsageController;
 use Modules\Media\Http\Controllers\StorageSettingsController;
 
@@ -29,6 +30,16 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/media')->name('media.')->g
         ->middleware('permission:media.view')->name('assets.options');
     Route::get('assets/folders', [MediaAssetController::class, 'folders'])
         ->middleware('permission:media.view')->name('assets.folders');
+    Route::post('folders', [MediaFolderController::class, 'store'])
+        ->middleware('permission:media.manage')->name('folders.store');
+    Route::put('folders', [MediaFolderController::class, 'update'])
+        ->middleware('permission:media.manage')->name('folders.update');
+    Route::delete('folders', [MediaFolderController::class, 'destroy'])
+        ->middleware('permission:media.manage')->name('folders.destroy');
+    Route::post('folders/sync-drive', [MediaFolderController::class, 'syncDrive'])
+        ->middleware('permission:media.manage')->name('folders.sync-drive');
+    Route::get('storage/google-drive/quota', [StorageSettingsController::class, 'googleDriveQuota'])
+        ->middleware('permission:media.view')->name('storage.google-drive.quota');
     Route::get('assets/stats', [MediaAssetController::class, 'stats'])
         ->middleware('permission:media.view')->name('assets.stats');
     Route::post('assets/bulk-folder', [MediaAssetController::class, 'bulkMoveFolder'])

@@ -62,6 +62,19 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       trashedFiles: 0,
       trashedSizeBytes: 0,
     },
+    driveQuota: {
+      enabled: false,
+      connected: false,
+      loading: false,
+      usageBytes: 0,
+      limitBytes: 0,
+      remainingBytes: null,
+      percentUsed: 0,
+      accountEmail: '',
+      message: '',
+    },
+    folderSaving: false,
+    folderSyncingPath: '',
     loading: false,
     filters: DEFAULT_FILTERS(),
     pagination: {
@@ -207,12 +220,18 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
       const map = new Map()
       const roots = []
 
-      const ensureNode = (fullPath, count = 0, synthetic = true) => {
+      const ensureNode = (fullPath, count = 0, synthetic = true, meta = null) => {
         if (map.has(fullPath)) {
           const existing = map.get(fullPath)
           if (!synthetic) {
             existing.count = Number(count) || 0
             existing.synthetic = false
+            if (meta) {
+              existing.folderId = meta.id ?? existing.folderId ?? null
+              existing.googleDriveFolderId = meta.google_drive_folder_id ?? null
+              existing.googleDriveFolderName = meta.google_drive_folder_name ?? null
+              existing.isCustomDriveFolder = Boolean(meta.is_custom_drive_folder)
+            }
           }
 
           return existing
@@ -220,10 +239,14 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
 
         const node = {
           id: fullPath,
+          folderId: meta?.id ?? null,
           name: fullPath.split('/').pop(),
           count: Number(count) || 0,
           synthetic,
           expanded: false,
+          googleDriveFolderId: meta?.google_drive_folder_id ?? null,
+          googleDriveFolderName: meta?.google_drive_folder_name ?? null,
+          isCustomDriveFolder: Boolean(meta?.is_custom_drive_folder),
         }
 
         map.set(fullPath, node)
@@ -242,7 +265,7 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
         if (!normalized)
           continue
 
-        ensureNode(normalized, f.count, false)
+        ensureNode(normalized, f.count, false, f)
       }
 
       // Pass 2: bổ sung các cấp cha ảo còn thiếu nếu API/state chưa trả về prefix cha.
@@ -339,6 +362,7 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
         this.loadFolders(),
         this.loadSlots(),
         this.loadStats(),
+        this.loadDriveQuota().catch(() => {}),
       ])
     },
 
@@ -676,6 +700,111 @@ export const useMediaAssetStore = defineStore('mediaAsset', {
         totalSizeBytes: Number(data?.total_size_bytes) || 0,
         trashedFiles: Number(data?.trashed_files) || 0,
         trashedSizeBytes: Number(data?.trashed_size_bytes) || 0,
+      }
+    },
+
+    /* Nạp dung lượng ổ đĩa Google Drive (đã dùng / tổng / còn lại / %) có cache backend. */
+    async loadDriveQuota(forceRefresh = false) {
+      this.driveQuota.loading = true
+      try {
+        const data = await mediaApi.googleDriveQuota(forceRefresh ? { refresh: 1 } : {})
+
+        this.driveQuota = {
+          enabled: Boolean(data?.enabled),
+          connected: Boolean(data?.connected),
+          loading: false,
+          usageBytes: Number(data?.usage_bytes) || 0,
+          limitBytes: Number(data?.limit_bytes) || 0,
+          remainingBytes: data?.remaining_bytes !== null && data?.remaining_bytes !== undefined
+            ? Number(data.remaining_bytes)
+            : null,
+          percentUsed: Number(data?.percent_used) || 0,
+          accountEmail: data?.account_email || '',
+          message: data?.message || '',
+        }
+
+        return this.driveQuota
+      } catch {
+        this.driveQuota.loading = false
+
+        return this.driveQuota
+      }
+    },
+
+    /* Tạo thư mục mới (tự tạo trên Google Drive nếu không nhập Folder ID riêng). */
+    async createFolder(payload) {
+      this.folderSaving = true
+      try {
+        const res = await mediaApi.createFolder(payload)
+        if (Array.isArray(res?.folders))
+          this.folders = res.folders
+        else
+          await this.loadFolders()
+
+        return res
+      } finally {
+        this.folderSaving = false
+      }
+    },
+
+    /* Gắn / đổi / gỡ Google Drive Folder ID riêng cho một thư mục. */
+    async updateFolder(payload) {
+      this.folderSaving = true
+      try {
+        const res = await mediaApi.updateFolder(payload)
+        if (Array.isArray(res?.folders))
+          this.folders = res.folders
+        else
+          await this.loadFolders()
+
+        return res
+      } finally {
+        this.folderSaving = false
+      }
+    },
+
+    /* Xóa thư mục theo chế độ an toàn và làm mới cây thư mục + lưới tài sản. */
+    async deleteFolder(payload) {
+      this.folderSaving = true
+      try {
+        const res = await mediaApi.deleteFolder(payload)
+        if (Array.isArray(res?.folders))
+          this.folders = res.folders
+        else
+          await this.loadFolders()
+
+        if (res?.stats) {
+          this.stats = {
+            totalFiles: Number(res.stats.total_files) || 0,
+            totalSizeBytes: Number(res.stats.total_size_bytes) || 0,
+            trashedFiles: Number(res.stats.trashed_files) || 0,
+            trashedSizeBytes: Number(res.stats.trashed_size_bytes) || 0,
+          }
+        }
+
+        const deletedPath = String(payload?.path || '')
+        if (this.filters.folder === deletedPath || this.filters.folder.startsWith(`${deletedPath}/`))
+          this.filters.folder = ''
+
+        await this.refresh()
+
+        return res
+      } finally {
+        this.folderSaving = false
+      }
+    },
+
+    /* Đồng bộ ngay các tệp của một thư mục lên Google Drive và cập nhật lại quota. */
+    async syncFolderToDrive(path, force = false) {
+      this.folderSyncingPath = path
+      try {
+        const res = await mediaApi.syncFolderDrive({ path, force })
+
+        await this.loadDriveQuota(true).catch(() => {})
+
+        return res
+      } finally {
+        this.folderSyncingPath = ''
       }
     },
 

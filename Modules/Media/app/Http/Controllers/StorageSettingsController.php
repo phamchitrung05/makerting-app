@@ -48,6 +48,16 @@ class StorageSettingsController extends Controller
         return BaseResponse::success($result, (string) $result['message']);
     }
 
+    public function googleDriveQuota(Request $request): JsonResponse
+    {
+        $refresh = $request->boolean('refresh');
+
+        return BaseResponse::success(
+            $this->googleDrive->getQuotaSummary($refresh),
+            'Lấy thông tin dung lượng Google Drive thành công.',
+        );
+    }
+
     public function googleDriveSyncStatus(Request $request): JsonResponse
     {
         $jobId = $request->query('job_id');

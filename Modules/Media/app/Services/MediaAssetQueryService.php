@@ -8,8 +8,10 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Modules\Media\Http\Requests\MediaAssetIndexRequest;
 use Modules\Media\Models\MediaAsset;
+use Modules\Media\Models\MediaFolder;
 
 /**
  * =====================================================================
@@ -191,13 +193,45 @@ class MediaAssetQueryService
             }
         }
 
+        // Gộp thêm các thư mục thật trong bảng `media_folders` (kể cả thư mục rỗng count = 0) + metadata Google Drive.
+        $folderMetaByPath = [];
+        if (Schema::hasTable('media_folders')) {
+            $savedFolders = MediaFolder::query()->orderBy('path')->get();
+            foreach ($savedFolders as $saved) {
+                $savedPath = trim((string) $saved->path, '/ ');
+                if ($savedPath === '' || $savedPath === 'root') {
+                    continue;
+                }
+
+                $folderMetaByPath[$savedPath] = $saved;
+
+                $segments = array_values(array_filter(
+                    explode('/', $savedPath),
+                    static fn (string $segment): bool => $segment !== '',
+                ));
+                $prefix = '';
+                foreach ($segments as $segment) {
+                    $prefix = $prefix === '' ? $segment : "{$prefix}/{$segment}";
+                    if (! array_key_exists($prefix, $countsByPath)) {
+                        $countsByPath[$prefix] = 0;
+                    }
+                }
+            }
+        }
+
         ksort($countsByPath, SORT_STRING);
 
         $folders = [];
         foreach ($countsByPath as $name => $count) {
+            /** @var MediaFolder|null $meta */
+            $meta = $folderMetaByPath[$name] ?? null;
             $folders[] = [
-                'name' => $name,
-                'count' => $count,
+                'id'                       => $meta?->id,
+                'name'                     => $name,
+                'count'                    => $count,
+                'google_drive_folder_id'   => $meta?->google_drive_folder_id,
+                'google_drive_folder_name' => $meta?->google_drive_folder_name,
+                'is_custom_drive_folder'   => (bool) ($meta?->is_custom_drive_folder ?? false),
             ];
         }
 

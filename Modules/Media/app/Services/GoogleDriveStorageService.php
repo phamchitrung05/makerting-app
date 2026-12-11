@@ -2,7 +2,9 @@
 
 namespace Modules\Media\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Services\GoogleDrive\GoogleDriveAuthService;
@@ -55,6 +57,158 @@ class GoogleDriveStorageService
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra 1 Folder ID Google Drive riêng có truy cập được hay không.
+     * INPUT: string $folderId, array<string, mixed> $overrides.
+     * OUTPUT: array{ok: bool, message: string, folder?: array{id: string, name: string}}.
+     */
+    public function inspectFolder(string $folderId, array $overrides = []): array
+    {
+        $config = $this->resolveConfig($overrides);
+        $tokenResult = $this->auth->getAccessToken($config);
+        if (! ($tokenResult['ok'] ?? false)) {
+            return $tokenResult;
+        }
+
+        return $this->transfer->inspectFolderOnly((string) $tokenResult['access_token'], trim($folderId));
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm hoặc tự tạo thư mục tương ứng `$folderPath` bên trong thư mục cha /
+     * thư mục gốc mặc định trên Google Drive và trả về Folder ID vừa tạo.
+     * INPUT: string $folderPath, array<string, mixed> $overrides.
+     * OUTPUT: array{ok: bool, folder_id?: string, folder_name?: string, message: string}.
+     */
+    public function ensureFolderOnDrive(string $folderPath, array $overrides = []): array
+    {
+        $config = $this->resolveConfig($overrides);
+        if (! ($config['google_drive_enabled'] ?? false)) {
+            return ['ok' => false, 'message' => 'Google Drive chưa được kích hoạt.'];
+        }
+
+        $tokenResult = $this->auth->getAccessToken($config);
+        if (! ($tokenResult['ok'] ?? false)) {
+            return ['ok' => false, 'message' => (string) ($tokenResult['message'] ?? 'Không lấy được Access Token Google Drive.')];
+        }
+
+        $globalRootId = trim((string) ($config['google_drive_folder_id'] ?? ''));
+        $sharedDriveId = trim((string) ($config['google_drive_shared_drive_id'] ?? ''));
+        $destination = Schema::hasTable('media_folders')
+            ? app(MediaFolderService::class)->resolveDriveDestinationForPath($folderPath, $globalRootId)
+            : ['root_folder_id' => $globalRootId, 'relative_sub_path' => $folderPath];
+
+        $rootOrNull = $destination['root_folder_id'] !== '' ? $destination['root_folder_id'] : null;
+        $sharedDriveOrNull = $sharedDriveId !== '' ? $sharedDriveId : null;
+        $subPath = (string) ($destination['relative_sub_path'] ?? $folderPath);
+
+        try {
+            $driveFolderId = $this->transfer->resolveTargetFolderId(
+                (string) $tokenResult['access_token'],
+                $rootOrNull,
+                $subPath,
+                $sharedDriveOrNull,
+            );
+
+            $segments = array_values(array_filter(explode('/', trim($folderPath, '/'))));
+            $leafName = (string) (end($segments) ?: $folderPath);
+
+            return [
+                'ok'          => $driveFolderId !== null && $driveFolderId !== '',
+                'folder_id'   => $driveFolderId ?: null,
+                'folder_name' => $leafName,
+                'message'     => "Đã tạo thư mục \"{$leafName}\" trên Google Drive.",
+            ];
+        } catch (Throwable $e) {
+            Log::warning("Google Drive ensureFolderOnDrive failed for [{$folderPath}]: {$e->getMessage()}");
+
+            return [
+                'ok'      => false,
+                'message' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc dung lượng Google Drive (đã dùng, tổng, còn lại, %) có cache 5 phút cho trang Media.
+     * INPUT: bool $forceRefresh, array<string, mixed> $overrides.
+     * OUTPUT: array<string, mixed>.
+     */
+    public function getQuotaSummary(bool $forceRefresh = false, array $overrides = []): array
+    {
+        $config = $this->resolveConfig($overrides);
+        if (! ($config['google_drive_enabled'] ?? false)) {
+            return [
+                'enabled'         => false,
+                'connected'       => false,
+                'usage_bytes'     => 0,
+                'limit_bytes'     => 0,
+                'remaining_bytes' => 0,
+                'percent_used'    => 0,
+                'account_email'   => null,
+                'cached_at'       => null,
+                'message'         => 'Google Drive chưa được kích hoạt.',
+            ];
+        }
+
+        $cacheKey = 'media:google_drive_quota:' . md5(
+            (string) ($config['google_drive_auth_mode'] ?? '') . '|' . (string) ($config['google_drive_folder_id'] ?? '')
+        );
+
+        if ($forceRefresh) {
+            Cache::forget($cacheKey);
+        } else {
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
+
+        // Chỉ gọi /about (bỏ qua bước kiểm tra folder) để lấy quota nhanh và không bị chặn nếu folder gốc chưa gắn.
+        $tokenResult = $this->auth->getAccessToken($config);
+        $res = ($tokenResult['ok'] ?? false)
+            ? $this->transfer->inspectAccountAndFolder(
+                (string) $tokenResult['access_token'],
+                '',
+                (string) ($tokenResult['service_email'] ?? ''),
+            )
+            : $tokenResult;
+        if (! ($res['ok'] ?? false)) {
+            return [
+                'enabled'         => true,
+                'connected'       => false,
+                'usage_bytes'     => 0,
+                'limit_bytes'     => 0,
+                'remaining_bytes' => 0,
+                'percent_used'    => 0,
+                'account_email'   => null,
+                'cached_at'       => now()->toIso8601String(),
+                'message'         => (string) ($res['message'] ?? 'Không thể đọc dung lượng Google Drive.'),
+            ];
+        }
+
+        $usage = max(0, (int) data_get($res, 'quota.usage', 0));
+        $limit = max(0, (int) data_get($res, 'quota.limit', 0));
+        $remaining = $limit > 0 ? max(0, $limit - $usage) : null;
+        $percentUsed = $limit > 0 ? round(min(100, ($usage / $limit) * 100), 1) : 0;
+
+        $summary = [
+            'enabled'         => true,
+            'connected'       => true,
+            'usage_bytes'     => $usage,
+            'limit_bytes'     => $limit,
+            'remaining_bytes' => $remaining,
+            'percent_used'    => $percentUsed,
+            'account_email'   => data_get($res, 'account.email'),
+            'account_name'    => data_get($res, 'account.name'),
+            'cached_at'       => now()->toIso8601String(),
+            'message'         => (string) ($res['message'] ?? 'Đã kết nối Google Drive.'),
+        ];
+
+        Cache::put($cacheKey, $summary, now()->addMinutes(5));
+
+        return $summary;
+    }
+
+    /**
      * CHỨC NĂNG: Đồng bộ một MediaAsset lên Google Drive (lưu metadata vào custom_properties['google_drive']).
      * INPUT: MediaAsset $asset, bool $force, array<string, mixed> $overrides, bool $deleteLocal.
      * OUTPUT: array<string, mixed> {ok, status, asset_id, local_deleted, message, drive?}.
@@ -77,12 +231,25 @@ class GoogleDriveStorageService
             return $this->syncFailure($asset, 'failed', "MediaAsset #{$asset->id} chưa gắn file Spatie.");
         }
 
-        $rootFolderId = trim((string) ($config['google_drive_folder_id'] ?? ''));
+        $globalRootFolderId = trim((string) ($config['google_drive_folder_id'] ?? ''));
         $sharedDriveId = trim((string) ($config['google_drive_shared_drive_id'] ?? ''));
         $relativeFolder = trim((string) ($asset->folder ?? 'root'), '/');
         if ($relativeFolder === '' || $relativeFolder === 'root') {
             $relativeFolder = 'root';
         }
+
+        // Phân giải đích Drive theo thư mục của tệp (ưu tiên Folder ID riêng nếu có).
+        $destination = Schema::hasTable('media_folders')
+            ? app(MediaFolderService::class)->resolveDriveDestinationForPath($relativeFolder, $globalRootFolderId)
+            : [
+                'root_folder_id'      => $globalRootFolderId,
+                'relative_sub_path'   => $relativeFolder,
+                'is_custom'           => false,
+                'matched_folder_path' => null,
+            ];
+
+        $rootFolderId = (string) ($destination['root_folder_id'] ?? $globalRootFolderId);
+        $driveSubPath = (string) ($destination['relative_sub_path'] ?? $relativeFolder);
 
         $existingSync = $media->getCustomProperty('google_drive');
         if (
@@ -105,7 +272,12 @@ class GoogleDriveStorageService
         }
 
         $localPath = $media->getPath();
-        if (! is_file($localPath)) {
+        $hasLocalFile = is_file($localPath);
+        $existingDriveFileIdForMove = is_array($existingSync) && ! empty($existingSync['file_id'])
+            ? (string) $existingSync['file_id']
+            : null;
+
+        if (! $hasLocalFile && $existingDriveFileIdForMove === null) {
             return $this->syncFailure($asset, 'failed', "Không tìm thấy file vật lý trên disk cho MediaAsset #{$asset->id}.");
         }
 
@@ -119,11 +291,43 @@ class GoogleDriveStorageService
         $sharedDriveOrNull = $sharedDriveId !== '' ? $sharedDriveId : null;
 
         try {
-            $targetFolderId = $this->transfer->resolveTargetFolderId($accessToken, $rootOrNull, $relativeFolder, $sharedDriveOrNull);
+            $targetFolderId = $this->transfer->resolveTargetFolderId($accessToken, $rootOrNull, $driveSubPath, $sharedDriveOrNull);
 
-            $existingDriveFileId = is_array($existingSync) && ! empty($existingSync['file_id'])
-                ? (string) $existingSync['file_id']
-                : $this->transfer->findExistingAssetFileId($accessToken, $asset->id, $targetFolderId, $sharedDriveOrNull);
+            // Nếu file đã xóa bản local nhưng đổi thư mục / đổi Drive Folder ID -> di chuyển trực tiếp trên Drive.
+            if (! $hasLocalFile && $existingDriveFileIdForMove !== null) {
+                $moved = $this->transfer->moveFileToFolder(
+                    $accessToken,
+                    $existingDriveFileIdForMove,
+                    $targetFolderId,
+                    isset($existingSync['folder_id']) ? (string) $existingSync['folder_id'] : null,
+                );
+
+                $driveMeta = array_merge($existingSync, [
+                    'file_id'          => (string) ($moved['id'] ?? $existingDriveFileIdForMove),
+                    'name'             => (string) ($moved['name'] ?? $existingSync['name'] ?? $media->file_name),
+                    'folder'           => $relativeFolder,
+                    'folder_id'        => $targetFolderId,
+                    'root_folder_id'   => $rootFolderId,
+                    'web_view_link'    => $moved['webViewLink'] ?? ($existingSync['web_view_link'] ?? null),
+                    'web_content_link' => $moved['webContentLink'] ?? ($existingSync['web_content_link'] ?? null),
+                    'synced_at'        => now()->toIso8601String(),
+                ]);
+
+                $media->setCustomProperty('google_drive', $driveMeta);
+                $media->save();
+                $asset->unsetRelation('media');
+
+                return $this->syncSuccess(
+                    $asset,
+                    'updated',
+                    false,
+                    $driveMeta,
+                    'Đã di chuyển tệp sang thư mục Google Drive mới.',
+                );
+            }
+
+            $existingDriveFileId = $existingDriveFileIdForMove
+                ?? $this->transfer->findExistingAssetFileId($accessToken, $asset->id, $targetFolderId, $sharedDriveOrNull);
 
             $uploaded = $this->transfer->uploadOrUpdateFile(
                 $accessToken,
@@ -134,6 +338,21 @@ class GoogleDriveStorageService
                 $asset,
                 $existingDriveFileId,
             );
+
+            // Nếu cập nhật tệp cũ sang thư mục Drive mới -> chuyển parent trên Drive nếu cần.
+            if ($existingDriveFileId !== null
+                && $targetFolderId !== null
+                && is_array($existingSync)
+                && ! empty($existingSync['folder_id'])
+                && (string) $existingSync['folder_id'] !== $targetFolderId
+            ) {
+                $this->transfer->moveFileToFolder(
+                    $accessToken,
+                    (string) ($uploaded['id'] ?? $existingDriveFileId),
+                    $targetFolderId,
+                    (string) $existingSync['folder_id'],
+                );
+            }
 
             $makePublic = (bool) ($config['google_drive_make_public_link'] ?? false);
             if ($makePublic && ! empty($uploaded['id'])) {
@@ -247,6 +466,70 @@ class GoogleDriveStorageService
             ...$counts,
             'errors' => $errors,
             'items' => $items,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Đồng bộ riêng toàn bộ tệp thuộc một thư mục (và thư mục con) lên Google Drive.
+     * INPUT: string $folderPath, bool $force, bool $deleteLocal.
+     * OUTPUT: array<string, mixed>.
+     */
+    public function syncFolderMedia(string $folderPath, bool $force = false, bool $deleteLocal = true): array
+    {
+        $config = $this->resolveConfig();
+        if (! ($config['google_drive_enabled'] ?? false)) {
+            return [
+                'ok' => false, 'message' => 'Google Drive chưa được kích hoạt trong Cài đặt Lưu trữ.',
+                'total' => 0, 'uploaded' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0,
+                'local_deleted' => 0, 'errors' => [],
+            ];
+        }
+
+        $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $folderPath);
+        $assets = MediaAsset::query()
+            ->with('media')
+            ->where(function ($q) use ($folderPath, $escaped): void {
+                $q->where('folder', $folderPath)
+                    ->orWhere('folder', 'like', "{$escaped}/%");
+            })
+            ->orderBy('id')
+            ->get();
+
+        $counts = ['uploaded' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0, 'local_deleted' => 0];
+        $errors = [];
+
+        foreach ($assets as $asset) {
+            $res = $this->syncMediaAsset($asset, $force, [], $deleteLocal);
+            $status = (string) ($res['status'] ?? 'failed');
+            if (! empty($res['local_deleted'])) {
+                $counts['local_deleted']++;
+            }
+            if (isset($counts[$status]) && $status !== 'failed') {
+                $counts[$status]++;
+            } else {
+                $counts['failed']++;
+                $errors[] = [
+                    'asset_id' => $asset->id,
+                    'title'    => $asset->title,
+                    'message'  => $res['message'] ?? 'Lỗi không xác định',
+                ];
+            }
+        }
+
+        $total = $assets->count();
+        $ok = $counts['failed'] === 0;
+
+        return [
+            'ok'      => $ok,
+            'folder'  => $folderPath,
+            'message' => $total === 0
+                ? "Thư mục \"{$folderPath}\" hiện chưa có tệp nào để đồng bộ."
+                : ($ok
+                    ? "Đã đồng bộ {$total} tệp trong \"{$folderPath}\" (tải mới: {$counts['uploaded']}, cập nhật: {$counts['updated']}, bỏ qua: {$counts['skipped']})."
+                    : "Đồng bộ \"{$folderPath}\": thành công " . ($counts['uploaded'] + $counts['updated'] + $counts['skipped']) . "/{$total}, lỗi {$counts['failed']}."),
+            'total'   => $total,
+            ...$counts,
+            'errors'  => $errors,
         ];
     }
 
