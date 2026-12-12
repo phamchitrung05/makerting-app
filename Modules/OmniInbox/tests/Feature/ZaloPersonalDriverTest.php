@@ -634,7 +634,7 @@ class ZaloPersonalDriverTest extends TestCase
             ],
         ]);
 
-        Carbon::setTestNow(Carbon::create(2026, 12, 10, 14, 0, 0));
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 14, 0, 0, 'Asia/Ho_Chi_Minh'));
         $mDay = $ingest->ingest($afterHoursChannel, new InboundMessageDto(
             externalUserId: 'g_ah_1',
             externalMessageId: 'ah_1',
@@ -645,7 +645,7 @@ class ZaloPersonalDriverTest extends TestCase
         $tokDay = $mDay->conversation->debounce_token;
         Queue::assertPushed(ProcessInboundDebounceJob::class, static fn (ProcessInboundDebounceJob $j): bool => $j->debounceToken === $tokDay && $j->analysisOnly === true);
 
-        Carbon::setTestNow(Carbon::create(2026, 12, 10, 22, 30, 0));
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 22, 30, 0, 'Asia/Ho_Chi_Minh'));
         $mNight = $ingest->ingest($afterHoursChannel, new InboundMessageDto(
             externalUserId: 'g_ah_1',
             externalMessageId: 'ah_2',

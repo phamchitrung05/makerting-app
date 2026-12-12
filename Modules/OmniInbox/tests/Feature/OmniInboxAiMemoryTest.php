@@ -246,4 +246,47 @@ class OmniInboxAiMemoryTest extends TestCase
         $this->assertStringContainsString('## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY', $prompt);
         $this->assertStringContainsString('CHẾ ĐỘ CHỈ PHÂN TÍCH — analysis_only', $prompt);
     }
+
+    public function test_memory_formats_timestamps_in_site_timezone_instead_of_utc(): void
+    {
+        $this->artisan('migrate', ['--path' => 'Modules/Settings/database/settings', '--realpath' => true]);
+
+        /** @var \Modules\Settings\Settings\GeneralSettings $general */
+        $general = app(\Modules\Settings\Settings\GeneralSettings::class);
+        $general->timezone = 'Asia/Ho_Chi_Minh';
+        $general->save();
+
+        ['channel' => $channel, 'conversation' => $conv] = $this->seedConversation();
+
+        // Lưu UTC 04:48 ngày 12/12 -> phải hiển thị 12/12 11:48 (+07) trong prompt AI
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Outbound->value,
+            'sender_type'     => MessageSenderType::Staff->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Em gửi bản thiết kế logo mới ạ',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => \Carbon\Carbon::create(2026, 12, 12, 4, 48, 0, 'UTC'),
+        ]);
+
+        /** @var ConversationWindowMemory $windowMemory */
+        $windowMemory = app(ConversationWindowMemory::class);
+        /** @var AgentMemoryAssembler $assembler */
+        $assembler = app(AgentMemoryAssembler::class);
+
+        $bundle = $windowMemory->resolve($conv);
+        $prompt = $assembler->buildPrompt(
+            channel: $channel,
+            conversation: $conv,
+            writingProfile: null,
+            visualStyle: null,
+            autoImageAllowed: false,
+            windowBundle: $bundle,
+            analysisOnly: true,
+        );
+
+        $this->assertStringContainsString('(Asia/Ho_Chi_Minh)', $prompt);
+        $this->assertStringContainsString('[12/12 11:48] Nhân viên: Em gửi bản thiết kế logo mới ạ', $prompt);
+        $this->assertStringNotContainsString('[12/12 04:48]', $prompt);
+    }
 }

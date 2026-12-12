@@ -102,28 +102,31 @@ class ConversationWindowMemory
         $unseenMessages = $windowBundle['unseen'];
         $windowMeta = $windowBundle['meta'];
         $isGroup = $conversation->thread_type === 'group';
+        $tz = $this->config->displayTimezone();
 
-        $transcriptLines = ['## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY (PHÂN VÙNG THEO MỐC ĐÃ XEM CỦA NHÂN VIÊN)'];
+        $transcriptLines = ["## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY (MÚI GIỜ {$tz}, PHÂN VÙNG THEO MỐC ĐÃ XEM CỦA NHÂN VIÊN)"];
         if ($seenMessages->isEmpty() && $unseenMessages->isEmpty()) {
             $transcriptLines[] = '(Chưa có tin nhắn nào)';
         } else {
             if ($seenMessages->isNotEmpty()) {
                 $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
                 foreach ($seenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz);
                 }
             }
 
             if ($unseenMessages->isNotEmpty()) {
-                $fromLabel = $unseenMessages->first()?->sent_at?->format('H:i') ?? '';
-                $toLabel = $unseenMessages->last()?->sent_at?->format('H:i') ?? '';
+                $fromLabel = $unseenMessages->first()?->sent_at?->copy()->timezone($tz)->format('H:i') ?? '';
+                $toLabel = $unseenMessages->last()?->sent_at?->copy()->timezone($tz)->format('H:i') ?? '';
                 $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
                 $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
                 foreach ($unseenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz);
                 }
             } else {
-                $seenAtLabel = $conversation->staff_last_seen_at ? $conversation->staff_last_seen_at->format('d/m H:i') : 'lần xem gần nhất';
+                $seenAtLabel = $conversation->staff_last_seen_at
+                    ? $conversation->staff_last_seen_at->copy()->timezone($tz)->format('d/m H:i')
+                    : 'lần xem gần nhất';
                 $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]\n(Không có tin nhắn mới kể từ {$seenAtLabel})";
             }
         }
@@ -133,10 +136,11 @@ class ConversationWindowMemory
 
     /**
      * CHỨC NĂNG: Định dạng 1 dòng lịch sử tin nhắn (kèm vai trò người gửi trong Nhóm & đính kèm/sticker).
-     * INPUT: InboxMessage $m, bool $isGroup. OUTPUT: string.
+     * INPUT: InboxMessage $m, bool $isGroup, ?string $timezone. OUTPUT: string.
      */
-    public function formatTranscriptLine(InboxMessage $m, bool $isGroup = false): string
+    public function formatTranscriptLine(InboxMessage $m, bool $isGroup = false, ?string $timezone = null): string
     {
+        $tz = $timezone ?? $this->config->displayTimezone();
         $payload = is_array($m->platform_payload_json) ? $m->platform_payload_json : [];
         $senderRole = trim((string) ($payload['sender_role'] ?? ''));
         $senderName = trim((string) ($payload['sender_name'] ?? ''));
@@ -155,7 +159,7 @@ class ConversationWindowMemory
             $role = (string) $m->direction;
         }
 
-        $time = $m->sent_at ? $m->sent_at->format('d/m H:i') : '';
+        $time = $m->sent_at ? $m->sent_at->copy()->timezone($tz)->format('d/m H:i') : '';
         $body = trim((string) $m->content);
         $attSummary = $this->summarizeAttachments($m);
         if ($attSummary !== '') {

@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Ai\Memory;
 
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -36,10 +37,13 @@ class CustomerProfileMemory
     {
         $isGroup = $conversation->thread_type === 'group';
         $contact = $conversation->contact;
+        $tz = app(OmniInboxConfigService::class)->displayTimezone();
+        $nowLocal = now()->timezone($tz)->format('d/m/Y H:i');
 
         $infoLines = [
             '## 1. THÔNG TIN HỘI THOẠI & KHÁCH HÀNG',
             "- ID hội thoại OmniInbox: {$conversation->id}",
+            "- Thời gian hiện tại hệ thống: {$nowLocal} ({$tz})",
             "- Kênh: {$channel->name} ({$channel->platform})",
             '- Loại hội thoại: ' . ($isGroup ? 'Nhóm chat 3 bên (Chủ shop + Trợ lý AI + Khách hàng)' : 'Chat trực tiếp 1-1'),
             '- Khách hàng: ' . ($contact?->display_name ?? 'Khách'),

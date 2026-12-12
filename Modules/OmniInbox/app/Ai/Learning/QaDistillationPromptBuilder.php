@@ -8,6 +8,7 @@ use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\QaExampleSourceType;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -214,7 +215,8 @@ PROMPT;
             $role = 'Nhân viên';
         }
 
-        $time = $message->sent_at ? $message->sent_at->format('d/m H:i') : '';
+        $tz = app(OmniInboxConfigService::class)->displayTimezone();
+        $time = $message->sent_at ? $message->sent_at->copy()->timezone($tz)->format('d/m H:i') : '';
 
         return "- [{$time}] {$role}: {$safeContent}";
     }

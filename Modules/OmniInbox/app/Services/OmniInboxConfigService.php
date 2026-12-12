@@ -177,6 +177,31 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Trả về múi giờ hiển thị thực tế của hệ thống (`GeneralSettings::$timezone`,
+     * fallback `config('app.timezone')`) để định dạng giờ gửi cho AI và khung ngoài giờ hành chính.
+     * INPUT: không. OUTPUT: string IANA timezone (vd: `Asia/Ho_Chi_Minh`).
+     */
+    public function displayTimezone(): string
+    {
+        try {
+            if (class_exists(\Modules\Settings\Settings\GeneralSettings::class)) {
+                $tz = trim((string) (app(\Modules\Settings\Settings\GeneralSettings::class)->timezone ?? ''));
+                if ($tz !== '' && in_array($tz, timezone_identifiers_list(), true)) {
+                    return $tz;
+                }
+            }
+        } catch (Throwable) {
+            // Chưa chạy migration settings 'site' trong test cô lập -> fallback về config('app.timezone').
+        }
+
+        $appTz = trim((string) config('app.timezone', 'UTC'));
+
+        return $appTz !== '' && in_array($appTz, timezone_identifiers_list(), true)
+            ? $appTz
+            : 'UTC';
+    }
+
+    /**
      * CHỨC NĂNG: Lấy thời gian chờ tối đa cho mỗi lượt gọi AI (15..120 giây).
      * INPUT: không. OUTPUT: int (mặc định 45).
      */
@@ -501,7 +526,7 @@ class OmniInboxConfigService
             $end = '08:00';
         }
 
-        $current = ($at ?? now())->format('H:i');
+        $current = ($at ?? now())->copy()->timezone($this->displayTimezone())->format('H:i');
 
         if ($start === $end) {
             return true;
