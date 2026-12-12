@@ -1528,4 +1528,120 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertNull($capturedInputs[2]->overrideProviderKey);
         $this->assertNull($capturedInputs[2]->overrideModelId);
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng Phần A & B — `WithoutOverlapping` theo conversationId, double-check sau LLM
+     * (chặn tin lỗi thời & chủ shop can thiệp) và debounce cho nhóm + ảnh không kèm chữ.
+     */
+    public function test_race_condition_guards_without_overlapping_double_check_and_group_image_debounce(): void
+    {
+        $admin = $this->adminUser();
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-race-test',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'In Ấn Malibu Print',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'settings_json'       => [
+                'debounce_seconds'    => 12,
+                'group_grace_seconds' => 5,
+                'group_ai_mode'       => 'auto',
+            ],
+            'created_by'          => $admin->id,
+        ]);
+
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'grp_race_1',
+            'display_name'     => 'Nhóm Test Race',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'thread_type'              => 'group',
+            'ai_mode'                  => ConversationAiMode::AiAuto->value,
+            'debounce_token'           => 'tok-initial',
+            'last_customer_message_at' => now(),
+        ]);
+
+        // 1. Middleware WithoutOverlapping khóa theo đúng conversationId.
+        $job = new ProcessInboundDebounceJob($conv->id, 'tok-initial');
+        $middlewares = $job->middleware();
+        $this->assertCount(1, $middlewares);
+        $this->assertInstanceOf(\Illuminate\Queue\Middleware\WithoutOverlapping::class, $middlewares[0]);
+        $this->assertSame("omni_inbox:conv_ai:{$conv->id}", $middlewares[0]->key);
+
+        // 2. ScheduleInboundAiDebounce: nhóm lấy max(group_grace=5, debounce=12) = 12s, ảnh trống chữ chờ >= 12s.
+        Queue::fake();
+        $imgMsg = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => \Modules\OmniInbox\Enums\MessageType::Image->value,
+            'content'         => '',
+            'sent_at'         => now(),
+        ]);
+        app(\Modules\OmniInbox\Listeners\ScheduleInboundAiDebounce::class)
+            ->handle(new \Modules\OmniInbox\Events\InboundMessageReceived($conv, $imgMsg));
+
+        Queue::assertPushed(ProcessInboundDebounceJob::class, function (ProcessInboundDebounceJob $pushed) use ($conv): bool {
+            if ($pushed->conversationId !== $conv->id || $pushed->delay === null) {
+                return false;
+            }
+
+            $delaySecs = now()->diffInSeconds($pushed->delay, false);
+
+            return $delaySecs >= 11 && $delaySecs <= 13;
+        });
+
+        // 3. Double-check sau LLM: đổi debounce_token trong lúc runSync() đang chạy -> KHÔNG gửi outbound.
+        $runner = $this->mock(AgentStudioRunner::class);
+        $runner->shouldReceive('runSync')
+            ->once()
+            ->andReturnUsing(function () use ($conv): AgentRunResultDto {
+                $conv->forceFill(['debounce_token' => 'tok-newer'])->save();
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-superseded',
+                    agentId: 1,
+                    agentCode: 'omni_inbox.sales_consultant',
+                    conversationId: null,
+                    text: 'Anh cho em xin SĐT nha!',
+                    aiRunId: 'run-superseded',
+                );
+            });
+
+        $res1 = app(ConversationAiOrchestrator::class)->handleConversation(
+            conversationId: $conv->id,
+            expectedDebounceToken: 'tok-initial',
+        );
+        $this->assertSame('skipped', $res1['status']);
+        $this->assertSame('debounce_superseded_after_llm', $res1['reason']);
+        $this->assertSame(0, InboxMessage::query()->where('conversation_id', $conv->id)->where('direction', MessageDirection::Outbound->value)->count());
+
+        // 4. Double-check sau LLM: chủ shop nhảy vào nhắn tay (ai_paused_until) trong lúc runSync() -> KHÔNG cướp lời.
+        $runner2 = $this->mock(AgentStudioRunner::class);
+        $runner2->shouldReceive('runSync')
+            ->once()
+            ->andReturnUsing(function () use ($conv): AgentRunResultDto {
+                $conv->forceFill(['ai_paused_until' => now()->addMinutes(10)])->save();
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-human',
+                    agentId: 1,
+                    agentCode: 'omni_inbox.sales_consultant',
+                    conversationId: null,
+                    text: 'Câu trả lời bị cướp lời',
+                    aiRunId: 'run-human',
+                );
+            });
+
+        $res2 = app(ConversationAiOrchestrator::class)->handleConversation(
+            conversationId: $conv->id,
+            expectedDebounceToken: 'tok-newer',
+        );
+        $this->assertSame('skipped', $res2['status']);
+        $this->assertSame('human_intervened_after_llm', $res2['reason']);
+        $this->assertSame(0, InboxMessage::query()->where('conversation_id', $conv->id)->where('direction', MessageDirection::Outbound->value)->count());
+    }
 }

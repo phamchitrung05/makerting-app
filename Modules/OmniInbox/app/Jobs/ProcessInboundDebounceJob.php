@@ -2,13 +2,17 @@
 
 namespace Modules\OmniInbox\Jobs;
 
+use DateTimeInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
 
 /**
@@ -35,9 +39,35 @@ class ProcessInboundDebounceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 3;
+    /** Cho phép `WithoutOverlapping::releaseAfter(5)` nhả chờ nhiều nhịp khi lượt AI trước chạy 30–60s. */
+    public int $tries = 25;
 
     public int $timeout = 180;
+
+    private const MAX_GATEWAY_ATTEMPTS = 3;
+
+    /**
+     * CHỨC NĂNG: Khóa tuần tự theo từng `conversationId` để tại 1 thời điểm tối đa 1 worker
+     * chạy AI cho 1 ô chat, đồng thời nhả lại queue sau 5s để worker phục vụ ô chat khác.
+     *
+     * @return array<int, object>
+     */
+    public function middleware(): array
+    {
+        return [
+            (new WithoutOverlapping("omni_inbox:conv_ai:{$this->conversationId}"))
+                ->releaseAfter(5)
+                ->expireAfter(180),
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Giới hạn thời gian sống tối đa của job trong hàng đợi tránh kẹt vô hạn.
+     */
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addMinutes(4);
+    }
 
     /**
      * CHỨC NĂNG: Khởi tạo job debounce, chỉ chạy sau commit DB và đẩy vào queue AI.
@@ -70,6 +100,14 @@ class ProcessInboundDebounceJob implements ShouldQueue
      */
     public function handle(ConversationAiOrchestrator $orchestrator): void
     {
+        // Thoát nhanh nếu đã có tin nhắn mới hơn thay thế debounce_token trước khi vào Orchestrator.
+        $currentToken = InboxConversation::query()
+            ->whereKey($this->conversationId)
+            ->value('debounce_token');
+        if ($currentToken !== null && (string) $currentToken !== $this->debounceToken) {
+            return;
+        }
+
         try {
             $orchestrator->handleConversation(
                 conversationId: $this->conversationId,
@@ -79,13 +117,15 @@ class ProcessInboundDebounceJob implements ShouldQueue
         } catch (AiGatewayException $e) {
             $retryableCodes = ['provider_error', 'network', 'timeout', 'rate_limit', 'provider_timeout', 'rate_limited'];
             $isTransient = in_array($e->errorCode(), $retryableCodes, true);
+            $gatewayAttempt = $this->incrementGatewayAttempt();
 
-            if ($isTransient && $this->job !== null && $this->attempts() < $this->tries) {
+            if ($isTransient && $this->job !== null && $gatewayAttempt < self::MAX_GATEWAY_ATTEMPTS) {
                 Log::warning('OmniInbox AI debounce transient failure, releasing job for retry', [
                     'conversation_id' => $this->conversationId,
                     'error_code'      => $e->errorCode(),
                     'attempt'         => $this->attempts(),
-                    'max_tries'       => $this->tries,
+                    'gateway_attempt' => $gatewayAttempt,
+                    'max_gateway'     => self::MAX_GATEWAY_ATTEMPTS,
                     'message'         => $e->getMessage(),
                 ]);
 
@@ -99,8 +139,21 @@ class ProcessInboundDebounceJob implements ShouldQueue
                 'conversation_id' => $this->conversationId,
                 'error_code'      => $e->errorCode(),
                 'attempt'         => $this->attempts(),
+                'gateway_attempt' => $gatewayAttempt,
                 'message'         => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * CHỨC NĂNG: Đếm riêng số lần lỗi AI Gateway của cặp `(conversationId, debounceToken)`
+     * để tách biệt với số lần `WithoutOverlapping` nhả chờ khóa.
+     */
+    protected function incrementGatewayAttempt(): int
+    {
+        $key = "omni_inbox:debounce_gw_retry:{$this->conversationId}:{$this->debounceToken}";
+        Cache::add($key, 0, now()->addMinutes(5));
+
+        return (int) Cache::increment($key);
     }
 }

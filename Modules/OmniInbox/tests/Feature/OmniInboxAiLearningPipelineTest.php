@@ -309,7 +309,8 @@ class OmniInboxAiLearningPipelineTest extends TestCase
             && $j->sourceMessageId === $editedMsg->id
             && $j->delay === null);
 
-        // 2. Chủ shop nhắn 2 tin liên tiếp -> task shadow 1 tự hủy, chỉ giữ 1 task shadow queued mới nhất có delay.
+        // 2. Chủ shop nhắn 2 tin liên tiếp -> không tạo SystemTaskRun `queued` trong lúc chờ 15 phút,
+        // chỉ đẩy delayed DistillConversationLearningJob với taskRunId = null.
         $ownerMsg1 = InboxMessage::query()->create([
             'conversation_id'       => $conv->id,
             'direction'             => MessageDirection::Outbound->value,
@@ -339,7 +340,10 @@ class OmniInboxAiLearningPipelineTest extends TestCase
             ->where('status', SystemTaskRun::STATUS_QUEUED)
             ->get()
             ->filter(static fn (SystemTaskRun $t): bool => ($t->meta_json['source_type'] ?? null) === QaExampleSourceType::OwnerShadow->value);
-        $this->assertCount(1, $queuedShadows);
+        $this->assertCount(0, $queuedShadows);
+        Queue::assertPushed(DistillConversationLearningJob::class, static fn (DistillConversationLearningJob $j): bool => $j->sourceType === QaExampleSourceType::OwnerShadow->value
+            && $j->taskRunId === null
+            && $j->delay !== null);
 
         // 3. Chuyển outcome = won -> xếp hàng ngay source_type = won_conversation.
         $conv->forceFill(['outcome' => ConversationOutcome::Won->value])->save();
@@ -411,5 +415,86 @@ class OmniInboxAiLearningPipelineTest extends TestCase
             ->assertJsonPath('data.id', $exampleId);
 
         $this->assertSame(0, InboxQaExample::query()->where('source_conversation_id', $conv->id)->count());
+    }
+
+    /**
+     * CHỨC NĂNG: `OwnerShadow` không tạo `SystemTaskRun` khi đang chờ 15 phút; bỏ qua im lặng nếu
+     * nhân viên đã bấm "Lọc bài học ngay" nâng `last_learned_message_id` lên trước đó; và chỉ tạo
+     * `SystemTaskRun` đúng lúc bắt đầu chạy khi thực sự còn tin mới chưa học.
+     */
+    public function test_deferred_owner_shadow_skips_when_already_learned_and_creates_task_only_on_wakeup(): void
+    {
+        ['conversation' => $conv] = $this->seedConversationWithChat('deferred-shadow');
+        $service = app(ConversationLearningService::class);
+        $tracker = app(\Modules\TaskCenter\Contracts\TaskTrackerContract::class);
+
+        $maxMsgId = (int) $conv->messages()->max('id');
+        $token1 = 'shadow-tok-1';
+        $service->storeShadowDebounceToken($conv->id, $token1, 900);
+
+        Queue::fake();
+        $returned = $service->enqueue(
+            conversation: $conv,
+            sourceType: QaExampleSourceType::OwnerShadow->value,
+            delaySeconds: 900,
+            debounceToken: $token1,
+        );
+        $this->assertNull($returned);
+        $this->assertSame(0, SystemTaskRun::query()->where('task_type', InboxLearningTaskCenterAdapter::TASK_TYPE)->count());
+
+        // Giả lập nhân viên bấm "Lọc bài học ngay" trong 15 phút đó -> nâng `last_learned_message_id` lên >= maxMsgId.
+        $conv->forceFill(['last_learned_message_id' => $maxMsgId])->save();
+
+        $gatewayMock = $this->mock(CoreAiGatewayContract::class);
+        $gatewayMock->shouldReceive('executeStructured')->never();
+
+        $staleShadowJob = new DistillConversationLearningJob(
+            taskRunId: null,
+            conversationId: $conv->id,
+            sourceType: QaExampleSourceType::OwnerShadow->value,
+            fromMessageId: null,
+            toMessageId: $maxMsgId,
+            expectedDebounceToken: $token1,
+        );
+        $staleShadowJob->handle($service, $tracker);
+        $this->assertSame(0, SystemTaskRun::query()->where('task_type', InboxLearningTaskCenterAdapter::TASK_TYPE)->count());
+
+        // Có thêm cặp tin mới chưa học -> khi job thức dậy sẽ tạo SystemTaskRun & chạy complete sạch sẽ.
+        $newMsg = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Outbound->value,
+            'sender_type'     => MessageSenderType::Staff->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'In tem decal vỡ 1000 con giá 450đ/con nhé anh.',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => now(),
+        ]);
+
+        $token2 = 'shadow-tok-2';
+        $service->storeShadowDebounceToken($conv->id, $token2, 900);
+
+        $gatewayMock2 = $this->mock(CoreAiGatewayContract::class);
+        $gatewayMock2->shouldReceive('executeStructured')
+            ->once()
+            ->andReturn(new AiStructuredResponse(
+                text: '{"examples":[]}',
+                data: ['examples' => []],
+                providerKey: 'test-ai',
+                modelId: 'test-model',
+            ));
+
+        $freshShadowJob = new DistillConversationLearningJob(
+            taskRunId: null,
+            conversationId: $conv->id,
+            sourceType: QaExampleSourceType::OwnerShadow->value,
+            fromMessageId: $maxMsgId,
+            toMessageId: $newMsg->id,
+            expectedDebounceToken: $token2,
+        );
+        $freshShadowJob->handle(app(ConversationLearningService::class), $tracker);
+
+        $createdRun = SystemTaskRun::query()->where('task_type', InboxLearningTaskCenterAdapter::TASK_TYPE)->first();
+        $this->assertNotNull($createdRun);
+        $this->assertSame(SystemTaskRun::STATUS_COMPLETED, $createdRun->status);
     }
 }

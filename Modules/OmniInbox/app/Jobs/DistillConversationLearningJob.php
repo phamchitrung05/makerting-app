@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\OmniInbox\Ai\Learning\ConversationLearningService;
+use Modules\OmniInbox\Enums\QaExampleSourceType;
+use Modules\OmniInbox\Models\InboxConversation;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\TaskProgressUpdateDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
@@ -59,14 +61,17 @@ class DistillConversationLearningJob implements ShouldQueue
         'service_unavailable',
     ];
 
+    protected ?string $resolvedTaskRunId = null;
+
     public function __construct(
-        public readonly string $taskRunId,
+        public readonly ?string $taskRunId,
         public readonly int $conversationId,
         public readonly string $sourceType,
         public readonly ?int $sourceMessageId = null,
         public readonly ?int $fromMessageId = null,
         public readonly ?int $toMessageId = null,
         public readonly ?string $expectedDebounceToken = null,
+        public readonly ?int $initiatedBy = null,
     ) {
         $this->tries = max(1, (int) config('omniinbox.learning.retry_tries', 4));
         $this->timeout = max(30, (int) config('omniinbox.learning.timeout_seconds', 60) + 30);
@@ -83,28 +88,80 @@ class DistillConversationLearningJob implements ShouldQueue
         ConversationLearningService $learningService,
         TaskTrackerContract $tracker,
     ): void {
-        try {
-            $taskRun = $tracker->get($this->taskRunId);
-        } catch (Throwable) {
-            return;
-        }
-
-        if ($taskRun->status === SystemTaskRun::STATUS_CANCELLED) {
-            return;
-        }
-
-        // Kiểm tra debounce cho luồng học thụ động: nếu đã có tin nhắn mới hơn thay thế -> hủy im lặng.
+        // Kiểm tra debounce cho luồng học thụ động trước khi tạo hoặc chạy SystemTaskRun.
         if ($this->expectedDebounceToken !== null) {
             $activeToken = Cache::get(ConversationLearningService::shadowDebounceCacheKey($this->conversationId));
             if ($activeToken !== null && $activeToken !== $this->expectedDebounceToken) {
-                $tracker->cancel($this->taskRunId);
+                if ($this->taskRunId !== null) {
+                    try {
+                        $tracker->cancel($this->taskRunId);
+                    } catch (Throwable) {
+                        // Bỏ qua nếu bản ghi task không tồn tại.
+                    }
+                }
 
                 return;
             }
         }
 
-        $tracker->start($this->taskRunId);
-        $tracker->progress($this->taskRunId, new TaskProgressUpdateDto(
+        $activeTaskRunId = $this->taskRunId;
+        $effectiveFromId = $this->fromMessageId;
+
+        if ($activeTaskRunId === null) {
+            /** @var ?InboxConversation $conversation */
+            $conversation = InboxConversation::query()
+                ->with(['channel', 'contact'])
+                ->find($this->conversationId);
+
+            if ($conversation === null) {
+                return;
+            }
+
+            // Nếu đã có lượt học thủ công / chốt Won xử lý tới `toMessageId` rồi hoặc không có nội dung học -> bỏ qua im lặng.
+            if (! $learningService->hasPendingLearnableContent(
+                conversation: $conversation,
+                sourceType: $this->sourceType,
+                sourceMessageId: $this->sourceMessageId,
+                fromMessageId: $this->fromMessageId,
+                toMessageId: $this->toMessageId,
+            )) {
+                return;
+            }
+
+            if ($this->sourceType !== QaExampleSourceType::DraftEdit->value) {
+                $lastLearnedId = (int) ($conversation->last_learned_message_id ?? 0);
+                if ($lastLearnedId > 0) {
+                    $effectiveFromId = max((int) ($effectiveFromId ?? 0), $lastLearnedId);
+                }
+            }
+
+            $taskRun = $learningService->createTaskRun(
+                conversation: $conversation,
+                sourceType: $this->sourceType,
+                sourceMessageId: $this->sourceMessageId,
+                fromMessageId: $effectiveFromId,
+                toMessageId: $this->toMessageId,
+                initiatedBy: $this->initiatedBy,
+                debounceToken: $this->expectedDebounceToken ?: 'deferred',
+                delaySeconds: null,
+            );
+            $activeTaskRunId = $taskRun->id;
+        } else {
+            try {
+                $taskRun = $tracker->get($activeTaskRunId);
+            } catch (Throwable) {
+                return;
+            }
+
+            if ($taskRun->status === SystemTaskRun::STATUS_CANCELLED) {
+                return;
+            }
+        }
+
+        $this->resolvedTaskRunId = $activeTaskRunId;
+
+        $tracker->start($activeTaskRunId);
+        $tracker->progress($activeTaskRunId, new TaskProgressUpdateDto(
             progress: 25,
             message: 'Đang đọc đoạn hội thoại, ẩn danh PII và gọi LLM chắt lọc Q&A...',
             meta: [
@@ -118,7 +175,7 @@ class DistillConversationLearningJob implements ShouldQueue
                 conversationId: $this->conversationId,
                 sourceType: $this->sourceType,
                 sourceMessageId: $this->sourceMessageId,
-                fromMessageId: $this->fromMessageId,
+                fromMessageId: $effectiveFromId,
                 toMessageId: $this->toMessageId,
             );
 
@@ -127,7 +184,7 @@ class DistillConversationLearningJob implements ShouldQueue
                 ? "Đã rút trích {$createdCount} mẫu Q&A mới chờ duyệt."
                 : 'Không có cặp Q&A mới có giá trị cần lưu.';
 
-            $tracker->complete($this->taskRunId, [
+            $tracker->complete($activeTaskRunId, [
                 'last_message'    => $summaryMsg,
                 'created_count'   => $createdCount,
                 'example_ids'     => $result['example_ids'] ?? [],
@@ -137,7 +194,7 @@ class DistillConversationLearningJob implements ShouldQueue
                 'distill_status'  => $result['status'] ?? 'completed',
             ]);
         } catch (Throwable $e) {
-            $this->handleFailure($e, $tracker);
+            $this->handleFailure($e, $tracker, $activeTaskRunId);
         }
     }
 
@@ -145,7 +202,7 @@ class DistillConversationLearningJob implements ShouldQueue
      * CHỨC NĂNG: Xử lý lỗi — tự động `release($delay)` nếu lỗi tạm thời & còn lượt thử;
      * ngược lại đánh dấu `failed` trên `SystemTaskRun` để người dùng bấm Retry tay.
      */
-    protected function handleFailure(Throwable $e, TaskTrackerContract $tracker): void
+    protected function handleFailure(Throwable $e, TaskTrackerContract $tracker, string $activeTaskRunId): void
     {
         $errorCode = $e instanceof AiGatewayException ? $e->errorCode() : 'learning_execution_failed';
         $errorMessage = Str::limit($e->getMessage() ?: get_class($e), 500);
@@ -156,7 +213,7 @@ class DistillConversationLearningJob implements ShouldQueue
             $nextAttempt = $attempt + 1;
 
             Log::warning('OmniInbox AI learning transient failure, releasing job for retry', [
-                'task_run_id'     => $this->taskRunId,
+                'task_run_id'     => $activeTaskRunId,
                 'conversation_id' => $this->conversationId,
                 'error_code'      => $errorCode,
                 'attempt'         => $attempt,
@@ -165,7 +222,7 @@ class DistillConversationLearningJob implements ShouldQueue
                 'message'         => $errorMessage,
             ]);
 
-            $task = $tracker->get($this->taskRunId);
+            $task = $tracker->get($activeTaskRunId);
             $meta = is_array($task->meta_json) ? $task->meta_json : [];
             $meta['last_message'] = "Lỗi mạng/AI tạm thời ({$errorCode}), sẽ tự thử lại lần {$nextAttempt}/{$this->tries} sau {$delay}s...";
             $meta['auto_retry_attempt'] = $attempt;
@@ -183,7 +240,7 @@ class DistillConversationLearningJob implements ShouldQueue
         }
 
         Log::warning('OmniInbox AI learning failed and kept on AI Tự Học tab for manual retry', [
-            'task_run_id'     => $this->taskRunId,
+            'task_run_id'     => $activeTaskRunId,
             'conversation_id' => $this->conversationId,
             'error_code'      => $errorCode,
             'attempt'         => $attempt,
@@ -191,7 +248,7 @@ class DistillConversationLearningJob implements ShouldQueue
             'message'         => $errorMessage,
         ]);
 
-        $tracker->fail($this->taskRunId, $errorCode, $errorMessage);
+        $tracker->fail($activeTaskRunId, $errorCode, $errorMessage);
     }
 
     /**
@@ -199,13 +256,18 @@ class DistillConversationLearningJob implements ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
+        $activeTaskRunId = $this->resolvedTaskRunId ?? $this->taskRunId;
+        if ($activeTaskRunId === null) {
+            return;
+        }
+
         try {
             /** @var TaskTrackerContract $tracker */
             $tracker = app(TaskTrackerContract::class);
-            $task = $tracker->get($this->taskRunId);
+            $task = $tracker->get($activeTaskRunId);
             if (! $task->isFinished()) {
                 $tracker->fail(
-                    $this->taskRunId,
+                    $activeTaskRunId,
                     'job_failed',
                     Str::limit($exception?->getMessage() ?: 'Tiến trình AI Tự Học gặp lỗi không xác định.', 500),
                 );

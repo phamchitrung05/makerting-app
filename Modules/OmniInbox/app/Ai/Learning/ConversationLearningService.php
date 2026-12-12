@@ -94,41 +94,102 @@ class ConversationLearningService
             $fromMessageId = $lastLearnedId > 0 ? $lastLearnedId : null;
         }
 
-        // Với chế độ học thụ động (debounce shadow), hủy các task shadow đang queued cũ của cùng hội thoại
-        // để popup "AI Tự Học" chỉ hiển thị đúng 1 dòng chờ mới nhất cho mỗi hội thoại.
+        // Với chế độ học thụ động có delay (OwnerShadow, chờ 15 phút):
+        // chưa tạo `SystemTaskRun` ngay để popup "AI Tự Học" không quay loading suốt 15 phút chờ;
+        // Job sẽ tự kiểm tra token + `last_learned_message_id` và chỉ tạo `SystemTaskRun` đúng lúc bắt đầu học.
         if ($sourceType === QaExampleSourceType::OwnerShadow->value) {
             $this->cancelSupersededShadowTasks($conversation->id);
+
+            if ($delaySeconds !== null && $delaySeconds > 0) {
+                DistillConversationLearningJob::dispatch(
+                    taskRunId: null,
+                    conversationId: $conversation->id,
+                    sourceType: $sourceType,
+                    sourceMessageId: $sourceMessageId,
+                    fromMessageId: $fromMessageId,
+                    toMessageId: $toMessageId,
+                    expectedDebounceToken: $debounceToken,
+                    initiatedBy: $initiatedBy,
+                )->delay(now()->addSeconds($delaySeconds));
+
+                return null;
+            }
         }
+
+        $taskRun = $this->createTaskRun(
+            conversation: $conversation,
+            sourceType: $sourceType,
+            sourceMessageId: $sourceMessageId,
+            fromMessageId: $fromMessageId,
+            toMessageId: $toMessageId,
+            initiatedBy: $initiatedBy,
+            debounceToken: $debounceToken,
+            delaySeconds: $delaySeconds,
+        );
+
+        $pending = DistillConversationLearningJob::dispatch(
+            taskRunId: $taskRun->id,
+            conversationId: $conversation->id,
+            sourceType: $sourceType,
+            sourceMessageId: $sourceMessageId,
+            fromMessageId: $fromMessageId,
+            toMessageId: $toMessageId,
+            expectedDebounceToken: $debounceToken,
+            initiatedBy: $initiatedBy,
+        );
+
+        if ($delaySeconds !== null && $delaySeconds > 0) {
+            $pending->delay(now()->addSeconds($delaySeconds));
+        }
+
+        return $taskRun;
+    }
+
+    /**
+     * CHỨC NĂNG: Tạo (hoặc tái sử dụng qua `dedupe_key`) bản ghi `SystemTaskRun` cho một phiên AI Tự Học.
+     */
+    public function createTaskRun(
+        InboxConversation $conversation,
+        string $sourceType,
+        ?int $sourceMessageId = null,
+        ?int $fromMessageId = null,
+        ?int $toMessageId = null,
+        ?int $initiatedBy = null,
+        ?string $debounceToken = null,
+        ?int $delaySeconds = null,
+    ): SystemTaskRun {
+        $conversation->loadMissing(['channel', 'contact']);
 
         $sourceLabel = QaExampleSourceType::tryFrom($sourceType)?->label() ?? $sourceType;
         $customerName = trim((string) ($conversation->contact?->display_name ?: "Hội thoại #{$conversation->id}"));
         $title = 'AI Tự Học — ' . Str::limit($customerName, 60, '') . " ({$sourceLabel})";
 
-        $dedupeKey = sprintf(
-            'inbox_ai_learning:%d:%s:%s:%s',
-            $conversation->id,
-            $sourceType,
-            $sourceMessageId ?? ($fromMessageId ?? 0) . '-' . $toMessageId,
-            $debounceToken ?: Str::random(8),
+        $dedupeKey = $this->buildTaskRunDedupeKey(
+            conversationId: $conversation->id,
+            sourceType: $sourceType,
+            sourceMessageId: $sourceMessageId,
+            fromMessageId: $fromMessageId,
+            toMessageId: $toMessageId,
+            debounceToken: $debounceToken,
         );
 
         $meta = [
-            'task_category'   => InboxLearningTaskCenterAdapter::CATEGORY_AI_LEARNING,
-            'conversation_id' => $conversation->id,
-            'channel_id'      => $conversation->inbox_channel_id,
-            'customer_name'   => $customerName,
-            'source_type'     => $sourceType,
-            'source_label'    => $sourceLabel,
+            'task_category'     => InboxLearningTaskCenterAdapter::CATEGORY_AI_LEARNING,
+            'conversation_id'   => $conversation->id,
+            'channel_id'        => $conversation->inbox_channel_id,
+            'customer_name'     => $customerName,
+            'source_type'       => $sourceType,
+            'source_label'      => $sourceLabel,
             'source_message_id' => $sourceMessageId,
-            'from_message_id' => $fromMessageId,
-            'to_message_id'   => $toMessageId,
-            'debounce_token'  => $debounceToken,
-            'last_message'    => $delaySeconds !== null && $delaySeconds > 0
+            'from_message_id'   => $fromMessageId,
+            'to_message_id'     => $toMessageId,
+            'debounce_token'    => $debounceToken,
+            'last_message'      => $delaySeconds !== null && $delaySeconds > 0
                 ? 'Đang chờ phiên tư vấn lắng xuống trước khi AI tự học...'
                 : 'Đã đưa vào hàng đợi AI Tự Học...',
         ];
 
-        $taskRun = $this->taskTracker->create(new CreateTaskRunDto(
+        return $this->taskTracker->create(new CreateTaskRunDto(
             dedupeKey: $dedupeKey,
             module: InboxLearningTaskCenterAdapter::MODULE,
             taskType: InboxLearningTaskCenterAdapter::TASK_TYPE,
@@ -141,22 +202,69 @@ class ConversationLearningService
             initiatedBy: $initiatedBy,
             meta: $meta,
         ));
+    }
 
-        $pending = DistillConversationLearningJob::dispatch(
-            taskRunId: $taskRun->id,
-            conversationId: $conversation->id,
-            sourceType: $sourceType,
-            sourceMessageId: $sourceMessageId,
-            fromMessageId: $fromMessageId,
-            toMessageId: $toMessageId,
-            expectedDebounceToken: $debounceToken,
+    /**
+     * CHỨC NĂNG: Sinh khóa `dedupe_key` ổn định cho `SystemTaskRun` của phiên học.
+     */
+    public function buildTaskRunDedupeKey(
+        int $conversationId,
+        string $sourceType,
+        ?int $sourceMessageId = null,
+        ?int $fromMessageId = null,
+        ?int $toMessageId = null,
+        ?string $debounceToken = null,
+    ): string {
+        return sprintf(
+            'inbox_ai_learning:%d:%s:%s:%s',
+            $conversationId,
+            $sourceType,
+            $sourceMessageId ?? (($fromMessageId ?? 0) . '-' . ($toMessageId ?? 0)),
+            $debounceToken ?: Str::random(8),
         );
+    }
 
-        if ($delaySeconds !== null && $delaySeconds > 0) {
-            $pending->delay(now()->addSeconds($delaySeconds));
+    /**
+     * CHỨC NĂNG: Kiểm tra nhanh phiên học trì hoãn có còn tin chưa học & có nội dung văn bản hợp lệ không
+     * trước khi tạo `SystemTaskRun` hiển thị trên popup AI Tự Học.
+     */
+    public function hasPendingLearnableContent(
+        InboxConversation $conversation,
+        string $sourceType,
+        ?int $sourceMessageId = null,
+        ?int $fromMessageId = null,
+        ?int $toMessageId = null,
+    ): bool {
+        if ($sourceType !== QaExampleSourceType::DraftEdit->value && $toMessageId !== null) {
+            $lastLearnedId = (int) ($conversation->last_learned_message_id ?? 0);
+            if ($lastLearnedId >= $toMessageId) {
+                return false;
+            }
         }
 
-        return $taskRun;
+        $effectiveFromId = $fromMessageId;
+        if ($sourceType !== QaExampleSourceType::DraftEdit->value) {
+            $lastLearnedId = (int) ($conversation->last_learned_message_id ?? 0);
+            if ($lastLearnedId > 0) {
+                $effectiveFromId = max((int) ($effectiveFromId ?? 0), $lastLearnedId);
+            }
+        }
+
+        $editedMessage = ($sourceType === QaExampleSourceType::DraftEdit->value && $sourceMessageId !== null)
+            ? InboxMessage::query()
+                ->where('conversation_id', $conversation->id)
+                ->find($sourceMessageId)
+            : null;
+
+        $messages = $this->resolveTargetMessages(
+            conversation: $conversation,
+            sourceType: $sourceType,
+            sourceMessageId: $sourceMessageId,
+            fromMessageId: $effectiveFromId,
+            toMessageId: $toMessageId,
+        );
+
+        return $this->hasLearnableTextContent($messages, $editedMessage);
     }
 
     /**

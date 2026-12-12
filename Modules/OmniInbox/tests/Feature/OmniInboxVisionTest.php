@@ -251,4 +251,131 @@ class OmniInboxVisionTest extends TestCase
         $this->assertStringContainsString('túi giấy kraft nâu', $learningPrompt['prompt']);
         $this->assertStringNotContainsString('0909123456', $learningPrompt['prompt']);
     }
+
+    /**
+     * CHỨC NĂNG: Chùm album outbound >= 5 ảnh liên tiếp trong 30s chỉ đọc tối đa 1 ảnh đại diện,
+     * gắn `ai_vision_skipped = 'bulk_album'` cho phần dư để các lượt sau không tốn Vision lặp lại,
+     * trong khi chùm nhỏ 2 ảnh bảng giá vẫn đọc đầy đủ.
+     */
+    public function test_bulk_outbound_photo_album_analyzes_only_representative_while_small_batch_reads_all(): void
+    {
+        $provider = AiProvider::query()->create([
+            'key'             => 'vision-album-provider',
+            'name'            => 'Vision Album Provider',
+            'driver'          => 'openai',
+            'base_url'        => 'https://api.example.test/v1',
+            'default_timeout' => 30,
+            'is_enabled'      => true,
+        ]);
+
+        $visionModel = AiModel::query()->create([
+            'provider_id'     => $provider->id,
+            'remote_model_id' => 'gpt-vision-fast',
+            'display_name'    => 'GPT Vision Fast',
+            'capabilities'    => [AiModel::CAP_TEXT, AiModel::CAP_VISION],
+            'is_enabled'      => true,
+        ]);
+
+        $settings = app(OmniInboxSettings::class);
+        $settings->vision_ai_model_id = $visionModel->id;
+        $settings->save();
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'zalo-album-vision',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'external_channel_id' => '617393004545834671',
+            'name'                => 'Malibu Print',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+        ]);
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'cust_album_1',
+            'display_name'     => 'Anh Phúc',
+        ]);
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        $baseTime = now()->subMinutes(5);
+        $albumMessages = [];
+        for ($i = 1; $i <= 6; $i++) {
+            $albumMessages[] = InboxMessage::query()->create([
+                'conversation_id'  => $conversation->id,
+                'direction'        => MessageDirection::Outbound->value,
+                'sender_type'      => MessageSenderType::Staff->value,
+                'message_type'     => MessageType::Image->value,
+                'content'          => '',
+                'attachments_json' => [[
+                    'type' => 'image',
+                    'url'  => "https://cdn.example.test/album-sample-{$i}.png",
+                ]],
+                'sent_at'          => $baseTime->copy()->addSeconds($i),
+            ]);
+        }
+
+        // Nhóm nhỏ 2 ảnh bảng giá cách chùm album > 2 phút -> phải đọc đủ cả 2.
+        $priceMessages = [];
+        for ($j = 1; $j <= 2; $j++) {
+            $priceMessages[] = InboxMessage::query()->create([
+                'conversation_id'  => $conversation->id,
+                'direction'        => MessageDirection::Outbound->value,
+                'sender_type'      => MessageSenderType::Staff->value,
+                'message_type'     => MessageType::Image->value,
+                'content'          => '',
+                'attachments_json' => [[
+                    'type' => 'image',
+                    'url'  => "https://cdn.example.test/price-table-{$j}.png",
+                ]],
+                'sent_at'          => $baseTime->copy()->addMinutes(3)->addSeconds($j),
+            ]);
+        }
+
+        $pngBinary = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+
+        $fetcher = $this->mock(SafeRemoteFetcherContract::class);
+        $fetcher->shouldReceive('fetch')
+            ->times(3)
+            ->andReturn(new SafeFetchResultDto(
+                status: 200,
+                body: $pngBinary,
+                contentType: 'image/png',
+                finalUrl: 'https://cdn.example.test/ok.png',
+                bytes: strlen($pngBinary),
+            ));
+
+        $gateway = $this->mock(CoreAiGatewayContract::class);
+        $gateway->shouldReceive('executeStructured')
+            ->times(3)
+            ->andReturn(new AiStructuredResponse(
+                text: '{"summary":"Ảnh mẫu thực tế ly nhựa in logo."}',
+                data: ['summary' => 'Ảnh mẫu thực tế ly nhựa in logo.'],
+                providerKey: 'vision-album-provider',
+                modelId: 'gpt-vision-fast',
+            ));
+
+        $visionService = app(InboundImageVisionService::class);
+        $all = InboxMessage::query()->where('conversation_id', $conversation->id)->orderBy('id')->get();
+
+        // Lượt 1: đọc tối đa 2 ảnh mới nhất (2 ảnh bảng giá) + đánh dấu bulk_album cho 5/6 ảnh chùm album.
+        $this->assertSame(2, $visionService->enrichMessages($all));
+
+        // Lượt 2: chỉ còn đúng 1 ảnh đại diện của chùm album (5 ảnh dư đã có `bulk_album`).
+        $allReloaded = InboxMessage::query()->where('conversation_id', $conversation->id)->orderBy('id')->get();
+        $this->assertSame(1, $visionService->enrichMessages($allReloaded));
+
+        // Lượt 3: 0 ảnh phải đọc thêm nữa.
+        $allFinal = InboxMessage::query()->where('conversation_id', $conversation->id)->orderBy('id')->get();
+        $this->assertSame(0, $visionService->enrichMessages($allFinal));
+
+        $skippedCount = 0;
+        foreach ($albumMessages as $m) {
+            $m->refresh();
+            if (($m->attachments_json[0]['ai_vision_skipped'] ?? null) === 'bulk_album') {
+                $skippedCount++;
+            }
+        }
+        $this->assertSame(5, $skippedCount);
+    }
 }

@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Listeners;
 
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
+use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\InboundMessageReceived;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
@@ -76,8 +77,15 @@ class ScheduleInboundAiDebounce
             || ! $channelAllowsReply;
 
         $delaySeconds = ($isGroup && ! $analysisOnly)
-            ? $this->config->groupGraceSeconds($channel)
+            ? max($this->config->groupGraceSeconds($channel), $this->config->debounceSeconds($channel))
             : $this->config->debounceSeconds($channel);
+
+        // Nếu khách gửi ảnh không kèm chữ, đảm bảo chờ tối thiểu 12s để khách kịp gõ giải thích phía sau.
+        $isCaptionlessImage = $event->message->message_type === MessageType::Image->value
+            && trim((string) ($event->message->content ?? '')) === '';
+        if (! $analysisOnly && $isCaptionlessImage) {
+            $delaySeconds = max($delaySeconds, 12);
+        }
 
         ProcessInboundDebounceJob::dispatch($conversation->id, $token, $analysisOnly)
             ->delay(now()->addSeconds($delaySeconds));

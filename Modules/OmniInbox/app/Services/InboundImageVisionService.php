@@ -50,6 +50,10 @@ class InboundImageVisionService
 
     private const MAX_SUMMARY_CHARS = 700;
 
+    private const BULK_ALBUM_MIN_IMAGES = 5;
+
+    private const BULK_ALBUM_GAP_SECONDS = 30;
+
     private const ALLOWED_MIMES = [
         'image/jpeg',
         'image/jpg',
@@ -80,11 +84,15 @@ class InboundImageVisionService
      *
      * @param  Collection<int, InboxMessage>  $messages
      */
-    public function enrichMessages(Collection $messages, int $maxImagesPerTurn = 3): int
+    public function enrichMessages(Collection $messages, int $maxImagesPerTurn = 2): int
     {
         if ($messages->isEmpty() || $maxImagesPerTurn <= 0) {
             return 0;
         }
+
+        // Đánh dấu bỏ qua các ảnh dư trong chùm album mẫu outbound (>= 5 ảnh liên tiếp trong 30s)
+        // để giữ lại tối đa 1 ảnh đại diện và tránh đốt Vision suốt nhiều lượt chat tiếp theo.
+        $this->markBulkOutboundAlbumSkips($messages);
 
         // Bước 1: Thu thập các đính kèm ảnh thật chưa có mô tả (ưu tiên tin mới nhất trước).
         $candidates = [];
@@ -105,7 +113,7 @@ class InboundImageVisionService
                 if (! $this->isAnalyzableImageAttachment($message, $att)) {
                     continue;
                 }
-                if (trim((string) ($att['ai_vision_summary'] ?? '')) !== '') {
+                if (trim((string) ($att['ai_vision_summary'] ?? '')) !== '' || trim((string) ($att['ai_vision_skipped'] ?? '')) !== '') {
                     continue;
                 }
 
@@ -178,6 +186,104 @@ class InboundImageVisionService
         }
 
         return $analyzedCount;
+    }
+
+    /**
+     * CHỨC NĂNG: Phát hiện chùm album ảnh outbound (>= 5 ảnh liên tiếp trong 30s) từ shop/nhân viên,
+     * giữ lại tối đa 1 ảnh đại diện để phân tích và gắn cờ `ai_vision_skipped = 'bulk_album'` cho phần dư.
+     *
+     * @param  Collection<int, InboxMessage>  $messages
+     */
+    protected function markBulkOutboundAlbumSkips(Collection $messages): void
+    {
+        $entries = [];
+        foreach ($messages as $message) {
+            if (! $message instanceof InboxMessage || $message->direction !== MessageDirection::Outbound->value) {
+                continue;
+            }
+
+            $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
+            if ($attachments === []) {
+                continue;
+            }
+
+            $ts = ($message->sent_at ?? $message->created_at)?->getTimestamp() ?? 0;
+            foreach ($attachments as $index => $att) {
+                if (! is_array($att) || ! $this->isAnalyzableImageAttachment($message, $att)) {
+                    continue;
+                }
+
+                $entries[] = [
+                    'message'  => $message,
+                    'index'    => $index,
+                    'ts'       => $ts,
+                    'analyzed' => trim((string) ($att['ai_vision_summary'] ?? '')) !== '',
+                    'skipped'  => trim((string) ($att['ai_vision_skipped'] ?? '')) !== '',
+                ];
+            }
+        }
+
+        if (count($entries) < self::BULK_ALBUM_MIN_IMAGES) {
+            return;
+        }
+
+        // Gom các ảnh outbound liên tiếp nhau trong khoảng cách <= 30 giây thành từng cụm album.
+        $clusters = [];
+        $currentCluster = [$entries[0]];
+        for ($i = 1, $total = count($entries); $i < $total; $i++) {
+            $prevTs = $entries[$i - 1]['ts'];
+            $curTs = $entries[$i]['ts'];
+            $gap = abs($curTs - $prevTs);
+
+            if ($gap <= self::BULK_ALBUM_GAP_SECONDS) {
+                $currentCluster[] = $entries[$i];
+            } else {
+                $clusters[] = $currentCluster;
+                $currentCluster = [$entries[$i]];
+            }
+        }
+        $clusters[] = $currentCluster;
+
+        $dirtyMessages = [];
+        foreach ($clusters as $cluster) {
+            if (count($cluster) < self::BULK_ALBUM_MIN_IMAGES) {
+                continue;
+            }
+
+            // Nếu đã có ít nhất 1 ảnh trong chùm được đọc Vision thì bỏ qua toàn bộ phần dư còn lại;
+            // nếu chưa có ảnh nào được đọc, giữ lại ảnh cuối cùng (mới nhất trong chùm) làm ảnh đại diện.
+            $hasAnalyzed = false;
+            foreach ($cluster as $item) {
+                if ($item['analyzed']) {
+                    $hasAnalyzed = true;
+                    break;
+                }
+            }
+
+            $representativeKey = $hasAnalyzed ? null : (count($cluster) - 1);
+
+            foreach ($cluster as $idxInCluster => $item) {
+                if ($item['analyzed'] || $item['skipped'] || $idxInCluster === $representativeKey) {
+                    continue;
+                }
+
+                /** @var InboxMessage $msg */
+                $msg = $item['message'];
+                $attIdx = $item['index'];
+                $attachments = is_array($msg->attachments_json) ? $msg->attachments_json : [];
+                if (! isset($attachments[$attIdx]) || ! is_array($attachments[$attIdx])) {
+                    continue;
+                }
+
+                $attachments[$attIdx]['ai_vision_skipped'] = 'bulk_album';
+                $msg->forceFill(['attachments_json' => $attachments]);
+                $dirtyMessages[$msg->id] = $msg;
+            }
+        }
+
+        foreach ($dirtyMessages as $msg) {
+            $msg->save();
+        }
     }
 
     /**
