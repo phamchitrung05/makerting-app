@@ -109,7 +109,19 @@ NGUYÊN TẮC BẮT BUỘC:
    - `staff_answer` bám sát thông số, mức giá, chính sách mà Chủ shop/Nhân viên đã trả lời; tuyệt đối KHÔNG tự bịa thêm giá hay cam kết không có trong hội thoại.
 3. AN TOÀN DỮ LIỆU CÁ NHÂN (PII):
    - Tuyệt đối KHÔNG giữ lại SĐT, email, địa chỉ cụ thể, link trang cá nhân hay tên riêng của khách hàng trong kết quả.
-4. TRẢ VỀ ĐÚNG JSON THEO SCHEMA, không thêm văn bản giải thích ngoài JSON.
+4. TRẢ VỀ ĐÚNG CẤU TRÚC JSON THUẦN (không bọc trong markdown ```json```, không thêm văn bản giải thích ngoài JSON). Mỗi phần tử trong `examples` BẮT BUỘC có đủ cả 4 trường `category`, `customer_question`, `staff_answer`, `tags`:
+{
+  "has_valuable_qa": true,
+  "examples": [
+    {
+      "category": "bao_gia",
+      "customer_question": "Câu hỏi / tình huống của khách đã gom đủ ngữ cảnh (không chứa PII)",
+      "staff_answer": "Câu trả lời / cách xử lý chuẩn của Chủ shop hoặc Nhân viên (không chứa PII)",
+      "tags": ["tu khoa 1", "tu khoa 2", "tu khoa 3"]
+    }
+  ]
+}
+(Các giá trị `category` gợi ý: `bao_gia`, `chat_lieu`, `quy_cach`, `thiet_ke`, `giao_hang`, `xu_ly_tu_choi`, `chinh_sach`; `tags` gồm 3–6 từ khóa tiếng Việt ngắn.)
 PROMPT;
     }
 
