@@ -45,7 +45,10 @@ const configStore = useLayoutConfigStore()
     </main>
 
     <!-- 👉 Footer -->
-    <footer class="layout-footer">
+    <footer
+      v-if="$slots.footer"
+      class="layout-footer"
+    >
       <div class="footer-content-container">
         <slot name="footer" />
       </div>

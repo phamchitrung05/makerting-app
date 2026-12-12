@@ -93,7 +93,10 @@ const verticalNavAttrs = computed(() => {
           <slot />
         </div>
       </main>
-      <footer class="layout-footer">
+      <footer
+        v-if="$slots.footer"
+        class="layout-footer"
+      >
         <div class="footer-content-container">
           <slot name="footer" />
         </div>
