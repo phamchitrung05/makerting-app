@@ -188,17 +188,32 @@ PROMPT;
     protected function formatMessageLine(InboxMessage $message, InboxConversation $conversation): ?string
     {
         $rawContent = trim((string) ($message->content ?? ''));
-        if ($rawContent === '') {
+        $visionSummary = $this->extractImageVisionSummary($message);
+        if ($rawContent === '' && $visionSummary === '') {
             return null;
         }
 
-        $lowerCmd = mb_strtolower($rawContent, 'UTF-8');
-        if (in_array($lowerCmd, ['/ai on', '/ai off'], true)) {
-            return null;
+        if ($rawContent !== '') {
+            $lowerCmd = mb_strtolower($rawContent, 'UTF-8');
+            if (in_array($lowerCmd, ['/ai on', '/ai off'], true)) {
+                return null;
+            }
         }
 
-        $safeContent = $this->anonymizer->anonymize($rawContent, $conversation->contact);
-        if ($safeContent === '') {
+        $safeContent = $rawContent !== ''
+            ? $this->anonymizer->anonymize($rawContent, $conversation->contact)
+            : '';
+        $safeVision = $visionSummary !== ''
+            ? $this->anonymizer->anonymize($visionSummary, $conversation->contact)
+            : '';
+
+        $combined = match (true) {
+            $safeContent !== '' && $safeVision !== '' => "{$safeContent} [Nội dung ảnh: {$safeVision}]",
+            $safeContent !== ''                       => $safeContent,
+            $safeVision !== ''                        => "[Nội dung ảnh: {$safeVision}]",
+            default                                   => '',
+        };
+        if ($combined === '') {
             return null;
         }
 
@@ -218,6 +233,28 @@ PROMPT;
         $tz = app(OmniInboxConfigService::class)->displayTimezone();
         $time = $message->sent_at ? $message->sent_at->copy()->timezone($tz)->format('d/m H:i') : '';
 
-        return "- [{$time}] {$role}: {$safeContent}";
+        return "- [{$time}] {$role}: {$combined}";
+    }
+
+    /**
+     * CHỨC NĂNG: Gom mô tả Vision đã cache trong `attachments_json` của tin nhắn ảnh (nếu có).
+     * INPUT: InboxMessage $message. OUTPUT: string.
+     */
+    protected function extractImageVisionSummary(InboxMessage $message): string
+    {
+        $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
+        $summaries = [];
+
+        foreach ($attachments as $att) {
+            if (! is_array($att)) {
+                continue;
+            }
+            $summary = trim((string) ($att['ai_vision_summary'] ?? ''));
+            if ($summary !== '') {
+                $summaries[] = $summary;
+            }
+        }
+
+        return implode(' | ', $summaries);
     }
 }

@@ -175,6 +175,9 @@ class ConversationAiOrchestrator
         $presetCode = $this->config->agentPresetKey($channel);
 
         $windowBundle = $this->resolveOfflineWindow($conversation);
+        // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích và cache vào `attachments_json`.
+        app(InboundImageVisionService::class)->enrichMessages($windowBundle['all']);
+
         $prompt = $this->buildPrompt(
             channel: $channel,
             conversation: $conversation,

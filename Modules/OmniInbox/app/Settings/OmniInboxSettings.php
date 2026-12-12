@@ -58,6 +58,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var int|null ai_models.id riêng cho tool sinh ảnh mockup trong OmniInbox (null = theo AI Settings). */
     public ?int $image_ai_model_id;
 
+    /** @var int|null ai_models.id riêng có capability `vision` để đọc ảnh khách gửi / mẫu thiết kế (null = CoreAi tự chọn model có Vision). */
+    public ?int $vision_ai_model_id;
+
     /** @var int Thời gian chờ tối đa mỗi lượt AI (15–120 giây). */
     public int $ai_timeout_seconds;
 
@@ -113,6 +116,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'chat_ai_model_id'           => null,
             'analysis_ai_model_id'       => null,
             'image_ai_model_id'          => null,
+            'vision_ai_model_id'         => null,
             'ai_timeout_seconds'         => 45,
             'global_sales_instructions'  => null,
             'first_reply_greeting'       => null,
@@ -142,6 +146,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'chat_ai_model_id'           => ['nullable', 'integer', 'exists:ai_models,id'],
             'analysis_ai_model_id'       => ['nullable', 'integer', 'exists:ai_models,id'],
             'image_ai_model_id'          => ['nullable', 'integer', 'exists:ai_models,id'],
+            'vision_ai_model_id'         => ['nullable', 'integer', 'exists:ai_models,id'],
             'ai_timeout_seconds'         => ['sometimes', 'required', 'integer', 'min:15', 'max:120'],
             'global_sales_instructions'           => ['nullable', 'string', 'max:5000'],
             'first_reply_greeting'                => ['nullable', 'string', 'max:500'],

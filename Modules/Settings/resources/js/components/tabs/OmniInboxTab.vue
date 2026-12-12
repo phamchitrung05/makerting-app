@@ -56,6 +56,8 @@ const customAiOverrideCount = computed(() => {
     count++
   if (form.value.analysis_ai_model_id)
     count++
+  if (form.value.vision_ai_model_id)
+    count++
   if (form.value.image_ai_model_id)
     count++
 
@@ -403,12 +405,14 @@ defineExpose({ saveSettings })
         <OmniInboxAiConfigTab
           :chat-ai-model-id="form.chat_ai_model_id ?? null"
           :analysis-ai-model-id="form.analysis_ai_model_id ?? null"
+          :vision-ai-model-id="form.vision_ai_model_id ?? null"
           :image-ai-model-id="form.image_ai_model_id ?? null"
           :ai-timeout-seconds="form.ai_timeout_seconds ?? 45"
           :errors="errors"
           :loading="loading"
           @update:chat-ai-model-id="val => { form.chat_ai_model_id = val }"
           @update:analysis-ai-model-id="val => { form.analysis_ai_model_id = val }"
+          @update:vision-ai-model-id="val => { form.vision_ai_model_id = val }"
           @update:image-ai-model-id="val => { form.image_ai_model_id = val }"
           @update:ai-timeout-seconds="val => { form.ai_timeout_seconds = val }"
         />

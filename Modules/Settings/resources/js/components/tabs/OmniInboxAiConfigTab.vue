@@ -1,13 +1,14 @@
 <!--
   =====================================================================
   CHỨC NĂNG FILE: Sub-tab "Model & Động cơ AI" trong Cài đặt OmniInbox
-  (`chat_ai_model_id`, `analysis_ai_model_id`, `image_ai_model_id`, `ai_timeout_seconds`).
+  (`chat_ai_model_id`, `analysis_ai_model_id`, `vision_ai_model_id`, `image_ai_model_id`, `ai_timeout_seconds`).
   =====================================================================
 
   Cho phép cấu hình riêng các mô hình AI dùng cho OmniInbox mà vẫn đi
   qua CoreAi (chia sẻ API Key, xoay vòng key, SSRF guard & ghi log token):
   - Model Tư vấn & Trả lời khách (`ai_auto`, `ai_draft`).
-  - Model Phân tích ngầm & Tóm tắt nhóm (`analysis_only`).
+  - Model Phân tích ngầm & Tóm tắt nhóm (`analysis_only`, AI Tự Học).
+  - Model Đọc ảnh khách gửi (`vision`, phân tích 1 lần & cache vào tin nhắn).
   - Model Sinh ảnh mockup (`media.generate_image`).
   - Thời gian chờ tối đa mỗi lượt gọi AI (`ai_timeout_seconds`).
 
@@ -38,6 +39,10 @@ const props = defineProps({
     type: [Number, String, null],
     default: null,
   },
+  visionAiModelId: {
+    type: [Number, String, null],
+    default: null,
+  },
   aiTimeoutSeconds: {
     type: [Number, String],
     default: 45,
@@ -56,6 +61,7 @@ const emit = defineEmits([
   'update:chatAiModelId',
   'update:analysisAiModelId',
   'update:imageAiModelId',
+  'update:visionAiModelId',
   'update:aiTimeoutSeconds',
 ])
 
@@ -73,6 +79,7 @@ function normalizeModelId(val) {
 const normalizedChatModelId = computed(() => normalizeModelId(props.chatAiModelId))
 const normalizedAnalysisModelId = computed(() => normalizeModelId(props.analysisAiModelId))
 const normalizedImageModelId = computed(() => normalizeModelId(props.imageAiModelId))
+const normalizedVisionModelId = computed(() => normalizeModelId(props.visionAiModelId))
 
 const chatModelOptions = computed(() =>
   ai.buildOptionsByCaps(['text_generation', 'structured_output'], normalizedChatModelId.value),
@@ -84,6 +91,10 @@ const analysisModelOptions = computed(() =>
 
 const imageModelOptions = computed(() =>
   ai.buildOptionsByCaps(['image_generation'], normalizedImageModelId.value),
+)
+
+const visionModelOptions = computed(() =>
+  ai.buildOptionsByCaps(['vision'], normalizedVisionModelId.value),
 )
 
 const systemDefaultTextLabel = computed(() => {
@@ -191,6 +202,26 @@ onMounted(async () => {
               :hint="`Chạy khi Chủ shop nhắn trong nhóm hoặc bấm Làm mới phân tích (fallback: ${effectiveAnalysisFallbackLabel}).`"
               persistent-hint
               @update:model-value="val => emit('update:analysisAiModelId', normalizeModelId(val))"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+          >
+            <AppSelect
+              :model-value="normalizedVisionModelId"
+              label="Model AI Đọc ảnh khách gửi (Vision)"
+              placeholder="— Mặc định (CoreAi tự chọn model có Vision) —"
+              :items="visionModelOptions"
+              item-title="title"
+              item-value="value"
+              clearable
+              :disabled="loading"
+              :error-messages="errors.vision_ai_model_id"
+              hint="Luồng 2 chặng: model Vision chỉ đọc ảnh 1 lần rồi lưu mô tả vào tin nhắn để Model Tư vấn hiểu được ảnh mẫu, kể cả khi Model Tư vấn không có Vision."
+              persistent-hint
+              @update:model-value="val => emit('update:visionAiModelId', normalizeModelId(val))"
             />
           </VCol>
 

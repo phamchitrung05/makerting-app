@@ -258,13 +258,30 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Phân giải cặp `(provider_key, model_id)` riêng cho bước Đọc ảnh (Vision) trong OmniInbox.
+     * Chỉ chấp nhận model đang khả dụng và khai báo capability `vision` trong `CoreAi`.
+     * INPUT: không. OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
+     *
+     * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
+     */
+    public function resolveVisionAiModelTarget(): array
+    {
+        $defaults = $this->globalDefaults();
+        $visionModelId = isset($defaults['vision_ai_model_id']) && is_numeric($defaults['vision_ai_model_id'])
+            ? (int) $defaults['vision_ai_model_id']
+            : null;
+
+        return $this->lookupUsableAiModel($visionModelId, AiModel::CAP_VISION);
+    }
+
+    /**
      * CHỨC NĂNG: Tra bản ghi `AiModel` khả dụng + provider đang active từ `CoreAi` theo ID cấu hình.
-     * INPUT: ?int $aiModelId.
+     * INPUT: ?int $aiModelId, ?string $requiredCapability (tùy chọn kiểm tra capability).
      * OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
      *
      * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
      */
-    protected function lookupUsableAiModel(?int $aiModelId): array
+    protected function lookupUsableAiModel(?int $aiModelId, ?string $requiredCapability = null): array
     {
         $empty = ['model_db_id' => null, 'provider_key' => null, 'model_id' => null];
         if (! $aiModelId || $aiModelId <= 0 || ! class_exists(AiModel::class)) {
@@ -279,6 +296,10 @@ class OmniInboxConfigService
         }
 
         if ($model === null || $model->provider === null || ! $model->provider->is_active) {
+            return $empty;
+        }
+
+        if ($requiredCapability !== null && ! $model->hasCapability($requiredCapability)) {
             return $empty;
         }
 

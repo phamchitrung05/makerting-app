@@ -182,6 +182,7 @@ class ConversationWindowMemory
         $stickerCount = 0;
         $seenStickers = [];
         $imageCount = 0;
+        $imageVisionSummaries = [];
         $fileCount = 0;
         $contactCards = [];
 
@@ -218,6 +219,10 @@ class ConversationWindowMemory
                 $contactCards[] = $phone !== '' ? "{$cardLabel} (SĐT: {$phone})" : $cardLabel;
             } elseif ($type === MessageType::Image->value || $type === 'gif') {
                 $imageCount++;
+                $visionSummary = trim((string) ($att['ai_vision_summary'] ?? ''));
+                if ($visionSummary !== '') {
+                    $imageVisionSummaries[] = $visionSummary;
+                }
             } else {
                 $fileCount++;
             }
@@ -245,9 +250,14 @@ class ConversationWindowMemory
                 : '[Đã gửi Sticker]';
         }
         if ($imageCount > 0) {
-            $parts[] = $isInbound
+            $imageLabel = $isInbound
                 ? "[Khách gửi {$imageCount} hình ảnh]"
                 : "[Đính kèm {$imageCount} hình ảnh]";
+            if ($imageVisionSummaries !== []) {
+                $parts[] = $imageLabel . ' (Nội dung ảnh: ' . implode(' | ', $imageVisionSummaries) . ')';
+            } else {
+                $parts[] = $imageLabel;
+            }
         }
         if ($fileCount > 0) {
             $parts[] = "[Đính kèm {$fileCount} tệp tin]";
