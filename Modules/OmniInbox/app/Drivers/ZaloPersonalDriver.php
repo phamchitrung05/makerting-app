@@ -206,7 +206,7 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
                 'action'      => 'typing_on',
                 'keepalive'   => true,
                 'interval_ms' => 3500,
-                'ttl_ms'      => max(20, (int) config('omniinbox.ai.timeout_seconds', 45) + 15) * 1000,
+                'ttl_ms'      => max(20, app(\Modules\OmniInbox\Services\OmniInboxConfigService::class)->aiTimeoutSeconds() + 15) * 1000,
             ],
             'typing_off' => [
                 'action' => 'typing_off',

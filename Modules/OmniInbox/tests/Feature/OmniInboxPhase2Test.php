@@ -1377,4 +1377,155 @@ class OmniInboxPhase2Test extends TestCase
             ->assertJsonPath('data.thread_type', 'group')
             ->assertJsonPath('data.linked_threads.0.thread_type', 'group');
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng lưu và phân giải cấu hình Model AI riêng của OmniInbox
+     * (`chat_ai_model_id`, `analysis_ai_model_id`, `image_ai_model_id`, `ai_timeout_seconds`)
+     * truyền đúng `overrideProviderKey`/`overrideModelId` qua `AgentRunInputDto` tới `CoreAi`.
+     */
+    public function test_omni_inbox_ai_model_settings_override_runner_through_core_ai(): void
+    {
+        $admin = $this->adminUser();
+        Sanctum::actingAs($admin, ['*']);
+
+        $geminiProvider = \Modules\CoreAi\Models\AiProvider::query()->create([
+            'key'               => 'gemini-fast',
+            'name'              => 'Google Gemini Fast',
+            'kind'              => 'official',
+            'driver'            => 'gemini',
+            'base_url'          => 'https://generativelanguage.googleapis.com',
+            'api_key_encrypted' => 'fake-encrypted-key-1',
+            'is_active'         => true,
+        ]);
+        $openaiProvider = \Modules\CoreAi\Models\AiProvider::query()->create([
+            'key'               => 'openai-mini',
+            'name'              => 'OpenAI Mini',
+            'kind'              => 'official',
+            'driver'            => 'openai',
+            'base_url'          => 'https://api.openai.com/v1',
+            'api_key_encrypted' => 'fake-encrypted-key-2',
+            'is_active'         => true,
+        ]);
+
+        $chatModel = \Modules\CoreAi\Models\AiModel::query()->create([
+            'ai_provider_id'    => $geminiProvider->id,
+            'remote_model_id'   => 'gemini-2.5-flash',
+            'label'             => 'Gemini 2.5 Flash',
+            'capabilities_json' => ['text_generation', 'structured_output', 'tool_calling'],
+            'is_enabled'        => true,
+            'is_available'      => true,
+        ]);
+        $analysisModel = \Modules\CoreAi\Models\AiModel::query()->create([
+            'ai_provider_id'    => $openaiProvider->id,
+            'remote_model_id'   => 'gpt-4o-mini',
+            'label'             => 'GPT-4o Mini',
+            'capabilities_json' => ['text_generation', 'structured_output'],
+            'is_enabled'        => true,
+            'is_available'      => true,
+        ]);
+        $imageModel = \Modules\CoreAi\Models\AiModel::query()->create([
+            'ai_provider_id'    => $openaiProvider->id,
+            'remote_model_id'   => 'gpt-image-1',
+            'label'             => 'GPT Image 1',
+            'capabilities_json' => ['image_generation'],
+            'is_enabled'        => true,
+            'is_available'      => true,
+        ]);
+
+        $getRes = $this->getJson('/api/v1/admin/settings/omni_inbox')->assertOk();
+        $version = (int) $getRes->json('data.version');
+
+        $this->putJson('/api/v1/admin/settings/omni_inbox', [
+            'expected_version' => $version,
+            'values'           => [
+                'chat_ai_model_id'     => $chatModel->id,
+                'analysis_ai_model_id' => $analysisModel->id,
+                'image_ai_model_id'    => $imageModel->id,
+                'ai_timeout_seconds'   => 60,
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.values.chat_ai_model_id', $chatModel->id)
+            ->assertJsonPath('data.values.analysis_ai_model_id', $analysisModel->id)
+            ->assertJsonPath('data.values.image_ai_model_id', $imageModel->id)
+            ->assertJsonPath('data.values.ai_timeout_seconds', 60);
+
+        $channel = InboxChannel::query()->create([
+            'code'                => 'fb-model-override',
+            'platform'            => InboxPlatform::FacebookMessenger->value,
+            'external_channel_id' => 'PAGE_MODEL_OVERRIDE',
+            'name'                => 'FB Model Override',
+            'default_ai_mode'     => ConversationAiMode::AiDraft->value,
+            'created_by'          => $admin->id,
+        ]);
+        $contact = $channel->contacts()->create([
+            'platform'         => InboxPlatform::FacebookMessenger->value,
+            'external_user_id' => 'PSID_MODEL_1',
+            'display_name'     => 'Khách Test Model',
+        ]);
+        $conv = InboxConversation::query()->create([
+            'inbox_channel_id'         => $channel->id,
+            'inbox_contact_id'         => $contact->id,
+            'ai_mode'                  => ConversationAiMode::AiDraft->value,
+            'last_customer_message_at' => now()->subMinutes(2),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'content'         => 'Cho mình hỏi giá in hộp giấy ạ',
+            'sent_at'         => now()->subMinute(),
+        ]);
+
+        /** @var list<AgentRunInputDto> $capturedInputs */
+        $capturedInputs = [];
+        $fakeRunner = $this->mock(AgentStudioRunner::class);
+        $fakeRunner->shouldReceive('runSync')
+            ->times(3)
+            ->withArgs(function (AgentRunInputDto $input) use (&$capturedInputs): bool {
+                $capturedInputs[] = $input;
+
+                return true;
+            })
+            ->andReturn(new AgentRunResultDto(
+                executionId: 'exec-model-override',
+                agentId: 1,
+                agentCode: 'sales_consultant',
+                conversationId: null,
+                text: (string) json_encode([
+                    'reply_text'    => 'Dạ bên mình nhận in hộp giấy theo kích thước bạn cần ạ.',
+                    'summary'       => 'Khách hỏi giá in hộp giấy.',
+                    'stage_updates' => [
+                        'collect_customer_info' => false,
+                        'consult_and_close'     => false,
+                        'after_sales_care'      => false,
+                    ],
+                    'next_actions'  => [],
+                ], JSON_UNESCAPED_UNICODE),
+                aiRunId: 'run-model-override',
+            ));
+
+        /** @var ConversationAiOrchestrator $orchestrator */
+        $orchestrator = app(ConversationAiOrchestrator::class);
+
+        // 1. Chạy tư vấn chính -> dùng chat_ai_model_id + image_ai_model_id + timeout 60s
+        $orchestrator->handleConversation($conv->id, analysisOnly: false);
+        $this->assertSame('gemini-fast', $capturedInputs[0]->overrideProviderKey);
+        $this->assertSame('gemini-2.5-flash', $capturedInputs[0]->overrideModelId);
+        $this->assertSame(60, $capturedInputs[0]->timeout);
+        $this->assertSame('openai-mini', $capturedInputs[0]->context->variable('preferred_image_provider'));
+        $this->assertSame('gpt-image-1', $capturedInputs[0]->context->variable('preferred_image_model'));
+
+        // 2. Chạy phân tích ngầm -> dùng analysis_ai_model_id (không truyền preferred_image_*)
+        $orchestrator->handleConversation($conv->id, analysisOnly: true);
+        $this->assertSame('openai-mini', $capturedInputs[1]->overrideProviderKey);
+        $this->assertSame('gpt-4o-mini', $capturedInputs[1]->overrideModelId);
+        $this->assertNull($capturedInputs[1]->context->variable('preferred_image_provider'));
+
+        // 3. Nếu chatModel bị tắt (is_enabled = false) -> rơi về null an toàn (CoreAi mặc định)
+        $chatModel->forceFill(['is_enabled' => false])->save();
+        $orchestrator->handleConversation($conv->id, analysisOnly: false);
+        $this->assertNull($capturedInputs[2]->overrideProviderKey);
+        $this->assertNull($capturedInputs[2]->overrideModelId);
+    }
 }

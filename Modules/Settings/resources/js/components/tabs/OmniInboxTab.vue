@@ -15,6 +15,7 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { omniInboxApi } from '@modules/OmniInbox/resources/js/services/omniInboxApi'
 import { useSettingsGroup } from '../../composables/useSettingsGroup'
+import OmniInboxAiConfigTab from './OmniInboxAiConfigTab.vue'
 import OmniInboxScenariosTab from './OmniInboxScenariosTab.vue'
 
 defineProps({
@@ -48,6 +49,18 @@ const optionsData = ref({
 const activeScenarioCount = computed(() =>
   (form.value.special_case_scenarios || []).filter(s => s && s.is_active !== false).length,
 )
+
+const customAiOverrideCount = computed(() => {
+  let count = 0
+  if (form.value.chat_ai_model_id)
+    count++
+  if (form.value.analysis_ai_model_id)
+    count++
+  if (form.value.image_ai_model_id)
+    count++
+
+  return count
+})
 
 const writingProfileItems = computed(() => [
   { title: '— Chưa chọn mặc định —', value: null },
@@ -156,6 +169,26 @@ defineExpose({ saveSettings })
           class="me-2"
         />
         Cấu hình chung &amp; Vận hành
+      </VTab>
+
+      <VTab value="ai_models">
+        <VIcon
+          icon="tabler-cpu"
+          size="18"
+          class="me-2"
+        />
+        Model &amp; Động cơ AI
+        <VChip
+          size="x-small"
+          :color="activeSubTab === 'ai_models'
+            ? 'white'
+            : (customAiOverrideCount > 0 ? 'primary' : 'secondary')"
+          variant="tonal"
+          class="ms-2 font-weight-medium"
+          :class="{ 'text-white': activeSubTab === 'ai_models' }"
+        >
+          {{ customAiOverrideCount > 0 ? `${customAiOverrideCount} riêng` : 'Mặc định' }}
+        </VChip>
       </VTab>
 
       <VTab value="scenarios">
@@ -364,6 +397,21 @@ defineExpose({ saveSettings })
             </VCardText>
           </VCard>
         </div>
+      </VWindowItem>
+
+      <VWindowItem value="ai_models">
+        <OmniInboxAiConfigTab
+          :chat-ai-model-id="form.chat_ai_model_id ?? null"
+          :analysis-ai-model-id="form.analysis_ai_model_id ?? null"
+          :image-ai-model-id="form.image_ai_model_id ?? null"
+          :ai-timeout-seconds="form.ai_timeout_seconds ?? 45"
+          :errors="errors"
+          :loading="loading"
+          @update:chat-ai-model-id="val => { form.chat_ai_model_id = val }"
+          @update:analysis-ai-model-id="val => { form.analysis_ai_model_id = val }"
+          @update:image-ai-model-id="val => { form.image_ai_model_id = val }"
+          @update:ai-timeout-seconds="val => { form.ai_timeout_seconds = val }"
+        />
       </VWindowItem>
 
       <VWindowItem value="scenarios">

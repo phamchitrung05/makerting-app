@@ -3,6 +3,7 @@
 namespace Modules\OmniInbox\Services;
 
 use Carbon\CarbonInterface;
+use Modules\CoreAi\Models\AiModel;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -173,6 +174,100 @@ class OmniInboxConfigService
         $globalPreset = trim((string) ($this->globalDefaults()['ai_agent_preset_key'] ?? 'omni_inbox.sales_consultant'));
 
         return $globalPreset !== '' ? $globalPreset : 'omni_inbox.sales_consultant';
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy thời gian chờ tối đa cho mỗi lượt gọi AI (15..120 giây).
+     * INPUT: không. OUTPUT: int (mặc định 45).
+     */
+    public function aiTimeoutSeconds(): int
+    {
+        $val = $this->globalDefaults()['ai_timeout_seconds'] ?? null;
+        if ($val !== null && is_numeric($val)) {
+            return max(15, min(120, (int) $val));
+        }
+
+        return max(15, min(120, (int) config('omniinbox.ai.timeout_seconds', 45)));
+    }
+
+    /**
+     * CHỨC NĂNG: Phân giải cặp `(provider_key, model_id)` trong `CoreAi` cho luồng chat hoặc phân tích ngầm OmniInbox.
+     * - Tư vấn chat (`$analysisOnly = false`): dùng `chat_ai_model_id` (null = kế thừa Agent / CoreAi mặc định).
+     * - Phân tích ngầm (`$analysisOnly = true`): ưu tiên `analysis_ai_model_id`, fallback về `chat_ai_model_id`.
+     * INPUT: bool $analysisOnly.
+     * OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
+     *
+     * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
+     */
+    public function resolveAiModelTarget(bool $analysisOnly = false): array
+    {
+        $defaults = $this->globalDefaults();
+        $chatModelId = isset($defaults['chat_ai_model_id']) && is_numeric($defaults['chat_ai_model_id'])
+            ? (int) $defaults['chat_ai_model_id']
+            : null;
+        $analysisModelId = isset($defaults['analysis_ai_model_id']) && is_numeric($defaults['analysis_ai_model_id'])
+            ? (int) $defaults['analysis_ai_model_id']
+            : null;
+
+        $selectedId = $analysisOnly
+            ? ($analysisModelId ?: $chatModelId)
+            : $chatModelId;
+
+        return $this->lookupUsableAiModel($selectedId);
+    }
+
+    /**
+     * CHỨC NĂNG: Phân giải cặp `(provider_key, model_id)` riêng cho tool sinh ảnh mockup OmniInbox.
+     * INPUT: không. OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
+     *
+     * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
+     */
+    public function resolveImageAiModelTarget(): array
+    {
+        $defaults = $this->globalDefaults();
+        $imageModelId = isset($defaults['image_ai_model_id']) && is_numeric($defaults['image_ai_model_id'])
+            ? (int) $defaults['image_ai_model_id']
+            : null;
+
+        return $this->lookupUsableAiModel($imageModelId);
+    }
+
+    /**
+     * CHỨC NĂNG: Tra bản ghi `AiModel` khả dụng + provider đang active từ `CoreAi` theo ID cấu hình.
+     * INPUT: ?int $aiModelId.
+     * OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
+     *
+     * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
+     */
+    protected function lookupUsableAiModel(?int $aiModelId): array
+    {
+        $empty = ['model_db_id' => null, 'provider_key' => null, 'model_id' => null];
+        if (! $aiModelId || $aiModelId <= 0 || ! class_exists(AiModel::class)) {
+            return $empty;
+        }
+
+        try {
+            /** @var ?AiModel $model */
+            $model = AiModel::query()->usable()->with('provider')->find($aiModelId);
+        } catch (Throwable) {
+            return $empty;
+        }
+
+        if ($model === null || $model->provider === null || ! $model->provider->is_active) {
+            return $empty;
+        }
+
+        $providerKey = trim((string) $model->provider->key);
+        $remoteModelId = trim((string) $model->remote_model_id);
+        if ($providerKey === '' || $remoteModelId === '') {
+            return $empty;
+        }
+
+        return [
+            'model_db_id'  => (int) $model->id,
+            'provider_key' => $providerKey,
+            'model_id'     => $remoteModelId,
+        ];
     }
 
     /**

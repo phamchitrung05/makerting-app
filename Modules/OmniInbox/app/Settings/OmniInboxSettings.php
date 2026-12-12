@@ -49,6 +49,18 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var string Mã AI Agent Preset trong AiAgentStudio. */
     public string $ai_agent_preset_key;
 
+    /** @var int|null ai_models.id riêng cho luồng AI tư vấn & trả lời khách hàng (null = theo Agent/hệ thống). */
+    public ?int $chat_ai_model_id;
+
+    /** @var int|null ai_models.id riêng cho luồng AI phân tích ngầm/tóm tắt nhóm (null = theo Model Tư vấn/hệ thống). */
+    public ?int $analysis_ai_model_id;
+
+    /** @var int|null ai_models.id riêng cho tool sinh ảnh mockup trong OmniInbox (null = theo AI Settings). */
+    public ?int $image_ai_model_id;
+
+    /** @var int Thời gian chờ tối đa mỗi lượt AI (15–120 giây). */
+    public int $ai_timeout_seconds;
+
     /** @var string|null Chỉ dẫn chung áp dụng cho mọi cuộc tư vấn (giờ làm việc, chính sách...). */
     public ?string $global_sales_instructions;
 
@@ -98,6 +110,10 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'default_visual_style_id'    => null,
             'default_ai_mode'            => ConversationAiMode::AiDraft->value,
             'ai_agent_preset_key'        => 'omni_inbox.sales_consultant',
+            'chat_ai_model_id'           => null,
+            'analysis_ai_model_id'       => null,
+            'image_ai_model_id'          => null,
+            'ai_timeout_seconds'         => 45,
             'global_sales_instructions'  => null,
             'first_reply_greeting'       => null,
             'special_case_scenarios'     => [],
@@ -123,6 +139,10 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'default_visual_style_id'    => ['nullable', 'integer', 'exists:visual_styles,id'],
             'default_ai_mode'            => ['sometimes', 'required', 'string', Rule::in(ConversationAiMode::values())],
             'ai_agent_preset_key'        => ['sometimes', 'required', 'string', 'max:100'],
+            'chat_ai_model_id'           => ['nullable', 'integer', 'exists:ai_models,id'],
+            'analysis_ai_model_id'       => ['nullable', 'integer', 'exists:ai_models,id'],
+            'image_ai_model_id'          => ['nullable', 'integer', 'exists:ai_models,id'],
+            'ai_timeout_seconds'         => ['sometimes', 'required', 'integer', 'min:15', 'max:120'],
             'global_sales_instructions'           => ['nullable', 'string', 'max:5000'],
             'first_reply_greeting'                => ['nullable', 'string', 'max:500'],
             'special_case_scenarios'              => ['sometimes', 'array', 'max:20'],
