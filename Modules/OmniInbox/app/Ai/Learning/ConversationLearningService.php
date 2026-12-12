@@ -16,6 +16,7 @@ use Modules\OmniInbox\Jobs\DistillConversationLearningJob;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Models\InboxQaExample;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
@@ -264,15 +265,23 @@ class ConversationLearningService
             maxExamples: $maxExamples,
         );
 
-        $request = AiStructuredRequest::fromPrompt(
-            prompt: $promptBundle['prompt'],
-            system: $promptBundle['system'],
+        $modelTarget = app(OmniInboxConfigService::class)->resolveAiModelTarget(analysisOnly: true);
+        $messagesPayload = [];
+        if (trim((string) ($promptBundle['system'] ?? '')) !== '') {
+            $messagesPayload[] = ['role' => 'system', 'content' => $promptBundle['system']];
+        }
+        $messagesPayload[] = ['role' => 'user', 'content' => $promptBundle['prompt']];
+
+        $request = new AiStructuredRequest(
+            messages: $messagesPayload,
             schema: $this->promptBuilder->jsonSchema($maxExamples),
             options: [
                 'temperature' => 0.2,
                 'max_tokens'  => 1400,
                 'timeout'     => max(20, (int) config('omniinbox.learning.timeout_seconds', 60)),
             ],
+            providerKey: $modelTarget['provider_key'],
+            modelId: $modelTarget['model_id'],
             module: 'omniinbox',
             operation: 'inbox_ai_learning',
         );

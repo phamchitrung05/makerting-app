@@ -331,4 +331,69 @@ class AiDriverReferenceAndAttachmentTest extends TestCase
         $this->assertTrue($res['ok']);
         $this->assertSame('https://api.apikey.fan/v1/images/generations', $calledUrl);
     }
+
+    public function test_structured_drivers_decode_markdown_fenced_and_prefixed_json(): void
+    {
+        $responses = [
+            "```json\n{\"has_valuable_qa\": true, \"examples\": []}\n```",
+            "Dưới đây là kết quả JSON:\n{\"has_valuable_qa\": false, \"examples\": []}\nCảm ơn bạn.",
+        ];
+        $idx = 0;
+
+        $mock = new class($responses, $idx) extends AiProviderClient {
+            public function __construct(private array $resList, private &$indexRef) {}
+
+            public function requestJson(
+                AiProvider $provider,
+                string $url,
+                array $payload = [],
+                array $headers = [],
+                array $options = [],
+                string $method = 'POST',
+            ): array {
+                $content = $this->resList[$this->indexRef++] ?? '';
+                if (str_contains($url, 'generateContent')) {
+                    return [
+                        'candidates'    => [['content' => ['parts' => [['text' => $content]]]]],
+                        'usageMetadata' => [],
+                    ];
+                }
+
+                return [
+                    'model'   => 'claude-opus-5-5',
+                    'choices' => [['message' => ['content' => $content]]],
+                    'usage'   => [],
+                ];
+            }
+        };
+        $this->app->instance(AiProviderClient::class, $mock);
+
+        $schema = [
+            'type'                 => 'object',
+            'additionalProperties' => false,
+            'properties'           => [
+                'has_valuable_qa' => ['type' => 'boolean'],
+                'examples'        => ['type' => 'array', 'items' => ['type' => 'object']],
+            ],
+            'required'             => ['has_valuable_qa', 'examples'],
+        ];
+
+        $openAiProvider = $this->makeProvider('apikeyfan-claude', 'openai-compatible', 'https://api.apikey.fan');
+        $openAiModel = $this->makeModel($openAiProvider, 'claude-opus-5-5', [AiModel::CAP_STRUCTURED_OUTPUT]);
+        $resOpenAi = (new OpenAiDriver())->structured(
+            new AiResolvedModelDto($openAiProvider, $openAiModel, 'secret-key', 0),
+            AiStructuredRequest::fromPrompt('Distill QA', schema: $schema),
+        );
+        $this->assertTrue($resOpenAi->data['has_valuable_qa'] ?? false);
+        $this->assertSame([], $resOpenAi->data['examples'] ?? null);
+
+        $geminiProvider = $this->makeProvider('gemini-test', 'gemini', 'https://generativelanguage.googleapis.com/v1beta');
+        $geminiModel = $this->makeModel($geminiProvider, 'gemini-2.5-flash', [AiModel::CAP_STRUCTURED_OUTPUT]);
+        $resGemini = (new GeminiDriver())->structured(
+            new AiResolvedModelDto($geminiProvider, $geminiModel, 'secret-key', 0),
+            AiStructuredRequest::fromPrompt('Distill QA', schema: $schema),
+        );
+        $this->assertFalse($resGemini->data['has_valuable_qa'] ?? true);
+        $this->assertSame([], $resGemini->data['examples'] ?? null);
+    }
 }

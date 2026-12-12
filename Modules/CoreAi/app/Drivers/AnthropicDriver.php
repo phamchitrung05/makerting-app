@@ -155,10 +155,17 @@ class AnthropicDriver extends AbstractAiDriver
             [$text, $parsed] = $this->parseOutput($data, $toolName);
 
             if ($request->requiresStructuredOutput()) {
+                if (! is_array($parsed) && trim($text) !== '') {
+                    $parsed = $this->decodeStructuredJson($text);
+                }
                 if (! is_array($parsed)) {
                     throw AiGatewayException::validation(
                         'model khong tra ve structured output',
-                        ['provider' => $r->provider->key, 'model' => $r->model->remote_model_id]
+                        [
+                            'provider'     => $r->provider->key,
+                            'model'        => $r->model->remote_model_id,
+                            'text_preview' => mb_substr(trim($text), 0, 240, 'UTF-8'),
+                        ]
                     );
                 }
                 app(JsonSchemaValidator::class)->validate($parsed, $request->schema);

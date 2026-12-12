@@ -167,11 +167,15 @@ class GeminiDriver extends AbstractAiDriver
 
             $parsed = null;
             if ($request->requiresStructuredOutput()) {
-                $parsed = json_decode($text, true);
+                $parsed = $this->decodeStructuredJson($text);
                 if (! is_array($parsed)) {
                     throw AiGatewayException::validation(
                         'model tra ve text khong phai JSON hop le',
-                        ['provider' => $r->provider->key, 'model' => $r->model->remote_model_id]
+                        [
+                            'provider'     => $r->provider->key,
+                            'model'        => $r->model->remote_model_id,
+                            'text_preview' => mb_substr(trim($text), 0, 240, 'UTF-8'),
+                        ]
                     );
                 }
                 app(JsonSchemaValidator::class)->validate($parsed, $request->schema);

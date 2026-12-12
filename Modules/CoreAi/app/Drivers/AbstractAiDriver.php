@@ -423,6 +423,58 @@ abstract class AbstractAiDriver implements AiProviderDriverContract
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Giải mã chuỗi JSON structured output từ text trả về của LLM,
+     * tự động gỡ markdown code fence (```json ... ```) hoặc phần lời dẫn
+     * thừa mà nhiều proxy OpenAI-compatible/Claude hay bọc quanh JSON.
+     * =====================================================================
+     * INPUT: string $text. OUTPUT: ?array<mixed>.
+     *
+     * @return array<mixed>|null
+     */
+    protected function decodeStructuredJson(string $text): ?array
+    {
+        $clean = trim(preg_replace('/^\xEF\xBB\xBF/', '', $text) ?? $text);
+        if ($clean === '') {
+            return null;
+        }
+
+        $decoded = json_decode($clean, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        // Trường hợp phổ biến ở proxy openai-compatible (Claude/Gemini): bọc JSON trong ```json ... ```
+        if (preg_match_all('/```(?:json)?\s*([\s\S]*?)\s*```/iu', $clean, $matches) && ! empty($matches[1])) {
+            foreach ($matches[1] as $fenced) {
+                $candidate = trim((string) $fenced);
+                if ($candidate === '') {
+                    continue;
+                }
+                $decoded = json_decode($candidate, true);
+                if (is_array($decoded)) {
+                    return $decoded;
+                }
+            }
+        }
+
+        // Fallback cuối: cắt khối JSON ngoài cùng { ... } hoặc [ ... ] khi model thêm lời dẫn ngắn.
+        foreach ([['{', '}'], ['[', ']']] as [$open, $close]) {
+            $start = strpos($clean, $open);
+            $end = strrpos($clean, $close);
+            if ($start !== false && $end !== false && $end > $start) {
+                $slice = substr($clean, $start, $end - $start + 1);
+                $decoded = json_decode($slice, true);
+                if (is_array($decoded)) {
+                    return $decoded;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Ném exception cho operation driver không hỗ trợ.
      * =====================================================================
      * INPUT: operation string. OUTPUT: không trả về.
