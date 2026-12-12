@@ -80,11 +80,12 @@ class ScheduleInboundAiDebounce
             ? max($this->config->groupGraceSeconds($channel), $this->config->debounceSeconds($channel))
             : $this->config->debounceSeconds($channel);
 
-        // Nếu khách gửi ảnh không kèm chữ, đảm bảo chờ tối thiểu 12s để khách kịp gõ giải thích phía sau.
+        // Nếu khách gửi ảnh không kèm chữ, đảm bảo chờ tối thiểu theo cài đặt (mặc định 12s) để khách kịp gõ giải thích phía sau.
+        $imageMinDebounce = $this->config->imageOnlyMinDebounceSeconds();
         $isCaptionlessImage = $event->message->message_type === MessageType::Image->value
             && trim((string) ($event->message->content ?? '')) === '';
-        if (! $analysisOnly && $isCaptionlessImage) {
-            $delaySeconds = max($delaySeconds, 12);
+        if (! $analysisOnly && $isCaptionlessImage && $imageMinDebounce > 0) {
+            $delaySeconds = max($delaySeconds, $imageMinDebounce);
         }
 
         ProcessInboundDebounceJob::dispatch($conversation->id, $token, $analysisOnly)

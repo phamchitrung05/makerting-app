@@ -632,4 +632,58 @@ class OmniInboxConfigService
 
         return false;
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra có bật khóa tuần tự 1 worker / 1 ô chat (`WithoutOverlapping`) hay không.
+     * INPUT: không. OUTPUT: bool (mặc định true).
+     */
+    public function singleWorkerPerConversation(): bool
+    {
+        return (bool) ($this->globalDefaults()['single_worker_per_conversation'] ?? true);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra có bật bước kiểm tra lại A2 sau Vision & sau LLM trước khi gửi tin hay không.
+     * INPUT: không. OUTPUT: bool (mặc định true).
+     */
+    public function doubleCheckAfterLlm(): bool
+    {
+        return (bool) ($this->globalDefaults()['double_check_after_llm'] ?? true);
+    }
+
+    /**
+     * CHỨC NĂNG: Thời gian chờ tối thiểu (0..60 giây) khi khách gửi ảnh không kèm chữ (0 = không nâng thêm).
+     * INPUT: không. OUTPUT: int (mặc định 12).
+     */
+    public function imageOnlyMinDebounceSeconds(): int
+    {
+        return max(0, min(60, (int) ($this->globalDefaults()['image_only_min_debounce_seconds'] ?? 12)));
+    }
+
+    /**
+     * CHỨC NĂNG: Số ảnh Vision phân tích tối đa mỗi lượt chat (1..10 ảnh, mặc định 2).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function visionMaxImagesPerTurn(): int
+    {
+        return max(1, min(10, (int) ($this->globalDefaults()['vision_max_images_per_turn'] ?? 2)));
+    }
+
+    /**
+     * CHỨC NĂNG: Ngưỡng số ảnh outbound liên tiếp để coi là album mẫu (0 = tắt cắt album, 0..50, mặc định 5).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function visionBulkAlbumMinImages(): int
+    {
+        return max(0, min(50, (int) ($this->globalDefaults()['vision_bulk_album_min_images'] ?? 5)));
+    }
+
+    /**
+     * CHỨC NĂNG: Khoảng cách tối đa (5..120 giây) giữa các ảnh liên tiếp trong cùng album mẫu (mặc định 30).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function visionBulkAlbumGapSeconds(): int
+    {
+        return max(5, min(120, (int) ($this->globalDefaults()['vision_bulk_album_gap_seconds'] ?? 30)));
+    }
 }

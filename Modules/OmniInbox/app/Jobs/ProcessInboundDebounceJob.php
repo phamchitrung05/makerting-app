@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -54,6 +55,10 @@ class ProcessInboundDebounceJob implements ShouldQueue
      */
     public function middleware(): array
     {
+        if (! app(OmniInboxConfigService::class)->singleWorkerPerConversation()) {
+            return [];
+        }
+
         return [
             (new WithoutOverlapping("omni_inbox:conv_ai:{$this->conversationId}"))
                 ->releaseAfter(5)

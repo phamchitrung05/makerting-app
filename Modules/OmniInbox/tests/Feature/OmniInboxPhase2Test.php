@@ -1564,12 +1564,19 @@ class OmniInboxPhase2Test extends TestCase
             'last_customer_message_at' => now(),
         ]);
 
-        // 1. Middleware WithoutOverlapping khóa theo đúng conversationId.
+        // 1. Middleware WithoutOverlapping khóa theo đúng conversationId khi bật setting, và tắt khi đặt false.
         $job = new ProcessInboundDebounceJob($conv->id, 'tok-initial');
         $middlewares = $job->middleware();
         $this->assertCount(1, $middlewares);
         $this->assertInstanceOf(\Illuminate\Queue\Middleware\WithoutOverlapping::class, $middlewares[0]);
         $this->assertSame("omni_inbox:conv_ai:{$conv->id}", $middlewares[0]->key);
+
+        $settings = app(OmniInboxSettings::class);
+        $settings->single_worker_per_conversation = false;
+        $settings->save();
+        $this->assertSame([], $job->middleware());
+        $settings->single_worker_per_conversation = true;
+        $settings->save();
 
         // 2. ScheduleInboundAiDebounce: nhóm lấy max(group_grace=5, debounce=12) = 12s, ảnh trống chữ chờ >= 12s.
         Queue::fake();

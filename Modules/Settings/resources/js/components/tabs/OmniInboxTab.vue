@@ -398,6 +398,104 @@ defineExpose({ saveSettings })
               </VRow>
             </VCardText>
           </VCard>
+
+          <VCard
+            title="Chống bắn trùng tin & Tối ưu đọc ảnh (Vision)"
+            subtitle="Điều chỉnh khóa 1 worker/ô chat, kiểm tra lại A2 trước khi gửi tin và ngưỡng lọc album ảnh mẫu."
+            :loading="loading"
+          >
+            <VCardText>
+              <VRow>
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <VSwitch
+                    v-model="form.single_worker_per_conversation"
+                    label="Khóa 1 worker cho mỗi ô chat (WithoutOverlapping)"
+                    hint="Bật để mỗi ô chat chỉ chạy tối đa 1 lượt AI tại một thời điểm (an toàn tool, tiết kiệm token). Tắt nếu muốn worker mới chạy song song ngay khi khách nhắn chen."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <VSwitch
+                    v-model="form.double_check_after_llm"
+                    label="Kiểm tra lại A2 sau Vision & sau khi AI trả lời"
+                    hint="Hủy không gửi câu trả lời cũ nếu khách vừa nhắn thêm tin mới hoặc chủ shop vừa vào chat trong lúc AI đang suy nghĩ."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.image_only_min_debounce_seconds"
+                    label="Chờ ảnh trống chữ (giây)"
+                    type="number"
+                    min="0"
+                    max="60"
+                    :error-messages="errors.image_only_min_debounce_seconds"
+                    hint="0 = tắt; mặc định 12s chờ khách gõ mô tả sau ảnh."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.vision_max_images_per_turn"
+                    label="Số ảnh Vision / lượt"
+                    type="number"
+                    min="1"
+                    max="10"
+                    :error-messages="errors.vision_max_images_per_turn"
+                    hint="Tối đa 1–10 ảnh mới đọc mỗi lượt (mặc định 2)."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.vision_bulk_album_min_images"
+                    label="Ngưỡng cắt album shop (ảnh)"
+                    type="number"
+                    min="0"
+                    max="50"
+                    :error-messages="errors.vision_bulk_album_min_images"
+                    hint="0 = đọc tất cả; mặc định ≥ 5 ảnh chỉ đọc 1 đại diện."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="3"
+                >
+                  <AppTextField
+                    v-model.number="form.vision_bulk_album_gap_seconds"
+                    label="Khoảng cách gom album (giây)"
+                    type="number"
+                    min="5"
+                    max="120"
+                    :error-messages="errors.vision_bulk_album_gap_seconds"
+                    hint="Ảnh shop gửi cách nhau ≤ N giây tính là 1 album."
+                    persistent-hint
+                  />
+                </VCol>
+              </VRow>
+            </VCardText>
+          </VCard>
         </div>
       </VWindowItem>
 

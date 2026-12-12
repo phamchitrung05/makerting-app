@@ -84,13 +84,14 @@ class InboundImageVisionService
      *
      * @param  Collection<int, InboxMessage>  $messages
      */
-    public function enrichMessages(Collection $messages, int $maxImagesPerTurn = 2): int
+    public function enrichMessages(Collection $messages, ?int $maxImagesPerTurn = null): int
     {
-        if ($messages->isEmpty() || $maxImagesPerTurn <= 0) {
+        $limit = $maxImagesPerTurn ?? $this->config->visionMaxImagesPerTurn();
+        if ($messages->isEmpty() || $limit <= 0) {
             return 0;
         }
 
-        // Đánh dấu bỏ qua các ảnh dư trong chùm album mẫu outbound (>= 5 ảnh liên tiếp trong 30s)
+        // Đánh dấu bỏ qua các ảnh dư trong chùm album mẫu outbound (>= ngưỡng cấu hình trong khoảng giây)
         // để giữ lại tối đa 1 ảnh đại diện và tránh đốt Vision suốt nhiều lượt chat tiếp theo.
         $this->markBulkOutboundAlbumSkips($messages);
 
@@ -122,7 +123,7 @@ class InboundImageVisionService
                     'index'   => $index,
                 ];
 
-                if (count($candidates) >= $maxImagesPerTurn) {
+                if (count($candidates) >= $limit) {
                     break 2;
                 }
             }
@@ -196,6 +197,12 @@ class InboundImageVisionService
      */
     protected function markBulkOutboundAlbumSkips(Collection $messages): void
     {
+        $minImages = $this->config->visionBulkAlbumMinImages();
+        if ($minImages <= 0) {
+            return;
+        }
+        $gapSeconds = $this->config->visionBulkAlbumGapSeconds();
+
         $entries = [];
         foreach ($messages as $message) {
             if (! $message instanceof InboxMessage || $message->direction !== MessageDirection::Outbound->value) {
@@ -223,11 +230,11 @@ class InboundImageVisionService
             }
         }
 
-        if (count($entries) < self::BULK_ALBUM_MIN_IMAGES) {
+        if (count($entries) < $minImages) {
             return;
         }
 
-        // Gom các ảnh outbound liên tiếp nhau trong khoảng cách <= 30 giây thành từng cụm album.
+        // Gom các ảnh outbound liên tiếp nhau trong khoảng cách <= `$gapSeconds` giây thành từng cụm album.
         $clusters = [];
         $currentCluster = [$entries[0]];
         for ($i = 1, $total = count($entries); $i < $total; $i++) {
@@ -235,7 +242,7 @@ class InboundImageVisionService
             $curTs = $entries[$i]['ts'];
             $gap = abs($curTs - $prevTs);
 
-            if ($gap <= self::BULK_ALBUM_GAP_SECONDS) {
+            if ($gap <= $gapSeconds) {
                 $currentCluster[] = $entries[$i];
             } else {
                 $clusters[] = $currentCluster;
@@ -246,7 +253,7 @@ class InboundImageVisionService
 
         $dirtyMessages = [];
         foreach ($clusters as $cluster) {
-            if (count($cluster) < self::BULK_ALBUM_MIN_IMAGES) {
+            if (count($cluster) < $minImages) {
                 continue;
             }
 

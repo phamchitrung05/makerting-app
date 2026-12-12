@@ -179,19 +179,21 @@ class ConversationAiOrchestrator
         app(InboundImageVisionService::class)->enrichMessages($windowBundle['all']);
 
         // Mốc kiểm tra A2.1 (sau Vision, trước LLM): nếu khách vừa nhắn thêm hoặc chủ shop vừa vào chat -> dừng sớm tiết kiệm 100% token LLM.
-        $afterVision = $conversation->fresh();
-        if ($afterVision === null) {
-            return ['status' => 'skipped', 'reason' => 'conversation_not_found'];
-        }
-        if ($expectedDebounceToken !== null && $afterVision->debounce_token !== $expectedDebounceToken) {
-            return ['status' => 'skipped', 'reason' => 'debounce_superseded_after_vision'];
-        }
-        if (! $forceDraftOnly && ! $analysisOnly) {
-            if (
-                $afterVision->ai_mode === ConversationAiMode::HumanTakeover->value
-                || ($afterVision->ai_paused_until !== null && $afterVision->ai_paused_until->isFuture())
-            ) {
-                return ['status' => 'skipped', 'reason' => 'human_intervened_after_vision'];
+        if ($this->config->doubleCheckAfterLlm()) {
+            $afterVision = $conversation->fresh();
+            if ($afterVision === null) {
+                return ['status' => 'skipped', 'reason' => 'conversation_not_found'];
+            }
+            if ($expectedDebounceToken !== null && $afterVision->debounce_token !== $expectedDebounceToken) {
+                return ['status' => 'skipped', 'reason' => 'debounce_superseded_after_vision'];
+            }
+            if (! $forceDraftOnly && ! $analysisOnly) {
+                if (
+                    $afterVision->ai_mode === ConversationAiMode::HumanTakeover->value
+                    || ($afterVision->ai_paused_until !== null && $afterVision->ai_paused_until->isFuture())
+                ) {
+                    return ['status' => 'skipped', 'reason' => 'human_intervened_after_vision'];
+                }
             }
         }
 
@@ -275,25 +277,33 @@ class ConversationAiOrchestrator
         }
 
         // Mốc kiểm tra A2.2 (sau LLM, trước khi lưu/gửi tin): chặn tuyệt đối việc gửi câu trả lời lỗi thời hoặc cướp lời chủ shop.
-        $latest = $conversation->fresh();
-        if ($latest === null) {
-            $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
-
-            return ['status' => 'skipped', 'reason' => 'conversation_not_found'];
-        }
-        if ($expectedDebounceToken !== null && $latest->debounce_token !== $expectedDebounceToken) {
-            $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
-
-            return ['status' => 'skipped', 'reason' => 'debounce_superseded_after_llm'];
-        }
-        if (! $forceDraftOnly && ! $analysisOnly) {
-            if (
-                $latest->ai_mode === ConversationAiMode::HumanTakeover->value
-                || ($latest->ai_paused_until !== null && $latest->ai_paused_until->isFuture())
-            ) {
+        if ($this->config->doubleCheckAfterLlm()) {
+            $latest = $conversation->fresh();
+            if ($latest === null) {
                 $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
 
-                return ['status' => 'skipped', 'reason' => 'human_intervened_after_llm'];
+                return ['status' => 'skipped', 'reason' => 'conversation_not_found'];
+            }
+            if ($expectedDebounceToken !== null && $latest->debounce_token !== $expectedDebounceToken) {
+                $this->stopContinuousTyping(
+                    $channel,
+                    $conversation,
+                    $driver,
+                    $typingState,
+                    sendTypingOff: $this->config->singleWorkerPerConversation(),
+                );
+
+                return ['status' => 'skipped', 'reason' => 'debounce_superseded_after_llm'];
+            }
+            if (! $forceDraftOnly && ! $analysisOnly) {
+                if (
+                    $latest->ai_mode === ConversationAiMode::HumanTakeover->value
+                    || ($latest->ai_paused_until !== null && $latest->ai_paused_until->isFuture())
+                ) {
+                    $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
+
+                    return ['status' => 'skipped', 'reason' => 'human_intervened_after_llm'];
+                }
             }
         }
 

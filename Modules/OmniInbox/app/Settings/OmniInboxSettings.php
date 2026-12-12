@@ -91,6 +91,24 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var bool Gửi cảnh báo lên TaskCenter khi AI gọi escalate_to_staff. */
     public bool $escalate_notify_enabled;
 
+    /** @var bool Khóa tuần tự 1 worker / 1 ô chat tại một thời điểm (WithoutOverlapping). */
+    public bool $single_worker_per_conversation;
+
+    /** @var bool Bật kiểm tra lại trạng thái mới nhất (A2) sau Vision và sau LLM trước khi gửi tin. */
+    public bool $double_check_after_llm;
+
+    /** @var int Thời gian chờ tối thiểu (giây) khi khách gửi ảnh không kèm chữ (0 = tắt, 0–60s). */
+    public int $image_only_min_debounce_seconds;
+
+    /** @var int Số ảnh Vision phân tích tối đa mỗi lượt chat (1–10 ảnh). */
+    public int $vision_max_images_per_turn;
+
+    /** @var int Ngưỡng số ảnh outbound liên tiếp để coi là album mẫu (0 = tắt cắt album, 0–50 ảnh). */
+    public int $vision_bulk_album_min_images;
+
+    /** @var int Khoảng cách thời gian tối đa (giây) giữa các ảnh trong cùng 1 album mẫu (5–120s). */
+    public int $vision_bulk_album_gap_seconds;
+
     /**
      * CHỨC NĂNG: Trả về tên nhóm cài đặt Spatie Settings của module OmniInbox.
      * INPUT: không. OUTPUT: string ('omni_inbox').
@@ -125,8 +143,14 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'human_pause_minutes'        => 30,
             'max_history_messages'       => 15,
             'ai_auto_generate_image'     => true,
-            'rate_limit_per_min'         => 30,
-            'escalate_notify_enabled'    => true,
+            'rate_limit_per_min'              => 30,
+            'escalate_notify_enabled'         => true,
+            'single_worker_per_conversation'  => true,
+            'double_check_after_llm'          => true,
+            'image_only_min_debounce_seconds' => 12,
+            'vision_max_images_per_turn'      => 2,
+            'vision_bulk_album_min_images'    => 5,
+            'vision_bulk_album_gap_seconds'   => 30,
         ];
     }
 
@@ -159,8 +183,14 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'human_pause_minutes'        => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
             'max_history_messages'       => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],
             'ai_auto_generate_image'     => ['sometimes', 'required', 'boolean'],
-            'rate_limit_per_min'         => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
-            'escalate_notify_enabled'    => ['sometimes', 'required', 'boolean'],
+            'rate_limit_per_min'              => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
+            'escalate_notify_enabled'         => ['sometimes', 'required', 'boolean'],
+            'single_worker_per_conversation'  => ['sometimes', 'required', 'boolean'],
+            'double_check_after_llm'          => ['sometimes', 'required', 'boolean'],
+            'image_only_min_debounce_seconds' => ['sometimes', 'required', 'integer', 'min:0', 'max:60'],
+            'vision_max_images_per_turn'      => ['sometimes', 'required', 'integer', 'min:1', 'max:10'],
+            'vision_bulk_album_min_images'    => ['sometimes', 'required', 'integer', 'min:0', 'max:50'],
+            'vision_bulk_album_gap_seconds'   => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
         ];
     }
 
