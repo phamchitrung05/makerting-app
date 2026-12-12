@@ -1,0 +1,209 @@
+<?php
+
+namespace Modules\OmniInbox\Ai\Learning;
+
+use Illuminate\Support\Collection;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Enums\QaExampleSourceType;
+use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Models\InboxMessage;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Dựng Prompt & JSON Schema chuẩn cho LLM tự học Q&A
+ * từ lịch sử hội thoại OmniInbox (`QaDistillationPromptBuilder`).
+ * =====================================================================
+ *
+ * Chịu trách nhiệm:
+ * - Ẩn danh toàn bộ PII (`PiiAnonymizer`) trên từng dòng lịch sử TRƯỚC KHI
+ *   gửi dữ liệu ra ngoài tới LLM.
+ * - Định nghĩa JSON Schema đầu ra nghiêm ngặt (`has_valuable_qa`, `examples[]`).
+ * - Nêu rõ ngữ cảnh nguồn học (`draft_edit`, `won_conversation`, `owner_shadow`,
+ *   `manual`) để LLM tập trung đúng phần cần rút trích bài học.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - jsonSchema(): trả JSON Schema cho `CoreAiGatewayContract::executeStructured()`.
+ * - systemPrompt(): chỉ thị hệ thống lọc bỏ xã giao / ưu đãi cá nhân & rút Q&A chuẩn.
+ * - buildForConversation(): tạo mảng `{system, prompt}` đã ẩn danh PII sẵn sàng gọi LLM.
+ * - formatMessageLine(): định dạng vai trò `Khách` / `Chủ shop` / `Nhân viên` / `AI`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `InboxConversation`, `Collection<InboxMessage>`, `$sourceType`, `?$editedMessage`.
+ * - OUTPUT: Mảng `{system: string, prompt: string}` và JSON Schema chuẩn hóa.
+ * =====================================================================
+ */
+class QaDistillationPromptBuilder
+{
+    public function __construct(
+        protected readonly PiiAnonymizer $anonymizer,
+    ) {}
+
+    /**
+     * CHỨC NĂNG: Trả JSON Schema bắt buộc đầu ra cho LLM rút trích Q&A.
+     * INPUT: int $maxExamples. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public function jsonSchema(int $maxExamples = 3): array
+    {
+        return [
+            'type'                 => 'object',
+            'additionalProperties' => false,
+            'properties'           => [
+                'has_valuable_qa' => [
+                    'type'        => 'boolean',
+                    'description' => 'true nếu đoạn hội thoại đã hình thành ít nhất 1 cặp hỏi-đáp có giá trị tư vấn bán hàng/CSKH; false nếu chỉ là chào hỏi xã giao hoặc chưa đủ ý.',
+                ],
+                'examples'        => [
+                    'type'        => 'array',
+                    'maxItems'    => max(1, min(5, $maxExamples)),
+                    'description' => 'Danh sách 0 đến tối đa 3 cặp Q&A đắt giá nhất đã được gom trọn ngữ cảnh, ẩn danh thông tin cá nhân.',
+                    'items'       => [
+                        'type'                 => 'object',
+                        'additionalProperties' => false,
+                        'properties'           => [
+                            'category'          => [
+                                'type'        => 'string',
+                                'description' => 'Mã chủ đề ngắn không dấu hoặc snake_case (vd: bao_gia, chat_lieu, quy_cach, thiet_ke, giao_hang, xu_ly_tu_choi, chinh_sach).',
+                            ],
+                            'customer_question' => [
+                                'type'        => 'string',
+                                'description' => 'Câu hỏi / tình huống của khách hàng đã được gom đầy đủ ngữ cảnh sản phẩm, kích thước, số lượng (tiếng Việt tự nhiên, không chứa SĐT/tên riêng).',
+                            ],
+                            'staff_answer'      => [
+                                'type'        => 'string',
+                                'description' => 'Câu trả lời / cách xử lý chuẩn xác của Chủ shop hoặc Nhân viên (tiếng Việt tự nhiên, đúng số liệu/chính sách, không chứa SĐT/địa chỉ/tên khách).',
+                            ],
+                            'tags'              => [
+                                'type'        => 'array',
+                                'items'       => ['type' => 'string'],
+                                'description' => '3-6 từ khóa ngắn tiếng Việt giúp tìm kiếm trúng mẫu này khi khách hỏi tương tự.',
+                            ],
+                        ],
+                        'required'             => ['category', 'customer_question', 'staff_answer', 'tags'],
+                    ],
+                ],
+            ],
+            'required'             => ['has_valuable_qa', 'examples'],
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả System Prompt dạy LLM chắt lọc Q&A chất lượng cao, tránh rác & PII.
+     * INPUT: int $maxExamples. OUTPUT: string.
+     */
+    public function systemPrompt(int $maxExamples = 3): string
+    {
+        return <<<PROMPT
+Bạn là Chuyên gia Biên tập Kho Tri thức Tư vấn Bán hàng (AI Self-Learning Curator).
+Nhiệm vụ của bạn là đọc đoạn hội thoại chăm sóc khách hàng thực tế và rút trích tối đa {$maxExamples} cặp Hỏi–Đáp (Q&A) CHUẨN HÓA để trợ lý AI học lại cho các khách hàng tương lai.
+
+NGUYÊN TẮC BẮT BUỘC:
+1. CHỈ GIỮ LẠI BÀI HỌC CÓ GIÁ TRỊ THỰC TẾ:
+   - Ưu tiên: báo giá theo số lượng/quy cách, giải thích chất liệu/kỹ thuật, thời gian sản xuất/giao hàng, điều kiện thiết kế/đặt cọc, cách xử lý từ chối khéo léo, hoặc chỗ Nhân viên đã sửa lại câu AI từng gợi ý sai.
+   - BỎ QUA hoàn toàn: câu chào hỏi xã giao ("alo", "shop ơi", "ok", "dạ vâng", "cảm ơn"), nhắc lịch giao 1 đơn cụ thể, hoặc thỏa thuận giảm giá/ưu đãi đặc biệt chỉ dành riêng cho 1 khách thân quen.
+   - Nếu đoạn chat chưa hình thành đủ 1 cặp hỏi-đáp có ích, trả về `has_valuable_qa: false` và `examples: []`.
+2. GOM ĐẦY ĐỦ NGỮ CẢNH:
+   - Nếu khách nhắn lắt nhắt nhiều tin (hoặc hỏi-đáp đan xen để chốt quy cách/kích thước/số lượng), hãy biên tập `customer_question` thành 1 câu hỏi gọn, rõ ràng, đầy đủ ngữ cảnh để đứng độc lập vẫn hiểu được.
+   - `staff_answer` bám sát thông số, mức giá, chính sách mà Chủ shop/Nhân viên đã trả lời; tuyệt đối KHÔNG tự bịa thêm giá hay cam kết không có trong hội thoại.
+3. AN TOÀN DỮ LIỆU CÁ NHÂN (PII):
+   - Tuyệt đối KHÔNG giữ lại SĐT, email, địa chỉ cụ thể, link trang cá nhân hay tên riêng của khách hàng trong kết quả.
+4. TRẢ VỀ ĐÚNG JSON THEO SCHEMA, không thêm văn bản giải thích ngoài JSON.
+PROMPT;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Dựng cặp `{system, prompt}` đã ẩn danh PII để gọi LLM.
+     * =====================================================================
+     *
+     * @param  Collection<int, InboxMessage>  $messages
+     * @return array{system: string, prompt: string}
+     */
+    public function buildForConversation(
+        InboxConversation $conversation,
+        Collection $messages,
+        string $sourceType,
+        ?InboxMessage $editedMessage = null,
+        int $maxExamples = 3,
+    ): array {
+        $contact = $conversation->contact;
+        $isGroup = $conversation->thread_type === 'group';
+        $sourceLabel = QaExampleSourceType::tryFrom($sourceType)?->label() ?? $sourceType;
+
+        $lines = [
+            '## NGỮ CẢNH PHIÊN HỌC',
+            "- Nguồn kích hoạt: {$sourceLabel} ({$sourceType})",
+            '- Loại hội thoại: ' . ($isGroup ? 'Nhóm chat 3 bên (Chủ shop + Khách hàng + Trợ lý)' : 'Chat trực tiếp 1-1'),
+            '- Kết quả hội thoại hiện tại: ' . ($conversation->outcome ?: 'unknown') . ' / trạng thái: ' . ($conversation->status ?: 'open'),
+        ];
+
+        if ($sourceType === QaExampleSourceType::DraftEdit->value && $editedMessage !== null) {
+            $aiSuggested = $this->anonymizer->anonymize((string) ($editedMessage->ai_suggested_content ?? ''), $contact);
+            $staffFinal = $this->anonymizer->anonymize((string) ($editedMessage->content ?? ''), $contact);
+
+            $lines[] = '';
+            $lines[] = '## ĐIỂM NHÂN VIÊN ĐÃ SỬA BẢN NHÁP AI (TRỌNG TÂM CẦN HỌC)';
+            $lines[] = "- [AI TỪNG GỢI Ý]: {$aiSuggested}";
+            $lines[] = "- [NHÂN VIÊN ĐÃ SỬA VÀ GỬI]: {$staffFinal}";
+            $lines[] = '- Lưu ý: Nếu nhân viên chỉ sửa dấu câu/xưng hô lặt vặt mà không thay đổi ý tư vấn, hãy trả `has_valuable_qa: false` và `examples: []`. Nếu có bổ sung/chỉnh sửa giá, quy cách, chính sách hoặc cách xử lý hay hơn, hãy rút thành 1 cặp Q&A chuẩn.';
+        }
+
+        $lines[] = '';
+        $lines[] = '## LỊCH SỬ ĐOẠN HỘI THOẠI (ĐÃ ẨN DANH PII)';
+        foreach ($messages as $message) {
+            $formatted = $this->formatMessageLine($message, $conversation);
+            if ($formatted !== null) {
+                $lines[] = $formatted;
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = 'Hãy phân tích đoạn hội thoại trên và trả về đúng JSON theo schema.';
+
+        return [
+            'system' => $this->systemPrompt($maxExamples),
+            'prompt' => implode("\n", $lines),
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Định dạng 1 dòng tin nhắn đã ẩn danh PII cho prompt tự học.
+     * INPUT: InboxMessage $message, InboxConversation $conversation. OUTPUT: ?string.
+     */
+    protected function formatMessageLine(InboxMessage $message, InboxConversation $conversation): ?string
+    {
+        $rawContent = trim((string) ($message->content ?? ''));
+        if ($rawContent === '') {
+            return null;
+        }
+
+        $lowerCmd = mb_strtolower($rawContent, 'UTF-8');
+        if (in_array($lowerCmd, ['/ai on', '/ai off'], true)) {
+            return null;
+        }
+
+        $safeContent = $this->anonymizer->anonymize($rawContent, $conversation->contact);
+        if ($safeContent === '') {
+            return null;
+        }
+
+        $payload = is_array($message->platform_payload_json) ? $message->platform_payload_json : [];
+        $senderRole = trim((string) ($payload['sender_role'] ?? ''));
+
+        if ($message->direction === MessageDirection::Inbound->value) {
+            $role = 'Khách';
+        } elseif ($message->sender_type === MessageSenderType::AiAuto->value || $senderRole === 'assistant') {
+            $role = 'AI';
+        } elseif ($senderRole === 'owner') {
+            $role = 'Chủ shop';
+        } else {
+            $role = 'Nhân viên';
+        }
+
+        $time = $message->sent_at ? $message->sent_at->format('d/m H:i') : '';
+
+        return "- [{$time}] {$role}: {$safeContent}";
+    }
+}

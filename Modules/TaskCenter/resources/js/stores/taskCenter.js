@@ -5,7 +5,7 @@
  * - items      : danh sách task trong ngày hôm nay (từ /tasks/active).
  * - dayKey     : ngày hiện tại theo server (Asia/Ho_Chi_Minh), qua ngày mới tự reset.
  * - activeCount: chỉ đếm các task đang queued/running cho badge.
- * - aiTasks / normalTasks: tách riêng 2 tab Tiến trình AI và Tiến trình thường.
+ * - aiTasks / aiLearningTasks / normalTasks: tách riêng 3 tab Tiến trình AI, AI Tự Học và Tiến trình thường.
  * =====================================================================
  */
 import { defineStore } from 'pinia'
@@ -30,7 +30,9 @@ export const useTaskCenterStore = defineStore('taskCenter', {
     activeCount: state => state.items.filter(i => isActiveTaskStatus(i.status)).length,
     todayCount: state => state.items.length,
     aiTasks: state => state.items.filter(i => i.category === 'ai'),
-    normalTasks: state => state.items.filter(i => i.category !== 'ai'),
+    aiLearningTasks: state => state.items.filter(i => i.category === 'ai_learning'),
+    aiLearningFailedCount: state => state.items.filter(i => i.category === 'ai_learning' && i.status === 'failed').length,
+    normalTasks: state => state.items.filter(i => i.category !== 'ai' && i.category !== 'ai_learning'),
   },
 
   actions: {
@@ -84,6 +86,16 @@ export const useTaskCenterStore = defineStore('taskCenter', {
     async cancelTask(id) {
       await taskCenterApi.cancelTask(id)
       await this.refresh()
+    },
+
+    async retryTask(id) {
+      const res = await taskCenterApi.retryTask(id)
+
+      await this.refresh()
+      if (this.activeCount > 0)
+        this.startPolling(DEFAULT_TASK_POLL_MS, false)
+
+      return res
     },
   },
 })

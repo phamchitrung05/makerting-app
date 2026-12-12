@@ -29,6 +29,17 @@ return [
         'timeout_seconds' => (int) env('OMNI_INBOX_AI_TIMEOUT_SECONDS', 75),
     ],
 
+    'learning' => [
+        'enabled'                 => (bool) env('OMNI_INBOX_LEARNING_ENABLED', true),
+        'queue'                   => env('OMNI_INBOX_LEARNING_QUEUE', env('OMNI_INBOX_AI_QUEUE', 'ai-agent')),
+        'shadow_debounce_minutes' => (int) env('OMNI_INBOX_LEARNING_SHADOW_DEBOUNCE_MINUTES', 15),
+        'max_messages_per_run'    => (int) env('OMNI_INBOX_LEARNING_MAX_MESSAGES', 40),
+        'max_examples_per_run'    => (int) env('OMNI_INBOX_LEARNING_MAX_EXAMPLES', 3),
+        'retry_tries'             => (int) env('OMNI_INBOX_LEARNING_RETRY_TRIES', 4),
+        'retry_backoff_seconds'   => [10, 30, 60],
+        'timeout_seconds'         => (int) env('OMNI_INBOX_LEARNING_TIMEOUT_SECONDS', 60),
+    ],
+
     'facebook' => [
         'graph_version' => env('OMNI_INBOX_FB_GRAPH_VERSION', 'v21.0'),
         'graph_base_url' => env('OMNI_INBOX_FB_GRAPH_BASE', 'https://graph.facebook.com'),

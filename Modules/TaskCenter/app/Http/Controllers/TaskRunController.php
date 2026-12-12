@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\TaskCenter\Contracts\RetryableTaskAdapterContract;
+use Modules\TaskCenter\Contracts\TaskRunAdapterContract;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
@@ -84,27 +86,57 @@ class TaskRunController extends Controller
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Trả danh sách tiến trình trong ngày cho SystemTaskQueueDialog
-     * (ưu tiên queued/running lên đầu, tôn trọng cờ visibleInPanel của Adapter).
+     * CHỨC NĂNG: Trả danh sách tiến trình cho SystemTaskQueueDialog:
+     * - Tab `ai` / `normal`: hiển thị các task trong ngày + task đang chạy.
+     * - Tab `ai_learning`: hiển thị mọi task `queued`, `running`, `failed`
+     *   (không giới hạn ngày để lỗi không biến mất qua 00:00) và tự ẩn task
+     *   đã `completed` hoặc `cancelled`.
      * =====================================================================
-     * INPUT: không. OUTPUT: JsonResponse {items, active_count, day_key}.
+     * INPUT: không. OUTPUT: JsonResponse {items, active_count, failed_learning_count, day_key}.
      * SIDE EFFECT: không.
      */
     public function active(): JsonResponse
     {
         $timezone = (string) config('taskcenter.timezone', 'Asia/Ho_Chi_Minh');
         $limit = max(1, (int) config('taskcenter.dialog.limit', 50));
+        $startOfDayUtc = now($timezone)->startOfDay()->utc();
 
-        $items = SystemTaskRun::popupToday($timezone)
-            ->orderByRaw("CASE WHEN status IN ('running', 'queued') THEN 0 ELSE 1 END ASC")
-            ->latest('created_at')
-            ->limit($limit)
-            ->get()
-            ->filter(function (SystemTaskRun $t): bool {
-                $adapter = $this->adapters->resolve($t->module, $t->task_type);
-
-                return $adapter === null || $adapter->visibleInPanel();
+        $candidates = SystemTaskRun::query()
+            ->where(function ($sub) use ($startOfDayUtc) {
+                $sub->whereIn('status', [
+                    SystemTaskRun::STATUS_QUEUED,
+                    SystemTaskRun::STATUS_RUNNING,
+                    SystemTaskRun::STATUS_FAILED,
+                ])
+                    ->orWhere('created_at', '>=', $startOfDayUtc);
             })
+            ->orderByRaw("CASE WHEN status IN ('running', 'queued') THEN 0 WHEN status = 'failed' THEN 1 ELSE 2 END ASC")
+            ->latest('created_at')
+            ->limit($limit * 3)
+            ->get();
+
+        $items = $candidates
+            ->filter(function (SystemTaskRun $t) use ($startOfDayUtc): bool {
+                $adapter = $this->adapters->resolve($t->module, $t->task_type);
+                if ($adapter !== null && ! $adapter->visibleInPanel()) {
+                    return false;
+                }
+
+                $category = $this->resolveCategory($t);
+                if ($category === TaskRunAdapterContract::CATEGORY_AI_LEARNING) {
+                    return in_array($t->status, [
+                        SystemTaskRun::STATUS_QUEUED,
+                        SystemTaskRun::STATUS_RUNNING,
+                        SystemTaskRun::STATUS_FAILED,
+                    ], true);
+                }
+
+                return in_array($t->status, [
+                    SystemTaskRun::STATUS_QUEUED,
+                    SystemTaskRun::STATUS_RUNNING,
+                ], true) || ($t->created_at !== null && $t->created_at->greaterThanOrEqualTo($startOfDayUtc));
+            })
+            ->take($limit)
             ->map(fn (SystemTaskRun $t) => $this->serialize($t))
             ->values();
 
@@ -113,9 +145,13 @@ class TaskRunController extends Controller
             SystemTaskRun::STATUS_RUNNING,
         ])->count();
 
+        $failedLearningCount = $items->filter(static fn (array $item): bool => ($item['category'] ?? null) === TaskRunAdapterContract::CATEGORY_AI_LEARNING
+            && ($item['status'] ?? null) === SystemTaskRun::STATUS_FAILED)->count();
+
         return BaseResponse::success([
             'items' => $items,
             'active_count' => $activeCount,
+            'failed_learning_count' => $failedLearningCount,
             'day_key' => now($timezone)->format('Y-m-d'),
         ]);
     }
@@ -211,6 +247,33 @@ class TaskRunController extends Controller
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Chạy lại thủ công một tiến trình đang ở trạng thái `failed`
+     * thông qua `RetryableTaskAdapterContract::retry()`.
+     * =====================================================================
+     * INPUT: string $id.
+     * OUTPUT: JsonResponse 200, 409 Conflict (không phải failed) hoặc 422 (adapter không hỗ trợ).
+     * SIDE EFFECT: reset trạng thái sang `queued` và dispatch lại Job qua Adapter.
+     */
+    public function retry(string $id): JsonResponse
+    {
+        $task = $this->tracker->get($id);
+
+        if ($task->status !== SystemTaskRun::STATUS_FAILED) {
+            return BaseResponse::error('Chỉ có thể chạy lại tác vụ đang ở trạng thái thất bại', 409);
+        }
+
+        $adapter = $this->adapters->resolve($task->module, $task->task_type);
+        if (! $adapter instanceof RetryableTaskAdapterContract) {
+            return BaseResponse::error('Loại tác vụ này không hỗ trợ chạy lại thủ công', 422);
+        }
+
+        $retried = $adapter->retry($task);
+
+        return BaseResponse::success($this->serialize($retried), 'Đã đưa tác vụ vào hàng đợi chạy lại');
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Trả danh mục toàn bộ các Adapter đã đăng ký trong hệ thống.
      * =====================================================================
      * INPUT: không. OUTPUT: JsonResponse. SIDE EFFECT: không.
@@ -258,16 +321,22 @@ class TaskRunController extends Controller
      */
     private function resolveCategory(SystemTaskRun $t): string
     {
+        $validCategories = [
+            TaskRunAdapterContract::CATEGORY_AI,
+            TaskRunAdapterContract::CATEGORY_AI_LEARNING,
+            TaskRunAdapterContract::CATEGORY_NORMAL,
+        ];
+
         $meta = is_array($t->meta_json) ? $t->meta_json : [];
-        if (isset($meta['task_category']) && in_array($meta['task_category'], ['ai', 'normal'], true)) {
+        if (isset($meta['task_category']) && in_array($meta['task_category'], $validCategories, true)) {
             return $meta['task_category'];
         }
         if (array_key_exists('is_ai', $meta)) {
-            return $meta['is_ai'] ? 'ai' : 'normal';
+            return $meta['is_ai'] ? TaskRunAdapterContract::CATEGORY_AI : TaskRunAdapterContract::CATEGORY_NORMAL;
         }
 
         $adapterCategory = $this->adapters->resolve($t->module, $t->task_type)?->category();
-        if (in_array($adapterCategory, ['ai', 'normal'], true)) {
+        if (in_array($adapterCategory, $validCategories, true)) {
             return $adapterCategory;
         }
 

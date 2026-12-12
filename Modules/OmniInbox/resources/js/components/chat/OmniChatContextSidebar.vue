@@ -28,6 +28,7 @@ import { nextTick, ref, watch } from 'vue'
 import { useOmniChatContextMedia } from '../../composables/useOmniChatContextMedia'
 import OmniChatMediaPreviewDialog from '../dialogs/OmniChatMediaPreviewDialog.vue'
 import OmniChatContextInfoTab from '../tabs/OmniChatContextInfoTab.vue'
+import OmniChatContextLearningTab from '../tabs/OmniChatContextLearningTab.vue'
 import OmniChatContextMediaTab from '../tabs/OmniChatContextMediaTab.vue'
 import OmniChatContextMembersTab from '../tabs/OmniChatContextMembersTab.vue'
 
@@ -89,6 +90,26 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  qaExamples: {
+    type: Array,
+    default: () => [],
+  },
+  qaCounts: {
+    type: Object,
+    default: () => ({ all: 0, pending: 0, approved: 0 }),
+  },
+  qaLoading: {
+    type: Boolean,
+    default: false,
+  },
+  qaDistilling: {
+    type: Boolean,
+    default: false,
+  },
+  qaBusyId: {
+    type: Number,
+    default: null,
+  },
   groupMembers: {
     type: Object,
     default: () => ({ group: null, members: [], total: 0, source: 'idle' }),
@@ -140,11 +161,19 @@ const emit = defineEmits([
   'openMediaPicker',
   'sendMedia',
   'saveInboundMedia',
+  'refreshQa',
+  'distillQa',
+  'createQa',
+  'updateQa',
+  'approveQa',
+  'unapproveQa',
+  'deleteQa',
 ])
 
 const rightMainTab = ref('info')
 const infoTabRef = ref(null)
 const mediaTabRef = ref(null)
+const learningTabRef = ref(null)
 const membersTabRef = ref(null)
 
 const {
@@ -167,6 +196,7 @@ watch(
     props.conversation?.id,
     props.conversation?.isGroup,
     props.mediaItems.length,
+    props.qaExamples.length,
     props.groupMembers?.members?.length || 0,
   ],
   async ([, , newConvId, newIsGroup], [, , oldConvId]) => {
@@ -175,12 +205,14 @@ watch(
 
     if (newConvId !== oldConvId) {
       infoTabRef.value?.resetTransientForms?.()
+      learningTabRef.value?.resetTransientForms?.()
       resetMediaUiState()
     }
 
     await nextTick()
     infoTabRef.value?.updateScroll?.()
     mediaTabRef.value?.updateScroll?.()
+    learningTabRef.value?.updateScroll?.()
     membersTabRef.value?.updateScroll?.()
   },
 )
@@ -193,10 +225,11 @@ watch(
     class="omni-chat-col d-flex flex-column"
   >
     <template v-if="conversation">
-      <!-- 2 Tab cố định ở đầu cột phải: Thông tin chat | Media hội thoại -->
+      <!-- Các Tab cố định ở đầu cột phải: Thông tin | Media | AI Học | Thành viên (nhóm) -->
       <VTabs
         v-model="rightMainTab"
         color="primary"
+        show-arrows
         class="omni-right-tabs flex-shrink-0 border-b"
       >
         <VTab value="info">
@@ -223,6 +256,24 @@ watch(
             class="ms-2"
           >
             {{ mediaCounts.all }}
+          </VChip>
+        </VTab>
+        <VTab value="learning">
+          <VIcon
+            icon="tabler-brain"
+            size="18"
+            class="me-2"
+          />
+          AI Học
+          <VChip
+            v-if="Number(qaCounts?.pending || 0) > 0 || Number(qaCounts?.all || 0) > 0"
+            size="x-small"
+            :color="Number(qaCounts?.pending || 0) > 0 ? 'warning' : (rightMainTab === 'learning' ? 'primary' : 'secondary')"
+            :variant="Number(qaCounts?.pending || 0) > 0 ? 'flat' : 'tonal'"
+            label
+            class="ms-2"
+          >
+            {{ Number(qaCounts?.pending || 0) > 0 ? qaCounts.pending : qaCounts.all }}
           </VChip>
         </VTab>
         <VTab
@@ -308,6 +359,27 @@ watch(
         </VWindowItem>
 
         <VWindowItem
+          value="learning"
+          class="omni-right-window-item"
+        >
+          <OmniChatContextLearningTab
+            ref="learningTabRef"
+            :items="qaExamples"
+            :counts="qaCounts"
+            :loading="qaLoading"
+            :distilling="qaDistilling"
+            :busy-id="qaBusyId"
+            @distill="emit('distillQa')"
+            @refresh="emit('refreshQa')"
+            @create-example="val => emit('createQa', val)"
+            @update-example="val => emit('updateQa', val)"
+            @approve-example="val => emit('approveQa', val)"
+            @unapprove-example="val => emit('unapproveQa', val)"
+            @delete-example="val => emit('deleteQa', val)"
+          />
+        </VWindowItem>
+
+        <VWindowItem
           v-if="conversation?.isGroup"
           value="members"
           class="omni-right-window-item"
@@ -347,8 +419,10 @@ watch(
 }
 
 .omni-right-tabs :deep(.v-tab) {
-  flex: 1 1 0%;
+  flex: 1 0 auto;
   max-inline-size: none;
+  min-inline-size: fit-content;
+  padding-inline: 12px;
 }
 
 .omni-right-window {

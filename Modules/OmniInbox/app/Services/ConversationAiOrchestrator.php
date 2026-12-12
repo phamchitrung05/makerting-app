@@ -19,6 +19,9 @@ use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
+use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
+use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
+use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
@@ -38,7 +41,6 @@ use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\VisualStyle\Models\VisualStyle;
-use Modules\VisualStyle\Services\VisualStyleSnapshotService;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
 use Modules\WritingStyle\DTOs\WritingProfileSnapshotDto;
 use Modules\WritingStyle\Models\WritingProfile;
@@ -80,9 +82,10 @@ use Throwable;
 class ConversationAiOrchestrator
 {
     /**
-     * CHỨC NĂNG: Khởi tạo orchestrator với các service cấu hình, driver và AiAgentStudio.
+     * CHỨC NĂNG: Khởi tạo orchestrator với các service cấu hình, driver, AiAgentStudio và tầng Ai\Memory.
      * INPUT: OmniInboxConfigService, InboxDriverManager, AgentStudioRunner, AgentPresetRegistry,
-     *        AgentPresetSyncService, AgentSkillRegistryContract, AgentSkillSyncService.
+     *        AgentPresetSyncService, AgentSkillRegistryContract, AgentSkillSyncService,
+     *        ConversationWindowMemory, ConversationInsightMemory, AgentMemoryAssembler.
      * OUTPUT: instance ConversationAiOrchestrator.
      */
     public function __construct(
@@ -93,8 +96,9 @@ class ConversationAiOrchestrator
         protected readonly AgentPresetSyncService $presetSync,
         protected readonly AgentSkillRegistryContract $skillRegistry,
         protected readonly AgentSkillSyncService $skillSync,
-        protected readonly ConversationSeenWatermarkService $seenWatermark,
-        protected readonly ConversationWorkChecklistService $workChecklist,
+        protected readonly ConversationWindowMemory $windowMemory,
+        protected readonly ConversationInsightMemory $insightMemory,
+        protected readonly AgentMemoryAssembler $memoryAssembler,
     ) {}
 
     /**
@@ -526,8 +530,7 @@ class ConversationAiOrchestrator
     }
 
     /**
-     * CHỨC NĂNG: Tách lịch sử tin nhắn gần đây thành 2 vùng `[ĐÃ XEM TRƯỚC ĐÓ]` và
-     * `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` dựa theo dấu kẹp `staff_last_seen_message_id`.
+     * CHỨC NĂNG: Ủy quyền cho `ConversationWindowMemory::resolve()` tách lịch sử thành 2 vùng trước/sau dấu kẹp.
      * INPUT: InboxConversation $conversation.
      * OUTPUT: array{seen: Collection, unseen: Collection, all: Collection, meta: array<string, mixed>}.
      *
@@ -535,50 +538,11 @@ class ConversationAiOrchestrator
      */
     protected function resolveOfflineWindow(InboxConversation $conversation): array
     {
-        $historyLimit = $this->config->maxHistoryMessages();
-        $messages = $conversation->messages()
-            ->reorder()
-            ->orderByDesc('id')
-            ->limit($historyLimit)
-            ->get()
-            ->reverse()
-            ->values();
-
-        $checkpointId = $this->seenWatermark->resolveEffectiveCheckpointId($conversation);
-
-        if ($checkpointId !== null) {
-            $seen = $messages->filter(static fn (InboxMessage $m): bool => (int) $m->id <= $checkpointId)->values();
-            $unseen = $messages->filter(static fn (InboxMessage $m): bool => (int) $m->id > $checkpointId)->values();
-        } else {
-            $seen = collect();
-            $unseen = $messages->values();
-        }
-
-        $firstUnseen = $unseen->first();
-        $lastUnseen = $unseen->last();
-
-        return [
-            'seen'   => $seen,
-            'unseen' => $unseen,
-            'all'    => $messages,
-            'meta'   => [
-                'checkpoint_message_id'  => $checkpointId,
-                'window_from_message_id' => $firstUnseen?->id !== null ? (int) $firstUnseen->id : null,
-                'window_to_message_id'   => $lastUnseen?->id !== null ? (int) $lastUnseen->id : null,
-                'window_from_at'         => $firstUnseen?->sent_at?->toIso8601String(),
-                'window_to_at'           => $lastUnseen?->sent_at?->toIso8601String(),
-                'delta_messages_count'   => $unseen->count(),
-                'customer_delta_count'   => $unseen->where('direction', MessageDirection::Inbound->value)->count(),
-                'ai_delta_count'         => $unseen->where('sender_type', MessageSenderType::AiAuto->value)->count(),
-            ],
-        ];
+        return $this->windowMemory->resolve($conversation);
     }
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Tổng hợp prompt 6 phần đưa vào `AgentStudioRunner` (kèm phân vùng
-     * trước/sau dấu kẹp đã xem và trạng thái Bộ sườn Công việc 3 chặng).
-     * =====================================================================
+     * CHỨC NĂNG: Ủy quyền cho `AgentMemoryAssembler::buildPrompt()` tổng hợp prompt 6 phần cho Agent.
      *
      * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
      */
@@ -592,192 +556,16 @@ class ConversationAiOrchestrator
         bool $analysisOnly = false,
         ?WritingProfileSnapshotDto $writingSnapshot = null,
     ): string {
-        $seenMessages = $windowBundle['seen'];
-        $unseenMessages = $windowBundle['unseen'];
-        $windowMeta = $windowBundle['meta'];
-        $sections = [];
-
-        $isGroup = $conversation->thread_type === 'group';
-        $contact = $conversation->contact;
-        $infoLines = [
-            '## 1. THÔNG TIN HỘI THOẠI & KHÁCH HÀNG',
-            "- ID hội thoại OmniInbox: {$conversation->id}",
-            "- Kênh: {$channel->name} ({$channel->platform})",
-            '- Loại hội thoại: ' . ($isGroup ? 'Nhóm chat 3 bên (Chủ shop + Trợ lý AI + Khách hàng)' : 'Chat trực tiếp 1-1'),
-            '- Khách hàng: ' . ($contact?->display_name ?? 'Khách'),
-            '- SĐT: ' . ($contact?->phone ?: 'Chưa có') . ' | Email: ' . ($contact?->email ?: 'Chưa có'),
-            '- Địa chỉ: ' . ($contact?->address ?: 'Chưa có'),
-            '- Ghi chú CRM: ' . ($contact?->notes ?: 'Không có'),
-            '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ];
-        if ($isGroup) {
-            $infoLines[] = '- Quy tắc Nhóm 3 bên: Tuyệt đối tuân thủ mức giá, chiết khấu, thời hạn và cam kết mà [Chủ shop - ...] đã chốt trước đó trong nhóm; xưng hô đúng vai Trợ lý của shop và không hỏi lại thông tin Chủ shop đã giải quyết.';
-        }
-        $sections[] = implode("\n", $infoLines);
-
-        $instructionLines = [];
-        if ($globalNotes = $this->config->globalSalesInstructions()) {
-            $instructionLines[] = $globalNotes;
-        }
-
-        $specialCases = $this->config->specialCaseScenarios();
-        if ($specialCases !== []) {
-            $instructionLines[] = '### Tình huống đặc biệt (áp dụng khi đúng ngữ cảnh hội thoại)';
-            foreach ($specialCases as $case) {
-                $cond = $case['condition'] !== '' ? " (Khi: {$case['condition']})" : '';
-                $instructionLines[] = "- **{$case['title']}**{$cond}: Dựa theo hướng dẫn sau để diễn đạt linh hoạt cho khớp văn phong: \"{$case['guidance']}\"";
-            }
-        }
-
-        if ($instructionLines !== []) {
-            $sections[] = "## 2. CHỈ DẪN BÁN HÀNG CHUNG & KỊCH BẢN ĐẶC BIỆT\n" . implode("\n", $instructionLines);
-        }
-
-        if ($writingProfile !== null) {
-            try {
-                $snapshot = $writingSnapshot ?? app(WritingProfileSnapshotService::class)->snapshot($writingProfile);
-                $voiceLines = [
-                    "## 3. HỒ SƠ GIỌNG VĂN ÁP DỤNG (WritingStyle #{$writingProfile->id}: {$writingProfile->name})",
-                    $snapshot->compiledSystemPrompt,
-                ];
-                if ($snapshot->styleAnchors !== []) {
-                    $anchorExcerpts = array_map(
-                        static fn (array $a): string => '- [' . ($a['role'] ?: 'mẫu') . '] ' . ($a['excerpt'] ?? ''),
-                        array_slice($snapshot->styleAnchors, 0, 3)
-                    );
-                    $voiceLines[] = "Đoạn neo nhịp điệu (chỉ học nhịp, KHÔNG chép nguyên văn):\n" . implode("\n", $anchorExcerpts);
-                }
-                if ($snapshot->sourceSpecificItems !== []) {
-                    $voiceLines[] = 'Dữ kiện riêng bài mẫu (KHÔNG được lặp lại): ' . implode(', ', $snapshot->sourceSpecificItems);
-                }
-                $sections[] = implode("\n\n", $voiceLines);
-            } catch (Throwable) {
-                $sections[] = "## 3. WRITING PROFILE\n- writing_profile_id: {$writingProfile->id} ({$writingProfile->name})";
-            }
-        }
-
-        if ($visualStyle !== null) {
-            try {
-                $vSnap = app(VisualStyleSnapshotService::class)->snapshot($visualStyle);
-                $sections[] = implode("\n", [
-                    "## 4. PHONG CÁCH HÌNH ẢNH MẶC ĐỊNH (VisualStyle #{$visualStyle->id}: {$visualStyle->name})",
-                    '- Trạng thái cho phép AI tự sinh ảnh mockup (`ai_auto_generate_image`): ' . ($autoImageAllowed ? 'CÓ' : 'KHÔNG'),
-                    '- Reference Media ID: ' . ($vSnap->referenceMediaId ?? 'Không có'),
-                    '- Tóm tắt DNA hình ảnh: ' . json_encode($vSnap->dnaJson, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                ]);
-            } catch (Throwable) {
-                $sections[] = "## 4. VISUAL STYLE\n- visual_style_id: {$visualStyle->id} ({$visualStyle->name}) | ai_auto_generate_image: " . ($autoImageAllowed ? 'CÓ' : 'KHÔNG');
-            }
-        } else {
-            $sections[] = "## 4. HÌNH ẢNH MOCKUP\n- ai_auto_generate_image: " . ($autoImageAllowed ? 'CÓ (chưa chỉ định Visual Style mặc định)' : 'KHÔNG');
-        }
-
-        $sections[] = "## 5. BỘ SƯỜN CÔNG VIỆC 3 CHẶNG CỦA HỘI THOẠI\n" . $this->workChecklist->formatForPrompt($conversation);
-
-        $transcriptLines = ['## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY (PHÂN VÙNG THEO MỐC ĐÃ XEM CỦA NHÂN VIÊN)'];
-        if ($seenMessages->isEmpty() && $unseenMessages->isEmpty()) {
-            $transcriptLines[] = '(Chưa có tin nhắn nào)';
-        } else {
-            if ($seenMessages->isNotEmpty()) {
-                $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
-                foreach ($seenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup);
-                }
-            }
-
-            if ($unseenMessages->isNotEmpty()) {
-                $fromLabel = $unseenMessages->first()?->sent_at?->format('H:i') ?? '';
-                $toLabel = $unseenMessages->last()?->sent_at?->format('H:i') ?? '';
-                $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
-                $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
-                foreach ($unseenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup);
-                }
-            } else {
-                $seenAtLabel = $conversation->staff_last_seen_at ? $conversation->staff_last_seen_at->format('d/m H:i') : 'lần xem gần nhất';
-                $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]\n(Không có tin nhắn mới kể từ {$seenAtLabel})";
-            }
-        }
-        $sections[] = implode("\n", $transcriptLines);
-
-        $groupContactGuard = $isGroup
-            ? ' Trong nhóm chat nhiều người, CHỈ cập nhật SĐT/liên hệ từ tin nhắn hoặc danh thiếp (`Danh thiếp liên hệ Zalo` có kèm `(SĐT: ...)`) do chính Khách hàng gửi; tuyệt đối KHÔNG lấy SĐT từ danh thiếp hay chữ ký của Chủ shop (`Chủ shop (Zalo)`) hoặc Nhân viên.'
-            : '';
-
-        $updateContactHint = class_exists(UpdateContactInfoTool::class)
-            ? ' Nếu khách có nhắn hoặc cập nhật SĐT, gửi danh thiếp có kèm SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.' . $groupContactGuard
-            : '';
-
-        if ($analysisOnly) {
-            $sections[] = "## YÊU CẦU (CHẾ ĐỘ CHỈ PHÂN TÍCH — analysis_only)\n"
-                . "Chỉ phân tích hội thoại cho AI Assistant, KHÔNG soạn tin gửi khách (`reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.{$updateContactHint}\n"
-                . "- `summary`: tóm tắt cô đọng 2-4 câu phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` (nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại và ghi rõ chưa có tin mới).\n"
-                . "- `stage_updates`: đánh giá đúng 3 chặng (`collect_customer_info`, `consult_and_close`, `after_sales_care`).\n"
-                . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng đang cần hoàn thành tiếp theo.";
-        } else {
-            $isFirstOutboundReply = ! $conversation->messages()
-                ->where('direction', MessageDirection::Outbound->value)
-                ->exists();
-            $firstGreeting = $this->config->firstReplyGreeting($channel);
-
-            $greetingHint = '';
-            if ($firstGreeting !== null) {
-                $greetingHint = $isFirstOutboundReply
-                    ? " Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\", sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
-                    : ' Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
-            }
-
-            $latestMsg = $windowBundle['all']->last();
-            $latestPayload = $latestMsg instanceof InboxMessage && is_array($latestMsg->platform_payload_json)
-                ? $latestMsg->platform_payload_json
-                : [];
-            $ownerSummonHint = $isGroup && (($latestPayload['sender_role'] ?? null) === 'owner')
-                ? ' Lưu ý: tin mới nhất là Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm — hãy trả lời thẳng cho khách hàng trong nhóm theo yêu cầu của Chủ shop và câu hỏi của khách trước đó (không chỉ đáp "dạ vâng" với Chủ shop).'
-                : '';
-
-            $sections[] = "## YÊU CẦU\n"
-                . "Hãy trả về JSON chuẩn theo schema gồm `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
-                . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$ownerSummonHint}{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
-                . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
-                . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
-                . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng còn thiếu trong Bộ sườn 3 chặng.";
-        }
-
-        return implode("\n\n", $sections);
-    }
-
-    /**
-     * CHỨC NĂNG: Định dạng 1 dòng lịch sử tin nhắn (kèm vai trò người gửi trong Nhóm & đính kèm/sticker).
-     * INPUT: InboxMessage $m, bool $isGroup. OUTPUT: string.
-     */
-    protected function formatTranscriptLine(InboxMessage $m, bool $isGroup = false): string
-    {
-        $payload = is_array($m->platform_payload_json) ? $m->platform_payload_json : [];
-        $senderRole = trim((string) ($payload['sender_role'] ?? ''));
-        $senderName = trim((string) ($payload['sender_name'] ?? ''));
-
-        if ($m->direction === MessageDirection::Inbound->value) {
-            $role = ($isGroup && $senderName !== '') ? "Khách - {$senderName}" : 'Khách';
-        } elseif ($m->direction === MessageDirection::Outbound->value) {
-            if ($m->sender_type === MessageSenderType::AiAuto->value || $senderRole === 'assistant') {
-                $role = $isGroup ? 'Trợ lý AI' : 'AI';
-            } elseif ($senderRole === 'owner') {
-                $role = $senderName !== '' ? "Chủ shop - {$senderName}" : 'Chủ shop';
-            } else {
-                $role = ($isGroup && $senderName !== '') ? "Nhân viên - {$senderName}" : 'Nhân viên';
-            }
-        } else {
-            $role = (string) $m->direction;
-        }
-
-        $time = $m->sent_at ? $m->sent_at->format('d/m H:i') : '';
-        $body = trim((string) $m->content);
-        $attSummary = $this->summarizeMessageAttachments($m);
-        if ($attSummary !== '') {
-            $body = $body !== '' ? "{$body} {$attSummary}" : $attSummary;
-        }
-
-        return "- [{$time}] {$role}: {$body}";
+        return $this->memoryAssembler->buildPrompt(
+            channel: $channel,
+            conversation: $conversation,
+            writingProfile: $writingProfile,
+            visualStyle: $visualStyle,
+            autoImageAllowed: $autoImageAllowed,
+            windowBundle: $windowBundle,
+            analysisOnly: $analysisOnly,
+            writingSnapshot: $writingSnapshot,
+        );
     }
 
     /**
@@ -906,7 +694,7 @@ class ConversationAiOrchestrator
     }
 
     /**
-     * CHỨC NĂNG: Dựng mảng cột `ai_insights_json` & `work_checklist_json` để lưu đồng thời xuống DB.
+     * CHỨC NĂNG: Ủy quyền cho `ConversationInsightMemory::buildPersistenceAttributes()` dựng mảng cột lưu DB.
      *
      * @param  array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array<string, string>>, structured: bool}  $parsed
      * @param  array<string, mixed>  $windowMeta
@@ -918,121 +706,12 @@ class ConversationAiOrchestrator
         array $windowMeta,
         AgentRunResultDto $result,
     ): array {
-        $updates = [];
-
-        if ($parsed['summary'] !== '' || $parsed['next_actions'] !== []) {
-            $updates['ai_insights_json'] = [
-                'summary'                => $parsed['summary'],
-                'next_actions'           => $parsed['next_actions'],
-                'checkpoint_message_id'  => $windowMeta['checkpoint_message_id'] ?? null,
-                'window_from_message_id' => $windowMeta['window_from_message_id'] ?? null,
-                'window_to_message_id'   => $windowMeta['window_to_message_id'] ?? null,
-                'window_from_at'         => $windowMeta['window_from_at'] ?? null,
-                'window_to_at'           => $windowMeta['window_to_at'] ?? null,
-                'delta_messages_count'   => (int) ($windowMeta['delta_messages_count'] ?? 0),
-                'customer_delta_count'   => (int) ($windowMeta['customer_delta_count'] ?? 0),
-                'ai_delta_count'         => (int) ($windowMeta['ai_delta_count'] ?? 0),
-                'updated_at'             => now()->toIso8601String(),
-                'execution_id'           => $result->executionId,
-                'ai_run_id'              => $result->aiRunId,
-            ];
-        }
-
-        if ($parsed['stage_updates'] !== []) {
-            $updates['work_checklist_json'] = $this->workChecklist->mergeAiStageUpdates(
-                $conversation,
-                $parsed['stage_updates'],
-            );
-        }
-
-        return $updates;
-    }
-
-    /**
-     * CHỨC NĂNG: Tóm tắt đính kèm trong lịch sử chat theo đúng loại (Sticker / Hình ảnh / Tệp)
-     * để AI không nhầm Sticker biểu cảm thành ảnh mẫu sản phẩm khách gửi.
-     * INPUT: InboxMessage $message. OUTPUT: string.
-     */
-    protected function summarizeMessageAttachments(InboxMessage $message): string
-    {
-        $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
-        $isInbound = $message->direction === MessageDirection::Inbound->value;
-
-        $stickerCount = 0;
-        $seenStickers = [];
-        $imageCount = 0;
-        $fileCount = 0;
-        $contactCards = [];
-
-        foreach ($attachments as $att) {
-            if (! is_array($att)) {
-                continue;
-            }
-
-            $type = strtolower((string) ($att['type'] ?? ''));
-            $isSticker = $type === MessageType::Sticker->value
-                || ! empty($att['sticker_id'])
-                || $message->message_type === MessageType::Sticker->value;
-
-            if ($isSticker) {
-                $key = ! empty($att['sticker_id'])
-                    ? 'id:' . (string) $att['sticker_id']
-                    : (! empty($att['url']) ? 'url:' . (string) $att['url'] : 'idx:' . $stickerCount);
-                if (! isset($seenStickers[$key])) {
-                    $seenStickers[$key] = true;
-                    $stickerCount++;
-                }
-
-                continue;
-            }
-
-            $attUrl = strtolower(trim((string) ($att['url'] ?? '')));
-            $attTitle = trim((string) ($att['title'] ?? ''));
-            $isContactCard = $type === 'contact_card'
-                || ($attUrl === 'https://zaloapp.com' && $attTitle !== '');
-
-            if ($isContactCard) {
-                $cardLabel = $attTitle !== '' ? $attTitle : trim((string) ($message->content ?? 'Danh thiếp Zalo'));
-                $phone = trim((string) ($att['phone'] ?? ''));
-                $contactCards[] = $phone !== '' ? "{$cardLabel} (SĐT: {$phone})" : $cardLabel;
-            } elseif ($type === MessageType::Image->value || $type === 'gif') {
-                $imageCount++;
-            } else {
-                $fileCount++;
-            }
-        }
-
-        if ($stickerCount === 0 && $imageCount === 0 && $fileCount === 0 && $contactCards === []) {
-            if ($message->message_type === MessageType::Sticker->value) {
-                $stickerCount = 1;
-            } elseif ($message->message_type === MessageType::Image->value) {
-                $imageCount = 1;
-            } elseif ($message->message_type === MessageType::File->value) {
-                $fileCount = 1;
-            }
-        }
-
-        $parts = [];
-        foreach ($contactCards as $cardLabel) {
-            $parts[] = $isInbound
-                ? "[Khách gửi Danh thiếp liên hệ Zalo: {$cardLabel} — KHÔNG phải tệp thiết kế hay logo]"
-                : "[Đã gửi Danh thiếp liên hệ Zalo: {$cardLabel}]";
-        }
-        if ($stickerCount > 0) {
-            $parts[] = $isInbound
-                ? '[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]'
-                : '[Đã gửi Sticker]';
-        }
-        if ($imageCount > 0) {
-            $parts[] = $isInbound
-                ? "[Khách gửi {$imageCount} hình ảnh]"
-                : "[Đính kèm {$imageCount} hình ảnh]";
-        }
-        if ($fileCount > 0) {
-            $parts[] = "[Đính kèm {$fileCount} tệp tin]";
-        }
-
-        return implode(' ', $parts);
+        return $this->insightMemory->buildPersistenceAttributes(
+            conversation: $conversation,
+            parsed: $parsed,
+            windowMeta: $windowMeta,
+            result: $result,
+        );
     }
 
     /**

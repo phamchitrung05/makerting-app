@@ -8,6 +8,7 @@ use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Events\InboundMessageReceived;
 use Modules\OmniInbox\Events\OutboundMessageSent;
 use Modules\OmniInbox\Listeners\BroadcastOmniInboxRealtime;
+use Modules\OmniInbox\Listeners\ScheduleConversationLearning;
 use Modules\OmniInbox\Listeners\ScheduleInboundAiDebounce;
 
 /**
@@ -35,12 +36,14 @@ class EventServiceProvider extends ServiceProvider
         ],
         OutboundMessageSent::class => [
             BroadcastOmniInboxRealtime::class,
+            ScheduleConversationLearning::class,
         ],
         ConversationEscalated::class => [
             BroadcastOmniInboxRealtime::class,
         ],
         ConversationUpdated::class => [
             BroadcastOmniInboxRealtime::class,
+            ScheduleConversationLearning::class,
         ],
     ];
 

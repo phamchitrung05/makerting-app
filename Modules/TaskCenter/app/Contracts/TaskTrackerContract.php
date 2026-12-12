@@ -23,6 +23,7 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - partial()        : kết thúc partial.
  * - fail()           : kết thúc failed + error_code/message.
  * - cancel()         : hủy task.
+ * - requeue()        : đưa task `failed` về `queued` để chạy lại thủ công.
  * - get()            : lấy task theo id.
  * INPUT/OUTPUT: điều khiển vòng đời system_task_runs.
  * =====================================================================
@@ -71,6 +72,12 @@ interface TaskTrackerContract
      * INPUT: task id. OUTPUT: SystemTaskRun.
      */
     public function cancel(string $id): SystemTaskRun;
+
+    /**
+     * CHỨC NĂNG: Đưa task thất bại về trạng thái `queued` (xóa lỗi cũ, tăng bộ đếm retry tay).
+     * INPUT: string $id, ?string $message, ?array $meta. OUTPUT: SystemTaskRun.
+     */
+    public function requeue(string $id, ?string $message = null, ?array $meta = null): SystemTaskRun;
 
     /**
      * CHỨC NĂNG: Lấy một task theo id.

@@ -31,6 +31,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
+import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import {
   CHAT_AI_NEXT_ACTIONS,
   CHAT_AI_SMART_REPLIES,
@@ -56,6 +57,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   const router = useRouter()
   const snackbar = useSnackbar()
   const store = useOmniInboxStore()
+  const taskCenterStore = useTaskCenterStore()
   const userData = useCookie('userData')
 
   const searchChat = ref('')
@@ -298,6 +300,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       const tasks = [
         store.fetchConversation(id, { ...opts, markSeen: shouldMarkSeen }),
         store.fetchConversationMedia(id, { silent: opts.silent, signal: opts.signal }),
+        store.fetchConversationQaExamples(id, { silent: opts.silent, signal: opts.signal }),
       ]
 
       if (targetIsGroup)
@@ -344,6 +347,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
         store.activeConversation = null
         store.resetConversationMedia()
         store.resetConversationMembers()
+        store.resetConversationQaExamples()
 
         return
       }
@@ -356,11 +360,17 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
           markSeen: false,
         })
       } else {
-        await store.fetchConversation(selectedConversationId.value, {
-          silent: true,
-          markSeen: false,
-          signal: activePollAbort?.signal,
-        })
+        await Promise.all([
+          store.fetchConversation(selectedConversationId.value, {
+            silent: true,
+            markSeen: false,
+            signal: activePollAbort?.signal,
+          }),
+          store.fetchConversationQaExamples(selectedConversationId.value, {
+            silent: true,
+            signal: activePollAbort?.signal,
+          }),
+        ])
       }
     } catch (err) {
       if (err?.name !== 'AbortError' && !silent)
@@ -373,8 +383,12 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       store.applyRealtimeEvent(payload)
 
       const eventConvId = payload?.message?.conversation_id || payload?.conversation?.id
-      if (eventConvId && Number(eventConvId) === Number(selectedConversationId.value))
+      const eventReason = payload?.meta?.reason || payload?.reason
+      if (eventConvId && Number(eventConvId) === Number(selectedConversationId.value)) {
         store.fetchConversationMedia(eventConvId, { silent: true }).catch(() => {})
+        if (eventReason === 'ai_learning_updated')
+          store.fetchConversationQaExamples(eventConvId, { silent: true }).catch(() => {})
+      }
     },
     onReconnect: () => {
       if (document.visibilityState === 'visible')
@@ -759,6 +773,93 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   }
 
+  async function refreshConversationQaExamples() {
+    if (!selectedConv.value)
+      return
+
+    try {
+      await store.fetchConversationQaExamples(selectedConv.value.id)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không tải được danh sách mẫu AI học.')
+    }
+  }
+
+  async function distillConversationQaExamples() {
+    const convId = selectedConv.value?.id
+    if (!convId || store.conversationQaDistilling)
+      return
+
+    try {
+      await store.distillConversationQaExamples(convId)
+      snackbar.success('Đã đưa hội thoại vào hàng đợi AI Tự Học (xem tiến trình ở bảng góc dưới phải).')
+      taskCenterStore.refresh()
+      taskCenterStore.startPolling(4000, false)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không đưa được hội thoại vào hàng đợi AI Tự Học.')
+    }
+  }
+
+  async function createConversationQaExample(payload) {
+    const convId = selectedConv.value?.id
+    if (!convId)
+      return
+
+    try {
+      await store.createConversationQaExample(convId, payload)
+      snackbar.success('Đã lưu và duyệt mẫu Q&A mới cho AI.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không lưu được mẫu Q&A mới.')
+    }
+  }
+
+  async function updateConversationQaExample({ id, payload }) {
+    if (!id)
+      return
+
+    try {
+      await store.updateQaExample(id, payload)
+      snackbar.success('Đã cập nhật mẫu Q&A.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được mẫu Q&A.')
+    }
+  }
+
+  async function approveConversationQaExample(item) {
+    if (!item?.id)
+      return
+
+    try {
+      await store.approveQaExample(item.id)
+      snackbar.success('Đã duyệt mẫu Q&A cho AI sử dụng.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không duyệt được mẫu Q&A.')
+    }
+  }
+
+  async function unapproveConversationQaExample(item) {
+    if (!item?.id)
+      return
+
+    try {
+      await store.unapproveQaExample(item.id)
+      snackbar.success('Đã chuyển mẫu Q&A về trạng thái chờ duyệt.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không bỏ duyệt được mẫu Q&A.')
+    }
+  }
+
+  async function deleteConversationQaExample(item) {
+    if (!item?.id)
+      return
+
+    try {
+      await store.deleteQaExample(item.id)
+      snackbar.success('Đã xóa mẫu Q&A.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không xóa được mẫu Q&A.')
+    }
+  }
+
   watch(
     () => route.query.conversation_id,
     async newId => {
@@ -862,5 +963,12 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     onMediaPickerSelected,
     sendMediaFromTab,
     saveInboundMediaItem,
+    refreshConversationQaExamples,
+    distillConversationQaExamples,
+    createConversationQaExample,
+    updateConversationQaExample,
+    approveConversationQaExample,
+    unapproveConversationQaExample,
+    deleteConversationQaExample,
   }
 }

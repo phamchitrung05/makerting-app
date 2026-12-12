@@ -56,6 +56,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     return { group: null, members: [], total: 0, source: 'idle' }
   }
 
+  function emptyConversationQaExamples() {
+    return { items: [], counts: { all: 0, pending: 0, approved: 0 }, last_learned_message_id: null }
+  }
+
   const conversationsLoading = ref(false)
   const activeConversation = ref(null)
   const activeLoading = ref(false)
@@ -74,6 +78,12 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const activeMembersConversationId = ref(null)
   let membersRequestSeq = 0
   const conversationMembersLoading = ref(false)
+  const conversationQaExamples = ref(emptyConversationQaExamples())
+  const activeQaConversationId = ref(null)
+  let qaRequestSeq = 0
+  const conversationQaLoading = ref(false)
+  const conversationQaDistilling = ref(false)
+  const qaExampleBusyId = ref(null)
 
   function resetConversationMedia() {
     mediaRequestSeq++
@@ -85,6 +95,12 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     membersRequestSeq++
     activeMembersConversationId.value = null
     conversationMembers.value = emptyConversationMembers()
+  }
+
+  function resetConversationQaExamples() {
+    qaRequestSeq++
+    activeQaConversationId.value = null
+    conversationQaExamples.value = emptyConversationQaExamples()
   }
 
   /**
@@ -855,6 +871,158 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  function recomputeQaCounts(items) {
+    const list = Array.isArray(items) ? items : []
+    const approved = list.filter(i => Boolean(i.is_approved)).length
+
+    return {
+      all: list.length,
+      approved,
+      pending: list.length - approved,
+    }
+  }
+
+  async function fetchConversationQaExamples(conversationId, opts = {}) {
+    const targetId = Number(conversationId || 0)
+    if (!targetId) {
+      resetConversationQaExamples()
+
+      return conversationQaExamples.value
+    }
+
+    const switchingConversation = activeQaConversationId.value !== targetId
+
+    activeQaConversationId.value = targetId
+
+    const reqSeq = ++qaRequestSeq
+
+    if (switchingConversation)
+      conversationQaExamples.value = emptyConversationQaExamples()
+
+    if (!opts.silent)
+      conversationQaLoading.value = true
+
+    try {
+      const res = await omniInboxApi.listConversationQaExamples(targetId, { signal: opts.signal })
+      if (reqSeq === qaRequestSeq && activeQaConversationId.value === targetId) {
+        const items = Array.isArray(res?.items) ? res.items : []
+
+        conversationQaExamples.value = {
+          items,
+          counts: res?.counts || recomputeQaCounts(items),
+          last_learned_message_id: res?.last_learned_message_id ?? null,
+        }
+      }
+
+      return conversationQaExamples.value
+    } finally {
+      if (!opts.silent && reqSeq === qaRequestSeq)
+        conversationQaLoading.value = false
+    }
+  }
+
+  async function distillConversationQaExamples(conversationId, payload = {}) {
+    const targetId = Number(conversationId || 0)
+    if (!targetId)
+      return null
+
+    conversationQaDistilling.value = true
+    try {
+      return await omniInboxApi.distillConversationQaExamples(targetId, payload)
+    } finally {
+      conversationQaDistilling.value = false
+    }
+  }
+
+  async function createConversationQaExample(conversationId, payload) {
+    const targetId = Number(conversationId || 0)
+    const created = await omniInboxApi.createConversationQaExample(targetId, payload)
+    if (created?.id && (activeQaConversationId.value === targetId || activeConversation.value?.id === targetId)) {
+      const nextItems = [created, ...conversationQaExamples.value.items.filter(i => i.id !== created.id)]
+
+      conversationQaExamples.value = {
+        ...conversationQaExamples.value,
+        items: nextItems,
+        counts: recomputeQaCounts(nextItems),
+      }
+    }
+
+    return created
+  }
+
+  function upsertLocalQaExample(updated) {
+    if (!updated?.id)
+      return
+
+    const nextItems = conversationQaExamples.value.items.map(i => (i.id === updated.id ? updated : i))
+
+    conversationQaExamples.value = {
+      ...conversationQaExamples.value,
+      items: nextItems,
+      counts: recomputeQaCounts(nextItems),
+    }
+  }
+
+  async function updateQaExample(id, payload) {
+    qaExampleBusyId.value = Number(id)
+    try {
+      const updated = await omniInboxApi.updateQaExample(id, payload)
+
+      upsertLocalQaExample(updated)
+
+      return updated
+    } finally {
+      if (qaExampleBusyId.value === Number(id))
+        qaExampleBusyId.value = null
+    }
+  }
+
+  async function approveQaExample(id) {
+    qaExampleBusyId.value = Number(id)
+    try {
+      const updated = await omniInboxApi.approveQaExample(id)
+
+      upsertLocalQaExample(updated)
+
+      return updated
+    } finally {
+      if (qaExampleBusyId.value === Number(id))
+        qaExampleBusyId.value = null
+    }
+  }
+
+  async function unapproveQaExample(id) {
+    qaExampleBusyId.value = Number(id)
+    try {
+      const updated = await omniInboxApi.unapproveQaExample(id)
+
+      upsertLocalQaExample(updated)
+
+      return updated
+    } finally {
+      if (qaExampleBusyId.value === Number(id))
+        qaExampleBusyId.value = null
+    }
+  }
+
+  async function deleteQaExample(id) {
+    qaExampleBusyId.value = Number(id)
+    try {
+      await omniInboxApi.deleteQaExample(id)
+
+      const nextItems = conversationQaExamples.value.items.filter(i => Number(i.id) !== Number(id))
+
+      conversationQaExamples.value = {
+        ...conversationQaExamples.value,
+        items: nextItems,
+        counts: recomputeQaCounts(nextItems),
+      }
+    } finally {
+      if (qaExampleBusyId.value === Number(id))
+        qaExampleBusyId.value = null
+    }
+  }
+
   return {
     options,
     channels,
@@ -878,6 +1046,10 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     savingInboundMediaKey,
     conversationMembers,
     conversationMembersLoading,
+    conversationQaExamples,
+    conversationQaLoading,
+    conversationQaDistilling,
+    qaExampleBusyId,
     fetchOptions,
     fetchChannels,
     setSelectedChannelId,
@@ -911,6 +1083,14 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     resetConversationMedia,
     fetchConversationMembers,
     resetConversationMembers,
+    fetchConversationQaExamples,
+    resetConversationQaExamples,
+    distillConversationQaExamples,
+    createConversationQaExample,
+    updateQaExample,
+    approveQaExample,
+    unapproveQaExample,
+    deleteQaExample,
     attachConversationMedia,
     saveInboundConversationMedia,
     applyRealtimeEvent,

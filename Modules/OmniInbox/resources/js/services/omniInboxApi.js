@@ -368,4 +368,78 @@ export const omniInboxApi = {
       body: payload,
     })
   },
+
+  /**
+   * CHỨC NĂNG: Lấy danh sách mẫu Q&A AI đã lọc từ hội thoại hiện tại (cho tab AI Học).
+   * INPUT: conversationId (number), opts ({ signal?: AbortSignal }).
+   * OUTPUT: Promise<{ items: Array, counts: Object, last_learned_message_id: number|null }>.
+   */
+  listConversationQaExamples(conversationId, opts = {}) {
+    return $api(`${BASE}/conversations/${conversationId}/qa-examples`, {
+      signal: opts.signal,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Kích hoạt nút "Lọc bài học ngay" cho hội thoại đang mở.
+   * INPUT: conversationId (number), payload (Object). OUTPUT: Promise<{ task_run_id, status }>.
+   */
+  distillConversationQaExamples(conversationId, payload = {}) {
+    return $api(`${BASE}/conversations/${conversationId}/qa-examples/distill`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Lưu thủ công 1 mẫu Q&A cho AI từ hội thoại đang mở.
+   * INPUT: conversationId (number), payload (Object). OUTPUT: Promise<Object>.
+   */
+  createConversationQaExample(conversationId, payload) {
+    return $api(`${BASE}/conversations/${conversationId}/qa-examples`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Chỉnh sửa nhanh 1 mẫu Q&A (câu hỏi, câu trả lời, category, tags).
+   * INPUT: id (number), payload (Object). OUTPUT: Promise<Object>.
+   */
+  updateQaExample(id, payload) {
+    return $api(`${BASE}/qa-examples/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Duyệt mẫu Q&A để AI Agent sử dụng.
+   * INPUT: id (number). OUTPUT: Promise<Object>.
+   */
+  approveQaExample(id) {
+    return $api(`${BASE}/qa-examples/${id}/approve`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Bỏ duyệt mẫu Q&A về trạng thái chờ duyệt.
+   * INPUT: id (number). OUTPUT: Promise<Object>.
+   */
+  unapproveQaExample(id) {
+    return $api(`${BASE}/qa-examples/${id}/unapprove`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Xóa 1 mẫu Q&A khỏi danh sách học.
+   * INPUT: id (number). OUTPUT: Promise<{ id: number }>.
+   */
+  deleteQaExample(id) {
+    return $api(`${BASE}/qa-examples/${id}`, {
+      method: 'DELETE',
+    })
+  },
 }

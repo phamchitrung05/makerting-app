@@ -5,6 +5,7 @@ use Modules\OmniInbox\Http\Controllers\AiAssistController;
 use Modules\OmniInbox\Http\Controllers\ChannelQrSessionController;
 use Modules\OmniInbox\Http\Controllers\ConversationController;
 use Modules\OmniInbox\Http\Controllers\InboxChannelController;
+use Modules\OmniInbox\Http\Controllers\QaExampleController;
 use Modules\OmniInbox\Http\Controllers\WebhookController;
 
 /*
@@ -88,6 +89,20 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('conversations.media.index');
     Route::get('conversations/{conversation}/members', [ConversationController::class, 'members'])
         ->name('conversations.members');
+    Route::get('conversations/{conversation}/qa-examples', [QaExampleController::class, 'indexByConversation'])
+        ->name('conversations.qa-examples.index');
+    Route::post('conversations/{conversation}/qa-examples/distill', [QaExampleController::class, 'distillConversation'])
+        ->name('conversations.qa-examples.distill');
+    Route::post('conversations/{conversation}/qa-examples', [QaExampleController::class, 'storeForConversation'])
+        ->name('conversations.qa-examples.store');
+    Route::patch('qa-examples/{qaExample}', [QaExampleController::class, 'update'])
+        ->name('qa-examples.update');
+    Route::post('qa-examples/{qaExample}/approve', [QaExampleController::class, 'approve'])
+        ->name('qa-examples.approve');
+    Route::post('qa-examples/{qaExample}/unapprove', [QaExampleController::class, 'unapprove'])
+        ->name('qa-examples.unapprove');
+    Route::delete('qa-examples/{qaExample}', [QaExampleController::class, 'destroy'])
+        ->name('qa-examples.destroy');
     Route::post('conversations/{conversation}/media/attach', [ConversationController::class, 'attachMedia'])
         ->name('conversations.media.attach');
     Route::post('conversations/{conversation}/media/save-inbound', [ConversationController::class, 'saveInboundMedia'])

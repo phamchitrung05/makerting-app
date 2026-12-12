@@ -80,6 +80,13 @@ const {
   onMediaPickerSelected,
   sendMediaFromTab,
   saveInboundMediaItem,
+  refreshConversationQaExamples,
+  distillConversationQaExamples,
+  createConversationQaExample,
+  updateConversationQaExample,
+  approveConversationQaExample,
+  unapproveConversationQaExample,
+  deleteConversationQaExample,
 } = useOmniChatWorkspace({ mediaPickerRef })
 </script>
 
@@ -157,6 +164,11 @@ const {
             :media-items="store.conversationMedia.items"
             :media-counts="store.conversationMedia.counts"
             :media-loading="store.conversationMediaLoading"
+            :qa-examples="store.conversationQaExamples.items"
+            :qa-counts="store.conversationQaExamples.counts"
+            :qa-loading="store.conversationQaLoading"
+            :qa-distilling="store.conversationQaDistilling"
+            :qa-busy-id="store.qaExampleBusyId"
             :group-members="store.conversationMembers"
             :group-members-loading="store.conversationMembersLoading"
             :saving-media-key="store.savingInboundMediaKey"
@@ -181,6 +193,13 @@ const {
             @open-media-picker="openMediaPicker('attach')"
             @send-media="sendMediaFromTab"
             @save-inbound-media="saveInboundMediaItem"
+            @refresh-qa="refreshConversationQaExamples"
+            @distill-qa="distillConversationQaExamples"
+            @create-qa="createConversationQaExample"
+            @update-qa="updateConversationQaExample"
+            @approve-qa="approveConversationQaExample"
+            @unapprove-qa="unapproveConversationQaExample"
+            @delete-qa="deleteConversationQaExample"
           />
         </VRow>
       </VCard>

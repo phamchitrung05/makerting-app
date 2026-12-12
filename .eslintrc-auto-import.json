@@ -492,6 +492,7 @@
     "resolveSeoLengthMeta": true,
     "SEO_OG_DESC_MAX": true,
     "SEO_OG_TITLE_MAX": true,
-    "buildStaticSchemaPreview": true
+    "buildStaticSchemaPreview": true,
+    "canRetryTask": true
   }
 }

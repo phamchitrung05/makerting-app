@@ -20,6 +20,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/task-center')->name('task-
     Route::middleware('permission:task-center.manage')->group(function () {
         Route::post('tasks', [TaskRunController::class, 'store'])->name('tasks.store');
         Route::post('tasks/{id}/cancel', [TaskRunController::class, 'cancel'])->name('tasks.cancel');
+        Route::post('tasks/{id}/retry', [TaskRunController::class, 'retry'])->name('tasks.retry');
     });
 
     // Cảnh báo (system_alerts).

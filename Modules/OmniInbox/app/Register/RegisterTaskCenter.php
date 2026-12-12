@@ -6,6 +6,7 @@ use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\OmniInbox\Adapters\InboxDesignMockupTaskCenterAdapter;
 use Modules\OmniInbox\Adapters\InboxEscalationTaskCenterAdapter;
+use Modules\OmniInbox\Adapters\InboxLearningTaskCenterAdapter;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 
 /**
@@ -53,6 +54,7 @@ class RegisterTaskCenter implements ModuleRegistrarContract
         foreach ([
             new InboxDesignMockupTaskCenterAdapter(),
             new InboxEscalationTaskCenterAdapter(),
+            new InboxLearningTaskCenterAdapter(),
         ] as $adapter) {
             if (! $registry->has($adapter->module(), $adapter->taskType())) {
                 $registry->register($adapter);

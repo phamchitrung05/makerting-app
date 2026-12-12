@@ -51,6 +51,7 @@ declare global {
   const buildTaskLogs: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']
   const buildTaskStatCards: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']
   const canCancelTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']
+  const canRetryTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canRetryTask']
   const computeRadarChartData: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']
   const computeSeoScoreMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['computeSeoScoreMeta']
   const computed: typeof import('vue')['computed']
@@ -542,6 +543,7 @@ declare module 'vue' {
     readonly buildTaskLogs: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLogs']>
     readonly buildTaskStatCards: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']>
     readonly canCancelTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']>
+    readonly canRetryTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canRetryTask']>
     readonly computeRadarChartData: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']>
     readonly computeSeoScoreMeta: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['computeSeoScoreMeta']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>

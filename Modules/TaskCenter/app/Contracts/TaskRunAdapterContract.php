@@ -19,7 +19,7 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  * - taskType()       : mã loại tác vụ duy nhất trong module (vd 'visual_style.analyze').
  * - label()          : nhãn tiếng Việt hiển thị của loại tác vụ.
  * - icon()           : tên icon Tabler hiển thị trên panel/dialog.
- * - category()       : phân nhóm 'ai' hoặc 'normal' để chia tab UI.
+ * - category()       : phân nhóm 'ai', 'ai_learning' hoặc 'normal' để chia tab UI.
  * - cancellable()    : cho phép hủy tác vụ khi đang queued/running hay không.
  * - visibleInPanel() : có hiển thị trên panel tiến trình trong ngày hay không.
  * - detailRoute()    : route chi tiết động theo bản ghi SystemTaskRun (nullable).
@@ -36,6 +36,7 @@ use Modules\TaskCenter\Models\SystemTaskRun;
 interface TaskRunAdapterContract
 {
     public const CATEGORY_AI = 'ai';
+    public const CATEGORY_AI_LEARNING = 'ai_learning';
     public const CATEGORY_NORMAL = 'normal';
 
     /**
@@ -67,9 +68,9 @@ interface TaskRunAdapterContract
     public function icon(): string;
 
     /**
-     * Phân loại tiến trình thuộc tab 'ai' hay 'normal'.
+     * Phân loại tiến trình thuộc tab 'ai', 'ai_learning' hay 'normal'.
      *
-     * @return string self::CATEGORY_AI | self::CATEGORY_NORMAL
+     * @return string self::CATEGORY_AI | self::CATEGORY_AI_LEARNING | self::CATEGORY_NORMAL
      */
     public function category(): string;
 

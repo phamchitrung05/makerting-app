@@ -4,8 +4,7 @@
   =====================================================================
 
   - Giữ nguyên ô bong bóng (FAB) góc dưới phải hiển thị badge số tác vụ đang chạy/chờ.
-  - Bấm vào mở panel nổi (960px, chiều cao cố định 460px giữa 2 tab "Tiến trình AI"
-  và "Tiến trình thường"), tự reset qua 00:00 giờ cấu hình.
+  - Bấm vào mở panel nổi (960px, chiều cao cố định 460px gồm 3 tab "Tiến trình AI", "AI Tự Học" và "Tiến trình thường"), tự reset qua 00:00 (riêng "AI Tự Học" tự ẩn task xong và giữ task lỗi chờ thử lại).
   - Mỗi dòng hiển thị tiêu đề cắt `...` khi dài, thanh tiến trình + % thẳng hàng,
   nút "Xem" mở TaskRunDetailDialog (chuẩn AppDialogLayout) và nút "Hủy".
 
@@ -29,6 +28,7 @@ import {
   DEFAULT_TASK_POLL_MS,
   TASK_TAB_ITEMS,
   canCancelTask,
+  canRetryTask,
   formatTaskTime,
   getTaskStatusMeta,
   isActiveTaskStatus,
@@ -38,6 +38,7 @@ import TaskRunDetailDialog from './TaskRunDetailDialog.vue'
 const store = useTaskCenterStore()
 const open = ref(false)
 const activeTab = ref('ai')
+const retryingId = ref(null)
 
 const detailOpen = ref(false)
 const selectedTaskId = ref(null)
@@ -46,12 +47,24 @@ const selectedTask = ref(null)
 const activeCount = computed(() => store.activeCount)
 const todayCount = computed(() => store.todayCount)
 const aiTasks = computed(() => store.aiTasks)
+const aiLearningTasks = computed(() => store.aiLearningTasks)
+const aiLearningFailedCount = computed(() => store.aiLearningFailedCount)
 const normalTasks = computed(() => store.normalTasks)
 
 const aiActiveCount = computed(() => aiTasks.value.filter(i => isActiveTaskStatus(i.status)).length)
+const aiLearningActiveCount = computed(() => aiLearningTasks.value.filter(i => isActiveTaskStatus(i.status)).length)
 const normalActiveCount = computed(() => normalTasks.value.filter(i => isActiveTaskStatus(i.status)).length)
 
-const visibleItems = computed(() => (activeTab.value === 'ai' ? aiTasks.value : normalTasks.value))
+const fabBadgeCount = computed(() => activeCount.value + aiLearningFailedCount.value)
+
+const visibleItems = computed(() => {
+  if (activeTab.value === 'ai')
+    return aiTasks.value
+  if (activeTab.value === 'ai_learning')
+    return aiLearningTasks.value
+
+  return normalTasks.value
+})
 
 const activeTabMeta = computed(() => (
   TASK_TAB_ITEMS.find(t => t.key === activeTab.value) || TASK_TAB_ITEMS[0]
@@ -76,18 +89,49 @@ const formattedDayLabel = computed(() => {
  * =====================================================================
  */
 function tabCount(key) {
-  return key === 'ai' ? aiTasks.value.length : normalTasks.value.length
+  if (key === 'ai')
+    return aiTasks.value.length
+  if (key === 'ai_learning')
+    return aiLearningTasks.value.length
+
+  return normalTasks.value.length
 }
 
 /**
  * =====================================================================
  * CHỨC NĂNG: Trả số tác vụ đang queued/running trong tab tương ứng.
  * =====================================================================
- * INPUT: key ('ai' | 'normal'). OUTPUT: number. SIDE EFFECT: không.
+ * INPUT: key ('ai' | 'ai_learning' | 'normal'). OUTPUT: number. SIDE EFFECT: không.
  * =====================================================================
  */
 function tabActiveCount(key) {
-  return key === 'ai' ? aiActiveCount.value : normalActiveCount.value
+  if (key === 'ai')
+    return aiActiveCount.value
+  if (key === 'ai_learning')
+    return aiLearningActiveCount.value
+
+  return normalActiveCount.value
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Xác định màu badge của từng tab (ưu tiên đỏ khi AI Tự Học có lỗi).
+ * =====================================================================
+ * INPUT: key ('ai' | 'ai_learning' | 'normal'). OUTPUT: string. SIDE EFFECT: không.
+ * =====================================================================
+ */
+function tabChipColor(key) {
+  if (key === 'ai_learning' && aiLearningFailedCount.value > 0)
+    return 'error'
+
+  return tabActiveCount(key) > 0 ? 'primary' : 'secondary'
+}
+
+function tabChipVariant(key) {
+  if (key === 'ai_learning' && aiLearningFailedCount.value > 0)
+    return 'flat'
+
+  return tabActiveCount(key) > 0 ? 'flat' : 'tonal'
 }
 
 /**
@@ -120,6 +164,29 @@ async function cancel(t) {
     await store.cancelTask(t.id)
   } catch {
     // lỗi đã xử lý trong interceptor/API.
+  }
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Chạy lại thủ công một tác vụ thất bại (vd AI Tự Học bị lỗi mạng).
+ * =====================================================================
+ * INPUT: t (Object) - bản ghi tác vụ cần thử lại.
+ * OUTPUT: Promise<void>. SIDE EFFECT: gọi store.retryTask(t.id).
+ * =====================================================================
+ */
+async function retry(t) {
+  if (!t?.id || retryingId.value === t.id)
+    return
+
+  retryingId.value = t.id
+  try {
+    await store.retryTask(t.id)
+  } catch {
+    // lỗi đã xử lý trong interceptor/API.
+  } finally {
+    if (retryingId.value === t.id)
+      retryingId.value = null
   }
 }
 
@@ -168,8 +235,8 @@ onBeforeUnmount(() => store.stopPolling())
         size="22"
       />
       <VBadge
-        v-if="activeCount > 0"
-        :content="activeCount"
+        v-if="fabBadgeCount > 0"
+        :content="fabBadgeCount"
         color="error"
         location="top end"
         floating
@@ -208,6 +275,16 @@ onBeforeUnmount(() => store.stopPolling())
 
       <div class="d-flex align-center gap-2">
         <VChip
+          v-if="aiLearningFailedCount > 0"
+          size="small"
+          color="error"
+          variant="tonal"
+          class="cursor-pointer"
+          @click="activeTab = 'ai_learning'"
+        >
+          {{ aiLearningFailedCount }} lỗi AI học
+        </VChip>
+        <VChip
           v-if="activeCount > 0"
           size="small"
           color="primary"
@@ -245,7 +322,7 @@ onBeforeUnmount(() => store.stopPolling())
       </div>
     </div>
 
-    <!-- 2 Tab phân tách Tiến trình AI và Tiến trình thường -->
+    <!-- 3 Tab phân tách Tiến trình AI, AI Tự Học và Tiến trình thường -->
     <VTabs
       v-model="activeTab"
       density="comfortable"
@@ -265,8 +342,8 @@ onBeforeUnmount(() => store.stopPolling())
         <span>{{ tab.label }}</span>
         <VChip
           size="x-small"
-          :color="tabActiveCount(tab.key) > 0 ? 'primary' : 'secondary'"
-          :variant="tabActiveCount(tab.key) > 0 ? 'flat' : 'tonal'"
+          :color="tabChipColor(tab.key)"
+          :variant="tabChipVariant(tab.key)"
           class="ms-2 tabular-nums"
         >
           {{ tabCount(tab.key) }}
@@ -388,8 +465,19 @@ onBeforeUnmount(() => store.stopPolling())
           </span>
         </div>
 
-        <!-- Cột 3: Nút Xem thẳng hàng & slot Hủy cố định -->
+        <!-- Cột 3: Nút Thử lại (khi failed + retryable), Xem & slot Hủy cố định -->
         <div class="d-flex align-center justify-end gap-2 task-actions-col">
+          <VBtn
+            v-if="canRetryTask(t)"
+            size="small"
+            variant="tonal"
+            color="warning"
+            prepend-icon="tabler-refresh"
+            :loading="retryingId === t.id"
+            @click="retry(t)"
+          >
+            Thử lại
+          </VBtn>
           <VBtn
             size="small"
             variant="tonal"
@@ -470,9 +558,9 @@ onBeforeUnmount(() => store.stopPolling())
 
 .task-queue-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px 124px;
+  grid-template-columns: minmax(0, 1fr) 200px 210px;
   align-items: center;
-  column-gap: 20px;
+  column-gap: 16px;
 }
 
 .task-queue-row:last-child {

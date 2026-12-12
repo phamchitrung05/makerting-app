@@ -6,6 +6,7 @@
  * - GET /tasks/active        -> activeTasks()   danh sách đang chạy (popup)
  * - GET /tasks               -> tasks()         dataTable + filter
  * - POST /tasks/{id}/cancel  -> cancelTask()
+ * - POST /tasks/{id}/retry   -> retryTask()
  * - GET /alerts/unread-count -> unreadCount()
  * - GET /alerts              -> alerts()
  * - POST /alerts/{id}/read   -> markAlertRead()
@@ -35,6 +36,11 @@ export const taskCenterApi = {
   /* Hủy một task đang queued/running. */
   cancelTask(id) {
     return $api(`${BASE}/tasks/${id}/cancel`, { method: 'POST' })
+  },
+
+  /* Chạy lại thủ công một task đang ở trạng thái failed. */
+  retryTask(id) {
+    return $api(`${BASE}/tasks/${id}/retry`, { method: 'POST' })
   },
 
   /* Số cảnh báo chưa đọc (chuông). */

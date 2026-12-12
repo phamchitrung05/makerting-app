@@ -3,6 +3,7 @@
 namespace Modules\TaskCenter\Registries;
 
 use InvalidArgumentException;
+use Modules\TaskCenter\Contracts\RetryableTaskAdapterContract;
 use Modules\TaskCenter\Contracts\TaskRunAdapterContract;
 use Modules\TaskCenter\Models\SystemTaskRun;
 
@@ -101,6 +102,7 @@ class TaskRunAdapterRegistry
             'icon' => $a?->icon() ?? 'tabler-player-play',
             'category' => $a?->category(),
             'cancellable' => $a?->cancellable() ?? true,
+            'retryable' => $a instanceof RetryableTaskAdapterContract,
             'visibleInPanel' => $a?->visibleInPanel() ?? true,
             'hasImageColumn' => $a?->hasImageColumn() ?? false,
             'detailRoute' => $a?->detailRoute($task),

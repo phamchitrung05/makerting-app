@@ -64,6 +64,7 @@ class InboxConversation extends Model
         'last_message_at',
         'last_customer_message_at',
         'staff_last_seen_message_id',
+        'last_learned_message_id',
         'staff_last_seen_at',
         'ai_insights_json',
         'work_checklist_json',
@@ -130,6 +131,15 @@ class InboxConversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(InboxMessage::class, 'conversation_id')->orderBy('id');
+    }
+
+    /**
+     * CHỨC NĂNG: Danh sách mẫu Hỏi–Đáp tự học (`InboxQaExample`) rút trích từ hội thoại này.
+     * INPUT: không. OUTPUT: HasMany.
+     */
+    public function qaExamples(): HasMany
+    {
+        return $this->hasMany(InboxQaExample::class, 'source_conversation_id')->orderByDesc('id');
     }
 
     /**

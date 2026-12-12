@@ -27,6 +27,7 @@ use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
  * - partial()     : partial + completed_at.
  * - fail()        : failed + error + completed_at.
  * - cancel()      : cancelled + completed_at.
+ * - requeue()     : đưa task về queued (xóa error cũ, tăng manual_retry_count).
  * - get()         : lấy theo id.
  * - applyMeta()   : gộp meta_json với message mới nhất.
  *
@@ -199,6 +200,40 @@ class TaskTrackerService implements TaskTrackerContract
         ]);
 
         return $task;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đưa task thất bại quay lại `queued` để chạy lại thủ công.
+     * =====================================================================
+     * INPUT: string $id, ?string $message, ?array $meta.
+     * OUTPUT: SystemTaskRun. SIDE EFFECT: UPDATE status='queued', xóa error cũ.
+     */
+    public function requeue(string $id, ?string $message = null, ?array $meta = null): SystemTaskRun
+    {
+        $task = $this->get($id);
+        $currentMeta = is_array($task->meta_json) ? $task->meta_json : [];
+        $nextManualRetry = ((int) ($currentMeta['manual_retry_count'] ?? 0)) + 1;
+
+        $mergedMeta = $this->applyMeta(
+            $currentMeta,
+            $message ?? "Đang xếp hàng chạy lại lần {$nextManualRetry}...",
+            array_merge($meta ?? [], [
+                'manual_retry_count' => $nextManualRetry,
+                'last_manual_retry_at' => now()->toIso8601String(),
+            ]),
+        );
+
+        $task->update([
+            'status' => SystemTaskRun::STATUS_QUEUED,
+            'progress' => 0,
+            'error_code' => null,
+            'error_message' => null,
+            'completed_at' => null,
+            'meta_json' => $mergedMeta,
+        ]);
+
+        return $task->refresh();
     }
 
     /**

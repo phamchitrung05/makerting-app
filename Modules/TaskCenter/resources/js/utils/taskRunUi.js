@@ -64,6 +64,12 @@ export const TASK_CATEGORY_META_MAP = {
     color: 'primary',
     icon: 'tabler-sparkles',
   },
+  'ai_learning': { // eslint-disable-line camelcase
+    value: 'ai_learning',
+    label: 'AI Tự Học',
+    color: 'info',
+    icon: 'tabler-brain',
+  },
   normal: {
     value: 'normal',
     label: 'Tiến trình thường',
@@ -78,6 +84,12 @@ export const TASK_TAB_ITEMS = [
     label: 'Tiến trình AI',
     icon: 'tabler-sparkles',
     emptyText: 'Chưa có tiến trình AI nào trong hôm nay.',
+  },
+  {
+    key: 'ai_learning',
+    label: 'AI Tự Học',
+    icon: 'tabler-brain',
+    emptyText: 'Không có tiến trình AI Tự Học nào đang chạy hoặc cần thử lại.',
   },
   {
     key: 'normal',
@@ -100,6 +112,17 @@ export function isActiveTaskStatus(status) {
  */
 export function canCancelTask(task) {
   return Boolean(task && isActiveTaskStatus(task.status) && task.ui?.cancellable !== false)
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Kiểm tra một tiến trình thất bại có được phép bấm Thử lại không.
+ * =====================================================================
+ * INPUT: task (Object|null). OUTPUT: Boolean. SIDE EFFECT: không.
+ * =====================================================================
+ */
+export function canRetryTask(task) {
+  return Boolean(task && task.status === 'failed' && task.ui?.retryable === true)
 }
 
 /**
