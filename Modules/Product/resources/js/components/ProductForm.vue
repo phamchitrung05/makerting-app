@@ -20,11 +20,13 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { useSnackbar } from '@/composables/useSnackbar'
 import { useSlugField } from '@modules/Core/resources/js/composables/useSlugField'
 // eslint-disable-next-line case-police/string-check
 import SeoMetaCard from '@modules/Seo/resources/js/components/SeoMetaCard.vue'
 import { createDefaultProductForm } from '../data/productStaticData'
+import { useProductStore } from '../stores/product'
 import ProductInfoCard from './ProductInfoCard.vue'
 import ProductMediaCard from './ProductMediaCard.vue'
 import ProductSidebarCard from './ProductSidebarCard.vue'
@@ -42,8 +44,34 @@ const emit = defineEmits(['submit'])
 
 defineOptions({ name: 'ProductForm' })
 
+const store = useProductStore()
+const snackbar = useSnackbar()
 const formRef = ref(null)
 const form = reactive(createDefaultProductForm())
+const thumbnailPreviewUrl = shallowRef('')
+
+const seoEntityContext = computed(() => {
+  const firstCatId = form.categories?.[0]
+  const catItem = (store.options?.categories || []).find(c => Number(c.id) === Number(firstCatId))
+  const categoryLabel = catItem?.name || (typeof firstCatId === 'string' ? firstCatId : '')
+
+  return {
+    type: 'product',
+    title: form.name,
+    shortDescription: form.short_description,
+    description: form.description,
+    sku: form.sku,
+    price: form.price,
+    unit: form.unit,
+    stockQty: form.stock_qty,
+    categoryLabel,
+    thumbnailUrl: thumbnailPreviewUrl.value,
+    baseDomain: store.options?.seo_context?.canonical_base_url || null,
+    canonicalPrefix: store.options?.seo_context?.canonical_prefix || 'product',
+    siteName: store.options?.seo_context?.site_name || '',
+    titleTemplate: store.options?.seo_context?.title_template || '%title% | %site_name%',
+  }
+})
 
 const {
   slugSuggesting,
@@ -111,6 +139,7 @@ function hydrateFromInitial(data) {
   form.categories = Array.isArray(data.category_ids) ? [...data.category_ids] : []
   form.tags = Array.isArray(data.tag_ids) ? [...data.tag_ids] : []
   form.thumbnail_media_id = data.thumbnail_media_id ?? null
+  thumbnailPreviewUrl.value = data.thumbnail_url || ''
   form.gallery_media_ids = Array.isArray(data.gallery_media_ids) ? [...data.gallery_media_ids] : []
   form.seo = {
     ...defaults.seo,
@@ -189,8 +218,29 @@ function buildPayload() {
     new_tags: newTags,
     thumbnail_media_id: form.thumbnail_media_id ? Number(form.thumbnail_media_id) : null,
     gallery_media_ids: (form.gallery_media_ids || []).map(Number).filter(id => id > 0),
-    seo: { ...form.seo },
+    seo: {
+      focus_keyword: String(form.seo?.focus_keyword || '').trim() || null,
+      seo_title: String(form.seo?.seo_title || '').trim() || null,
+      seo_description: String(form.seo?.seo_description || '').trim() || null,
+      canonical_url: String(form.seo?.canonical_url || '').trim() || null,
+      robots_index: form.seo?.robots_index !== false,
+      robots_follow: form.seo?.robots_follow !== false,
+      og_title: String(form.seo?.og_title || '').trim() || null,
+      og_description: String(form.seo?.og_description || '').trim() || null,
+      og_image_id: form.seo?.og_image_id ? Number(form.seo.og_image_id) : null,
+      schema_org_json: form.seo?.schema_org_json && typeof form.seo.schema_org_json === 'object'
+        ? form.seo.schema_org_json
+        : null,
+    },
   }
+}
+
+/**
+ * CHỨC NĂNG: Thông báo trạng thái nút AI Phân tích SEO (sẽ gắn SEO Agent ở bước sau).
+ * INPUT: không. OUTPUT: void.
+ */
+function onSeoAiAnalyze() {
+  snackbar.info('Nút AI Phân tích đã sẵn sàng — sẽ kết nối SEO Agent ở bước tiếp theo.')
 }
 
 /**
@@ -239,7 +289,16 @@ defineExpose({ submit: handleSubmit })
           :disabled="props.saving"
         />
 
-        <SeoMetaCard />
+        <SeoMetaCard
+          v-model="form.seo"
+          :slug="form.slug"
+          :entity-context="seoEntityContext"
+          :errors="props.errors"
+          :disabled="props.saving"
+          @update:slug="v => { form.slug = v; onSlugInput(v) }"
+          @slug-blur="onSlugBlur"
+          @ai-analyze="onSeoAiAnalyze"
+        />
 
         <slot name="extra-left" />
       </VCol>
@@ -260,6 +319,7 @@ defineExpose({ submit: handleSubmit })
           v-model:form="form"
           :errors="props.errors"
           :disabled="props.saving"
+          @thumbnail-change="url => { thumbnailPreviewUrl = url || '' }"
         />
 
         <ProductSidebarCard

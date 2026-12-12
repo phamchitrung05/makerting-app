@@ -18,6 +18,9 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
+import { computed, ref } from 'vue'
+import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import {
   SEO_SAMPLE_OG_IMAGE_URL,
   SEO_TWITTER_CARD_OPTIONS,
@@ -25,25 +28,65 @@ import {
 import { SEO_OG_DESC_MAX, SEO_OG_TITLE_MAX } from '../../utils/seoAudit'
 import SeoSerpPreview from '../SeoSerpPreview.vue'
 
+const props = defineProps({
+  bound: { type: Boolean, default: false },
+  errors: { type: Object, default: () => ({}) },
+  disabled: { type: Boolean, default: false },
+})
+
 const seoForm = defineModel('seoForm', { type: Object, required: true })
 
 defineOptions({ name: 'SeoSocialTab' })
 
+const ogPickerRef = ref(null)
+
+const displayOgImageUrl = computed(() => (
+  seoForm.value?.ogImageUrl || seoForm.value?.fallbackOgImageUrl || ''
+))
+
+const usingFallbackOgImage = computed(() => (
+  props.bound && !seoForm.value?.ogImageId && Boolean(seoForm.value?.fallbackOgImageUrl)
+))
+
 /**
- * CHỨC NĂNG: Khôi phục ảnh OG mẫu tĩnh (chưa nối API Media).
- * INPUT: không.
- * OUTPUT: void.
+ * CHỨC NĂNG: Mở dialog chọn ảnh OG từ thư viện Media (khi nối dữ liệu thật) hoặc nạp ảnh mẫu (chế độ demo).
+ * INPUT: không. OUTPUT: void.
  */
-function restoreSampleOgImage() {
+function pickOrRestoreOgImage() {
+  if (props.disabled)
+    return
+
+  if (props.bound) {
+    ogPickerRef.value?.open()
+
+    return
+  }
+
   seoForm.value.ogImageUrl = SEO_SAMPLE_OG_IMAGE_URL
 }
 
 /**
- * CHỨC NĂNG: Gỡ ảnh OG mẫu tĩnh khỏi khung xem trước.
- * INPUT: không.
- * OUTPUT: void.
+ * CHỨC NĂNG: Nhận asset ảnh OG được chọn từ `MediaPickerDialog`.
+ * INPUT: assets (Array<Object>). OUTPUT: void.
  */
-function clearSampleOgImage() {
+function onSelectOgImage(assets) {
+  const asset = assets?.[0]
+  if (!asset)
+    return
+
+  seoForm.value.ogImageId = asset.id ? Number(asset.id) : null
+  seoForm.value.ogImageUrl = asset.conversions?.og || asset.conversions?.thumb || asset.url || ''
+}
+
+/**
+ * CHỨC NĂNG: Gỡ ảnh OG tùy chỉnh (khi nối dữ liệu thật sẽ quay về dùng fallback ảnh đại diện sản phẩm nếu có).
+ * INPUT: không. OUTPUT: void.
+ */
+function clearOgImage() {
+  if (props.disabled)
+    return
+
+  seoForm.value.ogImageId = null
   seoForm.value.ogImageUrl = ''
 }
 </script>
@@ -78,8 +121,8 @@ function clearSampleOgImage() {
             <div class="d-flex align-center gap-3 mb-4">
               <div class="og-image-box position-relative rounded overflow-hidden border flex-shrink-0">
                 <VImg
-                  v-if="seoForm.ogImageUrl"
-                  :src="seoForm.ogImageUrl"
+                  v-if="displayOgImageUrl"
+                  :src="displayOgImageUrl"
                   width="104"
                   height="104"
                   cover
@@ -98,19 +141,32 @@ function clearSampleOgImage() {
                     icon="tabler-pencil"
                     size="x-small"
                     color="surface"
-                    @click="restoreSampleOgImage"
+                    :disabled="disabled"
+                    @click="pickOrRestoreOgImage"
                   />
                   <VBtn
+                    v-if="seoForm.ogImageId || (!bound && seoForm.ogImageUrl)"
                     icon="tabler-trash"
                     size="x-small"
                     color="error"
                     variant="tonal"
-                    @click="clearSampleOgImage"
+                    :disabled="disabled"
+                    @click="clearOgImage"
                   />
                 </div>
               </div>
 
               <div class="text-caption text-medium-emphasis">
+                <VChip
+                  v-if="usingFallbackOgImage"
+                  size="x-small"
+                  color="info"
+                  variant="tonal"
+                  label
+                  class="mb-1"
+                >
+                  Đang dùng ảnh đại diện
+                </VChip>
                 <div>Kích thước khuyến nghị:<br><strong>1200 × 630 px</strong></div>
                 <div class="mt-1">
                   Định dạng: <strong>JPG, PNG, WebP</strong>
@@ -119,11 +175,19 @@ function clearSampleOgImage() {
               </div>
             </div>
 
+            <div
+              v-if="errors.og_image_id"
+              class="text-caption text-error mb-3"
+            >
+              {{ errors.og_image_id }}
+            </div>
+
             <AppSelect
               v-model="seoForm.twitterCardType"
               label="Kiểu hiển thị trên X (Twitter Card)"
               :items="SEO_TWITTER_CARD_OPTIONS"
               prepend-inner-icon="tabler-layout-cards"
+              :disabled="disabled"
             />
           </VCol>
 
@@ -136,9 +200,11 @@ function clearSampleOgImage() {
                 <AppTextField
                   v-model="seoForm.ogTitle"
                   label="Tiêu đề chia sẻ (OG Title)"
-                  placeholder="Để trống sẽ dùng theo Tiêu đề SEO"
+                  :placeholder="seoForm.seoTitle || seoForm.fallbackTitle || 'Để trống sẽ dùng theo Tiêu đề SEO'"
                   counter
                   :maxlength="SEO_OG_TITLE_MAX"
+                  :disabled="disabled"
+                  :error-messages="errors.og_title"
                 />
               </VCol>
 
@@ -146,10 +212,12 @@ function clearSampleOgImage() {
                 <AppTextarea
                   v-model="seoForm.ogDescription"
                   label="Mô tả chia sẻ (OG Description)"
-                  placeholder="Để trống sẽ dùng theo Mô tả SEO"
+                  :placeholder="seoForm.metaDescription || seoForm.fallbackDescription || 'Để trống sẽ dùng theo Mô tả SEO'"
                   rows="3"
                   counter
                   :maxlength="SEO_OG_DESC_MAX"
+                  :disabled="disabled"
+                  :error-messages="errors.og_description"
                 />
               </VCol>
             </VRow>
@@ -167,6 +235,18 @@ function clearSampleOgImage() {
         default-platform="facebook"
       />
     </VCol>
+
+    <MediaPickerDialog
+      v-if="bound"
+      ref="ogPickerRef"
+      slot-prop="seo.og_image"
+      :model-value="seoForm.ogImageId"
+      :allowed-kinds="['image']"
+      :multiple="false"
+      title="Chọn ảnh đại diện chia sẻ (OG Image)"
+      @update:model-value="id => { if (!id) clearOgImage() }"
+      @select="onSelectOgImage"
+    />
   </VRow>
 </template>
 

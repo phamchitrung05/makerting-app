@@ -139,6 +139,7 @@ class ProductResource extends JsonResource
                 'og_title'        => $seoMeta->og_title,
                 'og_description'  => $seoMeta->og_description,
                 'og_image_id'     => $seoMeta->og_image_id ? (int) $seoMeta->og_image_id : null,
+                'og_image_url'    => $seoMeta->og_image_id ? $this->resolveOgImageUrl($seoMeta) : null,
                 'schema_org_json' => $seoMeta->schema_org_json,
             ] : null,
             'seo_resolved'       => $seoResolved,

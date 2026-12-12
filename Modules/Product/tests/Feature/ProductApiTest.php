@@ -176,8 +176,14 @@ class ProductApiTest extends TestCase
                 'thumbnail_media_id' => $thumb->id,
                 'gallery_media_ids'  => [$galleryA->id, $galleryB->id],
                 'seo'                => [
-                    'focus_keyword' => 'in hộp giấy kraft',
-                    'seo_title'     => 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn',
+                    'focus_keyword'   => 'in hộp giấy kraft',
+                    'seo_title'       => 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn',
+                    'seo_description' => 'Xưởng in hộp giấy Kraft nắp gài sắc nét, nhận in số lượng ít theo yêu cầu.',
+                    'robots_index'    => true,
+                    'robots_follow'   => true,
+                    'og_title'        => 'Hộp Giấy Kraft Nắp Gài Giá Tốt',
+                    'og_description'  => 'In hộp giấy Kraft đẹp chuẩn màu, miễn phí thiết kế khuôn bế.',
+                    'og_image_id'     => $galleryA->id,
                 ],
             ])
             ->assertStatus(201)
@@ -186,17 +192,21 @@ class ProductApiTest extends TestCase
             ->assertJsonPath('data.slug', 'hop-giay-kraft-nap-gai')
             ->assertJsonPath('data.thumbnail_media_id', $thumb->id)
             ->assertJsonPath('data.gallery_media_ids', [$galleryA->id, $galleryB->id])
-            ->assertJsonPath('data.seo.focus_keyword', 'in hộp giấy kraft');
+            ->assertJsonPath('data.seo.focus_keyword', 'in hộp giấy kraft')
+            ->assertJsonPath('data.seo.og_image_id', $galleryA->id);
+
+        $this->assertNotEmpty($createRes->json('data.seo.og_image_url'));
 
         $productId = (int) $createRes->json('data.id');
         $categoryId = (int) $createRes->json('data.category_ids.0');
         $this->assertGreaterThan(0, $categoryId);
 
-        // Kiểm tra endpoint options & danh sách lọc + status_counts.
+        // Kiểm tra endpoint options & danh sách lọc + status_counts + seo_context.
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/product/products/options')
             ->assertOk()
-            ->assertJsonCount(3, 'data.statuses');
+            ->assertJsonCount(3, 'data.statuses')
+            ->assertJsonPath('data.seo_context.canonical_prefix', 'product');
 
         $this->actingAs($admin, 'sanctum')
             ->getJson("/api/v1/admin/product/products?search=KRAFT&status=active&category_id={$categoryId}&is_featured=1")
@@ -206,7 +216,7 @@ class ProductApiTest extends TestCase
             ->assertJsonPath('data.status_counts.active', 1)
             ->assertJsonPath('data.items.0.id', $productId);
 
-        // Cập nhật giá, slug và gỡ 1 ảnh trong gallery.
+        // Cập nhật giá, slug, SEO nâng cao (canonical_url, robots) và gỡ 1 ảnh trong gallery.
         $this->actingAs($admin, 'sanctum')
             ->putJson("/api/v1/admin/product/products/{$productId}", [
                 'name'              => 'Hộp Giấy Kraft Cao Cấp V2',
@@ -214,12 +224,25 @@ class ProductApiTest extends TestCase
                 'price'             => 4200,
                 'status'            => ProductStatus::Draft->value,
                 'gallery_media_ids' => [$galleryB->id],
+                'seo'               => [
+                    'focus_keyword' => 'hộp giấy kraft v2',
+                    'seo_title'     => 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn',
+                    'canonical_url' => 'https://malibuprint.vn/san-pham/kraft-v2',
+                    'robots_index'  => false,
+                    'robots_follow' => true,
+                    'og_image_id'   => $thumb->id,
+                ],
             ])
             ->assertOk()
             ->assertJsonPath('data.slug', 'hop-giay-kraft-cao-cap-v2')
             ->assertJsonPath('data.price', 4200)
             ->assertJsonPath('data.status', 'draft')
-            ->assertJsonPath('data.gallery_media_ids', [$galleryB->id]);
+            ->assertJsonPath('data.gallery_media_ids', [$galleryB->id])
+            ->assertJsonPath('data.seo.focus_keyword', 'hộp giấy kraft v2')
+            ->assertJsonPath('data.seo.canonical_url', 'https://malibuprint.vn/san-pham/kraft-v2')
+            ->assertJsonPath('data.seo.robots_index', false)
+            ->assertJsonPath('data.seo.robots_follow', true)
+            ->assertJsonPath('data.seo.og_image_id', $thumb->id);
 
         // Kiểm tra xem chi tiết, tích hợp SEO endpoint (`seo_resolved`, `Schema Product`, canonical) & xóa mềm.
         $this->actingAs($admin, 'sanctum')
@@ -227,12 +250,14 @@ class ProductApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.name', 'Hộp Giấy Kraft Cao Cấp V2')
             ->assertJsonPath('data.seo_resolved.title', 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn')
+            ->assertJsonPath('data.seo_resolved.canonical', 'https://malibuprint.vn/san-pham/kraft-v2')
             ->assertJsonPath('data.seo_resolved.schema_org.@type', 'Product')
             ->assertJsonPath('data.seo_resolved.schema_org.offers.priceCurrency', 'VND');
 
         $productModel = Product::query()->with('slug')->findOrFail($productId);
+        $productModel->seoMetadata()->update(['canonical_url' => null]);
         $seoWithBase = new \Modules\Seo\Services\SeoMetadataService(['canonical_base_url' => 'https://malibuprint.vn']);
-        $resolvedWithBase = $seoWithBase->resolve($productModel);
+        $resolvedWithBase = $seoWithBase->resolve($productModel->fresh('slug'));
         $this->assertSame('https://malibuprint.vn/product/hop-giay-kraft-cao-cap-v2', $resolvedWithBase['canonical']);
         $this->assertSame('Product', $resolvedWithBase['schema_org']['@type'] ?? null);
         $this->assertEquals(4200, $resolvedWithBase['schema_org']['offers']['price'] ?? null);
@@ -242,7 +267,7 @@ class ProductApiTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->getJson("/api/v1/admin/seo/meta?seoable_type=product&seoable_id={$productId}")
             ->assertOk()
-            ->assertJsonPath('data.meta.focus_keyword', 'in hộp giấy kraft')
+            ->assertJsonPath('data.meta.focus_keyword', 'hộp giấy kraft v2')
             ->assertJsonPath('data.resolved.title', 'In Hộp Giấy Kraft Giá Xưởng | Malibu In Ấn')
             ->assertJsonPath('data.resolved.schema_org.@type', 'Product');
 

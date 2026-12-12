@@ -21,6 +21,7 @@
  * - OUTPUT: reactive state & async actions thao tác API Product.
  * =====================================================================
  */
+/* eslint-disable camelcase */
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { productApi } from '../services/productApi'
@@ -43,6 +44,12 @@ export const useProductStore = defineStore('product', () => {
       { value: 'inactive', label: 'Ngưng bán', color: 'secondary' },
     ],
     categories: [],
+    seo_context: {
+      site_name: '',
+      canonical_base_url: null,
+      title_template: '%title% | %site_name%',
+      canonical_prefix: 'product',
+    },
   })
 
   const currentProduct = ref(null)
@@ -61,6 +68,9 @@ export const useProductStore = defineStore('product', () => {
       options.value = {
         statuses: Array.isArray(data.statuses) ? data.statuses : options.value.statuses,
         categories: Array.isArray(data.categories) ? data.categories : [],
+        seo_context: data.seo_context && typeof data.seo_context === 'object'
+          ? { ...options.value.seo_context, ...data.seo_context }
+          : options.value.seo_context,
       }
     }
 

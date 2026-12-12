@@ -139,23 +139,242 @@ export function computeSeoScoreMeta(checks) {
 }
 
 /**
+ * CHỨC NĂNG: Loại bỏ thẻ HTML và chuẩn hóa khoảng trắng để phân tích văn bản thuần.
+ * INPUT: value (string). OUTPUT: string.
+ */
+function stripHtmlText(value) {
+  return String(value || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * CHỨC NĂNG: Phân tích độ dễ đọc thực tế từ nội dung sản phẩm/bài viết.
+ * INPUT: context ({ title?, shortDescription?, description?, rawText? }).
+ * OUTPUT: { score, label, color, wordCount, avgSentenceWords, readingMinutes, metrics }.
+ */
+export function analyzeSeoReadability(context = {}) {
+  const parts = [
+    String(context?.shortDescription || '').trim(),
+    String(context?.description || '').trim(),
+  ].filter(Boolean)
+
+  const combinedRaw = String(context?.rawText || parts.join('\n\n') || '').trim()
+  const plain = stripHtmlText(combinedRaw)
+
+  if (!plain) {
+    return {
+      score: 0,
+      label: 'Chưa có nội dung',
+      color: 'secondary',
+      wordCount: 0,
+      avgSentenceWords: 0,
+      readingMinutes: 0,
+      metrics: [
+        {
+          key: 'content_length',
+          label: 'Chưa có nội dung mô tả chi tiết',
+          status: 'warning',
+          note: 'Hãy nhập mô tả ngắn hoặc giới thiệu chi tiết sản phẩm để chấm điểm độ dễ đọc.',
+        },
+        {
+          key: 'sentence_length',
+          label: 'Độ dài câu văn trung bình',
+          status: 'warning',
+          note: 'Khuyên viết câu ngắn gọn (10–20 từ/câu) để khách dễ đọc trên di động.',
+        },
+        {
+          key: 'headings',
+          label: 'Phân tách đoạn & ý chính',
+          status: 'warning',
+          note: 'Nên chia đoạn rõ ràng hoặc dùng gạch đầu dòng cho thông số, ưu điểm.',
+        },
+        {
+          key: 'transition_words',
+          label: 'Từ nối & mạch văn tự nhiên',
+          status: 'warning',
+          note: 'Sử dụng thêm từ nối giúp nội dung thuyết phục và dễ theo dõi hơn.',
+        },
+      ],
+    }
+  }
+
+  const words = plain.split(/\s+/).filter(Boolean)
+  const wordCount = words.length
+  const sentences = plain.split(/[.!?…\n]+/).map(s => s.trim()).filter(Boolean)
+  const sentenceCount = Math.max(1, sentences.length)
+  const avgSentenceWords = Math.round(wordCount / sentenceCount)
+  const readingMinutes = Math.max(1, Math.round(wordCount / 200))
+
+  const paragraphs = combinedRaw
+    .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .split(/\n+/)
+    .map(p => p.trim())
+    .filter(Boolean)
+
+  const maxParagraphWords = paragraphs.reduce((max, p) => {
+    const count = p.split(/\s+/).filter(Boolean).length
+
+    return count > max ? count : max
+  }, wordCount)
+
+  const hasStructure = /<h[23]|^#{2,3}\s|^[•\-*+]\s|\n+/im.test(combinedRaw) && paragraphs.length >= 2
+
+  const transitionMarkers = [
+    'tuy nhiên',
+    'ngoài ra',
+    'bên cạnh đó',
+    'do đó',
+    'vì vậy',
+    'hơn nữa',
+    'đồng thời',
+    'ví dụ',
+    'nhờ đó',
+    'đặc biệt',
+    'tóm lại',
+    'đầu tiên',
+    'tiếp theo',
+    'cuối cùng',
+    'nhưng',
+    'nên',
+    'vì thế',
+    'giúp',
+    'phù hợp',
+  ]
+
+  const lowerSentences = sentences.map(s => s.toLowerCase())
+  const transitionMatches = lowerSentences.filter(s => transitionMarkers.some(m => s.includes(m))).length
+  const transitionPct = Math.round((transitionMatches / sentenceCount) * 100)
+
+  let score = 0
+  score += wordCount >= 120 ? 30 : (wordCount >= 50 ? 20 : 10)
+  score += avgSentenceWords <= 22 ? 25 : (avgSentenceWords <= 30 ? 15 : 5)
+  score += maxParagraphWords <= 120 ? 20 : 10
+  score += hasStructure ? 15 : 5
+  score += transitionPct >= 25 ? 10 : (transitionPct >= 10 ? 6 : 2)
+  score = Math.min(100, Math.max(0, score))
+
+  let label = 'Cần cải thiện'
+  let color = 'error'
+  if (score >= 80) {
+    label = 'Dễ đọc'
+    color = 'success'
+  } else if (score >= 55) {
+    label = 'Trung bình'
+    color = 'warning'
+  }
+
+  return {
+    score,
+    label,
+    color,
+    wordCount,
+    avgSentenceWords,
+    readingMinutes,
+    metrics: [
+      {
+        key: 'sentence_length',
+        label: `Độ dài câu văn trung bình (${avgSentenceWords} từ/câu)`,
+        status: avgSentenceWords <= 22 ? 'good' : 'warning',
+        note: avgSentenceWords <= 22
+          ? 'Câu văn gọn gàng, dễ đọc lướt trên màn hình điện thoại.'
+          : 'Một số câu hơi dài (> 22 từ); nên tách thành câu ngắn hơn.',
+      },
+      {
+        key: 'paragraph_length',
+        label: `Độ dài đoạn văn (tối đa ${maxParagraphWords} từ/đoạn)`,
+        status: maxParagraphWords <= 120 ? 'good' : 'warning',
+        note: maxParagraphWords <= 120
+          ? 'Bố cục đoạn tách hợp lý, không gây mỏi mắt.'
+          : 'Có đoạn văn vượt 120 từ; nên ngắt xuống dòng để thoáng hơn.',
+      },
+      {
+        key: 'headings',
+        label: 'Phân tách đoạn & cấu trúc ý (H2/H3/gạch đầu dòng)',
+        status: hasStructure ? 'good' : 'warning',
+        note: hasStructure
+          ? `Đã chia ${paragraphs.length} đoạn/ý giúp người đọc và Google dễ nắm bắt.`
+          : 'Nên chia mô tả thành các đoạn rõ ràng hoặc bổ sung danh sách ưu điểm.',
+      },
+      {
+        key: 'transition_words',
+        label: `Từ nối & mạch diễn đạt (${transitionPct}% câu)`,
+        status: transitionPct >= 20 ? 'good' : 'warning',
+        note: transitionPct >= 20
+          ? 'Mạch văn liên kết tự nhiên, dẫn dắt tốt.'
+          : 'Khuyên bổ sung thêm từ nối/ý giải thích công dụng để tăng tính thuyết phục.',
+      },
+    ],
+  }
+}
+
+/**
+ * CHỨC NĂNG: Chuẩn hóa chuỗi Schema Type hiển thị sang `@type` hợp lệ của Schema.org.
+ * INPUT: rawType (string). OUTPUT: string.
+ */
+export function normalizeSchemaType(rawType) {
+  const clean = String(rawType || 'Product').trim()
+  if (clean.startsWith('Article'))
+    return 'BlogPosting'
+
+  return clean.split(' ')[0] || 'Product'
+}
+
+/**
+ * CHỨC NĂNG: Dựng JSON-LD Schema.org từ form SEO & dữ liệu thực thể (Product/...).
+ * INPUT: seoForm (Object), entityContext (Object|null).
+ * OUTPUT: string (JSON đã format 2 dấu cách).
+ */
+export function buildLiveSchemaPreview(seoForm, entityContext = null) {
+  if (seoForm?.schemaEnabled === false)
+    return '// Đang tắt ghi đè Schema tùy chỉnh (hệ thống dùng cấu hình mặc định nếu có)'
+
+  const schemaType = normalizeSchemaType(seoForm?.schemaType || 'Product')
+  const base = String(seoForm?.baseDomain || 'https://tiemnhame.vn/').replace(/\/?$/, '/')
+  const slug = String(seoForm?.slug || 'san-pham-mau').replace(/^\/+/, '')
+  const url = seoForm?.canonicalUrl || (slug ? `${base}${slug}` : base)
+  const name = seoForm?.seoTitle || entityContext?.title || seoForm?.breadcrumbTitle || 'Tên nội dung mẫu'
+  const description = seoForm?.metaDescription || entityContext?.shortDescription || ''
+  const image = seoForm?.ogImageUrl || seoForm?.fallbackOgImageUrl || entityContext?.thumbnailUrl || ''
+
+  const payload = {
+    '@context': 'https://schema.org',
+    '@type': schemaType,
+    name,
+    description,
+    url,
+  }
+
+  if (image)
+    payload.image = [image]
+
+  if (schemaType === 'Product' && entityContext?.type === 'product') {
+    if (entityContext?.sku)
+      payload.sku = entityContext.sku
+
+    const stockQty = entityContext?.stockQty
+
+    payload.offers = {
+      '@type': 'Offer',
+      priceCurrency: 'VND',
+      price: Number(entityContext?.price ?? 0),
+      availability: stockQty === null || stockQty === undefined || Number(stockQty) > 0
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+    }
+  }
+
+  return JSON.stringify(payload, null, 2)
+}
+
+/**
  * CHỨC NĂNG: Tạo JSON-LD mẫu tĩnh để hiển thị xem trước trong tab Schema.
  * INPUT: seoForm (Object).
  * OUTPUT: string (JSON đã format 2 dấu cách).
  */
 export function buildStaticSchemaPreview(seoForm) {
-  const rawType = String(seoForm?.schemaType || 'Product')
-  const schemaType = rawType.split(' ')[0] || 'Product'
-  const base = String(seoForm?.baseDomain || 'https://tiemnhame.vn/')
-  const slug = String(seoForm?.slug || 'san-pham-mau').replace(/^\/+/, '')
-
-  const payload = {
-    '@context': 'https://schema.org',
-    '@type': schemaType,
-    name: seoForm?.breadcrumbTitle || seoForm?.seoTitle || 'Tên nội dung mẫu',
-    description: seoForm?.metaDescription || '',
-    url: seoForm?.canonicalUrl || `${base}${slug}`,
-  }
-
-  return JSON.stringify(payload, null, 2)
+  return buildLiveSchemaPreview(seoForm, null)
 }

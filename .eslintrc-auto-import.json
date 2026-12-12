@@ -493,6 +493,9 @@
     "SEO_OG_DESC_MAX": true,
     "SEO_OG_TITLE_MAX": true,
     "buildStaticSchemaPreview": true,
-    "canRetryTask": true
+    "canRetryTask": true,
+    "analyzeSeoReadability": true,
+    "buildLiveSchemaPreview": true,
+    "normalizeSchemaType": true
   }
 }

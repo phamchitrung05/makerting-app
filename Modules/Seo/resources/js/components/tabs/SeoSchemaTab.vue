@@ -18,13 +18,19 @@
 <script setup>
 import { computed } from 'vue'
 import { SEO_SCHEMA_TYPES } from '../../data/seoStaticData'
-import { buildStaticSchemaPreview } from '../../utils/seoAudit'
+import { buildLiveSchemaPreview } from '../../utils/seoAudit'
+
+const props = defineProps({
+  bound: { type: Boolean, default: false },
+  entityContext: { type: Object, default: null },
+  disabled: { type: Boolean, default: false },
+})
 
 const seoForm = defineModel('seoForm', { type: Object, required: true })
 
 defineOptions({ name: 'SeoSchemaTab' })
 
-const schemaPreviewJson = computed(() => buildStaticSchemaPreview(seoForm.value))
+const schemaPreviewJson = computed(() => buildLiveSchemaPreview(seoForm.value, props.entityContext))
 </script>
 
 <template>
@@ -45,6 +51,7 @@ const schemaPreviewJson = computed(() => buildStaticSchemaPreview(seoForm.value)
         v-model="seoForm.schemaEnabled"
         label="Tự động xuất JSON-LD"
         color="primary"
+        :disabled="disabled"
         hide-details
         inset
       />
@@ -63,7 +70,7 @@ const schemaPreviewJson = computed(() => buildStaticSchemaPreview(seoForm.value)
           label="Loại Schema áp dụng"
           :items="SEO_SCHEMA_TYPES"
           prepend-inner-icon="tabler-shopping-cart"
-          :disabled="!seoForm.schemaEnabled"
+          :disabled="disabled || !seoForm.schemaEnabled"
         />
       </VCol>
 
@@ -77,7 +84,9 @@ const schemaPreviewJson = computed(() => buildStaticSchemaPreview(seoForm.value)
           icon="tabler-info-circle"
         >
           <div class="text-caption">
-            Giúp Google hiểu rõ hơn về nội dung trang và có thể hiển thị kết quả nổi bật (Rich Results).
+            {{ bound
+              ? 'Khi chọn Schema mặc định của sản phẩm, hệ thống tự động đồng bộ giá bán, SKU và tình trạng kho theo dữ liệu thực tế.'
+              : 'Giúp Google hiểu rõ hơn về nội dung trang và có thể hiển thị kết quả nổi bật (Rich Results).' }}
           </div>
         </VAlert>
       </VCol>
@@ -85,7 +94,7 @@ const schemaPreviewJson = computed(() => buildStaticSchemaPreview(seoForm.value)
 
     <div>
       <div class="text-body-2 font-weight-medium mb-2">
-        Bản xem trước JSON-LD mẫu (từ dữ liệu tĩnh hiện tại)
+        {{ bound ? 'Bản xem trước JSON-LD (tự động từ dữ liệu sản phẩm)' : 'Bản xem trước JSON-LD mẫu (từ dữ liệu tĩnh hiện tại)' }}
       </div>
       <pre class="text-caption pa-4 rounded border bg-var-theme-background overflow-x-auto">{{ schemaPreviewJson }}</pre>
     </div>

@@ -24,6 +24,7 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
 import { computed, ref } from 'vue'
 import {
   SEO_READABILITY_STATIC_SCORE,
@@ -40,6 +41,16 @@ import {
 } from '../../utils/seoAudit'
 import SeoAuditCard from '../SeoAuditCard.vue'
 import SeoSerpPreview from '../SeoSerpPreview.vue'
+
+const props = defineProps({
+  bound: { type: Boolean, default: false },
+  entityContext: { type: Object, default: null },
+  readabilityScore: { type: Object, default: () => SEO_READABILITY_STATIC_SCORE },
+  errors: { type: Object, default: () => ({}) },
+  disabled: { type: Boolean, default: false },
+})
+
+const emit = defineEmits(['slugBlur'])
 
 const seoForm = defineModel('seoForm', { type: Object, required: true })
 
@@ -63,13 +74,39 @@ const descriptionLengthMeta = computed(() => resolveSeoLengthMeta(
 
 const seoAuditChecks = computed(() => buildSeoAuditChecks({
   focusKeyword: seoForm.value?.focusKeyword,
-  title: seoForm.value?.seoTitle,
-  description: seoForm.value?.metaDescription,
+  title: seoForm.value?.seoTitle || seoForm.value?.fallbackTitle,
+  description: seoForm.value?.metaDescription || seoForm.value?.fallbackDescription,
   slug: seoForm.value?.slug,
-  ogImageUrl: seoForm.value?.ogImageUrl,
+  ogImageUrl: seoForm.value?.ogImageUrl || seoForm.value?.fallbackOgImageUrl,
 }))
 
 const seoScoreMeta = computed(() => computeSeoScoreMeta(seoAuditChecks.value))
+
+/**
+ * CHỨC NĂNG: Phân giải giá trị chèn nhanh từ token + dữ liệu thực thể (nếu có).
+ * INPUT: token ({ label, value }). OUTPUT: string.
+ */
+function resolveTokenValue(token) {
+  if (!props.bound || !props.entityContext)
+    return token.value
+
+  if (token.value === '{{ten_san_pham}}')
+    return String(props.entityContext.title || '').trim() || token.value
+
+  if (token.value === '{{thuong_hieu}}')
+    return String(props.entityContext.siteName || '').trim() || token.value
+
+  if (token.value === '{{danh_muc}}')
+    return String(props.entityContext.categoryLabel || '').trim() || token.value
+
+  if (token.value === '{{gia_ban}}') {
+    const price = Number(props.entityContext.price ?? 0)
+    if (price > 0)
+      return `${new Intl.NumberFormat('vi-VN').format(price)}đ`
+  }
+
+  return token.value
+}
 
 /**
  * CHỨC NĂNG: Thêm từ khóa liên quan vào danh sách tĩnh khi nhấn Enter.
@@ -107,10 +144,11 @@ function removeRelatedKeyword(idx) {
  * INPUT: tokenValue (string).
  * OUTPUT: void.
  */
-function appendTitleToken(tokenValue) {
+function appendTitleToken(token) {
+  const inserted = resolveTokenValue(token)
   const current = String(seoForm.value.seoTitle || '').trim()
 
-  seoForm.value.seoTitle = current ? `${current} ${tokenValue}` : tokenValue
+  seoForm.value.seoTitle = current ? `${current} | ${inserted}` : inserted
 }
 </script>
 
@@ -136,17 +174,20 @@ function appendTitleToken(tokenValue) {
         <VRow>
           <VCol
             cols="12"
-            sm="5"
+            :sm="bound ? 12 : 5"
           >
             <AppTextField
               v-model="seoForm.focusKeyword"
-              label="Từ khóa chính *"
+              label="Từ khóa chính"
               placeholder="Nhập từ khóa chính..."
               prepend-inner-icon="tabler-search"
+              :disabled="disabled"
+              :error-messages="errors.focus_keyword"
             />
           </VCol>
 
           <VCol
+            v-if="!bound"
             cols="12"
             sm="7"
           >
@@ -179,10 +220,12 @@ function appendTitleToken(tokenValue) {
           <VCol cols="12">
             <AppTextField
               v-model="seoForm.seoTitle"
-              label="Tiêu đề SEO (SEO Title) *"
-              placeholder="Nhập tiêu đề hiển thị trên kết quả tìm kiếm..."
+              label="Tiêu đề SEO (SEO Title)"
+              :placeholder="seoForm.fallbackTitle || 'Nhập tiêu đề hiển thị trên kết quả tìm kiếm...'"
               counter
               :maxlength="SEO_TITLE_MAX"
+              :disabled="disabled"
+              :error-messages="errors.seo_title"
             />
             <div class="mt-2">
               <VProgressLinear
@@ -206,7 +249,8 @@ function appendTitleToken(tokenValue) {
                   color="primary"
                   variant="tonal"
                   class="cursor-pointer"
-                  @click="appendTitleToken(token.value)"
+                  :disabled="disabled"
+                  @click="appendTitleToken(token)"
                 >
                   + {{ token.label }}
                 </VChip>
@@ -217,21 +261,26 @@ function appendTitleToken(tokenValue) {
           <VCol cols="12">
             <AppTextField
               v-model="seoForm.slug"
-              label="Đường dẫn (Slug) *"
-              placeholder="tra-luu-do-thanh-mat"
+              label="Đường dẫn (Slug)"
+              placeholder="hop-giay-ivory-dung-my-pham"
               :prefix="seoForm.baseDomain"
               prepend-inner-icon="tabler-link"
+              :disabled="disabled"
+              :error-messages="errors.slug"
+              @blur="emit('slugBlur')"
             />
           </VCol>
 
           <VCol cols="12">
             <AppTextarea
               v-model="seoForm.metaDescription"
-              label="Mô tả SEO (Meta Description) *"
-              placeholder="Nhập mô tả hấp dẫn kêu gọi người dùng nhấp chuột..."
+              label="Mô tả SEO (Meta Description)"
+              :placeholder="seoForm.fallbackDescription || 'Nhập mô tả hấp dẫn kêu gọi người dùng nhấp chuột...'"
               rows="4"
               counter
               :maxlength="SEO_DESC_MAX"
+              :disabled="disabled"
+              :error-messages="errors.seo_description"
             />
             <div class="mt-2">
               <VProgressLinear
@@ -267,7 +316,7 @@ function appendTitleToken(tokenValue) {
         <SeoAuditCard
           :checks="seoAuditChecks"
           :score-meta="seoScoreMeta"
-          :readability-score="SEO_READABILITY_STATIC_SCORE"
+          :readability-score="readabilityScore"
         />
       </div>
     </VCol>

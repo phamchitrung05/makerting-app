@@ -16,6 +16,8 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
+import { computed } from 'vue'
 import {
   SEO_MAX_IMAGE_PREVIEW_OPTIONS,
   SEO_MAX_SNIPPET_OPTIONS,
@@ -23,9 +25,22 @@ import {
   SEO_SITEMAP_FREQ_OPTIONS,
 } from '../../data/seoStaticData'
 
+const props = defineProps({
+  bound: { type: Boolean, default: false },
+  errors: { type: Object, default: () => ({}) },
+  disabled: { type: Boolean, default: false },
+})
+
 const seoForm = defineModel('seoForm', { type: Object, required: true })
 
 defineOptions({ name: 'SeoAdvancedTab' })
+
+const canonicalPlaceholder = computed(() => {
+  const base = String(seoForm.value?.baseDomain || 'https://tiemnhame.vn/').replace(/\/?$/, '/')
+  const slug = String(seoForm.value?.slug || 'duong-dan-san-pham').replace(/^\/+/, '')
+
+  return `${base}${slug}`
+})
 </script>
 
 <template>
@@ -46,8 +61,12 @@ defineOptions({ name: 'SeoAdvancedTab' })
         <AppTextField
           v-model="seoForm.canonicalUrl"
           label="URL chuẩn tắc (Canonical URL)"
-          placeholder="https://tiemnhame.vn/..."
+          :placeholder="canonicalPlaceholder"
+          :hint="bound ? 'Để trống hệ thống tự sinh theo tên miền + đường dẫn (Slug).' : undefined"
+          persistent-hint
           prepend-inner-icon="tabler-world-www"
+          :disabled="disabled"
+          :error-messages="errors.canonical_url"
         />
       </VCol>
 
@@ -59,6 +78,7 @@ defineOptions({ name: 'SeoAdvancedTab' })
           v-model="seoForm.robots"
           label="Chỉ thị Robots"
           :items="SEO_ROBOTS_OPTIONS"
+          :disabled="disabled"
         />
       </VCol>
 
@@ -70,6 +90,7 @@ defineOptions({ name: 'SeoAdvancedTab' })
           v-model="seoForm.maxSnippet"
           label="Độ dài đoạn trích (Max snippet)"
           :items="SEO_MAX_SNIPPET_OPTIONS"
+          :disabled="disabled"
         />
       </VCol>
 
@@ -81,6 +102,7 @@ defineOptions({ name: 'SeoAdvancedTab' })
           v-model="seoForm.maxImagePreview"
           label="Xem trước hình ảnh (Max image preview)"
           :items="SEO_MAX_IMAGE_PREVIEW_OPTIONS"
+          :disabled="disabled"
         />
       </VCol>
 
@@ -92,6 +114,7 @@ defineOptions({ name: 'SeoAdvancedTab' })
           v-model="seoForm.sitemapFrequency"
           label="Tần suất cập nhật Sitemap"
           :items="SEO_SITEMAP_FREQ_OPTIONS"
+          :disabled="disabled"
         />
       </VCol>
 
@@ -103,6 +126,7 @@ defineOptions({ name: 'SeoAdvancedTab' })
           v-model="seoForm.breadcrumbTitle"
           label="Tiêu đề Breadcrumb"
           placeholder="Nhập tên hiển thị breadcrumb"
+          :disabled="disabled"
         />
       </VCol>
 
@@ -111,6 +135,7 @@ defineOptions({ name: 'SeoAdvancedTab' })
           v-model="seoForm.redirectEnabled"
           label="Bật chuyển hướng 301 khi thay đổi URL"
           color="primary"
+          :disabled="disabled"
           hide-details
           inset
         />
@@ -123,8 +148,9 @@ defineOptions({ name: 'SeoAdvancedTab' })
         <AppTextField
           v-model="seoForm.redirectTarget"
           label="URL đích chuyển hướng 301"
-          placeholder="https://tiemnhame.vn/duong-dan-moi"
+          :placeholder="canonicalPlaceholder"
           prepend-inner-icon="tabler-arrow-forward-up"
+          :disabled="disabled"
         />
       </VCol>
     </VRow>

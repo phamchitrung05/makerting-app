@@ -37,6 +37,7 @@ declare global {
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const alphaDashValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']
   const alphaValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']
+  const analyzeSeoReadability: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['analyzeSeoReadability']
   const appSnackbar: typeof import('./resources/js/composables/useSnackbar.js')['appSnackbar']
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
@@ -45,6 +46,7 @@ declare global {
   const buildClientPromptPreview: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']
   const buildDuplicateStylePayload: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']
   const buildEvidenceMap: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']
+  const buildLiveSchemaPreview: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildLiveSchemaPreview']
   const buildSeoAuditChecks: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildSeoAuditChecks']
   const buildStaticSchemaPreview: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildStaticSchemaPreview']
   const buildTaskLifecycleSteps: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']
@@ -167,6 +169,7 @@ declare global {
   const mergeRuleEdits: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['mergeRuleEdits']
   const nextTick: typeof import('vue')['nextTick']
   const normalizeOgImageId: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeOgImageId']
+  const normalizeSchemaType: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
   const omniMediaOriginColor: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']
   const omniMediaOriginLabel: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginLabel']
@@ -529,6 +532,7 @@ declare module 'vue' {
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly alphaDashValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']>
     readonly alphaValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']>
+    readonly analyzeSeoReadability: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['analyzeSeoReadability']>
     readonly appSnackbar: UnwrapRef<typeof import('./resources/js/composables/useSnackbar.js')['appSnackbar']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
@@ -537,6 +541,7 @@ declare module 'vue' {
     readonly buildClientPromptPreview: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['buildClientPromptPreview']>
     readonly buildDuplicateStylePayload: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']>
     readonly buildEvidenceMap: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']>
+    readonly buildLiveSchemaPreview: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildLiveSchemaPreview']>
     readonly buildSeoAuditChecks: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildSeoAuditChecks']>
     readonly buildStaticSchemaPreview: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildStaticSchemaPreview']>
     readonly buildTaskLifecycleSteps: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']>
@@ -653,6 +658,7 @@ declare module 'vue' {
     readonly mapWritableState: UnwrapRef<typeof import('pinia')['mapWritableState']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
+    readonly normalizeSchemaType: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']>
     readonly normalizeSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']>
     readonly omniMediaOriginColor: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']>
     readonly omniMediaOriginLabel: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginLabel']>

@@ -6,7 +6,7 @@
   Hiển thị ở cột phải (`md="4"`) bên dưới khối `Trạng thái & Hiển thị`:
   - Tab 1 (`thumbnail`): chọn `Ảnh đại diện sản phẩm` thu gọn kích thước nhỏ.
   - Tab 2 (`gallery`): hiển thị 1 dòng tối đa 5 ảnh/video; khi có nhiều hơn
-    5 mục (7-8+ ảnh) tự động bật thanh cuộn ngang (`overflow-x: auto`).
+  5 mục (7-8+ ảnh) tự động bật thanh cuộn ngang (`overflow-x: auto`).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - galleryCount (computed): tổng số tệp hiện có trong Gallery để hiển thị trên tab.
@@ -27,6 +27,8 @@ const props = defineProps({
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
 })
+
+const emit = defineEmits(['thumbnailChange'])
 
 const form = defineModel('form', { type: Object, required: true })
 
@@ -102,10 +104,12 @@ watch(
           <div class="product-media-thumb-compact">
             <MediaSlotField
               v-model="form.thumbnail_media_id"
-              slot="product.thumbnail"
+              slot-name="product.thumbnail"
               label="Ảnh đại diện sản phẩm"
               :allowed-kinds="['image']"
               :disabled="disabled"
+              @select="asset => emit('thumbnailChange', asset?.conversions?.thumb || asset?.url || '')"
+              @update:model-value="id => { if (!id) emit('thumbnailChange', '') }"
             />
           </div>
           <div
@@ -123,6 +127,7 @@ watch(
       >
         <VCardText>
           <div class="product-media-gallery-strip">
+            <!-- eslint-disable vue/no-deprecated-slot-attribute, vue/attributes-order -->
             <MediaGalleryField
               v-model="form.gallery_media_ids"
               slot="product.gallery"
@@ -131,6 +136,7 @@ watch(
               :max-items="12"
               :disabled="disabled"
             />
+            <!-- eslint-enable vue/no-deprecated-slot-attribute, vue/attributes-order -->
           </div>
           <div
             v-if="errors.gallery_media_ids"

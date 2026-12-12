@@ -46,14 +46,19 @@ const displayUrl = computed(() => {
 
 const displayHost = computed(() => {
   const match = displayUrl.value.match(/^https?:\/\/([^/]+)/i)
+  if (match)
+    return match[1]
 
-  return match ? match[1] : 'tiemnhame.vn'
+  return typeof window !== 'undefined' && window.location?.hostname
+    ? window.location.hostname
+    : 'tiemnhame.vn'
 })
 
-const displayTitle = computed(() => props.seoForm?.seoTitle || 'Tiêu đề SEO trang | Thương hiệu')
-const displayDescription = computed(() => props.seoForm?.metaDescription || 'Mô tả SEO sẽ hiển thị tại đây trên kết quả tìm kiếm Google.')
-const displaySocialTitle = computed(() => props.seoForm?.ogTitle || displayTitle.value)
-const displaySocialDescription = computed(() => props.seoForm?.ogDescription || displayDescription.value)
+const displayTitle = computed(() => props.seoForm?.seoTitle || props.seoForm?.fallbackTitle || 'Tiêu đề SEO trang | Thương hiệu')
+const displayDescription = computed(() => props.seoForm?.metaDescription || props.seoForm?.fallbackDescription || 'Mô tả SEO sẽ hiển thị tại đây trên kết quả tìm kiếm Google.')
+const displaySocialTitle = computed(() => props.seoForm?.ogTitle || props.seoForm?.seoTitle || props.seoForm?.fallbackTitle || displayTitle.value)
+const displaySocialDescription = computed(() => props.seoForm?.ogDescription || props.seoForm?.metaDescription || props.seoForm?.fallbackDescription || displayDescription.value)
+const displayOgImage = computed(() => props.seoForm?.ogImageUrl || props.seoForm?.fallbackOgImageUrl || '')
 </script>
 
 <template>
@@ -156,8 +161,8 @@ const displaySocialDescription = computed(() => props.seoForm?.ogDescription || 
     >
       <div class="social-preview-cover border-b d-flex align-center justify-center">
         <VImg
-          v-if="seoForm.ogImageUrl"
-          :src="seoForm.ogImageUrl"
+          v-if="displayOgImage"
+          :src="displayOgImage"
           height="168"
           cover
         />

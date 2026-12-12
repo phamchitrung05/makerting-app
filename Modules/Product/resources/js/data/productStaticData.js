@@ -81,6 +81,7 @@ export function createDefaultProductForm() {
       og_title: '',
       og_description: '',
       og_image_id: null,
+      og_image_url: null,
       schema_org_json: null,
     },
   }

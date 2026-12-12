@@ -16,12 +16,23 @@
   =====================================================================
 -->
 <script setup>
+import { computed } from 'vue'
 import {
   SEO_READABILITY_STATIC_METRICS,
   SEO_READABILITY_STATIC_SCORE,
 } from '../../data/seoStaticData'
 
+const props = defineProps({
+  readability: { type: Object, default: null },
+})
+
 defineOptions({ name: 'SeoReadabilityTab' })
+
+const scoreInfo = computed(() => props.readability || SEO_READABILITY_STATIC_SCORE)
+
+const metricList = computed(() => (
+  Array.isArray(props.readability?.metrics) ? props.readability.metrics : SEO_READABILITY_STATIC_METRICS
+))
 </script>
 
 <template>
@@ -40,11 +51,11 @@ defineOptions({ name: 'SeoReadabilityTab' })
 
       <VChip
         size="small"
-        :color="SEO_READABILITY_STATIC_SCORE.color"
+        :color="scoreInfo.color"
         variant="tonal"
         label
       >
-        {{ SEO_READABILITY_STATIC_SCORE.label }}
+        {{ scoreInfo.label }}
       </VChip>
     </div>
 
@@ -56,8 +67,8 @@ defineOptions({ name: 'SeoReadabilityTab' })
       >
         <div class="pa-5 rounded border bg-var-theme-background w-100 d-flex flex-column align-center">
           <VProgressCircular
-            :model-value="SEO_READABILITY_STATIC_SCORE.score"
-            :color="SEO_READABILITY_STATIC_SCORE.color"
+            :model-value="scoreInfo.score"
+            :color="scoreInfo.color"
             :size="112"
             :width="10"
             bg-color="rgba(var(--v-theme-on-surface), 0.08)"
@@ -65,7 +76,7 @@ defineOptions({ name: 'SeoReadabilityTab' })
           >
             <div class="d-flex flex-column align-center">
               <span class="text-h4 font-weight-medium text-high-emphasis">
-                {{ SEO_READABILITY_STATIC_SCORE.score }}
+                {{ scoreInfo.score }}
               </span>
               <span class="text-caption text-medium-emphasis">
                 / 100
@@ -77,7 +88,7 @@ defineOptions({ name: 'SeoReadabilityTab' })
             Điểm độ dễ đọc
           </div>
           <div class="text-caption text-medium-emphasis">
-            {{ SEO_READABILITY_STATIC_SCORE.wordCount }} từ · {{ SEO_READABILITY_STATIC_SCORE.avgSentenceWords }} từ/câu · ~{{ SEO_READABILITY_STATIC_SCORE.readingMinutes }} phút đọc
+            {{ scoreInfo.wordCount }} từ · {{ scoreInfo.avgSentenceWords }} từ/câu · ~{{ scoreInfo.readingMinutes }} phút đọc
           </div>
         </div>
       </VCol>
@@ -88,7 +99,7 @@ defineOptions({ name: 'SeoReadabilityTab' })
       >
         <div class="d-flex flex-column gap-3">
           <div
-            v-for="metric in SEO_READABILITY_STATIC_METRICS"
+            v-for="metric in metricList"
             :key="metric.key"
             class="pa-3 rounded border d-flex align-start gap-3"
           >

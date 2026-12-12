@@ -7,6 +7,7 @@ use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 use Modules\Product\Models\ProductVariant;
 use Modules\Seo\Contracts\SeoMetadataServiceContract;
+use Modules\Seo\Settings\SeoSettings;
 use Modules\Taxonomy\Models\Category;
 
 /**
@@ -62,9 +63,27 @@ class ProductService
                 ->all()
             : [];
 
+        $seoContext = [
+            'site_name'          => (string) config('app.name'),
+            'canonical_base_url' => null,
+            'title_template'     => '%title% | %site_name%',
+            'canonical_prefix'   => 'product',
+        ];
+
+        if (class_exists(SeoSettings::class)) {
+            try {
+                $seoSettings = app(SeoSettings::class);
+                $seoContext['canonical_base_url'] = $seoSettings->canonical_base_url ?: null;
+                $seoContext['title_template'] = $seoSettings->title_template ?: '%title% | %site_name%';
+            } catch (\Throwable) {
+                // Bỏ qua khi bảng settings chưa seed trong test tối giản.
+            }
+        }
+
         return [
-            'statuses'   => ProductStatus::options(),
-            'categories' => $categories,
+            'statuses'    => ProductStatus::options(),
+            'categories'  => $categories,
+            'seo_context' => $seoContext,
         ];
     }
 
