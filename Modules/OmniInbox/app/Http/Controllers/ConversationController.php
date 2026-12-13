@@ -142,7 +142,7 @@ class ConversationController extends Controller
             'channel',
             'contact',
             'tags',
-            'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
+            'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
         ]);
 
         $this->grouping->attachGroupMetadata($conversation);
@@ -189,7 +189,7 @@ class ConversationController extends Controller
             'channel',
             'contact',
             'tags',
-            'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
+            'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
         ]);
 
         $this->grouping->attachGroupMetadata($conversation);
@@ -271,7 +271,7 @@ class ConversationController extends Controller
                 'channel',
                 'contact',
                 'tags',
-                'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
+                'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
             ]);
         });
 
@@ -704,7 +704,7 @@ class ConversationController extends Controller
             'channel',
             'contact',
             'tags',
-            'messages' => static fn ($q) => $q->with('senderUser')->orderBy('id')->limit(200),
+            'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
         ]);
 
         $this->grouping->attachGroupMetadata($fresh);

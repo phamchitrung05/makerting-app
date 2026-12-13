@@ -156,12 +156,26 @@ class AiAssistController extends Controller
                 ? MessageType::Image->value
                 : MessageType::Text->value;
 
+            $replyToMessageId = isset($draftMeta['reply_to_message_id']) && is_numeric($draftMeta['reply_to_message_id'])
+                ? (int) $draftMeta['reply_to_message_id']
+                : null;
+            if ($replyToMessageId !== null) {
+                $existsInConv = InboxMessage::query()
+                    ->where('conversation_id', $conversation->id)
+                    ->where('id', $replyToMessageId)
+                    ->exists();
+                if (! $existsInConv) {
+                    $replyToMessageId = null;
+                }
+            }
+
             /** @var InboxMessage $msg */
             $msg = InboxMessage::query()->create([
                 'conversation_id'      => $conversation->id,
                 'direction'            => MessageDirection::Outbound->value,
                 'sender_type'          => MessageSenderType::Staff->value,
                 'sender_user_id'       => $userId,
+                'reply_to_message_id'  => $replyToMessageId,
                 'message_type'         => $messageType,
                 'content'              => $finalText !== '' ? $finalText : null,
                 'attachments_json'     => $attachments !== [] ? $attachments : null,
@@ -194,7 +208,7 @@ class AiAssistController extends Controller
             }
 
             return [
-                'message'      => $msg->load('senderUser'),
+                'message'      => $msg->load(['senderUser', 'replyToMessage']),
                 'conversation' => $conversation,
             ];
         });

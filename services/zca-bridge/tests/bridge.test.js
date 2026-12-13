@@ -833,3 +833,104 @@ test('ZaloSessionManager.sendTyping keepalive lặp sendTypingEvent và tự t�
     sessionManager.shutdownAll()
   }
 })
+
+test('normalizeMessageEvent gắn quote_meta + inbound_quote và ZaloSessionManager.sendMessage gửi quote có fallback', async () => {
+  const normalized = normalizeMessageEvent({
+    type: 1,
+    threadId: 'grp_quote_1',
+    isSelf: false,
+    data: {
+      msgId: '99887766',
+      cliMsgId: '1765600001000',
+      uidFrom: '11223344',
+      dName: 'Chị Duyên',
+      msgType: 'webchat',
+      ts: '1765600001000',
+      content: 'Báo giá giúp em 500 cái nha',
+      ttl: 0,
+      quote: {
+        globalMsgId: '55443322',
+        cliMsgId: '1765599999000',
+        ownerId: '999000111',
+        msg: 'Chị gửi số lượng giúp em ạ',
+      },
+    },
+  }, { threadName: 'Nhóm Duyên', ownUid: '999000111' })
+
+  assert.deepEqual(normalized.quote_meta, {
+    uidFrom: '11223344',
+    msgId: '99887766',
+    cliMsgId: '1765600001000',
+    msgType: 'webchat',
+    ts: '1765600001000',
+    content: 'Báo giá giúp em 500 cái nha',
+    ttl: 0,
+  })
+  assert.equal(normalized.inbound_quote.msg_id, '55443322')
+
+  const calls = []
+  let failQuoteOnce = false
+  const api = {
+    sendMessage: async (messageContent, threadId, threadType) => {
+      calls.push({ messageContent, threadId, threadType })
+      if (failQuoteOnce && messageContent.quote) {
+        failQuoteOnce = false
+        throw new Error('Zalo rejected quote')
+      }
+      return { message: { msgId: `out_${calls.length}` } }
+    },
+    sendTypingEvent: async () => {},
+  }
+
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: '0',
+    BRIDGE_SECRET: 'secret-123',
+    WEBHOOK_HMAC_SECRET: 'hook-sec',
+    LARAVEL_BASE_URL: 'http://laravel.test',
+    SEND_MIN_DELAY_MS: '0',
+    SEND_MAX_JITTER_MS: '0',
+  })
+
+  const sessionManager = new ZaloSessionManager({
+    config,
+    rateLimiter: new ChannelSendRateLimiter({ minDelayMs: 0, maxJitterMs: 0 }),
+    webhookClient: { dispatch: async () => {} },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    createZaloClient: () => ({}),
+  })
+
+  try {
+    const record = sessionManager.getOrCreateRecord('zalo-quote-test')
+    record.state = 'connected'
+    record.ownUid = '999000111'
+    record.api = api
+
+    // 1. Gửi có quote hợp lệ -> chuyển thẳng `quote` vào api.sendMessage.
+    const okRes = await sessionManager.sendMessage('zalo-quote-test', {
+      thread_id: 'grp_quote_1',
+      thread_type: 'group',
+      content: 'Dạ 500 cái giá 25k/tờ nha chị',
+      quote: normalized.quote_meta,
+    })
+    assert.equal(okRes.ok, true)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].messageContent.quote.msgId, '99887766')
+    assert.equal(calls[0].messageContent.quote.cliMsgId, '1765600001000')
+
+    // 2. Khi api.sendMessage ném lỗi với quote -> tự fallback gửi tin thường không kèm quote.
+    failQuoteOnce = true
+    const fbRes = await sessionManager.sendMessage('zalo-quote-test', {
+      thread_id: 'grp_quote_1',
+      thread_type: 'group',
+      content: 'Tin nhắn fallback khi quote lỗi',
+      quote: normalized.quote_meta,
+    })
+    assert.equal(fbRes.ok, true)
+    assert.equal(calls.length, 3)
+    assert.ok(calls[1].messageContent.quote)
+    assert.equal(calls[2].messageContent.quote, undefined)
+  } finally {
+    sessionManager.shutdownAll()
+  }
+})

@@ -149,6 +149,7 @@ class InboundMessageIngestService
             }
 
             $isEcho = $dto->isEcho;
+            $replyToMessageId = $this->resolveInboundReplyToMessageId($conversation->id, $dto->rawPayload);
 
             /** @var InboxMessage $message */
             $message = InboxMessage::query()->create([
@@ -156,6 +157,7 @@ class InboundMessageIngestService
                 'direction'             => $isEcho ? MessageDirection::Outbound->value : MessageDirection::Inbound->value,
                 'sender_type'           => $isEcho ? MessageSenderType::Staff->value : MessageSenderType::Customer->value,
                 'external_message_id'   => $dto->externalMessageId,
+                'reply_to_message_id'   => $replyToMessageId,
                 'message_type'          => $dto->messageType,
                 'content'               => $dto->content,
                 'attachments_json'      => $dto->attachments !== [] ? $dto->attachments : null,
@@ -268,6 +270,32 @@ class InboundMessageIngestService
         }
 
         return $message;
+    }
+
+    /**
+     * CHỨC NĂNG: Tra `inbox_messages.id` của tin nhắn gốc khi khách/nhân viên thực hiện Reply Quote trên Zalo/Messenger.
+     * INPUT: int $conversationId, array<string, mixed> $rawPayload. OUTPUT: ?int.
+     *
+     * @param  array<string, mixed>  $rawPayload
+     */
+    private function resolveInboundReplyToMessageId(int $conversationId, array $rawPayload): ?int
+    {
+        $quotedExternalId = trim((string) (
+            data_get($rawPayload, 'inbound_quote.msg_id')
+            ?? data_get($rawPayload, 'message.reply_to.mid')
+            ?? ''
+        ));
+
+        if ($quotedExternalId === '') {
+            return null;
+        }
+
+        $matchedId = InboxMessage::query()
+            ->where('conversation_id', $conversationId)
+            ->where('external_message_id', $quotedExternalId)
+            ->value('id');
+
+        return $matchedId !== null ? (int) $matchedId : null;
     }
 
     /**

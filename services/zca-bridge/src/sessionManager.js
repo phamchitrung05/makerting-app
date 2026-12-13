@@ -138,6 +138,43 @@ function normalizeOutgoingMentions(text, rawMentions, isGroup) {
   return normalized
 }
 
+/**
+ * CHỨC NĂNG: Chuẩn hóa đối tượng `quote` gửi sang `zca-js` (`api.sendMessage({ msg, quote })`).
+ * Loại bỏ các trường thiếu dữ liệu bắt buộc hoặc loại tin `zca-js` không hỗ trợ quote (`group.poll`, `webchat` phi-chuỗi).
+ * INPUT: rawQuote (Object|null|undefined).
+ * OUTPUT: Object|null.
+ */
+function normalizeOutgoingQuote(rawQuote) {
+  if (!rawQuote || typeof rawQuote !== 'object')
+    return null
+
+  const uidFrom = String(rawQuote.uidFrom || '').trim()
+  const msgId = String(rawQuote.msgId || '').trim()
+  const cliMsgId = String(rawQuote.cliMsgId || '').trim()
+  const msgType = String(rawQuote.msgType || 'webchat').trim()
+  const ts = String(rawQuote.ts || '').trim()
+  const content = rawQuote.content
+
+  if (!uidFrom || !msgId || !cliMsgId || !ts)
+    return null
+  if (msgType === 'group.poll')
+    return null
+  if (msgType === 'webchat' && typeof content !== 'string')
+    return null
+
+  const ttlNum = Number(rawQuote.ttl)
+
+  return {
+    uidFrom,
+    msgId,
+    cliMsgId,
+    msgType,
+    ts,
+    content: content !== undefined && content !== null ? content : '',
+    ttl: Number.isFinite(ttlNum) && ttlNum >= 0 ? ttlNum : 0,
+  }
+}
+
 export class ZaloSessionManager {
   /**
    * CHỨC NĂNG: Khởi tạo trình quản lý phiên Zalo với DI hỗ trợ kiểm thử độc lập.
@@ -1054,6 +1091,7 @@ export class ZaloSessionManager {
 
     const attachments = await this.prepareAttachmentBuffers(rawAttachments)
     const mentions = normalizeOutgoingMentions(text, payload?.mentions, threadType === ThreadType.Group)
+    const quote = normalizeOutgoingQuote(payload?.quote)
 
     this.stopTypingKeepalive(channelCode, threadId)
 
@@ -1064,9 +1102,31 @@ export class ZaloSessionManager {
         msg: text,
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(mentions.length > 0 ? { mentions } : {}),
+        ...(quote ? { quote } : {}),
       }
 
-      const rawResult = await api.sendMessage(messageContent, threadId, threadType)
+      let rawResult
+      try {
+        rawResult = await api.sendMessage(messageContent, threadId, threadType)
+      } catch (err) {
+        if (!quote)
+          throw err
+
+        this.logger.warn('zca-bridge: gửi tin có Reply Quote thất bại, fallback gửi tin thường', {
+          channelCode,
+          threadId,
+          quoteMsgId: quote.msgId,
+          error: err?.message || String(err),
+        })
+
+        const fallbackContent = {
+          msg: text,
+          ...(attachments.length > 0 ? { attachments } : {}),
+          ...(mentions.length > 0 ? { mentions } : {}),
+        }
+        rawResult = await api.sendMessage(fallbackContent, threadId, threadType)
+      }
+
       const primaryId = rawResult?.message?.msgId
         ?? rawResult?.attachment?.[0]?.msgId
         ?? null

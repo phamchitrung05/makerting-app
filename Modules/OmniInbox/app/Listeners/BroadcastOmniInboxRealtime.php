@@ -47,9 +47,9 @@ class BroadcastOmniInboxRealtime
 
             $message = null;
             if ($event instanceof InboundMessageReceived || $event instanceof OutboundMessageSent) {
-                $message = $event->message->fresh(['senderUser']) ?? $event->message;
+                $message = $event->message->fresh(['senderUser', 'replyToMessage']) ?? $event->message;
             } elseif ($event instanceof ConversationUpdated && $event->message !== null) {
-                $message = $event->message->fresh(['senderUser']) ?? $event->message;
+                $message = $event->message->fresh(['senderUser', 'replyToMessage']) ?? $event->message;
             }
 
             $eventName = match (true) {

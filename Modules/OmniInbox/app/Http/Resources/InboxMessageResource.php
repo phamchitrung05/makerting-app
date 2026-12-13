@@ -39,6 +39,31 @@ class InboxMessageResource extends JsonResource
             ? trim($staffSenderName)
             : ($payloadSenderName !== '' ? $payloadSenderName : null);
 
+        $replyTo = null;
+        if ($this->relationLoaded('replyToMessage') && $this->replyToMessage !== null) {
+            $rt = $this->replyToMessage;
+            $rtPayload = is_array($rt->platform_payload_json) ? $rt->platform_payload_json : [];
+            $rtSenderName = isset($rtPayload['sender_name']) && trim((string) $rtPayload['sender_name']) !== ''
+                ? trim((string) $rtPayload['sender_name'])
+                : ($rt->direction === 'inbound' ? 'Khách hàng' : 'Shop');
+
+            $replyTo = [
+                'id'           => $rt->id,
+                'sender_type'  => $rt->sender_type,
+                'sender_name'  => $rtSenderName,
+                'message_type' => $rt->message_type,
+                'content'      => $rt->content,
+            ];
+        } elseif (is_array($payload['inbound_quote'] ?? null) && trim((string) ($payload['inbound_quote']['text'] ?? '')) !== '') {
+            $replyTo = [
+                'id'           => $this->reply_to_message_id,
+                'sender_type'  => null,
+                'sender_name'  => 'Tin nhắn được trích dẫn',
+                'message_type' => 'text',
+                'content'      => trim((string) $payload['inbound_quote']['text']),
+            ];
+        }
+
         return [
             'id'                  => $this->id,
             'conversation_id'     => $this->conversation_id,
@@ -56,6 +81,8 @@ class InboxMessageResource extends JsonResource
                 ? trim((string) $payload['sender_avatar'])
                 : null,
             'external_message_id' => $this->external_message_id,
+            'reply_to_message_id' => $this->reply_to_message_id,
+            'reply_to'            => $replyTo,
             'message_type'         => $this->message_type,
             'content'              => $this->content,
             'attachments_json'     => $this->attachments_json ?? [],

@@ -24,6 +24,7 @@ use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
+use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
@@ -332,6 +333,7 @@ class ConversationAiOrchestrator
         }
 
         $attachments = $this->extractGeneratedAttachments($result->toolTraces);
+        $replyQuotesByBubble = $this->extractReplyQuotes($result->toolTraces, $conversation->id);
         if ($attachments !== []) {
             $mediaService = app(ConversationMediaService::class);
             foreach ($attachments as $att) {
@@ -377,6 +379,10 @@ class ConversationAiOrchestrator
             foreach ($bubbles as $idx => $bubbleText) {
                 $bubbleAttachments = ($idx === $lastIdx) ? $attachments : [];
                 $bubbleMentions = ($idx === 0) ? $firstBubbleMentions : [];
+                $bubbleReplyToId = $replyQuotesByBubble[$idx] ?? null;
+                if ($bubbleReplyToId === null && $idx === 0 && count($bubbles) === 1 && $replyQuotesByBubble !== []) {
+                    $bubbleReplyToId = reset($replyQuotesByBubble) ?: null;
+                }
                 $bubbleMessageType = ($bubbleAttachments !== [] && $bubbleText === '')
                     ? MessageType::Image->value
                     : MessageType::Text->value;
@@ -387,6 +393,7 @@ class ConversationAiOrchestrator
                     'conversation_id'       => $conversation->id,
                     'direction'             => MessageDirection::Outbound->value,
                     'sender_type'           => MessageSenderType::AiAuto->value,
+                    'reply_to_message_id'   => $bubbleReplyToId,
                     'message_type'          => $bubbleMessageType,
                     'content'               => $bubbleText !== '' ? $bubbleText : null,
                     'attachments_json'      => $bubbleAttachments !== [] ? $bubbleAttachments : null,
@@ -467,6 +474,7 @@ class ConversationAiOrchestrator
             'visual_style_id'      => $visualStyle?->id,
             'visual_style_name'    => $visualStyle?->name,
             'attachments'          => $attachments,
+            'reply_to_message_id'  => $replyQuotesByBubble[0] ?? ($replyQuotesByBubble !== [] ? reset($replyQuotesByBubble) : null),
             'outside_reply_window' => ! $replyWindowOpen,
             'reply_window_reason'  => $replyWindowReason,
         ];
@@ -506,12 +514,20 @@ class ConversationAiOrchestrator
             $agent = $this->presetSync->syncOne($preset, false);
             $dirty = false;
 
-            if (class_exists(UpdateContactInfoTool::class)) {
+            $requiredTools = array_filter([
+                class_exists(UpdateContactInfoTool::class) ? UpdateContactInfoTool::KEY : null,
+                class_exists(ReplyQuoteTool::class) ? ReplyQuoteTool::KEY : null,
+            ]);
+            if ($requiredTools !== []) {
                 $tools = is_array($agent->enabled_tools_json) ? $agent->enabled_tools_json : [];
-                if (! in_array(UpdateContactInfoTool::KEY, $tools, true)) {
-                    $tools[] = UpdateContactInfoTool::KEY;
+                foreach ($requiredTools as $toolKey) {
+                    if (! in_array($toolKey, $tools, true)) {
+                        $tools[] = $toolKey;
+                        $dirty = true;
+                    }
+                }
+                if ($dirty) {
                     $agent->enabled_tools_json = array_values(array_unique($tools));
-                    $dirty = true;
                 }
             }
 
@@ -836,6 +852,74 @@ class ConversationAiOrchestrator
         }
 
         return $attachments;
+    }
+
+    /**
+     * CHỨC NĂNG: Trích xuất danh sách `reply_to_message_id` theo từng bong bóng (0-based index)
+     * từ các lần AI gọi tool `omni_inbox.reply_quote` trong `toolTraces`.
+     * INPUT: list<array<string, mixed>> $toolTraces, int $conversationId.
+     * OUTPUT: array<int, int> (map `bubbleZeroIndex => reply_to_message_id` hợp lệ thuộc đúng hội thoại).
+     *
+     * @param  list<array<string, mixed>>  $toolTraces
+     * @return array<int, int>
+     */
+    protected function extractReplyQuotes(array $toolTraces, int $conversationId): array
+    {
+        $rawQuotes = [];
+        foreach ($toolTraces as $trace) {
+            if (($trace['tool_key'] ?? '') !== ReplyQuoteTool::KEY || ($trace['status'] ?? '') !== 'ok') {
+                continue;
+            }
+
+            $rawPreview = (string) ($trace['result_preview'] ?? '');
+            $decoded = is_array($trace['result_data'] ?? null)
+                ? $trace['result_data']
+                : json_decode($rawPreview, true);
+
+            if (is_array($decoded) && array_key_exists('ok', $decoded) && ! $decoded['ok']) {
+                continue;
+            }
+
+            $replyToId = is_array($decoded) && isset($decoded['reply_to_message_id']) && is_numeric($decoded['reply_to_message_id'])
+                ? (int) $decoded['reply_to_message_id']
+                : null;
+            if ($replyToId === null && preg_match('/"reply_to_message_id"\s*:\s*(\d+)/', $rawPreview, $m)) {
+                $replyToId = (int) $m[1];
+            }
+            if ($replyToId === null || $replyToId <= 0) {
+                continue;
+            }
+
+            $bubbleIndex = is_array($decoded) && isset($decoded['bubble_index']) && is_numeric($decoded['bubble_index'])
+                ? max(1, min(3, (int) $decoded['bubble_index']))
+                : 1;
+            if (! is_array($decoded) && preg_match('/"bubble_index"\s*:\s*(\d+)/', $rawPreview, $bm)) {
+                $bubbleIndex = max(1, min(3, (int) $bm[1]));
+            }
+
+            $rawQuotes[$bubbleIndex - 1] = $replyToId;
+        }
+
+        if ($rawQuotes === []) {
+            return [];
+        }
+
+        $validIds = InboxMessage::query()
+            ->where('conversation_id', $conversationId)
+            ->whereIn('id', array_values(array_unique($rawQuotes)))
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $validMap = array_flip($validIds);
+        $verified = [];
+        foreach ($rawQuotes as $bubbleIdx => $msgId) {
+            if (isset($validMap[$msgId])) {
+                $verified[$bubbleIdx] = $msgId;
+            }
+        }
+
+        return $verified;
     }
 
     /**

@@ -155,6 +155,8 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
             ? $this->sanitizeOutgoingMentions($message->platformOptions['mentions'] ?? [])
             : [];
 
+        $quoteMeta = $this->sanitizeOutgoingQuote($message->platformOptions['quote'] ?? null);
+
         $payload = [
             'thread_id'   => $message->recipientExternalId,
             'thread_type' => $threadType,
@@ -164,8 +166,20 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         if ($mentions !== []) {
             $payload['mentions'] = $mentions;
         }
+        if ($quoteMeta !== null) {
+            $payload['quote'] = $quoteMeta;
+        }
 
-        $res = $this->bridge->sendMessage($channel, $payload);
+        try {
+            $res = $this->bridge->sendMessage($channel, $payload);
+        } catch (Throwable $e) {
+            if ($quoteMeta === null) {
+                throw $e;
+            }
+            // Fallback an toàn: nếu Zalo từ chối /quote (tin cũ/không tương thích), gửi lại tin thường để không mất tin.
+            unset($payload['quote']);
+            $res = $this->bridge->sendMessage($channel, $payload);
+        }
 
         $externalMsgId = isset($res['external_message_id']) && $res['external_message_id'] !== ''
             ? (string) $res['external_message_id']
@@ -680,5 +694,50 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         }
 
         return $mentions;
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa payload `quote_meta` gửi sang `zca-bridge` cho API Reply Quote Zalo.
+     * INPUT: mixed $rawQuoteOption (`platformOptions['quote']`). OUTPUT: ?array<string, mixed>.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function sanitizeOutgoingQuote(mixed $rawQuoteOption): ?array
+    {
+        if (! is_array($rawQuoteOption)) {
+            return null;
+        }
+
+        $meta = is_array($rawQuoteOption['quote_meta'] ?? null)
+            ? $rawQuoteOption['quote_meta']
+            : $rawQuoteOption;
+
+        $uidFrom = trim((string) ($meta['uidFrom'] ?? ''));
+        $msgId = trim((string) ($meta['msgId'] ?? ''));
+        $cliMsgId = trim((string) ($meta['cliMsgId'] ?? ''));
+        $msgType = trim((string) ($meta['msgType'] ?? 'webchat'));
+        $ts = trim((string) ($meta['ts'] ?? ''));
+
+        if ($uidFrom === '' || $msgId === '' || $cliMsgId === '' || $ts === '') {
+            return null;
+        }
+        if ($msgType === 'group.poll') {
+            return null;
+        }
+
+        $content = $meta['content'] ?? ($rawQuoteOption['content'] ?? '');
+        if ($msgType === 'webchat' && ! is_string($content)) {
+            return null;
+        }
+
+        return [
+            'uidFrom'  => $uidFrom,
+            'msgId'    => $msgId,
+            'cliMsgId' => $cliMsgId,
+            'msgType'  => $msgType !== '' ? $msgType : 'webchat',
+            'ts'       => $ts,
+            'content'  => $content ?? '',
+            'ttl'      => isset($meta['ttl']) && is_numeric($meta['ttl']) ? max(0, (int) $meta['ttl']) : 0,
+        ];
     }
 }

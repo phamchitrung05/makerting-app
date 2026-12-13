@@ -35,6 +35,7 @@ class InboxMessage extends Model
         'sender_type',
         'sender_user_id',
         'external_message_id',
+        'reply_to_message_id',
         'message_type',
         'content',
         'attachments_json',
@@ -78,5 +79,14 @@ class InboxMessage extends Model
     public function senderUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'sender_user_id');
+    }
+
+    /**
+     * CHỨC NĂNG: Quan hệ tự tham chiếu tới tin nhắn gốc được trích dẫn (Reply Quote).
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
+    public function replyToMessage(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reply_to_message_id');
     }
 }

@@ -454,6 +454,23 @@ onBeforeUnmount(() => {
               </div>
 
               <div
+                v-if="msg.replyTo"
+                class="omni-reply-quote mb-1 px-2 py-1 rounded border-s-lg text-caption bg-var-theme-surface"
+              >
+                <div class="font-weight-medium text-medium-emphasis text-truncate">
+                  <VIcon
+                    icon="tabler-corner-up-left"
+                    size="12"
+                    class="me-1"
+                  />
+                  {{ msg.replyTo.senderName }}
+                </div>
+                <div class="text-disabled text-truncate">
+                  {{ msg.replyTo.text }}
+                </div>
+              </div>
+
+              <div
                 v-if="msg.text"
                 class="omni-customer-bubble pa-3 rounded bg-surface border text-body-2 text-high-emphasis"
               >
@@ -554,6 +571,23 @@ onBeforeUnmount(() => {
           >
             <div class="d-flex align-start justify-end">
               <div class="d-flex flex-column align-end me-3">
+                <div
+                  v-if="msg.replyTo"
+                  class="omni-reply-quote mb-1 px-2 py-1 rounded border-s-lg text-caption bg-var-theme-surface"
+                >
+                  <div class="font-weight-medium text-medium-emphasis text-truncate">
+                    <VIcon
+                      icon="tabler-corner-up-left"
+                      size="12"
+                      class="me-1"
+                    />
+                    {{ msg.replyTo.senderName }}
+                  </div>
+                  <div class="text-disabled text-truncate">
+                    {{ msg.replyTo.text }}
+                  </div>
+                </div>
+
                 <div
                   v-if="msg.text"
                   class="omni-agent-bubble pa-3 rounded bg-primary text-white text-body-2"
@@ -881,6 +915,13 @@ onBeforeUnmount(() => {
 .omni-msg-row--agent.omni-msg-enter-from {
   opacity: 0;
   transform: translate3d(12px, 14px, 0) scale(0.96);
+}
+
+/* Trích dẫn tin nhắn gốc phía trên bong bóng chat (Reply Quote) */
+.omni-reply-quote {
+  border-inline-start: 3px solid rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  max-inline-size: 320px;
 }
 
 /* Chỉ báo 3 chấm nhịp nhàng khi AI đang xử lý */

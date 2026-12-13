@@ -7,6 +7,7 @@ use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
+use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
 use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
@@ -84,6 +85,7 @@ class SalesConsultantPreset implements AgentPresetContract
                 SearchApprovedQaTool::KEY,
                 EscalateToStaffTool::KEY,
                 UpdateContactInfoTool::KEY,
+                ReplyQuoteTool::KEY,
                 'writing_style.get_dna',
                 'visual_style.list_active',
                 'visual_style.get_dna',

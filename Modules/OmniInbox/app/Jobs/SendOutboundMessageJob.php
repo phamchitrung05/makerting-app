@@ -86,7 +86,7 @@ class SendOutboundMessageJob implements ShouldQueue
     ): void {
         /** @var ?InboxMessage $message */
         $message = InboxMessage::query()
-            ->with(['conversation.channel.oauthApp', 'conversation.contact'])
+            ->with(['conversation.channel.oauthApp', 'conversation.contact', 'replyToMessage'])
             ->find($this->messageId);
 
         if ($message === null || $message->delivery_status === MessageDeliveryStatus::Sent->value) {
@@ -132,6 +132,17 @@ class SendOutboundMessageJob implements ShouldQueue
             $platformOptions = $this->platformOptions;
             if (empty($platformOptions['mentions']) && is_array($message->platform_payload_json['mentions'] ?? null)) {
                 $platformOptions['mentions'] = $message->platform_payload_json['mentions'];
+            }
+            if (empty($platformOptions['quote']) && $message->replyToMessage !== null) {
+                $quoteTarget = $message->replyToMessage;
+                $quotePayload = is_array($quoteTarget->platform_payload_json) ? $quoteTarget->platform_payload_json : [];
+                $platformOptions['quote'] = array_filter([
+                    'message_id'          => (int) $quoteTarget->id,
+                    'external_message_id' => $quoteTarget->external_message_id,
+                    'content'             => $quoteTarget->content,
+                    'message_type'        => $quoteTarget->message_type,
+                    'quote_meta'          => is_array($quotePayload['quote_meta'] ?? null) ? $quotePayload['quote_meta'] : null,
+                ], static fn ($v): bool => $v !== null);
             }
 
             $outbound = new OutboundMessageDto(

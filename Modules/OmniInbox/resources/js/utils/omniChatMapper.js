@@ -315,6 +315,13 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
     senderName: msg.sender_name || fallbackName,
     messageType: msg.message_type,
     text: msg.content || fallbackText,
+    replyTo: msg.reply_to
+      ? {
+        id: msg.reply_to.id || msg.reply_to_message_id || null,
+        senderName: msg.reply_to.sender_name || 'Tin nhắn gốc',
+        text: msg.reply_to.content || (msg.reply_to.message_type === 'image' ? '[Hình ảnh]' : '[Tệp đính kèm]'),
+      }
+      : null,
     stickers,
     time: formatOmniShortTime(msg.sent_at || msg.created_at),
     deliveryStatus: msg.delivery_status,

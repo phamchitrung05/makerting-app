@@ -76,7 +76,9 @@ class AgentMemoryAssembler
         ];
 
         $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly);
-        $rulesSection = ($this->ruleAssembler ?? app(AgentRuleAssembler::class))->formatSection($ruleContext);
+        $ruleAssembler = $this->ruleAssembler ?? app(AgentRuleAssembler::class);
+        $rulesSection = $ruleAssembler->formatSection($ruleContext);
+        $includeMessageIds = in_array('reply_quote', $ruleAssembler->activeRuleKeys($ruleContext), true);
         if ($rulesSection !== null) {
             $sections[] = $rulesSection;
         }
@@ -87,7 +89,7 @@ class AgentMemoryAssembler
 
         $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
         $sections[] = $this->insightMemory->formatChecklistSection($conversation);
-        $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle);
+        $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: $includeMessageIds);
         $sections[] = $this->buildTaskRequirementSection($analysisOnly);
 
         return implode("\n\n", $sections);

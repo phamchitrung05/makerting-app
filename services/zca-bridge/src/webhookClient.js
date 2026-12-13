@@ -256,6 +256,30 @@ export function normalizeMessageEvent(message, meta = {}) {
     ? (String(meta.threadName || '').trim() || `Nhóm Zalo ${threadId.slice(-6)}`)
     : fallbackUserName
 
+  const rawMsgId = String(data.msgId || data.realMsgId || '')
+  const rawCliMsgId = String(data.cliMsgId || '')
+  const quoteMeta = rawMsgId
+    ? {
+        uidFrom: senderUid,
+        msgId: rawMsgId,
+        cliMsgId: rawCliMsgId,
+        msgType: String(data.msgType || 'webchat'),
+        ts: String(data.ts || sentAtMs),
+        content: data.content !== undefined && data.content !== null ? data.content : content,
+        ttl: Number.isFinite(Number(data.ttl)) ? Number(data.ttl) : 0,
+      }
+    : null
+
+  const rawQuote = data.quote && typeof data.quote === 'object' ? data.quote : null
+  const inboundQuote = rawQuote
+    ? {
+        msg_id: String(rawQuote.globalMsgId || rawQuote.msgId || ''),
+        cli_msg_id: String(rawQuote.cliMsgId || ''),
+        owner_uid: String(rawQuote.ownerId || ''),
+        text: typeof rawQuote.msg === 'string' ? rawQuote.msg : '',
+      }
+    : null
+
   return {
     event_id: `zca_msg_${msgId}`,
     event_type: 'message',
@@ -274,6 +298,8 @@ export function normalizeMessageEvent(message, meta = {}) {
     external_message_id: msgId,
     sent_at_ms: sentAtMs,
     raw_msg_type: data.msgType || null,
+    ...(quoteMeta ? { quote_meta: quoteMeta } : {}),
+    ...(inboundQuote && (inboundQuote.msg_id || inboundQuote.text) ? { inbound_quote: inboundQuote } : {}),
   }
 }
 

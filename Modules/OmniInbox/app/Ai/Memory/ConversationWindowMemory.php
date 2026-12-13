@@ -96,7 +96,11 @@ class ConversationWindowMemory
      *
      * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
      */
-    public function formatSection(InboxConversation $conversation, array $windowBundle): string
+    public function formatSection(
+        InboxConversation $conversation,
+        array $windowBundle,
+        bool $includeMessageIds = false,
+    ): string
     {
         $seenMessages = $windowBundle['seen'];
         $unseenMessages = $windowBundle['unseen'];
@@ -111,7 +115,7 @@ class ConversationWindowMemory
             if ($seenMessages->isNotEmpty()) {
                 $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
                 foreach ($seenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds);
                 }
             }
 
@@ -121,7 +125,7 @@ class ConversationWindowMemory
                 $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
                 $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
                 foreach ($unseenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds);
                 }
             } else {
                 $seenAtLabel = $conversation->staff_last_seen_at
@@ -138,7 +142,12 @@ class ConversationWindowMemory
      * CHỨC NĂNG: Định dạng 1 dòng lịch sử tin nhắn (kèm vai trò người gửi trong Nhóm & đính kèm/sticker).
      * INPUT: InboxMessage $m, bool $isGroup, ?string $timezone. OUTPUT: string.
      */
-    public function formatTranscriptLine(InboxMessage $m, bool $isGroup = false, ?string $timezone = null): string
+    public function formatTranscriptLine(
+        InboxMessage $m,
+        bool $isGroup = false,
+        ?string $timezone = null,
+        bool $includeMessageIds = false,
+    ): string
     {
         $tz = $timezone ?? $this->config->displayTimezone();
         $payload = is_array($m->platform_payload_json) ? $m->platform_payload_json : [];
@@ -166,7 +175,16 @@ class ConversationWindowMemory
             $body = $body !== '' ? "{$body} {$attSummary}" : $attSummary;
         }
 
-        return "- [{$time}] {$role}: {$body}";
+        $replyHint = '';
+        if ($m->reply_to_message_id) {
+            $replyHint = " (trả lời tin #{$m->reply_to_message_id})";
+        }
+
+        $header = ($includeMessageIds && $m->id)
+            ? "[#{$m->id} | {$time}]"
+            : "[{$time}]";
+
+        return "- {$header} {$role}{$replyHint}: {$body}";
     }
 
     /**

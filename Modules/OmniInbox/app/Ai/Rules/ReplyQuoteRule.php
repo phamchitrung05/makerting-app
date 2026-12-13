@@ -85,7 +85,10 @@ class ReplyQuoteRule implements AgentRuleContract
             default      => '- Phạm vi áp dụng: Ưu tiên dùng Reply Quote khi khách nhắn dồn nhiều câu hỏi liên tiếp, hỏi tách nhiều ý khác nhau hoặc khi trong nhóm có nhiều tin nhắn đan xen; với chat 1-1 ngắn liền mạch thì không cần trích dẫn dư thừa.',
         };
 
-        $lines = [$modeLine];
+        $lines = [
+            $modeLine,
+            '- Cách thực thi: Lịch sử tin nhắn bên dưới đã gắn nhãn mã tin `[#ID]` ở đầu mỗi dòng (ví dụ `[#262 | 16:22]`). Khi cần Reply Quote tin nhắn nào, hãy gọi tool `omni_inbox.reply_quote` với `message_id` đúng bằng số ID đó (ví dụ `262`) trước khi xuất `reply_text`. Nếu chia câu trả lời thành 2–3 bong bóng để đáp nhiều ý khác nhau, truyền thêm `bubble_index` (`1`, `2`, `3`) tương ứng từng đoạn. Tuyệt đối KHÔNG tự bịa ID và KHÔNG tự chép lại nguyên văn tin gốc vào `reply_text` khi đã gọi tool.',
+        ];
 
         if ($custom = $this->config->replyQuoteInstructions()) {
             $lines[] = "- Chỉ dẫn bổ sung từ quản trị viên: {$custom}";
