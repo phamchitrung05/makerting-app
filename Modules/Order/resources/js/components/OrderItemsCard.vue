@@ -178,13 +178,6 @@ onBeforeUnmount(() => {
 <template>
   <VCard class="mb-6">
     <VCardItem>
-      <template #prepend>
-        <VIcon
-          icon="tabler-box"
-          size="22"
-          class="text-medium-emphasis"
-        />
-      </template>
       <template #title>
         Thêm sản phẩm
       </template>

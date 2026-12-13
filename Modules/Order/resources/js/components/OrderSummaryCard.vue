@@ -1,6 +1,6 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Khối dưới cùng (12 cột) gồm Ghi chú nội bộ & Tổng kết thanh toán.
+  CHỨC NĂNG FILE: Khối dưới cùng (12 cột) gồm Trạng thái & Ghi chú nội bộ + Tổng kết thanh toán.
   =====================================================================
 -->
 <script setup>
@@ -9,6 +9,10 @@ import { computed } from 'vue'
 import { formatOrderMoney } from '../data/orderStaticData'
 
 const props = defineProps({
+  statusItems: { type: Array, default: () => [] },
+  paymentStatusItems: { type: Array, default: () => [] },
+  paymentMethodItems: { type: Array, default: () => [] },
+  sourceItems: { type: Array, default: () => [] },
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
 })
@@ -51,19 +55,95 @@ function markFullPaid() {
       md="6"
     >
       <VCard
-        title="Ghi chú nội bộ"
+        title="Trạng thái &amp; Ghi chú nội bộ"
         class="h-100"
       >
         <VCardText>
-          <AppTextarea
-            v-model="form.internal_note"
-            label="Ghi chú nội bộ (Xưởng / Sales)"
-            placeholder="Lưu ý sản xuất, người phụ trách file thiết kế..."
-            rows="6"
-            auto-grow
-            :disabled="props.disabled"
-            :error-messages="props.errors.internal_note"
-          />
+          <VRow dense>
+            <VCol
+              cols="12"
+              sm="6"
+            >
+              <AppSelect
+                v-model="form.status"
+                label="Trạng thái xử lý *"
+                :items="props.statusItems"
+                item-title="label"
+                item-value="value"
+                :disabled="props.disabled"
+                :error-messages="props.errors.status"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+            >
+              <AppSelect
+                v-model="form.source"
+                label="Nguồn đơn hàng"
+                :items="props.sourceItems"
+                item-title="label"
+                item-value="value"
+                :disabled="props.disabled"
+              />
+            </VCol>
+
+            <VCol
+              v-if="form.status === 'cancelled'"
+              cols="12"
+            >
+              <AppTextField
+                v-model="form.cancel_reason"
+                label="Lý do hủy đơn"
+                placeholder="Khách đổi ý, báo giá lại..."
+                maxlength="255"
+                :disabled="props.disabled"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+            >
+              <AppSelect
+                v-model="form.payment_status"
+                label="Trạng thái thanh toán *"
+                :items="props.paymentStatusItems"
+                item-title="label"
+                item-value="value"
+                :disabled="props.disabled"
+                :error-messages="props.errors.payment_status"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+            >
+              <AppSelect
+                v-model="form.payment_method"
+                label="Phương thức thanh toán"
+                :items="props.paymentMethodItems"
+                item-title="label"
+                item-value="value"
+                clearable
+                :disabled="props.disabled"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <AppTextarea
+                v-model="form.internal_note"
+                label="Ghi chú nội bộ (Xưởng / Sales)"
+                placeholder="Lưu ý sản xuất, người phụ trách file thiết kế..."
+                rows="3"
+                auto-grow
+                :disabled="props.disabled"
+                :error-messages="props.errors.internal_note"
+              />
+            </VCol>
+          </VRow>
         </VCardText>
       </VCard>
     </VCol>

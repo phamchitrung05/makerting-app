@@ -6,12 +6,9 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, ref, watch } from 'vue'
+import { DELIVERY_TYPE_ITEMS, SHIPPING_METHOD_ITEMS } from '../data/orderStaticData'
 
 const props = defineProps({
-  statusItems: { type: Array, default: () => [] },
-  paymentStatusItems: { type: Array, default: () => [] },
-  paymentMethodItems: { type: Array, default: () => [] },
-  sourceItems: { type: Array, default: () => [] },
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
 })
@@ -22,8 +19,8 @@ defineOptions({ name: 'OrderRightTabsCard' })
 
 const activeTab = ref('order')
 
-const SHIPPING_ERROR_KEYS = ['customer_address', 'expected_delivery_at', 'note']
-const ORDER_ERROR_KEYS = ['order_code', 'status', 'cancel_reason', 'source', 'payment_status', 'payment_method']
+const SHIPPING_ERROR_KEYS = ['shipping_method', 'shipping_tracking_code', 'customer_address']
+const ORDER_ERROR_KEYS = ['order_code', 'delivery_type', 'expected_delivery_at', 'note']
 
 const hasOrderTabError = computed(() =>
   ORDER_ERROR_KEYS.some(key => Boolean(props.errors?.[key])),
@@ -46,6 +43,22 @@ watch(
   },
   { deep: true },
 )
+
+function focusFirstInvalidTab(invalidIds = []) {
+  const shippingIds = new Set(['order-shipping-method', 'order-shipping-tracking-code', 'order-customer-address'])
+  const orderIds = new Set(['order-code', 'order-delivery-type', 'order-expected-delivery-at', 'order-note'])
+
+  if (invalidIds.some(id => orderIds.has(String(id)))) {
+    activeTab.value = 'order'
+
+    return
+  }
+
+  if (invalidIds.some(id => shippingIds.has(String(id))))
+    activeTab.value = 'shipping'
+}
+
+defineExpose({ focusFirstInvalidTab })
 </script>
 
 <template>
@@ -103,10 +116,13 @@ watch(
         <VCardText>
           <VRow>
             <VCol cols="12">
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Mã đơn hàng
+              </VLabel>
               <AppTextField
+                id="order-code"
                 v-model="form.order_code"
-                label="Mã đơn hàng"
-                placeholder="Để trống sẽ tự sinh ORD-..."
+                placeholder="Tự động sau khi lưu"
                 maxlength="40"
                 :disabled="disabled"
                 :error-messages="props.errors.order_code"
@@ -114,62 +130,47 @@ watch(
             </VCol>
 
             <VCol cols="12">
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Hình thức giao hàng<span class="text-error ms-1">*</span>
+              </VLabel>
               <AppSelect
-                v-model="form.status"
-                label="Trạng thái xử lý *"
-                :items="props.statusItems"
+                id="order-delivery-type"
+                v-model="form.delivery_type"
+                :items="DELIVERY_TYPE_ITEMS"
                 item-title="label"
                 item-value="value"
                 :disabled="disabled"
-                :error-messages="props.errors.status"
+                :rules="[v => !!v || 'Vui lòng chọn hình thức giao hàng']"
+                :error-messages="props.errors.delivery_type"
               />
             </VCol>
 
-            <VCol
-              v-if="form.status === 'cancelled'"
-              cols="12"
-            >
+            <VCol cols="12">
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Ngày dự kiến giao<span class="text-error ms-1">*</span>
+              </VLabel>
               <AppTextField
-                v-model="form.cancel_reason"
-                label="Lý do hủy đơn"
-                placeholder="Khách đổi ý, báo giá lại..."
-                maxlength="255"
+                id="order-expected-delivery-at"
+                v-model="form.expected_delivery_at"
+                type="date"
                 :disabled="disabled"
+                :rules="[v => !!v || 'Vui lòng chọn ngày dự kiến giao']"
+                :error-messages="props.errors.expected_delivery_at"
               />
             </VCol>
 
             <VCol cols="12">
-              <AppSelect
-                v-model="form.source"
-                label="Nguồn đơn hàng"
-                :items="props.sourceItems"
-                item-title="label"
-                item-value="value"
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Ghi chú đơn hàng
+              </VLabel>
+              <AppTextarea
+                id="order-note"
+                v-model="form.note"
+                placeholder="Nhập ghi chú đơn hàng..."
+                rows="3"
+                auto-grow
                 :disabled="disabled"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppSelect
-                v-model="form.payment_status"
-                label="Trạng thái thanh toán *"
-                :items="props.paymentStatusItems"
-                item-title="label"
-                item-value="value"
-                :disabled="disabled"
-                :error-messages="props.errors.payment_status"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppSelect
-                v-model="form.payment_method"
-                label="Phương thức thanh toán"
-                :items="props.paymentMethodItems"
-                item-title="label"
-                item-value="value"
-                clearable
-                :disabled="disabled"
+                :error-messages="props.errors.note"
               />
             </VCol>
           </VRow>
@@ -184,70 +185,48 @@ watch(
         <VCardText>
           <VRow>
             <VCol cols="12">
-              <AppTextField
-                v-model="form.customer_name"
-                label="Người nhận hàng *"
-                placeholder="Ví dụ: Nguyễn Văn An"
-                maxlength="191"
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Phương thức vận chuyển<span class="text-error ms-1">*</span>
+              </VLabel>
+              <AppSelect
+                id="order-shipping-method"
+                v-model="form.shipping_method"
+                :items="SHIPPING_METHOD_ITEMS"
+                item-title="label"
+                item-value="value"
                 :disabled="disabled"
-                :error-messages="props.errors.customer_name"
+                :rules="[v => !!v || 'Vui lòng chọn phương thức vận chuyển']"
+                :error-messages="props.errors.shipping_method"
               />
             </VCol>
 
             <VCol cols="12">
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Mã giao hàng nhanh<span class="text-error ms-1">*</span>
+              </VLabel>
               <AppTextField
-                v-model="form.customer_phone"
-                label="Số điện thoại nhận hàng"
-                placeholder="09xxxxxxxx"
-                maxlength="40"
+                id="order-shipping-tracking-code"
+                v-model="form.shipping_tracking_code"
+                placeholder="Nhập mã giao hàng nhanh..."
+                maxlength="100"
                 :disabled="disabled"
-                :error-messages="props.errors.customer_phone"
+                :rules="form.shipping_method !== 'pickup' ? [v => !!(v && String(v).trim()) || 'Vui lòng nhập mã giao hàng nhanh'] : []"
+                :error-messages="props.errors.shipping_tracking_code"
               />
             </VCol>
 
             <VCol cols="12">
+              <VLabel class="mb-1 text-body-2 font-weight-medium">
+                Địa chỉ giao hàng
+              </VLabel>
               <AppTextarea
+                id="order-customer-address"
                 v-model="form.customer_address"
-                label="Địa chỉ giao hàng"
                 placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành..."
-                rows="3"
-                auto-grow
-                :disabled="disabled"
-                :error-messages="props.errors.customer_address"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppTextField
-                v-model="form.expected_delivery_at"
-                type="date"
-                label="Ngày giao dự kiến"
-                :disabled="disabled"
-                :error-messages="props.errors.expected_delivery_at"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppTextField
-                v-model.number="form.shipping_fee"
-                type="number"
-                min="0"
-                step="1000"
-                label="Phí vận chuyển (VNĐ)"
-                :disabled="disabled"
-                :error-messages="props.errors.shipping_fee"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppTextarea
-                v-model="form.note"
-                label="Ghi chú giao hàng / Khách dặn"
-                placeholder="Giao giờ hành chính, gọi trước khi đến..."
                 rows="2"
                 auto-grow
                 :disabled="disabled"
-                :error-messages="props.errors.note"
+                :error-messages="props.errors.customer_address"
               />
             </VCol>
           </VRow>

@@ -29,6 +29,7 @@ const emit = defineEmits(['submit'])
 defineOptions({ name: 'OrderForm' })
 
 const formRef = ref(null)
+const rightTabsRef = ref(null)
 const form = reactive(createDefaultOrderForm())
 
 function hydrateFromInitial(data) {
@@ -45,6 +46,9 @@ function hydrateFromInitial(data) {
   form.payment_status = data.payment_status || 'unpaid'
   form.payment_method = data.payment_method || 'bank_transfer'
   form.source = data.source || 'admin'
+  form.delivery_type = data.delivery_type || 'one_time'
+  form.shipping_method = data.shipping_method || 'express'
+  form.shipping_tracking_code = data.shipping_tracking_code || ''
   form.discount_amount = Number(data.discount_amount ?? 0)
   form.shipping_fee = Number(data.shipping_fee ?? 0)
   form.paid_amount = Number(data.paid_amount ?? 0)
@@ -87,6 +91,9 @@ function buildPayload() {
     payment_status: form.payment_status || 'unpaid',
     payment_method: form.payment_method || null,
     source: form.source || 'admin',
+    delivery_type: form.delivery_type || 'one_time',
+    shipping_method: form.shipping_method || 'express',
+    shipping_tracking_code: String(form.shipping_tracking_code || '').trim() || null,
     discount_amount: Math.max(0, Number(form.discount_amount || 0)),
     shipping_fee: Math.max(0, Number(form.shipping_fee || 0)),
     paid_amount: Math.max(0, Number(form.paid_amount || 0)),
@@ -118,8 +125,13 @@ function buildPayload() {
 
 async function handleSubmit() {
   const result = await formRef.value?.validate()
-  if (result && !result.valid)
+  if (result && !result.valid) {
+    rightTabsRef.value?.focusFirstInvalidTab(
+      (result.errors || []).map(err => err?.id).filter(Boolean),
+    )
+
     return
+  }
 
   emit('submit', buildPayload())
 }
@@ -155,11 +167,8 @@ defineExpose({ submit: handleSubmit })
         md="4"
       >
         <OrderRightTabsCard
+          ref="rightTabsRef"
           v-model:form="form"
-          :status-items="props.statusItems"
-          :payment-status-items="props.paymentStatusItems"
-          :payment-method-items="props.paymentMethodItems"
-          :source-items="props.sourceItems"
           :errors="props.errors"
           :disabled="props.saving"
         />
@@ -179,6 +188,10 @@ defineExpose({ submit: handleSubmit })
       >
         <OrderSummaryCard
           v-model:form="form"
+          :status-items="props.statusItems"
+          :payment-status-items="props.paymentStatusItems"
+          :payment-method-items="props.paymentMethodItems"
+          :source-items="props.sourceItems"
           :errors="props.errors"
           :disabled="props.saving"
         />

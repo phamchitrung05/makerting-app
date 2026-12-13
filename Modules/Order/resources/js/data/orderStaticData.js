@@ -21,6 +21,28 @@ export const ORDER_PAYMENT_STATUS_META = {
   refunded: { label: 'Hoàn tiền', color: 'secondary' },
 }
 
+export const DELIVERY_TYPE_ITEMS = [
+  { label: 'Giao hàng một lần', value: 'one_time' },
+  { label: 'Giao hàng nhiều lần', value: 'multiple' },
+  { label: 'Nhận hàng tại xưởng', value: 'pickup' },
+]
+
+export const SHIPPING_METHOD_ITEMS = [
+  { label: 'Gửi chuyển phát nhanh', value: 'express' },
+  { label: 'Giao nội thành (Xe máy / Grab)', value: 'local_courier' },
+  { label: 'Gửi chành xe / Xe tải', value: 'freight' },
+  { label: 'Khách tự đến lấy', value: 'pickup' },
+]
+
+function todayIsoDate() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+
+  return `${y}-${m}-${d}`
+}
+
 export function createDefaultOrderItem() {
   return {
     product_id: null,
@@ -47,10 +69,13 @@ export function createDefaultOrderForm() {
     payment_status: 'unpaid',
     payment_method: 'bank_transfer',
     source: 'admin',
+    delivery_type: 'one_time',
+    shipping_method: 'express',
+    shipping_tracking_code: '',
     discount_amount: 0,
     shipping_fee: 0,
     paid_amount: 0,
-    expected_delivery_at: '',
+    expected_delivery_at: todayIsoDate(),
     cancel_reason: '',
     note: '',
     internal_note: '',

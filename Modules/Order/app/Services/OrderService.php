@@ -184,9 +184,12 @@ class OrderService
                 'customer_address'     => $this->nullableTrim($data['customer_address'] ?? null),
                 'status'               => $status,
                 'payment_status'       => $paymentStatus,
-                'payment_method'       => $this->nullableTrim($data['payment_method'] ?? null),
-                'source'               => (string) ($data['source'] ?? OrderSource::Admin->value),
-                'subtotal'             => $subtotal,
+                'payment_method'         => $this->nullableTrim($data['payment_method'] ?? null),
+                'source'                 => (string) ($data['source'] ?? OrderSource::Admin->value),
+                'delivery_type'          => $this->nullableTrim($data['delivery_type'] ?? null) ?? 'one_time',
+                'shipping_method'        => $this->nullableTrim($data['shipping_method'] ?? null) ?? 'express',
+                'shipping_tracking_code' => $this->nullableTrim($data['shipping_tracking_code'] ?? null),
+                'subtotal'               => $subtotal,
                 'discount_amount'      => $discount,
                 'shipping_fee'         => $shipping,
                 'total_amount'         => $total,
@@ -269,6 +272,15 @@ class OrderService
             }
             if (array_key_exists('source', $data)) {
                 $attributes['source'] = (string) ($data['source'] ?: OrderSource::Admin->value);
+            }
+            if (array_key_exists('delivery_type', $data)) {
+                $attributes['delivery_type'] = $this->nullableTrim($data['delivery_type']) ?? 'one_time';
+            }
+            if (array_key_exists('shipping_method', $data)) {
+                $attributes['shipping_method'] = $this->nullableTrim($data['shipping_method']) ?? 'express';
+            }
+            if (array_key_exists('shipping_tracking_code', $data)) {
+                $attributes['shipping_tracking_code'] = $this->nullableTrim($data['shipping_tracking_code']);
             }
             if (array_key_exists('paid_amount', $data) || array_key_exists('payment_status', $data)) {
                 $attributes['paid_amount'] = $this->resolvePaidAmount($data, $nextPaymentStatus, $total, (float) $locked->paid_amount);
