@@ -2,9 +2,10 @@
   =====================================================================
   CHỨC NĂNG FILE: Field danh sách tệp đính kèm dùng chung cho nhiều module.
   =====================================================================
-  - Hiển thị các asset đã gắn theo dạng list danh sách (thumbnail/icon,
-  tên tệp, loại & dung lượng, mở xem tab mới, kéo thả sắp xếp, xóa).
-  - Nút "Thêm tệp" mở <MediaPickerDialog multiple> theo `slotName` / `allowedKinds`.
+  - Nút "Thêm tệp" mở trực tiếp trình chọn file từ máy tính để upload ngay.
+  - Bấm vào ô tệp đính kèm (vùng trống / thanh chọn thư viện) mở <MediaPickerDialog>.
+  - Hỗ trợ kéo thả file từ máy tính thẳng vào panel (lúc trống hoặc đã có file)
+  và kéo thả sắp xếp thứ tự các dòng bên trong danh sách.
   - Hỗ trợ `variant="card"` (panel độc lập có header) hoặc `variant="inline"`.
   PROPS:
   modelValue     : number[] mảng `media_asset_id` theo thứ tự.
@@ -12,6 +13,7 @@
   title          : tiêu đề panel khi `variant="card"`.
   subtitle       : mô tả ngắn dưới tiêu đề (tùy chọn).
   label          : nhãn field khi `variant="inline"`.
+  folder         : thư mục lưu khi upload trực tiếp từ máy tính (mặc định 'root').
   variant        : 'card' | 'inline'.
   allowedKinds   : override danh sách loại file (mặc định lấy từ slot).
   maxItems       : giới hạn số tệp (0 = không giới hạn; mặc định lấy từ slot).
@@ -26,6 +28,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { VCard, VCardText } from 'vuetify/components/VCard'
+import { useMediaDirectUpload } from '../composables/useMediaDirectUpload'
 import { mediaApi } from '../services/mediaApi'
 import { useMediaAssetStore } from '../stores/mediaAsset'
 import MediaPickerDialog from './dialogs/MediaPickerDialog.vue'
@@ -37,8 +40,9 @@ const props = defineProps({
   title: { type: String, default: 'Tệp đính kèm' },
   subtitle: { type: String, default: '' },
   label: { type: String, default: '' },
+  folder: { type: String, default: 'root' },
   buttonText: { type: String, default: 'Thêm tệp' },
-  emptyText: { type: String, default: 'Chưa có tệp đính kèm. Nhấn để chọn hoặc tải tệp lên.' },
+  emptyText: { type: String, default: 'Bấm vào đây để chọn từ thư viện hoặc kéo thả tệp từ máy tính.' },
   variant: { type: String, default: 'card' },
   allowedKinds: { type: Array, default: () => [] },
   maxItems: { type: Number, default: null },
@@ -53,8 +57,10 @@ defineOptions({ name: 'MediaAttachmentListField' })
 
 const store = useMediaAssetStore()
 const picker = ref(null)
+const fileInput = ref(null)
 const items = ref([])
 const dragIndex = ref(null)
+const externalDragCount = ref(0)
 
 const effectiveSlot = computed(() => props.slotName || props.slot || '')
 const slotInfo = computed(() => store.slotInfo(effectiveSlot.value))
@@ -66,6 +72,13 @@ const effectiveKinds = computed(() =>
 const effectiveMax = computed(() =>
   props.maxItems !== null ? props.maxItems : (slotInfo.value?.maxItems ?? 0),
 )
+
+const maxRemaining = computed(() => {
+  if (effectiveMax.value <= 0)
+    return 0
+
+  return Math.max(0, effectiveMax.value - items.value.length)
+})
 
 const resolvedSubtitle = computed(() => {
   const countLabel = effectiveMax.value > 0
@@ -85,6 +98,23 @@ const errorText = computed(() => {
 const canAddMore = computed(() =>
   !props.disabled && (effectiveMax.value === 0 || items.value.length < effectiveMax.value),
 )
+
+const isExternalDragging = computed(() => externalDragCount.value > 0 && canAddMore.value)
+
+const {
+  acceptAttr,
+  uploading,
+  uploadError,
+  clearUploadError,
+  uploadFiles,
+} = useMediaDirectUpload({
+  allowedKinds: () => effectiveKinds.value,
+  multiple: () => effectiveMax.value !== 1,
+  folder: () => props.folder,
+  channelGroupId: () => props.channelGroupId,
+  maxRemaining: () => maxRemaining.value,
+  onUploaded: assets => onSelect(assets),
+})
 
 watch(
   () => props.modelValue,
@@ -121,6 +151,65 @@ function openPicker() {
   picker.value?.open()
 }
 
+function openComputerPicker() {
+  if (!canAddMore.value || uploading.value)
+    return
+
+  clearUploadError()
+  fileInput.value?.click()
+}
+
+function onFilePick(e) {
+  uploadFiles(e.target.files)
+  e.target.value = ''
+}
+
+function hasExternalFiles(e) {
+  if (dragIndex.value !== null)
+    return false
+
+  const types = e?.dataTransfer?.types
+
+  return Boolean(types && Array.from(types).includes('Files'))
+}
+
+function onExternalDragEnter(e) {
+  if (!hasExternalFiles(e) || !canAddMore.value)
+    return
+
+  e.preventDefault()
+  externalDragCount.value += 1
+}
+
+function onExternalDragOver(e) {
+  if (!hasExternalFiles(e) || !canAddMore.value)
+    return
+
+  e.preventDefault()
+}
+
+function onExternalDragLeave(e) {
+  if (!hasExternalFiles(e))
+    return
+
+  e.preventDefault()
+  externalDragCount.value = Math.max(0, externalDragCount.value - 1)
+}
+
+function onExternalDrop(e) {
+  if (!hasExternalFiles(e))
+    return
+
+  e.preventDefault()
+  externalDragCount.value = 0
+
+  if (!canAddMore.value || uploading.value)
+    return
+
+  clearUploadError()
+  uploadFiles(e.dataTransfer?.files)
+}
+
 function emitAll() {
   const ids = items.value.map(i => Number(i.id))
 
@@ -152,13 +241,21 @@ function onDragStart(idx) {
   dragIndex.value = idx
 }
 
-function onDragOver(e) {
-  e.preventDefault()
+function onDragEnd() {
+  dragIndex.value = null
 }
 
-function onDrop(target) {
-  if (dragIndex.value === null || dragIndex.value === target)
+function onRowDragOver(e) {
+  if (dragIndex.value !== null)
+    e.preventDefault()
+}
+
+function onRowDrop(target) {
+  if (dragIndex.value === null || dragIndex.value === target) {
+    dragIndex.value = null
+
     return
+  }
 
   const moved = items.value.splice(dragIndex.value, 1)[0]
 
@@ -196,6 +293,15 @@ function formatFileSize(bytes) {
     :is="variant === 'card' ? VCard : 'div'"
     class="media-attachment-list-field"
   >
+    <input
+      ref="fileInput"
+      type="file"
+      class="d-none"
+      :multiple="effectiveMax !== 1"
+      :accept="acceptAttr"
+      @change="onFilePick"
+    >
+
     <!-- Header khi dùng dạng panel Card -->
     <template v-if="variant === 'card'">
       <VCardItem>
@@ -210,9 +316,10 @@ function formatFileSize(bytes) {
             variant="tonal"
             color="primary"
             size="small"
-            prepend-icon="tabler-plus"
+            prepend-icon="tabler-upload"
+            :loading="uploading"
             :disabled="!canAddMore"
-            @click="openPicker"
+            @click="openComputerPicker"
           >
             {{ buttonText }}
           </VBtn>
@@ -244,99 +351,154 @@ function formatFileSize(bytes) {
         variant="tonal"
         color="primary"
         size="small"
-        prepend-icon="tabler-plus"
+        prepend-icon="tabler-upload"
+        :loading="uploading"
         :disabled="!canAddMore"
-        @click="openPicker"
+        @click="openComputerPicker"
       >
         {{ buttonText }}
       </VBtn>
     </div>
 
     <component :is="variant === 'card' ? VCardText : 'div'">
-      <!-- Danh sách tệp đính kèm -->
       <div
-        v-if="items.length"
-        class="media-attachment-list rounded border"
+        class="media-attachment-dropzone rounded"
+        :class="{ 'media-attachment-dropzone--dragging': isExternalDragging }"
+        @dragenter="onExternalDragEnter"
+        @dragover="onExternalDragOver"
+        @dragleave="onExternalDragLeave"
+        @drop="onExternalDrop"
       >
-        <div
-          v-for="(item, idx) in items"
-          :key="item.id"
-          class="media-attachment-list__row d-flex align-center justify-space-between gap-3 px-3 py-2"
-          :draggable="!disabled && items.length > 1"
-          @dragstart="onDragStart(idx)"
-          @dragover="onDragOver"
-          @drop="onDrop(idx)"
-        >
-          <div class="d-flex align-center gap-3 min-width-0 flex-grow-1">
-            <VAvatar
-              size="36"
-              rounded
-              variant="tonal"
-              :color="item.kind === 'image' ? undefined : 'primary'"
-              class="flex-shrink-0"
-            >
-              <VImg
-                v-if="item.kind === 'image' && (item.conversions?.thumb || item.url)"
-                :src="item.conversions?.thumb || item.url"
-                cover
-              />
-              <VIcon
-                v-else
-                :icon="kindIcon(item.kind)"
-                size="20"
-              />
-            </VAvatar>
+        <VProgressLinear
+          v-if="uploading"
+          indeterminate
+          color="primary"
+          class="mb-3 rounded"
+        />
 
-            <div class="min-width-0 flex-grow-1">
-              <div class="text-body-2 font-weight-medium text-truncate">
-                {{ item.title || `Tệp #${item.id}` }}
+        <!-- Danh sách tệp đính kèm -->
+        <template v-if="items.length">
+          <div class="media-attachment-list rounded border">
+            <div
+              v-for="(item, idx) in items"
+              :key="item.id"
+              class="media-attachment-list__row d-flex align-center justify-space-between gap-3 px-3 py-2"
+              :draggable="!disabled && items.length > 1"
+              @dragstart="onDragStart(idx)"
+              @dragend="onDragEnd"
+              @dragover="onRowDragOver"
+              @drop="onRowDrop(idx)"
+            >
+              <div class="d-flex align-center gap-3 min-width-0 flex-grow-1">
+                <VAvatar
+                  size="36"
+                  rounded
+                  variant="tonal"
+                  :color="item.kind === 'image' ? undefined : 'primary'"
+                  class="flex-shrink-0"
+                >
+                  <VImg
+                    v-if="item.kind === 'image' && (item.conversions?.thumb || item.url)"
+                    :src="item.conversions?.thumb || item.url"
+                    cover
+                  />
+                  <VIcon
+                    v-else
+                    :icon="kindIcon(item.kind)"
+                    size="20"
+                  />
+                </VAvatar>
+
+                <div class="min-width-0 flex-grow-1">
+                  <div class="text-body-2 font-weight-medium text-truncate">
+                    {{ item.title || `Tệp #${item.id}` }}
+                  </div>
+                  <div class="text-caption text-medium-emphasis">
+                    {{ item.kind || 'file' }}{{ formatFileSize(item.size) ? ` • ${formatFileSize(item.size)}` : '' }}
+                  </div>
+                </div>
               </div>
-              <div class="text-caption text-medium-emphasis">
-                {{ item.kind || 'file' }}{{ formatFileSize(item.size) ? ` • ${formatFileSize(item.size)}` : '' }}
+
+              <div class="d-flex align-center gap-1 flex-shrink-0">
+                <VBtn
+                  v-if="item.url"
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  icon="tabler-external-link"
+                  size="x-small"
+                  variant="text"
+                  color="secondary"
+                />
+                <VBtn
+                  icon="tabler-trash"
+                  size="x-small"
+                  variant="text"
+                  color="error"
+                  :disabled="disabled"
+                  @click="removeAt(idx)"
+                />
               </div>
             </div>
           </div>
 
-          <div class="d-flex align-center gap-1 flex-shrink-0">
-            <VBtn
-              v-if="item.url"
-              :href="item.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              icon="tabler-external-link"
-              size="x-small"
-              variant="text"
-              color="secondary"
+          <!-- Ô bấm mở Dialog chọn từ thư viện hoặc kéo thả thêm tệp -->
+          <button
+            v-if="canAddMore"
+            type="button"
+            class="media-attachment-picker-bar rounded w-100 d-flex align-center justify-center gap-2 py-2 px-3 mt-3 text-caption text-medium-emphasis"
+            @click="openPicker"
+          >
+            <VIcon
+              icon="tabler-folder-open"
+              size="16"
             />
-            <VBtn
-              icon="tabler-trash"
-              size="x-small"
-              variant="text"
-              color="error"
-              :disabled="disabled"
-              @click="removeAt(idx)"
-            />
-          </div>
+            <span>Bấm để chọn thêm từ thư viện Media hoặc kéo thả tệp vào đây</span>
+          </button>
+        </template>
+
+        <!-- Trạng thái trống: bấm mở Dialog, kéo thả nhận file -->
+        <button
+          v-else
+          type="button"
+          class="media-attachment-empty rounded w-100 d-flex flex-column align-center justify-center py-6 px-4 text-center"
+          :disabled="disabled"
+          @click="openPicker"
+        >
+          <VIcon
+            :icon="isExternalDragging ? 'tabler-cloud-upload' : 'tabler-paperclip'"
+            size="24"
+            class="mb-1"
+            :class="isExternalDragging ? 'text-primary' : 'text-medium-emphasis'"
+          />
+          <span
+            class="text-body-2"
+            :class="isExternalDragging ? 'text-primary font-weight-medium' : 'text-medium-emphasis'"
+          >
+            {{ isExternalDragging ? 'Thả tệp vào đây để tải lên ngay' : emptyText }}
+          </span>
+        </button>
+
+        <!-- Overlay khi kéo file từ máy tính vào lúc danh sách đã có tệp -->
+        <div
+          v-if="isExternalDragging && items.length"
+          class="media-attachment-dropzone__hint text-caption text-primary font-weight-medium text-center mt-2"
+        >
+          Thả tệp vào đây để tải lên và đính kèm
         </div>
       </div>
 
-      <!-- Trạng thái trống -->
-      <button
-        v-else
-        type="button"
-        class="media-attachment-empty rounded w-100 d-flex flex-column align-center justify-center py-6 px-4 text-center"
-        :disabled="disabled"
-        @click="openPicker"
+      <VAlert
+        v-if="uploadError"
+        type="error"
+        variant="tonal"
+        density="compact"
+        closable
+        class="mt-3"
+        @click:close="clearUploadError"
       >
-        <VIcon
-          icon="tabler-paperclip"
-          size="24"
-          class="mb-1 text-medium-emphasis"
-        />
-        <span class="text-body-2 text-medium-emphasis">
-          {{ emptyText }}
-        </span>
-      </button>
+        {{ uploadError }}
+      </VAlert>
 
       <div
         v-if="errorText"
@@ -361,6 +523,16 @@ function formatFileSize(bytes) {
 </template>
 
 <style scoped lang="scss">
+.media-attachment-dropzone {
+  transition: background-color 0.15s ease, outline-color 0.15s ease;
+
+  &--dragging {
+    outline: 2px dashed rgb(var(--v-theme-primary));
+    outline-offset: 4px;
+    background: rgba(var(--v-theme-primary), 0.04);
+  }
+}
+
 .media-attachment-list__row {
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   transition: background-color 0.15s ease;
@@ -382,15 +554,17 @@ function formatFileSize(bytes) {
   }
 }
 
-.media-attachment-empty {
+.media-attachment-empty,
+.media-attachment-picker-bar {
   border: 1px dashed rgba(var(--v-theme-on-surface), 0.24);
   background: transparent;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 
   &:hover:not(:disabled) {
     border-color: rgb(var(--v-theme-primary));
     background: rgba(var(--v-theme-primary), 0.04);
+    color: rgb(var(--v-theme-primary)) !important;
   }
 }
 

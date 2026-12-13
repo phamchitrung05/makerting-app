@@ -17,8 +17,8 @@
   =====================================================================
 -->
 <script setup>
-import { computed, ref } from 'vue'
-import { useMediaAssetStore } from '../stores/mediaAsset'
+import { ref } from 'vue'
+import { useMediaDirectUpload } from '../composables/useMediaDirectUpload'
 
 const props = defineProps({
   allowedKinds: { type: Array, default: () => [] },
@@ -30,107 +30,35 @@ const props = defineProps({
 
 const emit = defineEmits(['uploaded', 'error'])
 
-const store = useMediaAssetStore()
-
 const dragging = ref(false)
-const uploading = ref(false)
-const error = ref('')
 const fileInput = ref(null)
 
-/* Extension map để validate client-side. */
-const KIND_EXT = {
-  // SVG tạm chặn phía server (chưa có sanitizer an toàn) — đồng bộ client.
-  image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'ico'],
-  video: ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', 'mpg', 'mpeg'],
-  audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus'],
-  document: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'md', 'json', 'xml'],
-  archive: ['zip', 'rar', '7z', 'gz', 'tar', 'bz2'],
-}
-
-const allowedExts = computed(() => {
-  if (!props.allowedKinds.length) { return [] }
-  
-  return props.allowedKinds.flatMap(k => KIND_EXT[k] || [])
-})
-
-const acceptAttr = computed(() => {
-  if (!props.allowedKinds.length) { return '' }
-  
-  return allowedExts.value.map(e => '.' + e).join(',')
+const {
+  allowedExts,
+  acceptAttr,
+  uploading,
+  uploadError: error,
+  uploadFiles,
+} = useMediaDirectUpload({
+  allowedKinds: () => props.allowedKinds,
+  multiple: () => props.multiple,
+  folder: () => props.folder,
+  channelGroupId: () => props.channelGroupId,
+  autoUpload: () => props.autoUpload,
+  onUploaded: assets => emit('uploaded', assets),
+  onError: message => emit('error', message),
 })
 
 function pick() { fileInput.value?.click() }
 
 function onDrop(e) {
   dragging.value = false
-  handle(e.dataTransfer.files)
+  uploadFiles(e.dataTransfer?.files)
 }
 
 function onPick(e) {
-  handle(e.target.files)
+  uploadFiles(e.target.files)
   e.target.value = ''
-}
-
-function ext(name) {
-  const i = name.lastIndexOf('.')
-  
-  return i >= 0 ? name.slice(i + 1).toLowerCase() : ''
-}
-
-function validate(file) {
-  const e = ext(file.name)
-  if (allowedExts.value.length && !allowedExts.value.includes(e)) {
-    return `Đuôi .${e} không được phép (cho phép: ${allowedExts.value.join(', ')})`
-  }
-  
-  return null
-}
-
-async function handle(files) {
-  const list = [...files]
-  if (!props.multiple && list.length > 1) {
-    list.splice(1)
-  }
-
-  const valid = []
-  for (const f of list) {
-    const err = validate(f)
-    if (err) {
-      error.value = err
-      emit('error', err)
-      
-      return
-    }
-    valid.push(f)
-  }
-
-  if (!valid.length) { return }
-  if (!props.autoUpload) { return }
-
-  uploading.value = true
-  error.value = ''
-  try {
-    const opts = { folder: props.folder }
-    if (props.channelGroupId) {
-      // eslint-disable-next-line camelcase
-      opts.channel_group_id = props.channelGroupId
-    }
-    if (props.allowedKinds.length) {
-      // eslint-disable-next-line camelcase
-      opts.allowed_kinds = props.allowedKinds
-    }
-
-    const assets = props.multiple
-      ? await store.uploadMany(valid, opts)
-      : [await store.upload(valid[0], opts)]
-
-    emit('uploaded', assets)
-  } catch (e) {
-    error.value = e?.message || 'Tải lên thất bại'
-    emit('error', error.value)
-  } finally {
-    uploading.value = false
-  }
 }
 </script>
 
