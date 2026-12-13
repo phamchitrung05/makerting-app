@@ -1,6 +1,6 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Khối danh sách sản phẩm / hạng mục đặt hàng (`items`).
+  CHỨC NĂNG FILE: Khối danh sách sản phẩm đặt hàng theo từng hàng 6 cột (`items`).
   =====================================================================
 -->
 <script setup>
@@ -88,6 +88,34 @@ function onSelectCatalogProduct(index, productId) {
   }
 }
 
+function onProductInput(index, val) {
+  const row = form.value.items[index]
+  if (!row)
+    return
+
+  if (val && typeof val === 'object') {
+    onSelectCatalogProduct(index, val.id)
+
+    return
+  }
+
+  const text = String(val ?? '')
+  const matchedCatalog = productOptions.value.find(p => p.name === text)
+  if (matchedCatalog && Number(row.product_id) === Number(matchedCatalog.id)) {
+    row.product_name = text
+
+    return
+  }
+
+  if (text !== row.product_name) {
+    row.product_id = null
+    row.product_variant_id = null
+    row.variant_name = ''
+  }
+
+  row.product_name = text
+}
+
 function onSelectVariant(index, variantId) {
   const row = form.value.items[index]
   if (!row)
@@ -145,7 +173,7 @@ onBeforeUnmount(() => {
         Danh sách sản phẩm đặt hàng
       </template>
       <template #subtitle>
-        Chọn từ danh mục sản phẩm có sẵn hoặc tự nhập tên sản phẩm / quy cách in ấn riêng
+        Chọn từ danh mục sản phẩm có sẵn hoặc nhập trực tiếp sản phẩm, SKU và dịch vụ in ly trên từng hàng
       </template>
       <template #append>
         <VBtn
@@ -171,50 +199,59 @@ onBeforeUnmount(() => {
         {{ props.errors.items }}
       </VAlert>
 
-      <div class="d-flex flex-column gap-4">
-        <div
-          v-for="(item, idx) in form.items"
-          :key="idx"
-          class="pa-4 rounded border bg-var-theme-background"
-        >
-          <div class="d-flex align-center justify-space-between mb-3">
-            <span class="text-body-2 font-weight-medium text-primary">
-              Hạng mục #{{ idx + 1 }}
-            </span>
-            <div class="d-flex align-center gap-3">
-              <span class="text-body-2 font-weight-medium">
-                Thành tiền: {{ formatOrderMoney(lineTotal(item)) }}
-              </span>
-              <VBtn
-                v-if="form.items.length > 1"
-                icon="tabler-trash"
-                size="x-small"
-                color="error"
-                variant="tonal"
-                :disabled="disabled"
-                @click="removeItem(idx)"
-              />
-            </div>
+      <div class="order-items-table">
+        <!-- Header 1 hàng (desktop md+) -->
+        <div class="order-items-table__header d-none d-md-grid">
+          <div class="order-items-table__th">
+            Sản phẩm <span class="text-error">*</span>
           </div>
+          <div class="order-items-table__th">
+            SKU <span class="text-error">*</span>
+          </div>
+          <div class="order-items-table__th">
+            Đơn giá <span class="text-error">*</span>
+          </div>
+          <div class="order-items-table__th">
+            Số lượng <span class="text-error">*</span>
+          </div>
+          <div class="order-items-table__th">
+            Dịch vụ in ly
+          </div>
+          <div class="order-items-table__th">
+            Tiền sản phẩm <span class="text-error">*</span>
+          </div>
+          <div />
+        </div>
 
-          <VRow>
-            <VCol
-              cols="12"
-              :md="variantsFor(item).length ? 6 : 12"
-            >
-              <AppAutocomplete
-                :model-value="item.product_id"
-                label="Chọn sản phẩm từ hệ thống (tùy chọn)"
-                placeholder="Tìm tên sản phẩm hoặc mã SKU..."
+        <!-- Danh sách từng hàng sản phẩm -->
+        <div class="d-flex flex-column gap-3">
+          <div
+            v-for="(item, idx) in form.items"
+            :key="idx"
+            class="order-items-table__row rounded border pa-3 pa-md-2"
+          >
+            <!-- Cột 1: Sản phẩm* -->
+            <div class="order-items-table__cell">
+              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
+                Sản phẩm <span class="text-error">*</span>
+              </span>
+              <AppCombobox
+                :model-value="item.product_name"
+                placeholder="Chọn hoặc nhập tên sản phẩm..."
                 :items="productOptions"
                 item-title="name"
                 item-value="id"
+                return-object
                 :loading="lookupLoading"
                 clearable
                 no-filter
+                density="compact"
+                hide-details="auto"
                 :disabled="disabled"
+                :rules="[v => !!(typeof v === 'object' ? v?.name : v)?.trim() || 'Vui lòng nhập sản phẩm']"
+                :error-messages="props.errors[`items.${idx}.product_name`]"
                 @update:search="onSearchProducts"
-                @update:model-value="val => onSelectCatalogProduct(idx, val)"
+                @update:model-value="val => onProductInput(idx, val)"
               >
                 <template #item="{ props: itemProps, item: opt }">
                   <VListItem v-bind="itemProps">
@@ -223,122 +260,165 @@ onBeforeUnmount(() => {
                     </template>
                   </VListItem>
                 </template>
-              </AppAutocomplete>
-            </VCol>
+              </AppCombobox>
 
-            <VCol
-              v-if="variantsFor(item).length"
-              cols="12"
-              md="6"
-            >
               <AppSelect
+                v-if="variantsFor(item).length"
                 :model-value="item.product_variant_id"
-                label="Biến thể sản phẩm"
+                placeholder="Chọn biến thể..."
                 :items="variantsFor(item)"
                 item-title="name"
                 item-value="id"
                 clearable
+                density="compact"
+                hide-details="auto"
+                class="mt-2"
                 :disabled="disabled"
                 @update:model-value="val => onSelectVariant(idx, val)"
               />
-            </VCol>
+            </div>
 
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppTextField
-                v-model="item.product_name"
-                label="Tên sản phẩm hiển thị trên đơn *"
-                placeholder="VD: Hộp giấy Kraft nắp gài 20x15x8cm"
-                maxlength="191"
-                :disabled="disabled"
-                :rules="[v => !!(v && v.trim()) || 'Vui lòng nhập tên sản phẩm']"
-                :error-messages="props.errors[`items.${idx}.product_name`]"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="3"
-            >
+            <!-- Cột 2: SKU* -->
+            <div class="order-items-table__cell">
+              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
+                SKU <span class="text-error">*</span>
+              </span>
               <AppTextField
                 v-model="item.sku"
-                label="Mã SKU"
-                placeholder="VD: HG-KR-01"
+                placeholder="VD: LY-PP-500"
                 maxlength="80"
+                density="compact"
+                hide-details="auto"
                 :disabled="disabled"
+                :rules="[v => !!(v && String(v).trim()) || 'Vui lòng nhập SKU']"
+                :error-messages="props.errors[`items.${idx}.sku`]"
               />
-            </VCol>
+            </div>
 
-            <VCol
-              cols="12"
-              md="3"
-            >
-              <AppTextField
-                v-model="item.unit"
-                label="Đơn vị tính"
-                placeholder="cái / hộp"
-                maxlength="50"
-                :disabled="disabled"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              sm="4"
-            >
-              <AppTextField
-                v-model.number="item.quantity"
-                type="number"
-                min="1"
-                step="1"
-                label="Số lượng *"
-                :disabled="disabled"
-                :rules="[v => Number(v) >= 1 || 'Tối thiểu là 1']"
-                :error-messages="props.errors[`items.${idx}.quantity`]"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              sm="4"
-            >
+            <!-- Cột 3: Đơn giá* -->
+            <div class="order-items-table__cell">
+              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
+                Đơn giá <span class="text-error">*</span>
+              </span>
               <AppTextField
                 v-model.number="item.unit_price"
                 type="number"
                 min="0"
                 step="100"
-                label="Đơn giá (VNĐ) *"
+                placeholder="0"
+                density="compact"
+                hide-details="auto"
                 :disabled="disabled"
+                :rules="[v => (v !== '' && v !== null && Number(v) >= 0) || 'Nhập đơn giá']"
                 :error-messages="props.errors[`items.${idx}.unit_price`]"
               />
-            </VCol>
+            </div>
 
-            <VCol
-              cols="12"
-              sm="4"
-            >
+            <!-- Cột 4: Số lượng* -->
+            <div class="order-items-table__cell">
+              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
+                Số lượng <span class="text-error">*</span>
+              </span>
+              <AppTextField
+                v-model.number="item.quantity"
+                type="number"
+                min="1"
+                step="1"
+                placeholder="1"
+                density="compact"
+                hide-details="auto"
+                :disabled="disabled"
+                :rules="[v => Number(v) >= 1 || 'Tối thiểu là 1']"
+                :error-messages="props.errors[`items.${idx}.quantity`]"
+              />
+            </div>
+
+            <!-- Cột 5: Dịch vụ in ly -->
+            <div class="order-items-table__cell">
+              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
+                Dịch vụ in ly
+              </span>
+              <AppTextField
+                v-model="item.specifications_note"
+                placeholder="Dịch vụ in ly (sẽ nối Product)..."
+                maxlength="1000"
+                density="compact"
+                hide-details="auto"
+                :disabled="disabled"
+              />
+            </div>
+
+            <!-- Cột 6: Tiền sản phẩm* -->
+            <div class="order-items-table__cell">
+              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
+                Tiền sản phẩm <span class="text-error">*</span>
+              </span>
               <AppTextField
                 :model-value="formatOrderMoney(lineTotal(item))"
-                label="Thành tiền dòng"
+                density="compact"
+                hide-details="auto"
                 readonly
                 disabled
               />
-            </VCol>
+            </div>
 
-            <VCol cols="12">
-              <AppTextField
-                v-model="item.specifications_note"
-                label="Ghi chú quy cách / in ấn"
-                placeholder="VD: Cán màng mờ, ép kim logo vàng, giao file thiết kế qua Zalo..."
-                maxlength="1000"
+            <!-- Nút xóa hàng -->
+            <div class="order-items-table__action d-flex justify-end align-center">
+              <VBtn
+                v-if="form.items.length > 1"
+                icon="tabler-trash"
+                size="small"
+                color="error"
+                variant="text"
                 :disabled="disabled"
+                @click="removeItem(idx)"
               />
-            </VCol>
-          </VRow>
+            </div>
+          </div>
         </div>
       </div>
     </VCardText>
   </VCard>
 </template>
+
+<style scoped lang="scss">
+.order-items-table__header,
+.order-items-table__row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.order-items-table__header {
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+}
+
+.order-items-table__th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+  white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+  .order-items-table__header,
+  .order-items-table__row {
+    grid-template-columns:
+      minmax(210px, 2.5fr)
+      minmax(115px, 1.15fr)
+      minmax(115px, 1.15fr)
+      minmax(90px, 0.85fr)
+      minmax(160px, 1.8fr)
+      minmax(125px, 1.2fr)
+      40px;
+  }
+
+  .order-items-table__action {
+    min-height: 40px;
+  }
+}
+</style>
