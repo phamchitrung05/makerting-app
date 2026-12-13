@@ -105,7 +105,9 @@ const emit = defineEmits([
 ])
 
 const TRAINING_COMMAND_HINTS = [
-  { cmd: '/qa [@domain] <nội dung>', desc: 'Dạy cặp Hỏi–Đáp (đọc 10 tin trên)' },
+  { cmd: '@tag AI / Reply tin AI', desc: 'Hỏi thử cách tư vấn hoặc góp ý sửa trực tiếp bằng ngôn ngữ tự nhiên' },
+  { cmd: '/ok · /huy', desc: 'Duyệt & lưu bản nháp vừa dạy / Hủy bản nháp chờ duyệt' },
+  { cmd: '/qa [@domain] <nội dung>', desc: 'Dạy nhanh cặp Hỏi–Đáp (đọc 10 tin trên)' },
   { cmd: '/guide [@domain] <quy chuẩn>', desc: 'Dạy quy chuẩn kỹ thuật' },
   { cmd: '/rule [@domain] <quy tắc>', desc: 'Dạy nguyên tắc hành vi bắt buộc' },
   { cmd: '/sua #<id> <mới>', desc: 'Sửa mục tri thức theo ID' },
@@ -569,7 +571,7 @@ defineExpose({
         </div>
 
         <div class="text-caption text-medium-emphasis mt-1">
-          Khi bật: cô lập khỏi bộ đếm chưa đọc/cảnh báo, không ghi CRM, Bot im lặng khi chat thường và chỉ phản hồi lệnh <code>/</code> của Chủ shop.
+          Khi bật: cô lập khỏi bộ đếm chưa đọc/cảnh báo, không ghi CRM, Bot im lặng khi chat thường và chỉ phản hồi khi <code>@tag</code>, Reply tin AI hoặc gõ lệnh <code>/</code> (như <code>/ok</code>).
         </div>
 
         <template v-if="conversation.isTraining">

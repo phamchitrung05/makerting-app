@@ -4,12 +4,11 @@ namespace Modules\OmniInbox\Services\Training;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
-use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
-use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
-use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
+use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandDto;
+use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandParser;
+use Modules\AiAgentStudio\Contracts\StudioTrainerContract;
+use Modules\AiAgentStudio\DTOs\NaturalTrainInputDto;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
-use Modules\AiAgentStudio\Enums\KnowledgeSourceType;
-use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
@@ -20,21 +19,21 @@ use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
-use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Bộ xử lý lệnh `/` và `@tag` Bot trong Phòng Train Zalo
+ * CHỨC NĂNG FILE: Adapter cổng Zalo/Messenger cho Phòng Train AI
  * (`TrainingRoomService`).
  * =====================================================================
  *
- * Thực thi khép kín 9 lệnh chuẩn hóa + chế độ Trainer `@tag` kèm xác thực chặt
- * chỉ các UID nằm trong `owner_zalo_uids` mới được chạy lệnh:
- * - Nhóm 0 tốn LLM: `/help`, `/reset`, `/xoa #<id>`, `/list [domain|keyword]`.
- * - Nhóm gọi LLM: `/qa`, `/guide`, `/rule`, `/sua #<id>`, `/test [@agent]`, `@tag`.
- *
- * Mọi tri thức ghi qua lệnh đều đổ trực tiếp vào `ai_agent_knowledge_items`
- * với `source_type = 'owner_training'` thông qua `StudioKnowledgeRepositoryContract`.
+ * Chỉ đảm nhận phần đặc thù của hộp thư `OmniInbox`:
+ * - Kiểm tra cờ `is_training`, trigger (`/` lệnh, `@tag` Bot/Agent, Reply tin AI)
+ *   và khóa bảo mật UID (`owner_zalo_uids`).
+ * - Gom ngữ cảnh từ `inbox_messages`, giữ mốc `/reset` và pointer
+ *   `pending_training_draft` trong `inbox_conversations.context_json`.
+ * - Ủy quyền toàn bộ phân tích, thực thi lệnh & Train tự nhiên sang
+ *   `Modules\AiAgentStudio\Ai\Train` (`StudioTrainerContract`), sau đó đẩy
+ *   phản hồi ra kênh qua `SendOutboundMessageJob`.
  * =====================================================================
  */
 class TrainingRoomService
@@ -42,15 +41,13 @@ class TrainingRoomService
     public const DEFAULT_TEST_AGENT_CODE = 'omni_inbox.sales_consultant';
 
     public function __construct(
-        protected readonly TrainingCommandParser $parser,
-        protected readonly TrainingLlmExtractor $llmExtractor,
-        protected readonly StudioKnowledgeRepositoryContract $knowledgeRepository,
+        protected readonly StudioTrainCommandParser $parser,
+        protected readonly StudioTrainerContract $studioTrainer,
         protected readonly OmniInboxConfigService $config,
-        protected readonly AgentStudioRunner $agentRunner,
     ) {}
 
     /**
-     * CHỨC NĂNG: Kiểm tra tin nhắn có chứa trigger lệnh `/` hoặc `@tag` Bot để chặn xử lý trong Phòng Train.
+     * CHỨC NĂNG: Kiểm tra tin nhắn có chứa trigger lệnh `/`, `@tag` Bot/Agent hay Reply tin AI trong Phòng Train.
      */
     public function isTrainingTriggerMessage(InboxChannel $channel, InboxMessage $message): bool
     {
@@ -59,7 +56,15 @@ class TrainingRoomService
             return true;
         }
 
-        return $this->config->messageMentionsBot($channel, $message);
+        if ($this->config->messageMentionsBot($channel, $message)) {
+            return true;
+        }
+
+        if ($this->parser->detectAgentMentionInText($content)['agentCode'] !== null) {
+            return true;
+        }
+
+        return $this->isReplyToBotMessage($message);
     }
 
     /**
@@ -76,7 +81,8 @@ class TrainingRoomService
     }
 
     /**
-     * CHỨC NĂNG: Xử lý trọn vẹn 1 tin nhắn lệnh `/` hoặc `@tag` trong Phòng Train và gửi phản hồi ra Zalo/Messenger.
+     * CHỨC NĂNG: Tiếp nhận tin nhắn trong Phòng Train, xác thực quyền, ủy quyền `AiAgentStudio\Ai\Train`
+     * và đẩy phản hồi ra Zalo/Messenger.
      *
      * @return array<string, mixed>
      */
@@ -91,9 +97,10 @@ class TrainingRoomService
 
         $content = trim((string) ($triggerMessage->content ?? ''));
         $mentionsBot = $this->config->messageMentionsBot($channel, $triggerMessage);
-        $cmd = $this->parser->parse($content, $mentionsBot);
+        $repliesToBot = $this->isReplyToBotMessage($triggerMessage);
+        $cmd = $this->parser->parse($content, $mentionsBot, $repliesToBot);
 
-        // Chặn tuyệt đối mọi lệnh `/` hoặc `@tag` từ người không thuộc `owner_zalo_uids`.
+        // Chặn tuyệt đối mọi lệnh `/`, `@tag` hoặc Reply Bot từ người không thuộc `owner_zalo_uids`.
         if (! $this->isAuthorizedOwner($channel, $triggerMessage)) {
             if (str_starts_with($content, '/') || $cmd !== null) {
                 $reply = 'Từ chối: chỉ Chủ shop (UID trong `owner_zalo_uids`) mới có quyền thực thi lệnh train AI.';
@@ -107,7 +114,7 @@ class TrainingRoomService
 
         if ($cmd === null) {
             if (str_starts_with($content, '/')) {
-                $reply = "Không nhận diện được lệnh. Gõ `/help` để xem danh sách lệnh train AI.";
+                $reply = 'Không nhận diện được lệnh. Gõ `/help` để xem danh sách lệnh train AI.';
                 $this->dispatchTrainingReply($conversation, $reply, (int) $triggerMessage->id);
 
                 return ['status' => 'unknown_command'];
@@ -116,49 +123,41 @@ class TrainingRoomService
             return ['status' => 'ignored', 'reason' => 'casual_chat'];
         }
 
-        $result = match ($cmd->command) {
-            TrainingCommandDto::CMD_HELP    => $this->handleHelp(),
-            TrainingCommandDto::CMD_RESET   => $this->handleReset($conversation, $triggerMessage),
-            TrainingCommandDto::CMD_DELETE  => $this->handleDelete($cmd),
-            TrainingCommandDto::CMD_LIST    => $this->handleList($cmd),
-            TrainingCommandDto::CMD_QA      => $this->handleKnowledgeCreate($conversation, $triggerMessage, $cmd, 'qa'),
-            TrainingCommandDto::CMD_GUIDE   => $this->handleKnowledgeCreate($conversation, $triggerMessage, $cmd, 'guideline'),
-            TrainingCommandDto::CMD_RULE    => $this->handleKnowledgeCreate($conversation, $triggerMessage, $cmd, 'rule'),
-            TrainingCommandDto::CMD_EDIT    => $this->handleEdit($cmd),
-            TrainingCommandDto::CMD_TEST    => $this->handleTest($conversation, $triggerMessage, $cmd),
-            TrainingCommandDto::CMD_MENTION => $this->handleMentionExplain($conversation, $triggerMessage, $cmd),
-            default                         => ['status' => 'ignored', 'reply' => ''],
-        };
-
-        if (! empty($result['reply'])) {
+        if ($cmd->command === StudioTrainCommandDto::CMD_RESET) {
+            $result = $this->handleReset($conversation, $triggerMessage);
             $this->dispatchTrainingReply($conversation, (string) $result['reply'], (int) $triggerMessage->id);
+
+            return $result;
         }
 
-        return $result;
+        $input = $this->buildTrainerInput($conversation, $channel, $triggerMessage, $cmd);
+        $autoApprove = (bool) data_get($conversation->context_json, 'auto_approve_owner_training', true);
+        $dto = $this->studioTrainer->handleCommand($cmd, $input, $autoApprove);
+
+        if ($dto->draftItemId !== null) {
+            $this->storePendingDraftPointer($conversation, $dto->draftItemId, $dto->agentCode, $triggerMessage);
+        } elseif ($dto->shouldClearPendingDraft) {
+            $this->clearPendingDraftPointer($conversation, $cmd->targetId);
+        }
+
+        if ($dto->reply !== '') {
+            $this->dispatchTrainingReply($conversation, $dto->reply, (int) $triggerMessage->id);
+        }
+
+        return [
+            'status'     => $dto->status,
+            'command'    => $dto->command ?: $cmd->command,
+            'intent'     => $dto->intent,
+            'agent_code' => $dto->agentCode,
+            'item_id'    => $dto->itemId ?? $dto->approvedItemId ?? $dto->draftItemId,
+            'items'      => $dto->items,
+            'reply'      => $dto->reply,
+        ];
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    protected function handleHelp(): array
-    {
-        $reply = implode("\n", [
-            '📘 HƯỚNG DẪN LỆNH PHÒNG TRAIN AI:',
-            '• /qa [@shop|@tuvan|@thietke] <nội dung> — Dạy cặp Hỏi–Đáp (hiểu cả 10 tin trao đổi phía trên)',
-            '• /guide [@domain] <quy chuẩn> — Dạy mẹo / quy chuẩn kỹ thuật',
-            '• /rule [@domain] <quy tắc> — Dạy nguyên tắc bắt buộc tiêm thẳng vào prompt AI',
-            '• /sua #<id> <nội dung mới> — Sửa nhanh mục tri thức theo ID',
-            '• /xoa #<id> — Tạm tắt mục tri thức theo ID (0 tốn LLM)',
-            '• /list [domain|từ khóa] — Xem danh sách tri thức gần đây kèm #ID',
-            '• /test [@tuvan|@thietke|@agent] <câu hỏi> — Test thử Agent sau mốc /reset',
-            '• /reset — Xóa sạch ngữ cảnh phiên /test tiếp theo',
-            '• @tag Bot <thắc mắc> — Hỏi Trợ lý Trainer giải thích (không ghi DB)',
-        ]);
-
-        return ['status' => 'ok', 'command' => 'help', 'reply' => $reply];
-    }
-
-    /**
+     * CHỨC NĂNG: Ghi mốc `training_reset_after_message_id` trên `inbox_conversations.context_json`.
+     *
      * @return array<string, mixed>
      */
     protected function handleReset(InboxConversation $conversation, InboxMessage $triggerMessage): array
@@ -170,309 +169,63 @@ class TrainingRoomService
         ConversationUpdated::dispatch($conversation->fresh(), null, 'training_reset');
 
         return [
-            'status'                         => 'ok',
-            'command'                        => 'reset',
-            'training_reset_after_message_id'=> (int) $triggerMessage->id,
-            'reply'                          => "🔄 Đã đặt lại mốc phiên test từ tin #{$triggerMessage->id}. Mọi lệnh `/test` tiếp theo sẽ bắt đầu sạch như hội thoại mới.",
+            'status'                          => 'ok',
+            'command'                         => 'reset',
+            'training_reset_after_message_id' => (int) $triggerMessage->id,
+            'reply'                           => "🔄 Đã đặt lại mốc phiên test từ tin #{$triggerMessage->id}. Mọi lệnh `/test` tiếp theo sẽ bắt đầu sạch như hội thoại mới.",
         ];
     }
 
     /**
-     * @return array<string, mixed>
+     * CHỨC NĂNG: Chuyển ngữ cảnh hội thoại `OmniInbox` sang DTO thuần cho `AiAgentStudio\Ai\Train`.
      */
-    protected function handleDelete(TrainingCommandDto $cmd): array
-    {
-        if ($cmd->targetId === null || $cmd->targetId <= 0) {
-            return [
-                'status' => 'invalid',
-                'command' => 'delete',
-                'reply'  => 'Vui lòng nhập ID cần tắt, ví dụ: `/xoa #12`.',
-            ];
-        }
-
-        $item = $this->knowledgeRepository->findById($cmd->targetId);
-        if ($item === null) {
-            return [
-                'status'  => 'not_found',
-                'command' => 'delete',
-                'reply'   => "Không tìm thấy mục tri thức #{$cmd->targetId}.",
-            ];
-        }
-
-        $this->knowledgeRepository->deleteOrDisableById($cmd->targetId, hardDelete: false);
-
-        return [
-            'status'  => 'ok',
-            'command' => 'delete',
-            'item_id' => $cmd->targetId,
-            'reply'   => "🗑️ Đã tạm tắt mục tri thức #{$cmd->targetId} ({$item->knowledge_domain} / {$item->knowledge_type}).",
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function handleList(TrainingCommandDto $cmd): array
-    {
-        $filters = [];
-        if ($cmd->domainHint !== null) {
-            $filters['domains'] = [$cmd->domainHint];
-        }
-        if ($cmd->body !== '') {
-            $filters['search'] = $cmd->body;
-        }
-
-        $items = $this->knowledgeRepository->listRecent($filters, 8);
-        if ($items === []) {
-            return [
-                'status'  => 'ok',
-                'command' => 'list',
-                'items'   => [],
-                'reply'   => '📭 Chưa có mục tri thức nào khớp điều kiện.',
-            ];
-        }
-
-        $lines = ['📚 Danh sách tri thức gần đây:'];
-        foreach ($items as $row) {
-            $flag = ! empty($row['is_approved']) ? '✅' : '⏳';
-            $title = Str::limit((string) $row['title_or_question'], 70, '...');
-            $lines[] = "{$flag} #{$row['id']} [{$row['knowledge_domain']} · {$row['knowledge_type']}] {$title}";
-        }
-
-        return [
-            'status'  => 'ok',
-            'command' => 'list',
-            'items'   => $items,
-            'reply'   => implode("\n", $lines),
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function handleKnowledgeCreate(
+    protected function buildTrainerInput(
         InboxConversation $conversation,
+        InboxChannel $channel,
         InboxMessage $triggerMessage,
-        TrainingCommandDto $cmd,
-        string $knowledgeType,
-    ): array {
-        if ($cmd->body === '') {
-            return [
-                'status'  => 'invalid',
-                'command' => $knowledgeType,
-                'reply'   => "Vui lòng nhập nội dung sau lệnh `/{$cmd->rawCommand}`, ví dụ: `/{$cmd->rawCommand} @shop <nội dung>`.",
-            ];
-        }
+        StudioTrainCommandDto $cmd,
+    ): NaturalTrainInputDto {
+        $transcript = $cmd->command === StudioTrainCommandDto::CMD_TEST
+            ? $this->buildTestWindowTranscript($conversation, (int) $triggerMessage->id)
+            : $this->buildRecentContextTranscript($conversation, (int) $triggerMessage->id);
 
-        $domain = $cmd->domainHint ?? KnowledgeDomain::ChungToanShop->value;
-        $contextMessages = $this->loadContextBeforeMessage($conversation, (int) $triggerMessage->id, 10);
-        $extracted = $this->llmExtractor->extractKnowledge($knowledgeType, $cmd->body, $contextMessages);
-        $autoApprove = (bool) data_get($conversation->context_json, 'auto_approve_owner_training', true);
+        $targetAgentCode = $cmd->agentHint ?: $this->config->agentPresetKey($channel);
+        $pendingDraftId = (int) data_get($conversation->context_json, 'pending_training_draft.item_id', 0);
+        $modelTarget = $this->config->resolveAiModelTarget(analysisOnly: true);
 
-        $item = $this->knowledgeRepository->upsertKnowledge([
-            'knowledge_domain'  => $domain,
-            'knowledge_type'    => $knowledgeType,
-            'source_type'       => KnowledgeSourceType::OwnerTraining->value,
-            'category'          => $extracted['category'],
-            'title_or_question' => $extracted['title_or_question'],
-            'condition_text'    => $extracted['condition_text'],
-            'content_or_answer' => $extracted['content_or_answer'],
-            'tags_json'         => $extracted['tags'],
-            'source_module'     => 'omni_inbox',
-            'source_ref_type'   => 'inbox_conversation',
-            'source_ref_id'     => (int) $conversation->id,
-            'is_approved'       => $autoApprove,
-        ], anonymize: true);
-
-        $statusText = $item->is_approved ? 'Đã duyệt & áp dụng ngay' : 'Đang chờ duyệt trên Web Studio';
-
-        return [
-            'status'  => 'ok',
-            'command' => $knowledgeType,
-            'item_id' => (int) $item->id,
-            'reply'   => "✅ Đã lưu #{$item->id} [{$item->knowledge_domain} · {$item->knowledge_type}] ({$statusText}):\n"
-                . "• {$item->title_or_question}\n"
-                . "→ {$item->content_or_answer}",
-        ];
+        return new NaturalTrainInputDto(
+            message: $cmd->body !== '' ? $cmd->body : trim((string) ($triggerMessage->content ?? '')),
+            targetAgentCode: $targetAgentCode !== '' ? $targetAgentCode : self::DEFAULT_TEST_AGENT_CODE,
+            defaultDomain: KnowledgeDomain::ChungToanShop->value,
+            transcript: $transcript,
+            pendingDraftItemId: $pendingDraftId > 0 ? $pendingDraftId : null,
+            sourceModule: 'omni_inbox',
+            sourceRefType: 'inbox_conversation',
+            sourceRefId: (int) $conversation->id,
+            channelScopeId: (int) $channel->id,
+            userId: $conversation->assigned_user_id ? (int) $conversation->assigned_user_id : null,
+            channelGroupId: $channel->channel_group_id ? (int) $channel->channel_group_id : null,
+            aiPersonaName: $this->config->aiPersonaName($channel),
+            channelLabel: "{$channel->name} ({$channel->platform})",
+            contextVariables: array_filter([
+                'inbox_conversation_id' => (int) $conversation->id,
+                'inbox_channel_id'      => (int) $channel->id,
+                'writing_profile_id'    => $this->config->defaultWritingProfileId($channel, $conversation),
+                'visual_style_id'       => $this->config->defaultVisualStyleId($channel, $conversation),
+            ], static fn ($v): bool => $v !== null),
+            providerKey: $modelTarget['provider_key'],
+            modelId: $modelTarget['model_id'],
+            timeoutSeconds: $this->config->aiTimeoutSeconds(),
+        );
     }
 
     /**
-     * @return array<string, mixed>
+     * @return list<array{role: string, text: string}>
      */
-    protected function handleEdit(TrainingCommandDto $cmd): array
+    protected function buildRecentContextTranscript(InboxConversation $conversation, int $beforeMessageId, int $limit = 10): array
     {
-        if ($cmd->targetId === null || $cmd->targetId <= 0 || $cmd->body === '') {
-            return [
-                'status'  => 'invalid',
-                'command' => 'edit',
-                'reply'   => 'Cú pháp đúng: `/sua #<id> <nội dung cần sửa>`.',
-            ];
-        }
-
-        $existing = $this->knowledgeRepository->findById($cmd->targetId);
-        if ($existing === null) {
-            return [
-                'status'  => 'not_found',
-                'command' => 'edit',
-                'reply'   => "Không tìm thấy mục tri thức #{$cmd->targetId} để cập nhật.",
-            ];
-        }
-
-        $rewritten = $this->llmExtractor->rewriteExisting($existing, $cmd->body);
-        $updated = $this->knowledgeRepository->updateById($cmd->targetId, $rewritten, anonymize: true) ?? $existing;
-
-        return [
-            'status'  => 'ok',
-            'command' => 'edit',
-            'item_id' => (int) $updated->id,
-            'reply'   => "✏️ Đã cập nhật #{$updated->id} [{$updated->knowledge_domain} · {$updated->knowledge_type}]:\n"
-                . "• {$updated->title_or_question}\n"
-                . "→ {$updated->content_or_answer}",
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function handleTest(
-        InboxConversation $conversation,
-        InboxMessage $triggerMessage,
-        TrainingCommandDto $cmd,
-    ): array {
-        if ($cmd->body === '') {
-            return [
-                'status'  => 'invalid',
-                'command' => 'test',
-                'reply'   => 'Vui lòng nhập câu hỏi cần test, ví dụ: `/test @tuvan Giá in 500 hộp giấy bao nhiêu?`.',
-            ];
-        }
-
-        $agentCode = $cmd->agentHint ?: self::DEFAULT_TEST_AGENT_CODE;
-        $resetAfterId = (int) data_get($conversation->context_json, 'training_reset_after_message_id', 0);
-        $history = $this->loadTestWindowMessages($conversation, $resetAfterId, (int) $triggerMessage->id, 12);
-        $channel = $conversation->channel;
-        $personaName = $channel ? $this->config->aiPersonaName($channel) : null;
-        $firstGreeting = $channel ? $this->config->firstReplyGreeting($channel) : null;
-        $globalSales = $this->config->globalSalesInstructions();
-
-        $lines = [
-            "## PHIÊN TEST AGENT ({$agentCode}) TRONG PHÒNG TRAIN",
-            '- Chú ý: Đây là phiên chạy thử trong Phòng Train (`is_training_room = true`). Tuyệt đối không ghi CRM hay báo nhân viên.',
-        ];
-        if ($channel !== null) {
-            $lines[] = "- Kênh: {$channel->name} ({$channel->platform})";
-        }
-        if ($personaName !== null) {
-            $lines[] = "- Tên xưng hô của bạn trên kênh này: {$personaName} (BẮT BUỘC xưng tên {$personaName} khi giới thiệu, trả lời câu hỏi tên hoặc ký tên; luôn giữ đúng cặp đại từ xưng hô của WritingStyle như 'em {$personaName}' - 'anh/chị' hoặc 'mình {$personaName}' - 'bạn'; KHÔNG dùng tên khác xuất hiện trong lịch sử test cũ).";
-        }
-        if ($firstGreeting !== null) {
-            $lines[] = "- Câu chào mở đầu tham khảo khi khách hỏi lần đầu: \"{$firstGreeting}\"";
-        }
-        if ($globalSales !== null) {
-            $lines[] = "- Chính sách bán hàng chung:\n{$globalSales}";
-        }
-
-        $historyLines = [];
-        foreach ($history as $msg) {
-            $line = $this->formatTestHistoryLine($msg);
-            if ($line !== null) {
-                $historyLines[] = $line;
-            }
-        }
-        if ($historyLines !== []) {
-            $lines[] = "\nLịch sử phiên test hiện tại (sau mốc reset):";
-            array_push($lines, ...$historyLines);
-        }
-        $lines[] = "\nCâu hỏi đang test: {$cmd->body}";
-
-        try {
-            $result = $this->agentRunner->runSync(new AgentRunInputDto(
-                agentCodeOrId: $agentCode,
-                prompt: implode("\n", $lines),
-                context: new AgentExecutionContext(
-                    userId: $conversation->assigned_user_id ? (int) $conversation->assigned_user_id : null,
-                    channelGroupId: $channel?->channel_group_id ? (int) $channel->channel_group_id : null,
-                    variables: [
-                        'inbox_conversation_id' => (int) $conversation->id,
-                        'inbox_channel_id'      => $channel?->id ? (int) $channel->id : null,
-                        'is_training_room'      => true,
-                        'allow_knowledge_write' => false,
-                    ],
-                ),
-                operation: 'training_room_test',
-            ));
-
-            $answer = trim((string) ($result->structuredData['reply_text'] ?? $result->text));
-            if ($answer === '') {
-                $answer = '(Agent không trả về nội dung văn bản.)';
-            }
-
-            return [
-                'status'     => 'ok',
-                'command'    => 'test',
-                'agent_code' => $result->agentCode,
-                'reply'      => "🧪 [TEST @{$result->agentCode}]\n{$answer}",
-            ];
-        } catch (Throwable $e) {
-            return [
-                'status'  => 'error',
-                'command' => 'test',
-                'reply'   => "❌ Không chạy test được Agent `{$agentCode}`: " . Str::limit($e->getMessage(), 200),
-            ];
-        }
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function handleMentionExplain(
-        InboxConversation $conversation,
-        InboxMessage $triggerMessage,
-        TrainingCommandDto $cmd,
-    ): array {
-        $contextMessages = $this->loadContextBeforeMessage($conversation, (int) $triggerMessage->id, 10);
-        $explanation = $this->llmExtractor->explainAsTrainer($cmd->body, $contextMessages, $conversation->channel);
-
-        return [
-            'status'  => 'ok',
-            'command' => 'mention',
-            'reply'   => "🤖 [Trainer]\n{$explanation}",
-        ];
-    }
-
-    /**
-     * CHỨC NĂNG: Chuẩn hóa tin nhắn trong cửa sổ `/test` — chỉ giữ câu hỏi `/test` và câu trả lời `🧪 [TEST]`, bỏ qua log lệnh hệ thống.
-     */
-    protected function formatTestHistoryLine(InboxMessage $msg): ?string
-    {
-        $text = trim((string) ($msg->content ?? ''));
-        if ($text === '') {
-            return null;
-        }
-
-        if ($msg->sender_type === MessageSenderType::AiAuto->value) {
-            if (! str_starts_with($text, '🧪 [TEST')) {
-                return null;
-            }
-            $cleanAi = trim((string) preg_replace('/^🧪\s*\[TEST[^\]]*\]\s*/u', '', $text));
-
-            return $cleanAi !== '' ? "- [AI]: {$cleanAi}" : null;
-        }
-
-        $parsed = $this->parser->parse($text, false);
-        if ($parsed !== null && $parsed->command === TrainingCommandDto::CMD_TEST && $parsed->body !== '') {
-            return "- [Khách test]: {$parsed->body}";
-        }
-
-        return null;
-    }
-
-    /**
-     * @return Collection<int, InboxMessage>
-     */
-    protected function loadContextBeforeMessage(InboxConversation $conversation, int $beforeMessageId, int $limit = 10): Collection
-    {
-        return InboxMessage::query()
+        /** @var Collection<int, InboxMessage> $messages */
+        $messages = InboxMessage::query()
             ->where('conversation_id', $conversation->id)
             ->where('id', '<', $beforeMessageId)
             ->orderByDesc('id')
@@ -480,26 +233,115 @@ class TrainingRoomService
             ->get()
             ->reverse()
             ->values();
+
+        $transcript = [];
+        foreach ($messages as $msg) {
+            $text = trim((string) ($msg->content ?? ''));
+            if ($text === '' || str_starts_with($text, '/')) {
+                continue;
+            }
+            $role = $msg->direction === MessageDirection::Outbound->value
+                ? ($msg->sender_type === MessageSenderType::AiAuto->value ? 'Bot AI' : 'Chủ shop/NV')
+                : 'Thành viên nhóm';
+            $transcript[] = ['role' => $role, 'text' => $text];
+        }
+
+        return $transcript;
     }
 
     /**
-     * @return Collection<int, InboxMessage>
+     * @return list<array{role: string, text: string}>
      */
-    protected function loadTestWindowMessages(
-        InboxConversation $conversation,
-        int $afterMessageId,
-        int $beforeMessageId,
-        int $limit = 12,
-    ): Collection {
-        return InboxMessage::query()
+    protected function buildTestWindowTranscript(InboxConversation $conversation, int $beforeMessageId, int $limit = 12): array
+    {
+        $afterId = (int) data_get($conversation->context_json, 'training_reset_after_message_id', 0);
+
+        /** @var Collection<int, InboxMessage> $messages */
+        $messages = InboxMessage::query()
             ->where('conversation_id', $conversation->id)
-            ->when($afterMessageId > 0, static fn ($q) => $q->where('id', '>', $afterMessageId))
+            ->when($afterId > 0, static fn ($q) => $q->where('id', '>', $afterId))
             ->where('id', '<', $beforeMessageId)
             ->orderByDesc('id')
             ->limit($limit)
             ->get()
             ->reverse()
             ->values();
+
+        $transcript = [];
+        foreach ($messages as $msg) {
+            $text = trim((string) ($msg->content ?? ''));
+            if ($text === '') {
+                continue;
+            }
+
+            if ($msg->sender_type === MessageSenderType::AiAuto->value) {
+                if (! str_starts_with($text, '🧪 [TEST') && ! str_starts_with($text, '🧪 [Thử trả lời')) {
+                    continue;
+                }
+                $cleanAi = trim((string) preg_replace('/^🧪\s*\[[^\]]+\]\s*/u', '', $text));
+                if ($cleanAi !== '') {
+                    $transcript[] = ['role' => 'AI', 'text' => $cleanAi];
+                }
+
+                continue;
+            }
+
+            $parsed = $this->parser->parse($text, false);
+            if ($parsed !== null && $parsed->command === StudioTrainCommandDto::CMD_TEST && $parsed->body !== '') {
+                $transcript[] = ['role' => 'Khách test', 'text' => $parsed->body];
+            }
+        }
+
+        return $transcript;
+    }
+
+    protected function storePendingDraftPointer(
+        InboxConversation $conversation,
+        int $draftItemId,
+        ?string $agentCode,
+        InboxMessage $triggerMessage,
+    ): void {
+        $context = is_array($conversation->context_json) ? $conversation->context_json : [];
+        $context['pending_training_draft'] = [
+            'item_id'        => $draftItemId,
+            'agent_code'     => $agentCode,
+            'created_by_uid' => trim((string) data_get($triggerMessage->platform_payload_json, 'sender_uid', '')),
+            'created_at'     => now()->toIso8601String(),
+        ];
+
+        $conversation->forceFill(['context_json' => $context])->save();
+        ConversationUpdated::dispatch($conversation->fresh(), null, 'training_draft_pending');
+    }
+
+    protected function clearPendingDraftPointer(InboxConversation $conversation, ?int $explicitId): void
+    {
+        $context = is_array($conversation->context_json) ? $conversation->context_json : [];
+        if (! array_key_exists('pending_training_draft', $context)) {
+            return;
+        }
+
+        $currentId = (int) data_get($context, 'pending_training_draft.item_id', 0);
+        if ($explicitId !== null && $explicitId > 0 && $currentId > 0 && $explicitId !== $currentId) {
+            return;
+        }
+
+        unset($context['pending_training_draft']);
+        $conversation->forceFill(['context_json' => $context])->save();
+        ConversationUpdated::dispatch($conversation->fresh(), null, 'training_draft_resolved');
+    }
+
+    protected function isReplyToBotMessage(InboxMessage $message): bool
+    {
+        $replyId = (int) ($message->reply_to_message_id ?? 0);
+        if ($replyId <= 0) {
+            return false;
+        }
+
+        return InboxMessage::query()
+            ->where('id', $replyId)
+            ->where('conversation_id', $message->conversation_id)
+            ->where('sender_type', MessageSenderType::AiAuto->value)
+            ->exists();
     }
 
     /**

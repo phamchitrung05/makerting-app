@@ -1,18 +1,18 @@
 <?php
 
-namespace Modules\OmniInbox\Services\Training;
+namespace Modules\AiAgentStudio\Ai\Train;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: DTO bất biến biểu diễn kết quả phân tích 1 lệnh
- * trong Phòng Train AI (`TrainingCommandDto`).
+ * CHỨC NĂNG FILE: DTO bất biến biểu diễn kết quả phân tích 1 lệnh hoặc
+ * lượt tương tác tự nhiên trong hệ thống Train AI (`StudioTrainCommandDto`).
  * =====================================================================
  *
- * Dùng để truyền dữ liệu chuẩn hóa giữa `TrainingCommandParser` và
- * `TrainingRoomService` cho 9 lệnh `/` + chế độ `@tag` Trainer.
+ * Dùng chung cho mọi kênh gọi vào `AiAgentStudio\Ai\Train` (Zalo/Messenger
+ * OmniInbox, Web AI Studio Sandbox...).
  * =====================================================================
  */
-final readonly class TrainingCommandDto
+final readonly class StudioTrainCommandDto
 {
     public const CMD_QA = 'qa';
     public const CMD_GUIDE = 'guide';
@@ -24,6 +24,8 @@ final readonly class TrainingCommandDto
     public const CMD_RESET = 'reset';
     public const CMD_HELP = 'help';
     public const CMD_MENTION = 'mention';
+    public const CMD_APPROVE_DRAFT = 'ok';
+    public const CMD_CANCEL_DRAFT = 'cancel';
 
     public function __construct(
         public string $command,

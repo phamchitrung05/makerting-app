@@ -34,8 +34,8 @@ use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
-use Modules\OmniInbox\Services\Training\TrainingCommandDto;
-use Modules\OmniInbox\Services\Training\TrainingCommandParser;
+use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandDto as TrainingCommandDto;
+use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandParser as TrainingCommandParser;
 use Modules\OmniInbox\Services\Training\TrainingRoomService;
 use Tests\TestCase;
 
@@ -158,7 +158,29 @@ class OmniInboxTrainingRoomCommandsTest extends TestCase
         $this->assertSame(TrainingCommandDto::CMD_MENTION, $mention?->command);
         $this->assertTrue($mention?->requiresLlm);
 
+        $ok = $parser->parse('/ok');
+        $this->assertSame(TrainingCommandDto::CMD_APPROVE_DRAFT, $ok?->command);
+        $this->assertNull($ok?->targetId);
+        $this->assertFalse($ok?->requiresLlm);
+
+        $okWithId = $parser->parse('/duyet #48');
+        $this->assertSame(TrainingCommandDto::CMD_APPROVE_DRAFT, $okWithId?->command);
+        $this->assertSame(48, $okWithId?->targetId);
+
+        $cancel = $parser->parse('/huy');
+        $this->assertSame(TrainingCommandDto::CMD_CANCEL_DRAFT, $cancel?->command);
+        $this->assertFalse($cancel?->requiresLlm);
+
+        $agentMention = $parser->parse('@thietke Kiểm tra giúp mình hệ màu CMYK là gì?');
+        $this->assertSame(TrainingCommandDto::CMD_MENTION, $agentMention?->command);
+        $this->assertSame('visual_style.art_director', $agentMention?->agentHint);
+
+        $replyToBot = $parser->parse('À em nên nói là: dạ em nhận được tin nhắn nhé', repliesToBot: true);
+        $this->assertSame(TrainingCommandDto::CMD_MENTION, $replyToBot?->command);
+        $this->assertSame('reply', $replyToBot?->rawCommand);
+
         $this->assertNull($parser->parse('Anh em check lại đơn hàng này giúp mình', mentionsBot: false));
+        $this->assertNull($parser->parse('ok', mentionsBot: false, repliesToBot: false));
     }
 
     /**
@@ -398,5 +420,299 @@ class OmniInboxTrainingRoomCommandsTest extends TestCase
             senderUid: 'owner_uid_1',
         ));
         Queue::assertPushed(ProcessTrainingCommandJob::class, 1);
+
+        // Tin "ok" bình thường (không có `/`) -> không kích hoạt.
+        $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'group_train_cmd',
+            externalMessageId: 'tr_casual_ok',
+            messageType: MessageType::Text->value,
+            content: 'ok',
+            sentAt: CarbonImmutable::now()->addSeconds(2),
+            isEcho: true,
+            threadType: 'group',
+            senderRole: 'owner',
+            senderUid: 'owner_uid_1',
+        ));
+        Queue::assertPushed(ProcessTrainingCommandJob::class, 1);
+
+        // Lệnh `/ok` -> đẩy job duyệt.
+        $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'group_train_cmd',
+            externalMessageId: 'tr_cmd_ok',
+            messageType: MessageType::Text->value,
+            content: '/ok',
+            sentAt: CarbonImmutable::now()->addSeconds(3),
+            isEcho: true,
+            threadType: 'group',
+            senderRole: 'owner',
+            senderUid: 'owner_uid_1',
+        ));
+        Queue::assertPushed(ProcessTrainingCommandJob::class, 2);
+
+        // Tag đích danh Agent (@thietke) hoặc Reply tin Bot -> đẩy job.
+        $botMsg = InboxMessage::query()->create([
+            'conversation_id'     => $conv->id,
+            'direction'           => MessageDirection::Outbound->value,
+            'sender_type'         => MessageSenderType::AiAuto->value,
+            'external_message_id' => 'bot_reply_999',
+            'message_type'        => MessageType::Text->value,
+            'content'             => 'Em gửi báo giá mẫu ạ.',
+            'sent_at'             => now(),
+        ]);
+
+        $ingest->ingest($channel, new InboundMessageDto(
+            externalUserId: 'group_train_cmd',
+            externalMessageId: 'tr_reply_bot',
+            messageType: MessageType::Text->value,
+            content: 'À em nên nói là dạ em nhận được tin nhắn nhé',
+            sentAt: CarbonImmutable::now()->addSeconds(4),
+            isEcho: true,
+            threadType: 'group',
+            senderRole: 'owner',
+            senderUid: 'owner_uid_1',
+            rawPayload: ['inbound_quote' => ['msg_id' => $botMsg->external_message_id]],
+        ));
+        Queue::assertPushed(ProcessTrainingCommandJob::class, 3);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm thử trọn vẹn luồng Train bằng ngôn ngữ tự nhiên qua `Modules\AiAgentStudio\Ai\Train`:
+     * `@tag` hỏi thử -> Reply dạy thành bản nháp (`is_approved = false`) -> Reply sửa nháp (không trùng)
+     * -> tin `"ok"` thường bị bỏ qua -> `/ok` duyệt áp dụng (`is_approved = true`) -> `/huy` xóa nháp khác.
+     */
+    public function test_natural_language_training_flow_with_reply_draft_refine_ok_and_cancel(): void
+    {
+        Queue::fake([SendOutboundMessageJob::class]);
+        ['conversation' => $conv] = $this->seedTrainingRoom();
+
+        $provider = AiProvider::query()->create([
+            'key'               => 'openai-nat-train',
+            'name'              => 'OpenAI Nat Train',
+            'kind'              => AiProvider::KIND_OFFICIAL,
+            'driver'            => AiProvider::DRIVER_OPENAI,
+            'base_url'          => 'https://api.openai.com/v1',
+            'api_key_encrypted' => 'sk-test',
+            'is_active'         => true,
+        ]);
+        $model = AiModel::query()->create([
+            'ai_provider_id'    => $provider->id,
+            'remote_model_id'   => 'gpt-4o-mini',
+            'label'             => 'GPT-4o Mini',
+            'capabilities_json' => [AiModel::CAP_TEXT_GENERATION],
+            'is_enabled'        => true,
+            'is_available'      => true,
+        ]);
+        AiAgent::query()->create([
+            'code'                           => 'omni_inbox.sales_consultant',
+            'name'                           => 'Sales Consultant',
+            'module_scope'                   => AiAgent::SCOPE_OMNI_INBOX,
+            'ai_provider_id'                 => $provider->id,
+            'ai_model_id'                    => $model->id,
+            'system_prompt'                  => 'Bạn là trợ lý tư vấn.',
+            'allowed_knowledge_domains_json' => ['chung_toan_shop', 'chuyen_mon_tu_van'],
+            'is_active'                      => true,
+        ]);
+        AiAgent::query()->create([
+            'code'                           => 'visual_style.art_director',
+            'name'                           => 'Art Director',
+            'module_scope'                   => 'visual_style',
+            'ai_provider_id'                 => $provider->id,
+            'ai_model_id'                    => $model->id,
+            'system_prompt'                  => 'Bạn là giám đốc thiết kế.',
+            'allowed_knowledge_domains_json' => ['chuyen_mon_thiet_ke', 'chung_toan_shop'],
+            'is_active'                      => true,
+        ]);
+
+        $bridgeMock = Mockery::mock(LaravelAiProviderBridge::class);
+        $bridgeMock->shouldReceive('lastRun')->andReturn(null);
+        $bridgeMock->shouldReceive('promptAgent')
+            ->once()
+            ->andReturn(new AgentResponse(
+                invocationId: 'inv-nat-sim-1',
+                text: 'Dạ chai 700ml bên em nhận in từ 500 chai ạ.',
+                usage: new TextUsage(10, 12),
+                meta: new Meta('openai-nat-train', 'gpt-4o-mini'),
+            ));
+        $this->app->instance(LaravelAiProviderBridge::class, $bridgeMock);
+
+        $gateway = Mockery::mock(CoreAiGatewayContract::class);
+        $gateway->shouldReceive('executeStructured')
+            ->times(7)
+            ->andReturn(
+                // 1. Intent classify: @AI nếu khách hỏi in 700ml... -> simulate_consult
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'intent'                      => 'simulate_consult',
+                        'knowledge_type'              => null,
+                        'knowledge_domain'            => 'chuyen_mon_tu_van',
+                        'refines_pending_draft'       => false,
+                        'simulated_customer_question' => 'In 700ml giá sao shop?',
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+                // 2. Intent classify: Reply dạy lại -> teach_or_correct
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'intent'                => 'teach_or_correct',
+                        'knowledge_type'        => 'qa',
+                        'knowledge_domain'      => 'chuyen_mon_tu_van',
+                        'refines_pending_draft' => false,
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+                // 3. Extract QA cho bản nháp đầu
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'title_or_question' => 'Khách hỏi báo giá in 700ml',
+                        'condition_text'    => null,
+                        'content_or_answer' => 'Dạ em nhận được tin nhắn của anh/chị rồi ạ, anh/chị in số lượng bao nhiêu để em báo giá chi tiết nhé.',
+                        'category'          => 'bao_gia',
+                        'tags'              => ['700ml', 'báo giá'],
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+                // 4. Intent classify: Reply chỉnh sửa tiếp nháp -> teach_or_correct + refines_pending_draft
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'intent'                => 'teach_or_correct',
+                        'knowledge_type'        => 'qa',
+                        'knowledge_domain'      => 'chuyen_mon_tu_van',
+                        'refines_pending_draft' => true,
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+                // 5. Rewrite bản nháp hiện có
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'title_or_question' => 'Khách hỏi báo giá in 700ml',
+                        'condition_text'    => null,
+                        'content_or_answer' => 'Dạ em nhận được tin nhắn của anh/chị rồi ạ, bên em nhận in tối thiểu 100 chai/ly 700ml ạ.',
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+                // 6. Intent classify: @thietke dạy quy chuẩn thiết kế mới -> teach_or_correct
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'intent'                => 'teach_or_correct',
+                        'knowledge_type'        => 'guideline',
+                        'knowledge_domain'      => null,
+                        'refines_pending_draft' => false,
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+                // 7. Extract guideline cho visual_style.art_director
+                new AiStructuredResponse(
+                    text: '',
+                    data: [
+                        'title_or_question' => 'Xuất file in hệ màu CMYK',
+                        'condition_text'    => null,
+                        'content_or_answer' => 'Luôn xuất file in hệ CMYK 300dpi.',
+                        'category'          => 'thiet_ke',
+                        'tags'              => ['CMYK', '300dpi'],
+                    ],
+                    remoteModelId: 'gpt-4o-mini',
+                    providerKey: 'openai',
+                ),
+            );
+        $this->app->instance(CoreAiGatewayContract::class, $gateway);
+        $this->app->forgetInstance(TrainingRoomService::class);
+
+        /** @var TrainingRoomService $service */
+        $service = app(TrainingRoomService::class);
+
+        // Bước 1: @AI hỏi thử -> mô phỏng trả lời, 0 ghi DB.
+        $resSim = $service->handleMessage($conv, $this->createMessage($conv, '@AI Nếu khách hỏi in 700ml cần báo giá thì em trả lời ntn?'));
+        $this->assertSame('ok', $resSim['status']);
+        $this->assertSame('simulate_consult', $resSim['intent']);
+        $this->assertStringContainsString('Thử trả lời', $resSim['reply']);
+        $this->assertSame(0, AiAgentKnowledgeItem::query()->count());
+
+        $botSimMsg = InboxMessage::query()
+            ->where('conversation_id', $conv->id)
+            ->where('sender_type', MessageSenderType::AiAuto->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        // Bước 2: Chủ shop Reply trực tiếp vào tin Bot (không cần @tag) -> tạo bản nháp chờ /ok.
+        $teachMsg = InboxMessage::query()->create([
+            'conversation_id'       => $conv->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'reply_to_message_id'   => $botSimMsg->id,
+            'message_type'          => MessageType::Text->value,
+            'content'               => 'À em nên nói là: dạ em nhận được tin nhắn của anh/chị rồi ạ, anh/chị in số lượng bao nhiêu?',
+            'platform_payload_json' => ['sender_uid' => 'owner_uid_1'],
+            'sent_at'               => now(),
+        ]);
+
+        $resDraft = $service->handleMessage($conv, $teachMsg);
+        $this->assertSame('ok', $resDraft['status']);
+        $this->assertSame('teach_or_correct', $resDraft['intent']);
+        $draftId = (int) $resDraft['item_id'];
+        $this->assertGreaterThan(0, $draftId);
+        $this->assertStringContainsString('/ok', $resDraft['reply']);
+
+        $draft = AiAgentKnowledgeItem::query()->findOrFail($draftId);
+        $this->assertFalse((bool) $draft->is_approved);
+        $this->assertSame($draftId, (int) data_get($conv->fresh()->context_json, 'pending_training_draft.item_id'));
+
+        $botDraftMsg = InboxMessage::query()
+            ->where('conversation_id', $conv->id)
+            ->where('sender_type', MessageSenderType::AiAuto->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        // Bước 3: Chủ shop Reply góp ý sửa tiếp -> cập nhật đúng $draftId, KHÔNG sinh thêm bản ghi trùng.
+        $refineMsg = InboxMessage::query()->create([
+            'conversation_id'       => $conv->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'reply_to_message_id'   => $botDraftMsg->id,
+            'message_type'          => MessageType::Text->value,
+            'content'               => 'Bổ sung thêm bên em nhận tối thiểu 100 chai/ly nha',
+            'platform_payload_json' => ['sender_uid' => 'owner_uid_1'],
+            'sent_at'               => now(),
+        ]);
+
+        $resRefine = $service->handleMessage($conv, $refineMsg);
+        $this->assertSame($draftId, (int) $resRefine['item_id']);
+        $this->assertSame(1, AiAgentKnowledgeItem::query()->count());
+        $this->assertFalse((bool) $draft->fresh()->is_approved);
+        $this->assertStringContainsString('100 chai/ly', (string) $draft->fresh()->content_or_answer);
+
+        // Bước 4: Tin "ok" thường bị bỏ qua, không tự duyệt.
+        $resCasualOk = $service->handleMessage($conv, $this->createMessage($conv, 'ok'));
+        $this->assertSame('ignored', $resCasualOk['status']);
+        $this->assertFalse((bool) $draft->fresh()->is_approved);
+
+        // Bước 5: Lệnh `/ok` -> duyệt chính thức & xóa pointer nháp.
+        $resApprove = $service->handleMessage($conv, $this->createMessage($conv, '/ok'));
+        $this->assertSame('ok', $resApprove['status']);
+        $this->assertSame($draftId, (int) $resApprove['item_id']);
+        $this->assertTrue((bool) $draft->fresh()->is_approved);
+        $this->assertNull(data_get($conv->fresh()->context_json, 'pending_training_draft'));
+
+        // Bước 6: Tag thẳng @thietke -> tự định tuyến domain chuyen_mon_thiet_ke, rồi dùng `/huy` xóa nháp.
+        $resDesign = $service->handleMessage($conv, $this->createMessage($conv, '@thietke Nhớ xuất file in hệ màu CMYK 300dpi nhé'));
+        $designDraftId = (int) $resDesign['item_id'];
+        $this->assertSame('visual_style.art_director', $resDesign['agent_code']);
+        $this->assertSame(KnowledgeDomain::ChuyenMonThietKe->value, AiAgentKnowledgeItem::query()->findOrFail($designDraftId)->knowledge_domain);
+
+        $resCancel = $service->handleMessage($conv, $this->createMessage($conv, '/huy'));
+        $this->assertSame('ok', $resCancel['status']);
+        $this->assertNull(AiAgentKnowledgeItem::query()->find($designDraftId));
+        $this->assertNull(data_get($conv->fresh()->context_json, 'pending_training_draft'));
     }
 }

@@ -4,7 +4,12 @@ namespace Modules\AiAgentStudio\Providers;
 
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\Ai\Train\StudioKnowledgeExtractor;
+use Modules\AiAgentStudio\Ai\Train\StudioNaturalTrainer;
+use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandParser;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
+use Modules\AiAgentStudio\Contracts\StudioTrainerContract;
+use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\AiAgentStudio\Register\RegisterCore;
 use Modules\AiAgentStudio\Register\RegisterTaskCenter;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
@@ -123,6 +128,23 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
                 $app->make(StudioKnowledgeRepositoryContract::class),
             )
         );
+
+        $this->app->singleton(StudioTrainCommandParser::class, fn () => new StudioTrainCommandParser());
+        $this->app->singleton(
+            StudioKnowledgeExtractor::class,
+            fn ($app) => new StudioKnowledgeExtractor(
+                $app->make(CoreAiGatewayContract::class),
+            )
+        );
+        $this->app->singleton(
+            StudioNaturalTrainer::class,
+            fn ($app) => new StudioNaturalTrainer(
+                $app->make(StudioKnowledgeExtractor::class),
+                $app->make(StudioKnowledgeRepositoryContract::class),
+                $app->make(AgentStudioRunner::class),
+            )
+        );
+        $this->app->alias(StudioNaturalTrainer::class, StudioTrainerContract::class);
     }
 
     /**
