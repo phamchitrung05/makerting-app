@@ -1,0 +1,198 @@
+<?php
+
+namespace Modules\Order\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Modules\Order\Database\Factories\OrderFactory;
+use Modules\Order\Enums\OrderPaymentStatus;
+use Modules\Order\Enums\OrderSource;
+use Modules\Order\Enums\OrderStatus;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Eloquent Model cho bảng `orders` trong module Order.
+ * =====================================================================
+ *
+ * Lưu thông tin đơn hàng tổng hợp, snapshot khách hàng giao nhận, tổng tiền,
+ * trạng thái xử lý & thanh toán và quan hệ 1-N `items()` tới `OrderItem`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - items(): HasMany `OrderItem` theo `sort_order`.
+ * - scopeSearch() / scopeStatus() / scopePaymentStatus() / scopeSource().
+ * =====================================================================
+ */
+class Order extends Model
+{
+    use HasFactory, SoftDeletes;
+
+    protected $table = 'orders';
+
+    protected $fillable = [
+        'order_code',
+        'customer_id',
+        'conversation_id',
+        'customer_name',
+        'customer_phone',
+        'customer_address',
+        'status',
+        'payment_status',
+        'payment_method',
+        'source',
+        'subtotal',
+        'discount_amount',
+        'shipping_fee',
+        'total_amount',
+        'paid_amount',
+        'expected_delivery_at',
+        'confirmed_at',
+        'completed_at',
+        'cancelled_at',
+        'cancel_reason',
+        'note',
+        'internal_note',
+        'created_by',
+        'updated_by',
+    ];
+
+    /**
+     * CHỨC NĂNG: Liên kết model với `OrderFactory`.
+     * INPUT: không. OUTPUT: OrderFactory.
+     */
+    protected static function newFactory(): OrderFactory
+    {
+        return OrderFactory::new();
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo kiểu cast chuẩn cho số tiền, khóa ngoại và mốc thời gian.
+     * INPUT: không. OUTPUT: array<string, string>.
+     */
+    protected function casts(): array
+    {
+        return [
+            'customer_id'          => 'integer',
+            'conversation_id'      => 'integer',
+            'subtotal'             => 'float',
+            'discount_amount'      => 'float',
+            'shipping_fee'         => 'float',
+            'total_amount'         => 'float',
+            'paid_amount'          => 'float',
+            'expected_delivery_at' => 'datetime',
+            'confirmed_at'         => 'datetime',
+            'completed_at'         => 'datetime',
+            'cancelled_at'         => 'datetime',
+            'created_by'           => 'integer',
+            'updated_by'           => 'integer',
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Danh sách hạng mục sản phẩm trong đơn hàng.
+     * INPUT: không. OUTPUT: HasMany<OrderItem, Order>.
+     */
+    public function items(): HasMany
+    {
+        return $this->hasMany(OrderItem::class, 'order_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm kiếm theo mã đơn, tên khách hàng, SĐT, địa chỉ hoặc tên sản phẩm trong đơn.
+     * INPUT: Builder $query, ?string $term. OUTPUT: Builder.
+     */
+    public function scopeSearch(Builder $query, ?string $term): Builder
+    {
+        $keyword = trim((string) $term);
+        if ($keyword === '') {
+            return $query;
+        }
+
+        $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $keyword);
+        $like = "%{$escaped}%";
+
+        return $query->where(function (Builder $sub) use ($like): void {
+            $sub->where('order_code', 'like', $like)
+                ->orWhere('customer_name', 'like', $like)
+                ->orWhere('customer_phone', 'like', $like)
+                ->orWhere('customer_address', 'like', $like)
+                ->orWhereHas('items', static function (Builder $itemQuery) use ($like): void {
+                    $itemQuery->where('product_name', 'like', $like)
+                        ->orWhere('sku', 'like', $like);
+                });
+        });
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc theo trạng thái đơn hàng.
+     * INPUT: Builder $query, ?string $status. OUTPUT: Builder.
+     */
+    public function scopeStatus(Builder $query, ?string $status): Builder
+    {
+        $clean = trim((string) $status);
+        if ($clean === '' || $clean === 'all') {
+            return $query;
+        }
+
+        return $query->where('status', $clean);
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc theo trạng thái thanh toán.
+     * INPUT: Builder $query, ?string $paymentStatus. OUTPUT: Builder.
+     */
+    public function scopePaymentStatus(Builder $query, ?string $paymentStatus): Builder
+    {
+        $clean = trim((string) $paymentStatus);
+        if ($clean === '' || $clean === 'all') {
+            return $query;
+        }
+
+        return $query->where('payment_status', $clean);
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc theo nguồn đơn hàng.
+     * INPUT: Builder $query, ?string $source. OUTPUT: Builder.
+     */
+    public function scopeSource(Builder $query, ?string $source): Builder
+    {
+        $clean = trim((string) $source);
+        if ($clean === '' || $clean === 'all') {
+            return $query;
+        }
+
+        return $query->where('source', $clean);
+    }
+
+    /**
+     * CHỨC NĂNG: Helper đọc enum trạng thái đơn an toàn.
+     * INPUT: không. OUTPUT: OrderStatus.
+     */
+    public function statusEnum(): OrderStatus
+    {
+        return OrderStatus::tryFrom((string) $this->status) ?? OrderStatus::Pending;
+    }
+
+    /**
+     * CHỨC NĂNG: Helper đọc enum trạng thái thanh toán an toàn.
+     * INPUT: không. OUTPUT: OrderPaymentStatus.
+     */
+    public function paymentStatusEnum(): OrderPaymentStatus
+    {
+        return OrderPaymentStatus::tryFrom((string) $this->payment_status) ?? OrderPaymentStatus::Unpaid;
+    }
+
+    /**
+     * CHỨC NĂNG: Helper đọc enum nguồn đơn an toàn.
+     * INPUT: không. OUTPUT: OrderSource.
+     */
+    public function sourceEnum(): OrderSource
+    {
+        return OrderSource::tryFrom((string) $this->source) ?? OrderSource::Admin;
+    }
+}

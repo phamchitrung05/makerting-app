@@ -14,7 +14,6 @@ declare global {
   const DEFAULT_TASK_POLL_MS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']
   const DNA_SCOPE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']
   const DNA_STATE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']
-  const DNA_VALUE_LABELS: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['DNA_VALUE_LABELS']
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
@@ -67,7 +66,6 @@ declare global {
   const controlledComputed: typeof import('@vueuse/core')['controlledComputed']
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
   const createApp: typeof import('vue')['createApp']
-  const createBlankSeoMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['createBlankSeoMeta']
   const createEmptyDna: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']
   const createEventHook: typeof import('@vueuse/core')['createEventHook']
   const createGenericProjection: typeof import('@vueuse/math')['createGenericProjection']
@@ -114,7 +112,6 @@ declare global {
   const formatOmniMediaSize: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']
   const formatOmniShortTime: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniShortTime']
   const formatOmniWindowRange: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['formatOmniWindowRange']
-  const formatRobotsDirective: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['formatRobotsDirective']
   const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
   const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
   const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
@@ -127,12 +124,10 @@ declare global {
   const h: typeof import('vue')['h']
   const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
-  const htmlToText: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['htmlToText']
   const hydrateDnaFromApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
-  const inspectCustomLength: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['inspectCustomLength']
   const integerValidator: typeof import('./resources/js/@core/utils/validators.js')['integerValidator']
   const isAbortError: typeof import('./resources/js/utils/api.js')['isAbortError']
   const isActiveTaskStatus: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['isActiveTaskStatus']
@@ -166,9 +161,7 @@ declare global {
   const mapStyleToCard: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['mapStyleToCard']
   const mapWritableState: typeof import('pinia')['mapWritableState']
   const markRaw: typeof import('vue')['markRaw']
-  const mergeRuleEdits: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['mergeRuleEdits']
   const nextTick: typeof import('vue')['nextTick']
-  const normalizeOgImageId: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeOgImageId']
   const normalizeSchemaType: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
   const omniMediaOriginColor: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']
@@ -242,7 +235,6 @@ declare global {
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
   const syncSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']
   const templateRef: typeof import('@vueuse/core')['templateRef']
-  const textToHtml: typeof import('./Modules/WritingStyle/resources/js/utils/sampleText.js')['textToHtml']
   const throttledRef: typeof import('@vueuse/core')['throttledRef']
   const throttledWatch: typeof import('@vueuse/core')['throttledWatch']
   const thumbOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['thumbOf']
@@ -385,6 +377,7 @@ declare global {
   const useOmniChatWorkspace: typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatWorkspace.js')['useOmniChatWorkspace']
   const useOmniInboxStore: typeof import('./Modules/OmniInbox/resources/js/stores/omniInbox.js')['useOmniInboxStore']
   const useOnline: typeof import('@vueuse/core')['useOnline']
+  const useOrderStore: typeof import('./Modules/Order/resources/js/stores/order.js')['useOrderStore']
   const usePageLeave: typeof import('@vueuse/core')['usePageLeave']
   const useParallax: typeof import('@vueuse/core')['useParallax']
   const useParentElement: typeof import('@vueuse/core')['useParentElement']
@@ -873,6 +866,7 @@ declare module 'vue' {
     readonly useOmniChatWorkspace: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatWorkspace.js')['useOmniChatWorkspace']>
     readonly useOmniInboxStore: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/stores/omniInbox.js')['useOmniInboxStore']>
     readonly useOnline: UnwrapRef<typeof import('@vueuse/core')['useOnline']>
+    readonly useOrderStore: UnwrapRef<typeof import('./Modules/Order/resources/js/stores/order.js')['useOrderStore']>
     readonly usePageLeave: UnwrapRef<typeof import('@vueuse/core')['usePageLeave']>
     readonly useParallax: UnwrapRef<typeof import('@vueuse/core')['useParallax']>
     readonly useParentElement: UnwrapRef<typeof import('@vueuse/core')['useParentElement']>

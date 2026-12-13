@@ -3,8 +3,9 @@
  * CHỨC NĂNG FILE: Khai báo menu Sidebar cho module Product.
  * =====================================================================
  *
- * Đặt nhóm header `'SẢN PHẨM'` tại `order = 60.5`, `position = 'top'`
- * ngay dưới nhóm `'Blog'` (`60`) và ngay trên nhóm `'TAXANOMY'` (`61`).
+ * Đặt mục `'Sản phẩm'` tại `order = 60.5`, `position = 'top'` nằm bên dưới
+ * `'Order'` (`60.4`) trong cùng nhóm tiêu đề `'SHOP'`, ngay dưới nhóm `'Blog'`
+ * (`60`) và ngay trên nhóm `'TAXANOMY'` (`61`).
  *
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
  * - order / position: vị trí gom mục điều hướng trong sidebar Vuexy.
@@ -20,7 +21,6 @@ export const order = 60.5
 export const position = 'top'
 
 export default [
-  { heading: 'SẢN PHẨM' },
   {
     title: 'Sản phẩm',
     icon: { icon: 'tabler-package' },

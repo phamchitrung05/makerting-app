@@ -17,5 +17,6 @@
     "SocialPublisher": true,
     "OmniInbox": true,
     "Customer": true,
-    "Product": true
+    "Product": true,
+    "Order": true
 }

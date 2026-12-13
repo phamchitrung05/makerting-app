@@ -1,0 +1,76 @@
+<?php
+
+namespace Modules\Order\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Modules\Order\Enums\OrderPaymentMethod;
+use Modules\Order\Enums\OrderPaymentStatus;
+use Modules\Order\Enums\OrderSource;
+use Modules\Order\Enums\OrderStatus;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Validate dữ liệu đầu vào khi tạo mới đơn hàng (`Order`).
+ * =====================================================================
+ */
+class StoreOrderRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        return [
+            'order_code'                  => ['nullable', 'string', 'max:40', 'unique:orders,order_code'],
+            'customer_id'                 => ['nullable', 'integer', 'min:1'],
+            'conversation_id'             => ['nullable', 'integer', 'min:1'],
+            'customer_name'               => ['required', 'string', 'max:191'],
+            'customer_phone'              => ['nullable', 'string', 'max:40'],
+            'customer_address'            => ['nullable', 'string', 'max:1000'],
+            'status'                      => ['sometimes', 'string', Rule::in(array_column(OrderStatus::cases(), 'value'))],
+            'payment_status'              => ['sometimes', 'string', Rule::in(array_column(OrderPaymentStatus::cases(), 'value'))],
+            'payment_method'              => ['nullable', 'string', Rule::in(array_column(OrderPaymentMethod::cases(), 'value'))],
+            'source'                      => ['sometimes', 'string', Rule::in(array_column(OrderSource::cases(), 'value'))],
+            'discount_amount'             => ['nullable', 'numeric', 'min:0'],
+            'shipping_fee'                => ['nullable', 'numeric', 'min:0'],
+            'paid_amount'                 => ['nullable', 'numeric', 'min:0'],
+            'expected_delivery_at'        => ['nullable', 'date'],
+            'cancel_reason'               => ['nullable', 'string', 'max:255'],
+            'note'                        => ['nullable', 'string', 'max:2000'],
+            'internal_note'               => ['nullable', 'string', 'max:2000'],
+            'items'                       => ['required', 'array', 'min:1'],
+            'items.*.product_id'          => ['nullable', 'integer', 'min:1'],
+            'items.*.product_variant_id'  => ['nullable', 'integer', 'min:1'],
+            'items.*.product_name'        => ['required', 'string', 'max:191'],
+            'items.*.variant_name'        => ['nullable', 'string', 'max:191'],
+            'items.*.sku'                 => ['nullable', 'string', 'max:80'],
+            'items.*.unit'                => ['nullable', 'string', 'max:50'],
+            'items.*.quantity'            => ['required', 'integer', 'min:1'],
+            'items.*.unit_price'          => ['required', 'numeric', 'min:0'],
+            'items.*.specifications_note' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'order_code.unique'           => 'Mã đơn hàng này đã tồn tại trong hệ thống.',
+            'customer_name.required'      => 'Vui lòng nhập tên khách hàng.',
+            'items.required'              => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
+            'items.min'                   => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
+            'items.*.product_name.required' => 'Vui lòng nhập tên sản phẩm cho tất cả các dòng.',
+            'items.*.quantity.required'   => 'Vui lòng nhập số lượng sản phẩm.',
+            'items.*.quantity.min'        => 'Số lượng sản phẩm tối thiểu là 1.',
+            'items.*.unit_price.required' => 'Vui lòng nhập đơn giá cho từng sản phẩm.',
+        ];
+    }
+}

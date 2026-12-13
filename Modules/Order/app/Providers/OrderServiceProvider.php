@@ -1,0 +1,57 @@
+<?php
+
+namespace Modules\Order\Providers;
+
+use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Order\Register\RegisterAiStudio;
+use Modules\Order\Register\RegisterCore;
+use Modules\Order\Services\OrderService;
+use Nwidart\Modules\Support\ModuleServiceProvider;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Service Provider khởi động của module Order.
+ * =====================================================================
+ */
+class OrderServiceProvider extends ModuleServiceProvider
+{
+    /** Tên module PascalCase. */
+    protected string $name = 'Order';
+
+    /** Tên alias chữ thường (`order`). */
+    protected string $nameLower = 'order';
+
+    /**
+     * @var string[]
+     */
+    protected array $providers = [
+        EventServiceProvider::class,
+        RouteServiceProvider::class,
+    ];
+
+    /**
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterCore::class,
+        RegisterAiStudio::class,
+    ];
+
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->singleton(OrderService::class);
+    }
+
+    public function boot(): void
+    {
+        parent::boot();
+
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
+        }
+    }
+}

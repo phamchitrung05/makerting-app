@@ -1,0 +1,11 @@
+{
+    "name": "Order",
+    "alias": "order",
+    "description": "Quản lý đơn hàng, hạng mục sản phẩm đặt in, thanh toán, tiến độ xử lý và công cụ tra cứu đơn cho AI Agent.",
+    "keywords": [],
+    "priority": 37,
+    "providers": [
+        "Modules\\Order\\Providers\\OrderServiceProvider"
+    ],
+    "files": []
+}
