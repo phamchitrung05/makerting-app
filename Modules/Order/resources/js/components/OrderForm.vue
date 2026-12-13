@@ -6,8 +6,8 @@
 <script setup>
 /* eslint-disable camelcase */
 import { reactive, ref, watch } from 'vue'
+import MediaAttachmentListField from '@modules/Media/resources/js/components/MediaAttachmentListField.vue'
 import { createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
-import OrderAttachmentsCard from './OrderAttachmentsCard.vue'
 import OrderCustomerCard from './OrderCustomerCard.vue'
 import OrderItemsCard from './OrderItemsCard.vue'
 import OrderRightTabsCard from './OrderRightTabsCard.vue'
@@ -155,10 +155,15 @@ defineExpose({ submit: handleSubmit })
           :disabled="props.saving"
         />
 
-        <OrderAttachmentsCard
-          v-model:form="form"
-          :errors="props.errors"
+        <MediaAttachmentListField
+          v-model="form.attachment_media_ids"
+          slot-name="order.attachments"
+          title="Tệp đính kèm"
+          subtitle="Tệp thiết kế, ảnh mẫu hoặc chứng từ đơn hàng"
+          :allowed-kinds="['image', 'document', 'archive', 'video']"
+          :max-items="20"
           :disabled="props.saving"
+          :error-messages="props.errors.attachment_media_ids"
         />
       </VCol>
 
