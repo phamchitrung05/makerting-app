@@ -53,10 +53,6 @@ class CustomerProfileMemory
             '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ];
 
-        if ($isGroup) {
-            $infoLines[] = '- Quy tắc Nhóm 3 bên: Tuyệt đối tuân thủ mức giá, chiết khấu, thời hạn và cam kết mà [Chủ shop - ...] đã chốt trước đó trong nhóm; xưng hô đúng vai Trợ lý của shop và không hỏi lại thông tin Chủ shop đã giải quyết.';
-        }
-
         return implode("\n", $infoLines);
     }
 }

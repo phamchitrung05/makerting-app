@@ -135,7 +135,7 @@ class OmniInboxAiMemoryTest extends TestCase
         $this->assertStringContainsString('Danh thiếp liên hệ Zalo: Nguyễn Lan (SĐT: 0909123456)', $section);
     }
 
-    public function test_customer_profile_memory_formats_crm_and_group_rules(): void
+    public function test_customer_profile_memory_formats_crm_and_group_context(): void
     {
         ['channel' => $channel, 'conversation' => $conv] = $this->seedConversation([
             'thread_type' => 'group',
@@ -149,7 +149,7 @@ class OmniInboxAiMemoryTest extends TestCase
         $this->assertStringContainsString('Chị Lan', $section);
         $this->assertStringContainsString('0909123456', $section);
         $this->assertStringContainsString('123 Lê Lợi, Q1, TP.HCM', $section);
-        $this->assertStringContainsString('Quy tắc Nhóm 3 bên', $section);
+        $this->assertStringContainsString('Nhóm chat 3 bên', $section);
     }
 
     public function test_insight_memory_persists_insights_and_respects_manual_override(): void

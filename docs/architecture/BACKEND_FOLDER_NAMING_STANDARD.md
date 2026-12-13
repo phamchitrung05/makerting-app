@@ -90,6 +90,7 @@ Request HTTP
 | :--- | :--- | :--- | :--- |
 | **`Ai/Presets/`** | Định nghĩa mẫu AI Agent riêng của module | Các module có Agent nghiệp vụ (`VisualStyle`, `WritingStyle`, `OmniInbox`) | `<VaiTrò>Preset.php` *(vd: `VisualStyleArtDirectorPreset.php`, `SalesConsultantPreset.php`)* |
 | **`Ai/Skills/`** | Kiến thức / hướng dẫn chuyên môn gắn cho Agent | Các module có Agent nghiệp vụ | `<ChuyênMôn>Skill.php` *(vd: `VietnameseVoiceCraftSkill.php`, `SalesConsultationSkill.php`)* |
+| **`Ai/Rules/`** | Quy tắc & chỉ dẫn hành vi động (Policy/Rule Instructions) tiêm vào prompt theo ngữ cảnh | Các module có Agent tương tác (`OmniInbox`...) | `<MụcĐích>Rule.php` *(implement `AgentRuleContract`, vd: `SalesPolicyRule.php`, `GroupChatBehaviorRule.php`, `ReplyQuoteRule.php`)* và `AgentRuleAssembler.php` |
 | **`Ai/Tools/`** | Công cụ (Function Calling) để AI Agent đọc/ghi dữ liệu thật của module | Các module cung cấp tool cho AI (`Media`, `OmniInbox`, `VisualStyle`, `WritingStyle`) | `<HànhĐộng><ĐốiTượng>Tool.php` *(vd: `GetVisualStyleDnaTool.php`, `SearchMediaAssetsTool.php`)* |
 | **`Agents/` & `Tools/`** | Bộ máy lõi thực thi Agent động & wrapper phân quyền SDK | Chỉ đặt trong **`Modules/AiAgentStudio`** | `DynamicStudioAgent.php`, `AuthorizedSdkToolWrapper.php` |
 | **`Support/`** | Helper thuần nội bộ cho Service/Model cùng module | Không chứa side effect DB/HTTP chéo module | `<Domain><Loại>Helper.php` *(vd: `MediaMetadataHelper.php`)* |

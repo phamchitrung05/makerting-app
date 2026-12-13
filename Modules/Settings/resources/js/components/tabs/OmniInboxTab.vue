@@ -204,12 +204,12 @@ defineExpose({ saveSettings })
           size="x-small"
           :color="activeSubTab === 'scenarios'
             ? 'white'
-            : ((activeScenarioCount > 0 || form.first_reply_greeting) ? 'primary' : 'secondary')"
+            : ((activeScenarioCount > 0 || form.first_reply_greeting || form.reply_quote_enabled) ? 'primary' : 'secondary')"
           variant="tonal"
           class="ms-2 font-weight-medium"
           :class="{ 'text-white': activeSubTab === 'scenarios' }"
         >
-          {{ activeScenarioCount + (form.first_reply_greeting ? 1 : 0) }}
+          {{ activeScenarioCount + (form.first_reply_greeting ? 1 : 0) + (form.reply_quote_enabled ? 1 : 0) }}
         </VChip>
       </VTab>
     </VTabs>
@@ -519,10 +519,16 @@ defineExpose({ saveSettings })
       <VWindowItem value="scenarios">
         <OmniInboxScenariosTab
           :first-reply-greeting="form.first_reply_greeting || ''"
+          :reply-quote-enabled="Boolean(form.reply_quote_enabled)"
+          :reply-quote-mode="form.reply_quote_mode || 'multi_topic'"
+          :reply-quote-instructions="form.reply_quote_instructions || ''"
           :special-case-scenarios="Array.isArray(form.special_case_scenarios) ? form.special_case_scenarios : []"
           :errors="errors"
           :loading="loading"
           @update:first-reply-greeting="val => { form.first_reply_greeting = val || null }"
+          @update:reply-quote-enabled="val => { form.reply_quote_enabled = Boolean(val) }"
+          @update:reply-quote-mode="val => { form.reply_quote_mode = val || 'multi_topic' }"
+          @update:reply-quote-instructions="val => { form.reply_quote_instructions = val || null }"
           @update:special-case-scenarios="val => { form.special_case_scenarios = val }"
         />
       </VWindowItem>

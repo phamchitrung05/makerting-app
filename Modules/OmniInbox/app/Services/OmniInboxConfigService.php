@@ -386,6 +386,37 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra cấu hình có bật chỉ dẫn Reply Quote cho AI Agent hay không.
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function replyQuoteEnabled(): bool
+    {
+        return (bool) ($this->globalDefaults()['reply_quote_enabled'] ?? false);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy phạm vi áp dụng Reply Quote (`multi_topic` | `group_only` | `all`).
+     * INPUT: không. OUTPUT: string.
+     */
+    public function replyQuoteMode(): string
+    {
+        $mode = trim((string) ($this->globalDefaults()['reply_quote_mode'] ?? 'multi_topic'));
+
+        return in_array($mode, ['multi_topic', 'group_only', 'all'], true) ? $mode : 'multi_topic';
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy nội dung chỉ dẫn chi tiết cho việc dùng Reply Quote trong box chat.
+     * INPUT: không. OUTPUT: ?string.
+     */
+    public function replyQuoteInstructions(): ?string
+    {
+        $text = trim((string) ($this->globalDefaults()['reply_quote_instructions'] ?? ''));
+
+        return $text !== '' ? $text : null;
+    }
+
+    /**
      * CHỨC NĂNG: Kiểm tra kênh/hệ thống có cho phép AI tự gọi sinh ảnh mockup hay không.
      * INPUT: ?InboxChannel $channel. OUTPUT: bool.
      */

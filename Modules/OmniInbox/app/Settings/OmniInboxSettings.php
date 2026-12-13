@@ -73,6 +73,15 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** Danh sách tình huống đặc biệt & hướng dẫn phản hồi cho AI. */
     public array $special_case_scenarios;
 
+    /** @var bool Bật/tắt chỉ dẫn Reply Quote (trích dẫn tin nhắn khi trả lời). */
+    public bool $reply_quote_enabled;
+
+    /** @var string Phạm vi áp dụng Reply Quote (multi_topic | group_only | all). */
+    public string $reply_quote_mode;
+
+    /** @var string|null Chỉ dẫn chi tiết cho AI khi dùng thao tác Reply Quote. */
+    public ?string $reply_quote_instructions;
+
     /** @var int Số giây gom tin nhắn liên tiếp trước khi kích hoạt AI (1–30s). */
     public int $debounce_seconds;
 
@@ -139,6 +148,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'global_sales_instructions'  => null,
             'first_reply_greeting'       => null,
             'special_case_scenarios'     => [],
+            'reply_quote_enabled'        => false,
+            'reply_quote_mode'           => 'multi_topic',
+            'reply_quote_instructions'   => null,
             'debounce_seconds'           => 4,
             'human_pause_minutes'        => 30,
             'max_history_messages'       => 15,
@@ -179,6 +191,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'special_case_scenarios.*.condition'  => ['nullable', 'string', 'max:500'],
             'special_case_scenarios.*.guidance'   => ['required', 'string', 'max:1000'],
             'special_case_scenarios.*.is_active'  => ['sometimes', 'boolean'],
+            'reply_quote_enabled'                 => ['sometimes', 'boolean'],
+            'reply_quote_mode'                    => ['sometimes', 'required', 'string', Rule::in(['multi_topic', 'group_only', 'all'])],
+            'reply_quote_instructions'            => ['nullable', 'string', 'max:2000'],
             'debounce_seconds'                    => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],
             'human_pause_minutes'        => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
             'max_history_messages'       => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],

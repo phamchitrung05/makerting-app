@@ -1,0 +1,75 @@
+<?php
+
+namespace Modules\OmniInbox\Ai\Rules;
+
+use Modules\OmniInbox\Contracts\AgentRuleContract;
+use Modules\OmniInbox\DTOs\AgentRuleContextDto;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Quy tắc ứng xử trong Nhóm chat 3 bên (`GroupChatBehaviorRule`)
+ * gồm Chủ shop + Trợ lý AI + Khách hàng (Zalo cá nhân / nhóm hỗ trợ).
+ * =====================================================================
+ *
+ * Tách riêng các quy tắc đặc thù của nhóm chat ra khỏi `CustomerProfileMemory`
+ * và `AgentMemoryAssembler`:
+ * 1. Tuyệt đối tôn trọng mức giá, chiết khấu, thời hạn và cam kết Chủ shop đã chốt.
+ * 2. Khi Chủ shop vừa `@tag` gọi trực tiếp AI vào nhóm ở tin mới nhất (và không
+ *    chạy `analysis_only`): trả lời thẳng cho khách theo yêu cầu của Chủ shop.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / priority(): định danh `'group_chat_behavior'` (ưu tiên 30).
+ * - appliesTo(): chỉ bật khi `$context->isGroup === true`.
+ * - render(): biên dịch khối Markdown `### Quy tắc Nhóm 3 bên`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `AgentRuleContextDto`.
+ * - OUTPUT: Chuỗi chỉ dẫn hành vi trong nhóm chat hoặc `null` với chat 1-1.
+ * =====================================================================
+ */
+class GroupChatBehaviorRule implements AgentRuleContract
+{
+    /**
+     * CHỨC NĂNG: Trả về mã định danh duy nhất của quy tắc hành vi nhóm 3 bên.
+     * INPUT: không. OUTPUT: string.
+     */
+    public function key(): string
+    {
+        return 'group_chat_behavior';
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về độ ưu tiên (30) trong khối quy tắc box chat.
+     * INPUT: không. OUTPUT: int.
+     */
+    public function priority(): int
+    {
+        return 30;
+    }
+
+    /**
+     * CHỨC NĂNG: Chỉ kích hoạt khi hội thoại hiện tại là nhóm chat (`thread_type === 'group'`).
+     * INPUT: AgentRuleContextDto $context. OUTPUT: bool.
+     */
+    public function appliesTo(AgentRuleContextDto $context): bool
+    {
+        return $context->isGroup;
+    }
+
+    /**
+     * CHỨC NĂNG: Biên dịch quy tắc phối hợp 3 bên giữa Chủ shop, Trợ lý AI và Khách hàng.
+     * INPUT: AgentRuleContextDto $context. OUTPUT: ?string.
+     */
+    public function render(AgentRuleContextDto $context): ?string
+    {
+        $lines = [
+            '- Quy tắc Nhóm 3 bên: Tuyệt đối tuân thủ mức giá, chiết khấu, thời hạn và cam kết mà [Chủ shop - ...] đã chốt trước đó trong nhóm; xưng hô đúng vai Trợ lý của shop và không hỏi lại thông tin Chủ shop đã giải quyết.',
+        ];
+
+        if (! $context->analysisOnly && $context->latestSenderRole === 'owner') {
+            $lines[] = '- Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm ở tin nhắn mới nhất: hãy trả lời thẳng cho khách hàng trong nhóm theo yêu cầu của Chủ shop và câu hỏi của khách trước đó (không chỉ đáp "dạ vâng" với Chủ shop).';
+        }
+
+        return "### Quy tắc Nhóm 3 bên\n" . implode("\n", $lines);
+    }
+}

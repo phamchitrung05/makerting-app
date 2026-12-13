@@ -3,12 +3,12 @@
 namespace Modules\OmniInbox\Ai\Memory;
 
 use Illuminate\Support\Collection;
-use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
+use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
+use Modules\OmniInbox\DTOs\AgentRuleContextDto;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
-use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
 use Modules\WritingStyle\DTOs\WritingProfileSnapshotDto;
@@ -22,9 +22,11 @@ use Throwable;
  * thành prompt hoàn chỉnh đưa vào `AgentStudioRunner`.
  * =====================================================================
  *
- * Kết hợp các tầng Memory đã tách riêng:
+ * Kết hợp các tầng Memory và tầng Rules đã tách riêng:
  * 1. `CustomerProfileMemory`     — hồ sơ khách hàng & ngữ cảnh kênh/nhóm.
- * 2. `OmniInboxConfigService`    — chỉ dẫn bán hàng chung, kịch bản đặc biệt, câu chào đầu.
+ * 2. `AgentRuleAssembler`        — toàn bộ quy tắc & chỉ dẫn hành vi trong box chat
+ *                                  (`SalesPolicyRule`, `FirstReplyGreetingRule`,
+ *                                  `GroupChatBehaviorRule`, `ContactExtractionRule`...).
  * 3. `WritingStyle` Snapshot     — DNA văn phong & đoạn neo nhịp điệu.
  * 4. `VisualStyle` Snapshot      — DNA hình ảnh & trạng thái cho phép sinh mockup.
  * 5. `ConversationInsightMemory` — tiến độ Bộ sườn Công việc 3 chặng.
@@ -32,10 +34,10 @@ use Throwable;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - buildPrompt(): lắp ghép toàn bộ 6 phần ngữ cảnh + khối YÊU CẦU cho lượt chạy AI.
- * - buildSalesInstructionsSection(): dựng mục chỉ dẫn bán hàng chung & tình huống đặc biệt.
+ * - buildRuleContext(): dựng `AgentRuleContextDto` truyền cho tầng `Ai/Rules`.
  * - buildWritingStyleSection(): dựng mục hồ sơ giọng văn áp dụng.
  * - buildVisualStyleSection(): dựng mục phong cách hình ảnh / mockup mặc định.
- * - buildTaskRequirementSection(): dựng khối YÊU CẦU cho chế độ `analysis_only` hoặc trả lời khách.
+ * - buildTaskRequirementSection(): dựng khối YÊU CẦU schema JSON cho chế độ `analysis_only` hoặc trả lời khách.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Channel, Conversation, WritingProfile/Snapshot, VisualStyle, windowBundle, flags.
@@ -45,16 +47,16 @@ use Throwable;
 class AgentMemoryAssembler
 {
     public function __construct(
-        protected readonly OmniInboxConfigService $config,
         protected readonly CustomerProfileMemory $customerProfileMemory,
         protected readonly ConversationInsightMemory $insightMemory,
         protected readonly ConversationWindowMemory $windowMemory,
+        protected readonly ?AgentRuleAssembler $ruleAssembler = null,
     ) {}
 
     /**
      * =====================================================================
      * CHỨC NĂNG: Tổng hợp prompt 6 phần đưa vào `AgentStudioRunner` (kèm phân vùng
-     * trước/sau dấu kẹp đã xem và trạng thái Bộ sườn Công việc 3 chặng).
+     * trước/sau dấu kẹp đã xem, tầng Quy tắc hành vi và Bộ sườn Công việc 3 chặng).
      * =====================================================================
      *
      * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
@@ -73,9 +75,10 @@ class AgentMemoryAssembler
             $this->customerProfileMemory->formatSection($channel, $conversation),
         ];
 
-        $instructionsSection = $this->buildSalesInstructionsSection();
-        if ($instructionsSection !== null) {
-            $sections[] = $instructionsSection;
+        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly);
+        $rulesSection = ($this->ruleAssembler ?? app(AgentRuleAssembler::class))->formatSection($ruleContext);
+        if ($rulesSection !== null) {
+            $sections[] = $rulesSection;
         }
 
         if ($writingProfile !== null) {
@@ -85,36 +88,44 @@ class AgentMemoryAssembler
         $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
         $sections[] = $this->insightMemory->formatChecklistSection($conversation);
         $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle);
-        $sections[] = $this->buildTaskRequirementSection($channel, $conversation, $windowBundle, $analysisOnly);
+        $sections[] = $this->buildTaskRequirementSection($analysisOnly);
 
         return implode("\n\n", $sections);
     }
 
     /**
-     * CHỨC NĂNG: Dựng mục `## 2. CHỈ DẪN BÁN HÀNG CHUNG & KỊCH BẢN ĐẶC BIỆT` (nếu có cấu hình).
-     * INPUT: không. OUTPUT: ?string.
+     * CHỨC NĂNG: Đóng gói ngữ cảnh hội thoại thành `AgentRuleContextDto` truyền sang `Ai/Rules`.
+     *
+     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
      */
-    protected function buildSalesInstructionsSection(): ?string
-    {
-        $instructionLines = [];
-        if ($globalNotes = $this->config->globalSalesInstructions()) {
-            $instructionLines[] = $globalNotes;
-        }
+    protected function buildRuleContext(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        array $windowBundle,
+        bool $analysisOnly,
+    ): AgentRuleContextDto {
+        $isGroup = $conversation->thread_type === 'group';
+        $isFirstOutboundReply = ! $analysisOnly && ! $conversation->messages()
+            ->where('direction', MessageDirection::Outbound->value)
+            ->exists();
 
-        $specialCases = $this->config->specialCaseScenarios();
-        if ($specialCases !== []) {
-            $instructionLines[] = '### Tình huống đặc biệt (áp dụng khi đúng ngữ cảnh hội thoại)';
-            foreach ($specialCases as $case) {
-                $cond = $case['condition'] !== '' ? " (Khi: {$case['condition']})" : '';
-                $instructionLines[] = "- **{$case['title']}**{$cond}: Dựa theo hướng dẫn sau để diễn đạt linh hoạt cho khớp văn phong: \"{$case['guidance']}\"";
-            }
-        }
+        $latestMsg = $windowBundle['all']->last();
+        $latestPayload = $latestMsg instanceof InboxMessage && is_array($latestMsg->platform_payload_json)
+            ? $latestMsg->platform_payload_json
+            : [];
+        $latestSenderRole = isset($latestPayload['sender_role']) && is_string($latestPayload['sender_role'])
+            ? $latestPayload['sender_role']
+            : null;
 
-        if ($instructionLines === []) {
-            return null;
-        }
-
-        return "## 2. CHỈ DẪN BÁN HÀNG CHUNG & KỊCH BẢN ĐẶC BIỆT\n" . implode("\n", $instructionLines);
+        return new AgentRuleContextDto(
+            channel: $channel,
+            conversation: $conversation,
+            windowBundle: $windowBundle,
+            analysisOnly: $analysisOnly,
+            isGroup: $isGroup,
+            isFirstOutboundReply: $isFirstOutboundReply,
+            latestSenderRole: $latestSenderRole,
+        );
     }
 
     /**
@@ -173,56 +184,22 @@ class AgentMemoryAssembler
     }
 
     /**
-     * CHỨC NĂNG: Dựng khối `## YÊU CẦU` tùy theo chế độ chỉ phân tích (`analysis_only`) hay trả lời khách.
-     *
-     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
+     * CHỨC NĂNG: Dựng khối `## YÊU CẦU` định dạng đầu ra JSON cho chế độ `analysis_only` hoặc trả lời khách.
+     * INPUT: bool $analysisOnly. OUTPUT: string.
      */
-    protected function buildTaskRequirementSection(
-        InboxChannel $channel,
-        InboxConversation $conversation,
-        array $windowBundle,
-        bool $analysisOnly,
-    ): string {
-        $isGroup = $conversation->thread_type === 'group';
-        $groupContactGuard = $isGroup
-            ? ' Trong nhóm chat nhiều người, CHỈ cập nhật SĐT/liên hệ từ tin nhắn hoặc danh thiếp (`Danh thiếp liên hệ Zalo` có kèm `(SĐT: ...)`) do chính Khách hàng gửi; tuyệt đối KHÔNG lấy SĐT từ danh thiếp hay chữ ký của Chủ shop (`Chủ shop (Zalo)`) hoặc Nhân viên.'
-            : '';
-
-        $updateContactHint = class_exists(UpdateContactInfoTool::class)
-            ? ' Nếu khách có nhắn hoặc cập nhật SĐT, gửi danh thiếp có kèm SĐT, địa chỉ, email hay tên thật, hãy gọi ngay `omni_inbox.update_contact_info` để lưu vào mục Thông tin khách hàng.' . $groupContactGuard
-            : '';
-
+    protected function buildTaskRequirementSection(bool $analysisOnly): string
+    {
         if ($analysisOnly) {
             return "## YÊU CẦU (CHẾ ĐỘ CHỈ PHÂN TÍCH — analysis_only)\n"
-                . "Chỉ phân tích hội thoại cho AI Assistant, KHÔNG soạn tin gửi khách (`reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.{$updateContactHint}\n"
+                . "Chỉ phân tích hội thoại cho AI Assistant và tuân thủ các quy tắc ở mục 2, KHÔNG soạn tin gửi khách (`reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.\n"
                 . "- `summary`: tóm tắt cô đọng 2-4 câu phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` (nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại và ghi rõ chưa có tin mới).\n"
                 . "- `stage_updates`: đánh giá đúng 3 chặng (`collect_customer_info`, `consult_and_close`, `after_sales_care`).\n"
                 . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng đang cần hoàn thành tiếp theo.";
         }
 
-        $isFirstOutboundReply = ! $conversation->messages()
-            ->where('direction', MessageDirection::Outbound->value)
-            ->exists();
-        $firstGreeting = $this->config->firstReplyGreeting($channel);
-
-        $greetingHint = '';
-        if ($firstGreeting !== null) {
-            $greetingHint = $isFirstOutboundReply
-                ? " Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\", sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
-                : ' Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
-        }
-
-        $latestMsg = $windowBundle['all']->last();
-        $latestPayload = $latestMsg instanceof InboxMessage && is_array($latestMsg->platform_payload_json)
-            ? $latestMsg->platform_payload_json
-            : [];
-        $ownerSummonHint = $isGroup && (($latestPayload['sender_role'] ?? null) === 'owner')
-            ? ' Lưu ý: tin mới nhất là Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm — hãy trả lời thẳng cho khách hàng trong nhóm theo yêu cầu của Chủ shop và câu hỏi của khách trước đó (không chỉ đáp "dạ vâng" với Chủ shop).'
-            : '';
-
         return "## YÊU CẦU\n"
-            . "Hãy trả về JSON chuẩn theo schema gồm `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
-            . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên.{$ownerSummonHint}{$greetingHint}{$updateContactHint} Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
+            . "Hãy tuân thủ toàn bộ quy tắc hành vi ở mục 2 và trả về JSON chuẩn theo schema gồm `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
+            . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
             . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
             . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
             . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng còn thiếu trong Bộ sườn 3 chặng.";

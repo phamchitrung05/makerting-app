@@ -4,6 +4,12 @@ namespace Modules\OmniInbox\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
+use Modules\OmniInbox\Ai\Rules\ContactExtractionRule;
+use Modules\OmniInbox\Ai\Rules\FirstReplyGreetingRule;
+use Modules\OmniInbox\Ai\Rules\GroupChatBehaviorRule;
+use Modules\OmniInbox\Ai\Rules\ReplyQuoteRule;
+use Modules\OmniInbox\Ai\Rules\SalesPolicyRule;
 use Modules\OmniInbox\Console\RestoreZcaSessionsCommand;
 use Modules\OmniInbox\Drivers\FacebookMessengerDriver;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
@@ -96,6 +102,16 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         $this->app->singleton(\Modules\OmniInbox\Services\OmniInboxConfigService::class);
         $this->app->singleton(ChannelTokenService::class);
         $this->app->singleton(InboundMessageIngestService::class);
+
+        $this->app->singleton(AgentRuleAssembler::class, function ($app): AgentRuleAssembler {
+            return new AgentRuleAssembler([
+                $app->make(SalesPolicyRule::class),
+                $app->make(FirstReplyGreetingRule::class),
+                $app->make(ReplyQuoteRule::class),
+                $app->make(GroupChatBehaviorRule::class),
+                $app->make(ContactExtractionRule::class),
+            ]);
+        });
     }
 
     /**
