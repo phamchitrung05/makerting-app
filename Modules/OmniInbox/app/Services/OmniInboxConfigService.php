@@ -357,8 +357,8 @@ class OmniInboxConfigService
         $assistantName = $this->aiPersonaName($channel) ?? 'Trợ lý';
 
         return str_replace(
-            ['{channel_name}', '{assistant_name}'],
-            [$channelName, $assistantName],
+            ['{channel_name}', '{assistant_name}', '{ten_AI}', '{ten_ai}'],
+            [$channelName, $assistantName, $assistantName, $assistantName],
             $template
         );
     }

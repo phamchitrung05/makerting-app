@@ -9,6 +9,7 @@ use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Throwable;
@@ -148,16 +149,26 @@ PROMPT;
      *
      * @param  Collection<int, InboxMessage>  $contextMessages
      */
-    public function explainAsTrainer(string $question, Collection $contextMessages): string
+    public function explainAsTrainer(string $question, Collection $contextMessages, ?InboxChannel $channel = null): string
     {
         $transcript = $this->formatContextTranscript($contextMessages);
+        $personaName = $channel ? $this->config->aiPersonaName($channel) : null;
+        $channelLines = [];
+        if ($channel !== null) {
+            $channelLines[] = "- Kênh: {$channel->name} ({$channel->platform})";
+            $channelLines[] = '- Tên xưng hô Trợ lý AI cấu hình trên kênh (`ai_persona_name`): ' . ($personaName ?? '(chưa đặt)');
+        }
+        $channelInfo = $channelLines !== []
+            ? "## THÔNG TIN KÊNH HIỆN TẠI\n" . implode("\n", $channelLines) . "\n\n"
+            : '';
 
         $systemPrompt = <<<'PROMPT'
 Bạn đang là Trợ lý Trainer AI hỗ trợ Chủ shop trong Phòng Train Zalo.
-Hãy trả lời ngắn gọn, thẳng thắn vì sao ở lượt vừa rồi hệ thống trả lời như vậy (hoặc giải đáp thắc mắc của Chủ shop) và gợi ý câu lệnh `/` phù hợp (`/qa`, `/guide`, `/rule`, `/sua #<id>`) nếu Chủ shop muốn chỉnh sửa tri thức. Tuyệt đối không bịa dữ liệu.
+Hãy trả lời ngắn gọn, thẳng thắn vì sao ở lượt vừa rồi hệ thống trả lời như vậy (hoặc giải đáp thắc mắc của Chủ shop) và gợi ý câu lệnh `/` phù hợp (`/qa`, `/guide`, `/rule`, `/sua #<id>`, `/reset`) nếu Chủ shop muốn chỉnh sửa tri thức hoặc đặt lại phiên test. Tuyệt đối không bịa dữ liệu.
 PROMPT;
 
-        $userPrompt = ($transcript !== '' ? "## NGỮ CẢNH PHÒNG TRAIN\n{$transcript}\n\n" : '')
+        $userPrompt = $channelInfo
+            . ($transcript !== '' ? "## NGỮ CẢNH PHÒNG TRAIN\n{$transcript}\n\n" : '')
             . "Câu hỏi của Chủ shop: {$question}";
 
         try {

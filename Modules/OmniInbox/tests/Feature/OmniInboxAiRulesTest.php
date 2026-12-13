@@ -362,13 +362,18 @@ class OmniInboxAiRulesTest extends TestCase
         $renderedWithoutPlaceholder = (string) $greetingRule->render($ctx);
         $this->assertStringContainsString('giới thiệu tên xưng hô của bạn là "Hoa"', $renderedWithoutPlaceholder);
 
-        // Khi template đã có sẵn {assistant_name}, không lặp thêm gợi ý giới thiệu tên nữa.
+        // Khi template đã có sẵn {assistant_name} hoặc {ten_AI}, thay thế đúng tên persona và không lặp gợi ý.
         $settings->first_reply_greeting = 'Chào anh/chị, em là {assistant_name} từ {channel_name} đây ạ!';
         $settings->save();
 
         $renderedWithPlaceholder = (string) $greetingRule->render($ctx);
         $this->assertStringContainsString('Chào anh/chị, em là Hoa từ Zalo CSKH Sài Gòn đây ạ!', $renderedWithPlaceholder);
         $this->assertStringNotContainsString('giới thiệu tên xưng hô của bạn là', $renderedWithPlaceholder);
+
+        $settings->first_reply_greeting = 'Xin chào, mình là {ten_AI} từ {channel_name}!';
+        $settings->save();
+        $renderedTenAi = (string) $greetingRule->render($ctx);
+        $this->assertStringContainsString('Xin chào, mình là Hoa từ Zalo CSKH Sài Gòn!', $renderedTenAi);
 
         // 4. Clear về chuỗi rỗng qua PUT -> lưu null sạch sẽ.
         $this->putJson("/api/v1/admin/omni-inbox/channels/{$channelId}", [

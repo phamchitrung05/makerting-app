@@ -350,26 +350,42 @@ class TrainingRoomService
         $agentCode = $cmd->agentHint ?: self::DEFAULT_TEST_AGENT_CODE;
         $resetAfterId = (int) data_get($conversation->context_json, 'training_reset_after_message_id', 0);
         $history = $this->loadTestWindowMessages($conversation, $resetAfterId, (int) $triggerMessage->id, 12);
+        $channel = $conversation->channel;
+        $personaName = $channel ? $this->config->aiPersonaName($channel) : null;
+        $firstGreeting = $channel ? $this->config->firstReplyGreeting($channel) : null;
+        $globalSales = $this->config->globalSalesInstructions();
 
         $lines = [
             "## PHIÊN TEST AGENT ({$agentCode}) TRONG PHÒNG TRAIN",
             '- Chú ý: Đây là phiên chạy thử trong Phòng Train (`is_training_room = true`). Tuyệt đối không ghi CRM hay báo nhân viên.',
         ];
-        if ($history->isNotEmpty()) {
-            $lines[] = "\nLịch sử phiên test hiện tại (sau mốc reset):";
-            foreach ($history as $msg) {
-                $text = trim((string) ($msg->content ?? ''));
-                if ($text === '' || str_starts_with($text, '/')) {
-                    continue;
-                }
-                $role = $msg->direction === MessageDirection::Outbound->value ? 'AI' : 'Khách test';
-                $lines[] = "- [{$role}]: {$text}";
+        if ($channel !== null) {
+            $lines[] = "- Kênh: {$channel->name} ({$channel->platform})";
+        }
+        if ($personaName !== null) {
+            $lines[] = "- Tên xưng hô của bạn trên kênh này: {$personaName} (BẮT BUỘC xưng tên {$personaName} khi giới thiệu, trả lời câu hỏi tên hoặc ký tên; luôn giữ đúng cặp đại từ xưng hô của WritingStyle như 'em {$personaName}' - 'anh/chị' hoặc 'mình {$personaName}' - 'bạn'; KHÔNG dùng tên khác xuất hiện trong lịch sử test cũ).";
+        }
+        if ($firstGreeting !== null) {
+            $lines[] = "- Câu chào mở đầu tham khảo khi khách hỏi lần đầu: \"{$firstGreeting}\"";
+        }
+        if ($globalSales !== null) {
+            $lines[] = "- Chính sách bán hàng chung:\n{$globalSales}";
+        }
+
+        $historyLines = [];
+        foreach ($history as $msg) {
+            $line = $this->formatTestHistoryLine($msg);
+            if ($line !== null) {
+                $historyLines[] = $line;
             }
+        }
+        if ($historyLines !== []) {
+            $lines[] = "\nLịch sử phiên test hiện tại (sau mốc reset):";
+            array_push($lines, ...$historyLines);
         }
         $lines[] = "\nCâu hỏi đang test: {$cmd->body}";
 
         try {
-            $channel = $conversation->channel;
             $result = $this->agentRunner->runSync(new AgentRunInputDto(
                 agentCodeOrId: $agentCode,
                 prompt: implode("\n", $lines),
@@ -415,13 +431,40 @@ class TrainingRoomService
         TrainingCommandDto $cmd,
     ): array {
         $contextMessages = $this->loadContextBeforeMessage($conversation, (int) $triggerMessage->id, 10);
-        $explanation = $this->llmExtractor->explainAsTrainer($cmd->body, $contextMessages);
+        $explanation = $this->llmExtractor->explainAsTrainer($cmd->body, $contextMessages, $conversation->channel);
 
         return [
             'status'  => 'ok',
             'command' => 'mention',
             'reply'   => "🤖 [Trainer]\n{$explanation}",
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa tin nhắn trong cửa sổ `/test` — chỉ giữ câu hỏi `/test` và câu trả lời `🧪 [TEST]`, bỏ qua log lệnh hệ thống.
+     */
+    protected function formatTestHistoryLine(InboxMessage $msg): ?string
+    {
+        $text = trim((string) ($msg->content ?? ''));
+        if ($text === '') {
+            return null;
+        }
+
+        if ($msg->sender_type === MessageSenderType::AiAuto->value) {
+            if (! str_starts_with($text, '🧪 [TEST')) {
+                return null;
+            }
+            $cleanAi = trim((string) preg_replace('/^🧪\s*\[TEST[^\]]*\]\s*/u', '', $text));
+
+            return $cleanAi !== '' ? "- [AI]: {$cleanAi}" : null;
+        }
+
+        $parsed = $this->parser->parse($text, false);
+        if ($parsed !== null && $parsed->command === TrainingCommandDto::CMD_TEST && $parsed->body !== '') {
+            return "- [Khách test]: {$parsed->body}";
+        }
+
+        return null;
     }
 
     /**
