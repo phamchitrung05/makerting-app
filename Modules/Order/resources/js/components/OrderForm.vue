@@ -9,7 +9,9 @@ import { reactive, ref, watch } from 'vue'
 import { createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
 import OrderAttachmentsCard from './OrderAttachmentsCard.vue'
 import OrderCustomerCard from './OrderCustomerCard.vue'
+import OrderItemsCard from './OrderItemsCard.vue'
 import OrderRightTabsCard from './OrderRightTabsCard.vue'
+import OrderSummaryCard from './OrderSummaryCard.vue'
 
 const props = defineProps({
   mode: { type: String, default: 'create' },
@@ -133,7 +135,7 @@ defineExpose({ submit: handleSubmit })
     <VRow>
       <VCol
         cols="12"
-        md="4"
+        md="8"
       >
         <OrderCustomerCard
           v-model:form="form"
@@ -150,7 +152,7 @@ defineExpose({ submit: handleSubmit })
 
       <VCol
         cols="12"
-        md="8"
+        md="4"
       >
         <OrderRightTabsCard
           v-model:form="form"
@@ -158,6 +160,25 @@ defineExpose({ submit: handleSubmit })
           :payment-status-items="props.paymentStatusItems"
           :payment-method-items="props.paymentMethodItems"
           :source-items="props.sourceItems"
+          :errors="props.errors"
+          :disabled="props.saving"
+        />
+      </VCol>
+
+      <VCol cols="12">
+        <OrderItemsCard
+          v-model:form="form"
+          :errors="props.errors"
+          :disabled="props.saving"
+        />
+      </VCol>
+
+      <VCol
+        cols="12"
+        class="pt-0"
+      >
+        <OrderSummaryCard
+          v-model:form="form"
           :errors="props.errors"
           :disabled="props.saving"
         />

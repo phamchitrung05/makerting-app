@@ -18,10 +18,7 @@ defineOptions({ name: 'OrderAttachmentsCard' })
 </script>
 
 <template>
-  <VCard
-    title="Tệp đính kèm"
-    class="mb-6"
-  >
+  <VCard title="Tệp đính kèm">
     <VCardText>
       <p class="text-body-2 text-medium-emphasis mb-3">
         Đính kèm ảnh mẫu, file thiết kế (PDF, AI, ZIP...) hoặc chứng từ thanh toán của đơn hàng.

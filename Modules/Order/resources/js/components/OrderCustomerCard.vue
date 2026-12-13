@@ -102,7 +102,10 @@ onBeforeUnmount(() => {
           </AppAutocomplete>
         </VCol>
 
-        <VCol cols="12">
+        <VCol
+          cols="12"
+          md="6"
+        >
           <AppTextField
             v-model="form.customer_name"
             label="Tên khách hàng *"
@@ -114,7 +117,10 @@ onBeforeUnmount(() => {
           />
         </VCol>
 
-        <VCol cols="12">
+        <VCol
+          cols="12"
+          md="6"
+        >
           <AppTextField
             v-model="form.customer_phone"
             label="Số điện thoại liên hệ"
