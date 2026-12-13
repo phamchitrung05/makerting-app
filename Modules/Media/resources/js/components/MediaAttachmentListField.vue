@@ -25,6 +25,7 @@
 -->
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { VCard, VCardText } from 'vuetify/components/VCard'
 import { mediaApi } from '../services/mediaApi'
 import { useMediaAssetStore } from '../stores/mediaAsset'
 import MediaPickerDialog from './dialogs/MediaPickerDialog.vue'
@@ -192,7 +193,7 @@ function formatFileSize(bytes) {
 
 <template>
   <component
-    :is="variant === 'card' ? 'VCard' : 'div'"
+    :is="variant === 'card' ? VCard : 'div'"
     class="media-attachment-list-field"
   >
     <!-- Header khi dùng dạng panel Card -->
@@ -251,7 +252,7 @@ function formatFileSize(bytes) {
       </VBtn>
     </div>
 
-    <component :is="variant === 'card' ? 'VCardText' : 'div'">
+    <component :is="variant === 'card' ? VCardText : 'div'">
       <!-- Danh sách tệp đính kèm -->
       <div
         v-if="items.length"
