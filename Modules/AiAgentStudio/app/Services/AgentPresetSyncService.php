@@ -91,6 +91,7 @@ class AgentPresetSyncService
             'max_tokens' => (int) ($def['max_tokens'] ?? config('aiagentstudio.default_max_tokens', 4096)),
             'enabled_tools_json' => is_array($def['enabled_tools_json'] ?? null) ? array_values($def['enabled_tools_json']) : [],
             'enabled_skills_json' => is_array($def['enabled_skills_json'] ?? null) ? array_values($def['enabled_skills_json']) : [],
+            'allowed_knowledge_domains_json' => is_array($def['allowed_knowledge_domains_json'] ?? null) ? array_values($def['allowed_knowledge_domains_json']) : null,
             'output_schema_json' => is_array($def['output_schema_json'] ?? null) ? $def['output_schema_json'] : null,
             'is_system' => true,
             'is_active' => (bool) ($def['is_active'] ?? true),
@@ -121,6 +122,11 @@ class AgentPresetSyncService
 
         if ($existing->enabled_skills_json === null && $defaults['enabled_skills_json'] !== []) {
             $existing->enabled_skills_json = $defaults['enabled_skills_json'];
+            $dirty = true;
+        }
+
+        if ($existing->allowed_knowledge_domains_json === null && $defaults['allowed_knowledge_domains_json'] !== null) {
+            $existing->allowed_knowledge_domains_json = $defaults['allowed_knowledge_domains_json'];
             $dirty = true;
         }
 

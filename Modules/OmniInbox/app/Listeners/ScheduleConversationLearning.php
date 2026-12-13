@@ -54,6 +54,11 @@ class ScheduleConversationLearning
             return;
         }
 
+        // Cô lập Phòng Train AI (`is_training = true`): không chạy học thụ động tự động (chỉ học chủ động qua lệnh `/`).
+        if ($event->conversation->isTrainingRoom()) {
+            return;
+        }
+
         if ($event instanceof OutboundMessageSent) {
             $this->handleOutboundSent($event);
 

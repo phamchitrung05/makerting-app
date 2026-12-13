@@ -229,6 +229,7 @@ class ConversationAiOrchestrator
                 'preferred_image_provider' => $imageModelTarget['provider_key'],
                 'preferred_image_model'    => $imageModelTarget['model_id'],
                 'analysis_only'            => $analysisOnly,
+                'is_training_room'         => (bool) ($conversation->is_training ?? false),
             ], static fn ($v): bool => $v !== null),
         );
 

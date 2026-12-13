@@ -186,5 +186,120 @@ class AiAgentStudioFoundationTest extends TestCase
 
         $this->assertTrue(Schema::hasTable('ai_agents'));
         $this->assertTrue(Schema::hasTable('ai_agent_executions'));
+        $this->assertTrue(Schema::hasTable('ai_agent_knowledge_items'));
+        $this->assertTrue(Schema::hasColumn('ai_agents', 'allowed_knowledge_domains_json'));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra T1.2 & T1.3 — cột `allowed_knowledge_domains_json` trên `ai_agents`
+     * và migration backfill zero-downtime từ `inbox_qa_examples` sang `ai_agent_knowledge_items` (idempotent).
+     */
+    public function test_backfill_migration_copies_inbox_qa_examples_idempotently(): void
+    {
+        $this->assertTrue(Schema::hasColumn('ai_agents', 'allowed_knowledge_domains_json'));
+        $this->assertTrue(Schema::hasTable('ai_agent_knowledge_items'));
+        // Bảng cũ inbox_qa_examples đã được drop sau khi chuyển sang ai_agent_knowledge_items.
+        $this->assertFalse(Schema::hasTable('inbox_qa_examples'));
+
+        $dropMigration = require base_path('Modules/OmniInbox/database/migrations/2026_12_18_000001_drop_inbox_qa_examples_table.php');
+        $dropMigration->down();
+        $this->assertTrue(Schema::hasTable('inbox_qa_examples'));
+
+        $channelId = \Illuminate\Support\Facades\DB::table('inbox_channels')->insertGetId([
+            'code'                => 'backfill-ch-1',
+            'name'                => 'Kênh Backfill Test',
+            'platform'            => 'zalo_personal',
+            'external_channel_id' => 'backfill-ext-1',
+            'status'              => 'active',
+            'created_at'          => now(),
+            'updated_at'          => now(),
+        ]);
+
+        $contactId = \Illuminate\Support\Facades\DB::table('inbox_contacts')->insertGetId([
+            'inbox_channel_id' => $channelId,
+            'platform'         => 'zalo_personal',
+            'external_user_id' => 'backfill-usr-1',
+            'display_name'     => 'Khách Backfill',
+            'created_at'       => now(),
+            'updated_at'       => now(),
+        ]);
+
+        $convId = \Illuminate\Support\Facades\DB::table('inbox_conversations')->insertGetId([
+            'inbox_channel_id' => $channelId,
+            'inbox_contact_id' => $contactId,
+            'ai_mode'          => 'ai_auto',
+            'created_at'       => now(),
+            'updated_at'       => now(),
+        ]);
+
+        $approvedAt = now()->subDay()->startOfSecond();
+        $createdAt = now()->subDays(2)->startOfSecond();
+
+        \Illuminate\Support\Facades\DB::table('inbox_qa_examples')->insert([
+            [
+                'inbox_channel_id'       => $channelId,
+                'source_conversation_id' => $convId,
+                'source_type'            => 'draft_edit',
+                'category'               => 'bao_gia',
+                'customer_question'      => 'In 500 hộp giấy giá bao nhiêu?',
+                'ai_original_answer'     => 'Giá tùy kích thước ạ.',
+                'staff_answer'           => 'Hộp Ivory 500 cái khoảng 1.850đ/hộp bạn nhé.',
+                'tags_json'              => json_encode(['hộp giấy', '500 cái'], JSON_UNESCAPED_UNICODE),
+                'is_approved'            => true,
+                'usage_count'            => 7,
+                'approved_by'            => 1,
+                'approved_at'            => $approvedAt,
+                'created_at'             => $createdAt,
+                'updated_at'             => $createdAt,
+            ],
+            [
+                'inbox_channel_id'       => null,
+                'source_conversation_id' => null,
+                'source_type'            => 'manual',
+                'category'               => 'giao_hang',
+                'customer_question'      => 'Có giao tỉnh không?',
+                'ai_original_answer'     => null,
+                'staff_answer'           => 'Bên mình ship toàn quốc qua chành xe và GHTK ạ.',
+                'tags_json'              => null,
+                'is_approved'            => false,
+                'usage_count'            => 0,
+                'approved_by'            => null,
+                'approved_at'            => null,
+                'created_at'             => $createdAt,
+                'updated_at'             => $createdAt,
+            ],
+        ]);
+
+        $migration = require base_path('Modules/AiAgentStudio/database/migrations/2026_12_16_000003_backfill_inbox_qa_examples_to_studio_knowledge.php');
+        $migration->up();
+
+        // Chạy lại lần 2 để kiểm chứng idempotent — không được tạo trùng dòng.
+        $migration->up();
+
+        $rows = \Illuminate\Support\Facades\DB::table('ai_agent_knowledge_items')->orderBy('id')->get();
+        $this->assertCount(2, $rows);
+
+        $first = $rows[0];
+        $this->assertSame('chung_toan_shop', $first->knowledge_domain);
+        $this->assertSame('qa', $first->knowledge_type);
+        $this->assertSame('draft_edit', $first->source_type);
+        $this->assertSame('omni_inbox', $first->source_module);
+        $this->assertSame('inbox_conversation', $first->source_ref_type);
+        $this->assertSame($convId, (int) $first->source_ref_id);
+        $this->assertSame($channelId, (int) $first->channel_scope_id);
+        $this->assertTrue((bool) $first->is_approved);
+        $this->assertSame(7, (int) $first->usage_count);
+        $this->assertSame(1, (int) $first->approved_by);
+
+        $second = $rows[1];
+        $this->assertNull($second->source_ref_type);
+        $this->assertNull($second->source_ref_id);
+        $this->assertNull($second->channel_scope_id);
+        $this->assertFalse((bool) $second->is_approved);
+
+        // Migration xóa bảng chạy xong sẽ dọn sạch inbox_qa_examples mà vẫn giữ nguyên dữ liệu đã backfill.
+        $dropMigration->up();
+        $this->assertFalse(Schema::hasTable('inbox_qa_examples'));
+        $this->assertSame(2, \Illuminate\Support\Facades\DB::table('ai_agent_knowledge_items')->count());
     }
 }

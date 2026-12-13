@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Ai\Tools;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
+use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\OmniInbox\Ai\Learning\ApprovedQaRepository;
@@ -37,6 +38,7 @@ class SearchApprovedQaTool implements StudioToolContract
 
     public function __construct(
         protected readonly ?ApprovedQaRepository $repository = null,
+        protected readonly ?StudioKnowledgeRepositoryContract $studioKnowledge = null,
     ) {}
 
     /**
@@ -162,16 +164,33 @@ class SearchApprovedQaTool implements StudioToolContract
         }
 
         $channelId = null;
+        $domains = ApprovedQaRepository::DEFAULT_SEARCH_DOMAINS;
         if ($contextOrChannelId instanceof AgentExecutionContextContract) {
             $rawChannelId = $contextOrChannelId->variable('inbox_channel_id');
             $channelId = is_numeric($rawChannelId) && (int) $rawChannelId > 0 ? (int) $rawChannelId : null;
+            $rawDomains = $contextOrChannelId->variable('allowed_knowledge_domains');
+            if (is_array($rawDomains) && $rawDomains !== []) {
+                $domains = array_values(array_filter(array_map('strval', $rawDomains)));
+            }
         } elseif (is_int($contextOrChannelId) && $contextOrChannelId > 0) {
             $channelId = $contextOrChannelId;
         }
 
         $repo = $this->repository ?? app(ApprovedQaRepository::class);
-
-        $approved = $repo->searchApproved($query, $limit, $channelId, true);
+        if ($this->studioKnowledge !== null) {
+            $studioItems = $this->studioKnowledge->searchForDomains($query, $domains, ['qa', 'guideline'], $limit, $channelId, true);
+            $approved = array_map(static fn (array $item): array => [
+                'id'          => (int) $item['id'],
+                'category'    => $item['category'],
+                'source_type' => (string) ($item['source_type'] ?: 'manual'),
+                'question'    => (string) $item['title_or_question'],
+                'answer'      => (string) $item['content_or_answer'],
+                'tags'        => is_array($item['tags'] ?? null) ? array_values($item['tags']) : [],
+                'score'       => (float) $item['score'],
+            ], $studioItems);
+        } else {
+            $approved = $repo->searchApproved($query, $limit, $channelId, true, $domains);
+        }
         if ($approved !== []) {
             return $this->encodeJson([
                 'ok'       => true,

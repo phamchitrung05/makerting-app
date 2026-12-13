@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\Core\Traits\HasSlug;
 use Modules\CoreAi\Models\AiModel;
 use Modules\CoreAi\Models\AiProvider;
@@ -28,8 +29,10 @@ use Modules\CoreAi\Models\AiProvider;
  * - executions()         : lịch sử các lượt thực thi của Agent.
  * - scopeActive()        : lọc các Agent đang bật (`is_active = true`).
  * - scopeForModule()     : lọc Agent theo `module_scope`.
- * - enabledTools()       : trả mảng mã Tool hợp lệ đã cấp cho Agent.
- * - hasStructuredOutput(): kiểm tra Agent có ép JSON output schema không.
+ * - enabledTools()            : trả mảng mã Tool hợp lệ đã cấp cho Agent.
+ * - enabledSkills()           : trả mảng mã Skill hợp lệ đã gắn cho Agent.
+ * - allowedKnowledgeDomains() : trả danh sách nhóm tri thức được phép đọc.
+ * - hasStructuredOutput()     : kiểm tra Agent có ép JSON output schema không.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Thuộc tính bảng `ai_agents` và quan hệ Provider/Model.
@@ -76,6 +79,7 @@ class AiAgent extends Model
         'max_tokens',
         'enabled_tools_json',
         'enabled_skills_json',
+        'allowed_knowledge_domains_json',
         'output_schema_json',
         'is_system',
         'is_active',
@@ -96,6 +100,7 @@ class AiAgent extends Model
             'max_tokens' => 'integer',
             'enabled_tools_json' => 'array',
             'enabled_skills_json' => 'array',
+            'allowed_knowledge_domains_json' => 'array',
             'output_schema_json' => 'array',
             'is_system' => 'boolean',
             'is_active' => 'boolean',
@@ -175,6 +180,19 @@ class AiAgent extends Model
     public function enabledSkills(): array
     {
         return $this->normalizeCodeList($this->enabled_skills_json);
+    }
+
+    /**
+     * CHỨC NĂNG: Trả danh sách nhóm tri thức Agent được phép đọc (mặc định `['chung_toan_shop']`).
+     * INPUT: không. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    public function allowedKnowledgeDomains(): array
+    {
+        $domains = $this->normalizeCodeList($this->allowed_knowledge_domains_json);
+
+        return $domains !== [] ? $domains : [KnowledgeDomain::ChungToanShop->value];
     }
 
     /**

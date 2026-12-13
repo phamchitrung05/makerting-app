@@ -25,4 +25,14 @@ export default [
     icon: { icon: 'tabler-robot' },
     to: 'admin-ai-agent-studio-agents-list',
   },
+  {
+    title: 'Kho Tri thức',
+    icon: { icon: 'tabler-book-2' },
+    to: 'admin-ai-agent-studio-knowledge',
+  },
+  {
+    title: 'Sandbox Test',
+    icon: { icon: 'tabler-flask' },
+    to: 'admin-ai-agent-studio-sandbox',
+  },
 ]

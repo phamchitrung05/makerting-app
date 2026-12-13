@@ -67,6 +67,7 @@ const {
   updateCustomerStatus,
   updateConversationStatus,
   updateConversationAiMode,
+  updateTrainingSettings,
   saveCustomerContact,
   addInternalTask,
   toggleInternalTask,
@@ -178,6 +179,7 @@ const {
             :work-checklist-saving="store.workChecklistSaving"
             :note-saving="store.noteSaving"
             @update:customer-status="updateCustomerStatus"
+            @update-training="updateTrainingSettings"
             @add-tag="addCustomerTag"
             @save-contact="saveCustomerContact"
             @mark-seen="markActiveConversationSeen"

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Mockery;
+use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
 use Modules\CoreAi\DTOs\AiStructuredResponse;
@@ -31,7 +32,6 @@ use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
-use Modules\OmniInbox\Models\InboxQaExample;
 use Modules\TaskCenter\Contracts\TaskRunAdapterContract;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\Models\SystemTaskRun;
@@ -179,7 +179,7 @@ class OmniInboxAiLearningPipelineTest extends TestCase
         $this->assertSame(1, $res['created_count']);
         $this->assertNotNull($conv->fresh()->last_learned_message_id);
 
-        $example = InboxQaExample::query()->firstOrFail();
+        $example = AiAgentKnowledgeItem::query()->firstOrFail();
         $this->assertFalse($example->is_approved);
         $this->assertSame(QaExampleSourceType::OwnerShadow->value, $example->source_type);
         $this->assertSame('bao_gia', $example->category);
@@ -279,7 +279,7 @@ class OmniInboxAiLearningPipelineTest extends TestCase
         $jobSuccess->handle(app(ConversationLearningService::class), app(TaskTrackerContract::class));
 
         $this->assertSame(SystemTaskRun::STATUS_COMPLETED, $taskRun->fresh()->status);
-        $this->assertSame(1, InboxQaExample::query()->where('source_conversation_id', $conv->id)->count());
+        $this->assertSame(1, AiAgentKnowledgeItem::query()->forSourceRef('omni_inbox', 'inbox_conversation', $conv->id)->count());
 
         $activeAfterSuccess = $this->getJson('/api/v1/admin/task-center/tasks/active', $headers)->assertOk();
         $this->assertSame(0, $activeAfterSuccess->json('data.failed_learning_count'));
@@ -414,7 +414,7 @@ class OmniInboxAiLearningPipelineTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.id', $exampleId);
 
-        $this->assertSame(0, InboxQaExample::query()->where('source_conversation_id', $conv->id)->count());
+        $this->assertSame(0, AiAgentKnowledgeItem::query()->forSourceRef('omni_inbox', 'inbox_conversation', $conv->id)->count());
     }
 
     /**

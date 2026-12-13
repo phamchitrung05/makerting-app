@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Ai\Learning;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
 use Modules\OmniInbox\Adapters\InboxLearningTaskCenterAdapter;
@@ -15,7 +16,6 @@ use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\DistillConversationLearningJob;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
-use Modules\OmniInbox\Models\InboxQaExample;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
@@ -557,24 +557,12 @@ class ConversationLearningService
         ?int $sourceMessageId,
         string $sourceType,
     ): bool {
-        if ($sourceType === QaExampleSourceType::DraftEdit->value && $sourceMessageId !== null) {
-            $existsByMsg = InboxQaExample::query()
-                ->where('source_conversation_id', $conversationId)
-                ->where('source_message_id', $sourceMessageId)
-                ->where('source_type', QaExampleSourceType::DraftEdit->value)
-                ->exists();
-
-            if ($existsByMsg) {
-                return true;
-            }
-        }
-
         $normalizedNew = Str::ascii(mb_strtolower(trim($question), 'UTF-8'));
-        $existingQuestions = InboxQaExample::query()
-            ->where('source_conversation_id', $conversationId)
+        $existingQuestions = AiAgentKnowledgeItem::query()
+            ->forSourceRef(ApprovedQaRepository::SOURCE_MODULE, 'inbox_conversation', $conversationId)
             ->orderByDesc('id')
             ->limit(25)
-            ->pluck('customer_question');
+            ->pluck('title_or_question');
 
         foreach ($existingQuestions as $existing) {
             $normalizedExisting = Str::ascii(mb_strtolower(trim((string) $existing), 'UTF-8'));

@@ -5,28 +5,27 @@ namespace Modules\OmniInbox\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\OmniInbox\Ai\Learning\ApprovedQaRepository;
 use Modules\OmniInbox\Ai\Learning\ConversationLearningService;
 use Modules\OmniInbox\Enums\QaExampleSourceType;
 use Modules\OmniInbox\Http\Resources\InboxQaExampleResource;
 use Modules\OmniInbox\Models\InboxConversation;
-use Modules\OmniInbox\Models\InboxQaExample;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Controller quản lý kho mẫu Q&A AI Tự Học của OmniInbox
- * (`QaExampleController`) — phục vụ tab **AI Học** cạnh tab Media.
+ * (`QaExampleController`) — đọc/ghi trực tiếp bảng `ai_agent_knowledge_items`
+ * qua `ApprovedQaRepository` nhưng giữ nguyên JSON response cho tab **AI Học**.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - indexByConversation(): danh sách mẫu Q&A rút trích từ 1 hội thoại kèm counts.
- * - distillConversation(): bấm nút "Lọc bài học ngay" đẩy Job vào hàng đợi AI Tự Học.
- * - storeForConversation(): lưu thủ công 1 mẫu Q&A (ẩn danh PII tự động).
- * - update(): chỉnh sửa nhanh câu hỏi, câu trả lời, category, tags.
- * - approve() / unapprove(): duyệt hoặc bỏ duyệt mẫu Q&A 1 chạm.
- * - destroy(): xóa / bỏ qua mẫu không cần học.
+ * - indexByConversation(): danh sách tri thức rút trích từ hội thoại kèm counts.
+ * - distillConversation(): đẩy Job lọc bài học vào hàng đợi TaskCenter.
+ * - storeForConversation(): lưu thủ công 1 mẫu Q&A (ẩn danh PII & lưu Kho Tri thức chung).
+ * - update(): chỉnh sửa câu hỏi, câu trả lời, category, tags trên Studio & bản sao dự phòng.
+ * - approve() / unapprove(): duyệt hoặc bỏ duyệt 1 chạm.
+ * - destroy(): xóa / bỏ qua mục tri thức khỏi kho.
  * =====================================================================
  */
 class QaExampleController extends Controller
@@ -37,11 +36,11 @@ class QaExampleController extends Controller
     ) {}
 
     /**
-     * CHỨC NĂNG: Trả danh sách mẫu Q&A đã lọc từ hội thoại kèm thống kê chờ duyệt / đã duyệt.
+     * CHỨC NĂNG: Trả danh sách mẫu Q&A từ `ai_agent_knowledge_items` của hội thoại kèm counts.
      */
     public function indexByConversation(Request $request, InboxConversation $conversation): JsonResponse
     {
-        $items = $this->repository->forConversation((int) $conversation->id);
+        $items = $this->repository->forConversationKnowledge((int) $conversation->id);
         $approvedCount = $items->where('is_approved', true)->count();
         $pendingCount = $items->where('is_approved', false)->count();
 
@@ -92,7 +91,7 @@ class QaExampleController extends Controller
     }
 
     /**
-     * CHỨC NĂNG: Lưu thủ công 1 mẫu Q&A từ hội thoại đang mở (tự ẩn danh PII).
+     * CHỨC NĂNG: Lưu thủ công 1 mẫu Q&A từ hội thoại đang mở vào Kho Tri thức chung (ẩn danh PII).
      */
     public function storeForConversation(Request $request, InboxConversation $conversation): JsonResponse
     {
@@ -111,7 +110,7 @@ class QaExampleController extends Controller
             ? (bool) $validated['is_approved']
             : true;
 
-        $created = $this->repository->createExample([
+        $created = $this->repository->createKnowledgeForConversation([
             'inbox_channel_id'       => $conversation->inbox_channel_id,
             'source_conversation_id' => $conversation->id,
             'source_message_id'      => $validated['source_message_id'] ?? null,
@@ -132,10 +131,15 @@ class QaExampleController extends Controller
     }
 
     /**
-     * CHỨC NĂNG: Chỉnh sửa nhanh nội dung câu hỏi, câu trả lời, chủ đề hoặc tags của mẫu Q&A.
+     * CHỨC NĂNG: Chỉnh sửa nhanh nội dung câu hỏi, câu trả lời, chủ đề hoặc tags của mục tri thức.
      */
-    public function update(Request $request, InboxQaExample $qaExample): JsonResponse
+    public function update(Request $request, int $qaExample): JsonResponse
     {
+        $target = $this->repository->findKnowledgeOrExample($qaExample);
+        if ($target === null) {
+            return BaseResponse::error('Không tìm thấy mẫu Q&A.', 404);
+        }
+
         $validated = $request->validate([
             'customer_question' => ['sometimes', 'required', 'string', 'max:2000'],
             'staff_answer'      => ['sometimes', 'required', 'string', 'max:4000'],
@@ -145,36 +149,11 @@ class QaExampleController extends Controller
             'is_approved'       => ['sometimes', 'boolean'],
         ]);
 
-        $updates = [];
-        if (array_key_exists('customer_question', $validated)) {
-            $updates['customer_question'] = trim((string) $validated['customer_question']);
-        }
-        if (array_key_exists('staff_answer', $validated)) {
-            $updates['staff_answer'] = trim((string) $validated['staff_answer']);
-        }
-        if (array_key_exists('category', $validated)) {
-            $cat = trim((string) ($validated['category'] ?? ''));
-            $updates['category'] = $cat !== '' ? Str::limit($cat, 80, '') : null;
-        }
-        if (array_key_exists('tags', $validated)) {
-            $tags = is_array($validated['tags'])
-                ? array_values(array_unique(array_filter(array_map(static fn ($t): string => trim((string) $t), $validated['tags']))))
-                : [];
-            $updates['tags_json'] = $tags !== [] ? $tags : null;
-        }
-        if (array_key_exists('is_approved', $validated)) {
-            $approved = (bool) $validated['is_approved'];
-            $updates['is_approved'] = $approved;
-            $updates['approved_by'] = $approved ? $request->user()?->id : null;
-            $updates['approved_at'] = $approved ? now() : null;
-        }
-
-        if ($updates !== []) {
-            $qaExample->forceFill($updates)->save();
-        }
+        $userId = $request->user()?->id ? (int) $request->user()->id : null;
+        $updated = $this->repository->updateKnowledgeTarget($target, $validated, $userId);
 
         return BaseResponse::success(
-            (new InboxQaExampleResource($qaExample->refresh()))->resolve($request),
+            (new InboxQaExampleResource($updated))->resolve($request),
             'Đã cập nhật mẫu Q&A',
         );
     }
@@ -182,9 +161,14 @@ class QaExampleController extends Controller
     /**
      * CHỨC NĂNG: Duyệt mẫu Q&A 1 chạm để AI Agent bắt đầu sử dụng khi tư vấn.
      */
-    public function approve(Request $request, InboxQaExample $qaExample): JsonResponse
+    public function approve(Request $request, int $qaExample): JsonResponse
     {
-        $updated = $this->repository->approve($qaExample, $request->user()?->id ? (int) $request->user()->id : null);
+        $target = $this->repository->findKnowledgeOrExample($qaExample);
+        if ($target === null) {
+            return BaseResponse::error('Không tìm thấy mẫu Q&A.', 404);
+        }
+
+        $updated = $this->repository->approve($target, $request->user()?->id ? (int) $request->user()->id : null);
 
         return BaseResponse::success(
             (new InboxQaExampleResource($updated))->resolve($request),
@@ -195,9 +179,14 @@ class QaExampleController extends Controller
     /**
      * CHỨC NĂNG: Bỏ duyệt mẫu Q&A (đưa lại về trạng thái chờ duyệt).
      */
-    public function unapprove(Request $request, InboxQaExample $qaExample): JsonResponse
+    public function unapprove(Request $request, int $qaExample): JsonResponse
     {
-        $updated = $this->repository->unapprove($qaExample);
+        $target = $this->repository->findKnowledgeOrExample($qaExample);
+        if ($target === null) {
+            return BaseResponse::error('Không tìm thấy mẫu Q&A.', 404);
+        }
+
+        $updated = $this->repository->unapprove($target);
 
         return BaseResponse::success(
             (new InboxQaExampleResource($updated))->resolve($request),
@@ -206,12 +195,16 @@ class QaExampleController extends Controller
     }
 
     /**
-     * CHỨC NĂNG: Xóa / bỏ qua 1 mẫu Q&A khỏi danh sách học.
+     * CHỨC NĂNG: Xóa / bỏ qua 1 mẫu Q&A khỏi Kho Tri thức.
      */
-    public function destroy(InboxQaExample $qaExample): JsonResponse
+    public function destroy(int $qaExample): JsonResponse
     {
-        $id = (int) $qaExample->id;
-        $qaExample->delete();
+        $target = $this->repository->findKnowledgeOrExample($qaExample);
+        if ($target === null) {
+            return BaseResponse::error('Không tìm thấy mẫu Q&A.', 404);
+        }
+
+        $id = $this->repository->deleteKnowledgeTarget($target);
 
         return BaseResponse::success(['id' => $id], 'Đã xóa mẫu Q&A');
     }

@@ -455,7 +455,19 @@ function isConversationActive(conv) {
               </span>
 
               <VChip
-                v-if="conv.isGroup"
+                v-if="conv.isTraining"
+                size="x-small"
+                color="primary"
+                variant="flat"
+                label
+                prepend-icon="tabler-school"
+                class="flex-shrink-0"
+              >
+                Phòng Train AI
+              </VChip>
+
+              <VChip
+                v-else-if="conv.isGroup"
                 size="x-small"
                 color="info"
                 variant="tonal"

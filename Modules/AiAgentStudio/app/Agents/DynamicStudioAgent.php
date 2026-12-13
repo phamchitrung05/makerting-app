@@ -2,6 +2,8 @@
 
 namespace Modules\AiAgentStudio\Agents;
 
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Laravel\Ai\Concerns\RemembersConversations as RemembersConversationsTrait;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasSkills;
@@ -10,6 +12,7 @@ use Laravel\Ai\Contracts\RemembersConversations;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
 use Laravel\Ai\Skills\Skill;
+use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Stringable;
@@ -54,24 +57,91 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         protected array $wrappedTools,
         protected AgentExecutionContextContract $context,
         protected array $sdkSkills = [],
+        protected ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
     ) {}
 
     /**
-     * CHỨC NĂNG: Trả chỉ dẫn hệ thống (system prompt + biến ngữ cảnh runtime).
+     * CHỨC NĂNG: Trả chỉ dẫn hệ thống (system prompt + khối Nguyên tắc vận hành + biến ngữ cảnh runtime).
      * INPUT: không. OUTPUT: Stringable|string.
      */
     public function instructions(): Stringable|string
     {
-        $basePrompt = trim((string) $this->agentRecord->system_prompt);
-        $variables = $this->context->variables();
+        $parts = [trim((string) $this->agentRecord->system_prompt)];
 
-        if ($variables === []) {
-            return $basePrompt;
+        $rulesSection = $this->buildKnowledgeRulesSection();
+        if ($rulesSection !== null) {
+            $parts[] = $rulesSection;
         }
 
-        $encoded = json_encode($variables, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        $variables = $this->context->variables();
+        if ($variables !== []) {
+            $encoded = json_encode($variables, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+            $parts[] = "[NGỮ CẢNH RUNTIME]\n" . ($encoded ?: '{}');
+        }
 
-        return $basePrompt . "\n\n[NGỮ CẢNH RUNTIME]\n" . ($encoded ?: '{}');
+        return implode("\n\n", array_values(array_filter($parts, static fn (string $p): bool => $p !== '')));
+    }
+
+    /**
+     * CHỨC NĂNG: Tự nạp danh sách `rule` đã duyệt thuộc `allowed_knowledge_domains` (giới hạn số rule & độ dài chống phình token).
+     * INPUT: không. OUTPUT: ?string.
+     */
+    protected function buildKnowledgeRulesSection(): ?string
+    {
+        if (! Schema::hasTable('ai_agent_knowledge_items')) {
+            return null;
+        }
+
+        $repo = $this->knowledgeRepository
+            ?? (app()->bound(StudioKnowledgeRepositoryContract::class) ? app(StudioKnowledgeRepositoryContract::class) : null);
+
+        if ($repo === null) {
+            return null;
+        }
+
+        $contextDomains = $this->context->variable('allowed_knowledge_domains');
+        $domains = is_array($contextDomains) && $contextDomains !== []
+            ? array_values(array_unique(array_filter(array_map('strval', $contextDomains))))
+            : $this->agentRecord->allowedKnowledgeDomains();
+
+        $channelScopeRaw = $this->context->variable('inbox_channel_id');
+        $channelScopeId = is_numeric($channelScopeRaw) && (int) $channelScopeRaw > 0
+            ? (int) $channelScopeRaw
+            : null;
+
+        $maxRules = max(1, min(30, (int) config('aiagentstudio.knowledge_rules_limit', 20)));
+        $maxChars = max(500, min(8000, (int) config('aiagentstudio.knowledge_rules_max_chars', 3500)));
+
+        $rules = $repo->activeRulesForDomains($domains, $channelScopeId, $maxRules);
+        if ($rules === []) {
+            return null;
+        }
+
+        $lines = ['### Nguyên tắc & Kịch bản vận hành'];
+        $currentLength = mb_strlen($lines[0], 'UTF-8');
+
+        foreach ($rules as $entry) {
+            $title = trim((string) ($entry['title'] ?? ''));
+            $condition = trim((string) ($entry['condition_text'] ?? ''));
+            $ruleBody = trim((string) ($entry['rule'] ?? ''));
+
+            if ($title === '' || $ruleBody === '') {
+                continue;
+            }
+
+            $condSuffix = $condition !== '' ? " (Khi: {$condition})" : '';
+            $line = "- **{$title}**{$condSuffix}: " . Str::limit($ruleBody, 450, '...');
+            $lineLen = mb_strlen($line, 'UTF-8') + 1;
+
+            if ($currentLength + $lineLen > $maxChars) {
+                break;
+            }
+
+            $lines[] = $line;
+            $currentLength += $lineLen;
+        }
+
+        return count($lines) > 1 ? implode("\n", $lines) : null;
     }
 
     /**

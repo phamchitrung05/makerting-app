@@ -146,6 +146,7 @@ const props = defineProps({
 
 const emit = defineEmits([
   'update:customerStatus',
+  'updateTraining',
   'addTag',
   'saveContact',
   'markSeen',
@@ -325,6 +326,7 @@ watch(
             :work-checklist-saving="workChecklistSaving"
             :note-saving="noteSaving"
             @update:customer-status="val => emit('update:customerStatus', val)"
+            @update-training="val => emit('updateTraining', val)"
             @add-tag="val => emit('addTag', val)"
             @save-contact="val => emit('saveContact', val)"
             @mark-seen="emit('markSeen')"

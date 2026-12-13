@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Ai\Learning\ApprovedQaRepository;
 use Modules\OmniInbox\Ai\Learning\PiiAnonymizer;
@@ -121,9 +122,10 @@ class OmniInboxAiLearningFoundationTest extends TestCase
             'is_approved'            => false,
         ], $contact);
 
+        $this->assertFalse(Schema::hasTable('inbox_qa_examples'));
         $this->assertFalse($pending->is_approved);
-        $this->assertStringNotContainsString('0988777666', $pending->customer_question);
-        $this->assertStringNotContainsString('Anh Tuấn', $pending->customer_question);
+        $this->assertStringNotContainsString('0988777666', $pending->title_or_question);
+        $this->assertStringNotContainsString('Anh Tuấn', $pending->title_or_question);
         $this->assertCount(1, $repo->forConversation($conversation->id));
         $this->assertSame([], $repo->searchApproved('bao gia hop giay ivory', 5, $channelA->id));
 

@@ -67,8 +67,8 @@ class BroadcastOmniInboxRealtime
                     ? (new InboxMessageResource($message))->resolve($request)
                     : null,
                 'stats'        => [
-                    'unread_total'    => (int) InboxConversation::query()->sum('unread_count'),
-                    'attention_total' => (int) InboxConversation::query()->where('needs_human_attention', true)->count(),
+                    'unread_total'    => (int) InboxConversation::query()->nonTraining()->sum('unread_count'),
+                    'attention_total' => (int) InboxConversation::query()->nonTraining()->where('needs_human_attention', true)->count(),
                 ],
                 'meta'         => $event instanceof ConversationEscalated
                     ? ['reason' => $event->reason, 'priority' => $event->priority]

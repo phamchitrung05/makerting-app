@@ -97,14 +97,36 @@ const filteredItems = computed(() => {
 })
 
 function sourceBadgeColor(sourceType) {
+  if (sourceType === 'owner_training')
+    return 'success'
+  if (sourceType === 'studio_lab')
+    return 'primary'
   if (sourceType === 'draft_edit')
     return 'warning'
   if (sourceType === 'owner_shadow')
     return 'info'
   if (sourceType === 'won_conversation')
-    return 'success'
+    return 'teal'
 
   return 'secondary'
+}
+
+function knowledgeTypeShortLabel(type) {
+  if (type === 'rule')
+    return 'Rule'
+  if (type === 'guideline')
+    return 'Guideline'
+
+  return 'Q&A'
+}
+
+function knowledgeTypeColor(type) {
+  if (type === 'rule')
+    return 'warning'
+  if (type === 'guideline')
+    return 'info'
+
+  return 'primary'
 }
 
 function parseTagsText(raw) {
@@ -358,6 +380,24 @@ defineExpose({ updateScroll, resetTransientForms })
               label
             >
               {{ item.source_label }}
+            </VChip>
+            <VChip
+              v-if="item.domain_label || item.knowledge_domain"
+              size="x-small"
+              color="info"
+              variant="tonal"
+              label
+            >
+              {{ item.domain_label || item.knowledge_domain }}
+            </VChip>
+            <VChip
+              v-if="item.knowledge_type"
+              size="x-small"
+              :color="knowledgeTypeColor(item.knowledge_type)"
+              variant="outlined"
+              label
+            >
+              {{ knowledgeTypeShortLabel(item.knowledge_type) }}
             </VChip>
             <VChip
               size="x-small"

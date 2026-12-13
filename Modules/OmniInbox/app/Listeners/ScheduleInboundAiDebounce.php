@@ -57,6 +57,11 @@ class ScheduleInboundAiDebounce
         $conversation = $event->conversation->loadMissing('channel');
         $channel = $conversation->channel;
 
+        // Cô lập Phòng Train AI (`is_training = true`): chat thường chỉ lưu nền, Bot im lặng hoàn toàn.
+        if ($conversation->isTrainingRoom()) {
+            return;
+        }
+
         if ($channel === null || $channel->status !== ChannelStatus::Active->value) {
             return;
         }

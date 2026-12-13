@@ -181,6 +181,8 @@ export function mapOmniConversationToUi(conv) {
     id: conv.id,
     threadType: conv.thread_type || 'user',
     isGroup: (conv.thread_type || 'user') === 'group',
+    isTraining: Boolean(conv.is_training),
+    autoApproveOwnerTraining: conv.auto_approve_owner_training !== false,
     mergedGroupKey: conv.merged_group_key || `conv:${conv.id}`,
     mergedChannels,
     name: contact.display_name || 'Khách hàng',

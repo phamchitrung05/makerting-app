@@ -1,42 +1,62 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: View khởi tạo trang Tạo AI Agent mới (AiAgentStudio).
-  =====================================================================
-
-  Cung cấp khung giao diện chuẩn Vuexy cho route tạo Agent mới, sẵn sàng
-  mở rộng biểu mẫu cấu hình model, system prompt, tools và schema đầu ra.
-
-  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - goBackToList(): Điều hướng về trang danh sách `admin-ai-agent-studio-agents-list`.
-  - handlePendingSave(): Hiển thị snackbar thông báo ở trạng thái khung khởi tạo.
-
-  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Không nhận prop.
-  - OUTPUT: Render giao diện tạo AI Agent chuẩn Vuexy và điều hướng router.
+  CHỨC NĂNG FILE: Trang Tạo AI Agent mới (`AiAgentCreate.vue`).
   =====================================================================
 -->
 <script setup>
+import { ref } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
+import AiAgentFormFields from '../components/AiAgentFormFields.vue'
+import { useAiAgentsStore } from '../stores/aiAgents'
 
 const router = useRouter()
+const store = useAiAgentsStore()
 const snackbar = useSnackbar()
 
-/*
- * CHỨC NĂNG: Điều hướng quay lại trang danh sách Agent.
- * INPUT: không có tham số.
- * OUTPUT: Promise điều hướng router.
- */
+/* eslint-disable camelcase -- schema fields match StoreAiAgentRequest */
+const form = ref({
+  code: '',
+  name: '',
+  module_scope: 'general',
+  description: '',
+  system_prompt: '',
+  ai_provider_id: null,
+  ai_model_id: null,
+  temperature: 0.4,
+  max_steps: 6,
+  max_tokens: 4096,
+  enabled_tools_json: [],
+  enabled_skills_json: [],
+  allowed_knowledge_domains_json: ['chung_toan_shop'],
+  is_active: true,
+})
+/* eslint-enable camelcase */
+
 function goBackToList() {
   router.push({ name: 'admin-ai-agent-studio-agents-list' })
 }
 
-/*
- * CHỨC NĂNG: Thông báo snackbar cho thao tác lưu ở trạng thái khung khởi tạo.
- * INPUT: không có tham số.
- * OUTPUT: void.
- */
-function handlePendingSave() {
-  snackbar.info('Biểu mẫu tạo AI Agent sẽ được kết nối API ở bước phát triển tiếp theo.')
+async function handleSave() {
+  if (!form.value.name.trim() || !form.value.code.trim() || !form.value.system_prompt.trim()) {
+    snackbar.error('Vui lòng nhập đầy đủ Tên, Mã code và System Prompt cho Agent.')
+
+    return
+  }
+
+  try {
+    const created = await store.createAgent(form.value)
+
+    snackbar.success(`Đã tạo Agent "${created.name}" thành công.`)
+    router.push({ name: 'admin-ai-agent-studio-agents-edit-id', params: { id: created.id } })
+  } catch (e) {
+    const errs = e?.data?.errors ?? e?.errors
+
+    const msg = errs
+      ? Object.values(errs).flat()[0]
+      : (e?.data?.message ?? e?.message ?? 'Không thể tạo AI Agent')
+
+    snackbar.error(msg)
+  }
 }
 </script>
 
@@ -49,11 +69,11 @@ function handlePendingSave() {
           Tạo Agent mới
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Thiết lập tên, vai trò, system prompt, công cụ và đầu ra có cấu trúc cho AI Agent
+          Thiết lập vai trò, System Prompt, công cụ và phân quyền Nhóm Tri thức được phép đọc
         </div>
       </div>
 
-      <div class="d-flex gap-4 align-center flex-wrap">
+      <div class="d-flex gap-3 align-center flex-wrap">
         <VBtn
           variant="tonal"
           color="secondary"
@@ -65,35 +85,14 @@ function handlePendingSave() {
         <VBtn
           color="primary"
           prepend-icon="tabler-device-floppy"
-          @click="handlePendingSave"
+          :loading="store.saving"
+          @click="handleSave"
         >
           Lưu Agent
         </VBtn>
       </div>
     </div>
 
-    <VCard>
-      <VCardText class="text-center py-12">
-        <VAvatar
-          color="primary"
-          variant="tonal"
-          size="64"
-          rounded
-          class="mb-4"
-        >
-          <VIcon
-            icon="tabler-robot"
-            size="32"
-          />
-        </VAvatar>
-
-        <div class="text-subtitle-1 font-weight-medium mb-2">
-          Trang tạo AI Agent đã sẵn sàng
-        </div>
-        <div class="text-body-2 text-medium-emphasis">
-          Route `/admin/ai-agent-studio/agents/create` đã hoạt động và sẵn sàng bổ sung giao diện cấu hình chi tiết.
-        </div>
-      </VCardText>
-    </VCard>
+    <AiAgentFormFields v-model="form" />
   </div>
 </template>

@@ -557,6 +557,35 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   }
 
   /**
+   * CHỨC NĂNG: Bật/tắt chế độ Phòng Train AI và cờ tự động duyệt bài học từ Chủ shop.
+   */
+  async function updateTrainingSettings(payload = {}) {
+    if (!selectedConv.value)
+      return
+
+    try {
+      const apiPayload = {}
+      if (typeof payload.isTraining === 'boolean')
+        apiPayload.is_training = payload.isTraining
+      if (typeof payload.autoApproveOwnerTraining === 'boolean')
+        apiPayload.auto_approve_owner_training = payload.autoApproveOwnerTraining
+
+      await store.updateConversation(selectedConv.value.id, apiPayload)
+      await loadConversations(true)
+
+      if (typeof payload.isTraining === 'boolean') {
+        snackbar.success(payload.isTraining
+          ? 'Đã bật chế độ Phòng Train AI — cô lập hoàn toàn khỏi số liệu khách.'
+          : 'Đã tắt chế độ Phòng Train AI cho hội thoại này.')
+      } else {
+        snackbar.success('Đã cập nhật tùy chọn tự duyệt bài học Phòng Train.')
+      }
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được cấu hình Phòng Train AI.')
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Lưu thông tin CRM liên hệ khách hàng lên backend.
    */
   async function saveCustomerContact(contactPayload) {
@@ -950,6 +979,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     updateCustomerStatus,
     updateConversationStatus,
     updateConversationAiMode,
+    updateTrainingSettings,
     saveCustomerContact,
     addInternalTask,
     toggleInternalTask,

@@ -2,6 +2,9 @@
 
 namespace Modules\AiAgentStudio\Providers;
 
+use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
+use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Register\RegisterCore;
 use Modules\AiAgentStudio\Register\RegisterTaskCenter;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
@@ -10,6 +13,9 @@ use Modules\AiAgentStudio\Registries\AgentToolRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
+use Modules\AiAgentStudio\Services\StudioKnowledgeRepository;
+use Modules\AiAgentStudio\Services\StudioPiiAnonymizer;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
@@ -96,6 +102,17 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             fn ($app) => new AgentSkillSyncService($app->make(AgentSkillRegistryContract::class))
         );
 
+        $this->app->singleton(StudioPiiAnonymizer::class, fn () => new StudioPiiAnonymizer());
+        $this->app->singleton(StudioKnowledgeScorer::class, fn () => new StudioKnowledgeScorer());
+        $this->app->singleton(
+            StudioKnowledgeRepository::class,
+            fn ($app) => new StudioKnowledgeRepository(
+                $app->make(StudioPiiAnonymizer::class),
+                $app->make(StudioKnowledgeScorer::class),
+            )
+        );
+        $this->app->alias(StudioKnowledgeRepository::class, StudioKnowledgeRepositoryContract::class);
+
         $this->app->singleton(
             AgentStudioRunner::class,
             fn ($app) => new AgentStudioRunner(
@@ -103,6 +120,7 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
                 $app->make(AgentToolRegistryContract::class),
                 $app->make(TaskTrackerContract::class),
                 $app->make(AgentSkillRegistryContract::class),
+                $app->make(StudioKnowledgeRepositoryContract::class),
             )
         );
     }
@@ -118,6 +136,13 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
     public function boot(): void
     {
         parent::boot();
+
+        if ($this->app->bound(AgentToolRegistryContract::class)) {
+            /** @var AgentToolRegistryContract $toolRegistry */
+            $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
+            $toolRegistry->register(new SearchStudioKnowledgeTool());
+            $toolRegistry->register(new SaveStudioKnowledgeTool());
+        }
 
         foreach ($this->registrars as $registrarClass) {
             /** @var ModuleRegistrarContract $registrar */

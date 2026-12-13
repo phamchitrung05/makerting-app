@@ -4,6 +4,7 @@ namespace Modules\AiAgentStudio\Agents;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\HasStructuredOutput;
+use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 
@@ -39,8 +40,9 @@ class DynamicStructuredStudioAgent extends DynamicStudioAgent implements HasStru
         AgentExecutionContextContract $context,
         array $sdkSkills = [],
         protected ?array $overrideOutputSchema = null,
+        ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
     ) {
-        parent::__construct($agentRecord, $wrappedTools, $context, $sdkSkills);
+        parent::__construct($agentRecord, $wrappedTools, $context, $sdkSkills, $knowledgeRepository);
     }
 
     /**

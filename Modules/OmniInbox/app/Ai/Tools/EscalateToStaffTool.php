@@ -29,8 +29,11 @@ use Throwable;
  * CÁC HÀM/METHOD TRONG FILE:
  * - key() / module() / label() / description() / requiredPermission(): metadata tool.
  * - toSdkTool(AgentExecutionContextContract $context): bọc tool theo SDK `Laravel\Ai`.
- * - execute(array $args, AgentExecutionContextContract $context): cập nhật cờ DB,
- *   tạo TaskCenter run (nếu bật) và phát event `ConversationEscalated`.
+ * - execute(array $args, AgentExecutionContextContract $context): kiểm tra 2 lớp chặn,
+ *   cập nhật cờ DB, tạo TaskCenter run (nếu bật) và phát event `ConversationEscalated`.
+ * - shouldBlockByContext(AgentExecutionContextContract $context): chặn cứng khi analysis_only hoặc is_training_room.
+ * - isNoOpEscalationReason(string $reason): phát hiện lý do rỗng hoặc phủ định/rác.
+ * - normalizeReasonText(string $text): chuẩn hóa lý do về ASCII chữ thường để so khớp.
  * - encodeJson(array $payload): mã hóa JSON UTF-8 an toàn trả về cho LLM.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -160,6 +163,17 @@ class EscalateToStaffTool implements StudioToolContract
      */
     public function execute(array $args, AgentExecutionContextContract $context): string
     {
+        // Lớp 1: Chặn cứng trong chế độ chạy ngầm (analysis_only) hoặc trong Phòng Train AI.
+        if ($this->shouldBlockByContext($context)) {
+            return $this->encodeJson([
+                'ok'        => false,
+                'escalated' => false,
+                'skipped'   => true,
+                'error'     => 'blocked_by_context',
+                'message'   => 'Bỏ qua escalate: phiên hiện tại là analysis_only hoặc phòng train AI.',
+            ]);
+        }
+
         $convId = (int) ($args['inbox_conversation_id'] ?? $context->variable('inbox_conversation_id') ?? 0);
         $reason = trim((string) ($args['reason'] ?? ''));
         $priority = in_array($args['priority'] ?? 'normal', ['normal', 'high', 'urgent'], true)
@@ -171,6 +185,17 @@ class EscalateToStaffTool implements StudioToolContract
                 'ok'      => false,
                 'error'   => 'validation_error',
                 'message' => 'Thiếu inbox_conversation_id hoặc reason hợp lệ.',
+            ]);
+        }
+
+        // Lớp 2: Chặn lý do mang nghĩa phủ định/rác (vd: "Không cần escalate", "không có vấn đề").
+        if ($this->isNoOpEscalationReason($reason)) {
+            return $this->encodeJson([
+                'ok'        => false,
+                'escalated' => false,
+                'skipped'   => true,
+                'error'     => 'invalid_negative_reason',
+                'message'   => 'Bỏ qua escalate: lý do mang nghĩa không cần nhân viên can thiệp.',
             ]);
         }
 
@@ -229,6 +254,132 @@ class EscalateToStaffTool implements StudioToolContract
             'escalation_reason'     => $conversation->escalation_reason,
             'priority'              => $priority,
         ]);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra ngữ cảnh thực thi có thuộc diện chặn cứng escalate không.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $context: AgentExecutionContextContract hiện tại của phiên chạy AI Agent.
+     *
+     * OUTPUT:
+     * - bool: true nếu đang chạy chế độ `analysis_only` hoặc trong `is_training_room`.
+     *
+     * SIDE EFFECT:
+     * - Không có.
+     * =====================================================================
+     */
+    protected function shouldBlockByContext(AgentExecutionContextContract $context): bool
+    {
+        return (bool) $context->variable('analysis_only', false) === true
+            || (bool) $context->variable('is_training_room', false) === true;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Phát hiện lý do escalate rỗng hoặc mang nghĩa phủ định/rác.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $reason: Chuỗi lý do do LLM truyền vào tham số `reason`.
+     *
+     * OUTPUT:
+     * - bool: true nếu lý do rỗng hoặc mang nghĩa không cần escalate.
+     *
+     * SIDE EFFECT:
+     * - Không có.
+     * =====================================================================
+     */
+    protected function isNoOpEscalationReason(string $reason): bool
+    {
+        $normalized = $this->normalizeReasonText($reason);
+        if ($normalized === '') {
+            return true;
+        }
+
+        $exactNoOpValues = [
+            'none',
+            'null',
+            'n/a',
+            'na',
+            'false',
+            'ok',
+            'normal',
+            'khong',
+            'khong co',
+            'khong can',
+            'chua can',
+            'binh thuong',
+            'no',
+            'not needed',
+            'no need',
+            'no issue',
+            'no issues',
+        ];
+
+        if (in_array($normalized, $exactNoOpValues, true)) {
+            return true;
+        }
+
+        $negativePhrases = [
+            'khong can escalate',
+            'chua can escalate',
+            'khong can chuyen',
+            'chua can chuyen',
+            'khong can nhan vien',
+            'chua can nhan vien',
+            'khong can nguoi that',
+            'khong can can thiep',
+            'khong can bao nhan vien',
+            'khong can ho tro tu nhan vien',
+            'khong can ho tro',
+            'khong co van de',
+            'khong phat sinh van de',
+            'khong co gi bat thuong',
+            'khong can xu ly',
+            'no escalation',
+            'do not escalate',
+            'dont escalate',
+            'no need to escalate',
+            'not need to escalate',
+            'escalation not needed',
+            'no human needed',
+            'no staff needed',
+            'no action needed',
+        ];
+
+        foreach ($negativePhrases as $phrase) {
+            if (str_contains($normalized, $phrase)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Chuẩn hóa chuỗi lý do về ASCII chữ thường, gọn khoảng trắng.
+     * =====================================================================
+     *
+     * INPUT:
+     * - $text: Chuỗi lý do gốc.
+     *
+     * OUTPUT:
+     * - string: Chuỗi chữ thường không dấu để đối chiếu từ khóa phủ định.
+     *
+     * SIDE EFFECT:
+     * - Không có.
+     * =====================================================================
+     */
+    protected function normalizeReasonText(string $text): string
+    {
+        $ascii = Str::ascii(mb_strtolower(trim($text), 'UTF-8'));
+        $ascii = str_replace(["'", '"', '.', ',', ';', ':', '!', '?'], ' ', $ascii);
+
+        return trim((string) preg_replace('/\s+/', ' ', $ascii));
     }
 
     /**

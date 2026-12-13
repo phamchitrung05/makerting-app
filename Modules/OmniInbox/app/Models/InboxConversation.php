@@ -50,6 +50,7 @@ class InboxConversation extends Model
         'inbox_channel_id',
         'inbox_contact_id',
         'thread_type',
+        'is_training',
         'status',
         'ai_mode',
         'ai_paused_until',
@@ -83,6 +84,7 @@ class InboxConversation extends Model
     {
         return [
             'ai_paused_until'            => 'datetime',
+            'is_training'                => 'boolean',
             'unread_count'               => 'integer',
             'needs_human_attention'      => 'boolean',
             'last_message_at'            => 'datetime',
@@ -104,6 +106,24 @@ class InboxConversation extends Model
     public function channel(): BelongsTo
     {
         return $this->belongsTo(InboxChannel::class, 'inbox_channel_id');
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra hội thoại có phải Phòng Train AI chuyên biệt hay không.
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function isTrainingRoom(): bool
+    {
+        return (bool) ($this->is_training ?? false);
+    }
+
+    /**
+     * CHỨC NĂNG: Scope loại bỏ Phòng Train khỏi thống kê khách hàng (unread/attention).
+     * INPUT: \Illuminate\Database\Eloquent\Builder $query. OUTPUT: \Illuminate\Database\Eloquent\Builder.
+     */
+    public function scopeNonTraining(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('is_training', false);
     }
 
     /**
@@ -131,15 +151,6 @@ class InboxConversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(InboxMessage::class, 'conversation_id')->orderBy('id');
-    }
-
-    /**
-     * CHỨC NĂNG: Danh sách mẫu Hỏi–Đáp tự học (`InboxQaExample`) rút trích từ hội thoại này.
-     * INPUT: không. OUTPUT: HasMany.
-     */
-    public function qaExamples(): HasMany
-    {
-        return $this->hasMany(InboxQaExample::class, 'source_conversation_id')->orderByDesc('id');
     }
 
     /**

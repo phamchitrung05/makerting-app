@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentExecutionController;
+use Modules\AiAgentStudio\Http\Controllers\AiAgentKnowledgeController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentSkillController;
 
 /*
@@ -46,6 +47,21 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('a
     // CRUD chính cho bảng ai_agents.
     Route::apiResource('agents', AiAgentController::class)
         ->parameters(['agents' => 'ai_agent'])
+        ->middlewareFor('index', 'permission:agent.view')
+        ->middlewareFor('show', 'permission:agent.view')
+        ->middlewareFor('store', 'permission:agent.create')
+        ->middlewareFor('update', 'permission:agent.manage')
+        ->middlewareFor('destroy', 'permission:agent.manage');
+
+    // Kho Tri thức chung (static options trước apiResource).
+    Route::get('knowledge/options', [AiAgentKnowledgeController::class, 'options'])
+        ->middleware('permission:agent.view')->name('knowledge.options');
+    Route::post('knowledge/{knowledge}/approve', [AiAgentKnowledgeController::class, 'approve'])
+        ->middleware('permission:agent.manage')->name('knowledge.approve');
+    Route::post('knowledge/{knowledge}/unapprove', [AiAgentKnowledgeController::class, 'unapprove'])
+        ->middleware('permission:agent.manage')->name('knowledge.unapprove');
+    Route::apiResource('knowledge', AiAgentKnowledgeController::class)
+        ->parameters(['knowledge' => 'knowledge'])
         ->middlewareFor('index', 'permission:agent.view')
         ->middlewareFor('show', 'permission:agent.view')
         ->middlewareFor('store', 'permission:agent.create')

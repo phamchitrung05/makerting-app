@@ -5,6 +5,7 @@ namespace Modules\AiAgentStudio\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\CoreAi\Models\AiModel;
 
@@ -58,6 +59,8 @@ class UpdateAiAgentRequest extends FormRequest
             'enabled_tools_json.*' => ['string', 'max:120'],
             'enabled_skills_json' => ['sometimes', 'nullable', 'array'],
             'enabled_skills_json.*' => ['string', 'max:100'],
+            'allowed_knowledge_domains_json' => ['sometimes', 'nullable', 'array'],
+            'allowed_knowledge_domains_json.*' => ['string', Rule::in(KnowledgeDomain::values())],
             'output_schema_json' => ['sometimes', 'nullable', 'array'],
             'is_active' => ['sometimes', 'boolean'],
         ];

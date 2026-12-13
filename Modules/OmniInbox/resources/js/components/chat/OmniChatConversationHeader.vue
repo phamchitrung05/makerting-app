@@ -167,7 +167,17 @@ function onSwitchChannel(channelThread, currentId) {
               {{ conversation.name }}
             </span>
             <VChip
-              v-if="conversation.isGroup"
+              v-if="conversation.isTraining"
+              size="x-small"
+              color="primary"
+              variant="flat"
+              label
+              prepend-icon="tabler-school"
+            >
+              Phòng Train AI
+            </VChip>
+            <VChip
+              v-else-if="conversation.isGroup"
               size="x-small"
               color="info"
               variant="tonal"

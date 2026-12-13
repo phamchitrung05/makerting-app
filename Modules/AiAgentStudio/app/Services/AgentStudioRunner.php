@@ -14,8 +14,11 @@ use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentExecution;
 use Modules\AiAgentStudio\Models\AiAgentSkill;
 use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
+use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
+use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\CoreAi\Exceptions\AiGatewayException;
@@ -61,6 +64,7 @@ class AgentStudioRunner
         protected AgentToolRegistryContract $toolRegistry,
         protected TaskTrackerContract $taskTracker,
         protected ?AgentSkillRegistryContract $skillRegistry = null,
+        protected ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
     ) {}
 
     /**
@@ -191,8 +195,10 @@ class AgentStudioRunner
         $agent ??= $this->resolveAgent($execution->ai_agent_id);
         $execution->markRunning();
 
+        $effectiveContext = $this->enrichContextForAgent($input->context, $agent);
+
         $traces = new ToolTraceCollector();
-        $wrappedTools = $this->wrapEnabledTools($agent, $input, $traces);
+        $wrappedTools = $this->wrapEnabledTools($agent, $effectiveContext, $traces);
         $sdkSkills = $this->resolveEnabledSkills($agent);
 
         $effectiveSchema = is_array($input->overrideOutputSchema) && $input->overrideOutputSchema !== []
@@ -201,8 +207,8 @@ class AgentStudioRunner
         $hasStructuredOutput = $effectiveSchema !== null;
 
         $sdkAgent = $hasStructuredOutput
-            ? new DynamicStructuredStudioAgent($agent, $wrappedTools, $input->context, $sdkSkills, $effectiveSchema)
-            : new DynamicStudioAgent($agent, $wrappedTools, $input->context, $sdkSkills);
+            ? new DynamicStructuredStudioAgent($agent, $wrappedTools, $effectiveContext, $sdkSkills, $effectiveSchema, $this->knowledgeRepository)
+            : new DynamicStudioAgent($agent, $wrappedTools, $effectiveContext, $sdkSkills, $this->knowledgeRepository);
 
         $this->configureConversation($sdkAgent, $input);
 
@@ -276,20 +282,56 @@ class AgentStudioRunner
     }
 
     /**
+     * CHỨC NĂNG: Bơm `agent_code` và `allowed_knowledge_domains` vào bản sao ngữ cảnh chạy Agent.
+     * INPUT: AgentExecutionContextContract $context, AiAgent $agent.
+     * OUTPUT: AgentExecutionContext.
+     */
+    protected function enrichContextForAgent(AgentExecutionContextContract $context, AiAgent $agent): AgentExecutionContext
+    {
+        $variables = $context->variables();
+        $variables['agent_code'] = $agent->code;
+
+        $agentDomains = $agent->allowedKnowledgeDomains();
+        $allowAnyDomain = (bool) ($variables['allow_any_knowledge_domain'] ?? false);
+        $requestedDomains = is_array($variables['allowed_knowledge_domains'] ?? null)
+            ? array_values(array_unique(array_filter(array_map(
+                static fn ($d): string => trim((string) $d),
+                $variables['allowed_knowledge_domains'],
+            ))))
+            : [];
+
+        if ($requestedDomains === []) {
+            $variables['allowed_knowledge_domains'] = $agentDomains;
+        } elseif (! $allowAnyDomain) {
+            $intersected = array_values(array_intersect($requestedDomains, $agentDomains));
+            $variables['allowed_knowledge_domains'] = $intersected !== [] ? $intersected : $agentDomains;
+        } else {
+            $variables['allowed_knowledge_domains'] = $requestedDomains;
+        }
+
+        return new AgentExecutionContext(
+            userId: $context->userId(),
+            channelGroupId: $context->channelGroupId(),
+            conversationId: $context->conversationId(),
+            variables: $variables,
+        );
+    }
+
+    /**
      * CHỨC NĂNG: Lọc Tool theo `enabled_tools_json` và bọc qua `AuthorizedSdkToolWrapper`.
-     * INPUT: AiAgent, AgentRunInputDto, ToolTraceCollector.
+     * INPUT: AiAgent, AgentExecutionContextContract, ToolTraceCollector.
      * OUTPUT: list<AuthorizedSdkToolWrapper>.
      */
     protected function wrapEnabledTools(
         AiAgent $agent,
-        AgentRunInputDto $input,
+        AgentExecutionContextContract $context,
         ToolTraceCollector $traces,
     ): array {
         $studioTools = $this->toolRegistry->resolveMany($agent->enabledTools());
         $wrapped = [];
 
         foreach ($studioTools as $studioTool) {
-            $wrapped[] = new AuthorizedSdkToolWrapper($studioTool, $input->context, $traces);
+            $wrapped[] = new AuthorizedSdkToolWrapper($studioTool, $context, $traces);
         }
 
         return $wrapped;

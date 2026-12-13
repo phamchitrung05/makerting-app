@@ -96,6 +96,10 @@ class SalesConsultantPreset implements AgentPresetContract
                 SalesConsultationSkill::CODE,
                 VietnameseVoiceCraftSkill::CODE,
             ],
+            'allowed_knowledge_domains_json' => [
+                'chung_toan_shop',
+                'chuyen_mon_tu_van',
+            ],
             'output_schema_json'  => self::structuredOutputSchema(),
             'is_active'           => true,
         ];

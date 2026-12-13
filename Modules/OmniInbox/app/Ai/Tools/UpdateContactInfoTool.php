@@ -141,6 +141,15 @@ class UpdateContactInfoTool implements StudioToolContract
      */
     public function execute(array $args, AgentExecutionContextContract $context): string
     {
+        if ((bool) $context->variable('is_training_room', false) === true) {
+            return $this->encodeJson([
+                'ok'      => false,
+                'blocked' => true,
+                'error'   => 'training_room_blocked',
+                'message' => 'Không cập nhật hồ sơ khách hàng CRM khi đang trong Phòng Train AI.',
+            ]);
+        }
+
         $convId = (int) ($args['inbox_conversation_id'] ?? $context->variable('inbox_conversation_id') ?? 0);
         if ($convId <= 0) {
             return $this->encodeJson([
@@ -159,6 +168,15 @@ class UpdateContactInfoTool implements StudioToolContract
                 'ok'      => false,
                 'error'   => 'not_found',
                 'message' => "Không tìm thấy hội thoại #{$convId}.",
+            ]);
+        }
+
+        if ($conversation->isTrainingRoom()) {
+            return $this->encodeJson([
+                'ok'      => false,
+                'blocked' => true,
+                'error'   => 'training_room_blocked',
+                'message' => 'Không cập nhật hồ sơ khách hàng CRM cho hội thoại Phòng Train AI.',
             ]);
         }
 

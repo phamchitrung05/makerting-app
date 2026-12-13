@@ -5,6 +5,8 @@ namespace Modules\OmniInbox\Ai\Learning;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
+use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
 use Modules\OmniInbox\Enums\ConversationOutcome;
 use Modules\OmniInbox\Enums\ConversationStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
@@ -12,58 +14,42 @@ use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\QaExampleSourceType;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
-use Modules\OmniInbox\Models\InboxQaExample;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Kho quản lý & tìm kiếm thông minh mẫu Hỏi–Đáp tự học
- * (`ApprovedQaRepository`) cho AI Agent OmniInbox.
+ * CHỨC NĂNG FILE: Bộ điều phối Kho mẫu Hỏi–Đáp (`ApprovedQaRepository`)
+ * cho OmniInbox — đọc/ghi trực tiếp trên Kho Tri thức chung `AiAgentStudio`
+ * (`ai_agent_knowledge_items`) thông qua `StudioKnowledgeRepositoryContract`.
  * =====================================================================
  *
- * Đảm nhận toàn bộ nghiệp vụ đọc/ghi kho `inbox_qa_examples`:
- * - Tìm kiếm mẫu đã duyệt (`is_approved = true`) theo chấm điểm từ khóa
- *   (hỗ trợ cả tiếng Việt có dấu lẫn không dấu, khớp `customer_question`,
- *   `tags_json`, `category`, `staff_answer`) và cập nhật `usage_count`.
- * - Fallback an toàn sang hội thoại `won`/`resolved` (có chạy `PiiAnonymizer`)
- *   khi bảng `inbox_qa_examples` chưa có kết quả phù hợp.
- * - Tạo mới mẫu học (tự động ẩn danh PII), liệt kê theo hội thoại nguồn
- *   và duyệt/bỏ duyệt mẫu Q&A.
- *
  * CÁC HÀM/METHOD TRONG FILE:
- * - searchApproved(): tìm và xếp hạng mẫu Q&A đã duyệt cho `SearchApprovedQaTool`.
- * - searchFallbackFromConversations(): fallback tìm cặp hỏi-đáp từ hội thoại `won`/`resolved`.
- * - createExample(): lưu mẫu Q&A mới (mặc định tự ẩn danh PII).
- * - forConversation(): lấy danh sách mẫu học rút trích từ 1 hội thoại cụ thể.
- * - approve() / unapprove(): chuyển trạng thái duyệt của mẫu Q&A.
- * - tokenize() / scoreExample(): tách từ khóa bỏ stopword & chấm điểm tương đồng.
- *
- * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Từ khóa tìm kiếm, `InboxQaExample`, hoặc thuộc tính tạo mẫu mới.
- * - OUTPUT: Danh sách mẫu xếp hạng chuẩn JSON hoặc bản ghi `InboxQaExample`.
+ * - searchApproved()               : tra cứu qua `StudioKnowledgeRepositoryContract` theo domain mặc định.
+ * - searchFallbackFromConversations(): fallback cặp hỏi-đáp ẩn danh PII từ hội thoại `won`/`resolved`.
+ * - createExample()                : lưu Q&A đã ẩn danh PII vào `ai_agent_knowledge_items`.
+ * - createKnowledgeForConversation(): alias rõ nghĩa cho API/UI Live Chat.
+ * - forConversation() / forConversationKnowledge(): đọc danh sách tri thức thuộc 1 hội thoại.
+ * - findKnowledgeOrExample()       : tìm mục tri thức theo ID trên `ai_agent_knowledge_items`.
+ * - updateKnowledgeTarget()        : cập nhật câu hỏi/trả lời/category/tags/trạng thái duyệt.
+ * - approve() / unapprove()        : bật/tắt `is_approved` qua Studio Repository.
+ * - deleteKnowledgeTarget()        : xóa mục tri thức khỏi `ai_agent_knowledge_items`.
  * =====================================================================
  */
 class ApprovedQaRepository
 {
-    /** Các từ đệm tiếng Việt phổ biến bỏ qua khi chấm điểm từ khóa. */
-    private const STOPWORDS = [
-        'cho', 'em', 'anh', 'chị', 'chi', 'bạn', 'ban', 'mình', 'minh', 'shop',
-        'ơi', 'oi', 'ạ', 'a', 'nhé', 'nhe', 'nha', 'với', 'voi', 'của', 'cua',
-        'có', 'co', 'không', 'khong', 'ko', 'k', 'là', 'la', 'được', 'duoc',
-        'đc', 'dc', 'thì', 'thi', 'mà', 'ma', 'này', 'nay', 'kia', 'đó', 'do',
-        'như', 'nhu', 'thế', 'the', 'nào', 'nao', 'bao', 'nhiêu', 'nhieu',
-        'hỏi', 'hoi', 'tư', 'tu', 'vấn', 'van', 'giúp', 'giup', 'một', 'mot',
-        'các', 'cac', 'những', 'nhung', 'và', 'va', 'hay', 'hoặc', 'hoac',
-    ];
+    public const SOURCE_MODULE = 'omni_inbox';
+
+    /** @var list<string> */
+    public const DEFAULT_SEARCH_DOMAINS = ['chung_toan_shop', 'chuyen_mon_tu_van'];
 
     public function __construct(
         protected readonly PiiAnonymizer $anonymizer,
+        protected readonly ?StudioKnowledgeRepositoryContract $studioKnowledge = null,
     ) {}
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Tìm kiếm và xếp hạng mẫu Q&A đã duyệt (`is_approved = true`).
-     * =====================================================================
+     * CHỨC NĂNG: Tìm kiếm và xếp hạng mẫu tri thức đã duyệt từ `ai_agent_knowledge_items`.
      *
+     * @param  array<int, string>|null  $domains
      * @return list<array{id: int, category: ?string, source_type: string, question: string, answer: string, tags: list<string>, score: float}>
      */
     public function searchApproved(
@@ -71,103 +57,41 @@ class ApprovedQaRepository
         int $limit = 5,
         ?int $channelId = null,
         bool $incrementUsage = true,
+        ?array $domains = null,
     ): array {
         $trimmed = trim($query);
         $limit = max(1, min(10, $limit));
 
-        if ($trimmed === '' || ! Schema::hasTable('inbox_qa_examples')) {
+        if ($trimmed === '' || ! Schema::hasTable('ai_agent_knowledge_items')) {
             return [];
         }
 
-        /** @var Collection<int, InboxQaExample> $candidates */
-        $candidates = InboxQaExample::query()
-            ->approved()
-            ->forChannel($channelId)
-            ->orderByDesc('usage_count')
-            ->orderByDesc('id')
-            ->limit(250)
-            ->get([
-                'id',
-                'inbox_channel_id',
-                'source_type',
-                'category',
-                'customer_question',
-                'staff_answer',
-                'tags_json',
-                'usage_count',
-            ]);
+        $targetDomains = $domains !== null && $domains !== []
+            ? array_values($domains)
+            : self::DEFAULT_SEARCH_DOMAINS;
 
-        if ($candidates->isEmpty()) {
-            return [];
-        }
+        $items = $this->resolveStudioKnowledge()->searchForDomains(
+            query: $trimmed,
+            domains: $targetDomains,
+            types: ['qa', 'guideline'],
+            limit: $limit,
+            channelScopeId: $channelId,
+            incrementUsage: $incrementUsage,
+        );
 
-        $queryLower = mb_strtolower($trimmed, 'UTF-8');
-        $queryAscii = Str::ascii($queryLower);
-        $tokens = $this->tokenize($trimmed);
-
-        $scored = [];
-        foreach ($candidates as $example) {
-            $score = $this->scoreExample($example, $queryLower, $queryAscii, $tokens);
-            if ($score <= 0.0) {
-                continue;
-            }
-
-            $scored[] = [
-                'example' => $example,
-                'score'   => $score,
-            ];
-        }
-
-        if ($scored === []) {
-            return [];
-        }
-
-        usort($scored, static function (array $a, array $b): int {
-            $scoreCmp = $b['score'] <=> $a['score'];
-            if ($scoreCmp !== 0) {
-                return $scoreCmp;
-            }
-
-            $usageCmp = ((int) $b['example']->usage_count) <=> ((int) $a['example']->usage_count);
-            if ($usageCmp !== 0) {
-                return $usageCmp;
-            }
-
-            return ((int) $b['example']->id) <=> ((int) $a['example']->id);
-        });
-
-        $top = array_slice($scored, 0, $limit);
-        $matchedIds = array_map(static fn (array $item): int => (int) $item['example']->id, $top);
-
-        if ($incrementUsage && $matchedIds !== []) {
-            InboxQaExample::query()
-                ->whereIn('id', $matchedIds)
-                ->increment('usage_count');
-        }
-
-        return array_map(static function (array $item): array {
-            /** @var InboxQaExample $ex */
-            $ex = $item['example'];
-            $tags = is_array($ex->tags_json)
-                ? array_values(array_filter(array_map(static fn ($t): string => trim((string) $t), $ex->tags_json)))
-                : [];
-
-            return [
-                'id'          => (int) $ex->id,
-                'category'    => $ex->category,
-                'source_type' => (string) ($ex->source_type ?: QaExampleSourceType::Manual->value),
-                'question'    => (string) $ex->customer_question,
-                'answer'      => (string) $ex->staff_answer,
-                'tags'        => $tags,
-                'score'       => round((float) $item['score'], 2),
-            ];
-        }, $top);
+        return array_map(static fn (array $item): array => [
+            'id'          => (int) $item['id'],
+            'category'    => $item['category'],
+            'source_type' => (string) ($item['source_type'] ?: QaExampleSourceType::Manual->value),
+            'question'    => (string) $item['title_or_question'],
+            'answer'      => (string) $item['content_or_answer'],
+            'tags'        => is_array($item['tags'] ?? null) ? array_values($item['tags']) : [],
+            'score'       => (float) $item['score'],
+        ], $items);
     }
 
     /**
-     * =====================================================================
      * CHỨC NĂNG: Fallback tìm cặp hỏi-đáp từ hội thoại `won`/`resolved` (có ẩn danh PII).
-     * =====================================================================
      *
      * @return list<array{conversation_id: int, outcome: string, question: string, answer: string}>
      */
@@ -223,9 +147,7 @@ class ApprovedQaRepository
     }
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Tạo mới mẫu Q&A (mặc định tự động ẩn danh PII trước khi lưu DB).
-     * =====================================================================
+     * CHỨC NĂNG: Lưu mẫu Q&A đã ẩn danh PII trực tiếp vào Kho Tri thức chung `ai_agent_knowledge_items`.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -233,7 +155,162 @@ class ApprovedQaRepository
         array $attributes,
         ?InboxContact $contact = null,
         bool $anonymize = true,
-    ): InboxQaExample {
+    ): AiAgentKnowledgeItem {
+        $normalized = $this->prepareCleanFields($attributes, $contact, $anonymize);
+        $isApproved = (bool) ($attributes['is_approved'] ?? false);
+        $sourceConvId = ! empty($attributes['source_conversation_id']) ? (int) $attributes['source_conversation_id'] : null;
+
+        return $this->resolveStudioKnowledge()->upsertKnowledge([
+            'knowledge_domain'  => (string) ($attributes['knowledge_domain'] ?? 'chung_toan_shop'),
+            'knowledge_type'    => (string) ($attributes['knowledge_type'] ?? 'qa'),
+            'source_type'       => (string) ($attributes['source_type'] ?? QaExampleSourceType::Manual->value),
+            'category'          => $normalized['category'],
+            'title_or_question' => $normalized['question'],
+            'original_answer'   => $normalized['ai_original'],
+            'content_or_answer' => $normalized['answer'],
+            'tags_json'         => $normalized['tags'],
+            'source_module'     => self::SOURCE_MODULE,
+            'source_ref_type'   => $sourceConvId !== null ? 'inbox_conversation' : null,
+            'source_ref_id'     => $sourceConvId,
+            'channel_scope_id'  => ! empty($attributes['inbox_channel_id']) ? (int) $attributes['inbox_channel_id'] : null,
+            'is_approved'       => $isApproved,
+            'approved_by'       => $isApproved ? ($attributes['approved_by'] ?? null) : null,
+            'approved_at'       => $isApproved ? ($attributes['approved_at'] ?? now()) : null,
+        ], anonymize: false);
+    }
+
+    /**
+     * CHỨC NĂNG: Tạo mới tri thức cho 1 hội thoại trên `ai_agent_knowledge_items`.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function createKnowledgeForConversation(
+        array $attributes,
+        ?InboxContact $contact = null,
+        bool $anonymize = true,
+    ): AiAgentKnowledgeItem {
+        return $this->createExample($attributes, $contact, $anonymize);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy danh sách tri thức thuộc 1 hội thoại từ `ai_agent_knowledge_items`.
+     *
+     * @return Collection<int, AiAgentKnowledgeItem>
+     */
+    public function forConversation(int $conversationId, ?bool $approved = null): Collection
+    {
+        return $this->forConversationKnowledge($conversationId, $approved);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy danh sách tri thức thuộc 1 hội thoại từ `ai_agent_knowledge_items` cho UI tab AI Học.
+     *
+     * @return Collection<int, AiAgentKnowledgeItem>
+     */
+    public function forConversationKnowledge(int $conversationId, ?bool $approved = null): Collection
+    {
+        $items = $this->resolveStudioKnowledge()->forSourceRef(
+            self::SOURCE_MODULE,
+            'inbox_conversation',
+            $conversationId,
+        );
+
+        if ($approved !== null) {
+            return $items->filter(static fn (AiAgentKnowledgeItem $item): bool => (bool) $item->is_approved === $approved)->values();
+        }
+
+        return $items;
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm bản ghi tri thức theo ID trên `ai_agent_knowledge_items`.
+     */
+    public function findKnowledgeOrExample(int $id): ?AiAgentKnowledgeItem
+    {
+        return $this->resolveStudioKnowledge()->findById($id);
+    }
+
+    /**
+     * CHỨC NĂNG: Cập nhật nội dung & trạng thái duyệt trên `ai_agent_knowledge_items`.
+     *
+     * @param  array<string, mixed>  $updates
+     */
+    public function updateKnowledgeTarget(
+        AiAgentKnowledgeItem $target,
+        array $updates,
+        ?int $userId = null,
+    ): AiAgentKnowledgeItem {
+        $studioUpdates = [];
+
+        if (array_key_exists('customer_question', $updates)) {
+            $studioUpdates['title_or_question'] = trim((string) $updates['customer_question']);
+        }
+
+        if (array_key_exists('staff_answer', $updates)) {
+            $studioUpdates['content_or_answer'] = trim((string) $updates['staff_answer']);
+        }
+
+        if (array_key_exists('category', $updates)) {
+            $cat = trim((string) ($updates['category'] ?? ''));
+            $studioUpdates['category'] = $cat !== '' ? Str::limit($cat, 80, '') : null;
+        }
+
+        if (array_key_exists('tags', $updates) || array_key_exists('tags_json', $updates)) {
+            $studioUpdates['tags_json'] = $this->normalizeTags($updates['tags'] ?? $updates['tags_json'] ?? []);
+        }
+
+        if (array_key_exists('is_approved', $updates)) {
+            $approved = (bool) $updates['is_approved'];
+            $studioUpdates['is_approved'] = $approved;
+            $studioUpdates['approved_by'] = $approved ? $userId : null;
+            $studioUpdates['approved_at'] = $approved ? now() : null;
+        }
+
+        if ($studioUpdates === []) {
+            return $target;
+        }
+
+        return $this->resolveStudioKnowledge()->updateById((int) $target->id, $studioUpdates, anonymize: false) ?? $target;
+    }
+
+    /**
+     * CHỨC NĂNG: Duyệt mục tri thức trên `ai_agent_knowledge_items`.
+     */
+    public function approve(AiAgentKnowledgeItem $example, ?int $userId = null): AiAgentKnowledgeItem
+    {
+        return $this->resolveStudioKnowledge()->approve((int) $example->id, $userId) ?? $example->refresh();
+    }
+
+    /**
+     * CHỨC NĂNG: Bỏ duyệt mục tri thức trên `ai_agent_knowledge_items`.
+     */
+    public function unapprove(AiAgentKnowledgeItem $example): AiAgentKnowledgeItem
+    {
+        return $this->resolveStudioKnowledge()->unapprove((int) $example->id) ?? $example->refresh();
+    }
+
+    /**
+     * CHỨC NĂNG: Xóa mục tri thức khỏi `ai_agent_knowledge_items`.
+     */
+    public function deleteKnowledgeTarget(AiAgentKnowledgeItem $target): int
+    {
+        $id = (int) $target->id;
+        $this->resolveStudioKnowledge()->deleteOrDisableById($id, hardDelete: true);
+
+        return $id;
+    }
+
+    protected function resolveStudioKnowledge(): StudioKnowledgeRepositoryContract
+    {
+        return $this->studioKnowledge ?? app(StudioKnowledgeRepositoryContract::class);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @return array{question: string, answer: string, ai_original: ?string, category: ?string, tags: list<string>}
+     */
+    protected function prepareCleanFields(array $attributes, ?InboxContact $contact, bool $anonymize): array
+    {
         $question = trim((string) ($attributes['customer_question'] ?? ''));
         $answer = trim((string) ($attributes['staff_answer'] ?? ''));
         $aiOriginal = isset($attributes['ai_original_answer']) && $attributes['ai_original_answer'] !== null
@@ -248,81 +325,18 @@ class ApprovedQaRepository
             }
         }
 
-        $tags = $this->normalizeTags($attributes['tags_json'] ?? null);
-        $isApproved = (bool) ($attributes['is_approved'] ?? false);
-
-        return InboxQaExample::query()->create([
-            'inbox_channel_id'       => $attributes['inbox_channel_id'] ?? null,
-            'source_conversation_id' => $attributes['source_conversation_id'] ?? null,
-            'source_message_id'      => $attributes['source_message_id'] ?? null,
-            'source_type'            => (string) ($attributes['source_type'] ?? QaExampleSourceType::Manual->value),
-            'category'               => isset($attributes['category']) && trim((string) $attributes['category']) !== ''
+        return [
+            'question'    => $question,
+            'answer'      => $answer,
+            'ai_original' => $aiOriginal !== '' ? $aiOriginal : null,
+            'category'    => isset($attributes['category']) && trim((string) $attributes['category']) !== ''
                 ? Str::limit(trim((string) $attributes['category']), 80, '')
                 : null,
-            'customer_question'      => $question,
-            'ai_original_answer'     => $aiOriginal !== '' ? $aiOriginal : null,
-            'staff_answer'           => $answer,
-            'tags_json'              => $tags !== [] ? $tags : null,
-            'is_approved'            => $isApproved,
-            'usage_count'            => max(0, (int) ($attributes['usage_count'] ?? 0)),
-            'approved_by'            => $isApproved ? ($attributes['approved_by'] ?? null) : null,
-            'approved_at'            => $isApproved ? ($attributes['approved_at'] ?? now()) : null,
-        ]);
+            'tags'        => $this->normalizeTags($attributes['tags_json'] ?? ($attributes['tags'] ?? null)),
+        ];
     }
 
     /**
-     * CHỨC NĂNG: Lấy danh sách mẫu Q&A đã rút trích từ 1 hội thoại (phục vụ tab `AI Học`).
-     * INPUT: int $conversationId, ?bool $approved. OUTPUT: Collection<int, InboxQaExample>.
-     *
-     * @return Collection<int, InboxQaExample>
-     */
-    public function forConversation(int $conversationId, ?bool $approved = null): Collection
-    {
-        $query = InboxQaExample::query()
-            ->where('source_conversation_id', $conversationId)
-            ->orderByDesc('id');
-
-        if ($approved !== null) {
-            $query->where('is_approved', $approved);
-        }
-
-        return $query->get();
-    }
-
-    /**
-     * CHỨC NĂNG: Duyệt chính thức một mẫu Q&A để AI Agent sử dụng khi tư vấn.
-     * INPUT: InboxQaExample $example, ?int $userId. OUTPUT: InboxQaExample.
-     */
-    public function approve(InboxQaExample $example, ?int $userId = null): InboxQaExample
-    {
-        $example->forceFill([
-            'is_approved' => true,
-            'approved_by' => $userId,
-            'approved_at' => now(),
-        ])->save();
-
-        return $example->refresh();
-    }
-
-    /**
-     * CHỨC NĂNG: Bỏ duyệt một mẫu Q&A (tạm rút khỏi kho tri thức Agent đang dùng).
-     * INPUT: InboxQaExample $example. OUTPUT: InboxQaExample.
-     */
-    public function unapprove(InboxQaExample $example): InboxQaExample
-    {
-        $example->forceFill([
-            'is_approved' => false,
-            'approved_by' => null,
-            'approved_at' => null,
-        ])->save();
-
-        return $example->refresh();
-    }
-
-    /**
-     * CHỨC NĂNG: Tách chuỗi truy vấn thành danh sách từ khóa sạch (loại dấu câu & stopword).
-     * INPUT: string $query. OUTPUT: list<string>.
-     *
      * @return list<string>
      */
     protected function tokenize(string $query): array
@@ -331,12 +345,10 @@ class ApprovedQaRepository
         $clean = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $lower) ?? $lower;
         $parts = preg_split('/\s+/u', trim($clean)) ?: [];
 
+        $stopwords = ['cho', 'em', 'anh', 'chị', 'chi', 'bạn', 'ban', 'mình', 'minh', 'shop', 'ơi', 'ạ', 'nhé', 'nha', 'có', 'không', 'là', 'được'];
         $tokens = [];
         foreach ($parts as $part) {
-            if (mb_strlen($part, 'UTF-8') < 2) {
-                continue;
-            }
-            if (in_array($part, self::STOPWORDS, true)) {
+            if (mb_strlen($part, 'UTF-8') < 2 || in_array($part, $stopwords, true)) {
                 continue;
             }
             $tokens[] = $part;
@@ -346,80 +358,6 @@ class ApprovedQaRepository
     }
 
     /**
-     * CHỨC NĂNG: Chấm điểm mức độ khớp giữa truy vấn và 1 mẫu `InboxQaExample`.
-     *
-     * @param  list<string>  $tokens
-     */
-    protected function scoreExample(
-        InboxQaExample $example,
-        string $queryLower,
-        string $queryAscii,
-        array $tokens,
-    ): float {
-        $questionLower = mb_strtolower((string) $example->customer_question, 'UTF-8');
-        $questionAscii = Str::ascii($questionLower);
-        $answerLower = mb_strtolower((string) $example->staff_answer, 'UTF-8');
-        $answerAscii = Str::ascii($answerLower);
-        $categoryLower = mb_strtolower((string) ($example->category ?? ''), 'UTF-8');
-        $categoryAscii = Str::ascii($categoryLower);
-
-        $tagsText = is_array($example->tags_json)
-            ? mb_strtolower(implode(' ', array_map(static fn ($t): string => (string) $t, $example->tags_json)), 'UTF-8')
-            : '';
-        $tagsAscii = Str::ascii($tagsText);
-
-        $score = 0.0;
-
-        // Điểm cộng lớn khi khớp nguyên cụm từ truy vấn.
-        if (str_contains($questionLower, $queryLower)) {
-            $score += 12.0;
-        } elseif ($queryAscii !== '' && str_contains($questionAscii, $queryAscii)) {
-            $score += 9.0;
-        }
-
-        if ($tagsText !== '' && str_contains($tagsText, $queryLower)) {
-            $score += 10.0;
-        } elseif ($categoryLower !== '' && str_contains($categoryLower, $queryLower)) {
-            $score += 10.0;
-        } elseif ($queryAscii !== '' && (($tagsAscii !== '' && str_contains($tagsAscii, $queryAscii)) || ($categoryAscii !== '' && str_contains($categoryAscii, $queryAscii)))) {
-            $score += 8.0;
-        }
-
-        if (str_contains($answerLower, $queryLower)) {
-            $score += 6.0;
-        } elseif ($queryAscii !== '' && str_contains($answerAscii, $queryAscii)) {
-            $score += 4.5;
-        }
-
-        // Chấm điểm từng từ khóa thành phần (tránh tìm hụt khi khách diễn đạt khác thứ tự từ).
-        foreach ($tokens as $token) {
-            $tokenAscii = Str::ascii($token);
-
-            if (str_contains($questionLower, $token)) {
-                $score += 4.0;
-            } elseif ($tokenAscii !== '' && str_contains($questionAscii, $tokenAscii)) {
-                $score += 3.0;
-            }
-
-            if (($tagsText !== '' && str_contains($tagsText, $token)) || ($categoryLower !== '' && str_contains($categoryLower, $token))) {
-                $score += 3.5;
-            } elseif ($tokenAscii !== '' && (($tagsAscii !== '' && str_contains($tagsAscii, $tokenAscii)) || ($categoryAscii !== '' && str_contains($categoryAscii, $tokenAscii)))) {
-                $score += 2.5;
-            }
-
-            if (str_contains($answerLower, $token)) {
-                $score += 2.0;
-            } elseif ($tokenAscii !== '' && str_contains($answerAscii, $tokenAscii)) {
-                $score += 1.5;
-            }
-        }
-
-        return $score;
-    }
-
-    /**
-     * CHỨC NĂNG: Chuẩn hóa mảng `tags_json` về danh sách chuỗi sạch, không trùng lặp.
-     *
      * @return list<string>
      */
     protected function normalizeTags(mixed $rawTags): array

@@ -16,10 +16,12 @@ use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\InboundMessageReceived;
 use Modules\OmniInbox\Events\OutboundMessageSent;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
+use Modules\OmniInbox\Jobs\ProcessTrainingCommandJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Training\TrainingRoomService;
 
 /**
  * =====================================================================
@@ -150,6 +152,13 @@ class InboundMessageIngestService
 
             $isEcho = $dto->isEcho;
             $replyToMessageId = $this->resolveInboundReplyToMessageId($conversation->id, $dto->rawPayload);
+            $payloadMeta = $dto->rawPayload;
+            if ($dto->senderUid !== null && trim($dto->senderUid) !== '' && ! isset($payloadMeta['sender_uid'])) {
+                $payloadMeta['sender_uid'] = trim($dto->senderUid);
+            }
+            if ($dto->senderRole !== '' && ! isset($payloadMeta['sender_role'])) {
+                $payloadMeta['sender_role'] = $dto->senderRole;
+            }
 
             /** @var InboxMessage $message */
             $message = InboxMessage::query()->create([
@@ -162,7 +171,7 @@ class InboundMessageIngestService
                 'content'               => $dto->content,
                 'attachments_json'      => $dto->attachments !== [] ? $dto->attachments : null,
                 'delivery_status'       => $isEcho ? MessageDeliveryStatus::Sent->value : MessageDeliveryStatus::Delivered->value,
-                'platform_payload_json' => $dto->rawPayload !== [] ? $dto->rawPayload : null,
+                'platform_payload_json' => $payloadMeta !== [] ? $payloadMeta : null,
                 'sent_at'               => $now,
             ]);
 
@@ -187,8 +196,10 @@ class InboundMessageIngestService
                     'context_json'               => $mergedContext,
                 ], app(ConversationSeenWatermarkService::class)->staffMessageAttributes($conversation, $message, $now));
 
+                $isTrainingRoom = $conversation->isTrainingRoom();
                 $cmdText = mb_strtolower(trim((string) ($dto->content ?? '')), 'UTF-8');
-                $isOwnerSummoningBot = $dto->senderRole === 'owner'
+                $isOwnerSummoningBot = ! $isTrainingRoom
+                    && $dto->senderRole === 'owner'
                     && $cmdText !== '/ai off'
                     && $channel->setting('group_enabled') !== false
                     && $configService->messageMentionsBot($channel, $message);
@@ -202,7 +213,7 @@ class InboundMessageIngestService
                 } elseif ($cmdText === '/ai off') {
                     $convUpdates['ai_mode'] = ConversationAiMode::HumanTakeover->value;
                     $convUpdates['ai_paused_until'] = null;
-                } elseif ($conversation->ai_mode === ConversationAiMode::AiAuto->value) {
+                } elseif (! $isTrainingRoom && $conversation->ai_mode === ConversationAiMode::AiAuto->value) {
                     $pauseMinutes = $dto->senderRole === 'owner'
                         ? $configService->ownerPauseMinutes($channel)
                         : $channel->humanPauseMinutes();
@@ -216,7 +227,7 @@ class InboundMessageIngestService
                     'status'                   => $conversation->status === ConversationStatus::Resolved->value
                         ? ConversationStatus::Open->value
                         : $conversation->status,
-                    'unread_count'             => ((int) $conversation->unread_count) + 1,
+                    'unread_count'             => $conversation->isTrainingRoom() ? 0 : ((int) $conversation->unread_count) + 1,
                     'debounce_token'           => Str::random(24),
                     'last_message_preview'     => $preview,
                     'last_message_at'          => $now,
@@ -248,6 +259,20 @@ class InboundMessageIngestService
         $shouldSummonAiReply = (bool) ($result['shouldSummonAiReply'] ?? false);
 
         $this->enrichContactProfileIfMissing($channel, $contact);
+
+        if ($conversation->isTrainingRoom()) {
+            if ($dto->isEcho) {
+                OutboundMessageSent::dispatch($conversation, $message);
+            } else {
+                InboundMessageReceived::dispatch($conversation, $message);
+            }
+
+            if (app(TrainingRoomService::class)->isTrainingTriggerMessage($channel, $message)) {
+                ProcessTrainingCommandJob::dispatch($conversation->id, $message->id);
+            }
+
+            return $message;
+        }
 
         if ($dto->isEcho) {
             OutboundMessageSent::dispatch($conversation, $message);

@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
+use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Http\Requests\RunAiAgentRequest;
 use Modules\AiAgentStudio\Http\Requests\StoreAiAgentRequest;
 use Modules\AiAgentStudio\Http\Requests\UpdateAiAgentRequest;
@@ -49,6 +50,7 @@ class AiAgentController extends Controller
         AiAgent::SCOPE_BLOG => 'Blog & SEO',
         AiAgent::SCOPE_VIDEO => 'Video Studio',
         AiAgent::SCOPE_SOCIAL => 'Mạng xã hội',
+        AiAgent::SCOPE_OMNI_INBOX => 'OmniInbox (Tư vấn Chat)',
     ];
 
     public function __construct(
@@ -139,6 +141,7 @@ class AiAgentController extends Controller
         return BaseResponse::success([
             'agents' => $agents,
             'module_scopes' => $moduleScopes,
+            'knowledge_domains' => KnowledgeDomain::options(),
             'summary' => [
                 'total' => $total,
                 'active' => $active,
@@ -216,6 +219,9 @@ class AiAgentController extends Controller
             'max_tokens' => $data['max_tokens'] ?? config('aiagentstudio.default_max_tokens', 4096),
             'enabled_tools_json' => array_values(array_unique($data['enabled_tools_json'] ?? [])),
             'enabled_skills_json' => array_values(array_unique($data['enabled_skills_json'] ?? [])),
+            'allowed_knowledge_domains_json' => ! empty($data['allowed_knowledge_domains_json'])
+                ? array_values(array_unique($data['allowed_knowledge_domains_json']))
+                : null,
             'output_schema_json' => $data['output_schema_json'] ?? null,
             'is_system' => false,
             'is_active' => $data['is_active'] ?? true,
@@ -250,6 +256,13 @@ class AiAgentController extends Controller
             $data['enabled_skills_json'] = is_array($data['enabled_skills_json'])
                 ? array_values(array_unique($data['enabled_skills_json']))
                 : [];
+        }
+
+        if (array_key_exists('allowed_knowledge_domains_json', $data)) {
+            $domains = is_array($data['allowed_knowledge_domains_json'])
+                ? array_values(array_unique($data['allowed_knowledge_domains_json']))
+                : [];
+            $data['allowed_knowledge_domains_json'] = $domains !== [] ? $domains : null;
         }
 
         $aiAgent->fill($data);
@@ -306,6 +319,7 @@ class AiAgentController extends Controller
             'max_tokens' => $aiAgent->max_tokens,
             'enabled_tools_json' => $aiAgent->enabledTools(),
             'enabled_skills_json' => $aiAgent->enabledSkills(),
+            'allowed_knowledge_domains_json' => $aiAgent->allowed_knowledge_domains_json,
             'output_schema_json' => $aiAgent->output_schema_json,
             'is_system' => false,
             'is_active' => $aiAgent->is_active,

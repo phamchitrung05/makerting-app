@@ -1,52 +1,120 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: View chi tiết & chỉnh sửa AI Agent theo ID (AiAgentStudio).
-  =====================================================================
-
-  Cung cấp khung giao diện chuẩn Vuexy cho route chỉnh sửa Agent theo tham số
-  `route.params.id`, sẵn sàng nạp dữ liệu từ API `/api/v1/admin/ai-agent-studio/agents/{id}`.
-
-  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - agentId(): Đọc tham số `id` hiện tại từ Vue Router.
-  - goBackToList(): Điều hướng về trang danh sách `admin-ai-agent-studio-agents-list`.
-  - handlePendingUpdate(): Thông báo snackbar ở trạng thái khung khởi tạo.
-
-  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route param `id`.
-  - OUTPUT: Render giao diện chỉnh sửa AI Agent chuẩn Vuexy.
+  CHỨC NĂNG FILE: Trang Chi tiết, Chỉnh sửa & Sandbox Test AI Agent
+  (`AiAgentEdit.vue`).
   =====================================================================
 -->
 <script setup>
+import { computed, onMounted, ref, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
+import AiAgentFormFields from '../components/AiAgentFormFields.vue'
+import AiAgentSandboxPanel from '../components/AiAgentSandboxPanel.vue'
+import { useAiAgentsStore } from '../stores/aiAgents'
 
 const route = useRoute()
 const router = useRouter()
+const store = useAiAgentsStore()
 const snackbar = useSnackbar()
 
-/*
- * CHỨC NĂNG: Lấy ID Agent từ tham số route hiện tại.
- * INPUT: route.params.id.
- * OUTPUT: string ID của Agent.
- */
 const agentId = computed(() => String(route.params.id ?? ''))
+const activeTab = ref(route.query.tab === 'sandbox' ? 'sandbox' : 'config')
 
-/*
- * CHỨC NĂNG: Điều hướng quay lại trang danh sách Agent.
- * INPUT: không có tham số.
- * OUTPUT: Promise điều hướng router.
- */
+/* eslint-disable camelcase -- schema fields match UpdateAiAgentRequest */
+const blankForm = () => ({
+  code: '',
+  name: '',
+  module_scope: 'general',
+  description: '',
+  system_prompt: '',
+  ai_provider_id: null,
+  ai_model_id: null,
+  temperature: 0.4,
+  max_steps: 6,
+  max_tokens: 4096,
+  enabled_tools_json: [],
+  enabled_skills_json: [],
+  allowed_knowledge_domains_json: ['chung_toan_shop'],
+  is_active: true,
+})
+/* eslint-enable camelcase */
+
+const form = ref(blankForm())
+
+function hydrateForm(agent) {
+  if (!agent)
+    return
+
+  /* eslint-disable camelcase -- map fields from AiAgentResource */
+  form.value = {
+    code: agent.code || '',
+    name: agent.name || '',
+    module_scope: agent.module_scope || 'general',
+    description: agent.description || '',
+    system_prompt: agent.system_prompt || '',
+    ai_provider_id: agent.ai_provider_id ?? null,
+    ai_model_id: agent.ai_model_id ?? null,
+    temperature: Number(agent.temperature ?? 0.4),
+    max_steps: Number(agent.max_steps ?? 6),
+    max_tokens: Number(agent.max_tokens ?? 4096),
+    enabled_tools_json: Array.isArray(agent.enabled_tools_json) ? [...agent.enabled_tools_json] : [],
+    enabled_skills_json: Array.isArray(agent.enabled_skills_json) ? [...agent.enabled_skills_json] : [],
+    allowed_knowledge_domains_json: Array.isArray(agent.allowed_knowledge_domains_json) && agent.allowed_knowledge_domains_json.length
+      ? [...agent.allowed_knowledge_domains_json]
+      : ['chung_toan_shop'],
+    is_active: agent.is_active !== false,
+  }
+  /* eslint-enable camelcase */
+}
+
+async function loadAgent() {
+  if (!agentId.value)
+    return
+
+  try {
+    const data = await store.fetchAgent(agentId.value)
+
+    hydrateForm(data)
+  } catch (e) {
+    snackbar.error(e?.data?.message ?? e?.message ?? 'Không tải được thông tin AI Agent')
+  }
+}
+
 function goBackToList() {
   router.push({ name: 'admin-ai-agent-studio-agents-list' })
 }
 
-/*
- * CHỨC NĂNG: Thông báo snackbar cho thao tác cập nhật ở trạng thái khung khởi tạo.
- * INPUT: không có tham số.
- * OUTPUT: void.
- */
-function handlePendingUpdate() {
-  snackbar.info(`Cập nhật AI Agent #${agentId.value} sẽ được nối API ở bước phát triển tiếp theo.`)
+async function handleUpdate() {
+  try {
+    const payload = { ...form.value }
+    if (store.currentAgent?.is_system)
+      delete payload.code
+
+    const updated = await store.updateAgent(agentId.value, payload)
+
+    hydrateForm(updated)
+    snackbar.success('Cập nhật AI Agent thành công.')
+  } catch (e) {
+    const errs = e?.data?.errors ?? e?.errors
+
+    const msg = errs
+      ? Object.values(errs).flat()[0]
+      : (e?.data?.message ?? e?.message ?? 'Cập nhật Agent thất bại')
+
+    snackbar.error(msg)
+  }
 }
+
+watch(agentId, loadAgent)
+
+watch(
+  () => route.query.tab,
+  tab => {
+    if (tab === 'sandbox' || tab === 'config')
+      activeTab.value = tab
+  },
+)
+
+onMounted(loadAgent)
 </script>
 
 <template>
@@ -54,15 +122,25 @@ function handlePendingUpdate() {
     <!-- Page Header -->
     <div class="d-flex flex-wrap justify-start justify-sm-space-between gap-y-4 gap-x-6 mb-4">
       <div class="d-flex flex-column justify-center">
-        <h4 class="text-h4 font-weight-medium mb-1">
-          Chỉnh sửa Agent #{{ agentId }}
-        </h4>
+        <div class="d-flex align-center gap-2 flex-wrap">
+          <h4 class="text-h4 font-weight-medium mb-1">
+            {{ store.currentAgent?.name || `Agent #${agentId}` }}
+          </h4>
+          <VChip
+            v-if="store.currentAgent?.is_system"
+            size="small"
+            color="info"
+            variant="tonal"
+          >
+            Agent hệ thống
+          </VChip>
+        </div>
         <div class="text-body-1 text-medium-emphasis">
-          Cập nhật cấu hình, lịch sử chạy và thử nghiệm trực tiếp AI Agent
+          {{ store.currentAgent?.code || 'Cấu hình Domain tri thức, Tools và chạy thử trên Sandbox' }}
         </div>
       </div>
 
-      <div class="d-flex gap-4 align-center flex-wrap">
+      <div class="d-flex gap-3 align-center flex-wrap">
         <VBtn
           variant="tonal"
           color="secondary"
@@ -72,37 +150,47 @@ function handlePendingUpdate() {
           Quay lại danh sách
         </VBtn>
         <VBtn
+          v-if="activeTab === 'config'"
           color="primary"
           prepend-icon="tabler-device-floppy"
-          @click="handlePendingUpdate"
+          :loading="store.saving"
+          @click="handleUpdate"
         >
-          Cập nhật Agent
+          Lưu cấu hình
         </VBtn>
       </div>
     </div>
 
-    <VCard>
-      <VCardText class="text-center py-12">
-        <VAvatar
-          color="primary"
-          variant="tonal"
-          size="64"
-          rounded
-          class="mb-4"
-        >
-          <VIcon
-            icon="tabler-robot"
-            size="32"
-          />
-        </VAvatar>
+    <VTabs
+      v-model="activeTab"
+      class="mb-4"
+    >
+      <VTab
+        value="config"
+        prepend-icon="tabler-settings"
+      >
+        Cấu hình &amp; Phân quyền Domain
+      </VTab>
+      <VTab
+        value="sandbox"
+        prepend-icon="tabler-flask"
+      >
+        Sandbox Test &amp; Train
+      </VTab>
+    </VTabs>
 
-        <div class="text-subtitle-1 font-weight-medium mb-2">
-          Chi tiết AI Agent #{{ agentId }}
-        </div>
-        <div class="text-body-2 text-medium-emphasis">
-          Route `/admin/ai-agent-studio/agents/edit/{{ agentId }}` đã sẵn sàng kết nối API quản lý và chạy thử Agent.
-        </div>
-      </VCardText>
-    </VCard>
+    <VWindow v-model="activeTab">
+      <VWindowItem value="config">
+        <AiAgentFormFields
+          v-model="form"
+          is-edit
+          :is-system="Boolean(store.currentAgent?.is_system)"
+        />
+      </VWindowItem>
+
+      <VWindowItem value="sandbox">
+        <AiAgentSandboxPanel :locked-agent="store.currentAgent" />
+      </VWindowItem>
+    </VWindow>
   </div>
 </template>

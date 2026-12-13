@@ -97,7 +97,7 @@ class ConversationController extends Controller
 
         $this->seenWatermark->attachUnseenCounts($grouped['items']);
 
-        $statsBase = InboxConversation::query();
+        $statsBase = InboxConversation::query()->nonTraining();
         if ($channelId !== null && $channelId > 0) {
             $statsBase->where('inbox_channel_id', $channelId);
         }
@@ -233,10 +233,23 @@ class ConversationController extends Controller
                 'needs_human_attention',
                 'writing_profile_id',
                 'visual_style_id',
+                'is_training',
             ] as $field) {
                 if (array_key_exists($field, $data)) {
                     $updates[$field] = $data[$field];
                 }
+            }
+
+            if (array_key_exists('is_training', $data) && (bool) $data['is_training'] === true) {
+                $updates['unread_count'] = 0;
+                $updates['needs_human_attention'] = false;
+                $updates['ai_paused_until'] = null;
+            }
+
+            if (array_key_exists('auto_approve_owner_training', $data)) {
+                $contextJson = is_array($conversation->context_json) ? $conversation->context_json : [];
+                $contextJson['auto_approve_owner_training'] = (bool) $data['auto_approve_owner_training'];
+                $updates['context_json'] = $contextJson;
             }
 
             if (! empty($data['resume_ai'])) {
@@ -356,8 +369,8 @@ class ConversationController extends Controller
                 'last_message_at'       => $now,
             ], $this->seenWatermark->staffMessageAttributes($conversation, $msg, $now));
 
-            // Khi nhân viên nhắn thủ công trên hội thoại AI tự động -> tự tạm dừng AI nhường người thật.
-            if ($conversation->ai_mode === ConversationAiMode::AiAuto->value && $channel !== null) {
+            // Khi nhân viên nhắn thủ công trên hội thoại AI tự động -> tự tạm dừng AI nhường người thật (bỏ qua nếu là Phòng Train).
+            if (! $conversation->isTrainingRoom() && $conversation->ai_mode === ConversationAiMode::AiAuto->value && $channel !== null) {
                 $convUpdates['ai_paused_until'] = $now->copy()->addMinutes($channel->humanPauseMinutes());
             }
 
