@@ -7,9 +7,9 @@
 /* eslint-disable camelcase */
 import { reactive, ref, watch } from 'vue'
 import { createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
+import OrderAttachmentsCard from './OrderAttachmentsCard.vue'
 import OrderCustomerCard from './OrderCustomerCard.vue'
-import OrderItemsCard from './OrderItemsCard.vue'
-import OrderSidebarCard from './OrderSidebarCard.vue'
+import OrderRightTabsCard from './OrderRightTabsCard.vue'
 
 const props = defineProps({
   mode: { type: String, default: 'create' },
@@ -50,6 +50,9 @@ function hydrateFromInitial(data) {
   form.cancel_reason = data.cancel_reason || ''
   form.note = data.note || ''
   form.internal_note = data.internal_note || ''
+  form.attachment_media_ids = Array.isArray(data.attachment_media_ids)
+    ? data.attachment_media_ids.map(id => Number(id)).filter(id => id > 0)
+    : []
   form.items = Array.isArray(data.items) && data.items.length
     ? data.items.map(item => ({
       product_id: item?.product_id ?? null,
@@ -89,6 +92,9 @@ function buildPayload() {
     cancel_reason: String(form.cancel_reason || '').trim() || null,
     note: String(form.note || '').trim() || null,
     internal_note: String(form.internal_note || '').trim() || null,
+    attachment_media_ids: Array.isArray(form.attachment_media_ids)
+      ? form.attachment_media_ids.map(id => Number(id)).filter(id => id > 0)
+      : [],
     items: (form.items || []).map(item => ({
       product_id: item?.product_id ? Number(item.product_id) : null,
       product_variant_id: item?.product_variant_id ? Number(item.product_variant_id) : null,
@@ -127,7 +133,7 @@ defineExpose({ submit: handleSubmit })
     <VRow>
       <VCol
         cols="12"
-        md="8"
+        md="4"
       >
         <OrderCustomerCard
           v-model:form="form"
@@ -135,54 +141,18 @@ defineExpose({ submit: handleSubmit })
           :disabled="props.saving"
         />
 
-        <OrderItemsCard
+        <OrderAttachmentsCard
           v-model:form="form"
           :errors="props.errors"
           :disabled="props.saving"
         />
-
-        <VCard
-          title="Ghi chú đơn hàng &amp; Nội bộ"
-          class="mb-6"
-        >
-          <VCardText>
-            <VRow>
-              <VCol
-                cols="12"
-                md="6"
-              >
-                <AppTextarea
-                  v-model="form.note"
-                  label="Ghi chú giao hàng / Khách dặn"
-                  placeholder="Giao giờ hành chính, gọi trước khi đến..."
-                  rows="3"
-                  auto-grow
-                  :disabled="props.saving"
-                />
-              </VCol>
-              <VCol
-                cols="12"
-                md="6"
-              >
-                <AppTextarea
-                  v-model="form.internal_note"
-                  label="Ghi chú nội bộ (Xưởng / Sales)"
-                  placeholder="Lưu ý sản xuất, người phụ trách file thiết kế..."
-                  rows="3"
-                  auto-grow
-                  :disabled="props.saving"
-                />
-              </VCol>
-            </VRow>
-          </VCardText>
-        </VCard>
       </VCol>
 
       <VCol
         cols="12"
-        md="4"
+        md="8"
       >
-        <OrderSidebarCard
+        <OrderRightTabsCard
           v-model:form="form"
           :status-items="props.statusItems"
           :payment-status-items="props.paymentStatusItems"

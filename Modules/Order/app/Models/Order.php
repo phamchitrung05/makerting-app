@@ -6,7 +6,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Modules\Media\Models\MediaAssetUsage;
+use Modules\Media\Traits\HasMediaSlots;
 use Modules\Order\Database\Factories\OrderFactory;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -27,7 +30,12 @@ use Modules\Order\Enums\OrderStatus;
  */
 class Order extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasMediaSlots, SoftDeletes;
+
+    /** Ánh xạ alias -> tên slot đầy đủ cho `HasMediaSlots`. */
+    protected array $mediaSlots = [
+        'attachments' => 'order.attachments',
+    ];
 
     protected $table = 'orders';
 
@@ -194,5 +202,16 @@ class Order extends Model
     public function sourceEnum(): OrderSource
     {
         return OrderSource::tryFrom((string) $this->source) ?? OrderSource::Admin;
+    }
+
+    /**
+     * CHỨC NĂNG: Liên kết 1-N tới danh sách tệp đính kèm đơn hàng (`order.attachments`).
+     * INPUT: không. OUTPUT: MorphMany<MediaAssetUsage, Order>.
+     */
+    public function attachmentUsages(): MorphMany
+    {
+        return $this->morphMany(MediaAssetUsage::class, 'linkable')
+            ->where('slot', 'order.attachments')
+            ->orderBy('sort_order');
     }
 }

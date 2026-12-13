@@ -5,6 +5,7 @@ namespace Modules\Order\Providers;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Order\Register\RegisterAiStudio;
 use Modules\Order\Register\RegisterCore;
+use Modules\Order\Register\RegisterMedia;
 use Modules\Order\Services\OrderService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -35,6 +36,7 @@ class OrderServiceProvider extends ModuleServiceProvider
     protected array $registrars = [
         RegisterCore::class,
         RegisterAiStudio::class,
+        RegisterMedia::class,
     ];
 
     public function register(): void

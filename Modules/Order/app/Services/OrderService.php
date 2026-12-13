@@ -6,6 +6,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Customer\Models\Customer;
+use Modules\Media\Contracts\MediaUsageServiceContract;
+use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -148,7 +150,12 @@ class OrderService
      */
     public function detailRelations(): array
     {
-        return ['items'];
+        $relations = ['items'];
+        if (class_exists(MediaAssetUsage::class)) {
+            $relations[] = 'attachmentUsages.mediaAsset.media';
+        }
+
+        return $relations;
     }
 
     /**
@@ -196,6 +203,7 @@ class OrderService
 
             $order = Order::query()->create($attributes);
             $this->syncItems($order, $items);
+            $this->syncAttachments($order, $data);
             $this->touchCustomerLastOrder($order);
 
             return $order->fresh($this->detailRelations());
@@ -288,6 +296,7 @@ class OrderService
                 $this->syncItems($locked, $items);
             }
 
+            $this->syncAttachments($locked, $data);
             $this->touchCustomerLastOrder($locked);
 
             return $locked->fresh($this->detailRelations());
@@ -454,6 +463,35 @@ class OrderService
         Customer::query()
             ->where('id', $order->customer_id)
             ->update(['last_order' => $order->created_at ?? now()]);
+    }
+
+    /**
+     * CHỨC NĂNG: Đồng bộ danh sách tệp đính kèm đơn hàng (`order.attachments`).
+     * INPUT: Order $order, array<string, mixed> $data. OUTPUT: void.
+     */
+    private function syncAttachments(Order $order, array $data): void
+    {
+        if (
+            ! array_key_exists('attachment_media_ids', $data)
+            || ! is_array($data['attachment_media_ids'])
+            || ! interface_exists(MediaUsageServiceContract::class)
+            || ! app()->bound(MediaUsageServiceContract::class)
+        ) {
+            return;
+        }
+
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $data['attachment_media_ids']),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($ids === []) {
+            $order->detachAllMedia('attachments');
+
+            return;
+        }
+
+        $order->syncMedia($ids, 'attachments');
     }
 
     private function nullableTrim(mixed $value): ?string

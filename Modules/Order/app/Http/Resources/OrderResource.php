@@ -4,6 +4,8 @@ namespace Modules\Order\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Media\DTOs\MediaItemDto;
+use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderItem;
@@ -49,6 +51,33 @@ class OrderResource extends JsonResource
         $totalQty = array_sum(array_map(static fn (array $r): int => (int) $r['quantity'], $itemRows));
         $remaining = max(0, round((float) $this->total_amount - (float) $this->paid_amount, 2));
 
+        $attachmentUsages = $this->resource->relationLoaded('attachmentUsages')
+            ? $this->attachmentUsages
+            : (class_exists(MediaAssetUsage::class)
+                ? $this->attachmentUsages()->with('mediaAsset.media')->get()
+                : collect());
+
+        $attachmentItems = $attachmentUsages
+            ->map(static function ($usage): ?array {
+                $asset = $usage?->mediaAsset;
+                if (! $asset) {
+                    return null;
+                }
+                $dto = MediaItemDto::fromModel($asset);
+
+                return [
+                    'id'        => (int) $asset->id,
+                    'title'     => $asset->title,
+                    'kind'      => $asset->kind,
+                    'mime'      => $dto->mime,
+                    'size'      => $dto->size,
+                    'url'       => $dto->url,
+                    'thumb_url' => $dto->conversions['thumb'] ?? $dto->url,
+                ];
+            })
+            ->filter()
+            ->values();
+
         return [
             'id'                   => (int) $this->id,
             'order_code'           => $this->order_code,
@@ -78,6 +107,8 @@ class OrderResource extends JsonResource
             'items_count'          => count($itemRows),
             'total_quantity'       => $totalQty,
             'items'                => $itemRows,
+            'attachment_media_ids' => $attachmentItems->pluck('id')->values()->all(),
+            'attachments'          => $attachmentItems->values()->all(),
             'expected_delivery_at' => $this->expected_delivery_at?->toIso8601String(),
             'confirmed_at'         => $this->confirmed_at?->toIso8601String(),
             'completed_at'         => $this->completed_at?->toIso8601String(),

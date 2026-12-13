@@ -54,6 +54,7 @@ export function createDefaultOrderForm() {
     cancel_reason: '',
     note: '',
     internal_note: '',
+    attachment_media_ids: [],
     items: [createDefaultOrderItem()],
   }
 }

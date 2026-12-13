@@ -44,6 +44,8 @@ class StoreOrderRequest extends FormRequest
             'cancel_reason'               => ['nullable', 'string', 'max:255'],
             'note'                        => ['nullable', 'string', 'max:2000'],
             'internal_note'               => ['nullable', 'string', 'max:2000'],
+            'attachment_media_ids'        => ['nullable', 'array', 'max:20'],
+            'attachment_media_ids.*'      => ['integer', 'min:1'],
             'items'                       => ['required', 'array', 'min:1'],
             'items.*.product_id'          => ['nullable', 'integer', 'min:1'],
             'items.*.product_variant_id'  => ['nullable', 'integer', 'min:1'],

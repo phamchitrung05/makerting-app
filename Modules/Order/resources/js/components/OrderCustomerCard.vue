@@ -71,7 +71,7 @@ onBeforeUnmount(() => {
 
 <template>
   <VCard
-    title="Thông tin khách hàng &amp; Giao nhận"
+    title="Thông tin khách hàng"
     class="mb-6"
   >
     <VCardText>
@@ -79,8 +79,8 @@ onBeforeUnmount(() => {
         <VCol cols="12">
           <AppAutocomplete
             :model-value="form.customer_id"
-            label="Chọn nhanh từ danh sách Khách hàng (tùy chọn)"
-            placeholder="Tìm theo tên hoặc số điện thoại khách hàng..."
+            label="Chọn nhanh từ danh sách Khách hàng"
+            placeholder="Tìm theo tên hoặc SĐT khách hàng..."
             :items="customerOptions"
             item-title="name"
             item-value="id"
@@ -102,13 +102,10 @@ onBeforeUnmount(() => {
           </AppAutocomplete>
         </VCol>
 
-        <VCol
-          cols="12"
-          md="6"
-        >
+        <VCol cols="12">
           <AppTextField
             v-model="form.customer_name"
-            label="Tên khách hàng / Người nhận *"
+            label="Tên khách hàng *"
             placeholder="Ví dụ: Nguyễn Văn An"
             maxlength="191"
             :disabled="disabled"
@@ -117,10 +114,7 @@ onBeforeUnmount(() => {
           />
         </VCol>
 
-        <VCol
-          cols="12"
-          md="6"
-        >
+        <VCol cols="12">
           <AppTextField
             v-model="form.customer_phone"
             label="Số điện thoại liên hệ"
@@ -128,18 +122,6 @@ onBeforeUnmount(() => {
             maxlength="40"
             :disabled="disabled"
             :error-messages="props.errors.customer_phone"
-          />
-        </VCol>
-
-        <VCol cols="12">
-          <AppTextarea
-            v-model="form.customer_address"
-            label="Địa chỉ giao hàng"
-            placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành..."
-            rows="2"
-            auto-grow
-            :disabled="disabled"
-            :error-messages="props.errors.customer_address"
           />
         </VCol>
       </VRow>

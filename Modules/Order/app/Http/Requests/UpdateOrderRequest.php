@@ -43,6 +43,8 @@ class UpdateOrderRequest extends FormRequest
             'cancel_reason'               => ['sometimes', 'nullable', 'string', 'max:255'],
             'note'                        => ['sometimes', 'nullable', 'string', 'max:2000'],
             'internal_note'               => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'attachment_media_ids'        => ['sometimes', 'nullable', 'array', 'max:20'],
+            'attachment_media_ids.*'      => ['integer', 'min:1'],
             'items'                       => ['sometimes', 'array', 'min:1'],
             'items.*.product_id'          => ['nullable', 'integer', 'min:1'],
             'items.*.product_variant_id'  => ['nullable', 'integer', 'min:1'],
