@@ -1,6 +1,6 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Khối danh sách sản phẩm đặt hàng theo từng hàng 6 cột (`items`).
+  CHỨC NĂNG FILE: Bảng repeater danh sách sản phẩm đặt hàng (`items`).
   =====================================================================
 -->
 <script setup>
@@ -49,6 +49,17 @@ function variantsFor(item) {
   const matched = productOptions.value.find(p => Number(p.id) === Number(item.product_id))
 
   return Array.isArray(matched?.variants) ? matched.variants : []
+}
+
+function skuOptionsFor(item) {
+  return variantsFor(item)
+    .filter(v => Boolean(v?.sku))
+    .map(v => ({
+      sku: String(v.sku),
+      name: v.name,
+      price: Number(v.price ?? 0),
+      variant_id: Number(v.id),
+    }))
 }
 
 function onSelectCatalogProduct(index, productId) {
@@ -116,27 +127,21 @@ function onProductInput(index, val) {
   row.product_name = text
 }
 
-function onSelectVariant(index, variantId) {
+function onSkuInput(index, val) {
   const row = form.value.items[index]
   if (!row)
     return
 
-  if (!variantId) {
-    row.product_variant_id = null
-    row.variant_name = ''
+  if (val && typeof val === 'object') {
+    row.sku = String(val.sku || '')
+    row.product_variant_id = Number(val.variant_id)
+    row.variant_name = val.name || ''
+    row.unit_price = Number(val.price ?? row.unit_price)
 
     return
   }
 
-  const variant = variantsFor(row).find(v => Number(v.id) === Number(variantId))
-  if (!variant)
-    return
-
-  row.product_variant_id = Number(variant.id)
-  row.variant_name = variant.name
-  row.unit_price = Number(variant.price ?? row.unit_price)
-  if (variant.sku)
-    row.sku = variant.sku
+  row.sku = String(val ?? '')
 }
 
 function addItem() {
@@ -157,6 +162,10 @@ function lineTotal(item) {
   return Math.max(1, Number(item?.quantity || 1)) * Math.max(0, Number(item?.unit_price || 0))
 }
 
+function formatAmountNumber(value) {
+  return new Intl.NumberFormat('vi-VN').format(Math.round(Number(value || 0)))
+}
+
 onMounted(() => {
   fetchProducts()
 })
@@ -169,25 +178,22 @@ onBeforeUnmount(() => {
 <template>
   <VCard class="mb-6">
     <VCardItem>
+      <template #prepend>
+        <VIcon
+          icon="tabler-box"
+          size="22"
+          class="text-medium-emphasis"
+        />
+      </template>
       <template #title>
-        Danh sách sản phẩm đặt hàng
+        Thêm sản phẩm
       </template>
       <template #subtitle>
-        Chọn từ danh mục sản phẩm có sẵn hoặc nhập trực tiếp sản phẩm, SKU và dịch vụ in ly trên từng hàng
-      </template>
-      <template #append>
-        <VBtn
-          variant="tonal"
-          color="primary"
-          size="small"
-          prepend-icon="tabler-plus"
-          :disabled="disabled"
-          @click="addItem"
-        >
-          Thêm dòng
-        </VBtn>
+        Chọn sản phẩm, SKU và nhập số lượng
       </template>
     </VCardItem>
+
+    <VDivider />
 
     <VCardText>
       <VAlert
@@ -199,226 +205,279 @@ onBeforeUnmount(() => {
         {{ props.errors.items }}
       </VAlert>
 
-      <div class="order-items-table">
-        <!-- Header 1 hàng (desktop md+) -->
-        <div class="order-items-table__header d-none d-md-grid">
-          <div class="order-items-table__th">
-            Sản phẩm <span class="text-error">*</span>
-          </div>
-          <div class="order-items-table__th">
-            SKU <span class="text-error">*</span>
-          </div>
-          <div class="order-items-table__th">
-            Đơn giá <span class="text-error">*</span>
-          </div>
-          <div class="order-items-table__th">
-            Số lượng <span class="text-error">*</span>
-          </div>
-          <div class="order-items-table__th">
-            Dịch vụ in ly
-          </div>
-          <div class="order-items-table__th">
-            Tiền sản phẩm <span class="text-error">*</span>
-          </div>
-          <div />
-        </div>
-
-        <!-- Danh sách từng hàng sản phẩm -->
-        <div class="d-flex flex-column gap-3">
-          <div
-            v-for="(item, idx) in form.items"
-            :key="idx"
-            class="order-items-table__row rounded border pa-3 pa-md-2"
-          >
-            <!-- Cột 1: Sản phẩm* -->
-            <div class="order-items-table__cell">
-              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
-                Sản phẩm <span class="text-error">*</span>
-              </span>
-              <AppCombobox
-                :model-value="item.product_name"
-                placeholder="Chọn hoặc nhập tên sản phẩm..."
-                :items="productOptions"
-                item-title="name"
-                item-value="id"
-                return-object
-                :loading="lookupLoading"
-                clearable
-                no-filter
-                density="compact"
-                hide-details="auto"
-                :disabled="disabled"
-                :rules="[v => !!(typeof v === 'object' ? v?.name : v)?.trim() || 'Vui lòng nhập sản phẩm']"
-                :error-messages="props.errors[`items.${idx}.product_name`]"
-                @update:search="onSearchProducts"
-                @update:model-value="val => onProductInput(idx, val)"
-              >
-                <template #item="{ props: itemProps, item: opt }">
-                  <VListItem v-bind="itemProps">
-                    <template #subtitle>
-                      {{ opt.raw.sku ? `SKU: ${opt.raw.sku} • ` : '' }}{{ formatOrderMoney(opt.raw.price) }}/{{ opt.raw.unit }}
-                    </template>
-                  </VListItem>
-                </template>
-              </AppCombobox>
-
-              <AppSelect
-                v-if="variantsFor(item).length"
-                :model-value="item.product_variant_id"
-                placeholder="Chọn biến thể..."
-                :items="variantsFor(item)"
-                item-title="name"
-                item-value="id"
-                clearable
-                density="compact"
-                hide-details="auto"
-                class="mt-2"
-                :disabled="disabled"
-                @update:model-value="val => onSelectVariant(idx, val)"
-              />
+      <div class="order-repeater-scroll">
+        <div class="order-repeater">
+          <!-- Header bảng repeater -->
+          <div class="order-repeater__header">
+            <div class="order-repeater__th">
+              Sản phẩm<span class="text-error">*</span>
             </div>
-
-            <!-- Cột 2: SKU* -->
-            <div class="order-items-table__cell">
-              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
-                SKU <span class="text-error">*</span>
-              </span>
-              <AppTextField
-                v-model="item.sku"
-                placeholder="VD: LY-PP-500"
-                maxlength="80"
-                density="compact"
-                hide-details="auto"
-                :disabled="disabled"
-                :rules="[v => !!(v && String(v).trim()) || 'Vui lòng nhập SKU']"
-                :error-messages="props.errors[`items.${idx}.sku`]"
-              />
+            <div class="order-repeater__th">
+              SKU<span class="text-error">*</span>
             </div>
-
-            <!-- Cột 3: Đơn giá* -->
-            <div class="order-items-table__cell">
-              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
-                Đơn giá <span class="text-error">*</span>
-              </span>
-              <AppTextField
-                v-model.number="item.unit_price"
-                type="number"
-                min="0"
-                step="100"
-                placeholder="0"
-                density="compact"
-                hide-details="auto"
-                :disabled="disabled"
-                :rules="[v => (v !== '' && v !== null && Number(v) >= 0) || 'Nhập đơn giá']"
-                :error-messages="props.errors[`items.${idx}.unit_price`]"
-              />
+            <div class="order-repeater__th">
+              Đơn giá<span class="text-error">*</span>
             </div>
-
-            <!-- Cột 4: Số lượng* -->
-            <div class="order-items-table__cell">
-              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
-                Số lượng <span class="text-error">*</span>
-              </span>
-              <AppTextField
-                v-model.number="item.quantity"
-                type="number"
-                min="1"
-                step="1"
-                placeholder="1"
-                density="compact"
-                hide-details="auto"
-                :disabled="disabled"
-                :rules="[v => Number(v) >= 1 || 'Tối thiểu là 1']"
-                :error-messages="props.errors[`items.${idx}.quantity`]"
-              />
+            <div class="order-repeater__th">
+              Số lượng<span class="text-error">*</span>
             </div>
-
-            <!-- Cột 5: Dịch vụ in ly -->
-            <div class="order-items-table__cell">
-              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
-                Dịch vụ in ly
-              </span>
-              <AppTextField
-                v-model="item.specifications_note"
-                placeholder="Dịch vụ in ly (sẽ nối Product)..."
-                maxlength="1000"
-                density="compact"
-                hide-details="auto"
-                :disabled="disabled"
-              />
+            <div class="order-repeater__th">
+              Dịch vụ in ly
             </div>
-
-            <!-- Cột 6: Tiền sản phẩm* -->
-            <div class="order-items-table__cell">
-              <span class="d-md-none text-caption font-weight-medium mb-1 d-block">
-                Tiền sản phẩm <span class="text-error">*</span>
-              </span>
-              <AppTextField
-                :model-value="formatOrderMoney(lineTotal(item))"
-                density="compact"
-                hide-details="auto"
-                readonly
-                disabled
-              />
+            <div class="order-repeater__th">
+              Tiền sản phẩm<span class="text-error">*</span>
             </div>
+            <div class="order-repeater__th order-repeater__th--action" />
+          </div>
 
-            <!-- Nút xóa hàng -->
-            <div class="order-items-table__action d-flex justify-end align-center">
-              <VBtn
-                v-if="form.items.length > 1"
-                icon="tabler-trash"
-                size="small"
-                color="error"
-                variant="text"
-                :disabled="disabled"
-                @click="removeItem(idx)"
-              />
+          <!-- Các dòng sản phẩm -->
+          <div class="order-repeater__body">
+            <div
+              v-for="(item, idx) in form.items"
+              :key="idx"
+              class="order-repeater__row"
+            >
+              <!-- Sản phẩm* -->
+              <div class="order-repeater__cell">
+                <AppCombobox
+                  :model-value="item.product_name"
+                  placeholder="Chọn một tùy chọn"
+                  :items="productOptions"
+                  item-title="name"
+                  item-value="id"
+                  return-object
+                  :loading="lookupLoading"
+                  clearable
+                  no-filter
+                  density="compact"
+                  hide-details="auto"
+                  :disabled="disabled"
+                  :rules="[v => !!(typeof v === 'object' ? v?.name : v)?.trim() || 'Vui lòng chọn hoặc nhập sản phẩm']"
+                  :error-messages="props.errors[`items.${idx}.product_name`]"
+                  @update:search="onSearchProducts"
+                  @update:model-value="val => onProductInput(idx, val)"
+                >
+                  <template #item="{ props: itemProps, item: opt }">
+                    <VListItem v-bind="itemProps">
+                      <template #subtitle>
+                        {{ opt.raw.sku ? `SKU: ${opt.raw.sku} • ` : '' }}{{ formatOrderMoney(opt.raw.price) }}/{{ opt.raw.unit }}
+                      </template>
+                    </VListItem>
+                  </template>
+                </AppCombobox>
+              </div>
+
+              <!-- SKU* -->
+              <div class="order-repeater__cell">
+                <AppCombobox
+                  :model-value="item.sku"
+                  placeholder="Chọn hoặc nhập SKU"
+                  :items="skuOptionsFor(item)"
+                  item-title="sku"
+                  item-value="sku"
+                  return-object
+                  clearable
+                  density="compact"
+                  hide-details="auto"
+                  :disabled="disabled"
+                  :rules="[v => !!(typeof v === 'object' ? v?.sku : v)?.trim() || 'Vui lòng nhập SKU']"
+                  :error-messages="props.errors[`items.${idx}.sku`]"
+                  @update:model-value="val => onSkuInput(idx, val)"
+                >
+                  <template #item="{ props: skuProps, item: skuOpt }">
+                    <VListItem v-bind="skuProps">
+                      <template #subtitle>
+                        {{ skuOpt.raw.name }} • {{ formatOrderMoney(skuOpt.raw.price) }}
+                      </template>
+                    </VListItem>
+                  </template>
+                </AppCombobox>
+              </div>
+
+              <!-- Đơn giá* -->
+              <div class="order-repeater__cell">
+                <AppTextField
+                  v-model.number="item.unit_price"
+                  type="number"
+                  min="0"
+                  step="100"
+                  placeholder="0"
+                  density="compact"
+                  hide-details="auto"
+                  class="order-repeater__currency-input"
+                  :disabled="disabled"
+                  :rules="[v => (v !== '' && v !== null && Number(v) >= 0) || 'Nhập đơn giá']"
+                  :error-messages="props.errors[`items.${idx}.unit_price`]"
+                >
+                  <template #append-inner>
+                    <span class="order-repeater__unit-addon">đ</span>
+                  </template>
+                </AppTextField>
+              </div>
+
+              <!-- Số lượng* -->
+              <div class="order-repeater__cell">
+                <AppTextField
+                  v-model.number="item.quantity"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="1"
+                  density="compact"
+                  hide-details="auto"
+                  :disabled="disabled"
+                  :rules="[v => Number(v) >= 1 || 'Tối thiểu là 1']"
+                  :error-messages="props.errors[`items.${idx}.quantity`]"
+                />
+              </div>
+
+              <!-- Dịch vụ in ly -->
+              <div class="order-repeater__cell">
+                <AppTextField
+                  v-model="item.specifications_note"
+                  placeholder=""
+                  maxlength="1000"
+                  density="compact"
+                  hide-details="auto"
+                  :disabled="disabled"
+                />
+              </div>
+
+              <!-- Tiền sản phẩm* -->
+              <div class="order-repeater__cell">
+                <AppTextField
+                  :model-value="formatAmountNumber(lineTotal(item))"
+                  density="compact"
+                  hide-details="auto"
+                  class="order-repeater__currency-input"
+                  readonly
+                >
+                  <template #append-inner>
+                    <span class="order-repeater__unit-addon">đ</span>
+                  </template>
+                </AppTextField>
+              </div>
+
+              <!-- Xóa dòng -->
+              <div class="order-repeater__cell order-repeater__cell--action">
+                <VBtn
+                  icon="tabler-trash"
+                  size="small"
+                  color="error"
+                  variant="text"
+                  :disabled="disabled || form.items.length <= 1"
+                  @click="removeItem(idx)"
+                />
+              </div>
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- Nút Thêm sản phẩm căn giữa bên dưới bảng -->
+      <div class="d-flex justify-center mt-4">
+        <VBtn
+          variant="outlined"
+          color="secondary"
+          size="small"
+          class="text-high-emphasis font-weight-medium px-5"
+          :disabled="disabled"
+          @click="addItem"
+        >
+          Thêm sản phẩm
+        </VBtn>
       </div>
     </VCardText>
   </VCard>
 </template>
 
 <style scoped lang="scss">
-.order-items-table__header,
-.order-items-table__row {
+.order-repeater-scroll {
+  overflow-x: auto;
+}
+
+.order-repeater {
+  min-width: 900px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+}
+
+.order-repeater__header,
+.order-repeater__row {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-  align-items: start;
+  grid-template-columns:
+    minmax(180px, 1.8fr)
+    minmax(140px, 1.4fr)
+    minmax(130px, 1.2fr)
+    minmax(100px, 0.95fr)
+    minmax(160px, 1.5fr)
+    minmax(135px, 1.25fr)
+    48px;
 }
 
-.order-items-table__header {
-  padding: 8px;
-  margin-bottom: 8px;
-  border-radius: 6px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+.order-repeater__header {
+  background: rgba(var(--v-theme-on-surface), 0.025);
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.order-items-table__th {
-  font-size: 0.8125rem;
+.order-repeater__th {
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 0.875rem;
   font-weight: 600;
-  color: rgba(var(--v-theme-on-surface), 0.78);
+  color: rgba(var(--v-theme-on-surface), 0.87);
+  border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   white-space: nowrap;
+
+  &:last-child {
+    border-right: none;
+  }
 }
 
-@media (min-width: 960px) {
-  .order-items-table__header,
-  .order-items-table__row {
-    grid-template-columns:
-      minmax(210px, 2.5fr)
-      minmax(115px, 1.15fr)
-      minmax(115px, 1.15fr)
-      minmax(90px, 0.85fr)
-      minmax(160px, 1.8fr)
-      minmax(125px, 1.2fr)
-      40px;
+.order-repeater__row {
+  align-items: start;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.order-repeater__cell {
+  padding: 12px 8px;
+
+  &--action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 64px;
+    padding-inline: 4px;
+  }
+}
+
+.order-repeater__currency-input {
+  :deep(.v-field) {
+    padding-inline-end: 0;
   }
 
-  .order-items-table__action {
-    min-height: 40px;
+  :deep(.v-field__append-inner) {
+    padding-block: 0;
+    align-self: stretch;
   }
+}
+
+.order-repeater__unit-addon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 100%;
+  padding-inline: 10px;
+  font-size: 0.875rem;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: rgba(var(--v-theme-on-surface), 0.02);
 }
 </style>
