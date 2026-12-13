@@ -4,8 +4,12 @@ namespace Modules\OmniInbox\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Modules\Identity\Models\User;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
+use Modules\OmniInbox\Ai\Memory\CustomerProfileMemory;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
 use Modules\OmniInbox\Ai\Rules\ContactExtractionRule;
 use Modules\OmniInbox\Ai\Rules\FirstReplyGreetingRule;
@@ -25,6 +29,7 @@ use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Modules\OmniInbox\Settings\OmniInboxSettings;
 use Tests\TestCase;
 
@@ -293,5 +298,85 @@ class OmniInboxAiRulesTest extends TestCase
         $settings->save();
 
         $this->assertTrue($rule->appliesTo($this->makeContext($directCh, $directConv)));
+    }
+
+    public function test_channel_ai_persona_name_wires_into_memory_greeting_mention_and_api(): void
+    {
+        $this->artisan('migrate', ['--path' => 'Modules/OmniInbox/database/settings', '--realpath' => true]);
+
+        $admin = User::query()->create([
+            'name'     => 'Persona Admin',
+            'email'    => 'persona-admin@example.test',
+            'password' => Hash::make('secret123'),
+        ]);
+        Sanctum::actingAs($admin, ['*']);
+
+        // 1. Tạo kênh kèm settings_json.ai_persona_name (trim tự động).
+        $createRes = $this->postJson('/api/v1/admin/omni-inbox/channels', [
+            'name'            => 'Zalo CSKH Sài Gòn',
+            'code'            => 'zalo-persona-sg',
+            'platform'        => 'zalo_personal',
+            'auth_type'       => 'qr_session',
+            'default_ai_mode' => 'ai_auto',
+            'settings_json'   => [
+                'ai_persona_name' => '  Hoa  ',
+            ],
+        ])->assertStatus(201);
+
+        $channelId = (int) $createRes->json('data.id');
+        $createRes->assertJsonPath('data.ai_persona_name', 'Hoa');
+        $createRes->assertJsonPath('data.settings_json.ai_persona_name', 'Hoa');
+
+        // 2. Reject nếu vượt quá 60 ký tự.
+        $this->putJson("/api/v1/admin/omni-inbox/channels/{$channelId}", [
+            'settings_json' => [
+                'ai_persona_name' => str_repeat('a', 61),
+            ],
+        ])->assertStatus(422);
+
+        /** @var InboxChannel $channel */
+        $channel = InboxChannel::query()->findOrFail($channelId);
+        $config = app(OmniInboxConfigService::class);
+
+        $this->assertSame('Hoa', $config->aiPersonaName($channel));
+        $this->assertTrue($config->messageMentionsBot($channel, [
+            'content' => 'Nhờ @hoa báo giá giúp anh đơn này nhé',
+            'payload' => [],
+        ]));
+
+        // 3. Kiểm tra CustomerProfileMemory & FirstReplyGreetingRule.
+        ['conversation' => $conv] = $this->seedConversation();
+        $conv->setRelation('channel', $channel);
+
+        $profileSection = app(CustomerProfileMemory::class)->formatSection($channel, $conv);
+        $this->assertStringContainsString('Tên xưng hô của bạn trên kênh này: Hoa', $profileSection);
+        $this->assertStringContainsString('giữ đúng cặp đại từ xưng hô của WritingStyle', $profileSection);
+
+        /** @var OmniInboxSettings $settings */
+        $settings = app(OmniInboxSettings::class);
+        $settings->first_reply_greeting = 'Dạ chào anh/chị, {channel_name} có thể hỗ trợ gì ạ?';
+        $settings->save();
+
+        $greetingRule = app(FirstReplyGreetingRule::class);
+        $ctx = $this->makeContext($channel, $conv, analysisOnly: false, isFirstOutboundReply: true);
+        $renderedWithoutPlaceholder = (string) $greetingRule->render($ctx);
+        $this->assertStringContainsString('giới thiệu tên xưng hô của bạn là "Hoa"', $renderedWithoutPlaceholder);
+
+        // Khi template đã có sẵn {assistant_name}, không lặp thêm gợi ý giới thiệu tên nữa.
+        $settings->first_reply_greeting = 'Chào anh/chị, em là {assistant_name} từ {channel_name} đây ạ!';
+        $settings->save();
+
+        $renderedWithPlaceholder = (string) $greetingRule->render($ctx);
+        $this->assertStringContainsString('Chào anh/chị, em là Hoa từ Zalo CSKH Sài Gòn đây ạ!', $renderedWithPlaceholder);
+        $this->assertStringNotContainsString('giới thiệu tên xưng hô của bạn là', $renderedWithPlaceholder);
+
+        // 4. Clear về chuỗi rỗng qua PUT -> lưu null sạch sẽ.
+        $this->putJson("/api/v1/admin/omni-inbox/channels/{$channelId}", [
+            'settings_json' => [
+                'ai_persona_name' => '   ',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.ai_persona_name', null)
+            ->assertJsonPath('data.settings_json.ai_persona_name', null);
     }
 }

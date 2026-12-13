@@ -231,10 +231,14 @@ class InboxChannelController extends Controller
                 'default_ai_mode'            => $data['default_ai_mode'] ?? $this->config->defaultAiMode(),
                 'default_writing_profile_id' => $data['default_writing_profile_id'] ?? null,
                 'default_visual_style_id'    => $data['default_visual_style_id'] ?? null,
-                'settings_json'              => $data['settings_json'] ?? [
-                    'debounce_seconds'    => $this->config->debounceSeconds(),
-                    'human_pause_minutes' => $this->config->humanPauseMinutes(),
-                ],
+                'settings_json'              => $this->normalizeChannelSettings(
+                    is_array($data['settings_json'] ?? null)
+                        ? $data['settings_json']
+                        : [
+                            'debounce_seconds'    => $this->config->debounceSeconds(),
+                            'human_pause_minutes' => $this->config->humanPauseMinutes(),
+                        ]
+                ),
                 'status'                     => $data['status'] ?? ChannelStatus::Active->value,
                 'created_by'                 => $userId,
                 'updated_by'                 => $userId,
@@ -322,7 +326,9 @@ class InboxChannelController extends Controller
             }
 
             if (array_key_exists('settings_json', $data) && is_array($data['settings_json'])) {
-                $updates['settings_json'] = array_merge($channel->settings_json ?? [], $data['settings_json']);
+                $updates['settings_json'] = $this->normalizeChannelSettings(
+                    array_merge($channel->settings_json ?? [], $data['settings_json'])
+                );
             }
 
             $channel->fill($updates)->save();
@@ -611,6 +617,21 @@ class InboxChannelController extends Controller
             'oauth_status'  => 'error',
             'oauth_message' => $message,
         ]));
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa các khóa text tùy chọn trong `settings_json` của kênh (trim khoảng trắng và chuyển chuỗi rỗng thành null).
+     * INPUT: array<string, mixed> $settings.
+     * OUTPUT: array<string, mixed>.
+     */
+    private function normalizeChannelSettings(array $settings): array
+    {
+        if (array_key_exists('ai_persona_name', $settings)) {
+            $personaName = trim((string) ($settings['ai_persona_name'] ?? ''));
+            $settings['ai_persona_name'] = $personaName !== '' ? $personaName : null;
+        }
+
+        return $settings;
     }
 
     /**

@@ -67,6 +67,7 @@ class StoreInboxChannelRequest extends FormRequest
             'default_visual_style_id'          => ['nullable', 'integer'],
             'status'                           => ['nullable', 'string', Rule::in(ChannelStatus::values())],
             'settings_json'                    => ['nullable', 'array'],
+            'settings_json.ai_persona_name'    => ['nullable', 'string', 'max:60'],
             'credentials'                      => ['nullable', 'array'],
             'credentials.page_access_token'    => ['nullable', 'string', 'max:2000'],
             'credentials.access_token'         => ['nullable', 'string', 'max:2000'],
@@ -91,8 +92,9 @@ class StoreInboxChannelRequest extends FormRequest
             'name.required'              => 'Vui lòng nhập tên kênh kết nối.',
             'code.regex'                 => 'Mã kênh chỉ được chứa chữ thường, số, dấu gạch ngang hoặc gạch dưới.',
             'code.unique'                => 'Mã kênh này đã tồn tại.',
-            'external_channel_id.unique' => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
-            'platform.in'   => 'Nền tảng kết nối không hợp lệ.',
+            'external_channel_id.unique'     => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
+            'platform.in'                    => 'Nền tảng kết nối không hợp lệ.',
+            'settings_json.ai_persona_name.max' => 'Tên xưng hô Trợ lý AI không được vượt quá 60 ký tự.',
         ];
     }
 }

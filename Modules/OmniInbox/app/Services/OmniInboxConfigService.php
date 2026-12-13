@@ -328,7 +328,18 @@ class OmniInboxConfigService
     }
 
     /**
-     * CHỨC NĂNG: Lấy lời chào mẫu cho lượt phản hồi đầu tiên (thay thế `{channel_name}` nếu có).
+     * CHỨC NĂNG: Lấy tên xưng hô riêng của Trợ lý AI cấu hình theo từng kênh (`settings_json.ai_persona_name`).
+     * INPUT: ?InboxChannel $channel. OUTPUT: ?string.
+     */
+    public function aiPersonaName(?InboxChannel $channel = null): ?string
+    {
+        $name = trim((string) data_get($channel?->settings_json, 'ai_persona_name', ''));
+
+        return $name !== '' ? $name : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy lời chào mẫu cho lượt phản hồi đầu tiên (thay thế `{channel_name}` và `{assistant_name}` nếu có).
      * INPUT: ?InboxChannel $channel. OUTPUT: ?string.
      */
     public function firstReplyGreeting(?InboxChannel $channel = null): ?string
@@ -343,7 +354,13 @@ class OmniInboxConfigService
             $channelName = 'Shop';
         }
 
-        return str_replace('{channel_name}', $channelName, $template);
+        $assistantName = $this->aiPersonaName($channel) ?? 'Trợ lý';
+
+        return str_replace(
+            ['{channel_name}', '{assistant_name}'],
+            [$channelName, $assistantName],
+            $template
+        );
     }
 
     /**
@@ -647,6 +664,11 @@ class OmniInboxConfigService
 
         $channelName = trim((string) ($channel->name ?? ''));
         if ($channelName !== '' && mb_stripos($content, '@' . $channelName, 0, 'UTF-8') !== false) {
+            return true;
+        }
+
+        $personaName = $this->aiPersonaName($channel);
+        if ($personaName !== null && mb_stripos($content, '@' . $personaName, 0, 'UTF-8') !== false) {
             return true;
         }
 

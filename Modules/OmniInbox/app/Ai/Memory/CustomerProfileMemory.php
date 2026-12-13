@@ -37,21 +37,30 @@ class CustomerProfileMemory
     {
         $isGroup = $conversation->thread_type === 'group';
         $contact = $conversation->contact;
-        $tz = app(OmniInboxConfigService::class)->displayTimezone();
+        $config = app(OmniInboxConfigService::class);
+        $tz = $config->displayTimezone();
         $nowLocal = now()->timezone($tz)->format('d/m/Y H:i');
+        $personaName = $config->aiPersonaName($channel);
 
         $infoLines = [
             '## 1. THÔNG TIN HỘI THOẠI & KHÁCH HÀNG',
             "- ID hội thoại OmniInbox: {$conversation->id}",
             "- Thời gian hiện tại hệ thống: {$nowLocal} ({$tz})",
             "- Kênh: {$channel->name} ({$channel->platform})",
+        ];
+
+        if ($personaName !== null) {
+            $infoLines[] = "- Tên xưng hô của bạn trên kênh này: {$personaName} (dùng tên này khi giới thiệu hoặc ký tên; luôn giữ đúng cặp đại từ xưng hô của WritingStyle như 'em {$personaName}' - 'anh/chị' hoặc 'mình {$personaName}' - 'bạn').";
+        }
+
+        $infoLines = array_merge($infoLines, [
             '- Loại hội thoại: ' . ($isGroup ? 'Nhóm chat 3 bên (Chủ shop + Trợ lý AI + Khách hàng)' : 'Chat trực tiếp 1-1'),
             '- Khách hàng: ' . ($contact?->display_name ?? 'Khách'),
             '- SĐT: ' . ($contact?->phone ?: 'Chưa có') . ' | Email: ' . ($contact?->email ?: 'Chưa có'),
             '- Địa chỉ: ' . ($contact?->address ?: 'Chưa có'),
             '- Ghi chú CRM: ' . ($contact?->notes ?: 'Không có'),
             '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ];
+        ]);
 
         return implode("\n", $infoLines);
     }

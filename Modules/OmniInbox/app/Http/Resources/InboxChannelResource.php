@@ -53,6 +53,8 @@ class InboxChannelResource extends JsonResource
             && ! empty($masked['imei'])
             && ! empty($masked['own_uid']);
 
+        $personaName = trim((string) data_get($this->settings_json, 'ai_persona_name', ''));
+
         return [
             'id'                         => $this->id,
             'code'                       => $this->code,
@@ -66,6 +68,7 @@ class InboxChannelResource extends JsonResource
             'external_channel_id'        => $this->external_channel_id,
             'app_id'                     => $appId,
             'name'                       => $this->name,
+            'ai_persona_name'            => $personaName !== '' ? $personaName : null,
             'avatar_url'                 => $this->avatar_url,
             'default_ai_mode'            => $this->default_ai_mode,
             'default_writing_profile_id' => $this->default_writing_profile_id,

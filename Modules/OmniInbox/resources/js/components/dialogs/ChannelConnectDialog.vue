@@ -85,6 +85,7 @@ const form = reactive({
   clear_oa_secret_key: false,
   verify_token: '',
   human_pause_minutes: 30,
+  ai_persona_name: '',
   ai_split_bubbles: true,
   zalo_settings: defaultZaloSettings(),
 })
@@ -222,6 +223,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = ''
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
+    form.ai_persona_name = props.channel.settings_json?.ai_persona_name || ''
     form.ai_split_bubbles = props.channel.settings_json?.ai_split_bubbles === undefined ? true : Boolean(props.channel.settings_json.ai_split_bubbles)
     form.zalo_settings = defaultZaloSettings(props.channel.settings_json || {})
   } else {
@@ -243,6 +245,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
+    form.ai_persona_name = ''
     form.ai_split_bubbles = true
     form.zalo_settings = defaultZaloSettings()
   }
@@ -358,6 +361,7 @@ async function handleSubmit() {
   const nextSettings = {
     ...(activeChannel.value?.settings_json || {}),
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
+    ai_persona_name: String(form.ai_persona_name || '').trim() || null,
     ai_split_bubbles: Boolean(form.ai_split_bubbles),
   }
 
@@ -714,6 +718,19 @@ async function handleSubmit() {
                 item-title="title"
                 item-value="value"
                 clearable
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <AppTextField
+                v-model="form.ai_persona_name"
+                label="Tên xưng hô Trợ lý AI trên kênh (tùy chọn)"
+                placeholder="Ví dụ: Hoa, Thảo Nhi, Trợ lý Xưởng In..."
+                hint="AI sẽ dùng tên này khi chào, giới thiệu hoặc ký tên trên kênh này (giữ nguyên đại từ của Writing Style); trong nhóm chat hỗ trợ gọi @Tên_này. Bỏ trống nếu không đặt tên riêng."
+                persistent-hint
+                clearable
+                :maxlength="60"
+                :error-messages="formErrors['settings_json.ai_persona_name']"
               />
             </VCol>
 

@@ -70,6 +70,7 @@ class UpdateInboxChannelRequest extends FormRequest
             'default_visual_style_id'          => ['sometimes', 'nullable', 'integer'],
             'status'                           => ['sometimes', 'string', Rule::in(ChannelStatus::values())],
             'settings_json'                    => ['sometimes', 'nullable', 'array'],
+            'settings_json.ai_persona_name'    => ['nullable', 'string', 'max:60'],
             'credentials'                      => ['sometimes', 'nullable', 'array'],
             'credentials.page_access_token'    => ['nullable', 'string', 'max:2000'],
             'credentials.access_token'         => ['nullable', 'string', 'max:2000'],
@@ -91,7 +92,8 @@ class UpdateInboxChannelRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'external_channel_id.unique' => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
+            'external_channel_id.unique'        => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
+            'settings_json.ai_persona_name.max' => 'Tên xưng hô Trợ lý AI không được vượt quá 60 ký tự.',
         ];
     }
 }

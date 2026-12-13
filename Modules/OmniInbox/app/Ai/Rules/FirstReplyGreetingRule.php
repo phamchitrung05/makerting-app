@@ -77,8 +77,13 @@ class FirstReplyGreetingRule implements AgentRuleContract
             return null;
         }
 
+        $personaName = $this->config->aiPersonaName($context->channel);
+        $personaHint = ($personaName !== null && mb_stripos($firstGreeting, $personaName, 0, 'UTF-8') === false)
+            ? " Đồng thời khéo léo giới thiệu tên xưng hô của bạn là \"{$personaName}\" (giữ đúng cặp đại từ của WritingStyle)."
+            : '';
+
         $body = $context->isFirstOutboundReply
-            ? "- Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\", sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
+            ? "- Đây là lượt phản hồi ĐẦU TIÊN của shop với khách hàng này (trước đó chưa có tin AI hay nhân viên trả lời): hãy mở đầu bằng cách diễn đạt tự nhiên, linh hoạt tương tự câu chào mẫu sau (tự điều chỉnh xưng hô và giọng điệu cho khớp với WritingStyle hiện tại, không rập khuôn từng chữ): \"{$firstGreeting}\".{$personaHint} Sau đó trả lời thẳng vào nội dung khách hỏi trong cùng 1 tin nhắn."
             : '- Hội thoại này đã có phản hồi trước đó từ shop, hãy trả lời tiếp mạch tự nhiên và không lặp lại lời chào giới thiệu bản thân.';
 
         return "### Quy tắc câu chào mở đầu\n{$body}";
