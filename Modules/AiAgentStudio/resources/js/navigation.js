@@ -31,6 +31,16 @@ export default [
     to: 'admin-ai-agent-studio-knowledge',
   },
   {
+    title: 'Skill',
+    icon: { icon: 'tabler-sparkles' },
+    to: 'admin-ai-agent-studio-skills',
+  },
+  {
+    title: 'Tool',
+    icon: { icon: 'tabler-tools' },
+    to: 'admin-ai-agent-studio-tools',
+  },
+  {
     title: 'Sandbox Test',
     icon: { icon: 'tabler-flask' },
     to: 'admin-ai-agent-studio-sandbox',
