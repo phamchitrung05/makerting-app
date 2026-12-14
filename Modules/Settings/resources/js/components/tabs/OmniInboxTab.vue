@@ -349,9 +349,9 @@ defineExpose({ saveSettings })
                     label="Số tin ngữ cảnh AI"
                     type="number"
                     min="5"
-                    max="50"
+                    max="500"
                     :error-messages="errors.max_history_messages"
-                    hint="5–50 tin gần nhất."
+                    hint="5–500 tin gần nhất."
                     persistent-hint
                   />
                 </VCol>

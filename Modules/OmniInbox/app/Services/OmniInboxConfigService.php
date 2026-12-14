@@ -156,12 +156,12 @@ class OmniInboxConfigService
     }
 
     /**
-     * CHỨC NĂNG: Lấy số tin nhắn gần nhất đưa vào ngữ cảnh AI (5..50 tin, mặc định 15).
+     * CHỨC NĂNG: Lấy số tin nhắn gần nhất đưa vào ngữ cảnh AI (5..500 tin, mặc định 15).
      * INPUT: không. OUTPUT: int.
      */
     public function maxHistoryMessages(): int
     {
-        return max(5, min(50, (int) ($this->globalDefaults()['max_history_messages'] ?? 15)));
+        return max(5, min(500, (int) ($this->globalDefaults()['max_history_messages'] ?? 15)));
     }
 
     /**

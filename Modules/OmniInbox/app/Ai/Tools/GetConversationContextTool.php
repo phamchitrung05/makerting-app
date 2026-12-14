@@ -3,11 +3,13 @@
 namespace Modules\OmniInbox\Ai\Tools;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Builder;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Stringable;
 
@@ -69,7 +71,7 @@ class GetConversationContextTool implements StudioToolContract
      */
     public function description(): string
     {
-        return 'Đọc thông tin khách hàng (tên, SĐT, ghi chú), kênh chat, nhãn phân loại, context_json và N tin nhắn gần nhất của cuộc hội thoại OmniInbox.';
+        return 'Đọc thông tin khách hàng (tên, SĐT, ghi chú), kênh chat, nhãn phân loại, context_json và tin nhắn của cuộc hội thoại OmniInbox (hỗ trợ lấy N tin cuối tới 200 tin, truy xuất đích danh theo message_ids hoặc tìm kiếm theo keyword).';
     }
 
     /**
@@ -122,8 +124,13 @@ class GetConversationContextTool implements StudioToolContract
                         ->description('ID cuộc hội thoại cần đọc (bỏ trống sẽ lấy đúng hội thoại hiện tại đang xử lý).'),
                     'limit' => $schema->integer()
                         ->min(1)
-                        ->max(50)
-                        ->description('Số lượng tin nhắn gần nhất cần lấy.'),
+                        ->max(200)
+                        ->description('Số lượng tin nhắn gần nhất (hoặc tối đa khi tìm theo keyword) cần lấy, tối đa 200.'),
+                    'message_ids' => $schema->array()
+                        ->items($schema->integer()->min(1))
+                        ->description('Danh sách ID tin nhắn cũ cần đọc đích danh (ví dụ [527] khi thấy "(trả lời tin #527)" ngoài cửa sổ hiện tại).'),
+                    'keyword' => $schema->string()
+                        ->description('Từ khóa cần tìm kiếm trong toàn bộ lịch sử tin nhắn & mô tả ảnh của hội thoại (vd: "giá ly", "8x6").'),
                 ];
             }
         };
@@ -169,24 +176,64 @@ class GetConversationContextTool implements StudioToolContract
         }
 
         $defaultLimit = app(OmniInboxConfigService::class)->maxHistoryMessages();
-        $limit = max(1, min(50, (int) ($args['limit'] ?? $defaultLimit)));
+        $limit = max(1, min(200, (int) ($args['limit'] ?? $defaultLimit)));
+        $requestedIds = $this->normalizeMessageIds($args['message_ids'] ?? null);
+        $keyword = trim((string) ($args['keyword'] ?? ''));
 
-        $messages = $conversation->messages()
-            ->reorder()
-            ->orderByDesc('id')
-            ->limit($limit)
-            ->get()
-            ->reverse()
+        if ($requestedIds !== []) {
+            $fetched = $conversation->messages()
+                ->reorder()
+                ->whereIn('id', $requestedIds)
+                ->orderBy('id')
+                ->get();
+        } elseif ($keyword !== '') {
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $keyword);
+            $like = "%{$escaped}%";
+            $fetched = $conversation->messages()
+                ->reorder()
+                ->where(static function (Builder $q) use ($like): void {
+                    $q->where('content', 'like', $like)
+                        ->orWhere('attachments_json', 'like', $like);
+                })
+                ->orderByDesc('id')
+                ->limit($limit)
+                ->get()
+                ->reverse()
+                ->values();
+        } else {
+            $fetched = $conversation->messages()
+                ->reorder()
+                ->orderByDesc('id')
+                ->limit($limit)
+                ->get()
+                ->reverse()
+                ->values();
+        }
+
+        $presentIds = $fetched->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+        $missingReplyIds = $fetched->pluck('reply_to_message_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->reject(static fn (int $id): bool => in_array($id, $presentIds, true))
             ->values()
-            ->map(static fn ($m): array => [
-                'id'          => $m->id,
-                'direction'   => $m->direction,
-                'sender_type' => $m->sender_type,
-                'type'        => $m->message_type,
-                'content'     => $m->content,
-                'attachments' => $m->attachments_json ?? [],
-                'sent_at'     => $m->sent_at?->toIso8601String(),
-            ])->all();
+            ->all();
+
+        $quotedRows = $missingReplyIds !== []
+            ? InboxMessage::query()
+                ->where('conversation_id', $conversation->id)
+                ->whereIn('id', $missingReplyIds)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (InboxMessage $m): array => $this->formatMessageRow($m))
+                ->values()
+                ->all()
+            : [];
+
+        $messages = $fetched
+            ->map(fn (InboxMessage $m): array => $this->formatMessageRow($m))
+            ->values()
+            ->all();
 
         return $this->encodeJson([
             'ok'           => true,
@@ -211,10 +258,53 @@ class GetConversationContextTool implements StudioToolContract
                     'address'      => $conversation->contact?->address,
                     'notes'        => $conversation->contact?->notes,
                 ],
-                'tags'     => $conversation->tags->pluck('name')->values()->all(),
-                'messages' => $messages,
+                'tags'            => $conversation->tags->pluck('name')->values()->all(),
+                'messages'        => $messages,
+                'quoted_messages' => $quotedRows,
             ],
         ]);
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa danh sách ID tin nhắn cần tra cứu đích danh (tối đa 20 ID).
+     *
+     * @return list<int>
+     */
+    protected function normalizeMessageIds(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = array_map('trim', explode(',', $raw));
+        }
+
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $ids = array_values(array_unique(array_filter(
+            array_map(static fn ($item): int => is_numeric($item) ? (int) $item : 0, $raw),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        return array_slice($ids, 0, 20);
+    }
+
+    /**
+     * CHỨC NĂNG: Định dạng 1 tin nhắn trả về JSON cho LLM (kèm `reply_to_message_id`).
+     *
+     * @return array<string, mixed>
+     */
+    protected function formatMessageRow(InboxMessage $m): array
+    {
+        return [
+            'id'                  => $m->id,
+            'direction'           => $m->direction,
+            'sender_type'         => $m->sender_type,
+            'type'                => $m->message_type,
+            'reply_to_message_id' => $m->reply_to_message_id,
+            'content'             => $m->content,
+            'attachments'         => $m->attachments_json ?? [],
+            'sent_at'             => $m->sent_at?->toIso8601String(),
+        ];
     }
 
     /**

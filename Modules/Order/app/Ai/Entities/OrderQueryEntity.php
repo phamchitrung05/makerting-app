@@ -202,6 +202,8 @@ class OrderQueryEntity implements QueryableEntityContract
             if ($customerId > 0) {
                 $query->where('customer_id', $customerId);
             }
+
+            $this->applyExtraFilters($query, $request);
         }
 
         $this->applySort($query, $request->sort);
@@ -243,7 +245,7 @@ class OrderQueryEntity implements QueryableEntityContract
         $statusEnum = $order->statusEnum();
         $payEnum = $order->paymentStatusEnum();
 
-        $all = [
+        $all = array_merge([
             'id'                   => (int) $order->id,
             'order_code'           => $order->order_code,
             'customer_id'          => $order->customer_id,
@@ -267,7 +269,7 @@ class OrderQueryEntity implements QueryableEntityContract
             'completed_at'         => $order->completed_at?->toIso8601String(),
             'note'                 => $order->note,
             'created_at'           => $order->created_at?->toIso8601String(),
-        ];
+        ], $this->extraRowFields($order));
 
         $row = [];
         foreach ($all as $key => $val) {
@@ -292,5 +294,25 @@ class OrderQueryEntity implements QueryableEntityContract
         }
 
         return $row;
+    }
+
+    /**
+     * CHỨC NĂNG: Hook cho lớp con bổ sung bộ lọc nâng cao mà không nhân đôi truy vấn nền.
+     * INPUT: Builder $query, QueryEntityRequestDto $request. OUTPUT: void.
+     */
+    protected function applyExtraFilters(Builder $query, QueryEntityRequestDto $request): void
+    {
+        // Lớp `OrderQueryEntity` chuẩn chỉ áp dụng bộ lọc công khai an toàn.
+    }
+
+    /**
+     * CHỨC NĂNG: Hook cho lớp con bổ sung các trường nội bộ (chỉ dùng cho thực thể quản trị).
+     * INPUT: Order $order. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    protected function extraRowFields(Order $order): array
+    {
+        return [];
     }
 }

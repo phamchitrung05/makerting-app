@@ -3,11 +3,13 @@
 namespace Modules\OmniInbox\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Ai\Memory\CustomerProfileMemory;
+use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\InboxPlatform;
@@ -288,5 +290,116 @@ class OmniInboxAiMemoryTest extends TestCase
         $this->assertStringContainsString('(Asia/Ho_Chi_Minh)', $prompt);
         $this->assertStringContainsString('[12/12 11:48] Nhân viên: Em gửi bản thiết kế logo mới ạ', $prompt);
         $this->assertStringNotContainsString('[12/12 04:48]', $prompt);
+    }
+
+    public function test_window_memory_and_context_tool_resolve_out_of_window_quoted_messages_and_support_500_limit(): void
+    {
+        $this->artisan('migrate', ['--path' => 'Modules/OmniInbox/database/settings', '--realpath' => true]);
+
+        /** @var \Modules\OmniInbox\Settings\OmniInboxSettings $settings */
+        $settings = app(\Modules\OmniInbox\Settings\OmniInboxSettings::class);
+        $settings->max_history_messages = 500;
+        $settings->save();
+        $this->assertSame(500, app(\Modules\OmniInbox\Services\OmniInboxConfigService::class)->maxHistoryMessages());
+
+        // Kiểm tra với cửa sổ 15 tin để tái hiện ca Lê Tiến (tin #527 nằm xa ngoài cửa sổ 15 tin).
+        $settings->max_history_messages = 15;
+        $settings->save();
+
+        ['conversation' => $conv] = $this->seedConversation();
+        ['conversation' => $otherConv] = $this->seedConversation();
+
+        $oldQuoteMsg = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Outbound->value,
+            'sender_type'     => MessageSenderType::AiAuto->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => '1000 ly + nắp 1.650k, 1000 tem 8x6cm 640k => tổng 2.290k',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => now()->subHours(3),
+        ]);
+
+        $foreignSecretMsg = InboxMessage::query()->create([
+            'conversation_id' => $otherConv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'TIN MẬT HỘI THOẠI KHÁC KHÔNG ĐƯỢC LỘ',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => now()->subHours(2),
+        ]);
+
+        // Tạo 18 tin chen giữa để đẩy $oldQuoteMsg ra khỏi cửa sổ 15 tin.
+        for ($i = 1; $i <= 18; $i++) {
+            InboxMessage::query()->create([
+                'conversation_id' => $conv->id,
+                'direction'       => MessageDirection::Inbound->value,
+                'sender_type'     => MessageSenderType::Customer->value,
+                'message_type'    => MessageType::Text->value,
+                'content'         => "Tin trao đổi phụ #{$i}",
+                'delivery_status' => MessageDeliveryStatus::Sent->value,
+                'sent_at'         => now()->subMinutes(40 - $i),
+            ]);
+        }
+
+        // Chủ shop reply quote tin $oldQuoteMsg + thử 1 tin trỏ nhầm sang hội thoại khác.
+        InboxMessage::query()->create([
+            'conversation_id'       => $conv->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'reply_to_message_id'   => $oldQuoteMsg->id,
+            'content'               => 'Giá ly + tem đây nè Hoa',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'delivery_status'       => MessageDeliveryStatus::Sent->value,
+            'sent_at'               => now()->subMinute(),
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'     => $conv->id,
+            'direction'           => MessageDirection::Inbound->value,
+            'sender_type'         => MessageSenderType::Customer->value,
+            'message_type'        => MessageType::Text->value,
+            'reply_to_message_id' => $foreignSecretMsg->id,
+            'content'             => 'Test reply cross conv',
+            'delivery_status'     => MessageDeliveryStatus::Sent->value,
+            'sent_at'             => now(),
+        ]);
+
+        /** @var ConversationWindowMemory $windowMemory */
+        $windowMemory = app(ConversationWindowMemory::class);
+        $bundle = $windowMemory->resolve($conv);
+        $this->assertCount(1, $bundle['quoted']);
+        $this->assertSame($oldQuoteMsg->id, $bundle['quoted'][0]->id);
+
+        $section = $windowMemory->formatSection($conv, $bundle);
+        $this->assertStringContainsString('[TIN GỐC ĐƯỢC TRÍCH DẪN (REPLY/QUOTE) NGOÀI CỬA SỔ]', $section);
+        $this->assertStringContainsString("1000 ly + nắp 1.650k, 1000 tem 8x6cm 640k => tổng 2.290k", $section);
+        $this->assertStringContainsString("(trả lời tin #{$oldQuoteMsg->id}: \"1000 ly + nắp 1.650k", $section);
+        $this->assertStringNotContainsString('TIN MẬT HỘI THOẠI KHÁC', $section);
+
+        /** @var GetConversationContextTool $contextTool */
+        $contextTool = app(GetConversationContextTool::class);
+        $ctx = new AgentExecutionContext(variables: ['inbox_conversation_id' => $conv->id]);
+
+        // 1. Gọi mặc định không truyền id -> vẫn tự kèm quoted_messages chứa $oldQuoteMsg.
+        $defaultPayload = json_decode($contextTool->execute(['limit' => 5], $ctx), true);
+        $this->assertTrue($defaultPayload['ok']);
+        $this->assertCount(1, $defaultPayload['conversation']['quoted_messages']);
+        $this->assertSame($oldQuoteMsg->id, $defaultPayload['conversation']['quoted_messages'][0]['id']);
+
+        // 2. Tra đích danh theo message_ids (không lọt tin hội thoại khác).
+        $byIdsPayload = json_decode($contextTool->execute([
+            'message_ids' => [$oldQuoteMsg->id, $foreignSecretMsg->id],
+        ], $ctx), true);
+        $this->assertCount(1, $byIdsPayload['conversation']['messages']);
+        $this->assertSame($oldQuoteMsg->id, $byIdsPayload['conversation']['messages'][0]['id']);
+
+        // 3. Tìm kiếm theo keyword trong toàn bộ lịch sử.
+        $kwPayload = json_decode($contextTool->execute([
+            'keyword' => '2.290k',
+        ], $ctx), true);
+        $this->assertCount(1, $kwPayload['conversation']['messages']);
+        $this->assertSame($oldQuoteMsg->id, $kwPayload['conversation']['messages'][0]['id']);
     }
 }

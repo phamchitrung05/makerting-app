@@ -5,6 +5,7 @@ namespace Modules\Order\Register;
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Order\Ai\Entities\OrderManagementQueryEntity;
 use Modules\Order\Ai\Entities\OrderQueryEntity;
 
 /**
@@ -17,8 +18,9 @@ class RegisterAiStudio implements ModuleRegistrarContract
     public function register(Container $app): void
     {
         if ($app->bound(QueryableEntityRegistryContract::class)) {
-            $app->make(QueryableEntityRegistryContract::class)
-                ->register(new OrderQueryEntity());
+            $registry = $app->make(QueryableEntityRegistryContract::class);
+            $registry->register(new OrderQueryEntity());
+            $registry->register(new OrderManagementQueryEntity());
         }
     }
 }

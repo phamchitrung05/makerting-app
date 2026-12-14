@@ -3,6 +3,7 @@
 namespace Modules\OmniInbox\Ai\Memory;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
@@ -59,6 +60,26 @@ class ConversationWindowMemory
             ->reverse()
             ->values();
 
+        // Nạp bổ sung các tin nhắn gốc được Reply/Quote nằm ngoài cửa sổ lịch sử (cùng hội thoại)
+        // để AI không bị "mù" bảng giá/ảnh khi chủ shop hoặc khách trích dẫn tin cũ.
+        $inWindowIds = $messages->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+        $missingReplyIds = $messages->pluck('reply_to_message_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->reject(static fn (int $id): bool => in_array($id, $inWindowIds, true))
+            ->values()
+            ->all();
+
+        $quotedMessages = $missingReplyIds !== []
+            ? InboxMessage::query()
+                ->where('conversation_id', $conversation->id)
+                ->whereIn('id', $missingReplyIds)
+                ->orderBy('id')
+                ->get()
+                ->values()
+            : collect();
+
         $checkpointId = $this->seenWatermark->resolveEffectiveCheckpointId($conversation);
 
         if ($checkpointId !== null) {
@@ -76,6 +97,7 @@ class ConversationWindowMemory
             'seen'   => $seen,
             'unseen' => $unseen,
             'all'    => $messages,
+            'quoted' => $quotedMessages,
             'meta'   => [
                 'checkpoint_message_id'  => $checkpointId,
                 'window_from_message_id' => $firstUnseen?->id !== null ? (int) $firstUnseen->id : null,
@@ -85,6 +107,7 @@ class ConversationWindowMemory
                 'delta_messages_count'   => $unseen->count(),
                 'customer_delta_count'   => $unseen->where('direction', MessageDirection::Inbound->value)->count(),
                 'ai_delta_count'         => $unseen->where('sender_type', MessageSenderType::AiAuto->value)->count(),
+                'quoted_out_of_window'   => $quotedMessages->count(),
             ],
         ];
     }
@@ -104,18 +127,27 @@ class ConversationWindowMemory
     {
         $seenMessages = $windowBundle['seen'];
         $unseenMessages = $windowBundle['unseen'];
+        $quotedMessages = $windowBundle['quoted'] ?? collect();
         $windowMeta = $windowBundle['meta'];
         $isGroup = $conversation->thread_type === 'group';
         $tz = $this->config->displayTimezone();
+        $quotedLookup = $seenMessages->concat($unseenMessages)->concat($quotedMessages)->keyBy('id');
 
         $transcriptLines = ["## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY (MÚI GIỜ {$tz}, PHÂN VÙNG THEO MỐC ĐÃ XEM CỦA NHÂN VIÊN)"];
         if ($seenMessages->isEmpty() && $unseenMessages->isEmpty()) {
             $transcriptLines[] = '(Chưa có tin nhắn nào)';
         } else {
+            if ($quotedMessages->isNotEmpty()) {
+                $transcriptLines[] = '### [TIN GỐC ĐƯỢC TRÍCH DẪN (REPLY/QUOTE) NGOÀI CỬA SỔ]';
+                foreach ($quotedMessages as $qm) {
+                    $transcriptLines[] = $this->formatTranscriptLine($qm, $isGroup, $tz, includeMessageIds: true, quotedLookup: $quotedLookup);
+                }
+            }
+
             if ($seenMessages->isNotEmpty()) {
                 $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
                 foreach ($seenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds, $quotedLookup);
                 }
             }
 
@@ -125,7 +157,7 @@ class ConversationWindowMemory
                 $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
                 $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
                 foreach ($unseenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds, $quotedLookup);
                 }
             } else {
                 $seenAtLabel = $conversation->staff_last_seen_at
@@ -147,6 +179,7 @@ class ConversationWindowMemory
         bool $isGroup = false,
         ?string $timezone = null,
         bool $includeMessageIds = false,
+        ?Collection $quotedLookup = null,
     ): string
     {
         $tz = $timezone ?? $this->config->displayTimezone();
@@ -177,7 +210,18 @@ class ConversationWindowMemory
 
         $replyHint = '';
         if ($m->reply_to_message_id) {
-            $replyHint = " (trả lời tin #{$m->reply_to_message_id})";
+            $quotedMsg = $quotedLookup?->get((int) $m->reply_to_message_id);
+            if ($quotedMsg instanceof InboxMessage) {
+                $quotedText = trim((string) $quotedMsg->content);
+                $quotedAtt = $this->summarizeAttachments($quotedMsg);
+                $combinedQuote = trim($quotedText . ($quotedAtt !== '' ? " {$quotedAtt}" : ''));
+                $compactQuote = Str::limit((string) preg_replace('/\s+/u', ' ', $combinedQuote), 140, '...');
+                $replyHint = $compactQuote !== ''
+                    ? " (trả lời tin #{$m->reply_to_message_id}: \"{$compactQuote}\")"
+                    : " (trả lời tin #{$m->reply_to_message_id})";
+            } else {
+                $replyHint = " (trả lời tin #{$m->reply_to_message_id})";
+            }
         }
 
         $header = ($includeMessageIds && $m->id)

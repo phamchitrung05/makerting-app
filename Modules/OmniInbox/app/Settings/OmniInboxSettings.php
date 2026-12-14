@@ -196,7 +196,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'reply_quote_instructions'            => ['nullable', 'string', 'max:2000'],
             'debounce_seconds'                    => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],
             'human_pause_minutes'        => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
-            'max_history_messages'       => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],
+            'max_history_messages'       => ['sometimes', 'required', 'integer', 'min:5', 'max:500'],
             'ai_auto_generate_image'     => ['sometimes', 'required', 'boolean'],
             'rate_limit_per_min'              => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
             'escalate_notify_enabled'         => ['sometimes', 'required', 'boolean'],

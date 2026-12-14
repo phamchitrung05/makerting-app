@@ -177,8 +177,12 @@ class ConversationAiOrchestrator
         $presetCode = $this->config->agentPresetKey($channel);
 
         $windowBundle = $this->resolveOfflineWindow($conversation);
-        // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích và cache vào `attachments_json`.
-        app(InboundImageVisionService::class)->enrichMessages($windowBundle['all']);
+        // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích (bao gồm cả ảnh gốc được Reply/Quote ngoài cửa sổ) và cache vào `attachments_json`.
+        $visionCandidates = $windowBundle['all']
+            ->merge($windowBundle['quoted'] ?? collect())
+            ->unique('id')
+            ->values();
+        app(InboundImageVisionService::class)->enrichMessages($visionCandidates);
 
         // Mốc kiểm tra A2.1 (sau Vision, trước LLM): nếu khách vừa nhắn thêm hoặc chủ shop vừa vào chat -> dừng sớm tiết kiệm 100% token LLM.
         if ($this->config->doubleCheckAfterLlm()) {
