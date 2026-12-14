@@ -9,6 +9,9 @@ use Modules\Core\Http\Responses\BaseResponse;
 use Modules\OmniInbox\Ai\Learning\ApprovedQaRepository;
 use Modules\OmniInbox\Ai\Learning\ConversationLearningService;
 use Modules\OmniInbox\Enums\QaExampleSourceType;
+use Modules\OmniInbox\Http\Requests\DistillQaConversationRequest;
+use Modules\OmniInbox\Http\Requests\StoreQaExampleRequest;
+use Modules\OmniInbox\Http\Requests\UpdateQaExampleRequest;
 use Modules\OmniInbox\Http\Resources\InboxQaExampleResource;
 use Modules\OmniInbox\Models\InboxConversation;
 
@@ -60,11 +63,9 @@ class QaExampleController extends Controller
     /**
      * CHỨC NĂNG: Kích hoạt nút "Lọc bài học ngay" cho hội thoại đang mở (đẩy vào hàng đợi TaskCenter).
      */
-    public function distillConversation(Request $request, InboxConversation $conversation): JsonResponse
+    public function distillConversation(DistillQaConversationRequest $request, InboxConversation $conversation): JsonResponse
     {
-        $validated = $request->validate([
-            'only_new' => ['sometimes', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $forceFullWindow = ! ((bool) ($validated['only_new'] ?? false));
 
@@ -93,17 +94,9 @@ class QaExampleController extends Controller
     /**
      * CHỨC NĂNG: Lưu thủ công 1 mẫu Q&A từ hội thoại đang mở vào Kho Tri thức chung (ẩn danh PII).
      */
-    public function storeForConversation(Request $request, InboxConversation $conversation): JsonResponse
+    public function storeForConversation(StoreQaExampleRequest $request, InboxConversation $conversation): JsonResponse
     {
-        $validated = $request->validate([
-            'customer_question' => ['required', 'string', 'max:2000'],
-            'staff_answer'      => ['required', 'string', 'max:4000'],
-            'category'          => ['nullable', 'string', 'max:80'],
-            'tags'              => ['nullable', 'array', 'max:10'],
-            'tags.*'            => ['string', 'max:60'],
-            'source_message_id' => ['nullable', 'integer', 'min:1'],
-            'is_approved'       => ['sometimes', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $conversation->loadMissing('contact');
         $isApproved = array_key_exists('is_approved', $validated)
@@ -133,21 +126,14 @@ class QaExampleController extends Controller
     /**
      * CHỨC NĂNG: Chỉnh sửa nhanh nội dung câu hỏi, câu trả lời, chủ đề hoặc tags của mục tri thức.
      */
-    public function update(Request $request, int $qaExample): JsonResponse
+    public function update(UpdateQaExampleRequest $request, int $qaExample): JsonResponse
     {
         $target = $this->repository->findKnowledgeOrExample($qaExample);
         if ($target === null) {
             return BaseResponse::error('Không tìm thấy mẫu Q&A.', 404);
         }
 
-        $validated = $request->validate([
-            'customer_question' => ['sometimes', 'required', 'string', 'max:2000'],
-            'staff_answer'      => ['sometimes', 'required', 'string', 'max:4000'],
-            'category'          => ['nullable', 'string', 'max:80'],
-            'tags'              => ['nullable', 'array', 'max:10'],
-            'tags.*'            => ['string', 'max:60'],
-            'is_approved'       => ['sometimes', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $updated = $this->repository->updateKnowledgeTarget($target, $validated, $userId);

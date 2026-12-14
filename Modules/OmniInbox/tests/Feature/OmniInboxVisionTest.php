@@ -259,22 +259,7 @@ class OmniInboxVisionTest extends TestCase
      */
     public function test_bulk_outbound_photo_album_analyzes_only_representative_while_small_batch_reads_all(): void
     {
-        $provider = AiProvider::query()->create([
-            'key'             => 'vision-album-provider',
-            'name'            => 'Vision Album Provider',
-            'driver'          => 'openai',
-            'base_url'        => 'https://api.example.test/v1',
-            'default_timeout' => 30,
-            'is_enabled'      => true,
-        ]);
-
-        $visionModel = AiModel::query()->create([
-            'provider_id'     => $provider->id,
-            'remote_model_id' => 'gpt-vision-fast',
-            'display_name'    => 'GPT Vision Fast',
-            'capabilities'    => [AiModel::CAP_TEXT, AiModel::CAP_VISION],
-            'is_enabled'      => true,
-        ]);
+        ['visionModel' => $visionModel] = $this->seedAiModels();
 
         $settings = app(OmniInboxSettings::class);
         $settings->vision_ai_model_id = $visionModel->id;
@@ -337,12 +322,12 @@ class OmniInboxVisionTest extends TestCase
         $fetcher = $this->mock(SafeRemoteFetcherContract::class);
         $fetcher->shouldReceive('fetch')
             ->times(3)
-            ->andReturn(new SafeFetchResultDto(
+            ->andReturn(new RemoteFetchResultDto(
                 status: 200,
                 body: $pngBinary,
-                contentType: 'image/png',
+                headers: ['content-type' => 'image/png'],
                 finalUrl: 'https://cdn.example.test/ok.png',
-                bytes: strlen($pngBinary),
+                contentType: 'image/png',
             ));
 
         $gateway = $this->mock(CoreAiGatewayContract::class);
@@ -351,8 +336,8 @@ class OmniInboxVisionTest extends TestCase
             ->andReturn(new AiStructuredResponse(
                 text: '{"summary":"Ảnh mẫu thực tế ly nhựa in logo."}',
                 data: ['summary' => 'Ảnh mẫu thực tế ly nhựa in logo.'],
-                providerKey: 'vision-album-provider',
-                modelId: 'gpt-vision-fast',
+                providerKey: 'vision-provider',
+                remoteModelId: 'gpt-6.2-astra',
             ));
 
         $visionService = app(InboundImageVisionService::class);

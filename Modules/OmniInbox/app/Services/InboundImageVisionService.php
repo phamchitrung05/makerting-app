@@ -13,6 +13,7 @@ use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Vision\VisionBulkAlbumFilter;
 use Throwable;
 
 /**
@@ -62,12 +63,17 @@ class InboundImageVisionService
         'image/gif',
     ];
 
+    protected readonly VisionBulkAlbumFilter $albumFilter;
+
     public function __construct(
         protected readonly CoreAiGatewayContract $gateway,
         protected readonly ModelResolver $modelResolver,
         protected readonly OmniInboxConfigService $config,
         protected readonly SafeRemoteFetcherContract $fetcher,
-    ) {}
+        ?VisionBulkAlbumFilter $albumFilter = null,
+    ) {
+        $this->albumFilter = $albumFilter ?? new VisionBulkAlbumFilter();
+    }
 
     /**
      * =====================================================================
@@ -197,100 +203,11 @@ class InboundImageVisionService
      */
     protected function markBulkOutboundAlbumSkips(Collection $messages): void
     {
-        $minImages = $this->config->visionBulkAlbumMinImages();
-        if ($minImages <= 0) {
-            return;
-        }
-        $gapSeconds = $this->config->visionBulkAlbumGapSeconds();
-
-        $entries = [];
-        foreach ($messages as $message) {
-            if (! $message instanceof InboxMessage || $message->direction !== MessageDirection::Outbound->value) {
-                continue;
-            }
-
-            $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
-            if ($attachments === []) {
-                continue;
-            }
-
-            $ts = ($message->sent_at ?? $message->created_at)?->getTimestamp() ?? 0;
-            foreach ($attachments as $index => $att) {
-                if (! is_array($att) || ! $this->isAnalyzableImageAttachment($message, $att)) {
-                    continue;
-                }
-
-                $entries[] = [
-                    'message'  => $message,
-                    'index'    => $index,
-                    'ts'       => $ts,
-                    'analyzed' => trim((string) ($att['ai_vision_summary'] ?? '')) !== '',
-                    'skipped'  => trim((string) ($att['ai_vision_skipped'] ?? '')) !== '',
-                ];
-            }
-        }
-
-        if (count($entries) < $minImages) {
-            return;
-        }
-
-        // Gom các ảnh outbound liên tiếp nhau trong khoảng cách <= `$gapSeconds` giây thành từng cụm album.
-        $clusters = [];
-        $currentCluster = [$entries[0]];
-        for ($i = 1, $total = count($entries); $i < $total; $i++) {
-            $prevTs = $entries[$i - 1]['ts'];
-            $curTs = $entries[$i]['ts'];
-            $gap = abs($curTs - $prevTs);
-
-            if ($gap <= $gapSeconds) {
-                $currentCluster[] = $entries[$i];
-            } else {
-                $clusters[] = $currentCluster;
-                $currentCluster = [$entries[$i]];
-            }
-        }
-        $clusters[] = $currentCluster;
-
-        $dirtyMessages = [];
-        foreach ($clusters as $cluster) {
-            if (count($cluster) < $minImages) {
-                continue;
-            }
-
-            // Nếu đã có ít nhất 1 ảnh trong chùm được đọc Vision thì bỏ qua toàn bộ phần dư còn lại;
-            // nếu chưa có ảnh nào được đọc, giữ lại ảnh cuối cùng (mới nhất trong chùm) làm ảnh đại diện.
-            $hasAnalyzed = false;
-            foreach ($cluster as $item) {
-                if ($item['analyzed']) {
-                    $hasAnalyzed = true;
-                    break;
-                }
-            }
-
-            $representativeKey = $hasAnalyzed ? null : (count($cluster) - 1);
-
-            foreach ($cluster as $idxInCluster => $item) {
-                if ($item['analyzed'] || $item['skipped'] || $idxInCluster === $representativeKey) {
-                    continue;
-                }
-
-                /** @var InboxMessage $msg */
-                $msg = $item['message'];
-                $attIdx = $item['index'];
-                $attachments = is_array($msg->attachments_json) ? $msg->attachments_json : [];
-                if (! isset($attachments[$attIdx]) || ! is_array($attachments[$attIdx])) {
-                    continue;
-                }
-
-                $attachments[$attIdx]['ai_vision_skipped'] = 'bulk_album';
-                $msg->forceFill(['attachments_json' => $attachments]);
-                $dirtyMessages[$msg->id] = $msg;
-            }
-        }
-
-        foreach ($dirtyMessages as $msg) {
-            $msg->save();
-        }
+        $this->albumFilter->markBulkOutboundAlbumSkips(
+            $messages,
+            $this->config->visionBulkAlbumMinImages(),
+            $this->config->visionBulkAlbumGapSeconds(),
+        );
     }
 
     /**
@@ -330,53 +247,13 @@ class InboundImageVisionService
      */
     protected function isAnalyzableImageAttachment(InboxMessage $message, array $att): bool
     {
-        $type = strtolower(trim((string) ($att['type'] ?? '')));
-
-        // Bỏ qua Sticker biểu cảm.
-        if (
-            $type === MessageType::Sticker->value
-            || ! empty($att['sticker_id'])
-            || $message->message_type === MessageType::Sticker->value
-        ) {
-            return false;
-        }
-
-        // Bỏ qua Danh thiếp liên hệ Zalo.
-        $attUrl = strtolower(trim((string) ($att['url'] ?? '')));
-        if ($type === 'contact_card' || $attUrl === 'https://zaloapp.com') {
-            return false;
-        }
-
-        $isImage = $type === MessageType::Image->value
-            || $type === 'gif'
-            || ($type === '' && $message->message_type === MessageType::Image->value);
-
-        if (! $isImage) {
-            return false;
-        }
-
-        if (! empty($att['media_asset_id']) && is_numeric($att['media_asset_id'])) {
-            return true;
-        }
-
-        return $this->extractRemoteImageUrl($att) !== null;
+        return $this->albumFilter->isAnalyzableImageAttachment($message, $att);
     }
 
-    /**
-     * CHỨC NĂNG: Trích xuất URL ảnh hợp lệ (`http://` hoặc `https://`) từ attachment.
-     *
-     * @param  array<string, mixed>  $att
-     */
+    /** @param  array<string, mixed>  $att */
     protected function extractRemoteImageUrl(array $att): ?string
     {
-        foreach (['url', 'preview_url', 'thumb'] as $key) {
-            $url = trim((string) ($att[$key] ?? ''));
-            if ($url !== '' && preg_match('#^https?://#i', $url) === 1) {
-                return $url;
-            }
-        }
-
-        return null;
+        return $this->albumFilter->extractRemoteImageUrl($att);
     }
 
     /**

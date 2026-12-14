@@ -76,6 +76,28 @@ class ZaloPersonalDriverTest extends TestCase
     }
 
     /**
+     * CHỨC NĂNG: Tạo fixture kênh Zalo Cá nhân dùng chung trong test.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    private function createZaloPersonalChannel(array $overrides = []): InboxChannel
+    {
+        static $seq = 0;
+        $seq++;
+
+        return InboxChannel::query()->create(array_merge([
+            'code'                => "zalo-personal-fix-{$seq}",
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => ChannelAuthType::QrSession->value,
+            'name'                => "Zalo Personal Test {$seq}",
+            'external_channel_id' => '617393004545834671',
+            'default_ai_mode'     => ConversationAiMode::AiAuto->value,
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [],
+        ], $overrides));
+    }
+
+    /**
      * CHỨC NĂNG: Kiểm chứng `InboxDriverManager` đăng ký `ZaloPersonalDriver` đầy đủ capabilities.
      */
     public function test_driver_manager_registers_zalo_personal_driver_with_qr_and_typing_capabilities(): void
@@ -1250,29 +1272,37 @@ class ZaloPersonalDriverTest extends TestCase
         $parser = app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalWebhookParser::class);
         $ingest = app(InboundMessageIngestService::class);
 
-        $dtos = $parser->parseWebhook($channel, [
-            'event'               => 'message',
-            'session_code'        => 'zalo-card-test',
-            'thread_type'         => 'group',
-            'thread_id'           => 'g_card_100',
-            'thread_name'         => 'Tư Vấn Khách Mới',
-            'sender_uid'          => '7907651484552574851',
-            'sender_name'         => 'Huệ - Malibu',
-            'external_message_id' => 'card_msg_1',
-            'message_type'        => 'contact_card',
-            'raw_msg_type'        => 'chat.recommended',
-            'content'             => 'Huệ - Malibu',
-            'attachments'         => [
-                [
-                    'type'        => 'contact_card',
-                    'title'       => 'Huệ - Malibu',
-                    'phone'       => '0901234567',
-                    'contact_uid' => '7907651484552574851',
-                    'url'         => 'https://zaloapp.com',
-                    'thumb'       => 'https://cdn.test/hue.jpg',
+        $dtos = $parser->parseWebhook($channel, \Illuminate\Http\Request::create(
+            '/webhook',
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
+            json_encode([
+                'event_type'          => 'message',
+                'session_code'        => 'zalo-card-test',
+                'thread_type'         => 'group',
+                'thread_id'           => 'g_card_100',
+                'thread_name'         => 'Tư Vấn Khách Mới',
+                'sender_uid'          => '7907651484552574851',
+                'sender_name'         => 'Huệ - Malibu',
+                'external_message_id' => 'card_msg_1',
+                'message_type'        => 'contact_card',
+                'raw_msg_type'        => 'chat.recommended',
+                'content'             => 'Huệ - Malibu',
+                'attachments'         => [
+                    [
+                        'type'        => 'contact_card',
+                        'title'       => 'Huệ - Malibu',
+                        'phone'       => '0901234567',
+                        'contact_uid' => '7907651484552574851',
+                        'url'         => 'https://zaloapp.com',
+                        'thumb'       => 'https://cdn.test/hue.jpg',
+                    ],
                 ],
-            ],
-        ]);
+            ], JSON_UNESCAPED_UNICODE),
+        ));
 
         $this->assertCount(1, $dtos);
         $this->assertSame('text', $dtos[0]->messageType);
@@ -1286,17 +1316,22 @@ class ZaloPersonalDriverTest extends TestCase
 
         $capturedInput = null;
         $runner = \Mockery::mock(AgentStudioRunner::class);
-        $runner->shouldReceive('run')
+        $runner->shouldReceive('runSync')
             ->once()
             ->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedInput): AgentRunResultDto {
                 $capturedInput = $input;
 
                 return new AgentRunResultDto(
-                    runId: 'run-card-1',
-                    status: 'succeeded',
+                    executionId: 'exec-card-1',
+                    agentId: 1,
+                    agentCode: 'omni_inbox.sales_consultant',
+                    conversationId: null,
                     text: 'Dạ em đã nhận thông tin liên hệ của chị Huệ ạ.',
-                    stepsCount: 1,
-                    latencyMs: 100,
+                    structuredData: [
+                        'reply_text'        => 'Dạ em đã nhận thông tin liên hệ của chị Huệ ạ.',
+                        'confidence'        => 0.9,
+                        'escalate_to_human' => false,
+                    ],
                 );
             });
         $this->app->instance(AgentStudioRunner::class, $runner);
@@ -1305,13 +1340,13 @@ class ZaloPersonalDriverTest extends TestCase
             'http://127.0.0.1:3099/*' => Http::response(['ok' => true, 'external_message_id' => 'zalo_reply_1'], 200),
         ]);
 
-        app(ConversationAiOrchestrator::class)->handleConversation($msg->inbox_conversation_id);
+        app(ConversationAiOrchestrator::class)->handleConversation($msg->conversation_id);
 
         $this->assertNotNull($capturedInput);
-        $prompt = (string) $capturedInput->userPrompt;
+        $prompt = (string) $capturedInput->prompt;
         $this->assertStringContainsString('Danh thiếp liên hệ Zalo: Huệ - Malibu (SĐT: 0901234567)', $prompt);
         $this->assertStringContainsString('KHÔNG phải tệp thiết kế hay logo', $prompt);
-        $this->assertStringContainsString('CHỈ cập nhật SĐT/liên hệ từ tin nhắn hoặc danh thiếp', $prompt);
+        $this->assertStringContainsString('tuyệt đối KHÔNG lấy SĐT từ danh thiếp hay chữ ký của Chủ shop', $prompt);
         $this->assertStringNotContainsString('tệp tin', $prompt);
     }
 
@@ -1333,7 +1368,7 @@ class ZaloPersonalDriverTest extends TestCase
         $orchestrator = \Mockery::mock(ConversationAiOrchestrator::class);
         $orchestrator->shouldReceive('handleConversation')
             ->once()
-            ->with(123, 'tok-retry', false)
+            ->with(123, 'tok-retry', false, null, false)
             ->andThrow(new AiGatewayException('Timeout connecting to provider', 'provider_error'));
 
         $job->handle($orchestrator);
@@ -1346,8 +1381,12 @@ class ZaloPersonalDriverTest extends TestCase
      */
     public function test_contact_card_messages_are_excluded_from_conversation_media_tab(): void
     {
-        $user = User::factory()->create();
-        Sanctum::actingAs($user);
+        $user = User::query()->create([
+            'name'     => 'Zalo Media Filter Admin',
+            'email'    => 'zalo-media-filter@example.test',
+            'password' => bcrypt('secret123'),
+        ]);
+        Sanctum::actingAs($user, ['*']);
 
         $channel = $this->createZaloPersonalChannel([
             'settings_json' => [
@@ -1357,6 +1396,7 @@ class ZaloPersonalDriverTest extends TestCase
 
         $contact = \Modules\OmniInbox\Models\InboxContact::query()->create([
             'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
             'external_user_id' => 'g_media_1',
             'display_name'     => 'Nhóm Test Media',
         ]);
@@ -1419,29 +1459,37 @@ class ZaloPersonalDriverTest extends TestCase
         ]);
 
         $parser = app(\Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalWebhookParser::class);
-        $dtos = $parser->parseWebhook($channel, [
-            'event'               => 'message',
-            'session_code'        => 'zalo-sticker-parser',
-            'thread_type'         => 'group',
-            'thread_id'           => 'g_st_1',
-            'sender_uid'          => '7907651484552574851',
-            'sender_name'         => 'Huệ - Malibu',
-            'external_message_id' => 'st_meta_1',
-            'message_type'        => 'sticker',
-            'raw_msg_type'        => 'chat.sticker',
-            'content'             => '',
-            'attachments'         => [[
-                'type'         => 'sticker',
-                'sticker_id'   => '46984',
-                'url'          => 'https://zalo-api.test/sticker/46984.webp',
-                'thumb'        => 'https://zalo-api.test/sticker/46984.png',
-                'webp_url'     => 'https://zalo-api.test/sticker/46984.webp',
-                'sprite_url'   => 'https://zalo-api.test/sticker/46984_sprite.png',
-                'total_frames' => 12,
-                'duration'     => 1200,
-                'title'        => 'Vỗ tay',
-            ]],
-        ]);
+        $dtos = $parser->parseWebhook($channel, \Illuminate\Http\Request::create(
+            '/webhook',
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
+            json_encode([
+                'event_type'          => 'message',
+                'session_code'        => 'zalo-sticker-parser',
+                'thread_type'         => 'group',
+                'thread_id'           => 'g_st_1',
+                'sender_uid'          => '7907651484552574851',
+                'sender_name'         => 'Huệ - Malibu',
+                'external_message_id' => 'st_meta_1',
+                'message_type'        => 'sticker',
+                'raw_msg_type'        => 'chat.sticker',
+                'content'             => '',
+                'attachments'         => [[
+                    'type'         => 'sticker',
+                    'sticker_id'   => '46984',
+                    'url'          => 'https://zalo-api.test/sticker/46984.webp',
+                    'thumb'        => 'https://zalo-api.test/sticker/46984.png',
+                    'webp_url'     => 'https://zalo-api.test/sticker/46984.webp',
+                    'sprite_url'   => 'https://zalo-api.test/sticker/46984_sprite.png',
+                    'total_frames' => 12,
+                    'duration'     => 1200,
+                    'title'        => 'Vỗ tay',
+                ]],
+            ], JSON_UNESCAPED_UNICODE),
+        ));
 
         $this->assertCount(1, $dtos);
         $this->assertSame('sticker', $dtos[0]->messageType);

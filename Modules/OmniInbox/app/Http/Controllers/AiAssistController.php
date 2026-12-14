@@ -13,6 +13,7 @@ use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
+use Modules\OmniInbox\Http\Requests\ApproveAiDraftRequest;
 use Modules\OmniInbox\Http\Resources\InboxConversationResource;
 use Modules\OmniInbox\Http\Resources\InboxMessageResource;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
@@ -119,11 +120,9 @@ class AiAssistController extends Controller
      *   xóa `pending_ai_draft_*`, reset `unread_count`/`needs_human_attention`, dispatch `SendOutboundMessageJob`.
      * =====================================================================
      */
-    public function approveDraft(Request $request, InboxConversation $conversation): JsonResponse
+    public function approveDraft(ApproveAiDraftRequest $request, InboxConversation $conversation): JsonResponse
     {
-        $validated = $request->validate([
-            'content' => ['nullable', 'string', 'max:4000'],
-        ]);
+        $validated = $request->validated();
 
         $originalDraft = trim((string) ($conversation->pending_ai_draft_text ?? ''));
         $draftMeta = is_array($conversation->pending_ai_draft_meta_json)

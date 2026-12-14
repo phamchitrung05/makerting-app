@@ -489,6 +489,11 @@
     "watchWithFilter": true,
     "whenever": true,
     "writingConfidenceToPercent": true,
-    "useOrderStore": true
+    "useOrderStore": true,
+    "useAiKnowledgeStore": true,
+    "useAiAgentsStore": true,
+    "MEDIA_KIND_EXTENSIONS": true,
+    "useMediaDirectUpload": true,
+    "useAiSkillsStore": true
   }
 }

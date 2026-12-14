@@ -17,6 +17,7 @@ declare global {
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
+  const MEDIA_KIND_EXTENSIONS: typeof import('./Modules/Media/resources/js/composables/useMediaDirectUpload.js')['MEDIA_KIND_EXTENSIONS']
   const OMNI_OUTCOME_TO_STATUS: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']
   const OMNI_STATUS_TO_OUTCOME: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']
   const PROFILE_STATUS_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']
@@ -258,9 +259,12 @@ declare global {
   const useAbility: typeof import('./resources/js/plugins/casl/composables/useAbility.js')['useAbility']
   const useAbs: typeof import('@vueuse/math')['useAbs']
   const useActiveElement: typeof import('@vueuse/core')['useActiveElement']
+  const useAiAgentsStore: typeof import('./Modules/AiAgentStudio/resources/js/stores/aiAgents.js')['useAiAgentsStore']
   const useAiConfigStore: typeof import('./Modules/CoreAi/resources/js/stores/aiConfig.js')['useAiConfigStore']
   const useAiImageGenerator: typeof import('./Modules/Media/resources/js/composables/useAiImageGenerator.js')['useAiImageGenerator']
+  const useAiKnowledgeStore: typeof import('./Modules/AiAgentStudio/resources/js/stores/aiKnowledge.js')['useAiKnowledgeStore']
   const useAiModelsTab: typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']
+  const useAiSkillsStore: typeof import('./Modules/AiAgentStudio/resources/js/stores/aiSkills.js')['useAiSkillsStore']
   const useAnimate: typeof import('@vueuse/core')['useAnimate']
   const useApi: typeof import('./resources/js/composables/useApi.js')['useApi']
   const useArrayDifference: typeof import('@vueuse/core')['useArrayDifference']
@@ -355,6 +359,7 @@ declare global {
   const useMediaAssetStore: typeof import('./Modules/Media/resources/js/stores/mediaAsset.js')['useMediaAssetStore']
   const useMediaControls: typeof import('@vueuse/core')['useMediaControls']
   const useMediaDetailPanel: typeof import('./Modules/Media/resources/js/composables/useMediaDetailPanel.js')['useMediaDetailPanel']
+  const useMediaDirectUpload: typeof import('./Modules/Media/resources/js/composables/useMediaDirectUpload.js')['useMediaDirectUpload']
   const useMediaLibraryUpload: typeof import('./Modules/Media/resources/js/composables/useMediaLibraryUpload.js')['useMediaLibraryUpload']
   const useMediaPickerState: typeof import('./Modules/Media/resources/js/composables/useMediaPickerState.js')['useMediaPickerState']
   const useMediaQuery: typeof import('@vueuse/core')['useMediaQuery']
@@ -506,6 +511,7 @@ declare module 'vue' {
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
+    readonly MEDIA_KIND_EXTENSIONS: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaDirectUpload.js')['MEDIA_KIND_EXTENSIONS']>
     readonly OMNI_OUTCOME_TO_STATUS: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']>
     readonly OMNI_STATUS_TO_OUTCOME: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']>
     readonly PROFILE_STATUS_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']>
@@ -747,9 +753,12 @@ declare module 'vue' {
     readonly useAbility: UnwrapRef<typeof import('./resources/js/plugins/casl/composables/useAbility.js')['useAbility']>
     readonly useAbs: UnwrapRef<typeof import('@vueuse/math')['useAbs']>
     readonly useActiveElement: UnwrapRef<typeof import('@vueuse/core')['useActiveElement']>
+    readonly useAiAgentsStore: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/stores/aiAgents.js')['useAiAgentsStore']>
     readonly useAiConfigStore: UnwrapRef<typeof import('./Modules/CoreAi/resources/js/stores/aiConfig.js')['useAiConfigStore']>
     readonly useAiImageGenerator: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useAiImageGenerator.js')['useAiImageGenerator']>
+    readonly useAiKnowledgeStore: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/stores/aiKnowledge.js')['useAiKnowledgeStore']>
     readonly useAiModelsTab: UnwrapRef<typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']>
+    readonly useAiSkillsStore: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/stores/aiSkills.js')['useAiSkillsStore']>
     readonly useAnimate: UnwrapRef<typeof import('@vueuse/core')['useAnimate']>
     readonly useApi: UnwrapRef<typeof import('./resources/js/composables/useApi.js')['useApi']>
     readonly useArrayDifference: UnwrapRef<typeof import('@vueuse/core')['useArrayDifference']>
@@ -844,6 +853,7 @@ declare module 'vue' {
     readonly useMediaAssetStore: UnwrapRef<typeof import('./Modules/Media/resources/js/stores/mediaAsset.js')['useMediaAssetStore']>
     readonly useMediaControls: UnwrapRef<typeof import('@vueuse/core')['useMediaControls']>
     readonly useMediaDetailPanel: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaDetailPanel.js')['useMediaDetailPanel']>
+    readonly useMediaDirectUpload: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaDirectUpload.js')['useMediaDirectUpload']>
     readonly useMediaLibraryUpload: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaLibraryUpload.js')['useMediaLibraryUpload']>
     readonly useMediaPickerState: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaPickerState.js')['useMediaPickerState']>
     readonly useMediaQuery: UnwrapRef<typeof import('@vueuse/core')['useMediaQuery']>

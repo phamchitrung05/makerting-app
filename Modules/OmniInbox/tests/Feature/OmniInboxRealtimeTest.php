@@ -81,11 +81,39 @@ class OmniInboxRealtimeTest extends TestCase
 
     public function test_broadcasting_auth_enforces_sanctum_and_omni_inbox_permission(): void
     {
-        Config::set('broadcasting.default', 'reverb');
-        Config::set('broadcasting.connections.reverb.key', 'test-reverb-key');
-        Config::set('broadcasting.connections.reverb.secret', 'test-reverb-secret');
-        Config::set('broadcasting.connections.reverb.app_id', 'test-reverb-app');
-        app('Illuminate\Broadcasting\BroadcastManager')->purge();
+        $manager = app(\Illuminate\Broadcasting\BroadcastManager::class);
+        $manager->extend('test_reverb', static fn () => new class extends \Illuminate\Broadcasting\Broadcasters\Broadcaster
+        {
+            public function auth($request)
+            {
+                $channelName = $this->normalizeChannelName((string) $request->channel_name);
+                if (empty($request->channel_name) || ($this->isGuardedChannel((string) $request->channel_name) && ! $this->retrieveUser($request, $channelName))) {
+                    throw new \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException();
+                }
+
+                return $this->verifyUserCanAccessChannel($request, $channelName);
+            }
+
+            public function validAuthenticationResponse($request, $result)
+            {
+                return ['auth' => 'test-reverb-key:' . hash_hmac('sha256', $request->socket_id . ':' . $request->channel_name, 'test-reverb-secret')];
+            }
+
+            public function broadcast(array $channels, $event, array $payload = []): void {}
+
+            protected function normalizeChannelName($channel)
+            {
+                return preg_replace('/^(private|presence)-/', '', (string) $channel) ?? (string) $channel;
+            }
+
+            protected function isGuardedChannel($channel)
+            {
+                return str_starts_with((string) $channel, 'private-') || str_starts_with((string) $channel, 'presence-');
+            }
+        });
+        Config::set('broadcasting.default', 'test_reverb');
+        Config::set('broadcasting.connections.test_reverb', ['driver' => 'test_reverb']);
+        $manager->purge();
         require base_path('routes/channels.php');
 
         [, $conversation] = $this->createConversationFixture();

@@ -6,6 +6,7 @@ use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Train\StudioKnowledgeExtractor;
 use Modules\AiAgentStudio\Ai\Train\StudioNaturalTrainer;
+use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandExecutor;
 use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandParser;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Contracts\StudioTrainerContract;
@@ -18,6 +19,8 @@ use Modules\AiAgentStudio\Registries\AgentToolRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\AiAgentStudio\Services\AiAgentLifecycleService;
+use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgePayloadHydrator;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
 use Modules\AiAgentStudio\Services\StudioKnowledgeRepository;
 use Modules\AiAgentStudio\Services\StudioPiiAnonymizer;
@@ -110,13 +113,22 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
         $this->app->singleton(StudioPiiAnonymizer::class, fn () => new StudioPiiAnonymizer());
         $this->app->singleton(StudioKnowledgeScorer::class, fn () => new StudioKnowledgeScorer());
         $this->app->singleton(
-            StudioKnowledgeRepository::class,
-            fn ($app) => new StudioKnowledgeRepository(
+            StudioKnowledgePayloadHydrator::class,
+            fn ($app) => new StudioKnowledgePayloadHydrator(
                 $app->make(StudioPiiAnonymizer::class),
                 $app->make(StudioKnowledgeScorer::class),
             )
         );
+        $this->app->singleton(
+            StudioKnowledgeRepository::class,
+            fn ($app) => new StudioKnowledgeRepository(
+                $app->make(StudioPiiAnonymizer::class),
+                $app->make(StudioKnowledgeScorer::class),
+                $app->make(StudioKnowledgePayloadHydrator::class),
+            )
+        );
         $this->app->alias(StudioKnowledgeRepository::class, StudioKnowledgeRepositoryContract::class);
+        $this->app->singleton(AiAgentLifecycleService::class, fn () => new AiAgentLifecycleService());
 
         $this->app->singleton(
             AgentStudioRunner::class,
@@ -137,11 +149,20 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             )
         );
         $this->app->singleton(
+            StudioTrainCommandExecutor::class,
+            fn ($app) => new StudioTrainCommandExecutor(
+                $app->make(StudioKnowledgeExtractor::class),
+                $app->make(StudioKnowledgeRepositoryContract::class),
+                $app->make(AgentStudioRunner::class),
+            )
+        );
+        $this->app->singleton(
             StudioNaturalTrainer::class,
             fn ($app) => new StudioNaturalTrainer(
                 $app->make(StudioKnowledgeExtractor::class),
                 $app->make(StudioKnowledgeRepositoryContract::class),
                 $app->make(AgentStudioRunner::class),
+                $app->make(StudioTrainCommandExecutor::class),
             )
         );
         $this->app->alias(StudioNaturalTrainer::class, StudioTrainerContract::class);

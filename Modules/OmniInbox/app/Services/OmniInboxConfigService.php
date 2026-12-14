@@ -3,11 +3,13 @@
 namespace Modules\OmniInbox\Services;
 
 use Carbon\CarbonInterface;
-use Modules\CoreAi\Models\AiModel;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Config\AiModelTargetResolver;
+use Modules\OmniInbox\Services\Config\ChannelGroupPolicyResolver;
+use Modules\OmniInbox\Services\Config\PromptPolicyConfigResolver;
 use Modules\OmniInbox\Settings\OmniInboxSettings;
 use Throwable;
 
@@ -34,6 +36,21 @@ use Throwable;
  */
 class OmniInboxConfigService
 {
+    protected readonly ChannelGroupPolicyResolver $groupPolicy;
+
+    protected readonly AiModelTargetResolver $modelResolver;
+
+    protected readonly PromptPolicyConfigResolver $promptPolicy;
+
+    public function __construct(
+        ?ChannelGroupPolicyResolver $groupPolicy = null,
+        ?AiModelTargetResolver $modelResolver = null,
+        ?PromptPolicyConfigResolver $promptPolicy = null,
+    ) {
+        $this->groupPolicy = $groupPolicy ?? new ChannelGroupPolicyResolver();
+        $this->modelResolver = $modelResolver ?? new AiModelTargetResolver();
+        $this->promptPolicy = $promptPolicy ?? new PromptPolicyConfigResolver();
+    }
     /**
      * =====================================================================
      * CHỨC NĂNG: Đọc toàn bộ cài đặt toàn cục từ `OmniInboxSettings` có fallback an toàn.
@@ -217,103 +234,32 @@ class OmniInboxConfigService
 
     /**
      * CHỨC NĂNG: Phân giải cặp `(provider_key, model_id)` trong `CoreAi` cho luồng chat hoặc phân tích ngầm OmniInbox.
-     * - Tư vấn chat (`$analysisOnly = false`): dùng `chat_ai_model_id` (null = kế thừa Agent / CoreAi mặc định).
-     * - Phân tích ngầm (`$analysisOnly = true`): ưu tiên `analysis_ai_model_id`, fallback về `chat_ai_model_id`.
-     * INPUT: bool $analysisOnly.
-     * OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
      *
      * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
      */
     public function resolveAiModelTarget(bool $analysisOnly = false): array
     {
-        $defaults = $this->globalDefaults();
-        $chatModelId = isset($defaults['chat_ai_model_id']) && is_numeric($defaults['chat_ai_model_id'])
-            ? (int) $defaults['chat_ai_model_id']
-            : null;
-        $analysisModelId = isset($defaults['analysis_ai_model_id']) && is_numeric($defaults['analysis_ai_model_id'])
-            ? (int) $defaults['analysis_ai_model_id']
-            : null;
-
-        $selectedId = $analysisOnly
-            ? ($analysisModelId ?: $chatModelId)
-            : $chatModelId;
-
-        return $this->lookupUsableAiModel($selectedId);
+        return $this->modelResolver->resolveChatOrAnalysis($this->globalDefaults(), $analysisOnly);
     }
 
     /**
      * CHỨC NĂNG: Phân giải cặp `(provider_key, model_id)` riêng cho tool sinh ảnh mockup OmniInbox.
-     * INPUT: không. OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
      *
      * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
      */
     public function resolveImageAiModelTarget(): array
     {
-        $defaults = $this->globalDefaults();
-        $imageModelId = isset($defaults['image_ai_model_id']) && is_numeric($defaults['image_ai_model_id'])
-            ? (int) $defaults['image_ai_model_id']
-            : null;
-
-        return $this->lookupUsableAiModel($imageModelId);
+        return $this->modelResolver->resolveImage($this->globalDefaults());
     }
 
     /**
      * CHỨC NĂNG: Phân giải cặp `(provider_key, model_id)` riêng cho bước Đọc ảnh (Vision) trong OmniInbox.
-     * Chỉ chấp nhận model đang khả dụng và khai báo capability `vision` trong `CoreAi`.
-     * INPUT: không. OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
      *
      * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
      */
     public function resolveVisionAiModelTarget(): array
     {
-        $defaults = $this->globalDefaults();
-        $visionModelId = isset($defaults['vision_ai_model_id']) && is_numeric($defaults['vision_ai_model_id'])
-            ? (int) $defaults['vision_ai_model_id']
-            : null;
-
-        return $this->lookupUsableAiModel($visionModelId, AiModel::CAP_VISION);
-    }
-
-    /**
-     * CHỨC NĂNG: Tra bản ghi `AiModel` khả dụng + provider đang active từ `CoreAi` theo ID cấu hình.
-     * INPUT: ?int $aiModelId, ?string $requiredCapability (tùy chọn kiểm tra capability).
-     * OUTPUT: array{model_db_id: ?int, provider_key: ?string, model_id: ?string}.
-     *
-     * @return array{model_db_id: ?int, provider_key: ?string, model_id: ?string}
-     */
-    protected function lookupUsableAiModel(?int $aiModelId, ?string $requiredCapability = null): array
-    {
-        $empty = ['model_db_id' => null, 'provider_key' => null, 'model_id' => null];
-        if (! $aiModelId || $aiModelId <= 0 || ! class_exists(AiModel::class)) {
-            return $empty;
-        }
-
-        try {
-            /** @var ?AiModel $model */
-            $model = AiModel::query()->usable()->with('provider')->find($aiModelId);
-        } catch (Throwable) {
-            return $empty;
-        }
-
-        if ($model === null || $model->provider === null || ! $model->provider->is_active) {
-            return $empty;
-        }
-
-        if ($requiredCapability !== null && ! $model->hasCapability($requiredCapability)) {
-            return $empty;
-        }
-
-        $providerKey = trim((string) $model->provider->key);
-        $remoteModelId = trim((string) $model->remote_model_id);
-        if ($providerKey === '' || $remoteModelId === '') {
-            return $empty;
-        }
-
-        return [
-            'model_db_id'  => (int) $model->id,
-            'provider_key' => $providerKey,
-            'model_id'     => $remoteModelId,
-        ];
+        return $this->modelResolver->resolveVision($this->globalDefaults());
     }
 
     /**
@@ -338,99 +284,30 @@ class OmniInboxConfigService
         return $name !== '' ? $name : null;
     }
 
-    /**
-     * CHỨC NĂNG: Lấy lời chào mẫu cho lượt phản hồi đầu tiên (thay thế `{channel_name}` và `{assistant_name}` nếu có).
-     * INPUT: ?InboxChannel $channel. OUTPUT: ?string.
-     */
     public function firstReplyGreeting(?InboxChannel $channel = null): ?string
     {
-        $template = trim((string) ($this->globalDefaults()['first_reply_greeting'] ?? ''));
-        if ($template === '') {
-            return null;
-        }
-
-        $channelName = trim((string) ($channel?->name ?? ''));
-        if ($channelName === '') {
-            $channelName = 'Shop';
-        }
-
-        $assistantName = $this->aiPersonaName($channel) ?? 'Trợ lý';
-
-        return str_replace(
-            ['{channel_name}', '{assistant_name}', '{ten_AI}', '{ten_ai}'],
-            [$channelName, $assistantName, $assistantName, $assistantName],
-            $template
-        );
+        return $this->promptPolicy->firstReplyGreeting($this->globalDefaults(), $channel, $this->aiPersonaName($channel));
     }
 
-    /**
-     * CHỨC NĂNG: Lấy danh sách tình huống đặc biệt đang bật từ Settings OmniInbox.
-     * INPUT: không. OUTPUT: list<array{title: string, condition: string, guidance: string}>.
-     *
-     * @return list<array{title: string, condition: string, guidance: string}>
-     */
+    /** @return list<array{title: string, condition: string, guidance: string}> */
     public function specialCaseScenarios(): array
     {
-        $raw = $this->globalDefaults()['special_case_scenarios'] ?? [];
-        if (! is_array($raw)) {
-            return [];
-        }
-
-        $items = [];
-        foreach ($raw as $entry) {
-            if (! is_array($entry)) {
-                continue;
-            }
-            if (array_key_exists('is_active', $entry) && ! (bool) $entry['is_active']) {
-                continue;
-            }
-
-            $title = trim((string) ($entry['title'] ?? ''));
-            $condition = trim((string) ($entry['condition'] ?? ''));
-            $guidance = trim((string) ($entry['guidance'] ?? ''));
-            if ($title === '' || $guidance === '') {
-                continue;
-            }
-
-            $items[] = [
-                'title'     => $title,
-                'condition' => $condition,
-                'guidance'  => $guidance,
-            ];
-        }
-
-        return $items;
+        return $this->promptPolicy->specialCaseScenarios($this->globalDefaults());
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra cấu hình có bật chỉ dẫn Reply Quote cho AI Agent hay không.
-     * INPUT: không. OUTPUT: bool.
-     */
     public function replyQuoteEnabled(): bool
     {
-        return (bool) ($this->globalDefaults()['reply_quote_enabled'] ?? false);
+        return $this->promptPolicy->replyQuoteEnabled($this->globalDefaults());
     }
 
-    /**
-     * CHỨC NĂNG: Lấy phạm vi áp dụng Reply Quote (`multi_topic` | `group_only` | `all`).
-     * INPUT: không. OUTPUT: string.
-     */
     public function replyQuoteMode(): string
     {
-        $mode = trim((string) ($this->globalDefaults()['reply_quote_mode'] ?? 'multi_topic'));
-
-        return in_array($mode, ['multi_topic', 'group_only', 'all'], true) ? $mode : 'multi_topic';
+        return $this->promptPolicy->replyQuoteMode($this->globalDefaults());
     }
 
-    /**
-     * CHỨC NĂNG: Lấy nội dung chỉ dẫn chi tiết cho việc dùng Reply Quote trong box chat.
-     * INPUT: không. OUTPUT: ?string.
-     */
     public function replyQuoteInstructions(): ?string
     {
-        $text = trim((string) ($this->globalDefaults()['reply_quote_instructions'] ?? ''));
-
-        return $text !== '' ? $text : null;
+        return $this->promptPolicy->replyQuoteInstructions($this->globalDefaults());
     }
 
     /**
@@ -471,270 +348,96 @@ class OmniInboxConfigService
      */
     public function groupGraceSeconds(?InboxChannel $channel = null): int
     {
-        $channelVal = $channel?->setting('group_grace_seconds');
-        if ($channelVal !== null && is_numeric($channelVal)) {
-            return max(5, min(300, (int) $channelVal));
-        }
-
-        return max(5, min(300, (int) config('omniinbox.zca_bridge.group_grace_seconds', 35)));
+        return $this->groupPolicy->groupGraceSeconds($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Lấy số phút tạm dừng AI sau khi chủ shop nhắn trực tiếp trong Nhóm (1..1440 phút, mặc định 20).
-     * INPUT: ?InboxChannel $channel. OUTPUT: int.
-     */
     public function ownerPauseMinutes(?InboxChannel $channel = null): int
     {
-        $channelVal = $channel?->setting('owner_pause_minutes');
-        if ($channelVal !== null && is_numeric($channelVal)) {
-            return max(1, min(1440, (int) $channelVal));
-        }
-
-        return max(1, min(1440, (int) config('omniinbox.zca_bridge.owner_pause_minutes', 20)));
+        return $this->groupPolicy->ownerPauseMinutes($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Lấy chế độ trả lời của Trợ lý AI trong Nhóm (`away_auto` | `mention_only` | `after_hours`).
-     * INPUT: ?InboxChannel $channel. OUTPUT: string.
-     */
     public function groupReplyMode(?InboxChannel $channel = null): string
     {
-        $mode = strtolower(trim((string) ($channel?->setting('group_reply_mode', 'away_auto') ?? 'away_auto')));
-
-        return in_array($mode, ['away_auto', 'mention_only', 'after_hours'], true)
-            ? $mode
-            : 'away_auto';
+        return $this->groupPolicy->groupReplyMode($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Chế độ AI tự `@tag` lại khách khi trả lời trong Nhóm Zalo (`when_mentioned` | `always` | `off`).
-     * INPUT: ?InboxChannel $channel. OUTPUT: string.
-     */
     public function groupTagCustomerMode(?InboxChannel $channel = null): string
     {
-        $mode = strtolower(trim((string) ($channel?->setting('group_tag_customer_mode', 'when_mentioned') ?? 'when_mentioned')));
-
-        return in_array($mode, ['when_mentioned', 'always', 'off'], true)
-            ? $mode
-            : 'when_mentioned';
+        return $this->groupPolicy->groupTagCustomerMode($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra kênh có bật chế độ tách câu trả lời AI thành nhiều tin nhắn ngắn liên tiếp không.
-     * INPUT: ?InboxChannel $channel. OUTPUT: bool (mặc định true).
-     */
     public function aiSplitBubblesEnabled(?InboxChannel $channel = null): bool
     {
-        $val = $channel?->setting('ai_split_bubbles');
-
-        return $val === null ? true : (bool) $val;
+        return $this->groupPolicy->aiSplitBubblesEnabled($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Số bong bóng tin nhắn tối đa mỗi lượt AI tự trả lời (1..3, mặc định 3).
-     * INPUT: ?InboxChannel $channel. OUTPUT: int.
-     */
     public function aiMaxBubbles(?InboxChannel $channel = null): int
     {
-        $val = $channel?->setting('ai_max_bubbles');
-        if ($val !== null && is_numeric($val)) {
-            return max(1, min(3, (int) $val));
-        }
-
-        return 3;
+        return $this->groupPolicy->aiMaxBubbles($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra kênh có cho phép AI trả lời hội thoại 1-1 trên Zalo Cá nhân hay không.
-     * INPUT: ?InboxChannel $channel. OUTPUT: bool.
-     */
     public function allowsDirectOneOnOne(?InboxChannel $channel = null): bool
     {
-        $val = $channel?->setting('allow_direct_1on1');
-
-        return $val === null ? true : (bool) $val;
+        return $this->groupPolicy->allowsDirectOneOnOne($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Danh sách từ khóa kích hoạt `@mention` khi dùng chế độ `mention_only` trong Nhóm.
-     * INPUT: ?InboxChannel $channel. OUTPUT: list<string>.
-     *
-     * @return list<string>
-     */
+    /** @return list<string> */
     public function groupMentionKeywords(?InboxChannel $channel = null): array
     {
-        $raw = $channel?->setting('mention_keywords');
-        if (is_string($raw)) {
-            $raw = array_map('trim', preg_split('/[,;\n]+/', $raw) ?: []);
-        }
-        if (! is_array($raw) || $raw === []) {
-            return ['@Trợ lý', '@AI'];
-        }
-
-        $keywords = array_values(array_filter(array_map(
-            static fn ($item): string => trim((string) $item),
-            $raw
-        ), static fn (string $k): bool => $k !== ''));
-
-        return $keywords !== [] ? $keywords : ['@Trợ lý', '@AI'];
+        return $this->groupPolicy->groupMentionKeywords($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra thời điểm `$at` có nằm trong khung giờ ngoài hành chính (`after_hours_window`) hay không.
-     * Hỗ trợ khung qua đêm như `21:00` -> `08:00`.
-     * INPUT: ?InboxChannel $channel, ?CarbonInterface $at. OUTPUT: bool.
-     */
     public function isWithinAfterHours(?InboxChannel $channel = null, ?CarbonInterface $at = null): bool
     {
-        $window = $channel?->setting('after_hours_window');
-        $start = trim((string) (is_array($window) ? ($window['start'] ?? '21:00') : '21:00'));
-        $end = trim((string) (is_array($window) ? ($window['end'] ?? '08:00') : '08:00'));
-
-        if (! preg_match('/^\d{2}:\d{2}$/', $start) || ! preg_match('/^\d{2}:\d{2}$/', $end)) {
-            $start = '21:00';
-            $end = '08:00';
-        }
-
-        $current = ($at ?? now())->copy()->timezone($this->displayTimezone())->format('H:i');
-
-        if ($start === $end) {
-            return true;
-        }
-
-        if ($start < $end) {
-            return $current >= $start && $current < $end;
-        }
-
-        return $current >= $start || $current < $end;
+        return $this->groupPolicy->isWithinAfterHours($channel, $this->displayTimezone(), $at);
     }
 
-    /**
-     * CHỨC NĂNG: Quyết định AI có được phép trả lời tin nhắn khách trong Nhóm hay chỉ chạy phân tích ngầm (`analysisOnly`).
-     * INPUT: InboxChannel $channel, InboxConversation $conversation, InboxMessage $message, ?CarbonInterface $at.
-     * OUTPUT: bool.
-     */
     public function shouldGroupAiReply(
         InboxChannel $channel,
         InboxConversation $conversation,
         InboxMessage $message,
         ?CarbonInterface $at = null,
     ): bool {
-        if ($conversation->thread_type !== 'group') {
-            return $this->allowsDirectOneOnOne($channel);
-        }
-
-        if ($channel->setting('group_enabled') === false) {
-            return false;
-        }
-
-        $mode = $this->groupReplyMode($channel);
-        if ($mode === 'after_hours') {
-            return $this->isWithinAfterHours($channel, $at);
-        }
-
-        if ($mode === 'mention_only') {
-            return $this->messageMentionsBot($channel, $message);
-        }
-
-        return true;
+        return $this->groupPolicy->shouldGroupAiReply($channel, $conversation, $message, $this->displayTimezone(), $this->aiPersonaName($channel), $at);
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra tin nhắn có `@tag` trực tiếp nick bot (`mentions.*.uid` hoặc `@TênKênh`)
-     * hay chứa từ khóa kích hoạt (`mention_keywords`, mặc định `@Trợ lý`, `@AI`) hay không.
-     * INPUT: InboxChannel $channel, InboxMessage|array<string, mixed> $source.
-     * OUTPUT: bool.
-     *
-     * @param  InboxMessage|array{content?: ?string, payload?: array<string, mixed>}  $source
-     */
+    /** @param  InboxMessage|array{content?: ?string, payload?: array<string, mixed>}  $source */
     public function messageMentionsBot(InboxChannel $channel, InboxMessage|array $source): bool
     {
-        $content = $source instanceof InboxMessage
-            ? (string) ($source->content ?? '')
-            : (string) ($source['content'] ?? '');
-        $payload = $source instanceof InboxMessage
-            ? (is_array($source->platform_payload_json) ? $source->platform_payload_json : [])
-            : (is_array($source['payload'] ?? null) ? $source['payload'] : []);
-
-        foreach ($this->groupMentionKeywords($channel) as $kw) {
-            if ($kw !== '' && mb_stripos($content, $kw, 0, 'UTF-8') !== false) {
-                return true;
-            }
-        }
-
-        $channelName = trim((string) ($channel->name ?? ''));
-        if ($channelName !== '' && mb_stripos($content, '@' . $channelName, 0, 'UTF-8') !== false) {
-            return true;
-        }
-
-        $personaName = $this->aiPersonaName($channel);
-        if ($personaName !== null && mb_stripos($content, '@' . $personaName, 0, 'UTF-8') !== false) {
-            return true;
-        }
-
-        $ownUid = trim((string) ($channel->external_channel_id ?? ''));
-        if ($ownUid !== '') {
-            $mentionedUids = array_map(
-                'strval',
-                (array) data_get($payload, 'mentions.*.uid', [])
-            );
-            if (in_array($ownUid, $mentionedUids, true)) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->groupPolicy->messageMentionsBot($channel, $source, $this->aiPersonaName($channel));
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra có bật khóa tuần tự 1 worker / 1 ô chat (`WithoutOverlapping`) hay không.
-     * INPUT: không. OUTPUT: bool (mặc định true).
-     */
+    /** Kiểm tra có bật khóa tuần tự 1 worker / 1 ô chat (`WithoutOverlapping`) hay không. */
     public function singleWorkerPerConversation(): bool
     {
         return (bool) ($this->globalDefaults()['single_worker_per_conversation'] ?? true);
     }
 
-    /**
-     * CHỨC NĂNG: Kiểm tra có bật bước kiểm tra lại A2 sau Vision & sau LLM trước khi gửi tin hay không.
-     * INPUT: không. OUTPUT: bool (mặc định true).
-     */
+    /** Kiểm tra có bật bước kiểm tra lại A2 sau Vision & sau LLM trước khi gửi tin hay không. */
     public function doubleCheckAfterLlm(): bool
     {
         return (bool) ($this->globalDefaults()['double_check_after_llm'] ?? true);
     }
 
-    /**
-     * CHỨC NĂNG: Thời gian chờ tối thiểu (0..60 giây) khi khách gửi ảnh không kèm chữ (0 = không nâng thêm).
-     * INPUT: không. OUTPUT: int (mặc định 12).
-     */
+    /** Thời gian chờ tối thiểu (0..60 giây) khi khách gửi ảnh không kèm chữ (0 = không nâng thêm). */
     public function imageOnlyMinDebounceSeconds(): int
     {
         return max(0, min(60, (int) ($this->globalDefaults()['image_only_min_debounce_seconds'] ?? 12)));
     }
 
-    /**
-     * CHỨC NĂNG: Số ảnh Vision phân tích tối đa mỗi lượt chat (1..10 ảnh, mặc định 2).
-     * INPUT: không. OUTPUT: int.
-     */
+    /** Số ảnh Vision phân tích tối đa mỗi lượt chat (1..10 ảnh, mặc định 2). */
     public function visionMaxImagesPerTurn(): int
     {
         return max(1, min(10, (int) ($this->globalDefaults()['vision_max_images_per_turn'] ?? 2)));
     }
 
-    /**
-     * CHỨC NĂNG: Ngưỡng số ảnh outbound liên tiếp để coi là album mẫu (0 = tắt cắt album, 0..50, mặc định 5).
-     * INPUT: không. OUTPUT: int.
-     */
+    /** Ngưỡng số ảnh outbound liên tiếp để coi là album mẫu (0 = tắt cắt album, 0..50, mặc định 5). */
     public function visionBulkAlbumMinImages(): int
     {
         return max(0, min(50, (int) ($this->globalDefaults()['vision_bulk_album_min_images'] ?? 5)));
     }
 
-    /**
-     * CHỨC NĂNG: Khoảng cách tối đa (5..120 giây) giữa các ảnh liên tiếp trong cùng album mẫu (mặc định 30).
-     * INPUT: không. OUTPUT: int.
-     */
+    /** Khoảng cách tối đa (5..120 giây) giữa các ảnh liên tiếp trong cùng album mẫu (mặc định 30). */
     public function visionBulkAlbumGapSeconds(): int
     {
         return max(5, min(120, (int) ($this->globalDefaults()['vision_bulk_album_gap_seconds'] ?? 30)));

@@ -72,9 +72,13 @@ class WritingProfileWriterPreset implements AgentPresetContract
             'enabled_tools_json'  => [
                 ListWritingProfilesTool::KEY,
                 GetWritingProfileDnaTool::KEY,
+                'studio.search_knowledge',
             ],
             'enabled_skills_json' => [
                 VietnameseVoiceCraftSkill::CODE,
+            ],
+            'allowed_knowledge_domains_json' => [
+                'chung_toan_shop',
             ],
             'output_schema_json'  => null,
             'is_active'           => true,

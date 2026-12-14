@@ -11,6 +11,7 @@ use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Enums\KnowledgeSourceType;
 use Modules\AiAgentStudio\Enums\KnowledgeType;
 use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
+use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgePayloadHydrator;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
 
 /**
@@ -41,10 +42,15 @@ use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
  */
 class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
 {
+    protected readonly StudioKnowledgePayloadHydrator $hydrator;
+
     public function __construct(
         protected readonly StudioPiiAnonymizer $anonymizer,
         protected readonly StudioKnowledgeScorer $scorer,
-    ) {}
+        ?StudioKnowledgePayloadHydrator $hydrator = null,
+    ) {
+        $this->hydrator = $hydrator ?? new StudioKnowledgePayloadHydrator($anonymizer, $scorer);
+    }
 
     /**
      * CHỨC NĂNG: Tra cứu và xếp hạng tri thức đã duyệt khóa cứng theo `knowledge_domain`.
@@ -61,8 +67,8 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
     ): array {
         $trimmed = trim($query);
         $limit = max(1, min(20, $limit));
-        $cleanDomains = $this->sanitizeDomains($domains);
-        $cleanTypes = $this->sanitizeTypes($types);
+        $cleanDomains = $this->hydrator->sanitizeDomains($domains);
+        $cleanTypes = $this->hydrator->sanitizeTypes($types);
 
         if ($trimmed === '' || $cleanDomains === [] || ! Schema::hasTable('ai_agent_knowledge_items')) {
             return [];
@@ -80,7 +86,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
 
         // Lọc sơ bộ bằng SQL LIKE trong phạm vi domain để bảng lớn không bị cắt hụt tại limit(250).
         $candidates = (clone $baseQuery)
-            ->tap(fn (Builder $q) => $this->applyKeywordLikeFilter($q, $trimmed, $queryAscii, $tokens))
+            ->tap(fn (Builder $q) => $this->hydrator->applyKeywordLikeFilter($q, $trimmed, $queryAscii, $tokens))
             ->orderByDesc('usage_count')
             ->orderByDesc('id')
             ->limit(250)
@@ -143,7 +149,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         ?int $channelScopeId = null,
         int $limit = 30,
     ): array {
-        $cleanDomains = $this->sanitizeDomains($domains);
+        $cleanDomains = $this->hydrator->sanitizeDomains($domains);
         $limit = max(1, min(100, $limit));
 
         if ($cleanDomains === [] || ! Schema::hasTable('ai_agent_knowledge_items')) {
@@ -173,7 +179,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         array $piiContext = [],
         bool $anonymize = true,
     ): AiAgentKnowledgeItem {
-        $payload = $this->prepareAttributes($attributes, $piiContext, $anonymize, isCreate: true);
+        $payload = $this->hydrator->prepareAttributes($attributes, $piiContext, $anonymize, isCreate: true);
 
         if (! empty($attributes['id'])) {
             $existing = AiAgentKnowledgeItem::query()->find((int) $attributes['id']);
@@ -212,7 +218,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
             return null;
         }
 
-        $payload = $this->prepareAttributes($attributes, $piiContext, $anonymize, isCreate: false);
+        $payload = $this->hydrator->prepareAttributes($attributes, $piiContext, $anonymize, isCreate: false);
         $item->fill($payload);
         $item->save();
 
@@ -256,7 +262,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         $query = AiAgentKnowledgeItem::query();
 
         if (isset($filters['domains']) && is_array($filters['domains'])) {
-            $cleanDomains = $this->sanitizeDomains($filters['domains']);
+            $cleanDomains = $this->hydrator->sanitizeDomains($filters['domains']);
             if ($cleanDomains === []) {
                 return [];
             }
@@ -265,7 +271,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
 
         if (! empty($filters['type'])) {
             $types = is_array($filters['type']) ? $filters['type'] : [(string) $filters['type']];
-            $cleanTypes = $this->sanitizeTypes($types);
+            $cleanTypes = $this->hydrator->sanitizeTypes($types);
             if ($cleanTypes !== []) {
                 $query->ofType($cleanTypes);
             }
@@ -285,7 +291,7 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
 
         if (! empty($filters['search'])) {
             $search = trim((string) $filters['search']);
-            $this->applyKeywordLikeFilter($query, $search, Str::ascii(mb_strtolower($search, 'UTF-8')), $this->scorer->tokenize($search));
+            $this->hydrator->applyKeywordLikeFilter($query, $search, Str::ascii(mb_strtolower($search, 'UTF-8')), $this->scorer->tokenize($search));
         }
 
         return $query
@@ -378,97 +384,6 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
     }
 
     /**
-     * CHỨC NĂNG: Chuẩn hóa dữ liệu đầu vào trước khi ghi DB và tự ẩn danh PII.
-     *
-     * @param  array<string, mixed>  $attributes
-     * @param  array<string, mixed>  $piiContext
-     * @return array<string, mixed>
-     */
-    protected function prepareAttributes(
-        array $attributes,
-        array $piiContext,
-        bool $anonymize,
-        bool $isCreate,
-    ): array {
-        $payload = [];
-
-        if ($isCreate || array_key_exists('knowledge_domain', $attributes)) {
-            $domain = KnowledgeDomain::tryFrom((string) ($attributes['knowledge_domain'] ?? ''))
-                ?? KnowledgeDomain::ChungToanShop;
-            $payload['knowledge_domain'] = $domain->value;
-        }
-
-        if ($isCreate || array_key_exists('knowledge_type', $attributes)) {
-            $type = KnowledgeType::tryFrom((string) ($attributes['knowledge_type'] ?? ''))
-                ?? KnowledgeType::Qa;
-            $payload['knowledge_type'] = $type->value;
-        }
-
-        if ($isCreate || array_key_exists('source_type', $attributes)) {
-            $sourceType = KnowledgeSourceType::tryFrom((string) ($attributes['source_type'] ?? ''))
-                ?? KnowledgeSourceType::Manual;
-            $payload['source_type'] = $sourceType->value;
-        }
-
-        foreach (['title_or_question', 'condition_text', 'original_answer', 'content_or_answer'] as $textField) {
-            if (! $isCreate && ! array_key_exists($textField, $attributes)) {
-                continue;
-            }
-
-            $raw = $attributes[$textField] ?? null;
-            if ($raw === null) {
-                $payload[$textField] = in_array($textField, ['title_or_question', 'content_or_answer'], true) ? '' : null;
-                continue;
-            }
-
-            $trimmed = trim((string) $raw);
-            if ($trimmed === '' && ! in_array($textField, ['title_or_question', 'content_or_answer'], true)) {
-                $payload[$textField] = null;
-                continue;
-            }
-
-            $payload[$textField] = $anonymize && $trimmed !== ''
-                ? $this->anonymizer->anonymize($trimmed, $piiContext)
-                : $trimmed;
-        }
-
-        if (array_key_exists('category', $attributes)) {
-            $category = trim((string) ($attributes['category'] ?? ''));
-            $payload['category'] = $category !== '' ? Str::limit($category, 100, '') : null;
-        }
-
-        if (array_key_exists('tags_json', $attributes) || array_key_exists('tags', $attributes)) {
-            $payload['tags_json'] = $this->scorer->normalizeTags($attributes['tags_json'] ?? $attributes['tags'] ?? []);
-        }
-
-        foreach (['source_module', 'source_ref_type'] as $strMeta) {
-            if (array_key_exists($strMeta, $attributes)) {
-                $val = trim((string) ($attributes[$strMeta] ?? ''));
-                $payload[$strMeta] = $val !== '' ? $val : null;
-            }
-        }
-
-        foreach (['source_ref_id', 'channel_scope_id', 'approved_by', 'created_by'] as $intMeta) {
-            if (array_key_exists($intMeta, $attributes)) {
-                $payload[$intMeta] = $attributes[$intMeta] !== null ? (int) $attributes[$intMeta] : null;
-            }
-        }
-
-        if ($isCreate || array_key_exists('is_approved', $attributes)) {
-            $approved = (bool) ($attributes['is_approved'] ?? false);
-            $payload['is_approved'] = $approved;
-            $payload['approved_at'] = $approved
-                ? ($attributes['approved_at'] ?? now())
-                : null;
-            if (! $approved && ! array_key_exists('approved_by', $payload)) {
-                $payload['approved_by'] = null;
-            }
-        }
-
-        return $payload;
-    }
-
-    /**
      * CHỨC NĂNG: Tìm bản ghi trùng để upsert theo `source_ref` hoặc cặp `(domain, type, title)`.
      *
      * @param  array<string, mixed>  $attributes
@@ -507,73 +422,5 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         }
 
         return null;
-    }
-
-    /**
-     * CHỨC NĂNG: Lọc tập `knowledge_domain` hợp lệ theo Enum hệ thống.
-     *
-     * @param  array<int, string>  $domains
-     * @return list<string>
-     */
-    protected function sanitizeDomains(array $domains): array
-    {
-        $valid = KnowledgeDomain::values();
-        $clean = [];
-        foreach ($domains as $domain) {
-            $val = trim((string) $domain);
-            if ($val !== '' && in_array($val, $valid, true)) {
-                $clean[] = $val;
-            }
-        }
-
-        return array_values(array_unique($clean));
-    }
-
-    /**
-     * CHỨC NĂNG: Lọc tập `knowledge_type` hợp lệ theo Enum hệ thống.
-     *
-     * @param  array<int, string>  $types
-     * @return list<string>
-     */
-    protected function sanitizeTypes(array $types): array
-    {
-        $valid = KnowledgeType::values();
-        $clean = [];
-        foreach ($types as $type) {
-            $val = trim((string) $type);
-            if ($val !== '' && in_array($val, $valid, true)) {
-                $clean[] = $val;
-            }
-        }
-
-        return array_values(array_unique($clean));
-    }
-
-    /**
-     * CHỨC NĂNG: Áp dụng bộ lọc SQL LIKE sơ bộ theo cụm từ và tối đa 5 token.
-     *
-     * @param  list<string>  $tokens
-     */
-    protected function applyKeywordLikeFilter(Builder $query, string $trimmed, string $queryAscii, array $tokens): void
-    {
-        $patterns = array_values(array_unique(array_filter(array_merge(
-            [$trimmed, $queryAscii],
-            array_slice($tokens, 0, 5),
-        ), static fn (string $v): bool => $v !== '')));
-
-        if ($patterns === []) {
-            return;
-        }
-
-        $query->where(static function (Builder $outer) use ($patterns): void {
-            foreach ($patterns as $pattern) {
-                $like = '%' . $pattern . '%';
-                $outer->orWhere('title_or_question', 'like', $like)
-                    ->orWhere('condition_text', 'like', $like)
-                    ->orWhere('content_or_answer', 'like', $like)
-                    ->orWhere('category', 'like', $like)
-                    ->orWhere('tags_json', 'like', $like);
-            }
-        });
     }
 }

@@ -14,6 +14,7 @@ use Modules\AiAgentStudio\Http\Requests\StoreAiAgentRequest;
 use Modules\AiAgentStudio\Http\Requests\UpdateAiAgentRequest;
 use Modules\AiAgentStudio\Http\Resources\AiAgentResource;
 use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Services\AiAgentLifecycleService;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
@@ -42,22 +43,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AiAgentController extends Controller
 {
-    protected const SCOPE_LABELS = [
-        AiAgent::SCOPE_GENERAL => 'Đa năng (Chung)',
-        AiAgent::SCOPE_WRITING_STYLE => 'DNA Văn phong',
-        AiAgent::SCOPE_VISUAL_STYLE => 'DNA Hình ảnh',
-        AiAgent::SCOPE_YOUTUBE => 'YouTube Intelligence',
-        AiAgent::SCOPE_BLOG => 'Blog & SEO',
-        AiAgent::SCOPE_VIDEO => 'Video Studio',
-        AiAgent::SCOPE_SOCIAL => 'Mạng xã hội',
-        AiAgent::SCOPE_OMNI_INBOX => 'OmniInbox (Tư vấn Chat)',
-    ];
-
     public function __construct(
         protected AgentToolRegistryContract $toolRegistry,
         protected AgentPresetSyncService $presetSync,
         protected AgentSkillSyncService $skillSync,
         protected AgentStudioRunner $runner,
+        protected AiAgentLifecycleService $lifecycle,
     ) {}
 
     /**
@@ -109,46 +100,9 @@ class AiAgentController extends Controller
      */
     public function options(Request $request): JsonResponse
     {
-        $scope = trim((string) $request->query('module_scope', ''));
-
-        $agents = AiAgent::query()
-            ->active()
-            ->when($scope !== '', fn ($q) => $q->forModule($scope))
-            ->orderBy('name')
-            ->get(['id', 'code', 'name', 'module_scope', 'is_system'])
-            ->map(fn (AiAgent $agent): array => [
-                'id' => $agent->id,
-                'code' => $agent->code,
-                'name' => $agent->name,
-                'module_scope' => $agent->module_scope,
-                'is_system' => (bool) $agent->is_system,
-            ])
-            ->values()
-            ->all();
-
-        $moduleScopes = [];
-        foreach (AiAgent::MODULE_SCOPES as $value) {
-            $moduleScopes[] = [
-                'value' => $value,
-                'label' => self::SCOPE_LABELS[$value] ?? $value,
-            ];
-        }
-
-        $total = AiAgent::query()->count();
-        $active = AiAgent::query()->where('is_active', true)->count();
-        $system = AiAgent::query()->where('is_system', true)->count();
-
-        return BaseResponse::success([
-            'agents' => $agents,
-            'module_scopes' => $moduleScopes,
-            'knowledge_domains' => KnowledgeDomain::options(),
-            'summary' => [
-                'total' => $total,
-                'active' => $active,
-                'system' => $system,
-                'custom' => max(0, $total - $system),
-            ],
-        ]);
+        return BaseResponse::success(
+            $this->lifecycle->buildOptions(trim((string) $request->query('module_scope', '')))
+        );
     }
 
     /**
@@ -303,32 +257,7 @@ class AiAgentController extends Controller
      */
     public function duplicate(AiAgent $aiAgent): JsonResponse
     {
-        $userId = auth()->id();
-        $newCode = $this->generateUniqueCopyCode($aiAgent->code);
-
-        $copy = AiAgent::create([
-            'code' => $newCode,
-            'name' => Str::limit($aiAgent->name, 145, '') . ' (Bản sao)',
-            'module_scope' => $aiAgent->module_scope,
-            'description' => $aiAgent->description,
-            'system_prompt' => $aiAgent->system_prompt,
-            'ai_provider_id' => $aiAgent->ai_provider_id,
-            'ai_model_id' => $aiAgent->ai_model_id,
-            'temperature' => $aiAgent->temperature,
-            'max_steps' => $aiAgent->max_steps,
-            'max_tokens' => $aiAgent->max_tokens,
-            'enabled_tools_json' => $aiAgent->enabledTools(),
-            'enabled_skills_json' => $aiAgent->enabledSkills(),
-            'allowed_knowledge_domains_json' => $aiAgent->allowed_knowledge_domains_json,
-            'output_schema_json' => $aiAgent->output_schema_json,
-            'is_system' => false,
-            'is_active' => $aiAgent->is_active,
-            'version' => 1,
-            'created_by' => $userId,
-            'updated_by' => $userId,
-        ]);
-
-        $copy->load(['provider', 'model', 'slug'])->loadCount('executions');
+        $copy = $this->lifecycle->duplicate($aiAgent, auth()->id() !== null ? (int) auth()->id() : null);
 
         return BaseResponse::created(
             new AiAgentResource($copy),
@@ -390,23 +319,5 @@ class AiAgentController extends Controller
                 ['error_code' => $e->errorCode()]
             );
         }
-    }
-
-    /**
-     * CHỨC NĂNG: Sinh mã `code` duy nhất (<= 80 ký tự) khi nhân bản Agent.
-     * INPUT: string $baseCode. OUTPUT: string.
-     */
-    protected function generateUniqueCopyCode(string $baseCode): string
-    {
-        $prefix = Str::limit($baseCode, 68, '');
-        $candidate = $prefix . '_copy';
-        $counter = 2;
-
-        while (AiAgent::query()->where('code', $candidate)->exists()) {
-            $candidate = Str::limit($baseCode, 64, '') . '_copy_' . $counter;
-            $counter++;
-        }
-
-        return $candidate;
     }
 }

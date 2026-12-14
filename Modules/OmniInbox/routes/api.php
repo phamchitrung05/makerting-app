@@ -2,9 +2,14 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\OmniInbox\Http\Controllers\AiAssistController;
+use Modules\OmniInbox\Http\Controllers\ChannelOAuthController;
 use Modules\OmniInbox\Http\Controllers\ChannelQrSessionController;
+use Modules\OmniInbox\Http\Controllers\ConversationChecklistController;
 use Modules\OmniInbox\Http\Controllers\ConversationController;
+use Modules\OmniInbox\Http\Controllers\ConversationMediaController;
+use Modules\OmniInbox\Http\Controllers\ConversationMessageController;
 use Modules\OmniInbox\Http\Controllers\InboxChannelController;
+use Modules\OmniInbox\Http\Controllers\InboxOptionsController;
 use Modules\OmniInbox\Http\Controllers\QaExampleController;
 use Modules\OmniInbox\Http\Controllers\WebhookController;
 
@@ -42,17 +47,17 @@ Route::prefix('v1/webhooks/omni-inbox')->name('omni-inbox.webhooks.')->group(fun
     Route::post('{platform}/{channelCode}', [WebhookController::class, 'receive'])->name('receive');
 });
 
-Route::get('v1/admin/omni-inbox/channels/oauth/{platform}/callback', [InboxChannelController::class, 'oauthCallback'])
+Route::get('v1/admin/omni-inbox/channels/oauth/{platform}/callback', [ChannelOAuthController::class, 'oauthCallback'])
     ->name('omni-inbox.channels.oauth.callback');
 
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-inbox.')->group(function () {
-    Route::get('options', [InboxChannelController::class, 'options'])->name('options');
+    Route::get('options', [InboxOptionsController::class, 'index'])->name('options');
 
     Route::post('channels/{channel}/test', [InboxChannelController::class, 'testConnection'])
         ->name('channels.test');
-    Route::post('channels/{channel}/oauth/redirect', [InboxChannelController::class, 'oauthRedirect'])
+    Route::post('channels/{channel}/oauth/redirect', [ChannelOAuthController::class, 'oauthRedirect'])
         ->name('channels.oauth.redirect');
-    Route::post('channels/{channel}/refresh-token', [InboxChannelController::class, 'refreshToken'])
+    Route::post('channels/{channel}/refresh-token', [ChannelOAuthController::class, 'refreshToken'])
         ->name('channels.refresh-token');
     Route::post('channels/{channel}/qr/start', [ChannelQrSessionController::class, 'start'])
         ->name('channels.qr.start');
@@ -69,25 +74,25 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
     Route::post('conversations/{conversation}/mark-seen', [ConversationController::class, 'markSeen'])
         ->name('conversations.mark-seen');
     Route::patch('conversations/{conversation}', [ConversationController::class, 'update'])->name('conversations.update');
-    Route::patch('conversations/{conversation}/work-checklist/stages/{stageKey}', [ConversationController::class, 'updateWorkStage'])
+    Route::patch('conversations/{conversation}/work-checklist/stages/{stageKey}', [ConversationChecklistController::class, 'updateWorkStage'])
         ->name('conversations.work-checklist.stages.update');
-    Route::post('conversations/{conversation}/work-checklist/tasks', [ConversationController::class, 'addWorkTask'])
+    Route::post('conversations/{conversation}/work-checklist/tasks', [ConversationChecklistController::class, 'addWorkTask'])
         ->name('conversations.work-checklist.tasks.store');
-    Route::patch('conversations/{conversation}/work-checklist/tasks/{taskId}/toggle', [ConversationController::class, 'toggleWorkTask'])
+    Route::patch('conversations/{conversation}/work-checklist/tasks/{taskId}/toggle', [ConversationChecklistController::class, 'toggleWorkTask'])
         ->name('conversations.work-checklist.tasks.toggle');
-    Route::delete('conversations/{conversation}/work-checklist/tasks/{taskId}', [ConversationController::class, 'deleteWorkTask'])
+    Route::delete('conversations/{conversation}/work-checklist/tasks/{taskId}', [ConversationChecklistController::class, 'deleteWorkTask'])
         ->name('conversations.work-checklist.tasks.destroy');
-    Route::post('conversations/{conversation}/notes', [ConversationController::class, 'addInternalNote'])
+    Route::post('conversations/{conversation}/notes', [ConversationChecklistController::class, 'addInternalNote'])
         ->name('conversations.notes.store');
-    Route::delete('conversations/{conversation}/notes/{noteId}', [ConversationController::class, 'deleteInternalNote'])
+    Route::delete('conversations/{conversation}/notes/{noteId}', [ConversationChecklistController::class, 'deleteInternalNote'])
         ->name('conversations.notes.destroy');
-    Route::post('conversations/{conversation}/messages', [ConversationController::class, 'sendMessage'])
+    Route::post('conversations/{conversation}/messages', [ConversationMessageController::class, 'sendMessage'])
         ->name('conversations.messages.store');
-    Route::post('conversations/{conversation}/messages/{message}/retry', [ConversationController::class, 'retryMessage'])
+    Route::post('conversations/{conversation}/messages/{message}/retry', [ConversationMessageController::class, 'retryMessage'])
         ->name('conversations.messages.retry');
-    Route::get('conversations/{conversation}/media', [ConversationController::class, 'mediaIndex'])
+    Route::get('conversations/{conversation}/media', [ConversationMediaController::class, 'mediaIndex'])
         ->name('conversations.media.index');
-    Route::get('conversations/{conversation}/members', [ConversationController::class, 'members'])
+    Route::get('conversations/{conversation}/members', [ConversationMediaController::class, 'members'])
         ->name('conversations.members');
     Route::get('conversations/{conversation}/qa-examples', [QaExampleController::class, 'indexByConversation'])
         ->name('conversations.qa-examples.index');
@@ -103,9 +108,9 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('qa-examples.unapprove');
     Route::delete('qa-examples/{qaExample}', [QaExampleController::class, 'destroy'])
         ->name('qa-examples.destroy');
-    Route::post('conversations/{conversation}/media/attach', [ConversationController::class, 'attachMedia'])
+    Route::post('conversations/{conversation}/media/attach', [ConversationMediaController::class, 'attachMedia'])
         ->name('conversations.media.attach');
-    Route::post('conversations/{conversation}/media/save-inbound', [ConversationController::class, 'saveInboundMedia'])
+    Route::post('conversations/{conversation}/media/save-inbound', [ConversationMediaController::class, 'saveInboundMedia'])
         ->name('conversations.media.save-inbound');
 
     Route::post('conversations/{conversation}/ai-insights/refresh', [AiAssistController::class, 'refreshInsights'])

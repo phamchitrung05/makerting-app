@@ -207,7 +207,7 @@ class WritingStylePhase3Test extends TestCase
         $writer = AiAgent::query()->where('code', WritingProfileWriterPreset::CODE)->first();
         $this->assertNotNull($writer);
         $this->assertSame(AiAgent::SCOPE_WRITING_STYLE, $writer->module_scope);
-        $this->assertSame([ListWritingProfilesTool::KEY, GetWritingProfileDnaTool::KEY], $writer->enabled_tools_json);
+        $this->assertSame([ListWritingProfilesTool::KEY, GetWritingProfileDnaTool::KEY, 'studio.search_knowledge'], $writer->enabled_tools_json);
         $this->assertSame([VietnameseVoiceCraftSkill::CODE], $writer->enabled_skills_json);
         $this->assertNull($writer->output_schema_json);
 

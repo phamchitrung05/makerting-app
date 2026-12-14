@@ -4,13 +4,8 @@ namespace Modules\OmniInbox\Ai\Learning;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Str;
-use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
-use Modules\OmniInbox\Adapters\InboxLearningTaskCenterAdapter;
-use Modules\OmniInbox\Enums\MessageDirection;
-use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\QaExampleSourceType;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\DistillConversationLearningJob;
@@ -18,7 +13,6 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
-use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\TaskCenter\Models\SystemTaskRun;
 
 /**
@@ -51,12 +45,21 @@ use Modules\TaskCenter\Models\SystemTaskRun;
  */
 class ConversationLearningService
 {
+    protected readonly ConversationLearningWindowResolver $windowResolver;
+
+    protected readonly ConversationLearningTaskQueue $taskQueue;
+
     public function __construct(
         protected readonly CoreAiGatewayContract $aiGateway,
         protected readonly QaDistillationPromptBuilder $promptBuilder,
         protected readonly ApprovedQaRepository $qaRepository,
         protected readonly TaskTrackerContract $taskTracker,
-    ) {}
+        ?ConversationLearningWindowResolver $windowResolver = null,
+        ?ConversationLearningTaskQueue $taskQueue = null,
+    ) {
+        $this->windowResolver = $windowResolver ?? new ConversationLearningWindowResolver();
+        $this->taskQueue = $taskQueue ?? new ConversationLearningTaskQueue($taskTracker);
+    }
 
     /**
      * =====================================================================
@@ -98,7 +101,7 @@ class ConversationLearningService
         // chưa tạo `SystemTaskRun` ngay để popup "AI Tự Học" không quay loading suốt 15 phút chờ;
         // Job sẽ tự kiểm tra token + `last_learned_message_id` và chỉ tạo `SystemTaskRun` đúng lúc bắt đầu học.
         if ($sourceType === QaExampleSourceType::OwnerShadow->value) {
-            $this->cancelSupersededShadowTasks($conversation->id);
+            $this->taskQueue->cancelSupersededShadowTasks($conversation->id);
 
             if ($delaySeconds !== null && $delaySeconds > 0) {
                 DistillConversationLearningJob::dispatch(
@@ -158,50 +161,16 @@ class ConversationLearningService
         ?string $debounceToken = null,
         ?int $delaySeconds = null,
     ): SystemTaskRun {
-        $conversation->loadMissing(['channel', 'contact']);
-
-        $sourceLabel = QaExampleSourceType::tryFrom($sourceType)?->label() ?? $sourceType;
-        $customerName = trim((string) ($conversation->contact?->display_name ?: "Hội thoại #{$conversation->id}"));
-        $title = 'AI Tự Học — ' . Str::limit($customerName, 60, '') . " ({$sourceLabel})";
-
-        $dedupeKey = $this->buildTaskRunDedupeKey(
-            conversationId: $conversation->id,
+        return $this->taskQueue->createTaskRun(
+            conversation: $conversation,
             sourceType: $sourceType,
             sourceMessageId: $sourceMessageId,
             fromMessageId: $fromMessageId,
             toMessageId: $toMessageId,
-            debounceToken: $debounceToken,
-        );
-
-        $meta = [
-            'task_category'     => InboxLearningTaskCenterAdapter::CATEGORY_AI_LEARNING,
-            'conversation_id'   => $conversation->id,
-            'channel_id'        => $conversation->inbox_channel_id,
-            'customer_name'     => $customerName,
-            'source_type'       => $sourceType,
-            'source_label'      => $sourceLabel,
-            'source_message_id' => $sourceMessageId,
-            'from_message_id'   => $fromMessageId,
-            'to_message_id'     => $toMessageId,
-            'debounce_token'    => $debounceToken,
-            'last_message'      => $delaySeconds !== null && $delaySeconds > 0
-                ? 'Đang chờ phiên tư vấn lắng xuống trước khi AI tự học...'
-                : 'Đã đưa vào hàng đợi AI Tự Học...',
-        ];
-
-        return $this->taskTracker->create(new CreateTaskRunDto(
-            dedupeKey: $dedupeKey,
-            module: InboxLearningTaskCenterAdapter::MODULE,
-            taskType: InboxLearningTaskCenterAdapter::TASK_TYPE,
-            title: $title,
-            channelGroupId: $conversation->channel?->channel_group_id !== null
-                ? (string) $conversation->channel->channel_group_id
-                : null,
-            taskableType: 'inbox_conversation',
-            taskableId: (string) $conversation->id,
             initiatedBy: $initiatedBy,
-            meta: $meta,
-        ));
+            debounceToken: $debounceToken,
+            delaySeconds: $delaySeconds,
+        );
     }
 
     /**
@@ -215,12 +184,13 @@ class ConversationLearningService
         ?int $toMessageId = null,
         ?string $debounceToken = null,
     ): string {
-        return sprintf(
-            'inbox_ai_learning:%d:%s:%s:%s',
-            $conversationId,
-            $sourceType,
-            $sourceMessageId ?? (($fromMessageId ?? 0) . '-' . ($toMessageId ?? 0)),
-            $debounceToken ?: Str::random(8),
+        return $this->taskQueue->buildTaskRunDedupeKey(
+            conversationId: $conversationId,
+            sourceType: $sourceType,
+            sourceMessageId: $sourceMessageId,
+            fromMessageId: $fromMessageId,
+            toMessageId: $toMessageId,
+            debounceToken: $debounceToken,
         );
     }
 
@@ -256,7 +226,7 @@ class ConversationLearningService
                 ->find($sourceMessageId)
             : null;
 
-        $messages = $this->resolveTargetMessages(
+        $messages = $this->windowResolver->resolveTargetMessages(
             conversation: $conversation,
             sourceType: $sourceType,
             sourceMessageId: $sourceMessageId,
@@ -264,7 +234,7 @@ class ConversationLearningService
             toMessageId: $toMessageId,
         );
 
-        return $this->hasLearnableTextContent($messages, $editedMessage);
+        return $this->windowResolver->hasLearnableTextContent($messages, $editedMessage);
     }
 
     /**
@@ -274,35 +244,7 @@ class ConversationLearningService
      */
     public function retryTaskRun(SystemTaskRun $taskRun): SystemTaskRun
     {
-        $meta = is_array($taskRun->meta_json) ? $taskRun->meta_json : [];
-        $conversationId = (int) ($meta['conversation_id'] ?? $taskRun->taskable_id ?? 0);
-        $sourceType = (string) ($meta['source_type'] ?? QaExampleSourceType::Manual->value);
-        $sourceMessageId = isset($meta['source_message_id']) && $meta['source_message_id'] !== null
-            ? (int) $meta['source_message_id']
-            : null;
-        $fromMessageId = isset($meta['from_message_id']) && $meta['from_message_id'] !== null
-            ? (int) $meta['from_message_id']
-            : null;
-        $toMessageId = isset($meta['to_message_id']) && $meta['to_message_id'] !== null
-            ? (int) $meta['to_message_id']
-            : null;
-
-        $requeued = $this->taskTracker->requeue(
-            $taskRun->id,
-            'Đang xếp hàng chạy lại AI Tự Học...',
-        );
-
-        DistillConversationLearningJob::dispatch(
-            taskRunId: $requeued->id,
-            conversationId: $conversationId,
-            sourceType: $sourceType,
-            sourceMessageId: $sourceMessageId,
-            fromMessageId: $fromMessageId,
-            toMessageId: $toMessageId,
-            expectedDebounceToken: null,
-        );
-
-        return $requeued;
+        return $this->taskQueue->retryTaskRun($taskRun);
     }
 
     /**
@@ -341,7 +283,7 @@ class ConversationLearningService
                 ->find($sourceMessageId)
             : null;
 
-        $messages = $this->resolveTargetMessages(
+        $messages = $this->windowResolver->resolveTargetMessages(
             conversation: $conversation,
             sourceType: $sourceType,
             sourceMessageId: $sourceMessageId,
@@ -351,7 +293,7 @@ class ConversationLearningService
 
         $maxMessageId = $messages->max('id') !== null ? (int) $messages->max('id') : null;
 
-        if (! $this->hasLearnableTextContent($messages, $editedMessage)) {
+        if (! $this->windowResolver->hasLearnableTextContent($messages, $editedMessage)) {
             $this->advanceLastLearnedMessageId($conversation, $maxMessageId);
 
             return [
@@ -395,7 +337,7 @@ class ConversationLearningService
         );
 
         $response = $this->aiGateway->executeStructured($request);
-        $parsed = $this->extractExamplesFromResponse($response->data, $response->text);
+        $parsed = $this->windowResolver->extractExamplesFromResponse($response->data, $response->text);
 
         $createdIds = [];
         foreach (array_slice($parsed, 0, $maxExamples) as $item) {
@@ -405,7 +347,7 @@ class ConversationLearningService
                 continue;
             }
 
-            if ($this->isDuplicateExample($conversation->id, $question, $sourceMessageId, $sourceType)) {
+            if ($this->windowResolver->isDuplicateExample($conversation->id, $question)) {
                 continue;
             }
 
@@ -442,145 +384,6 @@ class ConversationLearningService
     }
 
     /**
-     * CHỨC NĂNG: Tải tập tin nhắn mục tiêu theo nguồn học (sửa nháp / đoạn chưa học / toàn phiên).
-     *
-     * @return Collection<int, InboxMessage>
-     */
-    protected function resolveTargetMessages(
-        InboxConversation $conversation,
-        string $sourceType,
-        ?int $sourceMessageId,
-        ?int $fromMessageId,
-        ?int $toMessageId,
-    ): Collection {
-        $maxMessages = max(10, (int) config('omniinbox.learning.max_messages_per_run', 40));
-
-        if ($sourceType === QaExampleSourceType::DraftEdit->value && $sourceMessageId !== null) {
-            return $conversation->messages()
-                ->reorder()
-                ->where('id', '<=', $sourceMessageId)
-                ->orderByDesc('id')
-                ->limit(12)
-                ->get()
-                ->reverse()
-                ->values();
-        }
-
-        $query = $conversation->messages()->reorder();
-        if ($fromMessageId !== null && $fromMessageId > 0) {
-            $query->where('id', '>', $fromMessageId);
-        } elseif ($sourceType !== QaExampleSourceType::Manual->value && $conversation->last_learned_message_id !== null) {
-            $query->where('id', '>', (int) $conversation->last_learned_message_id);
-        }
-
-        if ($toMessageId !== null && $toMessageId > 0) {
-            $query->where('id', '<=', $toMessageId);
-        }
-
-        return $query
-            ->orderByDesc('id')
-            ->limit($maxMessages)
-            ->get()
-            ->reverse()
-            ->values();
-    }
-
-    /**
-     * CHỨC NĂNG: Kiểm tra đoạn tin nhắn có đủ nội dung chữ từ khách & shop để gọi LLM không.
-     *
-     * @param  Collection<int, InboxMessage>  $messages
-     */
-    protected function hasLearnableTextContent(Collection $messages, ?InboxMessage $editedMessage): bool
-    {
-        if ($editedMessage !== null && trim((string) ($editedMessage->content ?? '')) !== '') {
-            return true;
-        }
-
-        $hasCustomerText = false;
-        $hasStaffOrOwnerText = false;
-
-        foreach ($messages as $m) {
-            $content = trim((string) ($m->content ?? ''));
-            if ($content === '' || in_array(mb_strtolower($content, 'UTF-8'), ['/ai on', '/ai off'], true)) {
-                continue;
-            }
-
-            if ($m->direction === MessageDirection::Inbound->value) {
-                $hasCustomerText = true;
-            } elseif (
-                $m->direction === MessageDirection::Outbound->value
-                && in_array($m->sender_type, [MessageSenderType::Staff->value, MessageSenderType::AiAuto->value], true)
-            ) {
-                $hasStaffOrOwnerText = true;
-            }
-        }
-
-        return $hasCustomerText && $hasStaffOrOwnerText;
-    }
-
-    /**
-     * CHỨC NĂNG: Trích xuất danh sách `examples` từ dữ liệu structured hoặc chuỗi JSON fallback.
-     *
-     * @param  ?array<string, mixed>  $data
-     * @return list<array<string, mixed>>
-     */
-    protected function extractExamplesFromResponse(?array $data, string $text): array
-    {
-        $payload = $data;
-        if (! is_array($payload)) {
-            $trimmed = trim($text);
-            if (preg_match('/```(?:json)?\s*(\{.*\})\s*```/s', $trimmed, $m) === 1) {
-                $trimmed = trim($m[1]);
-            }
-            $decoded = json_decode($trimmed, true);
-            $payload = is_array($decoded) ? $decoded : [];
-        }
-
-        if (array_key_exists('has_valuable_qa', $payload) && ! $payload['has_valuable_qa']) {
-            return [];
-        }
-
-        $rawExamples = $payload['examples'] ?? [];
-        if (! is_array($rawExamples)) {
-            return [];
-        }
-
-        return array_values(array_filter($rawExamples, static fn ($item): bool => is_array($item)));
-    }
-
-    /**
-     * CHỨC NĂNG: Chống tạo trùng mẫu Q&A trong cùng hội thoại (theo `source_message_id` hoặc câu hỏi gần giống).
-     */
-    protected function isDuplicateExample(
-        int $conversationId,
-        string $question,
-        ?int $sourceMessageId,
-        string $sourceType,
-    ): bool {
-        $normalizedNew = Str::ascii(mb_strtolower(trim($question), 'UTF-8'));
-        $existingQuestions = AiAgentKnowledgeItem::query()
-            ->forSourceRef(ApprovedQaRepository::SOURCE_MODULE, 'inbox_conversation', $conversationId)
-            ->orderByDesc('id')
-            ->limit(25)
-            ->pluck('title_or_question');
-
-        foreach ($existingQuestions as $existing) {
-            $normalizedExisting = Str::ascii(mb_strtolower(trim((string) $existing), 'UTF-8'));
-            if ($normalizedExisting === $normalizedNew) {
-                return true;
-            }
-
-            $pct = 0.0;
-            similar_text($normalizedExisting, $normalizedNew, $pct);
-            if ($pct >= 88.0) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * CHỨC NĂNG: Tiến mốc `last_learned_message_id` đơn điệu (không bao giờ lùi).
      */
     protected function advanceLastLearnedMessageId(InboxConversation $conversation, ?int $maxMessageId): void
@@ -592,27 +395,6 @@ class ConversationLearningService
         $current = (int) ($conversation->last_learned_message_id ?? 0);
         if ($maxMessageId > $current) {
             $conversation->forceFill(['last_learned_message_id' => $maxMessageId])->save();
-        }
-    }
-
-    /**
-     * CHỨC NĂNG: Hủy các task `owner_shadow` đang `queued` trước đó của cùng hội thoại khi có tin mới nối tiếp.
-     */
-    protected function cancelSupersededShadowTasks(int $conversationId): void
-    {
-        $queuedShadows = SystemTaskRun::query()
-            ->where('module', InboxLearningTaskCenterAdapter::MODULE)
-            ->where('task_type', InboxLearningTaskCenterAdapter::TASK_TYPE)
-            ->where('taskable_type', 'inbox_conversation')
-            ->where('taskable_id', (string) $conversationId)
-            ->where('status', SystemTaskRun::STATUS_QUEUED)
-            ->get();
-
-        foreach ($queuedShadows as $task) {
-            $meta = is_array($task->meta_json) ? $task->meta_json : [];
-            if (($meta['source_type'] ?? null) === QaExampleSourceType::OwnerShadow->value) {
-                $this->taskTracker->cancel($task->id);
-            }
         }
     }
 

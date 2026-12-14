@@ -8,6 +8,8 @@ use Modules\OmniInbox\Contracts\InboxChannelDriverContract;
 use Modules\OmniInbox\Contracts\QrSessionCapableDriverContract;
 use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalBridgeClient;
+use Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalDirectoryClient;
+use Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalSessionManager;
 use Modules\OmniInbox\Drivers\ZaloPersonal\ZaloPersonalWebhookParser;
 use Modules\OmniInbox\DTOs\OutboundMessageDto;
 use Modules\OmniInbox\DTOs\ReplyWindowStatusDto;
@@ -49,20 +51,21 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
 {
     private readonly ZaloPersonalBridgeClient $bridge;
     private readonly ZaloPersonalWebhookParser $webhook;
+    private readonly ZaloPersonalSessionManager $sessions;
+    private readonly ZaloPersonalDirectoryClient $directory;
 
-    /**
-     * CHỨC NĂNG: Khởi tạo driver Zalo Cá nhân với ChannelTokenService, CredentialVault và 2 sub-client tùy chọn.
-     * INPUT: ChannelTokenService $tokens, CredentialVault $vault, ?ZaloPersonalBridgeClient $bridge, ?ZaloPersonalWebhookParser $webhook.
-     * OUTPUT: instance driver.
-     */
     public function __construct(
         protected readonly ChannelTokenService $tokens,
         protected readonly CredentialVault $vault,
         ?ZaloPersonalBridgeClient $bridge = null,
         ?ZaloPersonalWebhookParser $webhook = null,
+        ?ZaloPersonalSessionManager $sessions = null,
+        ?ZaloPersonalDirectoryClient $directory = null,
     ) {
         $this->bridge = $bridge ?? new ZaloPersonalBridgeClient($tokens);
         $this->webhook = $webhook ?? new ZaloPersonalWebhookParser($tokens);
+        $this->sessions = $sessions ?? new ZaloPersonalSessionManager($tokens, $this->bridge);
+        $this->directory = $directory ?? new ZaloPersonalDirectoryClient($tokens, $this->bridge);
     }
 
     /**
@@ -277,305 +280,46 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         ];
     }
 
-    /**
-     * CHỨC NĂNG: Yêu cầu `zca-bridge` tạo mã QR đăng nhập mới cho kênh.
-     * INPUT: InboxChannel $channel. OUTPUT: array<string, mixed>.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function startQrLogin(InboxChannel $channel): array
     {
-        $channel->forceFill([
-            'auth_type' => ChannelAuthType::QrSession->value,
-        ])->save();
-
-        return $this->bridge->startQrLogin($channel);
+        return $this->sessions->startQrLogin($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Poll trạng thái quét QR; nếu đã kết nối và có `credentials` mới thì mã hóa lưu Vault.
-     * INPUT: InboxChannel $channel. OUTPUT: array<string, mixed>.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function pollQrStatus(InboxChannel $channel): array
     {
-        $status = $this->bridge->getSessionStatus($channel, consumeCredentials: true);
-        $credentials = is_array($status['credentials'] ?? null) ? $status['credentials'] : null;
-
-        if (($status['state'] ?? '') === 'connected' && $credentials !== null) {
-            $ownUid = trim((string) ($status['own_uid'] ?? $channel->external_channel_id ?? ''));
-
-            $this->tokens->writeCredentials($channel, array_filter([
-                'cookie'           => $credentials['cookie'] ?? null,
-                'imei'             => $credentials['imei'] ?? null,
-                'user_agent'       => $credentials['user_agent'] ?? null,
-                'own_uid'          => $ownUid !== '' ? $ownUid : null,
-                'session_saved_at' => now()->toIso8601String(),
-            ], static fn ($v): bool => $v !== null && $v !== ''), merge: true);
-
-            $updates = [
-                'auth_type'     => ChannelAuthType::QrSession->value,
-                'status'        => ChannelStatus::Active->value,
-                'settings_json' => $this->buildCleanedAutoRestoreSettings($channel, false),
-            ];
-            if ($ownUid !== '') {
-                $this->releaseArchivedExternalChannelId((string) $channel->platform, $ownUid);
-                $updates['external_channel_id'] = $ownUid;
-            }
-            if (! empty($status['avatar_url'])) {
-                $updates['avatar_url'] = (string) $status['avatar_url'];
-            }
-            if (trim((string) $channel->name) === '' && ! empty($status['display_name'])) {
-                $updates['name'] = (string) $status['display_name'];
-            }
-            $channel->forceFill($updates)->save();
-
-            unset($status['credentials']);
-        }
-
-        return $status;
+        return $this->sessions->pollQrStatus($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Gửi credentials đã lưu từ `CredentialVault` sang `zca-bridge` để khôi phục phiên.
-     * INPUT: InboxChannel $channel. OUTPUT: array<string, mixed>. EXCEPTION: RuntimeException.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function restoreSession(InboxChannel $channel): array
     {
-        $creds = $this->tokens->readCredentials($channel);
-        $cookie = $creds['cookie'] ?? null;
-        $imei = trim((string) ($creds['imei'] ?? ''));
-        $userAgent = trim((string) ($creds['user_agent'] ?? ''));
-
-        if (empty($cookie) || $imei === '' || $userAgent === '') {
-            throw new RuntimeException('Kênh Zalo Cá nhân chưa có dữ liệu phiên QR đã lưu. Vui lòng quét lại mã QR.');
-        }
-
-        $res = $this->bridge->restoreSession($channel, [
-            'cookie'     => $cookie,
-            'imei'       => $imei,
-            'user_agent' => $userAgent,
-        ]);
-
-        if (($res['state'] ?? '') === 'connected') {
-            $updates = [
-                'status'        => ChannelStatus::Active->value,
-                'settings_json' => $this->buildCleanedAutoRestoreSettings($channel, false),
-            ];
-            if (! empty($res['own_uid']) && ! $channel->external_channel_id) {
-                $updates['external_channel_id'] = (string) $res['own_uid'];
-            }
-            if (! empty($res['avatar_url'])) {
-                $updates['avatar_url'] = (string) $res['avatar_url'];
-            }
-            $channel->forceFill($updates)->save();
-        }
-
-        return $res;
+        return $this->sessions->restoreSession($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Ngắt phiên WebSocket hiện tại trên `zca-bridge` và đánh dấu ngắt thủ công.
-     * INPUT: InboxChannel $channel. OUTPUT: array<string, mixed>.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function disconnectSession(InboxChannel $channel): array
     {
-        $res = $this->bridge->disconnectSession($channel);
-
-        $channel->forceFill([
-            'settings_json' => $this->buildCleanedAutoRestoreSettings($channel, true),
-        ])->save();
-
-        return $res;
+        return $this->sessions->disconnectSession($channel);
     }
 
-    /**
-     * CHỨC NĂNG: Tra cứu người dùng Zalo theo số điện thoại thông qua `zca-bridge`.
-     * INPUT: InboxChannel $channel, string $phone. OUTPUT: array<string, mixed>.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function findUserByPhone(InboxChannel $channel, string $phone): array
     {
-        return $this->bridge->findUser($channel, $phone);
+        return $this->directory->findUserByPhone($channel, $phone);
     }
 
-    /**
-     * CHỨC NĂNG: Lấy tên và ảnh đại diện của người dùng hoặc nhóm Zalo theo `thread_id` từ `zca-bridge`.
-     * INPUT: InboxChannel $channel, string $externalUserId.
-     * OUTPUT: ?array{name?: ?string, avatar_url?: ?string}.
-     *
-     * @return array{name?: ?string, avatar_url?: ?string}|null
-     */
+    /** @return array{name?: ?string, avatar_url?: ?string}|null */
     public function fetchSenderProfile(InboxChannel $channel, string $externalUserId): ?array
     {
-        $threadId = trim($externalUserId);
-        if ($threadId === '') {
-            return null;
-        }
-
-        $threadType = InboxConversation::query()
-            ->where('inbox_channel_id', $channel->id)
-            ->whereHas('contact', static fn ($q) => $q->where('external_user_id', $threadId))
-            ->value('thread_type');
-
-        try {
-            $res = $this->bridge->getProfile(
-                $channel,
-                $threadId,
-                is_string($threadType) && $threadType !== '' ? $threadType : null,
-            );
-            $profile = is_array($res['profile'] ?? null) ? $res['profile'] : null;
-            if ($profile === null) {
-                return null;
-            }
-
-            $name = isset($profile['name']) && is_string($profile['name']) ? trim($profile['name']) : null;
-            $avatarUrl = isset($profile['avatar_url']) && is_string($profile['avatar_url']) ? trim($profile['avatar_url']) : null;
-
-            if (($name === null || $name === '') && ($avatarUrl === null || $avatarUrl === '')) {
-                return null;
-            }
-
-            return array_filter([
-                'name'       => $name !== '' ? $name : null,
-                'avatar_url' => $avatarUrl !== '' ? $avatarUrl : null,
-            ], static fn ($v): bool => $v !== null);
-        } catch (Throwable) {
-            return null;
-        }
+        return $this->directory->fetchSenderProfile($channel, $externalUserId);
     }
 
-    /**
-     * CHỨC NĂNG: Lấy danh sách toàn bộ thành viên trong nhóm Zalo Cá nhân (live từ `zca-bridge`,
-     * fallback lịch sử tin nhắn nếu phiên bridge tạm ngắt) kèm gắn nhãn Trợ lý AI / Chủ shop / Khách hàng.
-     * INPUT: InboxChannel $channel, InboxConversation $conversation.
-     * OUTPUT: array{group: array<string, mixed>, members: list<array<string, mixed>>, source: string}.
-     *
-     * @return array{group: array<string, mixed>, members: list<array<string, mixed>>, source: string}
-     */
+    /** @return array{group: array<string, mixed>, members: list<array<string, mixed>>, source: string} */
     public function fetchGroupMembers(InboxChannel $channel, InboxConversation $conversation): array
     {
-        $conversation->loadMissing('contact');
-        $groupId = trim((string) ($conversation->contact?->external_user_id ?? ''));
-        $ownUid = trim((string) ($this->tokens->getCredential($channel, 'own_uid') ?? $channel->external_channel_id ?? ''));
-        $ownerUids = $this->resolveOwnerUids($channel);
-
-        $groupMeta = [
-            'id'           => $groupId,
-            'name'         => $conversation->contact?->display_name,
-            'avatar_url'   => $conversation->contact?->avatar_url,
-            'total_member' => 0,
-        ];
-        $members = [];
-        $source = 'history_fallback';
-
-        if ($groupId !== '') {
-            try {
-                $res = $this->bridge->getGroupMembers($channel, $groupId);
-                if (is_array($res['group'] ?? null)) {
-                    $groupMeta = array_merge($groupMeta, array_filter([
-                        'name'         => $res['group']['name'] ?? null,
-                        'avatar_url'   => $res['group']['avatar_url'] ?? null,
-                        'total_member' => isset($res['group']['total_member']) ? (int) $res['group']['total_member'] : null,
-                    ], static fn ($v): bool => $v !== null));
-                }
-
-                foreach ((array) ($res['members'] ?? []) as $item) {
-                    if (! is_array($item)) {
-                        continue;
-                    }
-                    $uid = trim((string) ($item['uid'] ?? ''));
-                    if ($uid === '') {
-                        continue;
-                    }
-                    $isSelf = ! empty($item['is_self']) || ($ownUid !== '' && $uid === $ownUid);
-                    $isOwner = ! $isSelf && in_array($uid, $ownerUids, true);
-
-                    $members[] = [
-                        'uid'          => $uid,
-                        'display_name' => trim((string) ($item['display_name'] ?? '')) ?: ('Thành viên ' . substr($uid, -6)),
-                        'avatar_url'   => ! empty($item['avatar_url']) ? (string) $item['avatar_url'] : null,
-                        'group_role'   => (string) ($item['group_role'] ?? 'member'),
-                        'is_assistant' => $isSelf,
-                        'is_owner'     => $isOwner,
-                        'role_label'   => $isSelf ? 'Trợ lý AI' : ($isOwner ? 'Chủ shop' : 'Khách hàng'),
-                    ];
-                }
-                $source = 'live';
-            } catch (Throwable) {
-                $members = [];
-            }
-        }
-
-        if ($members === []) {
-            $seen = [];
-            $msgs = $conversation->messages()->orderByDesc('id')->limit(120)->get(['platform_payload_json']);
-            foreach ($msgs as $msg) {
-                $payload = is_array($msg->platform_payload_json) ? $msg->platform_payload_json : [];
-                $uid = trim((string) ($payload['sender_uid'] ?? ''));
-                if ($uid === '' || isset($seen[$uid])) {
-                    continue;
-                }
-                $seen[$uid] = true;
-                $isSelf = ! empty($payload['is_self']) || ($ownUid !== '' && $uid === $ownUid) || ($payload['sender_role'] ?? null) === 'assistant';
-                $isOwner = ! $isSelf && (in_array($uid, $ownerUids, true) || ($payload['sender_role'] ?? null) === 'owner');
-                $members[] = [
-                    'uid'          => $uid,
-                    'display_name' => trim((string) ($payload['sender_name'] ?? '')) ?: ('Thành viên ' . substr($uid, -6)),
-                    'avatar_url'   => ! empty($payload['sender_avatar']) ? (string) $payload['sender_avatar'] : null,
-                    'group_role'   => 'member',
-                    'is_assistant' => $isSelf,
-                    'is_owner'     => $isOwner,
-                    'role_label'   => $isSelf ? 'Trợ lý AI' : ($isOwner ? 'Chủ shop' : 'Khách hàng'),
-                ];
-            }
-        }
-
-        usort($members, static function (array $a, array $b): int {
-            $rank = static fn (array $m): int => $m['is_assistant']
-                ? 0
-                : ($m['is_owner'] ? 1 : ($m['group_role'] === 'creator' ? 2 : ($m['group_role'] === 'admin' ? 3 : 4)));
-
-            $cmp = $rank($a) <=> $rank($b);
-
-            return $cmp !== 0 ? $cmp : strcmp((string) $a['display_name'], (string) $b['display_name']);
-        });
-
-        $groupMeta['total_member'] = max((int) ($groupMeta['total_member'] ?? 0), count($members));
-
-        return [
-            'group'   => $groupMeta,
-            'members' => $members,
-            'source'  => $source,
-        ];
-    }
-
-    /**
-     * CHỨC NĂNG: Đọc danh sách UID Zalo của chủ shop / nhân viên nội bộ từ `settings_json`.
-     * INPUT: InboxChannel $channel. OUTPUT: list<string>.
-     *
-     * @return list<string>
-     */
-    private function resolveOwnerUids(InboxChannel $channel): array
-    {
-        $raw = data_get($channel->settings_json, 'owner_zalo_uids', []);
-        if (is_string($raw)) {
-            $raw = preg_split('/[\s,;]+/', $raw) ?: [];
-        }
-        if (! is_array($raw)) {
-            return [];
-        }
-
-        return array_values(array_unique(array_filter(
-            array_map(static fn ($uid): string => trim((string) $uid), $raw),
-            static fn (string $uid): bool => $uid !== '',
-        )));
+        return $this->directory->fetchGroupMembers($channel, $conversation);
     }
 
     /**
@@ -609,50 +353,6 @@ class ZaloPersonalDriver implements InboxChannelDriverContract, QrSessionCapable
         }
 
         return $baseUrl . '/' . ltrim($url, '/');
-    }
-
-    /**
-     * CHỨC NĂNG: Giải phóng `external_channel_id` đang bị bản ghi đã xóa mềm nắm giữ để tránh lỗi SQL 1062 khi quét lại QR.
-     * INPUT: string $platform, string $externalChannelId. OUTPUT: void.
-     */
-    private function releaseArchivedExternalChannelId(string $platform, string $externalChannelId): void
-    {
-        InboxChannel::onlyTrashed()
-            ->where('platform', $platform)
-            ->where('external_channel_id', $externalChannelId)
-            ->get()
-            ->each(static function (InboxChannel $trashed): void {
-                $settings = $trashed->settings_json ?? [];
-                $settings['archived_external_channel_id'] = $trashed->external_channel_id;
-                $trashed->forceFill([
-                    'external_channel_id' => null,
-                    'settings_json'       => $settings,
-                ])->save();
-            });
-    }
-
-    /**
-     * CHỨC NĂNG: Xóa bộ đếm lỗi/dừng auto-restore trong `settings_json` và cập nhật cờ ngắt thủ công.
-     * INPUT: InboxChannel $channel, bool $manualDisconnect. OUTPUT: array<string, mixed>.
-     *
-     * @return array<string, mixed>
-     */
-    private function buildCleanedAutoRestoreSettings(InboxChannel $channel, bool $manualDisconnect): array
-    {
-        $settings = is_array($channel->settings_json) ? $channel->settings_json : [];
-        unset(
-            $settings['zca_manual_disconnect'],
-            $settings['zca_auto_restore_attempts'],
-            $settings['zca_auto_restore_stopped'],
-            $settings['zca_auto_restore_last_attempt_at'],
-            $settings['zca_auto_restore_last_error'],
-        );
-
-        if ($manualDisconnect) {
-            $settings['zca_manual_disconnect'] = true;
-        }
-
-        return $settings;
     }
 
     /**

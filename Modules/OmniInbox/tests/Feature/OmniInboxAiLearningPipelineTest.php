@@ -460,6 +460,15 @@ class OmniInboxAiLearningPipelineTest extends TestCase
         $this->assertSame(0, SystemTaskRun::query()->where('task_type', InboxLearningTaskCenterAdapter::TASK_TYPE)->count());
 
         // Có thêm cặp tin mới chưa học -> khi job thức dậy sẽ tạo SystemTaskRun & chạy complete sạch sẽ.
+        InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'In tem decal vỡ 1000 con giá bao nhiêu vậy shop?',
+            'delivery_status' => MessageDeliveryStatus::Delivered->value,
+            'sent_at'         => now()->subSecond(),
+        ]);
         $newMsg = InboxMessage::query()->create([
             'conversation_id' => $conv->id,
             'direction'       => MessageDirection::Outbound->value,
@@ -480,7 +489,7 @@ class OmniInboxAiLearningPipelineTest extends TestCase
                 text: '{"examples":[]}',
                 data: ['examples' => []],
                 providerKey: 'test-ai',
-                modelId: 'test-model',
+                remoteModelId: 'test-model',
             ));
 
         $freshShadowJob = new DistillConversationLearningJob(

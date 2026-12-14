@@ -56,9 +56,14 @@ class VisualStyleArtDirectorPreset implements AgentPresetContract
                 'visual_style.get_dna',
                 'media.search',
                 'media.generate_image',
+                'studio.search_knowledge',
             ],
             'enabled_skills_json' => [
                 LandscapePhotographySkill::CODE,
+            ],
+            'allowed_knowledge_domains_json' => [
+                'chung_toan_shop',
+                'chuyen_mon_thiet_ke',
             ],
             'output_schema_json' => null,
             'is_active' => true,

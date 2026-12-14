@@ -4,56 +4,25 @@ namespace Modules\OmniInbox\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Core\Http\Responses\BaseResponse;
-use Modules\OmniInbox\Contracts\OAuthCapableDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelAuthType;
 use Modules\OmniInbox\Enums\ChannelStatus;
-use Modules\OmniInbox\Enums\ConversationAiMode;
-use Modules\OmniInbox\Enums\ConversationOutcome;
-use Modules\OmniInbox\Enums\ConversationStatus;
-use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Http\Requests\StoreInboxChannelRequest;
 use Modules\OmniInbox\Http\Requests\UpdateInboxChannelRequest;
 use Modules\OmniInbox\Http\Resources\InboxChannelResource;
-use Modules\AiAgentStudio\Models\AiAgent;
-use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Services\ChannelTokenService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
-use Modules\VisualStyle\Models\VisualStyle;
-use Modules\WritingStyle\Models\WritingProfile;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Controller CRUD kênh kết nối & cấp options cho OmniInbox.
- * =====================================================================
- *
- * Quản lý danh sách kênh kết nối (Facebook Messenger, Zalo OA, Website Chat),
- * lưu credentials mã hóa qua `ChannelTokenService`, kiểm tra kết nối trực tiếp
- * qua driver và trả metadata cấu hình dùng chung cho UI Admin.
- *
- * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(...): inject `ChannelTokenService`, `InboxDriverManager`, `OmniInboxConfigService`.
- * - options(): trả danh sách enum nền tảng, trạng thái, AI modes, WritingProfile, VisualStyle, AI Agents & global defaults.
- * - index(Request $request): lọc danh sách kênh theo `platform`, `status`, `search`.
- * - store(StoreInboxChannelRequest $request): tạo mới kênh kết nối kèm mã hóa credentials trong transaction.
- * - show(Request $request, InboxChannel $channel): trả chi tiết một kênh kèm đếm hội thoại.
- * - update(UpdateInboxChannelRequest $request, InboxChannel $channel): cập nhật kênh và merge credentials mới.
- * - destroy(InboxChannel $channel): xóa mềm kênh kết nối.
- * - testConnection(Request $request, InboxChannel $channel): kiểm tra kết nối qua driver nền tảng và đồng bộ avatar/Page ID.
- * - oauthRedirect(Request $request, InboxChannel $channel): tạo URL chuyển hướng ủy quyền OAuth cho Zalo OA.
- * - oauthCallback(Request $request, string $platform): nhận callback OAuth, đổi code lấy token và lưu mã hóa.
- * - refreshToken(Request $request, InboxChannel $channel): làm mới Access Token chủ động qua Refresh Token.
- *
- * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : HTTP requests quản lý kênh kết nối OmniInbox (`auth:sanctum`).
- * - OUTPUT: JSON chuẩn `BaseResponse` bọc `InboxChannelResource` hoặc options cấu hình.
+ * CHỨC NĂNG FILE: Controller CRUD kênh kết nối OmniInbox & test kết nối
+ * (`InboxChannelController`). OAuth tách sang `ChannelOAuthController`,
+ * options tách sang `InboxOptionsController`.
  * =====================================================================
  */
 class InboxChannelController extends Controller
@@ -68,88 +37,6 @@ class InboxChannelController extends Controller
         protected readonly InboxDriverManager $drivers,
         protected readonly OmniInboxConfigService $config,
     ) {}
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Cung cấp toàn bộ danh mục options và giá trị mặc định cho UI OmniInbox.
-     * =====================================================================
-     *
-     * INPUT:
-     * - Không có.
-     *
-     * OUTPUT:
-     * - JsonResponse: `platforms`, `auth_types`, `channel_statuses`, `conversation_statuses`,
-     *   `ai_modes`, `outcomes`, `writing_profiles`, `visual_styles`, `ai_agents` và `defaults`.
-     * =====================================================================
-     */
-    public function options(): JsonResponse
-    {
-        $writingProfiles = class_exists(WritingProfile::class)
-            ? WritingProfile::query()->usable()->orderBy('name')->get(['id', 'name', 'content_type'])->toArray()
-            : [];
-
-        $visualStyles = class_exists(VisualStyle::class)
-            ? VisualStyle::query()->enabled()->orderBy('name')->get(['id', 'name', 'status'])->toArray()
-            : [];
-
-        $aiAgents = [];
-        if (class_exists(AiAgent::class)) {
-            $aiAgents = AiAgent::query()
-                ->active()
-                ->orderBy('name')
-                ->get(['id', 'code', 'name', 'module_scope'])
-                ->toArray();
-        }
-        if (class_exists(AgentPresetRegistry::class) && app()->bound(AgentPresetRegistry::class)) {
-            $existingCodes = array_column($aiAgents, 'code');
-            foreach (app(AgentPresetRegistry::class)->all() as $preset) {
-                if ($preset->moduleScope() === AiAgent::SCOPE_OMNI_INBOX && ! in_array($preset->code(), $existingCodes, true)) {
-                    $def = $preset->definition();
-                    array_unshift($aiAgents, [
-                        'id'           => null,
-                        'code'         => $preset->code(),
-                        'name'         => (string) ($def['name'] ?? $preset->code()),
-                        'module_scope' => $preset->moduleScope(),
-                    ]);
-                }
-            }
-        }
-
-        return BaseResponse::success([
-            'platforms' => array_map(static fn (InboxPlatform $p): array => [
-                'value'          => $p->value,
-                'label'          => $p->label(),
-                'icon'           => $p->icon(),
-                'color'          => $p->color(),
-                'phase1_ready'   => $p->isImplementedInPhase1(),
-                'is_ready'       => $p->isImplemented(),
-            ], InboxPlatform::cases()),
-            'auth_types' => array_map(static fn (ChannelAuthType $a): array => [
-                'value' => $a->value,
-                'label' => $a->label(),
-            ], ChannelAuthType::cases()),
-            'channel_statuses' => array_map(static fn (ChannelStatus $s): array => [
-                'value' => $s->value,
-                'label' => $s->label(),
-            ], ChannelStatus::cases()),
-            'conversation_statuses' => array_map(static fn (ConversationStatus $s): array => [
-                'value' => $s->value,
-                'label' => $s->label(),
-            ], ConversationStatus::cases()),
-            'ai_modes' => array_map(static fn (ConversationAiMode $m): array => [
-                'value' => $m->value,
-                'label' => $m->label(),
-            ], ConversationAiMode::cases()),
-            'outcomes' => array_map(static fn (ConversationOutcome $o): array => [
-                'value' => $o->value,
-                'label' => $o->label(),
-            ], ConversationOutcome::cases()),
-            'writing_profiles' => $writingProfiles,
-            'visual_styles'    => $visualStyles,
-            'ai_agents'        => $aiAgents,
-            'defaults'         => $this->config->globalDefaults(),
-        ], 'Lấy cấu hình OmniInbox thành công');
-    }
 
     /**
      * =====================================================================
@@ -419,204 +306,6 @@ class InboxChannelController extends Controller
             'test_result' => $result,
             'channel'     => (new InboxChannelResource($channel->fresh()->loadCount('conversations')))->resolve($request),
         ], $result['message']);
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Sinh URL chuyển hướng OAuth (hỗ trợ PKCE) cho kênh hỗ trợ `OAuthCapableDriverContract`.
-     * =====================================================================
-     *
-     * INPUT:
-     * - $request: Request.
-     * - $channel: InboxChannel cần kết nối OAuth (vd Zalo OA).
-     *
-     * OUTPUT:
-     * - JsonResponse: `redirect_url`, `state`, `callback_url` hoặc lỗi 422.
-     *
-     * SIDE EFFECT:
-     * - Lưu phiên state vào Cache 15 phút (`omni-inbox:oauth-state:{state}`) để đối chiếu ở callback.
-     * =====================================================================
-     */
-    public function oauthRedirect(Request $request, InboxChannel $channel): JsonResponse
-    {
-        if (! $this->drivers->supports((string) $channel->platform)) {
-            return BaseResponse::error("Nền tảng [{$channel->platform}] chưa hỗ trợ kết nối OAuth.", 422);
-        }
-
-        $driver = $this->drivers->driver((string) $channel->platform);
-        if (! $driver instanceof OAuthCapableDriverContract) {
-            return BaseResponse::error("Nền tảng [{$channel->platform}] không sử dụng luồng OAuth.", 422);
-        }
-
-        $state = Str::random(32);
-
-        try {
-            $redirectUrl = $driver->buildOAuthRedirectUrl($channel, $state);
-        } catch (\Throwable $e) {
-            return BaseResponse::error($e->getMessage(), 422);
-        }
-
-        Cache::put("omni-inbox:oauth-state:{$state}", [
-            'channel_id' => $channel->id,
-            'platform'   => (string) $channel->platform,
-            'user_id'    => $request->user()?->id,
-        ], now()->addMinutes(15));
-
-        return BaseResponse::success([
-            'redirect_url' => $redirectUrl,
-            'state'        => $state,
-            'callback_url' => url("/api/v1/admin/omni-inbox/channels/oauth/{$channel->platform}/callback"),
-        ], 'Tạo liên kết ủy quyền OAuth thành công');
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Xử lý OAuth callback từ nền tảng ngoài, đổi `code` lấy token
-     * và lưu mã hóa vào `InboxChannel`.
-     * =====================================================================
-     *
-     * INPUT:
-     * - $request: Request chứa `code`, `state`, `oa_id` (từ Zalo/Meta redirect).
-     * - $platform: mã nền tảng (`zalo_oa`).
-     *
-     * OUTPUT:
-     * - RedirectResponse về trang `/admin/omni-inbox/channels` kèm query `oauth_status`,
-     *   hoặc JsonResponse nếu request yêu cầu JSON (`Accept: application/json`).
-     *
-     * SIDE EFFECT:
-     * - Lưu `access_token`, `refresh_token`, `token_expires_at`, `refresh_token_expires_at`,
-     *   `external_channel_id` (nếu Zalo trả `oa_id`) và cập nhật profile OA.
-     * =====================================================================
-     */
-    public function oauthCallback(Request $request, string $platform): JsonResponse|RedirectResponse
-    {
-        $error = trim((string) ($request->query('error_description') ?? $request->query('error') ?? ''));
-        if ($error !== '') {
-            return $this->oauthCallbackFailure($request, "Ủy quyền OAuth bị từ chối: {$error}");
-        }
-
-        $code = trim((string) $request->query('code', ''));
-        $state = trim((string) $request->query('state', ''));
-        if ($code === '' || $state === '') {
-            return $this->oauthCallbackFailure($request, 'Thiếu mã xác thực code hoặc state từ nền tảng.');
-        }
-
-        $statePayload = Cache::pull("omni-inbox:oauth-state:{$state}");
-        if (! is_array($statePayload) || ($statePayload['platform'] ?? null) !== $platform) {
-            return $this->oauthCallbackFailure($request, 'Phiên ủy quyền OAuth đã hết hạn hoặc không hợp lệ.');
-        }
-
-        $channel = InboxChannel::query()->find((int) ($statePayload['channel_id'] ?? 0));
-        if ($channel === null || ! $this->drivers->supports($platform)) {
-            return $this->oauthCallbackFailure($request, 'Không tìm thấy kênh OmniInbox tương ứng.');
-        }
-
-        $driver = $this->drivers->driver($platform);
-        if (! $driver instanceof OAuthCapableDriverContract) {
-            return $this->oauthCallbackFailure($request, "Nền tảng [{$platform}] không hỗ trợ OAuth.");
-        }
-
-        try {
-            $tokenDto = $driver->exchangeOAuthCode($channel, $code, [
-                'state' => $state,
-                'oa_id' => $request->query('oa_id'),
-            ]);
-        } catch (\Throwable $e) {
-            return $this->oauthCallbackFailure($request, $e->getMessage());
-        }
-
-        $this->tokens->writeCredentials($channel, array_merge([
-            'access_token'  => $tokenDto->accessToken,
-            'refresh_token' => $tokenDto->refreshToken,
-        ], $tokenDto->extraCredentials));
-
-        $oaId = trim((string) $request->query('oa_id', ''));
-        $resolvedOaId = $channel->external_channel_id ?: ($oaId !== '' ? $oaId : null);
-        $this->releaseArchivedExternalChannelId((string) $channel->platform, $resolvedOaId);
-
-        $channel->forceFill([
-            'auth_type'                => ChannelAuthType::OAuth->value,
-            'external_channel_id'      => $resolvedOaId,
-            'token_expires_at'         => $tokenDto->accessTokenExpiresAt,
-            'refresh_token_expires_at' => $tokenDto->refreshTokenExpiresAt,
-            'status'                   => ChannelStatus::Active->value,
-        ])->save();
-
-        // Đồng bộ ngay hồ sơ OA (tên, avatar_url) sau khi nhận token mới.
-        $testResult = $driver->testConnection($channel->fresh());
-        if (! empty($testResult['ok']) && ! empty($testResult['profile'])) {
-            $profileId = $channel->external_channel_id ?: ($testResult['profile']['id'] ?? null);
-            $this->releaseArchivedExternalChannelId((string) $channel->platform, is_string($profileId) ? $profileId : null);
-            $channel->forceFill([
-                'external_channel_id' => $profileId,
-                'avatar_url'          => $testResult['profile']['avatar_url'] ?? $channel->avatar_url,
-            ])->save();
-        }
-
-        $fresh = $channel->fresh()->loadCount('conversations');
-
-        if ($request->expectsJson()) {
-            return BaseResponse::success([
-                'channel' => (new InboxChannelResource($fresh))->resolve($request),
-            ], 'Ủy quyền OAuth cho kênh thành công');
-        }
-
-        return redirect()->to(url('/admin/omni-inbox/channels') . '?' . http_build_query([
-            'oauth_status' => 'success',
-            'channel_id'   => $fresh->id,
-            'channel_name' => $fresh->name,
-        ]));
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Ép làm mới Access Token qua Refresh Token ngay lập tức cho kênh OAuth.
-     * =====================================================================
-     *
-     * INPUT:
-     * - $request: Request.
-     * - $channel: InboxChannel cần gia hạn token.
-     *
-     * OUTPUT:
-     * - JsonResponse: `InboxChannelResource` đã cập nhật `token_expires_at` hoặc lỗi 422.
-     * =====================================================================
-     */
-    public function refreshToken(Request $request, InboxChannel $channel): JsonResponse
-    {
-        if (! $this->drivers->supports((string) $channel->platform)) {
-            return BaseResponse::error("Nền tảng [{$channel->platform}] chưa hỗ trợ.", 422);
-        }
-
-        $driver = $this->drivers->driver((string) $channel->platform);
-        if (! $driver instanceof OAuthCapableDriverContract) {
-            return BaseResponse::error("Kênh [{$channel->name}] không sử dụng OAuth Refresh Token.", 422);
-        }
-
-        try {
-            $this->tokens->refreshAccessToken($channel, true);
-        } catch (\Throwable $e) {
-            return BaseResponse::error('Làm mới token thất bại: ' . $e->getMessage(), 422);
-        }
-
-        return BaseResponse::success([
-            'channel' => (new InboxChannelResource($channel->fresh()->loadCount('conversations')))->resolve($request),
-        ], 'Đã làm mới Access Token thành công');
-    }
-
-    /**
-     * CHỨC NĂNG: Trả phản hồi lỗi cho luồng OAuth callback (JSON hoặc Redirect kèm thông báo lỗi).
-     * INPUT: Request $request, string $message. OUTPUT: JsonResponse|RedirectResponse.
-     */
-    private function oauthCallbackFailure(Request $request, string $message): JsonResponse|RedirectResponse
-    {
-        if ($request->expectsJson()) {
-            return BaseResponse::error($message, 422);
-        }
-
-        return redirect()->to(url('/admin/omni-inbox/channels') . '?' . http_build_query([
-            'oauth_status'  => 'error',
-            'oauth_message' => $message,
-        ]));
     }
 
     /**
