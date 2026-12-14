@@ -277,6 +277,10 @@ class ConversationRollingSummaryService
         $channelName = trim((string) ($conversation->channel?->name ?? 'Kênh mặc định'));
         $previousText = trim((string) ($existing['summary_text'] ?? ''));
 
+        $jsonTemplate = $isExecutive
+            ? '{"summary_text":"- ...","facts":{"decisions_and_rules":"","key_numbers_checked":"","pending_followups":""}}'
+            : '{"summary_text":"- ...","facts":{"customer_info":"","products_and_prices":"","design_and_files":"","agreements":"","current_status":""}}';
+
         $userParts = [
             "Hội thoại: {$contactName} | Kênh: {$channelName} | Múi giờ: {$tz}.",
             '',
@@ -286,7 +290,9 @@ class ConversationRollingSummaryService
             '=== LÔ TIN NHẮN MỚI CẦN GỘP VÀO TÓM TẮT (' . $deltaMessages->count() . ' tin) ===',
             implode("\n", $transcriptLines),
             '',
-            'Hãy trả về JSON đúng schema gồm `summary_text` (cô đọng 4–8 dòng gạch đầu dòng bằng tiếng Việt, giữ chính xác con số/giá/quy cách) và các mục chi tiết trong `facts`.',
+            'YÊU CẦU ĐẦU RA: Chỉ trả về DUY NHẤT 1 object JSON hợp lệ, KHÔNG thêm lời giải thích ngoài JSON, dùng ĐÚNG cấu trúc và tên khóa sau (mục nào chưa có dữ kiện thì để chuỗi rỗng ""):',
+            $jsonTemplate,
+            'Trong đó `summary_text` là bản tóm tắt tiếng Việt cô đọng 4–8 gạch đầu dòng giữ chính xác mọi con số/giá báo/quy cách/trạng thái.',
         ];
 
         return [
@@ -318,9 +324,9 @@ class ConversationRollingSummaryService
                         'additionalProperties' => false,
                         'required'             => ['decisions_and_rules', 'key_numbers_checked', 'pending_followups'],
                         'properties'           => [
-                            'decisions_and_rules' => ['type' => 'string', 'description' => 'Các quyết định, chỉ đạo hoặc thói quen Sếp đã dặn.'],
-                            'key_numbers_checked' => ['type' => 'string', 'description' => 'Các con số, tên khách, mã đơn quan trọng đã kiểm tra trước đó.'],
-                            'pending_followups'   => ['type' => 'string', 'description' => 'Đầu việc còn dang dở cần theo dõi tiếp.'],
+                            'decisions_and_rules' => ['type' => ['string', 'null'], 'description' => 'Các quyết định, chỉ đạo hoặc thói quen Sếp đã dặn.'],
+                            'key_numbers_checked' => ['type' => ['string', 'null'], 'description' => 'Các con số, tên khách, mã đơn quan trọng đã kiểm tra trước đó.'],
+                            'pending_followups'   => ['type' => ['string', 'null'], 'description' => 'Đầu việc còn dang dở cần theo dõi tiếp.'],
                         ],
                     ],
                 ],
@@ -341,11 +347,11 @@ class ConversationRollingSummaryService
                     'additionalProperties' => false,
                     'required'             => ['customer_info', 'products_and_prices', 'design_and_files', 'agreements', 'current_status'],
                     'properties'           => [
-                        'customer_info'       => ['type' => 'string', 'description' => 'Tên thật, SĐT, địa chỉ giao, tên quán/thương hiệu nếu có.'],
-                        'products_and_prices' => ['type' => 'string', 'description' => 'Sản phẩm, dung tích/kích thước, số lượng, màu in, nắp và mức giá đã báo chính xác.'],
-                        'design_and_files'    => ['type' => 'string', 'description' => 'File thiết kế/logo/ảnh mẫu khách đã gửi, đã duyệt hoặc yêu cầu chỉnh sửa.'],
-                        'agreements'          => ['type' => 'string', 'description' => 'Thỏa thuận cọc %, chiết khấu, phí ship, ngày hẹn giao hàng.'],
-                        'current_status'      => ['type' => 'string', 'description' => 'Trạng thái mới nhất & bước đang chờ (chờ CK, chờ file gốc, đã lên đơn...).'],
+                        'customer_info'       => ['type' => ['string', 'null'], 'description' => 'Tên thật, SĐT, địa chỉ giao, tên quán/thương hiệu nếu có.'],
+                        'products_and_prices' => ['type' => ['string', 'null'], 'description' => 'Sản phẩm, dung tích/kích thước, số lượng, màu in, nắp và mức giá đã báo chính xác.'],
+                        'design_and_files'    => ['type' => ['string', 'null'], 'description' => 'File thiết kế/logo/ảnh mẫu khách đã gửi, đã duyệt hoặc yêu cầu chỉnh sửa.'],
+                        'agreements'          => ['type' => ['string', 'null'], 'description' => 'Thỏa thuận cọc %, chiết khấu, phí ship, ngày hẹn giao hàng.'],
+                        'current_status'      => ['type' => ['string', 'null'], 'description' => 'Trạng thái mới nhất & bước đang chờ (chờ CK, chờ file gốc, đã lên đơn...).'],
                     ],
                 ],
             ],
