@@ -6,6 +6,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\DTOs\AiStructuredResponse;
+use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\UpdateRollingSummaryJob;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -169,23 +171,7 @@ class ConversationRollingSummaryService
 
             $isExecutive = $conversation->isExecutiveRoom();
             $messagesPayload = $this->buildPromptMessages($conversation, $existing, $deltaMessages, $isExecutive);
-            $modelTarget = $this->config->resolveAiModelTarget(analysisOnly: true);
-
-            $request = new AiStructuredRequest(
-                messages: $messagesPayload,
-                schema: $this->jsonSchema($isExecutive),
-                options: [
-                    'temperature' => 0.15,
-                    'max_tokens'  => 1400,
-                    'timeout'     => max(25, min(90, $this->config->aiTimeoutSeconds())),
-                ],
-                providerKey: $modelTarget['provider_key'],
-                modelId: $modelTarget['model_id'],
-                module: 'omniinbox',
-                operation: 'inbox_rolling_summary',
-            );
-
-            $response = $this->aiGateway->executeStructured($request);
+            $response = $this->executeSummaryWithFallback($messagesPayload, $isExecutive);
             $data = is_array($response->data) ? $response->data : $this->decodeFallbackJson($response->text);
 
             $facts = $this->extractFacts($data, $isExecutive);
@@ -419,6 +405,55 @@ class ConversationRollingSummaryService
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * CHỨC NĂNG: Gọi AI nén cuốn chiếu theo thứ tự dự phòng: Model Phân tích -> Model Tư vấn -> Mặc định CoreAi
+     * để không bị gãy khi 1 nhà cung cấp tạm quá tải (`No provider capacity`).
+     *
+     * @param  list<array{role: string, content: string}>  $messagesPayload
+     */
+    protected function executeSummaryWithFallback(array $messagesPayload, bool $isExecutive): AiStructuredResponse
+    {
+        $candidates = [];
+        $seen = [];
+        foreach ([
+            $this->config->resolveAiModelTarget(analysisOnly: true),
+            $this->config->resolveAiModelTarget(analysisOnly: false),
+            ['provider_key' => null, 'model_id' => null],
+        ] as $target) {
+            $sig = ($target['provider_key'] ?? '') . '|' . ($target['model_id'] ?? '');
+            if (! isset($seen[$sig])) {
+                $seen[$sig] = true;
+                $candidates[] = $target;
+            }
+        }
+
+        $schema = $this->jsonSchema($isExecutive);
+        $options = [
+            'temperature' => 0.15,
+            'max_tokens'  => 1400,
+            'timeout'     => max(25, min(90, $this->config->aiTimeoutSeconds())),
+        ];
+        $lastError = null;
+
+        foreach ($candidates as $target) {
+            try {
+                return $this->aiGateway->executeStructured(new AiStructuredRequest(
+                    messages: $messagesPayload,
+                    schema: $schema,
+                    options: $options,
+                    providerKey: $target['provider_key'],
+                    modelId: $target['model_id'],
+                    module: 'omniinbox',
+                    operation: 'inbox_rolling_summary',
+                ));
+            } catch (AiGatewayException $e) {
+                $lastError = $e;
+            }
+        }
+
+        throw $lastError;
     }
 
     /**
