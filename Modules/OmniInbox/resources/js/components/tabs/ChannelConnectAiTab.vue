@@ -1,0 +1,130 @@
+<!--
+  =====================================================================
+  CHỨC NĂNG FILE: Tab "AI & Văn phong" trong `ChannelConnectDialog.vue`.
+  =====================================================================
+
+  Gom toàn bộ cấu hình hành vi AI áp dụng riêng cho kênh:
+  - Tên xưng hô Trợ lý AI (`ai_persona_name`)
+  - Chế độ AI mặc định (`default_ai_mode`) & Tạm dừng khi nhân viên chat (`human_pause_minutes`)
+  - Writing Style & Visual Style ghi đè riêng cho kênh
+  - Công tắc Tự tách 2–3 bong bóng chat liên tiếp (`ai_split_bubbles`)
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : props `form`, `formErrors`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
+  - OUTPUT: Emit `update-field(key, value)`.
+  =====================================================================
+-->
+<script setup>
+/* eslint-disable camelcase */
+
+defineProps({
+  form: { type: Object, required: true },
+  formErrors: { type: Object, default: () => ({}) },
+  aiModeItems: { type: Array, default: () => [] },
+  writingProfileItems: { type: Array, default: () => [] },
+  visualStyleItems: { type: Array, default: () => [] },
+})
+
+const emit = defineEmits(['updateField'])
+
+/**
+ * CHỨC NĂNG: Phát cập nhật 1 trường cấu hình AI lên `ChannelConnectDialog`.
+ * INPUT: key (string), value (any). OUTPUT: void.
+ */
+function updateField(key, value) {
+  emit('updateField', key, value)
+}
+</script>
+
+<template>
+  <VRow>
+    <VCol cols="12">
+      <AppTextField
+        :model-value="form.ai_persona_name"
+        label="Tên xưng hô Trợ lý AI trên kênh (tùy chọn)"
+        placeholder="Ví dụ: Hoa, Thảo Nhi, Trợ lý Xưởng In..."
+        hint="AI sẽ dùng tên này khi chào, giới thiệu hoặc ký tên trên kênh này (giữ nguyên đại từ của Writing Style); trong nhóm chat hỗ trợ gọi @Tên_này."
+        persistent-hint
+        clearable
+        :maxlength="60"
+        :error-messages="formErrors['settings_json.ai_persona_name']"
+        @update:model-value="val => updateField('ai_persona_name', val)"
+      />
+    </VCol>
+
+    <VCol
+      cols="12"
+      md="6"
+    >
+      <AppSelect
+        :model-value="form.default_ai_mode"
+        label="Chế độ AI mặc định"
+        :items="aiModeItems"
+        item-title="title"
+        item-value="value"
+        :error-messages="formErrors.default_ai_mode"
+        @update:model-value="val => updateField('default_ai_mode', val)"
+      />
+    </VCol>
+
+    <VCol
+      cols="12"
+      md="6"
+    >
+      <AppTextField
+        :model-value="form.human_pause_minutes"
+        label="Tạm dừng AI khi nhân viên chat (phút)"
+        type="number"
+        min="1"
+        hint="Mặc định 30 phút. Trong thời gian này AI chỉ chạy ngầm cập nhật CRM/tóm tắt."
+        persistent-hint
+        @update:model-value="val => updateField('human_pause_minutes', Number(val))"
+      />
+    </VCol>
+
+    <VCol
+      cols="12"
+      md="6"
+    >
+      <AppSelect
+        :model-value="form.default_writing_profile_id"
+        label="Writing Style riêng cho kênh (tùy chọn)"
+        :items="writingProfileItems"
+        item-title="title"
+        item-value="value"
+        clearable
+        @update:model-value="val => updateField('default_writing_profile_id', val)"
+      />
+    </VCol>
+
+    <VCol
+      cols="12"
+      md="6"
+    >
+      <AppSelect
+        :model-value="form.default_visual_style_id"
+        label="Visual Style riêng cho kênh (tùy chọn)"
+        :items="visualStyleItems"
+        item-title="title"
+        item-value="value"
+        clearable
+        @update:model-value="val => updateField('default_visual_style_id', val)"
+      />
+    </VCol>
+
+    <VCol cols="12">
+      <VDivider class="my-1" />
+    </VCol>
+
+    <VCol cols="12">
+      <VSwitch
+        :model-value="Boolean(form.ai_split_bubbles)"
+        label="Tự tách câu trả lời AI thành 2–3 tin nhắn ngắn liên tiếp (chỉ gọi AI 1 lần)"
+        color="primary"
+        hint="Khi AI trả lời nhiều ý cách nhau bằng dòng trống, hệ thống tự gửi nối tiếp từng bong bóng gọn (tối đa 3 tin) giống nhịp chat tự nhiên."
+        persistent-hint
+        @update:model-value="val => updateField('ai_split_bubbles', Boolean(val))"
+      />
+    </VCol>
+  </VRow>
+</template>

@@ -1,25 +1,25 @@
 <!--
   =====================================================================
   CHỨC NĂNG FILE: Dialog "Kết nối nền tảng" chuẩn 3 vùng AppDialogLayout
-  phục vụ thêm mới hoặc chỉnh sửa cấu hình kênh chat OmniInbox.
+  với bố cục chia nhiều Tab rõ ràng cho thêm mới / chỉnh sửa kênh OmniInbox.
   =====================================================================
 
-  Tuân thủ chuẩn Mục 4 & 7.4 của `VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md`:
-  - Header cố định dùng `VCardItem` qua props `title` & `subtitle` của
-  `AppDialogLayout` (nút đóng `DialogCloseBtn` nổi ở góc phải).
-  - Body duy nhất cuộn bọc `<VCardText>` + `<VForm :id="formId">`.
-  - Footer cố định dùng `<VCardActions class="justify-end">` và nút submit
-  `type="submit" :form="formId"` để hỗ trợ nhấn Enter gửi form.
-  - Chỉ dọn dẹp state ở `@after-leave="resetAfterLeave"`.
+  Tuân thủ chuẩn Mục 4 & 7.4 của `VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md` và
+  `FRONTEND_FOLDER_NAMING_STANDARD.md`:
+  - Header cố định dùng `VCardItem` + thanh `<VTabs>` phân 3–4 tab (`Chung`,
+  `Kết nối`, `AI & Văn phong`, và `Nhóm & Zalo` khi là `zalo_personal`).
+  - Body duy nhất cuộn bọc `<VForm :id="formId">` + `<VWindow>` (dùng `eager`
+  trên mọi `<VWindowItem>` để validate đủ cả tab đang ẩn).
+  - Footer cố định chứa nút Hủy và submit `type="submit" :form="formId"`.
+  - Tách 3 tab UI sang `components/tabs/ChannelConnect*Tab.vue`, tái sử dụng
+  `ZaloPersonalGroupSettings.vue` cho tab thứ 4.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - platformItems / aiModeItems / statusItems: danh sách option chuẩn hóa.
-  - dialogSubtitle: mô tả động theo trạng thái thêm mới hoặc chỉnh sửa.
-  - hydrateFormFromChannel(): nạp dữ liệu kênh vào form khi mở dialog.
-  - resetAfterLeave(): xóa dữ liệu tạm sau khi hiệu ứng đóng dialog hoàn tất.
-  - requestClose(): đóng dialog an toàn khi không đang lưu.
-  - handleSubmit(): validate form và gọi store tạo mới hoặc cập nhật kênh.
-  - watcher isOpen: nạp form mỗi khi mở dialog.
+  - tabsList / tabHasError()     : cấu hình tab theo nền tảng & cảnh báo tab có lỗi.
+  - hydrateFormFromChannel()     : nạp dữ liệu kênh vào form & đặt tab mặc định.
+  - resetAfterLeave()            : dọn state tạm sau khi đóng dialog hoàn tất.
+  - resolveFirstErrorTab()       : xác định tab đầu tiên có lỗi client/422 để nhảy tới.
+  - handleSubmit()               : validate form và gửi tạo mới / cập nhật kênh.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : modelValue (Boolean), prop `channel` (Object|null).
@@ -33,8 +33,10 @@ import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import { useOmniInboxStore } from '../../stores/omniInbox'
+import ChannelConnectAiTab from '../tabs/ChannelConnectAiTab.vue'
+import ChannelConnectAuthTab from '../tabs/ChannelConnectAuthTab.vue'
+import ChannelConnectGeneralTab from '../tabs/ChannelConnectGeneralTab.vue'
 import ZaloPersonalGroupSettings from '../ZaloPersonalGroupSettings.vue'
-import ZaloPersonalQrPanel from '../ZaloPersonalQrPanel.vue'
 
 const props = defineProps({
   channel: {
@@ -51,8 +53,10 @@ const snackbar = useSnackbar()
 const store = useOmniInboxStore()
 const formRef = ref(null)
 const formErrors = ref({})
+const clientErrorTabs = ref(new Set())
 const formId = useId()
 const createdChannel = ref(null)
+const activeTab = ref('general')
 
 const activeChannel = computed(() => createdChannel.value || props.channel)
 const isEditMode = computed(() => Boolean(activeChannel.value?.id))
@@ -60,11 +64,47 @@ const isZaloOa = computed(() => form.platform === 'zalo_oa')
 const isZaloPersonal = computed(() => form.platform === 'zalo_personal')
 const zaloCallbackPreview = computed(() => activeChannel.value?.oauth_callback_url || `${window.location.origin}/api/v1/admin/omni-inbox/channels/oauth/zalo_oa/callback`)
 
+const dialogTitle = computed(() => (
+  isEditMode.value && activeChannel.value?.name
+    ? `Cấu hình kênh: ${activeChannel.value.name}`
+    : 'Kết nối nền tảng'
+))
+
 const dialogSubtitle = computed(() => (
   isEditMode.value
-    ? 'Cập nhật thông tin định danh, khóa xác thực Webhook và cấu hình AI của kênh'
-    : 'Khai báo nền tảng, thông tin xác thực và chế độ AI mặc định cho kênh tương tác'
+    ? 'Chỉnh sửa định danh, xác thực kết nối và hành vi AI của kênh theo từng nhóm'
+    : 'Khai báo nền tảng, thông tin xác thực và chế độ AI mặc định cho kênh mới'
 ))
+
+const tabsList = computed(() => {
+  const items = [
+    {
+      value: 'general',
+      label: 'Thông tin chung',
+      icon: 'tabler-id-badge-2',
+    },
+    {
+      value: 'connection',
+      label: isZaloPersonal.value ? 'Phiên QR Zalo' : 'Xác thực & Webhook',
+      icon: isZaloPersonal.value ? 'tabler-qrcode' : 'tabler-key',
+    },
+    {
+      value: 'ai',
+      label: 'AI & Văn phong',
+      icon: 'tabler-sparkles',
+    },
+  ]
+
+  if (isZaloPersonal.value) {
+    items.push({
+      value: 'zalo_group',
+      label: 'Nhóm & Zalo',
+      icon: 'tabler-users-group',
+    })
+  }
+
+  return items
+})
 
 const form = reactive({
   name: '',
@@ -192,16 +232,74 @@ const statusItems = computed(() => {
 })
 
 /**
- * =====================================================================
+ * CHỨC NĂNG: Cập nhật 1 trường form từ các component Tab con.
+ * INPUT: key (string), value (any). OUTPUT: void.
+ */
+function handleFieldUpdate(key, value) {
+  if (Object.prototype.hasOwnProperty.call(form, key))
+    form[key] = value
+}
+
+/**
+ * CHỨC NĂNG: Kiểm tra 1 tab hiện có đang chứa lỗi validation client hoặc lỗi 422 từ API không.
+ * INPUT: tabKey (string). OUTPUT: boolean.
+ */
+function tabHasError(tabKey) {
+  if (clientErrorTabs.value.has(tabKey))
+    return true
+
+  const keys = Object.keys(formErrors.value || {})
+  if (!keys.length)
+    return false
+
+  if (tabKey === 'general')
+    return keys.some(k => ['name', 'platform', 'status', 'code', 'external_channel_id'].includes(k))
+
+  if (tabKey === 'connection')
+    return keys.some(k => k.startsWith('credentials'))
+
+  if (tabKey === 'ai')
+    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_persona_name') || k.includes('human_pause_minutes'))
+
+  if (tabKey === 'zalo_group')
+    return keys.some(k => k.startsWith('settings_json.group_') || k.includes('owner_zalo_uids') || k.includes('mention_keywords'))
+
+  return false
+}
+
+/**
+ * CHỨC NĂNG: Tự nhận diện tab đầu tiên có trường lỗi bắt buộc để đưa người dùng về đúng tab khi bấm Lưu.
+ * INPUT: không. OUTPUT: string|null.
+ */
+function resolveFirstClientErrorTab() {
+  const failedTabs = new Set()
+
+  if (!form.name?.trim())
+    failedTabs.add('general')
+
+  if (!isEditMode.value && !isZaloPersonal.value) {
+    const missingAuth = isZaloOa.value
+      ? (!form.app_id?.trim() || !form.app_secret?.trim())
+      : (!form.page_access_token?.trim() || !form.app_secret?.trim() || !form.verify_token?.trim())
+
+    if (missingAuth)
+      failedTabs.add('connection')
+  }
+
+  clientErrorTabs.value = failedTabs
+
+  return tabsList.value.find(t => failedTabs.has(t.value))?.value || null
+}
+
+/**
  * CHỨC NĂNG: Nạp dữ liệu kênh (chế độ sửa) hoặc giá trị mặc định (chế độ tạo).
- * INPUT: không (đọc từ props.channel).
- * OUTPUT: void.
- * SIDE EFFECT: Cập nhật reactive `form` và xóa `formErrors`.
- * =====================================================================
+ * INPUT: không (đọc từ props.channel). OUTPUT: void.
  */
 function hydrateFormFromChannel() {
   formErrors.value = {}
+  clientErrorTabs.value = new Set()
   createdChannel.value = null
+  activeTab.value = 'general'
 
   const globalDefaults = store.options?.defaults || {}
   if (props.channel) {
@@ -252,12 +350,7 @@ function hydrateFormFromChannel() {
 }
 
 /**
- * =====================================================================
  * CHỨC NĂNG: Dọn state form sau khi animation đóng dialog hoàn tất.
- * INPUT: không.
- * OUTPUT: void.
- * SIDE EFFECT: Reset validation & dữ liệu form khi `!isOpen.value`.
- * =====================================================================
  */
 function resetAfterLeave() {
   if (isOpen.value)
@@ -265,15 +358,13 @@ function resetAfterLeave() {
 
   createdChannel.value = null
   formErrors.value = {}
+  clientErrorTabs.value = new Set()
+  activeTab.value = 'general'
   formRef.value?.resetValidation()
 }
 
 /**
- * =====================================================================
  * CHỨC NĂNG: Đóng dialog an toàn khi không có thao tác lưu đang chạy.
- * INPUT: không.
- * OUTPUT: void.
- * =====================================================================
  */
 function requestClose() {
   if (!store.channelSaving)
@@ -286,6 +377,9 @@ watch(isOpen, open => {
 })
 
 watch(() => form.platform, platform => {
+  if (platform !== 'zalo_personal' && activeTab.value === 'zalo_group')
+    activeTab.value = 'general'
+
   if (isEditMode.value)
     return
 
@@ -301,6 +395,9 @@ watch(() => form.platform, platform => {
   }
 })
 
+/**
+ * CHỨC NĂNG: Đồng bộ trạng thái khi `ZaloPersonalQrPanel` quét QR / khôi phục / ngắt kết nối thành công.
+ */
 function onQrChannelUpdated(updatedChannel) {
   if (!updatedChannel?.id)
     return
@@ -318,22 +415,20 @@ function onQrChannelUpdated(updatedChannel) {
 }
 
 /**
- * =====================================================================
- * CHỨC NĂNG: Kiểm tra validation và gửi API tạo mới hoặc cập nhật kênh.
- * INPUT: không (đọc từ reactive `form`).
- * OUTPUT: Promise<void>.
- * SIDE EFFECT: Gọi `store.createChannel` / `store.updateChannel`, đóng dialog
- *              và emit `saved` khi thành công (riêng Zalo Cá nhân mới tạo sẽ
- *              giữ dialog mở để quét QR ngay lập tức).
- * EXCEPTION: Bắt lỗi HTTP/422 vào `formErrors` và hiển thị snackbar.
- * =====================================================================
+ * CHỨC NĂNG: Kiểm tra validation tất cả tab và gửi API tạo mới / cập nhật kênh.
  */
 async function handleSubmit() {
   formErrors.value = {}
+  clientErrorTabs.value = new Set()
 
   const validation = await formRef.value?.validate()
-  if (validation && !validation.valid)
+  if (validation && !validation.valid) {
+    const errorTab = resolveFirstClientErrorTab()
+    if (errorTab)
+      activeTab.value = errorTab
+
     return
+  }
 
   const credentials = {}
   if (isZaloOa.value) {
@@ -408,7 +503,8 @@ async function handleSubmit() {
 
     if (!wasEditMode && isZaloPersonal.value && saved?.id) {
       createdChannel.value = saved
-      snackbar.success('Đã tạo kênh Zalo Cá nhân! Hãy bấm "Tạo mã QR đăng nhập" để quét.')
+      activeTab.value = 'connection'
+      snackbar.success('Đã tạo kênh Zalo Cá nhân! Hãy quét mã QR đăng nhập ở tab Phiên QR Zalo.')
       emit('saved', saved)
 
       return
@@ -419,6 +515,11 @@ async function handleSubmit() {
     emit('saved', saved)
   } catch (err) {
     formErrors.value = fieldErrors(err)
+
+    const serverErrorTab = tabsList.value.find(t => tabHasError(t.value))?.value
+    if (serverErrorTab)
+      activeTab.value = serverErrorTab
+
     snackbar.error(firstErrorMessage(err) || 'Không thể lưu cấu hình kết nối nền tảng.')
   }
 }
@@ -427,323 +528,115 @@ async function handleSubmit() {
 <template>
   <VDialog
     v-model="isOpen"
-    max-width="720"
+    max-width="780"
     scrollable
     :persistent="store.channelSaving"
     @after-leave="resetAfterLeave"
   >
     <AppDialogLayout
-      title="Kết nối nền tảng"
-      :subtitle="dialogSubtitle"
       :close-disabled="store.channelSaving"
       close-label="Đóng hộp thoại Kết nối nền tảng"
       @close="requestClose"
     >
+      <template #header>
+        <VCardItem
+          :title="dialogTitle"
+          :subtitle="dialogSubtitle"
+        />
+        <VTabs
+          v-model="activeTab"
+          class="px-6"
+          show-arrows
+        >
+          <VTab
+            v-for="tab in tabsList"
+            :key="tab.value"
+            :value="tab.value"
+          >
+            <VIcon
+              :icon="tab.icon"
+              size="18"
+              class="me-2"
+            />
+            <span>{{ tab.label }}</span>
+            <VIcon
+              v-if="tabHasError(tab.value)"
+              icon="tabler-alert-circle-filled"
+              size="15"
+              color="error"
+              class="ms-1"
+            />
+          </VTab>
+        </VTabs>
+      </template>
+
       <VCardText>
         <VForm
           :id="formId"
           ref="formRef"
           @submit.prevent="handleSubmit"
         >
-          <div class="text-subtitle-1 font-weight-medium mb-3">
-            Thông tin định danh kênh
-          </div>
-
-          <VRow class="mb-4">
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppTextField
-                v-model="form.name"
-                label="Tên kênh hiển thị *"
-                placeholder="Ví dụ: Fanpage Xưởng In Bao Bì"
-                :rules="[v => !!v?.trim() || 'Vui lòng nhập tên kênh']"
-                :error-messages="formErrors.name"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppSelect
-                v-model="form.platform"
-                label="Nền tảng *"
-                :items="platformItems"
-                item-title="title"
-                item-value="value"
-                :item-props="item => ({ disabled: item.disabled })"
-                :disabled="isEditMode"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppTextField
-                v-model="form.external_channel_id"
-                :label="isZaloPersonal ? 'UID Zalo Cá nhân (tự điền sau khi quét QR)' : (isZaloOa ? 'OA ID trên Zalo (không phải App ID)' : 'ID kênh trên nền tảng (Page ID / OA ID)')"
-                :placeholder="isZaloPersonal ? 'Tự động cập nhật khi quét QR thành công' : (isZaloOa ? 'Ví dụ: 579745863508352884 (recipient.id)' : 'Ví dụ: 123456789012345')"
-                :hint="isZaloPersonal ? 'UID tài khoản Zalo phụ sẽ tự động đồng bộ sau khi đăng nhập QR.' : (isZaloOa ? 'Điền OA ID (recipient.id trong Webhook), hoặc để trống nếu chỉ dùng 1 OA. KHÔNG điền App ID.' : 'Bắt buộc nếu kết nối nhiều Page để khớp Webhook chính xác.')"
-                :disabled="isZaloPersonal"
-                persistent-hint
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppTextField
-                v-model="form.code"
-                label="Mã định danh Webhook (tùy chọn)"
-                placeholder="Bỏ trống để hệ thống tự sinh"
-                :disabled="isEditMode"
-                :error-messages="formErrors.code"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppTextField
-                v-model="form.ai_persona_name"
-                label="Tên xưng hô Trợ lý AI trên kênh (tùy chọn)"
-                placeholder="Ví dụ: Hoa, Thảo Nhi, Trợ lý Xưởng In..."
-                hint="AI sẽ dùng tên này khi chào, giới thiệu hoặc ký tên trên kênh này (giữ nguyên đại từ của Writing Style); trong nhóm chat hỗ trợ gọi @Tên_này. Bỏ trống nếu không đặt tên riêng."
-                persistent-hint
-                clearable
-                :maxlength="60"
-                :error-messages="formErrors['settings_json.ai_persona_name']"
-              />
-            </VCol>
-          </VRow>
-
-          <VDivider class="mb-4" />
-
-          <div class="text-subtitle-1 font-weight-medium mb-3">
-            {{ isZaloPersonal ? 'Đăng nhập phiên QR Zalo Cá nhân' : (isZaloOa ? 'Thông tin xác thực Zalo OA & OAuth v4' : 'Thông tin xác thực & Webhook') }}
-          </div>
-
-          <template v-if="isZaloPersonal">
-            <ZaloPersonalQrPanel
-              :channel="activeChannel"
-              :active="isOpen"
-              @channel-updated="onQrChannelUpdated"
-            />
-
-            <VDivider class="mb-4" />
-
-            <ZaloPersonalGroupSettings v-model="form.zalo_settings" />
-          </template>
-
-          <VAlert
-            v-if="isZaloOa"
-            type="info"
-            variant="tonal"
-            density="compact"
-            class="mb-4"
+          <VWindow
+            v-model="activeTab"
+            :touch="false"
           >
-            <div class="text-body-2">
-              Callback URL khai báo trong <strong>Zalo Developers &rarr; Đăng nhập Zalo &rarr; Official Account</strong>:
-              <br>
-              <code class="text-caption">{{ zaloCallbackPreview }}</code>
-            </div>
-          </VAlert>
-
-          <VRow
-            v-if="isZaloOa"
-            class="mb-4"
-          >
-            <VCol cols="12">
-              <AppTextField
-                v-model="form.app_id"
-                :label="isEditMode ? 'Zalo App ID (để trống nếu giữ nguyên)' : 'Zalo App ID *'"
-                :placeholder="channel?.app_id || 'Ví dụ: 1145680233810014809'"
-                :error-messages="formErrors['credentials.app_id']"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Zalo App ID']"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
+            <VWindowItem
+              value="general"
+              eager
             >
-              <AppTextField
-                v-model="form.app_secret"
-                :label="isEditMode ? 'App Secret Key — OAuth v4 (để trống nếu giữ nguyên)' : 'App Secret Key (OAuth v4) *'"
-                :placeholder="channel?.credentials_masked?.app_secret ? `Đang lưu: ${channel.credentials_masked.app_secret}` : 'Khóa bí mật của ứng dụng'"
-                hint="Zalo Developers → Cài đặt → Thông tin ứng dụng (đổi & làm mới OAuth token)."
-                persistent-hint
-                type="password"
-                :error-messages="formErrors['credentials.app_secret']"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập App Secret Key từ Zalo Developers']"
+              <ChannelConnectGeneralTab
+                :form="form"
+                :form-errors="formErrors"
+                :is-edit-mode="isEditMode"
+                :is-zalo-personal="isZaloPersonal"
+                :is-zalo-oa="isZaloOa"
+                :platform-items="platformItems"
+                :status-items="statusItems"
+                @update-field="handleFieldUpdate"
               />
-            </VCol>
+            </VWindowItem>
 
-            <VCol
-              cols="12"
-              md="6"
+            <VWindowItem
+              value="connection"
+              eager
             >
-              <AppTextField
-                v-model="form.oa_secret_key"
-                :label="isEditMode ? 'OA Secret Key — Webhook (để trống nếu giữ nguyên)' : 'OA Secret Key — Webhook (có thể bổ sung sau)'"
-                :placeholder="channel?.credentials_masked?.oa_secret_key ? `Đang lưu: ${channel.credentials_masked.oa_secret_key}` : 'Khóa bí mật Webhook OA (không bắt buộc khi mới tạo)'"
-                hint="Zalo Developers → Webhook → OA Secret Key. Nếu chưa có, có thể bỏ trống để webhook tạm trả 200 (chưa lưu tin nhắn) rồi bổ sung sau."
-                persistent-hint
-                type="password"
-                :error-messages="formErrors['credentials.oa_secret_key']"
-                :rules="[]"
-                @update:model-value="val => { if (val?.trim()) form.clear_oa_secret_key = false }"
+              <ChannelConnectAuthTab
+                :form="form"
+                :form-errors="formErrors"
+                :channel="channel"
+                :active-channel="activeChannel"
+                :dialog-open="isOpen"
+                :is-edit-mode="isEditMode"
+                :is-zalo-personal="isZaloPersonal"
+                :is-zalo-oa="isZaloOa"
+                :zalo-callback-preview="zaloCallbackPreview"
+                @update-field="handleFieldUpdate"
+                @qr-channel-updated="onQrChannelUpdated"
               />
-              <VCheckbox
-                v-if="isEditMode && channel?.credentials_masked?.oa_secret_key"
-                v-model="form.clear_oa_secret_key"
-                class="mt-1"
-                density="compact"
-                hide-details
-                label="Xóa OA Secret Key hiện tại (quay về chế độ chờ HTTP 200 để thiết lập Webhook URL)"
-              />
-            </VCol>
+            </VWindowItem>
 
-            <VCol cols="12">
-              <AppTextarea
-                v-model="form.access_token"
-                label="OA Access Token (tùy chọn — bỏ trống nếu bấm Ủy quyền Zalo OAuth sau khi lưu)"
-                :placeholder="channel?.credentials_masked?.access_token ? `Đang lưu: ${channel.credentials_masked.access_token}` : 'Dán Access Token hiện có hoặc để trống để ủy quyền qua OAuth v4'"
-                rows="2"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <AppTextField
-                v-model="form.refresh_token"
-                label="Refresh Token (tùy chọn)"
-                :placeholder="channel?.credentials_masked?.refresh_token ? `Đang lưu: ${channel.credentials_masked.refresh_token}` : 'Tự động cấp khi ủy quyền Zalo OA OAuth v4'"
-                type="password"
-              />
-            </VCol>
-          </VRow>
-
-          <VRow
-            v-else-if="!isZaloPersonal"
-            class="mb-4"
-          >
-            <VCol cols="12">
-              <AppTextarea
-                v-model="form.page_access_token"
-                :label="isEditMode ? 'Access Token (để trống nếu giữ nguyên)' : 'Access Token *'"
-                :placeholder="channel?.credentials_masked?.page_access_token ? `Đang lưu: ${channel.credentials_masked.page_access_token}` : 'Dán Page Access Token từ Developer Dashboard...'"
-                rows="2"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Access Token']"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
+            <VWindowItem
+              value="ai"
+              eager
             >
-              <AppTextField
-                v-model="form.app_secret"
-                :label="isEditMode ? 'App Secret (để trống nếu giữ nguyên)' : 'App Secret *'"
-                :placeholder="channel?.credentials_masked?.app_secret ? `Đang lưu: ${channel.credentials_masked.app_secret}` : 'Dùng xác thực chữ ký Webhook'"
-                type="password"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập App Secret để xác thực Webhook']"
+              <ChannelConnectAiTab
+                :form="form"
+                :form-errors="formErrors"
+                :ai-mode-items="aiModeItems"
+                :writing-profile-items="writingProfileItems"
+                :visual-style-items="visualStyleItems"
+                @update-field="handleFieldUpdate"
               />
-            </VCol>
+            </VWindowItem>
 
-            <VCol
-              cols="12"
-              md="6"
+            <VWindowItem
+              v-if="isZaloPersonal"
+              value="zalo_group"
+              eager
             >
-              <AppTextField
-                v-model="form.verify_token"
-                :label="isEditMode ? 'Webhook Verify Token (để trống nếu giữ nguyên)' : 'Webhook Verify Token *'"
-                :placeholder="channel?.credentials_masked?.verify_token ? `Đang lưu: ${channel.credentials_masked.verify_token}` : 'Chuỗi tự đặt để khớp khi verify Webhook'"
-                :rules="isEditMode ? [] : [v => !!v?.trim() || 'Vui lòng nhập Verify Token']"
-              />
-            </VCol>
-          </VRow>
-
-          <VDivider class="mb-4" />
-
-          <div class="text-subtitle-1 font-weight-medium mb-3">
-            Cấu hình điều phối AI
-          </div>
-
-          <VRow>
-            <VCol
-              cols="12"
-              md="4"
-            >
-              <AppSelect
-                v-model="form.default_ai_mode"
-                label="Chế độ AI mặc định"
-                :items="aiModeItems"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="4"
-            >
-              <AppTextField
-                v-model.number="form.human_pause_minutes"
-                label="Tạm dừng AI khi nhân viên chat (phút)"
-                type="number"
-                min="1"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="4"
-            >
-              <AppSelect
-                v-model="form.status"
-                label="Trạng thái"
-                :items="statusItems"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppSelect
-                v-model="form.default_writing_profile_id"
-                label="Writing Style riêng cho kênh (tùy chọn)"
-                :items="writingProfileItems"
-                item-title="title"
-                item-value="value"
-                clearable
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <AppSelect
-                v-model="form.default_visual_style_id"
-                label="Visual Style riêng cho kênh (tùy chọn)"
-                :items="visualStyleItems"
-                item-title="title"
-                item-value="value"
-                clearable
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <VSwitch
-                v-model="form.ai_split_bubbles"
-                label="Tự tách câu trả lời AI thành 2–3 tin nhắn ngắn liên tiếp (chỉ gọi AI 1 lần)"
-                color="primary"
-                hint="Khi AI trả lời nhiều ý cách nhau bằng dòng trống, hệ thống tự gửi nối tiếp từng bong bóng gọn (tối đa 3 tin) giống nhịp chat tự nhiên."
-                persistent-hint
-              />
-            </VCol>
-          </VRow>
+              <ZaloPersonalGroupSettings v-model="form.zalo_settings" />
+            </VWindowItem>
+          </VWindow>
         </VForm>
       </VCardText>
 
