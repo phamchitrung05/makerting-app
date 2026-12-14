@@ -96,8 +96,10 @@ class InboxChannelController extends Controller
         if (class_exists(AiAgent::class)) {
             $aiAgents = AiAgent::query()
                 ->active()
+                ->where('module_scope', AiAgent::SCOPE_OMNI_INBOX)
+                ->orderByDesc('is_system')
                 ->orderBy('name')
-                ->get(['id', 'code', 'name', 'module_scope'])
+                ->get(['id', 'code', 'name', 'module_scope', 'is_system'])
                 ->toArray();
         }
         if (class_exists(AgentPresetRegistry::class) && app()->bound(AgentPresetRegistry::class)) {
@@ -110,6 +112,7 @@ class InboxChannelController extends Controller
                         'code'         => $preset->code(),
                         'name'         => (string) ($def['name'] ?? $preset->code()),
                         'module_scope' => $preset->moduleScope(),
+                        'is_system'    => true,
                     ]);
                 }
             }
@@ -626,9 +629,11 @@ class InboxChannelController extends Controller
      */
     private function normalizeChannelSettings(array $settings): array
     {
-        if (array_key_exists('ai_persona_name', $settings)) {
-            $personaName = trim((string) ($settings['ai_persona_name'] ?? ''));
-            $settings['ai_persona_name'] = $personaName !== '' ? $personaName : null;
+        foreach (['ai_persona_name', 'ai_agent_preset_key'] as $optionalTextKey) {
+            if (array_key_exists($optionalTextKey, $settings)) {
+                $normalized = trim((string) ($settings[$optionalTextKey] ?? ''));
+                $settings[$optionalTextKey] = $normalized !== '' ? $normalized : null;
+            }
         }
 
         return $settings;

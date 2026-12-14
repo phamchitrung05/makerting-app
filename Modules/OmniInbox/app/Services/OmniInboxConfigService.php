@@ -3,6 +3,10 @@
 namespace Modules\OmniInbox\Services;
 
 use Carbon\CarbonInterface;
+use Closure;
+use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\CoreAi\Models\AiModel;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
@@ -162,18 +166,71 @@ class OmniInboxConfigService
 
     /**
      * CHỨC NĂNG: Lấy mã AI Agent Preset áp dụng cho kênh (`ai_agent_preset_key` -> global -> fallback).
+     * Tự động kiểm tra Agent còn tồn tại & đang bật (hoặc là preset `omni_inbox` hệ thống),
+     * tránh lỗi nếu Agent nhân bản gắn trước đó đã bị xóa hoặc tạm tắt.
      * INPUT: ?InboxChannel $channel. OUTPUT: string.
      */
     public function agentPresetKey(?InboxChannel $channel = null): string
     {
         $channelPreset = trim((string) ($channel?->setting('ai_agent_preset_key') ?? ''));
-        if ($channelPreset !== '') {
+        if ($channelPreset !== '' && $this->isSelectableChannelAgentCode($channelPreset)) {
             return $channelPreset;
         }
 
         $globalPreset = trim((string) ($this->globalDefaults()['ai_agent_preset_key'] ?? 'omni_inbox.sales_consultant'));
+        if ($globalPreset !== '' && $this->isSelectableChannelAgentCode($globalPreset)) {
+            return $globalPreset;
+        }
 
-        return $globalPreset !== '' ? $globalPreset : 'omni_inbox.sales_consultant';
+        return 'omni_inbox.sales_consultant';
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra mã Agent có hợp lệ & đang khả dụng để gán cho kênh OmniInbox hay không.
+     * INPUT: string $code. OUTPUT: bool.
+     */
+    public function isSelectableChannelAgentCode(string $code): bool
+    {
+        $normalized = trim($code);
+        if ($normalized === '') {
+            return false;
+        }
+
+        try {
+            if (class_exists(AiAgent::class) && Schema::hasTable('ai_agents')) {
+                $agent = AiAgent::query()->where('code', $normalized)->first(['id', 'module_scope', 'is_active']);
+                if ($agent !== null) {
+                    return (bool) $agent->is_active && $agent->module_scope === AiAgent::SCOPE_OMNI_INBOX;
+                }
+            }
+        } catch (Throwable) {
+            return true;
+        }
+
+        if (class_exists(AgentPresetRegistry::class) && app()->bound(AgentPresetRegistry::class)) {
+            foreach (app(AgentPresetRegistry::class)->all() as $preset) {
+                if ($preset->code() === $normalized && $preset->moduleScope() === AiAgent::SCOPE_OMNI_INBOX) {
+                    return true;
+                }
+            }
+        }
+
+        return ! class_exists(AiAgent::class) || ! Schema::hasTable('ai_agents');
+    }
+
+    /**
+     * CHỨC NĂNG: Rule validate dùng chung cho FormRequest khi gán `settings_json.ai_agent_preset_key`.
+     * INPUT: mixed $value, Closure $fail. OUTPUT: void.
+     */
+    public function validateChannelAgentPresetCode(mixed $value, Closure $fail): void
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return;
+        }
+
+        if (! $this->isSelectableChannelAgentCode($value)) {
+            $fail('AI Agent đã chọn không tồn tại, đang tạm tắt hoặc không thuộc phạm vi omni_inbox.');
+        }
     }
 
     /**

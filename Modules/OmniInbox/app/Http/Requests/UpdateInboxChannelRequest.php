@@ -8,6 +8,7 @@ use Modules\OmniInbox\Enums\ChannelAuthType;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -69,8 +70,14 @@ class UpdateInboxChannelRequest extends FormRequest
             'default_writing_profile_id'       => ['sometimes', 'nullable', 'integer'],
             'default_visual_style_id'          => ['sometimes', 'nullable', 'integer'],
             'status'                           => ['sometimes', 'string', Rule::in(ChannelStatus::values())],
-            'settings_json'                    => ['sometimes', 'nullable', 'array'],
-            'settings_json.ai_persona_name'    => ['nullable', 'string', 'max:60'],
+            'settings_json'                      => ['sometimes', 'nullable', 'array'],
+            'settings_json.ai_persona_name'      => ['nullable', 'string', 'max:60'],
+            'settings_json.ai_agent_preset_key'  => [
+                'nullable',
+                'string',
+                'max:100',
+                static fn (string $attribute, mixed $value, \Closure $fail) => app(OmniInboxConfigService::class)->validateChannelAgentPresetCode($value, $fail),
+            ],
             'credentials'                      => ['sometimes', 'nullable', 'array'],
             'credentials.page_access_token'    => ['nullable', 'string', 'max:2000'],
             'credentials.access_token'         => ['nullable', 'string', 'max:2000'],
@@ -93,7 +100,8 @@ class UpdateInboxChannelRequest extends FormRequest
     {
         return [
             'external_channel_id.unique'        => 'ID kênh (Page ID / OA ID) này đã được kết nối trên một kênh khác.',
-            'settings_json.ai_persona_name.max' => 'Tên xưng hô Trợ lý AI không được vượt quá 60 ký tự.',
+            'settings_json.ai_persona_name.max'     => 'Tên xưng hô Trợ lý AI không được vượt quá 60 ký tự.',
+            'settings_json.ai_agent_preset_key.max' => 'Mã AI Agent phụ trách kênh không được vượt quá 100 ký tự.',
         ];
     }
 }

@@ -125,6 +125,7 @@ const form = reactive({
   clear_oa_secret_key: false,
   verify_token: '',
   human_pause_minutes: 30,
+  ai_agent_preset_key: null,
   ai_persona_name: '',
   ai_split_bubbles: true,
   zalo_settings: defaultZaloSettings(),
@@ -183,6 +184,14 @@ const visualStyleItems = computed(() => [
   ...((store.options?.visual_styles || []).map(v => ({
     title: v.name,
     value: v.id,
+  }))),
+])
+
+const aiAgentItems = computed(() => [
+  { title: '— Kế thừa cài đặt OmniInbox mặc định —', value: null },
+  ...((store.options?.ai_agents || []).map(a => ({
+    title: a.is_system === false ? `${a.name} (${a.code}) [Tùy chỉnh]` : `${a.name} (${a.code})`,
+    value: a.code,
   }))),
 ])
 
@@ -259,7 +268,7 @@ function tabHasError(tabKey) {
     return keys.some(k => k.startsWith('credentials'))
 
   if (tabKey === 'ai')
-    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_persona_name') || k.includes('human_pause_minutes'))
+    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_persona_name') || k.includes('human_pause_minutes'))
 
   if (tabKey === 'zalo_group')
     return keys.some(k => k.startsWith('settings_json.group_') || k.includes('owner_zalo_uids') || k.includes('mention_keywords'))
@@ -321,6 +330,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = ''
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
+    form.ai_agent_preset_key = props.channel.settings_json?.ai_agent_preset_key || null
     form.ai_persona_name = props.channel.settings_json?.ai_persona_name || ''
     form.ai_split_bubbles = props.channel.settings_json?.ai_split_bubbles === undefined ? true : Boolean(props.channel.settings_json.ai_split_bubbles)
     form.zalo_settings = defaultZaloSettings(props.channel.settings_json || {})
@@ -343,6 +353,7 @@ function hydrateFormFromChannel() {
     form.clear_oa_secret_key = false
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
+    form.ai_agent_preset_key = null
     form.ai_persona_name = ''
     form.ai_split_bubbles = true
     form.zalo_settings = defaultZaloSettings()
@@ -456,6 +467,7 @@ async function handleSubmit() {
   const nextSettings = {
     ...(activeChannel.value?.settings_json || {}),
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
+    ai_agent_preset_key: form.ai_agent_preset_key || null,
     ai_persona_name: String(form.ai_persona_name || '').trim() || null,
     ai_split_bubbles: Boolean(form.ai_split_bubbles),
   }
@@ -622,6 +634,7 @@ async function handleSubmit() {
               <ChannelConnectAiTab
                 :form="form"
                 :form-errors="formErrors"
+                :ai-agent-items="aiAgentItems"
                 :ai-mode-items="aiModeItems"
                 :writing-profile-items="writingProfileItems"
                 :visual-style-items="visualStyleItems"

@@ -4,13 +4,14 @@
   =====================================================================
 
   Gom toàn bộ cấu hình hành vi AI áp dụng riêng cho kênh:
+  - AI Agent phụ trách riêng cho kênh (`ai_agent_preset_key`, kế thừa Global nếu bỏ trống)
   - Tên xưng hô Trợ lý AI (`ai_persona_name`)
   - Chế độ AI mặc định (`default_ai_mode`) & Tạm dừng khi nhân viên chat (`human_pause_minutes`)
   - Writing Style & Visual Style ghi đè riêng cho kênh
   - Công tắc Tự tách 2–3 bong bóng chat liên tiếp (`ai_split_bubbles`)
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : props `form`, `formErrors`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
+  - INPUT : props `form`, `formErrors`, `aiAgentItems`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
   - OUTPUT: Emit `update-field(key, value)`.
   =====================================================================
 -->
@@ -20,6 +21,7 @@
 defineProps({
   form: { type: Object, required: true },
   formErrors: { type: Object, default: () => ({}) },
+  aiAgentItems: { type: Array, default: () => [] },
   aiModeItems: { type: Array, default: () => [] },
   writingProfileItems: { type: Array, default: () => [] },
   visualStyleItems: { type: Array, default: () => [] },
@@ -38,6 +40,21 @@ function updateField(key, value) {
 
 <template>
   <VRow>
+    <VCol cols="12">
+      <AppSelect
+        :model-value="form.ai_agent_preset_key"
+        label="AI Agent phụ trách kênh (tùy chọn)"
+        :items="aiAgentItems"
+        item-title="title"
+        item-value="value"
+        clearable
+        hint="Chọn Agent riêng (kể cả bản nhân bản trong AI Agent Studio) phụ trách tư vấn, nhắc việc & Phòng Train của kênh này. Để trống sẽ kế thừa cài đặt OmniInbox mặc định."
+        persistent-hint
+        :error-messages="formErrors['settings_json.ai_agent_preset_key']"
+        @update:model-value="val => updateField('ai_agent_preset_key', val)"
+      />
+    </VCol>
+
     <VCol cols="12">
       <AppTextField
         :model-value="form.ai_persona_name"

@@ -11,6 +11,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
+import AiAgentDeleteDialog from '../components/dialogs/AiAgentDeleteDialog.vue'
 import { getKnowledgeDomainMeta } from '../data/aiKnowledgeStaticData'
 import { useAiAgentsStore } from '../stores/aiAgents'
 
@@ -20,6 +21,8 @@ const snackbar = useSnackbar()
 
 const searchQuery = ref('')
 const scopeFilter = ref('')
+const deleteDialogOpen = ref(false)
+const deletingAgent = ref(null)
 
 const tableOptions = ref({
   page: 1,
@@ -35,7 +38,7 @@ const headers = [
   { title: 'Phạm vi', key: 'module_scope', sortable: true, width: '160px' },
   { title: 'Nhóm Tri thức (Domains)', key: 'allowed_knowledge_domains_json', sortable: false },
   { title: 'Trạng thái', key: 'is_active', sortable: true, width: '130px' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', width: '170px' },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', width: '190px' },
 ]
 
 async function loadAgents(optionsOverride = null) {
@@ -103,6 +106,20 @@ async function handleDuplicate(item) {
   } catch (e) {
     snackbar.error(e?.data?.message ?? e?.message ?? 'Nhân bản Agent thất bại')
   }
+}
+
+function openDeleteDialog(item) {
+  if (item?.is_system)
+    return
+
+  deletingAgent.value = item
+  deleteDialogOpen.value = true
+}
+
+function handleAgentDeleted(deletedAgent) {
+  snackbar.success(`Đã xóa Agent "${deletedAgent?.name ?? ''}".`)
+  deletingAgent.value = null
+  loadAgents()
 }
 
 watch(searchQuery, () => {
@@ -292,6 +309,19 @@ onBeforeUnmount(() => {
                 Nhân bản
               </VTooltip>
             </IconBtn>
+
+            <IconBtn
+              v-if="!item.is_system"
+              size="small"
+              color="error"
+              aria-label="Xóa Agent"
+              @click="openDeleteDialog(item)"
+            >
+              <VIcon icon="tabler-trash" />
+              <VTooltip activator="parent">
+                Xóa Agent
+              </VTooltip>
+            </IconBtn>
           </div>
         </template>
 
@@ -302,5 +332,11 @@ onBeforeUnmount(() => {
         </template>
       </VDataTableServer>
     </VCard>
+
+    <AiAgentDeleteDialog
+      v-model="deleteDialogOpen"
+      :agent="deletingAgent"
+      @deleted="handleAgentDeleted"
+    />
   </div>
 </template>

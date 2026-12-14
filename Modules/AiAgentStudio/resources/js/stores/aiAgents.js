@@ -26,6 +26,7 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   const saving = shallowRef(false)
   const running = shallowRef(false)
   const syncing = shallowRef(false)
+  const mutatingId = shallowRef(null)
 
   let listSeq = 0
   let metaPromise = null
@@ -169,6 +170,23 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   }
 
   /**
+   * CHỨC NĂNG: Xóa 1 AI Agent tùy chỉnh (`is_system = false`).
+   */
+  async function deleteAgent(id) {
+    mutatingId.value = id
+    try {
+      await aiAgentApi.remove(id)
+      items.value = items.value.filter(item => item.id !== id)
+      total.value = Math.max(0, Number(total.value) - 1)
+      if (currentAgent.value?.id === id)
+        currentAgent.value = null
+      await fetchMeta(true)
+    } finally {
+      mutatingId.value = null
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Đồng bộ Preset hệ thống vào bảng `ai_agents`.
    */
   async function syncPresets(overwrite = false) {
@@ -211,12 +229,14 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
     saving,
     running,
     syncing,
+    mutatingId,
     fetchMeta,
     fetchList,
     fetchAgent,
     createAgent,
     updateAgent,
     duplicateAgent,
+    deleteAgent,
     syncPresets,
     runSandbox,
   }

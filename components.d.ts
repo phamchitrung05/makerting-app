@@ -10,6 +10,7 @@ declare module 'vue' {
     AddAiModelDialog: typeof import('./Modules/Settings/resources/js/components/dialogs/AddAiModelDialog.vue')['default']
     AgentLogCard: typeof import('./Modules/WritingStyle/resources/js/components/AgentLogCard.vue')['default']
     AiAgentCreate: typeof import('./Modules/AiAgentStudio/resources/js/views/AiAgentCreate.vue')['default']
+    AiAgentDeleteDialog: typeof import('./Modules/AiAgentStudio/resources/js/components/dialogs/AiAgentDeleteDialog.vue')['default']
     AiAgentEdit: typeof import('./Modules/AiAgentStudio/resources/js/views/AiAgentEdit.vue')['default']
     AiAgentFormFields: typeof import('./Modules/AiAgentStudio/resources/js/components/AiAgentFormFields.vue')['default']
     AiAgentList: typeof import('./Modules/AiAgentStudio/resources/js/views/AiAgentList.vue')['default']
