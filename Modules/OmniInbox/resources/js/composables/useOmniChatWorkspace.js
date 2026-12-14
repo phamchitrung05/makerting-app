@@ -557,7 +557,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   }
 
   /**
-   * CHỨC NĂNG: Bật/tắt chế độ Phòng Train AI và cờ tự động duyệt bài học từ Chủ shop.
+   * CHỨC NĂNG: Bật/tắt chế độ Phòng Train AI hoặc Phòng Điều hành Center Agent.
    */
   async function updateTrainingSettings(payload = {}) {
     if (!selectedConv.value)
@@ -567,21 +567,29 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       const apiPayload = {}
       if (typeof payload.isTraining === 'boolean')
         apiPayload.is_training = payload.isTraining
+      if (typeof payload.isExecutiveRoom === 'boolean')
+        apiPayload.is_executive_room = payload.isExecutiveRoom
+      if (typeof payload.executiveRequireMention === 'boolean')
+        apiPayload.executive_require_mention = payload.executiveRequireMention
       if (typeof payload.autoApproveOwnerTraining === 'boolean')
         apiPayload.auto_approve_owner_training = payload.autoApproveOwnerTraining
 
       await store.updateConversation(selectedConv.value.id, apiPayload)
       await loadConversations(true)
 
-      if (typeof payload.isTraining === 'boolean') {
+      if (typeof payload.isExecutiveRoom === 'boolean') {
+        snackbar.success(payload.isExecutiveRoom
+          ? 'Đã bật Phòng Điều hành Trung tâm (Center Agent) — chỉ tiếp UID Chủ shop.'
+          : 'Đã tắt chế độ Phòng Điều hành Trung tâm cho hội thoại này.')
+      } else if (typeof payload.isTraining === 'boolean') {
         snackbar.success(payload.isTraining
           ? 'Đã bật chế độ Phòng Train AI — cô lập hoàn toàn khỏi số liệu khách.'
           : 'Đã tắt chế độ Phòng Train AI cho hội thoại này.')
       } else {
-        snackbar.success('Đã cập nhật tùy chọn tự duyệt bài học Phòng Train.')
+        snackbar.success('Đã cập nhật tùy chọn phòng nội bộ AI.')
       }
     } catch (err) {
-      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được cấu hình Phòng Train AI.')
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được cấu hình phòng nội bộ AI.')
     }
   }
 

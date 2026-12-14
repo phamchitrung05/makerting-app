@@ -182,6 +182,8 @@ export function mapOmniConversationToUi(conv) {
     threadType: conv.thread_type || 'user',
     isGroup: (conv.thread_type || 'user') === 'group',
     isTraining: Boolean(conv.is_training),
+    isExecutiveRoom: Boolean(conv.is_executive_room),
+    executiveRequireMention: Boolean(conv.executive_require_mention),
     autoApproveOwnerTraining: conv.auto_approve_owner_training !== false,
     mergedGroupKey: conv.merged_group_key || `conv:${conv.id}`,
     mergedChannels,

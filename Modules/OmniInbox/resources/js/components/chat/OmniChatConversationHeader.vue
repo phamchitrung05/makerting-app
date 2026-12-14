@@ -167,7 +167,17 @@ function onSwitchChannel(channelThread, currentId) {
               {{ conversation.name }}
             </span>
             <VChip
-              v-if="conversation.isTraining"
+              v-if="conversation.isExecutiveRoom"
+              size="x-small"
+              color="warning"
+              variant="flat"
+              label
+              prepend-icon="tabler-shield-lock"
+            >
+              Center Agent
+            </VChip>
+            <VChip
+              v-else-if="conversation.isTraining"
               size="x-small"
               color="primary"
               variant="flat"

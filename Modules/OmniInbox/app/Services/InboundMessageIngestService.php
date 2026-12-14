@@ -15,12 +15,14 @@ use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\InboundMessageReceived;
 use Modules\OmniInbox\Events\OutboundMessageSent;
+use Modules\OmniInbox\Jobs\ProcessExecutiveZaloJob;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Jobs\ProcessTrainingCommandJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Executive\ExecutiveZaloBridgeService;
 use Modules\OmniInbox\Services\Training\TrainingRoomService;
 
 /**
@@ -115,6 +117,8 @@ class InboundMessageIngestService
             }
 
             $normalizedThreadType = $dto->threadType === 'group' ? 'group' : 'user';
+            $configService = app(OmniInboxConfigService::class);
+            $isExecutiveChannel = $configService->isExecutiveChannel($channel);
 
             /** @var InboxConversation $conversation */
             $conversation = InboxConversation::query()->firstOrCreate(
@@ -124,8 +128,9 @@ class InboundMessageIngestService
                 ],
                 [
                     'thread_type'          => $normalizedThreadType,
+                    'is_executive_room'    => $isExecutiveChannel,
                     'status'               => ConversationStatus::Open->value,
-                    'ai_mode'              => app(OmniInboxConfigService::class)->defaultAiMode($channel),
+                    'ai_mode'              => $configService->defaultAiMode($channel),
                     'writing_profile_id'   => $channel->default_writing_profile_id,
                     'visual_style_id'      => $channel->default_visual_style_id,
                     'unread_count'         => 0,
@@ -183,9 +188,9 @@ class InboundMessageIngestService
             $shouldSummonAiReply = false;
 
             if ($isEcho) {
-                $configService = app(OmniInboxConfigService::class);
                 $convUpdates = array_merge([
                     'thread_type'                => $normalizedThreadType,
+                    'is_executive_room'          => $isExecutiveChannel ? true : (bool) ($conversation->is_executive_room ?? false),
                     'unread_count'               => 0,
                     'needs_human_attention'      => false,
                     'debounce_token'             => Str::random(24),
@@ -196,9 +201,9 @@ class InboundMessageIngestService
                     'context_json'               => $mergedContext,
                 ], app(ConversationSeenWatermarkService::class)->staffMessageAttributes($conversation, $message, $now));
 
-                $isTrainingRoom = $conversation->isTrainingRoom();
+                $isInternalRoom = $conversation->isInternalAssistantRoom() || $isExecutiveChannel;
                 $cmdText = mb_strtolower(trim((string) ($dto->content ?? '')), 'UTF-8');
-                $isOwnerSummoningBot = ! $isTrainingRoom
+                $isOwnerSummoningBot = ! $isInternalRoom
                     && $dto->senderRole === 'owner'
                     && $cmdText !== '/ai off'
                     && $channel->setting('group_enabled') !== false
@@ -213,7 +218,7 @@ class InboundMessageIngestService
                 } elseif ($cmdText === '/ai off') {
                     $convUpdates['ai_mode'] = ConversationAiMode::HumanTakeover->value;
                     $convUpdates['ai_paused_until'] = null;
-                } elseif (! $isTrainingRoom && $conversation->ai_mode === ConversationAiMode::AiAuto->value) {
+                } elseif (! $isInternalRoom && $conversation->ai_mode === ConversationAiMode::AiAuto->value) {
                     $pauseMinutes = $dto->senderRole === 'owner'
                         ? $configService->ownerPauseMinutes($channel)
                         : $channel->humanPauseMinutes();
@@ -222,12 +227,14 @@ class InboundMessageIngestService
 
                 $conversation->forceFill($convUpdates)->save();
             } else {
+                $isInternalRoom = $conversation->isInternalAssistantRoom() || $isExecutiveChannel;
                 $conversation->forceFill([
                     'thread_type'              => $normalizedThreadType,
+                    'is_executive_room'        => $isExecutiveChannel ? true : (bool) ($conversation->is_executive_room ?? false),
                     'status'                   => $conversation->status === ConversationStatus::Resolved->value
                         ? ConversationStatus::Open->value
                         : $conversation->status,
-                    'unread_count'             => $conversation->isTrainingRoom() ? 0 : ((int) $conversation->unread_count) + 1,
+                    'unread_count'             => $isInternalRoom ? 0 : ((int) $conversation->unread_count) + 1,
                     'debounce_token'           => Str::random(24),
                     'last_message_preview'     => $preview,
                     'last_message_at'          => $now,
@@ -269,6 +276,20 @@ class InboundMessageIngestService
 
             if (app(TrainingRoomService::class)->isTrainingTriggerMessage($channel, $message)) {
                 ProcessTrainingCommandJob::dispatch($conversation->id, $message->id);
+            }
+
+            return $message;
+        }
+
+        if ($conversation->isExecutiveRoom()) {
+            if ($dto->isEcho) {
+                OutboundMessageSent::dispatch($conversation, $message);
+            } else {
+                InboundMessageReceived::dispatch($conversation, $message);
+            }
+
+            if (app(ExecutiveZaloBridgeService::class)->shouldTriggerForMessage($channel, $conversation, $message)) {
+                ProcessExecutiveZaloJob::dispatch($conversation->id, $message->id);
             }
 
             return $message;

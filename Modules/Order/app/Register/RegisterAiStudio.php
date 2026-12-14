@@ -5,8 +5,10 @@ namespace Modules\Order\Register;
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\ReportMetricRegistryContract;
 use Modules\Order\Ai\Entities\OrderManagementQueryEntity;
 use Modules\Order\Ai\Entities\OrderQueryEntity;
+use Modules\Order\Ai\Reports\OrderReportMetricProvider;
 
 /**
  * =====================================================================
@@ -21,6 +23,11 @@ class RegisterAiStudio implements ModuleRegistrarContract
             $registry = $app->make(QueryableEntityRegistryContract::class);
             $registry->register(new OrderQueryEntity());
             $registry->register(new OrderManagementQueryEntity());
+        }
+
+        if ($app->bound(ReportMetricRegistryContract::class)) {
+            $app->make(ReportMetricRegistryContract::class)
+                ->register(new OrderReportMetricProvider());
         }
     }
 }

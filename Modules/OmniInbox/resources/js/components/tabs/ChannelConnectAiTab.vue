@@ -11,7 +11,7 @@
   - Công tắc Tự tách 2–3 bong bóng chat liên tiếp (`ai_split_bubbles`)
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : props `form`, `formErrors`, `aiAgentItems`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
+  - INPUT : props `form`, `formErrors`, `isZaloPersonal`, `aiAgentItems`, `adminUserItems`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
   - OUTPUT: Emit `update-field(key, value)`.
   =====================================================================
 -->
@@ -21,7 +21,9 @@
 defineProps({
   form: { type: Object, required: true },
   formErrors: { type: Object, default: () => ({}) },
+  isZaloPersonal: { type: Boolean, default: false },
   aiAgentItems: { type: Array, default: () => [] },
+  adminUserItems: { type: Array, default: () => [] },
   aiModeItems: { type: Array, default: () => [] },
   writingProfileItems: { type: Array, default: () => [] },
   visualStyleItems: { type: Array, default: () => [] },
@@ -47,6 +49,7 @@ function updateField(key, value) {
         :items="aiAgentItems"
         item-title="title"
         item-value="value"
+        :disabled="Boolean(form.is_executive_channel)"
         clearable
         hint="Chọn Agent riêng (kể cả bản nhân bản trong AI Agent Studio) phụ trách tư vấn, nhắc việc & Phòng Train của kênh này. Để trống sẽ kế thừa cài đặt OmniInbox mặc định."
         persistent-hint
@@ -143,5 +146,49 @@ function updateField(key, value) {
         @update:model-value="val => updateField('ai_split_bubbles', Boolean(val))"
       />
     </VCol>
+
+    <template v-if="isZaloPersonal">
+      <VCol cols="12">
+        <VDivider class="my-1" />
+      </VCol>
+
+      <VCol cols="12">
+        <VSwitch
+          :model-value="Boolean(form.is_executive_channel)"
+          label="Kênh Điều hành Nội bộ (Chạy Center Agent 1-1 cho Chủ shop)"
+          color="warning"
+          hint="Chỉ bật cho nick Zalo phụ làm Trợ lý riêng cho Sếp (KHÔNG bật trên kênh bán hàng có khách ngoài)."
+          persistent-hint
+          @update:model-value="val => updateField('is_executive_channel', Boolean(val))"
+        />
+      </VCol>
+
+      <template v-if="form.is_executive_channel">
+        <VCol cols="12">
+          <VAlert
+            type="warning"
+            variant="tonal"
+            density="compact"
+          >
+            Kênh này sẽ điều phối toàn bộ tin nhắn hợp lệ sang <strong>Center Agent (<code>studio.central_assistant</code>)</strong> và <strong>im lặng 100%</strong> với mọi UID không nằm trong danh sách <code>owner_zalo_uids</code> (cấu hình ở tab <strong>Nhóm &amp; Zalo</strong>).
+          </VAlert>
+        </VCol>
+
+        <VCol cols="12">
+          <AppSelect
+            :model-value="form.executive_admin_user_id"
+            label="Tài khoản Admin đại diện quyền truy vấn dữ liệu"
+            :items="adminUserItems"
+            item-title="title"
+            item-value="value"
+            clearable
+            hint="Center Agent sẽ dùng quyền Spatie (đơn hàng, hộp thư, tác vụ...) của Admin được chọn khi kiểm tra dữ liệu cho Chủ shop."
+            persistent-hint
+            :error-messages="formErrors['settings_json.executive_admin_user_id']"
+            @update:model-value="val => updateField('executive_admin_user_id', val)"
+          />
+        </VCol>
+      </template>
+    </template>
   </VRow>
 </template>

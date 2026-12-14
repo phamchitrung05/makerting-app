@@ -71,6 +71,8 @@ class InboxConversationResource extends JsonResource
             'inbox_contact_id'             => $this->inbox_contact_id,
             'thread_type'                  => (string) ($this->thread_type ?: 'user'),
             'is_training'                  => (bool) ($this->is_training ?? false),
+            'is_executive_room'            => $this->resource->isExecutiveRoom(),
+            'executive_require_mention'    => (bool) data_get($this->context_json, 'executive_require_mention', false),
             'auto_approve_owner_training'  => (bool) data_get($this->context_json, 'auto_approve_owner_training', true),
             'status'                       => $this->status,
             'ai_mode'                      => $this->ai_mode,

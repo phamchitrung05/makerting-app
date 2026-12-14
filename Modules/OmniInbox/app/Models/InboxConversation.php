@@ -51,6 +51,7 @@ class InboxConversation extends Model
         'inbox_contact_id',
         'thread_type',
         'is_training',
+        'is_executive_room',
         'status',
         'ai_mode',
         'ai_paused_until',
@@ -85,6 +86,7 @@ class InboxConversation extends Model
         return [
             'ai_paused_until'            => 'datetime',
             'is_training'                => 'boolean',
+            'is_executive_room'          => 'boolean',
             'unread_count'               => 'integer',
             'needs_human_attention'      => 'boolean',
             'last_message_at'            => 'datetime',
@@ -118,12 +120,34 @@ class InboxConversation extends Model
     }
 
     /**
-     * CHỨC NĂNG: Scope loại bỏ Phòng Train khỏi thống kê khách hàng (unread/attention).
+     * CHỨC NĂNG: Kiểm tra hội thoại có phải luồng Điều hành Trung tâm (Center Agent) không
+     * (gồm Cách A bật trên từng Group hoặc Cách B thuộc kênh điều hành riêng `is_executive_channel`).
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function isExecutiveRoom(): bool
+    {
+        return (bool) ($this->is_executive_room ?? false)
+            || (bool) ($this->channel?->setting('is_executive_channel') ?? false);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra hội thoại thuộc khu vực nội bộ (Phòng Train hoặc Phòng Điều hành),
+     * không phải luồng chat khách hàng.
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function isInternalAssistantRoom(): bool
+    {
+        return $this->isTrainingRoom() || $this->isExecutiveRoom();
+    }
+
+    /**
+     * CHỨC NĂNG: Scope loại bỏ Phòng Train và Phòng Điều hành khỏi thống kê khách hàng.
      * INPUT: \Illuminate\Database\Eloquent\Builder $query. OUTPUT: \Illuminate\Database\Eloquent\Builder.
      */
     public function scopeNonTraining(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
     {
-        return $query->where('is_training', false);
+        return $query->where('is_training', false)
+            ->where('is_executive_room', false);
     }
 
     /**

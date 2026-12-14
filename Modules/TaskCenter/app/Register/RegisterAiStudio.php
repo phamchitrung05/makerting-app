@@ -5,7 +5,9 @@ namespace Modules\TaskCenter\Register;
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\ReportMetricRegistryContract;
 use Modules\TaskCenter\Ai\Entities\TaskRunQueryEntity;
+use Modules\TaskCenter\Ai\Reports\TaskCenterReportMetricProvider;
 
 /**
  * =====================================================================
@@ -27,6 +29,11 @@ class RegisterAiStudio implements ModuleRegistrarContract
         if ($app->bound(QueryableEntityRegistryContract::class)) {
             $app->make(QueryableEntityRegistryContract::class)
                 ->register(new TaskRunQueryEntity());
+        }
+
+        if ($app->bound(ReportMetricRegistryContract::class)) {
+            $app->make(ReportMetricRegistryContract::class)
+                ->register(new TaskCenterReportMetricProvider());
         }
     }
 }

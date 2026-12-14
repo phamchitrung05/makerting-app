@@ -3,12 +3,11 @@
 namespace Modules\AiAgentStudio\Services\Query;
 
 use Illuminate\Support\Str;
+use Modules\AiAgentStudio\Services\StudioUserPermissionChecker;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
-use Modules\Identity\Models\User;
-use Spatie\Permission\Exceptions\PermissionDoesNotExist;
 
 /**
  * =====================================================================
@@ -376,24 +375,6 @@ class StudioDataQueryExecutor
      */
     protected function isAuthorized(string $permission, AgentExecutionContextContract $context): bool
     {
-        $userId = $context->userId();
-        if ($userId === null) {
-            return false;
-        }
-
-        $user = User::query()->find($userId);
-        if ($user === null) {
-            return false;
-        }
-
-        if ($user->hasRole('super-admin', 'admin') || $user->isSuperAdmin()) {
-            return true;
-        }
-
-        try {
-            return $user->hasPermissionTo($permission, 'admin');
-        } catch (PermissionDoesNotExist) {
-            return false;
-        }
+        return StudioUserPermissionChecker::allows($permission, $context);
     }
 }

@@ -128,6 +128,8 @@ const form = reactive({
   ai_agent_preset_key: null,
   ai_persona_name: '',
   ai_split_bubbles: true,
+  is_executive_channel: false,
+  executive_admin_user_id: null,
   zalo_settings: defaultZaloSettings(),
 })
 
@@ -192,6 +194,14 @@ const aiAgentItems = computed(() => [
   ...((store.options?.ai_agents || []).map(a => ({
     title: a.is_system === false ? `${a.name} (${a.code}) [Tùy chỉnh]` : `${a.name} (${a.code})`,
     value: a.code,
+  }))),
+])
+
+const adminUserItems = computed(() => [
+  { title: '— Mặc định theo Admin cập nhật / tạo kênh —', value: null },
+  ...((store.options?.admin_users || []).map(u => ({
+    title: u.email ? `${u.name} (${u.email})` : u.name,
+    value: u.id,
   }))),
 ])
 
@@ -268,7 +278,7 @@ function tabHasError(tabKey) {
     return keys.some(k => k.startsWith('credentials'))
 
   if (tabKey === 'ai')
-    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_persona_name') || k.includes('human_pause_minutes'))
+    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_persona_name') || k.includes('human_pause_minutes') || k.includes('executive_'))
 
   if (tabKey === 'zalo_group')
     return keys.some(k => k.startsWith('settings_json.group_') || k.includes('owner_zalo_uids') || k.includes('mention_keywords'))
@@ -333,6 +343,8 @@ function hydrateFormFromChannel() {
     form.ai_agent_preset_key = props.channel.settings_json?.ai_agent_preset_key || null
     form.ai_persona_name = props.channel.settings_json?.ai_persona_name || ''
     form.ai_split_bubbles = props.channel.settings_json?.ai_split_bubbles === undefined ? true : Boolean(props.channel.settings_json.ai_split_bubbles)
+    form.is_executive_channel = Boolean(props.channel.settings_json?.is_executive_channel)
+    form.executive_admin_user_id = props.channel.settings_json?.executive_admin_user_id ?? null
     form.zalo_settings = defaultZaloSettings(props.channel.settings_json || {})
   } else {
     form.name = ''
@@ -356,6 +368,8 @@ function hydrateFormFromChannel() {
     form.ai_agent_preset_key = null
     form.ai_persona_name = ''
     form.ai_split_bubbles = true
+    form.is_executive_channel = false
+    form.executive_admin_user_id = null
     form.zalo_settings = defaultZaloSettings()
   }
 }
@@ -470,6 +484,10 @@ async function handleSubmit() {
     ai_agent_preset_key: form.ai_agent_preset_key || null,
     ai_persona_name: String(form.ai_persona_name || '').trim() || null,
     ai_split_bubbles: Boolean(form.ai_split_bubbles),
+    is_executive_channel: isZaloPersonal.value ? Boolean(form.is_executive_channel) : false,
+    executive_admin_user_id: isZaloPersonal.value && form.is_executive_channel
+      ? (form.executive_admin_user_id || null)
+      : null,
   }
 
   if (isZaloPersonal.value) {
@@ -634,7 +652,9 @@ async function handleSubmit() {
               <ChannelConnectAiTab
                 :form="form"
                 :form-errors="formErrors"
+                :is-zalo-personal="isZaloPersonal"
                 :ai-agent-items="aiAgentItems"
+                :admin-user-items="adminUserItems"
                 :ai-mode-items="aiModeItems"
                 :writing-profile-items="writingProfileItems"
                 :visual-style-items="visualStyleItems"

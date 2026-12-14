@@ -23,6 +23,7 @@ use Modules\OmniInbox\Http\Requests\UpdateInboxChannelRequest;
 use Modules\OmniInbox\Http\Resources\InboxChannelResource;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
+use Modules\Identity\Models\User;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Services\ChannelTokenService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
@@ -150,6 +151,9 @@ class InboxChannelController extends Controller
             'writing_profiles' => $writingProfiles,
             'visual_styles'    => $visualStyles,
             'ai_agents'        => $aiAgents,
+            'admin_users'      => class_exists(User::class)
+                ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email'])->toArray()
+                : [],
             'defaults'         => $this->config->globalDefaults(),
         ], 'Lấy cấu hình OmniInbox thành công');
     }
@@ -634,6 +638,15 @@ class InboxChannelController extends Controller
                 $normalized = trim((string) ($settings[$optionalTextKey] ?? ''));
                 $settings[$optionalTextKey] = $normalized !== '' ? $normalized : null;
             }
+        }
+
+        if (array_key_exists('is_executive_channel', $settings)) {
+            $settings['is_executive_channel'] = filter_var($settings['is_executive_channel'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (array_key_exists('executive_admin_user_id', $settings)) {
+            $rawId = $settings['executive_admin_user_id'];
+            $settings['executive_admin_user_id'] = is_numeric($rawId) && (int) $rawId > 0 ? (int) $rawId : null;
         }
 
         return $settings;

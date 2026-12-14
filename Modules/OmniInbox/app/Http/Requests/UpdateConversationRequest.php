@@ -52,6 +52,8 @@ class UpdateConversationRequest extends FormRequest
             'assigned_user_id'      => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
             'needs_human_attention'       => ['sometimes', 'boolean'],
             'is_training'                 => ['sometimes', 'boolean'],
+            'is_executive_room'           => ['sometimes', 'boolean'],
+            'executive_require_mention'   => ['sometimes', 'boolean'],
             'auto_approve_owner_training' => ['sometimes', 'boolean'],
             'resume_ai'                   => ['sometimes', 'boolean'],
             'writing_profile_id'    => ['sometimes', 'nullable', 'integer'],

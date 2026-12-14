@@ -117,10 +117,34 @@ const TRAINING_COMMAND_HINTS = [
   { cmd: '/reset · /help', desc: 'Xóa ngữ cảnh test / Xem hướng dẫn' },
 ]
 
+/**
+ * CHỨC NĂNG: Bật/tắt chế độ Phòng Train AI cho hội thoại hiện tại.
+ * INPUT: val (boolean). OUTPUT: void (emit `updateTraining`).
+ */
 function toggleTrainingRoom(val) {
   emit('updateTraining', { isTraining: Boolean(val) })
 }
 
+/**
+ * CHỨC NĂNG: Bật/tắt chế độ Phòng Điều hành Trung tâm (Center Agent) cho hội thoại hiện tại.
+ * INPUT: val (boolean). OUTPUT: void (emit `updateTraining`).
+ */
+function toggleExecutiveRoom(val) {
+  emit('updateTraining', { isExecutiveRoom: Boolean(val) })
+}
+
+/**
+ * CHỨC NĂNG: Bật/tắt tùy chọn chỉ trả lời khi @tag Bot / Reply AI trong Group Điều hành.
+ * INPUT: val (boolean). OUTPUT: void (emit `updateTraining`).
+ */
+function toggleExecutiveRequireMention(val) {
+  emit('updateTraining', { executiveRequireMention: Boolean(val) })
+}
+
+/**
+ * CHỨC NĂNG: Bật/tắt cờ tự động duyệt bài học từ Chủ shop trong Phòng Train.
+ * INPUT: val (boolean). OUTPUT: void (emit `updateTraining`).
+ */
 function toggleAutoApproveTraining(val) {
   emit('updateTraining', { autoApproveOwnerTraining: Boolean(val) })
 }
@@ -302,7 +326,7 @@ defineExpose({
   >
     <!-- Khối 1: Thông tin khách hàng & Phòng Train AI -->
     <div class="pa-5">
-      <template v-if="!conversation.isTraining">
+      <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
         <div class="d-flex justify-space-between align-center mb-4">
           <div class="d-flex align-center gap-2">
             <VIcon
@@ -547,7 +571,7 @@ defineExpose({
       <!-- Khối cấu hình Phòng Train AI qua Group Zalo -->
       <div
         class="pa-3 rounded-lg border bg-var-theme-surface"
-        :class="{ 'mt-4': !conversation.isTraining }"
+        :class="{ 'mt-4': !conversation.isTraining && !conversation.isExecutiveRoom }"
       >
         <div class="d-flex align-center justify-space-between gap-2">
           <div class="d-flex align-center gap-2">
@@ -606,9 +630,57 @@ defineExpose({
           </div>
         </template>
       </div>
+      <!-- Khối cấu hình Phòng Điều hành Trung tâm (Center Agent cho Chủ shop) -->
+      <div class="pa-3 rounded-lg border bg-var-theme-surface mt-3">
+        <div class="d-flex align-center justify-space-between gap-2">
+          <div class="d-flex align-center gap-2">
+            <VIcon
+              icon="tabler-shield-lock"
+              :color="conversation.isExecutiveRoom ? 'warning' : 'secondary'"
+              size="18"
+            />
+            <span class="text-body-2 font-weight-semibold text-high-emphasis">
+              Phòng Điều hành (Center Agent)
+            </span>
+          </div>
+          <VSwitch
+            :model-value="Boolean(conversation.isExecutiveRoom)"
+            color="warning"
+            density="compact"
+            inset
+            hide-details
+            @update:model-value="toggleExecutiveRoom"
+          />
+        </div>
+
+        <div class="text-caption text-medium-emphasis mt-1">
+          Khi bật: chỉ UID trong <code>owner_zalo_uids</code> mới gọi được Center Agent để hỏi doanh thu, công nợ, đơn trễ, xem các ô chat hoặc dặn luật vào <code>noi_bo_quan_ly</code> (gõ <code>/reset</code> để làm mới mạch).
+        </div>
+
+        <template v-if="conversation.isExecutiveRoom">
+          <VDivider class="my-2" />
+
+          <div
+            v-if="conversation.isGroup"
+            class="d-flex align-center justify-space-between gap-2"
+          >
+            <span class="text-caption font-weight-medium text-high-emphasis">
+              Chỉ trả lời khi @tag Bot / Reply AI
+            </span>
+            <VSwitch
+              :model-value="Boolean(conversation.executiveRequireMention)"
+              color="warning"
+              density="compact"
+              inset
+              hide-details
+              @update:model-value="toggleExecutiveRequireMention"
+            />
+          </div>
+        </template>
+      </div>
     </div>
 
-    <template v-if="!conversation.isTraining">
+    <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
       <VDivider />
 
       <!-- Khối 2: 4 Tab (AI Assistant / Công việc / Ghi chú nội bộ / Lịch sử) -->

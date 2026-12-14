@@ -54,8 +54,8 @@ class ScheduleConversationLearning
             return;
         }
 
-        // Cô lập Phòng Train AI (`is_training = true`): không chạy học thụ động tự động (chỉ học chủ động qua lệnh `/`).
-        if ($event->conversation->isTrainingRoom()) {
+        // Cô lập Phòng Train AI & Phòng Điều hành Center Agent: không chạy học thụ động tự động.
+        if ($event->conversation->isInternalAssistantRoom()) {
             return;
         }
 

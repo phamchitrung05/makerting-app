@@ -455,7 +455,19 @@ function isConversationActive(conv) {
               </span>
 
               <VChip
-                v-if="conv.isTraining"
+                v-if="conv.isExecutiveRoom"
+                size="x-small"
+                color="warning"
+                variant="flat"
+                label
+                prepend-icon="tabler-shield-lock"
+                class="flex-shrink-0"
+              >
+                Center Agent
+              </VChip>
+
+              <VChip
+                v-else-if="conv.isTraining"
                 size="x-small"
                 color="primary"
                 variant="flat"

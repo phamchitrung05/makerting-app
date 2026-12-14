@@ -796,4 +796,64 @@ class OmniInboxConfigService
     {
         return max(5, min(120, (int) ($this->globalDefaults()['vision_bulk_album_gap_seconds'] ?? 30)));
     }
+
+    /**
+     * CHỨC NĂNG: Đọc danh sách UID Zalo của Chủ shop / Quản trị viên được phân quyền trên kênh.
+     * INPUT: InboxChannel $channel. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    public function ownerUids(InboxChannel $channel): array
+    {
+        $raw = data_get($channel->settings_json, 'owner_zalo_uids', []);
+        if (is_string($raw)) {
+            $raw = preg_split('/[\s,;]+/', $raw) ?: [];
+        }
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $uids = [];
+        foreach ($raw as $uid) {
+            $clean = trim((string) $uid);
+            if ($clean !== '') {
+                $uids[] = $clean;
+            }
+        }
+
+        return array_values(array_unique($uids));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra kênh có phải Kênh Điều hành Nội bộ (chuyên chạy Center Agent cho Chủ shop) không.
+     * INPUT: ?InboxChannel $channel. OUTPUT: bool.
+     */
+    public function isExecutiveChannel(?InboxChannel $channel = null): bool
+    {
+        return (bool) ($channel?->setting('is_executive_channel') ?? false);
+    }
+
+    /**
+     * CHỨC NĂNG: Phân giải User Admin đại diện quyền Spatie khi chạy Center Agent trên kênh/hội thoại.
+     * Ưu tiên: `settings_json.executive_admin_user_id` -> `context_json.executive_admin_user_id`
+     * -> `conversation->assigned_user_id` -> `channel->updated_by` -> `channel->created_by`.
+     */
+    public function executiveAdminUserId(InboxChannel $channel, ?InboxConversation $conversation = null): ?int
+    {
+        $candidates = [
+            $channel->setting('executive_admin_user_id'),
+            $conversation ? data_get($conversation->context_json, 'executive_admin_user_id') : null,
+            $conversation?->assigned_user_id,
+            $channel->updated_by,
+            $channel->created_by,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_numeric($candidate) && (int) $candidate > 0) {
+                return (int) $candidate;
+            }
+        }
+
+        return null;
+    }
 }
