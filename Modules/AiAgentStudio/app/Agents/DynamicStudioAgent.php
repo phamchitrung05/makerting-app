@@ -17,6 +17,7 @@ use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\WritingStyleProviderContract;
 use Stringable;
 
 /**
@@ -33,8 +34,9 @@ use Stringable;
  * method `maxSteps()`, `maxTokens()`, `temperature()` trên instance này.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - instructions() : ghép system_prompt của Agent + biến ngữ cảnh runtime.
- * - tools()        : trả danh sách Tool đã bọc quyền Spatie & loop guard.
+ * - instructions()                 : ghép system_prompt, văn phong mặc định, rule domain, entity schema & biến runtime.
+ * - buildDefaultWritingStyleSection(): nạp Writing Profile mặc định của Agent qua `WritingStyleProviderContract`.
+ * - tools()                        : trả danh sách Tool đã bọc quyền Spatie & loop guard.
  * - maxSteps()     : trả giới hạn bước suy luận (khóa trần theo config).
  * - maxTokens()    : trả giới hạn token đầu ra.
  * - temperature()  : trả nhiệt độ sinh văn bản.
@@ -71,6 +73,11 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
     {
         $parts = [trim((string) $this->agentRecord->system_prompt)];
 
+        $writingStyleSection = $this->buildDefaultWritingStyleSection();
+        if ($writingStyleSection !== null) {
+            $parts[] = $writingStyleSection;
+        }
+
         $rulesSection = $this->buildKnowledgeRulesSection();
         if ($rulesSection !== null) {
             $parts[] = $rulesSection;
@@ -88,6 +95,33 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         }
 
         return implode("\n\n", array_values(array_filter($parts, static fn (string $p): bool => $p !== '')));
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp Hồ sơ Văn phong mặc định gắn trực tiếp trên `AiAgent` (nếu có)
+     * thông qua `WritingStyleProviderContract` ở `Core`, chỉ chạy khi ngữ cảnh runtime
+     * (kênh/hội thoại OmniInbox...) chưa áp dụng hồ sơ văn phong ghi đè riêng.
+     * INPUT: không. OUTPUT: ?string.
+     */
+    protected function buildDefaultWritingStyleSection(): ?string
+    {
+        $profileId = (int) ($this->agentRecord->writing_profile_id ?? 0);
+        if ($profileId <= 0) {
+            return null;
+        }
+
+        if (
+            (bool) $this->context->variable('writing_profile_applied', false)
+            || (is_numeric($this->context->variable('writing_profile_id')) && (int) $this->context->variable('writing_profile_id') > 0)
+        ) {
+            return null;
+        }
+
+        if (! app()->bound(WritingStyleProviderContract::class)) {
+            return null;
+        }
+
+        return app(WritingStyleProviderContract::class)->renderPromptSection($profileId);
     }
 
     /**

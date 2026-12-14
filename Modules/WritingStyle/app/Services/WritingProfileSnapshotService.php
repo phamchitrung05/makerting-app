@@ -146,17 +146,16 @@ class WritingProfileSnapshotService
                 }
             }
 
-            if (
-                $sectionKey === 'persona_stance'
-                && strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
-            ) {
-                $sectionLines[] = '- Quy tắc ghép cặp xưng hô chuẩn tiếng Việt (BẮT BUỘC): chỉ ghép cặp đại từ tương xứng theo đúng vai vế ("mình"/"bên mình"/"shop" ↔ "bạn"; "em"/"bên em" ↔ "anh"/"chị"/"anh/chị"; "anh"/"chị" ↔ "em"). Tuyệt đối KHÔNG ghép chéo lệch vai kiểu tự xưng "em" nhưng gọi khách "bạn", tự xưng "chị" gọi khách "bạn", hay tự xưng "mình" gọi khách "mình". Khi chưa rõ danh xưng của khách, ưu tiên cặp "mình ↔ bạn" (hoặc tuân thủ đúng `pronoun_pairing_rules` nếu đã chỉ định).';
+            $isChatStyle = in_array(strtolower(trim((string) $contentType)), [
+                WritingContentType::SalesConsultation->value,
+                WritingContentType::Agent->value,
+            ], true);
+
+            if ($sectionKey === 'persona_stance' && $isChatStyle) {
+                $sectionLines[] = '- Quy tắc ghép cặp xưng hô chuẩn tiếng Việt (BẮT BUỘC): chỉ ghép cặp đại từ tương xứng theo đúng vai vế ("mình"/"bên mình"/"shop" ↔ "bạn"; "em"/"bên em" ↔ "anh"/"chị"/"anh/chị"/"sếp"; "anh"/"chị" ↔ "em"). Tuyệt đối KHÔNG ghép chéo lệch vai kiểu tự xưng "em" nhưng gọi người nhận "bạn", tự xưng "chị" gọi "bạn", hay tự xưng "mình" gọi "mình". Khi chưa rõ danh xưng, ưu tiên tuân thủ đúng `pronoun_pairing_rules` nếu đã chỉ định.';
             }
 
-            if (
-                $sectionKey === 'syntax_cadence'
-                && strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
-            ) {
+            if ($sectionKey === 'syntax_cadence' && $isChatStyle) {
                 if ($bubbleSplitStrategy === 'single_message') {
                     $sectionLines[] = '- Định hướng nhịp bong bóng chat: gom trọn câu trả lời mạch lạc trong 1 đoạn duy nhất, không chẻ nhỏ thành nhiều bong bóng rời rạc.';
                 } elseif ($bubbleSplitStrategy === 'quick_chat_bubbles') {
@@ -177,7 +176,10 @@ class WritingProfileSnapshotService
             $parts[] = "[ĐẶC TRƯNG VĂN PHONG]\n" . implode("\n\n", $includeBlocks);
         }
 
-        $skipParagraphMetric = strtolower(trim((string) $contentType)) === WritingContentType::SalesConsultation->value
+        $skipParagraphMetric = in_array(strtolower(trim((string) $contentType)), [
+            WritingContentType::SalesConsultation->value,
+            WritingContentType::Agent->value,
+        ], true)
             || $hasExplicitParagraphPacing;
         $metricSummary = $this->formatMetricsSummary($metrics, $skipParagraphMetric);
         if ($metricSummary !== '') {

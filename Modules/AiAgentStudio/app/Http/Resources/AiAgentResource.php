@@ -32,6 +32,7 @@ class AiAgentResource extends JsonResource
             'system_prompt' => $this->system_prompt,
             'ai_provider_id' => $this->ai_provider_id,
             'ai_model_id' => $this->ai_model_id,
+            'writing_profile_id' => $this->writing_profile_id ? (int) $this->writing_profile_id : null,
             'temperature' => (float) $this->temperature,
             'max_steps' => (int) $this->max_steps,
             'max_tokens' => (int) $this->max_tokens,

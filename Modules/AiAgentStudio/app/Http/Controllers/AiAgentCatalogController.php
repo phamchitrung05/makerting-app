@@ -11,6 +11,7 @@ use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\WritingStyleProviderContract;
 use Modules\Core\Http\Responses\BaseResponse;
 
 /**
@@ -104,6 +105,9 @@ class AiAgentCatalogController extends Controller
             'module_scopes'     => $moduleScopes,
             'knowledge_domains' => KnowledgeDomain::options(),
             'query_entities'    => $this->resolveQueryEntityCatalog(),
+            'writing_profiles'  => app()->bound(WritingStyleProviderContract::class)
+                ? app(WritingStyleProviderContract::class)->listUsableProfiles()
+                : [],
             'summary'           => [
                 'total'  => $total,
                 'active' => $active,

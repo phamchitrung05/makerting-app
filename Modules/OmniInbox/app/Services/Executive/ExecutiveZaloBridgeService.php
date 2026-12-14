@@ -12,7 +12,7 @@ use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
-use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
+use Modules\Core\Contracts\WritingStyleProviderContract;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
@@ -25,7 +25,6 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\InboundImageVisionService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
-use Modules\WritingStyle\Models\WritingProfile;
 use Throwable;
 
 /**
@@ -64,7 +63,6 @@ class ExecutiveZaloBridgeService
         protected readonly OmniInboxConfigService $config,
         protected readonly AgentStudioRunner $runner,
         protected readonly ConversationWindowMemory $windowMemory,
-        protected readonly ?AgentMemoryAssembler $memoryAssembler = null,
     ) {}
 
     /**
@@ -191,23 +189,24 @@ class ExecutiveZaloBridgeService
 
         $centerAgent = $this->ensureCenterAgentSynced();
 
-        $promptBundle = $this->buildExecutivePrompt($conversation, $channel, $triggerMessage);
+        $promptPack = $this->buildExecutivePrompt($conversation, $channel, $triggerMessage);
         $modelTarget = $this->resolveCenterAgentModelTarget($centerAgent);
 
         try {
             $result = $this->runner->runSync(new AgentRunInputDto(
                 agentCodeOrId: CentralAssistantPreset::CODE,
-                prompt: $promptBundle,
+                prompt: $promptPack['prompt'],
                 attachments: [],
                 context: new AgentExecutionContext(
                     userId: $adminUserId,
                     channelGroupId: $channel->channel_group_id ? (int) $channel->channel_group_id : null,
                     conversationId: null,
                     variables: [
-                        'allow_knowledge_write' => true,
-                        'is_executive_room'     => true,
-                        'inbox_channel_id'      => (int) $channel->id,
-                        'inbox_conversation_id' => (int) $conversation->id,
+                        'allow_knowledge_write'   => true,
+                        'is_executive_room'       => true,
+                        'inbox_channel_id'        => (int) $channel->id,
+                        'inbox_conversation_id'   => (int) $conversation->id,
+                        'writing_profile_applied' => $promptPack['writing_profile_applied'],
                     ],
                 ),
                 overrideProviderKey: $modelTarget['provider_key'],
@@ -262,9 +261,12 @@ class ExecutiveZaloBridgeService
     }
 
     /**
-     * CHỨC NĂNG: Dựng prompt ngữ cảnh gọn từ lịch sử chat giữa Chủ shop và Center Agent.
+     * CHỨC NĂNG: Dựng prompt ngữ cảnh gọn từ lịch sử chat giữa Chủ shop và Center Agent
+     * kèm cờ cho biết đã áp dụng Writing Style ghi đè ở cấp Kênh/Hội thoại hay chưa.
+     *
+     * @return array{prompt: string, writing_profile_applied: bool}
      */
-    protected function buildExecutivePrompt(InboxConversation $conversation, InboxChannel $channel, InboxMessage $triggerMessage): string
+    protected function buildExecutivePrompt(InboxConversation $conversation, InboxChannel $channel, InboxMessage $triggerMessage): array
     {
         $afterId = (int) data_get($conversation->context_json, 'executive_reset_after_message_id', 0);
 
@@ -322,7 +324,10 @@ class ExecutiveZaloBridgeService
         $lines[] = '';
         $lines[] = 'Hãy trả lời trực tiếp tin nhắn mới nhất của Chủ shop ở cuối lịch sử trên (chỉ báo cáo khi được hỏi, dùng tool phù hợp).';
 
-        return implode("\n", $lines);
+        return [
+            'prompt'                  => implode("\n", $lines),
+            'writing_profile_applied' => $writingSection !== null,
+        ];
     }
 
     /**
@@ -363,35 +368,21 @@ class ExecutiveZaloBridgeService
         return $this->config->resolveAiModelTarget(analysisOnly: false);
     }
 
-    /**
-     * CHỨC NĂNG: Nạp Writing Style riêng cho Center Agent nếu được gắn trực tiếp trên phòng Điều hành
-     * hoặc trên Kênh Điều hành 1-1 (Cách B), KHÔNG kế thừa văn phong bán hàng chung của shop.
-     */
+    /** CHỨC NĂNG: Nạp Writing Style riêng cho Center Agent (Cách B hoặc gắn trực tiếp trên phòng Điều hành) qua `WritingStyleProviderContract`. */
     protected function resolveExecutiveWritingStyleSection(
         InboxChannel $channel,
         InboxConversation $conversation,
         bool $isExecutiveChannel,
     ): ?string {
-        if (! class_exists(WritingProfile::class)) {
+        if (! app()->bound(WritingStyleProviderContract::class)) {
             return null;
         }
 
         $profileId = $conversation->writing_profile_id
             ? (int) $conversation->writing_profile_id
-            : ($isExecutiveChannel && $channel->default_writing_profile_id ? (int) $channel->default_writing_profile_id : null);
+            : ($isExecutiveChannel && $channel->default_writing_profile_id ? (int) $channel->default_writing_profile_id : 0);
 
-        if ($profileId === null || $profileId <= 0) {
-            return null;
-        }
-
-        $profile = WritingProfile::query()->find($profileId);
-        if ($profile === null || ! $profile->isUsable()) {
-            return null;
-        }
-
-        $assembler = $this->memoryAssembler ?? app(AgentMemoryAssembler::class);
-
-        return $assembler->formatWritingStyleSection($profile);
+        return $profileId > 0 ? app(WritingStyleProviderContract::class)->renderPromptSection($profileId) : null;
     }
 
     /**

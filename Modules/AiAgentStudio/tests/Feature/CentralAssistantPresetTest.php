@@ -31,6 +31,9 @@ use Modules\Core\Services\CredentialVault;
 use Modules\CoreAi\Models\AiModel;
 use Modules\CoreAi\Models\AiProvider;
 use Modules\Identity\Models\User;
+use Modules\WritingStyle\Enums\WritingContentType;
+use Modules\WritingStyle\Enums\WritingProfileStatus;
+use Modules\WritingStyle\Models\WritingProfile;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -226,5 +229,108 @@ class CentralAssistantPresetTest extends TestCase
         $this->assertStringContainsString('đơn trễ hẹn giao', $res->text);
         $execution = AiAgentExecution::query()->findOrFail($res->executionId);
         $this->assertSame(AiAgentExecution::STATUS_COMPLETED, $execution->status);
+    }
+
+    public function test_ai_agent_default_writing_profile_persists_lists_in_options_and_injects_into_instructions(): void
+    {
+        $owner = $this->makeOwner(['agent.view', 'agent.manage', 'agent.execute']);
+
+        app(AgentSkillSyncService::class)->syncAll();
+        app(AgentPresetSyncService::class)->syncAll();
+
+        $agent = AiAgent::query()->where('code', CentralAssistantPreset::CODE)->firstOrFail();
+
+        $articleProfile = WritingProfile::query()->create([
+            'name'         => 'Bài SEO',
+            'content_type' => WritingContentType::Article->value,
+            'language'     => 'vi',
+            'status'       => WritingProfileStatus::Active->value,
+            'is_active'    => true,
+        ]);
+
+        $agentProfile = WritingProfile::query()->create([
+            'name'         => 'Văn phong Trợ lý Sếp Icon',
+            'content_type' => WritingContentType::Agent->value,
+            'language'     => 'vi',
+            'status'       => WritingProfileStatus::Active->value,
+            'is_active'    => true,
+            'dna_json'     => [
+                'schema_version' => 2,
+                'persona_stance' => [
+                    'self_pronouns'     => ['value' => ['em'], 'state' => 'observed'],
+                    'audience_pronouns' => ['value' => ['anh'], 'state' => 'observed'],
+                ],
+                'guardrails_anchors' => [
+                    'style_anchors' => [
+                        ['role' => 'Mở đầu', 'excerpt' => '📌 Hôm nay có 【2 ca chờ gấp】 anh nha.'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $draftProfile = WritingProfile::query()->create([
+            'name'         => 'Hồ sơ Nháp chưa phân tích',
+            'content_type' => WritingContentType::Agent->value,
+            'language'     => 'vi',
+            'status'       => WritingProfileStatus::Draft->value,
+            'is_active'    => true,
+        ]);
+
+        // 1. Endpoint options của AI Agent Studio trả `writing_profiles` ưu tiên loại `agent` lên đầu và loại bỏ bản `draft`.
+        $optRes = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/v1/admin/ai-agent-studio/agents/options')
+            ->assertOk();
+
+        $profiles = $optRes->json('data.writing_profiles');
+        $this->assertCount(2, $profiles);
+        $this->assertSame($agentProfile->id, $profiles[0]['id']);
+        $this->assertSame(WritingContentType::Agent->value, $profiles[0]['content_type']);
+        $this->assertSame($articleProfile->id, $profiles[1]['id']);
+
+        // 2. Chặn 422 khi gắn hồ sơ nháp chưa usable.
+        $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/v1/admin/ai-agent-studio/agents/{$agent->id}", [
+                'writing_profile_id' => $draftProfile->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['writing_profile_id']);
+
+        // 3. Lưu hồ sơ loại `agent` thành công.
+        $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/v1/admin/ai-agent-studio/agents/{$agent->id}", [
+                'writing_profile_id' => $agentProfile->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.writing_profile_id', $agentProfile->id);
+
+        $agent->refresh();
+
+        // 4. DynamicStudioAgent tự tiêm Hồ sơ Văn phong mặc định khi runtime chưa áp dụng văn phong riêng.
+        $sdkAgentDefault = new DynamicStudioAgent(
+            $agent,
+            [],
+            new AgentExecutionContext(userId: $owner->id),
+            [],
+            app(StudioKnowledgeRepositoryContract::class),
+            app(QueryableEntityRegistryContract::class),
+        );
+        $instructionsDefault = (string) $sdkAgentDefault->instructions();
+        $this->assertStringContainsString('HỒ SƠ VĂN PHONG MẶC ĐỊNH CỦA AGENT', $instructionsDefault);
+        $this->assertStringContainsString('Văn phong Trợ lý Sếp Icon', $instructionsDefault);
+        $this->assertStringContainsString('📌 Hôm nay có 【2 ca chờ gấp】 anh nha.', $instructionsDefault);
+
+        // 5. Khi kênh/hội thoại đã áp dụng Writing Style riêng (`writing_profile_applied = true`) -> không tiêm trùng lặp.
+        $sdkAgentOverridden = new DynamicStudioAgent(
+            $agent,
+            [],
+            new AgentExecutionContext(
+                userId: $owner->id,
+                variables: ['writing_profile_applied' => true],
+            ),
+            [],
+            app(StudioKnowledgeRepositoryContract::class),
+            app(QueryableEntityRegistryContract::class),
+        );
+        $this->assertStringNotContainsString('HỒ SƠ VĂN PHONG MẶC ĐỊNH CỦA AGENT', (string) $sdkAgentOverridden->instructions());
     }
 }

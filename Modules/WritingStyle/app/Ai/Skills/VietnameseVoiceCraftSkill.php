@@ -108,6 +108,7 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
 - **Bài viết (`article`):** Giữ nguyên giọng ở Sapo mở bài, chuyển đoạn và nhận định; dùng tiêu đề phụ H2/H3 rõ ý nếu phù hợp.
 - **Kịch bản video (`video_script`):** Viết cho tai nghe — câu gọn, có nhịp dừng, ít mệnh đề lồng nhau, hạn chế chữ viết tắt khó đọc thành tiếng.
 - **Tư vấn bán hàng (`sales_consultation`):** Khóa chặt cặp xưng hô tương xứng theo ngữ cảnh (`mình ↔ bạn`, `em ↔ anh/chị`; cấm ghép lệch `em ↔ bạn`), giữ kính ngữ đồng nhất, trả lời súc tích 2–4 câu dễ đọc trên điện thoại, xử lý băn khoăn mềm mỏng rồi điều hướng bước tiếp theo rõ ràng.
+- **AI Agent / Trợ lý (`agent`):** Đi thẳng vào ý chính ngay dòng đầu, dùng ngôn ngữ vận hành đời thường không lộ thuật ngữ kỹ thuật, tách bạch nhóm ý bằng icon & highlight `【...】` hoặc chữ IN HOA gọn (cấm Markdown thô `**...**` trên Zalo/Messenger) và giữ đúng cặp xưng hô theo vai trò Agent.
 MARKDOWN;
     }
 

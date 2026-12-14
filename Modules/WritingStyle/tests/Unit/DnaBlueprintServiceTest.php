@@ -115,6 +115,7 @@ class DnaBlueprintServiceTest extends TestCase
             WritingContentType::SocialPost->value,
             WritingContentType::VideoScript->value,
             WritingContentType::SalesConsultation->value,
+            WritingContentType::Agent->value,
         ], array_keys($all));
 
         $expectedSpecializedSection = [
@@ -122,6 +123,7 @@ class DnaBlueprintServiceTest extends TestCase
             WritingContentType::SocialPost->value        => 'social_engagement',
             WritingContentType::VideoScript->value       => 'video_production_flow',
             WritingContentType::SalesConsultation->value => 'sales_consultation_flow',
+            WritingContentType::Agent->value             => 'agent_communication_flow',
         ];
 
         foreach ($expectedSpecializedSection as $contentType => $sectionKey) {
@@ -151,5 +153,14 @@ class DnaBlueprintServiceTest extends TestCase
 
         $socialSections = $service->sections(WritingContentType::SocialPost->value);
         $this->assertArrayNotHasKey('pronoun_pairing_rules', $socialSections['persona_stance']['fields']);
+
+        // Loại Văn phong AI Agent / Trợ lý có 2 trục chuyên biệt cho box chat & không dùng trục bài viết dài.
+        $agentSections = $service->sections(WritingContentType::Agent->value);
+        $this->assertArrayHasKey('agent_communication_flow', $agentSections);
+        $this->assertArrayHasKey('agent_channel_guardrails', $agentSections);
+        $this->assertArrayHasKey('pronoun_pairing_rules', $agentSections['persona_stance']['fields']);
+        $this->assertArrayHasKey('bubble_split_strategy', $agentSections['syntax_cadence']['fields']);
+        $this->assertArrayNotHasKey('discourse_structure', $agentSections);
+        $this->assertArrayNotHasKey('rhetoric_reasoning', $agentSections);
     }
 }

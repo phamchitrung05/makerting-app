@@ -74,6 +74,7 @@ class AiAgent extends Model
         'system_prompt',
         'ai_provider_id',
         'ai_model_id',
+        'writing_profile_id',
         'temperature',
         'max_steps',
         'max_tokens',
@@ -96,6 +97,7 @@ class AiAgent extends Model
     protected function casts(): array
     {
         return [
+            'writing_profile_id' => 'integer',
             'temperature' => 'float',
             'max_steps' => 'integer',
             'max_tokens' => 'integer',

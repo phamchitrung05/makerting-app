@@ -85,7 +85,7 @@ class WritingStyleQueryEntity implements QueryableEntityContract
             'id'                     => 'ID hồ sơ Writing Profile',
             'name'                   => 'Tên hồ sơ văn phong',
             'description'            => 'Mô tả hồ sơ',
-            'content_type'           => 'Loại nội dung (article, social_post, video_script, sales_consultation)',
+            'content_type'           => 'Loại nội dung (article, social_post, video_script, sales_consultation, agent)',
             'language'               => 'Mã ngôn ngữ (vi, en...)',
             'status'                 => 'Trạng thái (active, analyzed)',
             'is_default'             => 'Hồ sơ mặc định hay không',
@@ -131,7 +131,7 @@ class WritingStyleQueryEntity implements QueryableEntityContract
     public function allowedFilters(): array
     {
         return [
-            'content_type'     => 'Lọc theo loại nội dung: article, social_post, video_script, sales_consultation',
+            'content_type'     => 'Lọc theo loại nội dung: article, social_post, video_script, sales_consultation, agent',
             'language'         => 'Lọc theo mã ngôn ngữ (vi, en)',
             'include_analyzed' => 'Đặt true để bao gồm hồ sơ trạng thái analyzed ngoài active',
         ];

@@ -32,6 +32,7 @@ export const WRITING_EMBLEM_BY_TYPE = {
   social_post: { icon: 'tabler-ballpen', color: 'info' },
   video_script: { icon: 'tabler-writing', color: 'warning' },
   sales_consultation: { icon: 'tabler-message-chatbot', color: 'success' },
+  agent: { icon: 'tabler-robot', color: 'primary' },
 }
 
 export const WRITING_LAB_LENGTH_OPTIONS = [
@@ -51,6 +52,7 @@ export const WRITING_FALLBACK_CONTENT_TYPES = [
   { title: 'Status mạng xã hội', value: 'social_post' },
   { title: 'Kịch bản video', value: 'video_script' },
   { title: 'Văn phong tư vấn bán hàng', value: 'sales_consultation' },
+  { title: 'Văn phong AI Agent / Trợ lý', value: 'agent' },
 ]
 
 export const WRITING_FALLBACK_DNA_SECTIONS = {
@@ -104,6 +106,8 @@ export const WRITING_RESULT_EMPTY_TAB_HINTS = {
   video_production_flow: 'AI sẽ giải mã Hook giữ chân 3 giây đầu, nhịp văn nói, chỉ dẫn B-roll/text và CTA cuối video.',
   sales_consultation_flow: 'AI sẽ giải mã cách mở lời chào, hỏi khai thác nhu cầu, trình bày giá trị sản phẩm và chốt bước tiếp theo.',
   objection_and_trust: 'AI sẽ phân tích cách xử lý từ chối (giá/chần chừ), bảo chứng niềm tin và nguyên tắc tư vấn viên.',
+  agent_communication_flow: 'AI sẽ giải mã cách Agent mở lời đi thẳng trọng tâm, tách khối bằng icon/highlight, hỏi làm rõ khi thiếu thông tin và cách kết thúc.',
+  agent_channel_guardrails: 'AI sẽ phân tích quy chuẩn hiển thị trên box chat (chống lộ Markdown thô), bộ icon đầu mục và cách báo thiếu dữ liệu tự nhiên.',
   guardrails_anchors: 'AI sẽ đúc kết quy tắc giữ giọng, điều cần tránh, dữ kiện riêng cần cách ly và câu neo giọng.',
   evidence: 'AI sẽ tổng hợp kịch bản chuyển thể theo từng kênh và danh sách trích dẫn nguyên văn đã kiểm chứng.',
 }

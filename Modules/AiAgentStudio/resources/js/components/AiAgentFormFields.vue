@@ -80,6 +80,13 @@ const skillOptions = computed(() =>
   })),
 )
 
+const writingProfileOptions = computed(() =>
+  (agentStore.writingProfiles || []).map(p => ({
+    value: p.id,
+    title: p.content_type_label ? `${p.name} — ${p.content_type_label}` : p.name,
+  })),
+)
+
 const domainItems = computed(() =>
   agentStore.knowledgeDomains.map(d => ({
     ...getKnowledgeDomainMeta(d.value),
@@ -253,6 +260,20 @@ onMounted(() => {
                 color="primary"
                 inset
                 hide-details
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <AppSelect
+                v-model="form.writing_profile_id"
+                :items="writingProfileOptions"
+                item-title="title"
+                item-value="value"
+                label="Hồ sơ Văn phong mặc định (Writing Profile — tùy chọn)"
+                placeholder="Không gắn mặc định (chỉ dùng System Prompt hoặc theo kênh)"
+                clearable
+                hint="Gắn 1 Writing Profile (khuyên dùng loại 'Văn phong AI Agent / Trợ lý') để Agent luôn giữ đúng chất giọng riêng ở mọi khung chat. Nếu kênh/hội thoại có chọn văn phong riêng sẽ ưu tiên theo kênh."
+                persistent-hint
               />
             </VCol>
 

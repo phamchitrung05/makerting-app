@@ -18,6 +18,7 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   const moduleScopes = ref([])
   const knowledgeDomains = ref([...DEFAULT_KNOWLEDGE_DOMAINS])
   const queryEntities = ref([])
+  const writingProfiles = ref([])
   const tools = ref([])
   const skills = ref([])
 
@@ -59,6 +60,9 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
           queryEntities.value = entityRes.items
         else if (Array.isArray(optRes?.query_entities))
           queryEntities.value = optRes.query_entities
+
+        if (Array.isArray(optRes?.writing_profiles))
+          writingProfiles.value = optRes.writing_profiles
 
         if (Array.isArray(toolRes?.items))
           tools.value = toolRes.items
@@ -222,6 +226,7 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
     moduleScopes,
     knowledgeDomains,
     queryEntities,
+    writingProfiles,
     tools,
     skills,
     loading,
