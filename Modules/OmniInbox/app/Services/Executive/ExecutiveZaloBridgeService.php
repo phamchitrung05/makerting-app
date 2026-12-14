@@ -12,6 +12,7 @@ use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
@@ -24,6 +25,7 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\InboundImageVisionService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
+use Modules\WritingStyle\Models\WritingProfile;
 use Throwable;
 
 /**
@@ -62,6 +64,7 @@ class ExecutiveZaloBridgeService
         protected readonly OmniInboxConfigService $config,
         protected readonly AgentStudioRunner $runner,
         protected readonly ConversationWindowMemory $windowMemory,
+        protected readonly ?AgentMemoryAssembler $memoryAssembler = null,
     ) {}
 
     /**
@@ -186,10 +189,10 @@ class ExecutiveZaloBridgeService
             return ['status' => 'blocked', 'reason' => 'missing_admin_user'];
         }
 
-        $this->ensureCenterAgentSynced();
+        $centerAgent = $this->ensureCenterAgentSynced();
 
         $promptBundle = $this->buildExecutivePrompt($conversation, $channel, $triggerMessage);
-        $modelTarget = $this->config->resolveAiModelTarget(analysisOnly: false);
+        $modelTarget = $this->resolveCenterAgentModelTarget($centerAgent);
 
         try {
             $result = $this->runner->runSync(new AgentRunInputDto(
@@ -284,9 +287,24 @@ class ExecutiveZaloBridgeService
         $lines = [
             "Thời gian hệ thống hiện tại ({$tz}): {$nowLabel}.",
             "Kênh Zalo tiếp nhận: {$channel->name} (#{$channel->id}).",
-            '',
-            'Lịch sử trao đổi gần đây với Chủ shop:',
         ];
+
+        $isExecutiveChannel = $this->config->isExecutiveChannel($channel);
+        if ($isExecutiveChannel) {
+            $personaName = $this->config->aiPersonaName($channel);
+            if ($personaName !== null) {
+                $lines[] = "Tên xưng hô riêng của bạn trên kênh này: **{$personaName}** (hãy dùng tên này khi cần xưng tên hoặc giới thiệu).";
+            }
+        }
+
+        $writingSection = $this->resolveExecutiveWritingStyleSection($channel, $conversation, $isExecutiveChannel);
+        if ($writingSection !== null) {
+            $lines[] = '';
+            $lines[] = $writingSection;
+        }
+
+        $lines[] = '';
+        $lines[] = 'Lịch sử trao đổi gần đây với Chủ shop:';
 
         foreach ($messages as $msg) {
             $role = $msg->sender_type === MessageSenderType::AiAuto->value ? 'Center Agent' : 'Chủ shop';
@@ -308,14 +326,72 @@ class ExecutiveZaloBridgeService
     }
 
     /**
-     * CHỨC NĂNG: Tự động đồng bộ `CentralAssistantPreset` & `CentralAssistantSkill` nếu DB chưa có bản ghi.
+     * CHỨC NĂNG: Tự động đồng bộ `CentralAssistantPreset` & `CentralAssistantSkill` nếu DB chưa có bản ghi,
+     * trả về model `AiAgent` kèm quan hệ `provider` & `model`.
      */
-    protected function ensureCenterAgentSynced(): void
+    protected function ensureCenterAgentSynced(): ?AiAgent
     {
         if (! AiAgent::query()->where('code', CentralAssistantPreset::CODE)->exists()) {
             app(AgentSkillSyncService::class)->syncOne(new CentralAssistantSkill(), false);
             app(AgentPresetSyncService::class)->syncOne(new CentralAssistantPreset(), false);
         }
+
+        return AiAgent::query()
+            ->with(['provider', 'model'])
+            ->where('code', CentralAssistantPreset::CODE)
+            ->first();
+    }
+
+    /**
+     * CHỨC NĂNG: Ưu tiên dùng Model LLM cấu hình riêng cho Center Agent trong AI Agent Studio;
+     * chỉ fallback về model chat chung của OmniInbox khi Center Agent chưa chọn model khả dụng.
+     *
+     * @return array{provider_key: ?string, model_id: ?string}
+     */
+    protected function resolveCenterAgentModelTarget(?AiAgent $centerAgent): array
+    {
+        if ($centerAgent !== null) {
+            $hasUsableModel = $centerAgent->model !== null
+                && (bool) ($centerAgent->model->is_enabled ?? true)
+                && (bool) ($centerAgent->model->is_available ?? true);
+
+            if ($hasUsableModel || ($centerAgent->ai_provider_id !== null && $centerAgent->provider !== null)) {
+                return ['provider_key' => null, 'model_id' => null];
+            }
+        }
+
+        return $this->config->resolveAiModelTarget(analysisOnly: false);
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp Writing Style riêng cho Center Agent nếu được gắn trực tiếp trên phòng Điều hành
+     * hoặc trên Kênh Điều hành 1-1 (Cách B), KHÔNG kế thừa văn phong bán hàng chung của shop.
+     */
+    protected function resolveExecutiveWritingStyleSection(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        bool $isExecutiveChannel,
+    ): ?string {
+        if (! class_exists(WritingProfile::class)) {
+            return null;
+        }
+
+        $profileId = $conversation->writing_profile_id
+            ? (int) $conversation->writing_profile_id
+            : ($isExecutiveChannel && $channel->default_writing_profile_id ? (int) $channel->default_writing_profile_id : null);
+
+        if ($profileId === null || $profileId <= 0) {
+            return null;
+        }
+
+        $profile = WritingProfile::query()->find($profileId);
+        if ($profile === null || ! $profile->isUsable()) {
+            return null;
+        }
+
+        $assembler = $this->memoryAssembler ?? app(AgentMemoryAssembler::class);
+
+        return $assembler->formatWritingStyleSection($profile);
     }
 
     /**

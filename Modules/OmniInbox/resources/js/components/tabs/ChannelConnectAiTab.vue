@@ -23,6 +23,7 @@ defineProps({
   formErrors: { type: Object, default: () => ({}) },
   isZaloPersonal: { type: Boolean, default: false },
   aiAgentItems: { type: Array, default: () => [] },
+  executiveAgentCode: { type: String, default: 'studio.central_assistant' },
   adminUserItems: { type: Array, default: () => [] },
   aiModeItems: { type: Array, default: () => [] },
   writingProfileItems: { type: Array, default: () => [] },
@@ -44,19 +45,19 @@ function updateField(key, value) {
   <VRow>
     <VCol cols="12">
       <AppSelect
-        :model-value="form.ai_agent_preset_key"
+        :model-value="form.is_executive_channel ? executiveAgentCode : form.ai_agent_preset_key"
         label="AI Agent phụ trách kênh (tùy chọn)"
         :items="aiAgentItems"
         item-title="title"
         item-value="value"
         :disabled="Boolean(form.is_executive_channel)"
-        clearable
+        :clearable="!form.is_executive_channel"
         :hint="form.is_executive_channel
-          ? 'Đang bật Kênh Điều hành Nội bộ nên kênh này dùng Center Agent (studio.central_assistant), không dùng Agent Tư vấn khách hàng.'
+          ? 'Đang bật Kênh Điều hành Nội bộ: kênh tự động chuyển sang Center Agent duy nhất và khóa chọn Agent tư vấn. Chỉnh Prompt / Model LLM / Tri thức tại AI Agent Studio.'
           : 'Chọn Agent Tư vấn khách hàng phụ trách kênh này (Center Agent được bật riêng bên dưới cho Zalo Cá nhân hoặc ở tab Thông tin của từng Nhóm trong Live Chat).'"
         persistent-hint
         :error-messages="formErrors['settings_json.ai_agent_preset_key']"
-        @update:model-value="val => updateField('ai_agent_preset_key', val)"
+        @update:model-value="val => !form.is_executive_channel && updateField('ai_agent_preset_key', val)"
       />
     </VCol>
 

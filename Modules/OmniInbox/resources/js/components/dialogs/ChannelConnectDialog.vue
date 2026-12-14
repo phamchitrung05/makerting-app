@@ -189,13 +189,33 @@ const visualStyleItems = computed(() => [
   }))),
 ])
 
-const aiAgentItems = computed(() => [
-  { title: '— Kế thừa cài đặt OmniInbox mặc định —', value: null },
-  ...((store.options?.ai_agents || []).map(a => ({
-    title: a.is_system === false ? `${a.name} (${a.code}) [Tùy chỉnh]` : `${a.name} (${a.code})`,
-    value: a.code,
-  }))),
-])
+const executiveAgentCode = computed(() => store.options?.executive_agent?.code || 'studio.central_assistant')
+
+const executiveAgentOption = computed(() => {
+  const exec = store.options?.executive_agent
+  const code = exec?.code || 'studio.central_assistant'
+  const name = exec?.name || 'Trợ lý Điều hành Trung tâm (Center Agent)'
+
+  return {
+    title: `${name} (${code})`,
+    value: code,
+  }
+})
+
+const aiAgentItems = computed(() => {
+  const base = [
+    { title: '— Kế thừa cài đặt OmniInbox mặc định —', value: null },
+    ...((store.options?.ai_agents || []).map(a => ({
+      title: a.is_system === false ? `${a.name} (${a.code}) [Tùy chỉnh]` : `${a.name} (${a.code})`,
+      value: a.code,
+    }))),
+  ]
+
+  if (form.is_executive_channel)
+    return [executiveAgentOption.value, ...base]
+
+  return base
+})
 
 const adminUserItems = computed(() => [
   { title: '— Mặc định theo Admin cập nhật / tạo kênh —', value: null },
@@ -488,7 +508,7 @@ async function handleSubmit() {
   const nextSettings = {
     ...(activeChannel.value?.settings_json || {}),
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
-    ai_agent_preset_key: form.ai_agent_preset_key || null,
+    ai_agent_preset_key: form.is_executive_channel ? null : (form.ai_agent_preset_key || null),
     ai_persona_name: String(form.ai_persona_name || '').trim() || null,
     ai_split_bubbles: Boolean(form.ai_split_bubbles),
     is_executive_channel: isZaloPersonal.value ? Boolean(form.is_executive_channel) : false,
@@ -661,6 +681,7 @@ async function handleSubmit() {
                 :form-errors="formErrors"
                 :is-zalo-personal="isZaloPersonal"
                 :ai-agent-items="aiAgentItems"
+                :executive-agent-code="executiveAgentCode"
                 :admin-user-items="adminUserItems"
                 :ai-mode-items="aiModeItems"
                 :writing-profile-items="writingProfileItems"

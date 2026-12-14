@@ -105,6 +105,8 @@ class ChannelAgentAssignmentTest extends TestCase
         $adminUsers = collect($res->json('data.admin_users'));
         $this->assertNotEmpty($adminUsers);
 
+        $this->assertSame('studio.central_assistant', $res->json('data.executive_agent.code'));
+
         $codes = collect($res->json('data.ai_agents'))->pluck('code')->all();
         $this->assertContains('omni_inbox.sales_consultant', $codes);
         $this->assertContains('omni_inbox.sales_consultant_copy', $codes);
@@ -173,6 +175,17 @@ class ChannelAgentAssignmentTest extends TestCase
         ]);
         $clearRes->assertStatus(200);
         $this->assertNull($clearRes->json('data.settings_json.ai_agent_preset_key'));
+
+        // Turning on executive channel clears consultant agent key cleanly.
+        $execRes = $this->putJson("/api/v1/admin/omni-inbox/channels/{$channelId}", [
+            'settings_json' => [
+                'is_executive_channel' => true,
+                'ai_agent_preset_key'  => 'omni_inbox.sales_copy',
+            ],
+        ]);
+        $execRes->assertStatus(200);
+        $this->assertTrue((bool) $execRes->json('data.settings_json.is_executive_channel'));
+        $this->assertNull($execRes->json('data.settings_json.ai_agent_preset_key'));
     }
 
     public function test_orchestrator_routes_to_channel_assigned_agent_and_falls_back_if_deleted(): void

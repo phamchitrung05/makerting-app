@@ -21,6 +21,7 @@ use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Http\Requests\StoreInboxChannelRequest;
 use Modules\OmniInbox\Http\Requests\UpdateInboxChannelRequest;
 use Modules\OmniInbox\Http\Resources\InboxChannelResource;
+use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\Identity\Models\User;
@@ -119,6 +120,22 @@ class InboxChannelController extends Controller
             }
         }
 
+        $executiveAgent = [
+            'code' => class_exists(CentralAssistantPreset::class) ? CentralAssistantPreset::CODE : 'studio.central_assistant',
+            'name' => 'Trợ lý Điều hành Trung tâm (Center Agent)',
+        ];
+        if (class_exists(AiAgent::class) && class_exists(CentralAssistantPreset::class)) {
+            $execRecord = AiAgent::query()
+                ->where('code', CentralAssistantPreset::CODE)
+                ->first(['code', 'name']);
+            if ($execRecord !== null) {
+                $executiveAgent = [
+                    'code' => $execRecord->code,
+                    'name' => $execRecord->name,
+                ];
+            }
+        }
+
         return BaseResponse::success([
             'platforms' => array_map(static fn (InboxPlatform $p): array => [
                 'value'          => $p->value,
@@ -151,6 +168,7 @@ class InboxChannelController extends Controller
             'writing_profiles' => $writingProfiles,
             'visual_styles'    => $visualStyles,
             'ai_agents'        => $aiAgents,
+            'executive_agent'  => $executiveAgent,
             'admin_users'      => class_exists(User::class)
                 ? User::query()->orderBy('name')->get(['id', 'name', 'email'])->toArray()
                 : [],
@@ -642,6 +660,11 @@ class InboxChannelController extends Controller
 
         if (array_key_exists('is_executive_channel', $settings)) {
             $settings['is_executive_channel'] = filter_var($settings['is_executive_channel'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (! empty($settings['is_executive_channel'])) {
+            // Kênh Điều hành Nội bộ dùng duy nhất Center Agent, xóa `ai_agent_preset_key` tư vấn.
+            $settings['ai_agent_preset_key'] = null;
         }
 
         if (array_key_exists('executive_admin_user_id', $settings)) {

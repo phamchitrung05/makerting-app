@@ -10,7 +10,12 @@ use Laravel\Sanctum\Sanctum;
 use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
+use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
+use Modules\Core\Services\CredentialVault;
+use Modules\CoreAi\Models\AiModel;
+use Modules\CoreAi\Models\AiProvider;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
 use Modules\OmniInbox\Enums\ChannelStatus;
@@ -27,6 +32,10 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\Executive\ExecutiveZaloBridgeService;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
+use Modules\OmniInbox\Settings\OmniInboxSettings;
+use Modules\WritingStyle\Enums\WritingContentType;
+use Modules\WritingStyle\Enums\WritingProfileStatus;
+use Modules\WritingStyle\Models\WritingProfile;
 use Tests\TestCase;
 
 /**
@@ -40,6 +49,7 @@ use Tests\TestCase;
  * - test_executive_room_toggle_isolates_from_customer_stats_and_runs_way_a_group(): Kiểm tra bật Cách A, tách khỏi thống kê khách, chặn người lạ, gọi Center Agent và xử lý lệnh `/reset`.
  * - test_way_a_group_require_mention_respects_center_alias(): Kiểm tra chế độ bắt buộc `@tag` trong Group bỏ qua chat thường và kích hoạt khi gõ `@center agent`.
  * - test_executive_channel_way_b_handles_owner_1on1_and_blocks_outsiders(): Kiểm tra tạo kênh Cách B, im lặng với người lạ và trả lời 1-1 khi đúng UID chủ shop.
+ * - test_center_agent_prioritizes_dedicated_model_and_applies_way_b_persona_and_writing_style(): Kiểm tra ưu tiên Model LLM riêng của Center Agent, tên xưng hô & WritingStyle kênh Cách B.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - Input: API requests, InboundMessageDto giả lập và AgentStudioRunner mock.
@@ -338,5 +348,141 @@ class ExecutiveZaloBridgeTest extends TestCase
             senderUid: 'owner_uid_mention',
         ));
         Queue::assertPushed(ProcessExecutiveZaloJob::class, 1);
+    }
+
+    public function test_center_agent_prioritizes_dedicated_model_and_applies_way_b_persona_and_writing_style(): void
+    {
+        Queue::fake();
+        $owner = $this->makeOwnerAdmin();
+
+        $vault = app(CredentialVault::class);
+        $provider = AiProvider::query()->create([
+            'key'               => 'exec-test-provider',
+            'name'              => 'Exec Test Provider',
+            'kind'              => AiProvider::KIND_OFFICIAL,
+            'driver'            => AiProvider::DRIVER_OPENAI,
+            'base_url'          => 'https://api.openai.com/v1',
+            'api_key_encrypted' => $vault->encrypt('sk-exec-test'),
+            'is_active'         => true,
+        ]);
+
+        $omniChatModel = AiModel::query()->create([
+            'ai_provider_id'    => $provider->id,
+            'remote_model_id'   => 'gpt-4o-mini',
+            'label'             => 'Omni Chat Cheap Model',
+            'capabilities_json' => [AiModel::CAP_TEXT_GENERATION, AiModel::CAP_TOOL_CALLING],
+            'is_enabled'        => true,
+            'is_available'      => true,
+        ]);
+
+        $centerDedicatedModel = AiModel::query()->create([
+            'ai_provider_id'    => $provider->id,
+            'remote_model_id'   => 'gpt-5-executive',
+            'label'             => 'Center Agent Smart Model',
+            'capabilities_json' => [AiModel::CAP_TEXT_GENERATION, AiModel::CAP_TOOL_CALLING],
+            'is_enabled'        => true,
+            'is_available'      => true,
+        ]);
+
+        // Gắn chat_ai_model_id chung cho OmniInbox.
+        /** @var OmniInboxSettings $settings */
+        $settings = app(OmniInboxSettings::class);
+        $settings->chat_ai_model_id = $omniChatModel->id;
+        $settings->save();
+
+        // Đồng bộ Center Agent và gắn model riêng cho Center Agent.
+        app(AgentPresetSyncService::class)->syncOne(new CentralAssistantPreset(), false);
+        $centerAgent = AiAgent::query()->where('code', CentralAssistantPreset::CODE)->firstOrFail();
+        $centerAgent->forceFill([
+            'ai_provider_id' => $provider->id,
+            'ai_model_id'    => $centerDedicatedModel->id,
+        ])->save();
+
+        // Tạo Writing Style riêng cho kênh Điều hành Cách B.
+        $execWritingProfile = WritingProfile::query()->create([
+            'name'                   => 'Văn phong Trợ lý Giám đốc',
+            'content_type'           => WritingContentType::SocialPost->value,
+            'language'               => 'vi',
+            'status'                 => WritingProfileStatus::Active->value,
+            'is_active'              => true,
+            'compiled_system_prompt' => 'Báo cáo thẳng số liệu đầu dòng, ngắn gọn tối đa 5 dòng.',
+            'dna_json'               => [
+                'schema_version' => 2,
+                'persona_stance' => [
+                    'self_pronouns'     => ['value' => ['em'], 'state' => 'confirmed'],
+                    'audience_pronouns' => ['value' => ['Sếp'], 'state' => 'confirmed'],
+                ],
+                'guardrails_anchors' => [
+                    'style_anchors' => [
+                        ['role' => 'Mở đầu', 'excerpt' => 'Dạ báo cáo nhanh Sếp tình hình sáng nay:'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $execChannel = InboxChannel::query()->create([
+            'code'                       => 'zalo-exec-style-' . uniqid(),
+            'platform'                   => InboxPlatform::ZaloPersonal->value,
+            'external_channel_id'        => 'exec_bot_uid',
+            'name'                       => 'Zalo Trợ Lý Sếp',
+            'default_ai_mode'            => ConversationAiMode::AiAuto->value,
+            'default_writing_profile_id' => $execWritingProfile->id,
+            'status'                     => ChannelStatus::Active->value,
+            'settings_json'              => [
+                'is_executive_channel'    => true,
+                'executive_admin_user_id' => $owner->id,
+                'ai_persona_name'         => 'Minh Thư',
+                'owner_zalo_uids'         => ['boss_uid_style'],
+            ],
+            'created_by'                 => $owner->id,
+        ]);
+
+        $bossMsg = app(InboundMessageIngestService::class)->ingest($execChannel, new InboundMessageDto(
+            externalUserId: 'boss_uid_style',
+            externalMessageId: 'ext_style_1',
+            messageType: MessageType::Text->value,
+            content: 'Báo cáo nhanh đơn tồn sáng nay đi em',
+            rawPayload: ['sender_uid' => 'boss_uid_style', 'sender_role' => 'owner'],
+            isEcho: true,
+            threadType: 'user',
+            senderRole: 'owner',
+            senderUid: 'boss_uid_style',
+        ));
+        $this->assertNotNull($bossMsg);
+
+        $captured = [];
+        $runner = $this->mock(AgentStudioRunner::class);
+        $runner->shouldReceive('runSync')
+            ->twice()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$captured): AgentRunResultDto {
+                $captured[] = $input;
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-style-' . count($captured),
+                    agentId: 99,
+                    agentCode: CentralAssistantPreset::CODE,
+                    conversationId: null,
+                    text: 'Dạ em Minh Thư gửi anh báo cáo ngắn gọn ạ.',
+                    structuredData: [],
+                    aiRunId: 'run-style-' . count($captured),
+                );
+            });
+
+        $bridge = app(ExecutiveZaloBridgeService::class);
+        $bridge->handleMessage($bossMsg->conversation->fresh(), $bossMsg);
+
+        // Lần 1: Center Agent có model riêng -> KHÔNG bị OmniInbox chat_ai_model_id ghi đè (override = null).
+        $this->assertNull($captured[0]->overrideProviderKey);
+        $this->assertNull($captured[0]->overrideModelId);
+        $this->assertStringContainsString('Minh Thư', $captured[0]->prompt);
+        $this->assertStringContainsString('Văn phong Trợ lý Giám đốc', $captured[0]->prompt);
+        $this->assertStringContainsString('Dạ báo cáo nhanh Sếp tình hình sáng nay:', $captured[0]->prompt);
+
+        // Lần 2: Nếu Center Agent chưa chọn model riêng -> fallback về chat_ai_model_id của OmniInbox.
+        $centerAgent->forceFill(['ai_provider_id' => null, 'ai_model_id' => null])->save();
+        $bridge->handleMessage($bossMsg->conversation->fresh(), $bossMsg);
+
+        $this->assertSame('exec-test-provider', $captured[1]->overrideProviderKey);
+        $this->assertSame('gpt-4o-mini', $captured[1]->overrideModelId);
     }
 }
