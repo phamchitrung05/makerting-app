@@ -21,6 +21,7 @@ use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\CoreAi\Services\LaravelAiProviderBridge;
 use Modules\Identity\Models\User;
@@ -65,6 +66,7 @@ class AgentStudioRunner
         protected TaskTrackerContract $taskTracker,
         protected ?AgentSkillRegistryContract $skillRegistry = null,
         protected ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
+        protected ?QueryableEntityRegistryContract $queryEntityRegistry = null,
     ) {}
 
     /**
@@ -207,8 +209,8 @@ class AgentStudioRunner
         $hasStructuredOutput = $effectiveSchema !== null;
 
         $sdkAgent = $hasStructuredOutput
-            ? new DynamicStructuredStudioAgent($agent, $wrappedTools, $effectiveContext, $sdkSkills, $effectiveSchema, $this->knowledgeRepository)
-            : new DynamicStudioAgent($agent, $wrappedTools, $effectiveContext, $sdkSkills, $this->knowledgeRepository);
+            ? new DynamicStructuredStudioAgent($agent, $wrappedTools, $effectiveContext, $sdkSkills, $effectiveSchema, $this->knowledgeRepository, $this->queryEntityRegistry)
+            : new DynamicStudioAgent($agent, $wrappedTools, $effectiveContext, $sdkSkills, $this->knowledgeRepository, $this->queryEntityRegistry);
 
         $this->configureConversation($sdkAgent, $input);
 
@@ -307,6 +309,23 @@ class AgentStudioRunner
             $variables['allowed_knowledge_domains'] = $intersected !== [] ? $intersected : $agentDomains;
         } else {
             $variables['allowed_knowledge_domains'] = $requestedDomains;
+        }
+
+        $agentEntities = $agent->allowedQueryEntities();
+        $allowAnyEntity = (bool) ($variables['allow_any_query_entity'] ?? false);
+        $requestedEntities = is_array($variables['allowed_query_entities'] ?? null)
+            ? array_values(array_unique(array_filter(array_map(
+                static fn ($e): string => strtolower(trim((string) $e)),
+                $variables['allowed_query_entities'],
+            ))))
+            : [];
+
+        if ($requestedEntities === []) {
+            $variables['allowed_query_entities'] = $agentEntities;
+        } elseif (! $allowAnyEntity) {
+            $variables['allowed_query_entities'] = array_values(array_intersect($requestedEntities, $agentEntities));
+        } else {
+            $variables['allowed_query_entities'] = $requestedEntities;
         }
 
         return new AgentExecutionContext(

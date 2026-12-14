@@ -47,6 +47,7 @@ const {
   activeAiSummary,
   activeAiNextActions,
   activeAiInsightsMeta,
+  activeRollingSummary,
   activeAiSmartReplies,
   activeWorkChecklist,
   activeInternalNotes,
@@ -56,6 +57,7 @@ const {
   loadConversations,
   markActiveConversationSeen,
   handleRefreshAiInsights,
+  handleRefreshRollingSummary,
   handleToggleWorkStage,
   sendMessage,
   retryMessage,
@@ -158,6 +160,7 @@ const {
             :ai-summary="activeAiSummary"
             :ai-next-actions="activeAiNextActions"
             :ai-insights-meta="activeAiInsightsMeta"
+            :rolling-summary="activeRollingSummary"
             :work-checklist="activeWorkChecklist"
             :internal-notes="activeInternalNotes"
             :interaction-history="activeInteractionHistory"
@@ -176,6 +179,7 @@ const {
             :sending="store.sending"
             :marking-seen="store.markingSeen"
             :ai-insights-refreshing="store.aiInsightsRefreshing"
+            :rolling-summary-refreshing="store.rollingSummaryRefreshing"
             :work-checklist-saving="store.workChecklistSaving"
             :note-saving="store.noteSaving"
             @update:customer-status="updateCustomerStatus"
@@ -184,6 +188,7 @@ const {
             @save-contact="saveCustomerContact"
             @mark-seen="markActiveConversationSeen"
             @refresh-ai-insights="handleRefreshAiInsights"
+            @refresh-rolling-summary="handleRefreshRollingSummary"
             @toggle-work-stage="handleToggleWorkStage"
             @add-task="addInternalTask"
             @toggle-task="toggleInternalTask"

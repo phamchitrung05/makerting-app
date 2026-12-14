@@ -47,7 +47,7 @@ function toggleAutoApproveTraining(val) {
 <template>
   <div
     class="pa-3 rounded-lg border bg-var-theme-surface"
-    :class="{ 'mt-4': !conversation.isTraining }"
+    :class="{ 'mt-4': !conversation.isTraining && !conversation.isExecutiveRoom }"
   >
     <div class="d-flex align-center justify-space-between gap-2">
       <div class="d-flex align-center gap-2">

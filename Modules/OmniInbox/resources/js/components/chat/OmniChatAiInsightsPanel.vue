@@ -14,6 +14,7 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
+import OmniChatRollingSummaryCard from './OmniChatRollingSummaryCard.vue'
 
 defineProps({
   conversation: {
@@ -32,6 +33,10 @@ defineProps({
     type: Object,
     default: null,
   },
+  rollingSummary: {
+    type: Object,
+    default: null,
+  },
   markingSeen: {
     type: Boolean,
     default: false,
@@ -40,9 +45,13 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  rollingSummaryRefreshing: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['refreshAiInsights', 'markSeen'])
+const emit = defineEmits(['refreshAiInsights', 'refreshRollingSummary', 'markSeen'])
 
 const STAGE_BADGE_META = {
   collect_customer_info: { label: '1. Lấy thông tin', color: 'info' },
@@ -163,6 +172,13 @@ function categoryBadgeFor(category) {
         {{ aiSummary }}
       </div>
     </div>
+
+    <OmniChatRollingSummaryCard
+      :rolling-summary="rollingSummary"
+      :refreshing="rollingSummaryRefreshing"
+      class="mb-4"
+      @refresh="emit('refreshRollingSummary')"
+    />
 
     <div>
       <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-2">

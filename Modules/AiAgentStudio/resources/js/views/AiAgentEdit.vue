@@ -28,12 +28,14 @@ const blankForm = () => ({
   system_prompt: '',
   ai_provider_id: null,
   ai_model_id: null,
+  writing_profile_id: null,
   temperature: 0.4,
   max_steps: 6,
   max_tokens: 4096,
   enabled_tools_json: [],
   enabled_skills_json: [],
   allowed_knowledge_domains_json: ['chung_toan_shop'],
+  allowed_query_entities_json: [],
   is_active: true,
 })
 /* eslint-enable camelcase */
@@ -53,6 +55,7 @@ function hydrateForm(agent) {
     system_prompt: agent.system_prompt || '',
     ai_provider_id: agent.ai_provider_id ?? null,
     ai_model_id: agent.ai_model_id ?? null,
+    writing_profile_id: agent.writing_profile_id ?? null,
     temperature: Number(agent.temperature ?? 0.4),
     max_steps: Number(agent.max_steps ?? 6),
     max_tokens: Number(agent.max_tokens ?? 4096),
@@ -61,6 +64,9 @@ function hydrateForm(agent) {
     allowed_knowledge_domains_json: Array.isArray(agent.allowed_knowledge_domains_json) && agent.allowed_knowledge_domains_json.length
       ? [...agent.allowed_knowledge_domains_json]
       : ['chung_toan_shop'],
+    allowed_query_entities_json: Array.isArray(agent.allowed_query_entities_json)
+      ? [...agent.allowed_query_entities_json]
+      : [],
     is_active: agent.is_active !== false,
   }
   /* eslint-enable camelcase */

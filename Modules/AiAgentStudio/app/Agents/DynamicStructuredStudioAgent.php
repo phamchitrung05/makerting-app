@@ -7,6 +7,7 @@ use Laravel\Ai\Contracts\HasStructuredOutput;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 
 /**
  * =====================================================================
@@ -41,8 +42,9 @@ class DynamicStructuredStudioAgent extends DynamicStudioAgent implements HasStru
         array $sdkSkills = [],
         protected ?array $overrideOutputSchema = null,
         ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
+        ?QueryableEntityRegistryContract $queryEntityRegistry = null,
     ) {
-        parent::__construct($agentRecord, $wrappedTools, $context, $sdkSkills, $knowledgeRepository);
+        parent::__construct($agentRecord, $wrappedTools, $context, $sdkSkills, $knowledgeRepository, $queryEntityRegistry);
     }
 
     /**

@@ -11,6 +11,7 @@ use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
+use Modules\OmniInbox\Ai\Memory\ConversationRollingSummaryService;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
@@ -178,9 +179,13 @@ class ConversationAiOrchestrator
         $autoImageAllowed = ! $analysisOnly && $this->config->autoGenerateImageEnabled($channel);
         $presetCode = $this->config->agentPresetKey($channel);
 
-        $windowBundle = $this->windowMemory->resolve($conversation);
-        // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích và cache vào `attachments_json`.
-        app(InboundImageVisionService::class)->enrichMessages($windowBundle['all']);
+        $windowBundle = $this->resolveOfflineWindow($conversation);
+        // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích (bao gồm cả ảnh gốc được Reply/Quote ngoài cửa sổ) và cache vào `attachments_json`.
+        $visionCandidates = $windowBundle['all']
+            ->merge($windowBundle['quoted'] ?? collect())
+            ->unique('id')
+            ->values();
+        app(InboundImageVisionService::class)->enrichMessages($visionCandidates);
 
         // Mốc kiểm tra A2.1 (sau Vision, trước LLM): nếu khách vừa nhắn thêm hoặc chủ shop vừa vào chat -> dừng sớm tiết kiệm 100% token LLM.
         if ($this->config->doubleCheckAfterLlm()) {
@@ -327,6 +332,7 @@ class ConversationAiOrchestrator
             }
 
             ConversationUpdated::dispatch($conversation, null, 'ai_insights_updated');
+            $this->scheduleRollingSummaryIfNeeded($conversation);
 
             return [
                 'status'       => 'insights_updated',
@@ -356,7 +362,7 @@ class ConversationAiOrchestrator
             // Dừng heartbeat trên Laravel (không gửi typing_off để tránh thừa request trước khi tin 1 gửi đi).
             $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: false);
 
-            return $this->outboundDispatcher->dispatchAutoReply(
+            $autoResult = $this->outboundDispatcher->dispatchAutoReply(
                 channel: $channel,
                 conversation: $conversation,
                 result: $result,
@@ -367,12 +373,29 @@ class ConversationAiOrchestrator
                 replyQuotesByBubble: $replyQuotesByBubble,
                 insightsUpdates: $insightsUpdates,
             );
+            $this->scheduleRollingSummaryIfNeeded($conversation);
+
+            return $autoResult;
         }
 
         // Không tự gửi tin (rơi về nháp hoặc rỗng) -> dừng giữ nhịp typing_on ngay lập tức.
         $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: true);
 
-        return $this->outboundDispatcher->saveDraft(
+        if (($parsed['malformed_json_blocked'] ?? false) === true && $replyText === '' && $attachments === []) {
+            if ($insightsUpdates !== []) {
+                $conversation->forceFill($insightsUpdates)->save();
+            }
+
+            return [
+                'status'       => 'skipped',
+                'reason'       => 'malformed_structured_output',
+                'execution_id' => $result->executionId,
+                'ai_run_id'    => $result->aiRunId,
+                'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
+            ];
+        }
+
+        $draftResult = $this->outboundDispatcher->saveDraft(
             conversation: $conversation,
             result: $result,
             replyText: $replyText,
@@ -384,6 +407,9 @@ class ConversationAiOrchestrator
             replyWindowReason: $replyWindowReason,
             insightsUpdates: $insightsUpdates,
         );
+        $this->scheduleRollingSummaryIfNeeded($conversation);
+
+        return $draftResult;
     }
 
     /**
@@ -421,5 +447,16 @@ class ConversationAiOrchestrator
             analysisOnly: $analysisOnly,
             writingSnapshot: $writingSnapshot,
         );
+    }
+    /**
+     * CHỨC NĂNG: Kiểm tra ngưỡng và đẩy job nén tóm tắt cuốn chiếu chạy nền (không làm chậm luồng tư vấn chính).
+     */
+    protected function scheduleRollingSummaryIfNeeded(InboxConversation $conversation): void
+    {
+        try {
+            app(ConversationRollingSummaryService::class)->dispatchBackgroundUpdate($conversation);
+        } catch (Throwable) {
+            // Bỏ qua lỗi phụ trợ để không ảnh hưởng lượt gửi tin hoặc lưu nháp.
+        }
     }
 }

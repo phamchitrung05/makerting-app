@@ -7,7 +7,11 @@ use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\ReportMetricRegistryContract;
+use Modules\OmniInbox\Ai\Entities\InboxConversationQueryEntity;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
+use Modules\OmniInbox\Ai\Reports\OmniInboxReportMetricProvider;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
@@ -73,6 +77,17 @@ class RegisterAiStudio implements ModuleRegistrarContract
             /** @var AgentPresetRegistry $presetRegistry */
             $presetRegistry = $app->make(AgentPresetRegistry::class);
             $presetRegistry->register(new SalesConsultantPreset());
+        }
+
+        if ($app->bound(QueryableEntityRegistryContract::class)) {
+            /** @var QueryableEntityRegistryContract $entityRegistry */
+            $entityRegistry = $app->make(QueryableEntityRegistryContract::class);
+            $entityRegistry->register(new InboxConversationQueryEntity());
+        }
+
+        if ($app->bound(ReportMetricRegistryContract::class)) {
+            $app->make(ReportMetricRegistryContract::class)
+                ->register(new OmniInboxReportMetricProvider());
         }
     }
 }

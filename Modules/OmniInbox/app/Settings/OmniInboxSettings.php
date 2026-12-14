@@ -88,8 +88,17 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var int Số phút tự tạm dừng AI khi nhân viên gõ tin thủ công (1–1440 phút). */
     public int $human_pause_minutes;
 
-    /** @var int Số tin nhắn gần nhất đưa vào ngữ cảnh AI (5–50). */
+    /** @var int Số tin nhắn gần nhất đưa vào ngữ cảnh AI (5–500). */
     public int $max_history_messages;
+
+    /** @var bool Bật tính năng Tóm tắt cuốn chiếu dài hạn (Rolling Summary) khi hội thoại vượt ngưỡng. */
+    public bool $rolling_summary_enabled;
+
+    /** @var int Số tin nhắn tươi giữ nguyên văn sau khi nén phần cũ vào Rolling Summary (10–60). */
+    public int $rolling_summary_recent_window;
+
+    /** @var int Số tin nhắn tối thiểu trôi ra ngoài cửa sổ tươi mới kích hoạt 1 lần nén cuốn chiếu (5–50). */
+    public int $rolling_summary_batch_size;
 
     /** @var bool Cho phép AI tự gọi VisualStyle/Media sinh ảnh mockup trong chế độ tự động. */
     public bool $ai_auto_generate_image;
@@ -153,8 +162,11 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'reply_quote_instructions'   => null,
             'debounce_seconds'           => 4,
             'human_pause_minutes'        => 30,
-            'max_history_messages'       => 15,
-            'ai_auto_generate_image'     => true,
+            'max_history_messages'            => 15,
+            'rolling_summary_enabled'         => true,
+            'rolling_summary_recent_window'   => 25,
+            'rolling_summary_batch_size'      => 15,
+            'ai_auto_generate_image'          => true,
             'rate_limit_per_min'              => 30,
             'escalate_notify_enabled'         => true,
             'single_worker_per_conversation'  => true,
@@ -196,8 +208,11 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'reply_quote_instructions'            => ['nullable', 'string', 'max:2000'],
             'debounce_seconds'                    => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],
             'human_pause_minutes'        => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
-            'max_history_messages'       => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],
-            'ai_auto_generate_image'     => ['sometimes', 'required', 'boolean'],
+            'max_history_messages'            => ['sometimes', 'required', 'integer', 'min:5', 'max:500'],
+            'rolling_summary_enabled'         => ['sometimes', 'boolean'],
+            'rolling_summary_recent_window'   => ['sometimes', 'required', 'integer', 'min:10', 'max:60'],
+            'rolling_summary_batch_size'      => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],
+            'ai_auto_generate_image'          => ['sometimes', 'required', 'boolean'],
             'rate_limit_per_min'              => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
             'escalate_notify_enabled'         => ['sometimes', 'required', 'boolean'],
             'single_worker_per_conversation'  => ['sometimes', 'required', 'boolean'],

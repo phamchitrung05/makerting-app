@@ -10,6 +10,7 @@ use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Modules\AiAgentStudio\Agents\DynamicJsonSchemaBuilder;
 use Modules\AiAgentStudio\Agents\DynamicStudioAgent;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Jobs\RunStudioAgentJob;
 use Modules\AiAgentStudio\Models\AiAgent;
@@ -22,6 +23,7 @@ use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Core\Services\CredentialVault;
 use Modules\CoreAi\Models\AiModel;
 use Modules\CoreAi\Models\AiProvider;
@@ -31,8 +33,6 @@ use Modules\WritingStyle\Adapters\WritingProfileLabTaskCenterAdapter;
 use Modules\WritingStyle\Ai\Presets\WritingProfileAnalyzerPreset;
 use Modules\WritingStyle\Ai\Presets\WritingProfileWriterPreset;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
-use Modules\WritingStyle\Ai\Tools\GetWritingProfileDnaTool;
-use Modules\WritingStyle\Ai\Tools\ListWritingProfilesTool;
 use Modules\WritingStyle\Enums\WritingContentType;
 use Modules\WritingStyle\Enums\WritingProfileStatus;
 use Modules\WritingStyle\Models\WritingProfile;
@@ -184,13 +184,16 @@ class WritingStylePhase3Test extends TestCase
     {
         /** @var AgentToolRegistryContract $toolRegistry */
         $toolRegistry = app(AgentToolRegistryContract::class);
+        /** @var QueryableEntityRegistryContract $entityRegistry */
+        $entityRegistry = app(QueryableEntityRegistryContract::class);
         /** @var AgentSkillRegistryContract $skillRegistry */
         $skillRegistry = app(AgentSkillRegistryContract::class);
         /** @var AgentPresetRegistry $presetRegistry */
         $presetRegistry = app(AgentPresetRegistry::class);
 
-        $this->assertNotNull($toolRegistry->get(ListWritingProfilesTool::KEY));
-        $this->assertNotNull($toolRegistry->get(GetWritingProfileDnaTool::KEY));
+        $this->assertFalse($toolRegistry->has('writing_style.list_profiles'));
+        $this->assertFalse($toolRegistry->has('writing_style.get_dna'));
+        $this->assertTrue($entityRegistry->has('writing_style'));
         $this->assertNotNull($skillRegistry->get(VietnameseVoiceCraftSkill::CODE));
         $this->assertNotNull($presetRegistry->get(WritingProfileAnalyzerPreset::CODE));
         $this->assertNotNull($presetRegistry->get(WritingProfileWriterPreset::CODE));
@@ -207,7 +210,8 @@ class WritingStylePhase3Test extends TestCase
         $writer = AiAgent::query()->where('code', WritingProfileWriterPreset::CODE)->first();
         $this->assertNotNull($writer);
         $this->assertSame(AiAgent::SCOPE_WRITING_STYLE, $writer->module_scope);
-        $this->assertSame([ListWritingProfilesTool::KEY, GetWritingProfileDnaTool::KEY, 'studio.search_knowledge'], $writer->enabled_tools_json);
+        $this->assertSame([QuerySystemDataTool::KEY, 'studio.search_knowledge'], $writer->enabled_tools_json);
+        $this->assertSame(['writing_style'], $writer->allowed_query_entities_json);
         $this->assertSame([VietnameseVoiceCraftSkill::CODE], $writer->enabled_skills_json);
         $this->assertNull($writer->output_schema_json);
 
@@ -251,63 +255,73 @@ class WritingStylePhase3Test extends TestCase
 
         /** @var AgentToolRegistryContract $toolRegistry */
         $toolRegistry = app(AgentToolRegistryContract::class);
-        $listStudioTool = $toolRegistry->get(ListWritingProfilesTool::KEY);
-        $dnaStudioTool = $toolRegistry->get(GetWritingProfileDnaTool::KEY);
+        $queryTool = $toolRegistry->get(QuerySystemDataTool::KEY);
 
         // 1. Chặn user không có quyền `writing.profile.view`.
         $deniedTraces = new ToolTraceCollector();
         $deniedWrapper = new AuthorizedSdkToolWrapper(
-            $listStudioTool,
-            new AgentExecutionContext(userId: $unauthorized->id),
+            $queryTool,
+            new AgentExecutionContext(
+                userId: $unauthorized->id,
+                variables: ['allowed_query_entities' => ['writing_style']],
+            ),
             $deniedTraces,
         );
-        $deniedRes = json_decode((string) $deniedWrapper->handle(new ToolRequest([])), true);
+        $deniedRes = json_decode((string) $deniedWrapper->handle(new ToolRequest([
+            'entity' => 'writing_style',
+        ])), true);
         $this->assertFalse($deniedRes['ok'] ?? true);
         $this->assertSame('permission_denied', $deniedRes['error'] ?? null);
 
-        // 2. User có quyền gọi `writing_style.list_profiles`: mặc định chỉ lấy `active`.
+        // 2. User có quyền gọi `studio.query_data` (`writing_style`): mặc định chỉ lấy `active`.
         $okTraces = new ToolTraceCollector();
-        $listWrapper = new AuthorizedSdkToolWrapper(
-            $listStudioTool,
-            new AgentExecutionContext(userId: $authorized->id),
+        $queryWrapper = new AuthorizedSdkToolWrapper(
+            $queryTool,
+            new AgentExecutionContext(
+                userId: $authorized->id,
+                variables: ['allowed_query_entities' => ['writing_style']],
+            ),
             $okTraces,
         );
-        $activeOnly = json_decode((string) $listWrapper->handle(new ToolRequest([])), true);
+        $activeOnly = json_decode((string) $queryWrapper->handle(new ToolRequest([
+            'entity' => 'writing_style',
+        ])), true);
         $this->assertTrue($activeOnly['ok'] ?? false);
         $this->assertSame(1, $activeOnly['count']);
-        $this->assertSame($activeDefault->id, $activeOnly['items'][0]['writing_profile_id']);
+        $this->assertSame($activeDefault->id, $activeOnly['items'][0]['id']);
 
         // Bật `include_analyzed` + lọc `content_type = article`.
-        $articleAnalyzed = json_decode((string) $listWrapper->handle(new ToolRequest([
-            'include_analyzed' => true,
-            'content_type'     => WritingContentType::Article->value,
-            'keyword'          => 'Chuyên gia',
+        $articleAnalyzed = json_decode((string) $queryWrapper->handle(new ToolRequest([
+            'entity'       => 'writing_style',
+            'filters_json' => json_encode([
+                'include_analyzed' => true,
+                'content_type'     => WritingContentType::Article->value,
+            ]),
+            'keyword'      => 'Chuyên gia',
         ])), true);
         $this->assertTrue($articleAnalyzed['ok'] ?? false);
         $this->assertSame(1, $articleAnalyzed['count']);
-        $this->assertSame($analyzedBlog->id, $articleAnalyzed['items'][0]['writing_profile_id']);
+        $this->assertSame($analyzedBlog->id, $articleAnalyzed['items'][0]['id']);
 
-        // 3. Gọi `writing_style.get_dna`: chặn hồ sơ Draft, trả snapshot có merge overrides cho hồ sơ usable.
-        $dnaWrapper = new AuthorizedSdkToolWrapper(
-            $dnaStudioTool,
-            new AgentExecutionContext(userId: $authorized->id),
-            $okTraces,
-        );
-        $draftRes = json_decode((string) $dnaWrapper->handle(new ToolRequest([
-            'writing_profile_id' => $draftProfile->id,
+        // 3. Đọc chi tiết DNA: bỏ qua hồ sơ Draft, trả snapshot có merge overrides cho hồ sơ usable.
+        $draftRes = json_decode((string) $queryWrapper->handle(new ToolRequest([
+            'entity' => 'writing_style',
+            'id'     => $draftProfile->id,
         ])), true);
-        $this->assertFalse($draftRes['ok'] ?? true);
-        $this->assertSame('profile_not_usable', $draftRes['error'] ?? null);
+        $this->assertTrue($draftRes['ok'] ?? false);
+        $this->assertSame(0, $draftRes['count']);
 
-        $dnaRes = json_decode((string) $dnaWrapper->handle(new ToolRequest([
-            'writing_profile_id' => $analyzedBlog->id,
+        $dnaRes = json_decode((string) $queryWrapper->handle(new ToolRequest([
+            'entity' => 'writing_style',
+            'id'     => $analyzedBlog->id,
+            'fields' => ['id', 'compiled_system_prompt', 'source_specific_items', 'style_anchors'],
         ])), true);
         $this->assertTrue($dnaRes['ok'] ?? false);
-        $this->assertSame($analyzedBlog->id, $dnaRes['writing_profile']['writing_profile_id']);
-        $this->assertStringContainsString('tôi', $dnaRes['writing_profile']['compiled_system_prompt']);
-        $this->assertStringContainsString('Xưởng Thiệp Hoa Sen', $dnaRes['writing_profile']['compiled_system_prompt']);
-        $this->assertSame(['Xưởng Thiệp Hoa Sen', '199k', '0909888777'], $dnaRes['writing_profile']['source_specific_items']);
-        $this->assertCount(1, $dnaRes['writing_profile']['style_anchors']);
+        $this->assertSame($analyzedBlog->id, $dnaRes['items'][0]['id']);
+        $this->assertStringContainsString('tôi', $dnaRes['items'][0]['compiled_system_prompt']);
+        $this->assertStringContainsString('Xưởng Thiệp Hoa Sen', $dnaRes['items'][0]['compiled_system_prompt']);
+        $this->assertSame(['Xưởng Thiệp Hoa Sen', '199k', '0909888777'], $dnaRes['items'][0]['source_specific_items']);
+        $this->assertCount(1, $dnaRes['items'][0]['style_anchors']);
     }
 
     public function test_lab_service_lists_usable_text_models_validates_and_dispatches_to_queue(): void
@@ -412,12 +426,13 @@ class WritingStylePhase3Test extends TestCase
         $this->assertSame(['Xưởng Thiệp Hoa Sen'], $status['generated']['leaked_source_items']);
         $this->assertCount(2, $status['warnings']); // 1 cảnh báo chưa gọi tool + 1 cảnh báo rò rỉ dữ kiện mẫu.
 
-        // Lượt 2: Mô phỏng execution đã gọi thành công `writing_style.get_dna` và bài viết sạch không rò rỉ.
+        // Lượt 2: Mô phỏng execution đã gọi thành công `studio.query_data` (`writing_style`) và bài viết sạch không rò rỉ.
         $execution = AiAgentExecution::query()->where('task_run_id', $dispatched['task_run_id'])->firstOrFail();
         $execution->forceFill([
             'output_text'     => 'Cả nhà ơi, nay nhà em về đợt ly sứ 320ml giá 199k cực xinh luôn nha! Nhắn tin chọn màu liền nè.',
             'tool_trace_json' => [[
-                'tool_key'    => GetWritingProfileDnaTool::KEY,
+                'tool_key'    => QuerySystemDataTool::KEY,
+                'arguments'   => ['entity' => 'writing_style', 'id' => $profile->id],
                 'status'      => 'ok',
                 'duration_ms' => 12,
                 'error'       => null,

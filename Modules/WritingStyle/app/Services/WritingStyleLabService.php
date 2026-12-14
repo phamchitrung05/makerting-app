@@ -5,6 +5,7 @@ namespace Modules\WritingStyle\Services;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\Models\AiAgent;
@@ -21,9 +22,9 @@ use Modules\CoreAi\Settings\AiSettings;
 use Modules\TaskCenter\Models\SystemTaskRun;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\WritingStyle\Adapters\WritingProfileLabTaskCenterAdapter;
+use Modules\WritingStyle\Ai\Entities\WritingStyleQueryEntity;
 use Modules\WritingStyle\Ai\Presets\WritingProfileWriterPreset;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
-use Modules\WritingStyle\Ai\Tools\GetWritingProfileDnaTool;
 use Modules\WritingStyle\Models\WritingProfile;
 use Throwable;
 
@@ -43,7 +44,7 @@ use Throwable;
  *   model văn bản (`overrideProviderKey`, `overrideModelId`).
  * - Gắn `SystemTaskRun` về adapter `writingstyle:writing_profile.dna_lab`.
  * - Đọc trạng thái từ `SystemTaskRun` + `AiAgentExecution`, tính nhanh chỉ số
- *   văn bản đầu ra, kiểm tra trace gọi `writing_style.get_dna` và phát hiện
+ *   văn bản đầu ra, kiểm tra trace gọi `studio.query_data` (`writing_style`) và phát hiện
  *   rò rỉ `source_specific_items` từ bài mẫu gốc.
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -343,7 +344,7 @@ class WritingStyleLabService
     ): string {
         $lines = [
             "Nhiệm vụ: Chạy Phòng thử Văn phong cho hồ sơ Writing Profile #{$profile->id} ({$profile->name}).",
-            "1. Bắt buộc gọi tool `" . GetWritingProfileDnaTool::KEY . "` với `writing_profile_id` = {$profile->id} để đọc `compiled_system_prompt`, `style_anchors`, `source_specific_items` và `metrics`.",
+            "1. Bắt buộc gọi tool `" . QuerySystemDataTool::KEY . "` với `entity` = \"" . WritingStyleQueryEntity::ENTITY_KEY . "\", `id` = {$profile->id} và `fields` = [\"compiled_system_prompt\", \"style_anchors\", \"source_specific_items\", \"metrics\", \"dna\"] để đọc DNA văn phong.",
             '2. Viết một bản nội dung hoàn chỉnh áp dụng đúng DNA văn phong vừa đọc theo Brief dưới đây:',
             "   - Chủ đề (topic): \"{$topic}\"",
             "   - Kênh / Định dạng (platform): {$platform}",
@@ -437,8 +438,12 @@ class WritingStyleLabService
                 'duration_ms' => isset($trace['duration_ms']) ? (int) $trace['duration_ms'] : null,
                 'error'       => $trace['error'] ?? null,
             ];
-            if ($toolKey === GetWritingProfileDnaTool::KEY) {
-                $lastDnaTrace = $trace;
+            if ($toolKey === QuerySystemDataTool::KEY) {
+                $traceArgs = is_array($trace['arguments'] ?? null) ? $trace['arguments'] : [];
+                $traceEntity = $traceArgs['entity'] ?? null;
+                if ($traceEntity === null || $traceEntity === WritingStyleQueryEntity::ENTITY_KEY) {
+                    $lastDnaTrace = $trace;
+                }
             }
         }
 
@@ -447,12 +452,12 @@ class WritingStyleLabService
 
         if ($run->status === SystemTaskRun::STATUS_COMPLETED) {
             if ($lastDnaTrace === null) {
-                $warnings[] = 'Agent chưa gọi công cụ ' . GetWritingProfileDnaTool::KEY . '. Hãy kiểm tra model văn bản của Agent đã bật khả năng "Gọi công cụ (tool_calling)" hay chưa.';
+                $warnings[] = 'Agent chưa gọi công cụ ' . QuerySystemDataTool::KEY . ' (writing_style). Hãy kiểm tra model văn bản của Agent đã bật khả năng "Gọi công cụ (tool_calling)" hay chưa.';
             } elseif (! $usedDnaTool) {
                 $traceErr = trim((string) ($lastDnaTrace['error'] ?? ''));
                 $warnings[] = $traceErr !== ''
-                    ? 'Công cụ ' . GetWritingProfileDnaTool::KEY . " báo lỗi: {$traceErr}"
-                    : 'Công cụ ' . GetWritingProfileDnaTool::KEY . ' không thực thi thành công.';
+                    ? 'Công cụ ' . QuerySystemDataTool::KEY . " báo lỗi: {$traceErr}"
+                    : 'Công cụ ' . QuerySystemDataTool::KEY . ' không thực thi thành công.';
             }
         }
 

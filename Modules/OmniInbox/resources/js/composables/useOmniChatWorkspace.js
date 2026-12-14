@@ -177,6 +177,8 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   })
 
+  const activeRollingSummary = computed(() => selectedConv.value?.rollingSummary || null)
+
   const activeWorkChecklist = computed(() => {
     const checklist = selectedConv.value?.workChecklist
     if (checklist && Array.isArray(checklist.stages)) {
@@ -557,7 +559,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   }
 
   /**
-   * CHỨC NĂNG: Bật/tắt chế độ Phòng Train AI và cờ tự động duyệt bài học từ Chủ shop.
+   * CHỨC NĂNG: Bật/tắt chế độ Phòng Train AI hoặc Phòng Điều hành Center Agent.
    */
   async function updateTrainingSettings(payload = {}) {
     if (!selectedConv.value)
@@ -567,21 +569,29 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       const apiPayload = {}
       if (typeof payload.isTraining === 'boolean')
         apiPayload.is_training = payload.isTraining
+      if (typeof payload.isExecutiveRoom === 'boolean')
+        apiPayload.is_executive_room = payload.isExecutiveRoom
+      if (typeof payload.executiveRequireMention === 'boolean')
+        apiPayload.executive_require_mention = payload.executiveRequireMention
       if (typeof payload.autoApproveOwnerTraining === 'boolean')
         apiPayload.auto_approve_owner_training = payload.autoApproveOwnerTraining
 
       await store.updateConversation(selectedConv.value.id, apiPayload)
       await loadConversations(true)
 
-      if (typeof payload.isTraining === 'boolean') {
+      if (typeof payload.isExecutiveRoom === 'boolean') {
+        snackbar.success(payload.isExecutiveRoom
+          ? 'Đã bật Phòng Điều hành Trung tâm (Center Agent) — chỉ tiếp UID Chủ shop.'
+          : 'Đã tắt chế độ Phòng Điều hành Trung tâm cho hội thoại này.')
+      } else if (typeof payload.isTraining === 'boolean') {
         snackbar.success(payload.isTraining
           ? 'Đã bật chế độ Phòng Train AI — cô lập hoàn toàn khỏi số liệu khách.'
           : 'Đã tắt chế độ Phòng Train AI cho hội thoại này.')
       } else {
-        snackbar.success('Đã cập nhật tùy chọn tự duyệt bài học Phòng Train.')
+        snackbar.success('Đã cập nhật tùy chọn phòng nội bộ AI.')
       }
     } catch (err) {
-      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được cấu hình Phòng Train AI.')
+      snackbar.error(firstErrorMessage(err) || 'Không cập nhật được cấu hình phòng nội bộ AI.')
     }
   }
 
@@ -629,6 +639,25 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       snackbar.success('AI Assistant đã cập nhật tóm tắt và đề xuất.')
     } catch (err) {
       snackbar.error(firstErrorMessage(err) || 'Không thể phân tích lại hội thoại.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Nén thủ công Tóm tắt cuốn chiếu dài hạn cho hội thoại đang mở.
+   */
+  async function handleRefreshRollingSummary() {
+    if (!selectedConv.value || store.rollingSummaryRefreshing)
+      return
+
+    try {
+      const res = await store.refreshRollingSummary(selectedConv.value.id)
+      const count = Number(res?.rolling_summary?.summarized_messages_count || 0)
+
+      snackbar.success(count > 0
+        ? `Đã nén Tóm tắt cuốn chiếu dài hạn (${count} tin cũ).`
+        : 'Đã cập nhật Tóm tắt cuốn chiếu dài hạn.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể nén Tóm tắt cuốn chiếu dài hạn.')
     }
   }
 
@@ -959,6 +988,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     activeAiSummary,
     activeAiNextActions,
     activeAiInsightsMeta,
+    activeRollingSummary,
     activeAiSmartReplies,
     activeWorkChecklist,
     activeInternalNotes,
@@ -968,6 +998,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     loadConversations,
     markActiveConversationSeen,
     handleRefreshAiInsights,
+    handleRefreshRollingSummary,
     handleToggleWorkStage,
     sendMessage,
     retryMessage,

@@ -5,56 +5,63 @@ namespace Modules\AiAgentStudio\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
-use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Http\Requests\RunAiAgentRequest;
 use Modules\AiAgentStudio\Http\Requests\StoreAiAgentRequest;
 use Modules\AiAgentStudio\Http\Requests\UpdateAiAgentRequest;
 use Modules\AiAgentStudio\Http\Resources\AiAgentResource;
 use Modules\AiAgentStudio\Models\AiAgent;
-use Modules\AiAgentStudio\Services\AiAgentLifecycleService;
-use Modules\AiAgentStudio\Services\AgentPresetSyncService;
-use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
-use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\AiAgentStudio\Services\AiAgentLifecycleService;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: CRUD AI Agent, liệt kê Tools/Options, Sync Preset & Run.
+ * CHỨC NĂNG FILE: CRUD AI Agent, nhân bản và thực thi chạy thử (`AiAgentController`).
  * =====================================================================
  *
- * Bộ endpoint Admin chuẩn `BaseResponse` cho Tầng 3 (`AiAgentStudio`):
- * - `index()`       : phân trang `VDataTableServer` lọc theo scope/active/system/search.
- * - `options()`     : danh sách Agent active, `module_scopes` và KPI summary cho UI.
- * - `tools()`       : danh sách Tool từ `AgentToolRegistryContract` gom theo module.
- * - `syncPresets()` : đồng bộ Preset từ `AgentPresetRegistry` vào bảng `ai_agents`.
- * - `show()`        : chi tiết 1 Agent kèm provider, model, slug, executions_count.
- * - `store()`       : tạo Agent mới (`is_system = false`).
- * - `update()`      : cập nhật partial + tăng `version` (khóa `code` khi `is_system`).
- * - `destroy()`     : xóa Agent (chặn 422 nếu `is_system = true`).
- * - `duplicate()`   : nhân bản nhanh thành Agent custom mới.
- * - `run()`         : chạy thử Agent (`mode=sync` -> 200; `mode=async` -> 202 TaskCenter).
+ * Bộ endpoint quản trị CRUD chuẩn `BaseResponse` cho bảng `ai_agents`
+ * (các endpoint danh mục Registry `tools`/`query-entities`/`options`/`sync-presets`
+ * được tách sang `AiAgentCatalogController` để giữ Controller gọn < 350 dòng).
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(AgentStudioRunner) : inject động cơ thực thi AI Agent.
+ * - index(Request)                 : phân trang `VDataTableServer` lọc theo scope/active/system/search.
+ * - show(AiAgent)                  : chi tiết 1 Agent kèm provider, model, slug, executions_count.
+ * - store(StoreAiAgentRequest)     : tạo Agent mới (`is_system = false`).
+ * - update(UpdateAiAgentRequest)   : cập nhật partial + tăng `version`.
+ * - destroy(AiAgent)               : xóa Agent (chặn 422 nếu `is_system = true`).
+ * - duplicate(AiAgent)             : nhân bản nhanh thành Agent custom mới.
+ * - run(RunAiAgentRequest, AiAgent): chạy thử Agent (`mode=sync` -> 200; `mode=async` -> 202 TaskCenter).
+ * - generateUniqueCopyCode(string) : sinh mã `code` duy nhất (<= 80 ký tự) khi nhân bản.
+ * - normalizeEntityList(mixed)     : chuẩn hóa mảng entity key lưu vào `allowed_query_entities_json`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP Request đã qua FormRequest & kiểm quyền `agent.*`.
+ * - OUTPUT: JsonResponse chuẩn `BaseResponse`.
  * =====================================================================
  */
 class AiAgentController extends Controller
 {
+    /**
+     * CHỨC NĂNG: Khởi tạo Controller với `AgentStudioRunner` và `AiAgentLifecycleService`.
+     * INPUT: AgentStudioRunner $runner, ?AiAgentLifecycleService $lifecycle. OUTPUT: void.
+     */
     public function __construct(
-        protected AgentToolRegistryContract $toolRegistry,
-        protected AgentPresetSyncService $presetSync,
-        protected AgentSkillSyncService $skillSync,
         protected AgentStudioRunner $runner,
-        protected AiAgentLifecycleService $lifecycle,
-    ) {}
+        protected ?AiAgentLifecycleService $lifecycle = null,
+    ) {
+        $this->lifecycle ??= new AiAgentLifecycleService();
+    }
 
     /**
-     * GET /api/v1/admin/ai-agent-studio/agents
+     * CHỨC NĂNG: Liệt kê phân trang danh sách AI Agent cho `VDataTableServer`.
+     * ROUTE: GET /api/v1/admin/ai-agent-studio/agents
      * INPUT: Request (search, module_scope, is_active, is_system, itemsPerPage, sortBy, orderBy).
-     * OUTPUT: BaseResponse::dataTable items=AiAgentResource.
+     * OUTPUT: JsonResponse chuẩn `BaseResponse::dataTable` gồm `AiAgentResource`.
      */
     public function index(Request $request): JsonResponse
     {
@@ -94,55 +101,9 @@ class AiAgentController extends Controller
     }
 
     /**
-     * GET /api/v1/admin/ai-agent-studio/agents/options
-     * INPUT: Request (?module_scope).
-     * OUTPUT: BaseResponse::success {agents, module_scopes, summary}.
-     */
-    public function options(Request $request): JsonResponse
-    {
-        return BaseResponse::success(
-            $this->lifecycle->buildOptions(trim((string) $request->query('module_scope', '')))
-        );
-    }
-
-    /**
-     * GET /api/v1/admin/ai-agent-studio/tools
-     * INPUT: không. OUTPUT: BaseResponse::success {items, grouped}.
-     */
-    public function tools(): JsonResponse
-    {
-        $items = $this->toolRegistry->toMetadataList();
-        $grouped = [];
-
-        foreach ($items as $item) {
-            $module = (string) ($item['module'] ?? 'general');
-            $grouped[$module][] = $item;
-        }
-        ksort($grouped);
-
-        return BaseResponse::success([
-            'items' => $items,
-            'grouped' => $grouped,
-        ]);
-    }
-
-    /**
-     * POST /api/v1/admin/ai-agent-studio/agents/sync-presets
-     * INPUT: Request (?overwrite=bool). OUTPUT: BaseResponse::success thống kê đồng bộ.
-     */
-    public function syncPresets(Request $request): JsonResponse
-    {
-        $overwrite = $request->boolean('overwrite', false);
-        $skillStats = $this->skillSync->syncAll(overwriteCustomized: $overwrite);
-        $stats = $this->presetSync->syncAll(overwriteCustomized: $overwrite);
-        $stats['skills'] = $skillStats;
-
-        return BaseResponse::success($stats, 'Đồng bộ Agent & Skill hệ thống thành công');
-    }
-
-    /**
-     * GET /api/v1/admin/ai-agent-studio/agents/{ai_agent}
-     * INPUT: AiAgent. OUTPUT: BaseResponse::success AiAgentResource.
+     * CHỨC NĂNG: Xem chi tiết cấu hình 1 AI Agent kèm provider, model, slug và số lượt chạy.
+     * ROUTE: GET /api/v1/admin/ai-agent-studio/agents/{ai_agent}
+     * INPUT: AiAgent $aiAgent. OUTPUT: JsonResponse `AiAgentResource`.
      */
     public function show(AiAgent $aiAgent): JsonResponse
     {
@@ -152,8 +113,11 @@ class AiAgentController extends Controller
     }
 
     /**
-     * POST /api/v1/admin/ai-agent-studio/agents
-     * INPUT: StoreAiAgentRequest. OUTPUT: BaseResponse::created AiAgentResource.
+     * CHỨC NĂNG: Tạo mới 1 AI Agent tùy biến (`is_system = false`).
+     * ROUTE: POST /api/v1/admin/ai-agent-studio/agents
+     * INPUT: StoreAiAgentRequest $request.
+     * OUTPUT: JsonResponse 201 `AiAgentResource`.
+     * SIDE EFFECT: INSERT bản ghi vào `ai_agents`.
      */
     public function store(StoreAiAgentRequest $request): JsonResponse
     {
@@ -161,40 +125,42 @@ class AiAgentController extends Controller
         $userId = auth()->id();
 
         $agent = AiAgent::create([
-            'code' => $data['code'],
-            'name' => $data['name'],
-            'module_scope' => $data['module_scope'] ?? AiAgent::SCOPE_GENERAL,
-            'description' => $data['description'] ?? null,
-            'system_prompt' => $data['system_prompt'],
-            'ai_provider_id' => $data['ai_provider_id'] ?? null,
-            'ai_model_id' => $data['ai_model_id'] ?? null,
-            'temperature' => $data['temperature'] ?? config('aiagentstudio.default_temperature', 0.40),
-            'max_steps' => $data['max_steps'] ?? config('aiagentstudio.default_max_steps', 6),
-            'max_tokens' => $data['max_tokens'] ?? config('aiagentstudio.default_max_tokens', 4096),
-            'enabled_tools_json' => array_values(array_unique($data['enabled_tools_json'] ?? [])),
-            'enabled_skills_json' => array_values(array_unique($data['enabled_skills_json'] ?? [])),
+            'code'                           => $data['code'],
+            'name'                           => $data['name'],
+            'module_scope'                   => $data['module_scope'] ?? AiAgent::SCOPE_GENERAL,
+            'description'                    => $data['description'] ?? null,
+            'system_prompt'                  => $data['system_prompt'],
+            'ai_provider_id'                 => $data['ai_provider_id'] ?? null,
+            'ai_model_id'                    => $data['ai_model_id'] ?? null,
+            'writing_profile_id'             => $data['writing_profile_id'] ?? null,
+            'temperature'                    => $data['temperature'] ?? config('aiagentstudio.default_temperature', 0.40),
+            'max_steps'                      => $data['max_steps'] ?? config('aiagentstudio.default_max_steps', 6),
+            'max_tokens'                     => $data['max_tokens'] ?? config('aiagentstudio.default_max_tokens', 4096),
+            'enabled_tools_json'             => array_values(array_unique($data['enabled_tools_json'] ?? [])),
+            'enabled_skills_json'            => array_values(array_unique($data['enabled_skills_json'] ?? [])),
             'allowed_knowledge_domains_json' => ! empty($data['allowed_knowledge_domains_json'])
                 ? array_values(array_unique($data['allowed_knowledge_domains_json']))
                 : null,
-            'output_schema_json' => $data['output_schema_json'] ?? null,
-            'is_system' => false,
-            'is_active' => $data['is_active'] ?? true,
-            'version' => 1,
-            'created_by' => $userId,
-            'updated_by' => $userId,
+            'allowed_query_entities_json'    => $this->normalizeEntityList($data['allowed_query_entities_json'] ?? null),
+            'output_schema_json'             => $data['output_schema_json'] ?? null,
+            'is_system'                      => false,
+            'is_active'                      => $data['is_active'] ?? true,
+            'version'                        => 1,
+            'created_by'                     => $userId,
+            'updated_by'                     => $userId,
         ]);
 
         $agent->load(['provider', 'model', 'slug'])->loadCount('executions');
 
-        return BaseResponse::created(
-            new AiAgentResource($agent),
-            'Tạo AI Agent thành công'
-        );
+        return BaseResponse::created(new AiAgentResource($agent), 'Tạo AI Agent thành công');
     }
 
     /**
-     * PUT/PATCH /api/v1/admin/ai-agent-studio/agents/{ai_agent}
-     * INPUT: UpdateAiAgentRequest, AiAgent. OUTPUT: BaseResponse::success AiAgentResource.
+     * CHỨC NĂNG: Cập nhật cấu hình AI Agent theo dạng partial và tự tăng `version`.
+     * ROUTE: PUT/PATCH /api/v1/admin/ai-agent-studio/agents/{ai_agent}
+     * INPUT: UpdateAiAgentRequest $request, AiAgent $aiAgent.
+     * OUTPUT: JsonResponse `AiAgentResource`.
+     * SIDE EFFECT: UPDATE bản ghi `ai_agents`.
      */
     public function update(UpdateAiAgentRequest $request, AiAgent $aiAgent): JsonResponse
     {
@@ -219,6 +185,10 @@ class AiAgentController extends Controller
             $data['allowed_knowledge_domains_json'] = $domains !== [] ? $domains : null;
         }
 
+        if (array_key_exists('allowed_query_entities_json', $data)) {
+            $data['allowed_query_entities_json'] = $this->normalizeEntityList($data['allowed_query_entities_json']);
+        }
+
         $aiAgent->fill($data);
         $aiAgent->version = ((int) $aiAgent->version) + 1;
         $aiAgent->updated_by = auth()->id();
@@ -226,15 +196,14 @@ class AiAgentController extends Controller
 
         $aiAgent->load(['provider', 'model', 'slug'])->loadCount('executions');
 
-        return BaseResponse::success(
-            new AiAgentResource($aiAgent),
-            'Cập nhật AI Agent thành công'
-        );
+        return BaseResponse::success(new AiAgentResource($aiAgent), 'Cập nhật AI Agent thành công');
     }
 
     /**
-     * DELETE /api/v1/admin/ai-agent-studio/agents/{ai_agent}
-     * INPUT: AiAgent. OUTPUT: 422 nếu is_system=true, ngược lại 200 success.
+     * CHỨC NĂNG: Xóa 1 AI Agent tùy biến (chặn 422 nếu là Agent hệ thống `is_system = true`).
+     * ROUTE: DELETE /api/v1/admin/ai-agent-studio/agents/{ai_agent}
+     * INPUT: AiAgent $aiAgent. OUTPUT: JsonResponse 200 hoặc 422.
+     * SIDE EFFECT: DELETE bản ghi `ai_agents`.
      */
     public function destroy(AiAgent $aiAgent): JsonResponse
     {
@@ -252,23 +221,24 @@ class AiAgentController extends Controller
     }
 
     /**
-     * POST /api/v1/admin/ai-agent-studio/agents/{ai_agent}/duplicate
-     * INPUT: AiAgent. OUTPUT: BaseResponse::created bản sao custom (is_system=false).
+     * CHỨC NĂNG: Nhân bản nhanh một AI Agent sẵn có thành bản sao tùy biến (`is_system = false`).
+     * ROUTE: POST /api/v1/admin/ai-agent-studio/agents/{ai_agent}/duplicate
+     * INPUT: AiAgent $aiAgent. OUTPUT: JsonResponse 201 `AiAgentResource`.
+     * SIDE EFFECT: INSERT bản sao vào `ai_agents`.
      */
     public function duplicate(AiAgent $aiAgent): JsonResponse
     {
         $copy = $this->lifecycle->duplicate($aiAgent, auth()->id() !== null ? (int) auth()->id() : null);
 
-        return BaseResponse::created(
-            new AiAgentResource($copy),
-            'Nhân bản AI Agent thành công'
-        );
+        return BaseResponse::created(new AiAgentResource($copy), 'Nhân bản AI Agent thành công');
     }
 
     /**
-     * POST /api/v1/admin/ai-agent-studio/agents/{ai_agent}/run
-     * INPUT: RunAiAgentRequest, AiAgent.
-     * OUTPUT: 200 (sync) hoặc 202 Accepted (async qua TaskCenter).
+     * CHỨC NĂNG: Chạy thử AI Agent ở chế độ đồng bộ (`sync` -> 200) hoặc bất đồng bộ (`async` -> 202 TaskCenter).
+     * ROUTE: POST /api/v1/admin/ai-agent-studio/agents/{ai_agent}/run
+     * INPUT: RunAiAgentRequest $request, AiAgent $aiAgent.
+     * OUTPUT: JsonResponse 200 / 202 hoặc lỗi 422/502 khi `AiGatewayException`.
+     * SIDE EFFECT: gọi LLM qua `AgentStudioRunner` hoặc dispatch `RunStudioAgentJob`.
      */
     public function run(RunAiAgentRequest $request, AiAgent $aiAgent): JsonResponse
     {
@@ -296,11 +266,11 @@ class AiAgentController extends Controller
                 $taskRun = $this->runner->dispatchJob($input, $data['dedupe_key'] ?? null);
 
                 return BaseResponse::accepted([
-                    'task_run_id' => $taskRun->id,
+                    'task_run_id'  => $taskRun->id,
                     'execution_id' => $taskRun->meta_json['execution_id'] ?? null,
-                    'status' => $taskRun->status,
-                    'agent_id' => $aiAgent->id,
-                    'agent_code' => $aiAgent->code,
+                    'status'       => $taskRun->status,
+                    'agent_id'     => $aiAgent->id,
+                    'agent_code'   => $aiAgent->code,
                 ], 'Đã đưa AI Agent vào hàng đợi xử lý nền');
             }
 
@@ -312,12 +282,26 @@ class AiAgentController extends Controller
                 ? Response::HTTP_UNPROCESSABLE_ENTITY
                 : Response::HTTP_BAD_GATEWAY;
 
-            return BaseResponse::error(
-                $e->getMessage(),
-                $status,
-                [],
-                ['error_code' => $e->errorCode()]
-            );
+            return BaseResponse::error($e->getMessage(), $status, [], ['error_code' => $e->errorCode()]);
         }
+    }
+    /**
+     * CHỨC NĂNG: Chuẩn hóa mảng khóa entity đọc được lưu vào `allowed_query_entities_json`.
+     * INPUT: mixed $raw. OUTPUT: ?list<string>.
+     *
+     * @return list<string>|null
+     */
+    protected function normalizeEntityList(mixed $raw): ?array
+    {
+        if (! is_array($raw)) {
+            return null;
+        }
+
+        $normalized = array_values(array_unique(array_filter(array_map(
+            static fn ($item): string => strtolower(trim((string) $item)),
+            $raw
+        ), static fn (string $s): bool => $s !== '')));
+
+        return $normalized !== [] ? $normalized : null;
     }
 }

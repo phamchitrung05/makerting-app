@@ -5,12 +5,13 @@ namespace Modules\Order\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Identity\Models\User;
 use Modules\Identity\Registries\PermissionRegistry;
-use Modules\Order\Ai\Tools\GetOrderDetailTool;
-use Modules\Order\Ai\Tools\SearchOrdersTool;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -100,8 +101,9 @@ class OrderApiTest extends TestCase
         $this->assertArrayHasKey('order', $permRegistry->all());
 
         $toolRegistry = app(AgentToolRegistryContract::class);
-        $this->assertNotNull($toolRegistry->get(SearchOrdersTool::KEY));
-        $this->assertNotNull($toolRegistry->get(GetOrderDetailTool::KEY));
+        $this->assertFalse($toolRegistry->has('order.search'));
+        $this->assertFalse($toolRegistry->has('order.get_detail'));
+        $this->assertTrue(app(QueryableEntityRegistryContract::class)->has('order'));
     }
 
     public function test_admin_can_crud_orders_lookup_catalog_and_track_status(): void
@@ -209,14 +211,27 @@ class OrderApiTest extends TestCase
             ->assertJsonPath('data.paid_amount', 2950000)
             ->assertJsonPath('data.remaining_amount', 0);
 
-        // Kiểm tra AI Tools tra cứu đơn hàng.
-        $searchJson = json_decode((new SearchOrdersTool())->executeSearch(['keyword' => $orderCode]), true);
+        // Kiểm tra tra cứu đơn hàng qua studio.query_data (entity = order).
+        $queryTool = app(AgentToolRegistryContract::class)->get(QuerySystemDataTool::KEY);
+        $queryCtx = new AgentExecutionContext(
+            userId: $admin->id,
+            variables: ['allowed_query_entities' => ['order']],
+        );
+
+        $searchJson = json_decode($queryTool->execute([
+            'entity'  => 'order',
+            'keyword' => $orderCode,
+        ], $queryCtx), true);
         $this->assertTrue($searchJson['ok'] ?? false);
         $this->assertSame(1, $searchJson['count'] ?? 0);
 
-        $detailJson = json_decode((new GetOrderDetailTool())->executeGet(['order_code' => $orderCode]), true);
+        $detailJson = json_decode($queryTool->execute([
+            'entity' => 'order',
+            'code'   => $orderCode,
+            'fields' => ['order_code', 'status'],
+        ], $queryCtx), true);
         $this->assertTrue($detailJson['ok'] ?? false);
-        $this->assertSame('completed', $detailJson['status'] ?? null);
+        $this->assertSame('completed', $detailJson['items'][0]['status'] ?? null);
 
         // Xóa mềm đơn hàng.
         $this->actingAs($admin, 'sanctum')

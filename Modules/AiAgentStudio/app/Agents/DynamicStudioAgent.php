@@ -12,9 +12,12 @@ use Laravel\Ai\Contracts\RemembersConversations;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
 use Laravel\Ai\Skills\Skill;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\WritingStyleProviderContract;
 use Stringable;
 
 /**
@@ -31,8 +34,9 @@ use Stringable;
  * method `maxSteps()`, `maxTokens()`, `temperature()` trên instance này.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - instructions() : ghép system_prompt của Agent + biến ngữ cảnh runtime.
- * - tools()        : trả danh sách Tool đã bọc quyền Spatie & loop guard.
+ * - instructions()                 : ghép system_prompt, văn phong mặc định, rule domain, entity schema & biến runtime.
+ * - buildDefaultWritingStyleSection(): nạp Writing Profile mặc định của Agent qua `WritingStyleProviderContract`.
+ * - tools()                        : trả danh sách Tool đã bọc quyền Spatie & loop guard.
  * - maxSteps()     : trả giới hạn bước suy luận (khóa trần theo config).
  * - maxTokens()    : trả giới hạn token đầu ra.
  * - temperature()  : trả nhiệt độ sinh văn bản.
@@ -58,6 +62,7 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         protected AgentExecutionContextContract $context,
         protected array $sdkSkills = [],
         protected ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
+        protected ?QueryableEntityRegistryContract $queryEntityRegistry = null,
     ) {}
 
     /**
@@ -68,9 +73,19 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
     {
         $parts = [trim((string) $this->agentRecord->system_prompt)];
 
+        $writingStyleSection = $this->buildDefaultWritingStyleSection();
+        if ($writingStyleSection !== null) {
+            $parts[] = $writingStyleSection;
+        }
+
         $rulesSection = $this->buildKnowledgeRulesSection();
         if ($rulesSection !== null) {
             $parts[] = $rulesSection;
+        }
+
+        $queryEntitiesSection = $this->buildQueryEntitiesSection();
+        if ($queryEntitiesSection !== null) {
+            $parts[] = $queryEntitiesSection;
         }
 
         $variables = $this->context->variables();
@@ -80,6 +95,33 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         }
 
         return implode("\n\n", array_values(array_filter($parts, static fn (string $p): bool => $p !== '')));
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp Hồ sơ Văn phong mặc định gắn trực tiếp trên `AiAgent` (nếu có)
+     * thông qua `WritingStyleProviderContract` ở `Core`, chỉ chạy khi ngữ cảnh runtime
+     * (kênh/hội thoại OmniInbox...) chưa áp dụng hồ sơ văn phong ghi đè riêng.
+     * INPUT: không. OUTPUT: ?string.
+     */
+    protected function buildDefaultWritingStyleSection(): ?string
+    {
+        $profileId = (int) ($this->agentRecord->writing_profile_id ?? 0);
+        if ($profileId <= 0) {
+            return null;
+        }
+
+        if (
+            (bool) $this->context->variable('writing_profile_applied', false)
+            || (is_numeric($this->context->variable('writing_profile_id')) && (int) $this->context->variable('writing_profile_id') > 0)
+        ) {
+            return null;
+        }
+
+        if (! app()->bound(WritingStyleProviderContract::class)) {
+            return null;
+        }
+
+        return app(WritingStyleProviderContract::class)->renderPromptSection($profileId);
     }
 
     /**
@@ -142,6 +184,66 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         }
 
         return count($lines) > 1 ? implode("\n", $lines) : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Sinh mô tả schema ngắn gọn cho các entity được cấp phép trong `studio.query_data`.
+     * Chỉ chèn vào system prompt khi Agent được gắn tool `studio.query_data` và có ít nhất 1 entity hợp lệ.
+     * INPUT: không. OUTPUT: ?string.
+     */
+    protected function buildQueryEntitiesSection(): ?string
+    {
+        if (! in_array(QuerySystemDataTool::KEY, $this->agentRecord->enabledTools(), true)) {
+            return null;
+        }
+
+        $registry = $this->queryEntityRegistry
+            ?? (app()->bound(QueryableEntityRegistryContract::class) ? app(QueryableEntityRegistryContract::class) : null);
+
+        if ($registry === null) {
+            return null;
+        }
+
+        $allowAny = (bool) $this->context->variable('allow_any_query_entity', false);
+        $contextEntities = $this->context->variable('allowed_query_entities');
+        $allowedKeys = is_array($contextEntities)
+            ? array_values(array_unique(array_filter(array_map(
+                static fn ($item): string => strtolower(trim((string) $item)),
+                $contextEntities
+            ))))
+            : $this->agentRecord->allowedQueryEntities();
+
+        if (! $allowAny && $allowedKeys === []) {
+            return null;
+        }
+
+        $catalog = $registry->describeForCatalog($allowAny && $allowedKeys === [] ? null : $allowedKeys);
+        if ($catalog === []) {
+            return null;
+        }
+
+        $lines = [
+            '### Danh mục dữ liệu có thể tra cứu (`studio.query_data`)',
+            'Chỉ truy vấn các `entity` và `fields` liệt kê dưới đây:',
+        ];
+
+        foreach ($catalog as $entry) {
+            $fieldKeys = implode(', ', array_keys((array) ($entry['fields'] ?? [])));
+            $filterKeys = implode(', ', array_keys((array) ($entry['filters'] ?? [])));
+            $includeKeys = implode(', ', array_keys((array) ($entry['includes'] ?? [])));
+
+            $line = "- **{$entry['entity']}** ({$entry['label']}): {$entry['description']} | fields: [{$fieldKeys}]";
+            if ($filterKeys !== '') {
+                $line .= " | filters: [{$filterKeys}]";
+            }
+            if ($includeKeys !== '') {
+                $line .= " | includes: [{$includeKeys}]";
+            }
+
+            $lines[] = $line;
+        }
+
+        return implode("\n", $lines);
     }
 
     /**

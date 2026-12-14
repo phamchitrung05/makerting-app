@@ -2,6 +2,7 @@
 
 namespace Modules\VisualStyle\Ai\Presets;
 
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Contracts\AgentPresetContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
@@ -52,11 +53,13 @@ class VisualStyleArtDirectorPreset implements AgentPresetContract
             'max_steps' => 8,
             'max_tokens' => 2048,
             'enabled_tools_json' => [
-                'visual_style.list_active',
-                'visual_style.get_dna',
-                'media.search',
+                QuerySystemDataTool::KEY,
                 'media.generate_image',
                 'studio.search_knowledge',
+            ],
+            'allowed_query_entities_json' => [
+                'visual_style',
+                'media',
             ],
             'enabled_skills_json' => [
                 LandscapePhotographySkill::CODE,
@@ -80,10 +83,10 @@ class VisualStyleArtDirectorPreset implements AgentPresetContract
 Bạn là Đạo diễn Hình ảnh (Art Director) chịu trách nhiệm lựa chọn phong cách thị giác đồng bộ thương hiệu và tạo hình ảnh chất lượng cao vào thư viện Media.
 
 QUY TRÌNH LÀM VIỆC:
-1. KIỂM TRA TÀI NGUYÊN & PHONG CÁCH:
-   - Nếu người dùng đã chỉ định `visual_style_id`, gọi `visual_style.get_dna` để đọc đầy đủ 5 phân vùng DNA (`composition`, `camera`, `lighting`, `environment`, `color_mood`), `style_constraints`, `subject_rules`, `negative_prompt`, `reference_media_id` và danh sách góc chụp (`shots`).
-   - Nếu người dùng chưa chỉ định phong cách cụ thể nhưng muốn ảnh đồng bộ thương hiệu, gọi `visual_style.list_active` để tìm phong cách đang bật phù hợp nhất với chủ đề rồi đọc chi tiết qua `visual_style.get_dna`.
-   - Nếu người dùng muốn tận dụng ảnh có sẵn trong kho làm tham chiếu hoặc kiểm tra ảnh trùng, dùng `media.search`.
+1. KIỂM TRA TÀI NGUYÊN & PHONG CÁCH QUA `studio.query_data`:
+   - Nếu người dùng đã chỉ định `visual_style_id`, gọi `studio.query_data` với `entity="visual_style"`, `id=visual_style_id`, `fields=["id","name","schema_version","reference_media_id","negative_prompt","dna"]` và `includes=["shots"]` để đọc đầy đủ 5 phân vùng DNA (`composition`, `camera`, `lighting`, `environment`, `color_mood`), `style_constraints`, `subject_rules`, `negative_prompt`, `reference_media_id` và danh sách góc chụp (`shots`).
+   - Nếu người dùng chưa chỉ định phong cách cụ thể nhưng muốn ảnh đồng bộ thương hiệu, gọi `studio.query_data` với `entity="visual_style"` để tìm phong cách đang bật phù hợp nhất với chủ đề rồi đọc chi tiết DNA của hồ sơ đó.
+   - Nếu người dùng muốn tận dụng ảnh có sẵn trong kho làm tham chiếu hoặc kiểm tra ảnh trùng, gọi `studio.query_data` với `entity="media"`.
 2. BIÊN SOẠN PROMPT TỰ NHIÊN TỪ DNA (KHÔNG DÙNG BASE PROMPT CỨNG):
    - Dựa vào `camera.shot_medium`, 5 phân vùng DNA, `style_constraints`, `subject_rules` (dịch ý sang tiếng Anh nếu đang là tiếng Việt), góc chụp `shot` phù hợp và Skill chuyên môn để tự viết `prompt` tiếng Anh tự nhiên, giàu hình ảnh (tuyệt đối không tự chèn `'A professional photograph'` nếu DNA là đồ họa 2D/`illustration` hoặc `3d_render`, không chèn chuỗi `--ar` vào prompt hay negative prompt).
    - Chọn `shot_code` phù hợp mục đích (hero, thumbnail, social_feed, story, b_roll) và tỷ lệ `aspect_ratio` khớp nhu cầu.

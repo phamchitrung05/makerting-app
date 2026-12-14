@@ -17,6 +17,8 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   const agentOptions = ref([])
   const moduleScopes = ref([])
   const knowledgeDomains = ref([...DEFAULT_KNOWLEDGE_DOMAINS])
+  const queryEntities = ref([])
+  const writingProfiles = ref([])
   const tools = ref([])
   const skills = ref([])
 
@@ -25,6 +27,7 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   const saving = shallowRef(false)
   const running = shallowRef(false)
   const syncing = shallowRef(false)
+  const mutatingId = shallowRef(null)
 
   let listSeq = 0
   let metaPromise = null
@@ -41,8 +44,9 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
       aiAgentApi.options(),
       aiAgentApi.tools(),
       aiAgentApi.skillOptions(),
+      aiAgentApi.queryEntities(),
     ])
-      .then(([optRes, toolRes, skillRes]) => {
+      .then(([optRes, toolRes, skillRes, entityRes]) => {
         if (Array.isArray(optRes?.agents))
           agentOptions.value = optRes.agents
 
@@ -51,6 +55,14 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
 
         if (Array.isArray(optRes?.knowledge_domains) && optRes.knowledge_domains.length)
           knowledgeDomains.value = optRes.knowledge_domains
+
+        if (Array.isArray(entityRes?.items))
+          queryEntities.value = entityRes.items
+        else if (Array.isArray(optRes?.query_entities))
+          queryEntities.value = optRes.query_entities
+
+        if (Array.isArray(optRes?.writing_profiles))
+          writingProfiles.value = optRes.writing_profiles
 
         if (Array.isArray(toolRes?.items))
           tools.value = toolRes.items
@@ -162,6 +174,23 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   }
 
   /**
+   * CHỨC NĂNG: Xóa 1 AI Agent tùy chỉnh (`is_system = false`).
+   */
+  async function deleteAgent(id) {
+    mutatingId.value = id
+    try {
+      await aiAgentApi.remove(id)
+      items.value = items.value.filter(item => item.id !== id)
+      total.value = Math.max(0, Number(total.value) - 1)
+      if (currentAgent.value?.id === id)
+        currentAgent.value = null
+      await fetchMeta(true)
+    } finally {
+      mutatingId.value = null
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Đồng bộ Preset hệ thống vào bảng `ai_agents`.
    */
   async function syncPresets(overwrite = false) {
@@ -196,6 +225,8 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
     agentOptions,
     moduleScopes,
     knowledgeDomains,
+    queryEntities,
+    writingProfiles,
     tools,
     skills,
     loading,
@@ -203,12 +234,14 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
     saving,
     running,
     syncing,
+    mutatingId,
     fetchMeta,
     fetchList,
     fetchAgent,
     createAgent,
     updateAgent,
     duplicateAgent,
+    deleteAgent,
     syncPresets,
     runSandbox,
   }

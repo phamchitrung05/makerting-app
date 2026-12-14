@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\AiAgentStudio\Http\Controllers\AiAgentCatalogController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentExecutionController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentKnowledgeController;
@@ -18,8 +19,10 @@ use Modules\AiAgentStudio\Http\Controllers\AiAgentSkillController;
 
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('ai-agent-studio.')->group(function () {
     // Metadata & Registry (static routes trước resource).
-    Route::get('tools', [AiAgentController::class, 'tools'])
+    Route::get('tools', [AiAgentCatalogController::class, 'tools'])
         ->middleware('permission:agent.view')->name('tools.index');
+    Route::get('query-entities', [AiAgentCatalogController::class, 'queryEntities'])
+        ->middleware('permission:agent.view')->name('query-entities.index');
     Route::get('skills/options', [AiAgentSkillController::class, 'options'])
         ->middleware('permission:agent.view')->name('skills.options');
     Route::post('skills/sync', [AiAgentSkillController::class, 'sync'])
@@ -31,9 +34,9 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('a
         ->middlewareFor('store', 'permission:agent.create')
         ->middlewareFor('update', 'permission:agent.manage')
         ->middlewareFor('destroy', 'permission:agent.manage');
-    Route::get('agents/options', [AiAgentController::class, 'options'])
+    Route::get('agents/options', [AiAgentCatalogController::class, 'options'])
         ->middleware('permission:agent.view')->name('agents.options');
-    Route::post('agents/sync-presets', [AiAgentController::class, 'syncPresets'])
+    Route::post('agents/sync-presets', [AiAgentCatalogController::class, 'syncPresets'])
         ->middleware('permission:agent.manage')->name('agents.sync-presets');
 
     // Actions trên 1 Agent.

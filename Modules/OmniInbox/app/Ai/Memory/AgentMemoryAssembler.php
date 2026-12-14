@@ -84,7 +84,7 @@ class AgentMemoryAssembler
         }
 
         if ($writingProfile !== null) {
-            $sections[] = $this->buildWritingStyleSection($writingProfile, $writingSnapshot);
+            $sections[] = $this->formatWritingStyleSection($writingProfile, $writingSnapshot);
         }
 
         $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
@@ -131,10 +131,11 @@ class AgentMemoryAssembler
     }
 
     /**
-     * CHỨC NĂNG: Dựng mục `## 3. HỒ SƠ GIỌNG VĂN ÁP DỤNG` từ `WritingProfile` / Snapshot DNA.
+     * CHỨC NĂNG: Dựng mục `## 3. HỒ SƠ GIỌNG VĂN ÁP DỤNG` từ `WritingProfile` / Snapshot DNA
+     * (dùng chung cho cả Agent Tư vấn và Center Agent trên kênh Điều hành riêng).
      * INPUT: WritingProfile $writingProfile, ?WritingProfileSnapshotDto $writingSnapshot. OUTPUT: string.
      */
-    protected function buildWritingStyleSection(
+    public function formatWritingStyleSection(
         WritingProfile $writingProfile,
         ?WritingProfileSnapshotDto $writingSnapshot = null,
     ): string {

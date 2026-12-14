@@ -381,22 +381,6 @@ class TrainingRoomService
      */
     protected function resolveOwnerUids(InboxChannel $channel): array
     {
-        $raw = data_get($channel->settings_json, 'owner_zalo_uids', []);
-        if (is_string($raw)) {
-            $raw = preg_split('/[\s,;]+/', $raw) ?: [];
-        }
-        if (! is_array($raw)) {
-            return [];
-        }
-
-        $uids = [];
-        foreach ($raw as $uid) {
-            $clean = trim((string) $uid);
-            if ($clean !== '') {
-                $uids[] = $clean;
-            }
-        }
-
-        return array_values(array_unique($uids));
+        return $this->config->ownerUids($channel);
     }
 }

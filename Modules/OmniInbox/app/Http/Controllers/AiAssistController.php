@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\OmniInbox\Ai\Memory\ConversationRollingSummaryService;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
@@ -33,10 +34,12 @@ use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
  * duyệt gửi bản nháp (có hoặc không có chỉnh sửa) hoặc hủy bản nháp hiện có.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(ConversationAiOrchestrator $orchestrator): inject bộ điều phối AI.
+ * - __construct(...): inject bộ điều phối AI, grouping, watermark và rolling summary.
  * - generateDraft(Request $request, InboxConversation $conversation): ép sinh nháp AI mới.
  * - approveDraft(Request $request, InboxConversation $conversation): duyệt gửi nháp AI qua queue.
  * - discardDraft(Request $request, InboxConversation $conversation): xóa bản nháp AI chờ duyệt.
+ * - refreshInsights(Request $request, InboxConversation $conversation): phân tích AI Assistant (không gửi tin khách).
+ * - refreshRollingSummary(Request $request, InboxConversation $conversation): nén thủ công Tóm tắt cuốn chiếu dài hạn.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : `InboxConversation` và payload `content` (nếu nhân viên sửa lại nháp).
@@ -56,6 +59,7 @@ class AiAssistController extends Controller
         protected readonly ConversationAiOrchestrator $orchestrator,
         protected readonly ConversationGroupingService $grouping,
         protected readonly ConversationSeenWatermarkService $seenWatermark,
+        protected readonly ConversationRollingSummaryService $rollingSummary,
     ) {}
 
     /**
@@ -279,6 +283,50 @@ class AiAssistController extends Controller
             'conversation' => $this->serializeConversation($request, $conversation),
             'insights'     => $result['insights'] ?? null,
         ], 'Đã cập nhật phân tích AI Assistant');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nhân viên bấm "Nén ngay" để cập nhật Tóm tắt cuốn chiếu
+     * dài hạn (`rolling_summary_json`) ngay lập tức (không gửi tin khách).
+     * =====================================================================
+     *
+     * INPUT:
+     * - $request: Request (authenticated admin user).
+     * - $conversation: InboxConversation cần nén tóm tắt cuốn chiếu.
+     *
+     * OUTPUT:
+     * - JsonResponse: `BaseResponse::success` kèm `conversation`, `rolling_summary`, `result`,
+     *   hoặc `BaseResponse::error` (422) nếu hội thoại chưa đủ tin / là phòng Train / lỗi AI.
+     * =====================================================================
+     */
+    public function refreshRollingSummary(Request $request, InboxConversation $conversation): JsonResponse
+    {
+        try {
+            $result = $this->rollingSummary->refresh((int) $conversation->id, force: true);
+        } catch (AiGatewayException $e) {
+            return BaseResponse::error($e->getMessage(), 422);
+        }
+
+        $status = (string) ($result['status'] ?? '');
+        if ($status !== 'updated') {
+            $message = match ($status) {
+                'skipped_training_room'         => 'Phòng Train AI không sử dụng tính năng Tóm tắt cuốn chiếu dài hạn.',
+                'skipped_insufficient_messages',
+                'skipped_nothing_to_compress',
+                'skipped_empty_delta'           => 'Hội thoại chưa có đủ tin nhắn mới (cần tối thiểu 3 tin sau mốc nén trước) để nén cuốn chiếu.',
+                'skipped_locked'                => 'Đang có tiến trình nén tóm tắt cuốn chiếu cho hội thoại này, vui lòng thử lại sau vài giây.',
+                default                         => 'Không thể nén tóm tắt cuốn chiếu (' . ($status !== '' ? $status : 'unknown') . ').',
+            };
+
+            return BaseResponse::error($message, 422);
+        }
+
+        return BaseResponse::success([
+            'conversation'    => $this->serializeConversation($request, $conversation),
+            'rolling_summary' => $result['rolling_summary'] ?? null,
+            'result'          => $result,
+        ], 'Đã cập nhật Tóm tắt cuốn chiếu dài hạn');
     }
 
     /**

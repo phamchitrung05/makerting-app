@@ -9,10 +9,12 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Mockery;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiImageRequest;
 use Modules\CoreAi\DTOs\AiImageResponse;
@@ -69,13 +71,9 @@ class MediaAgentToolsTest extends TestCase
         /** @var AgentToolRegistryContract $registry */
         $registry = app(AgentToolRegistryContract::class);
 
-        $this->assertTrue($registry->has('media.search'));
+        $this->assertFalse($registry->has('media.search'));
         $this->assertTrue($registry->has('media.generate_image'));
-
-        $tool = $registry->get('media.search');
-        $this->assertNotNull($tool);
-        $this->assertSame('media', $tool->module());
-        $this->assertSame('media.view', $tool->requiredPermission());
+        $this->assertTrue(app(QueryableEntityRegistryContract::class)->has('media'));
 
         $genTool = $registry->get('media.generate_image');
         $this->assertNotNull($genTool);
@@ -131,7 +129,7 @@ class MediaAgentToolsTest extends TestCase
 
         /** @var AgentToolRegistryContract $registry */
         $registry = app(AgentToolRegistryContract::class);
-        $studioTool = $registry->get('media.search');
+        $studioTool = $registry->get(QuerySystemDataTool::KEY);
         $this->assertNotNull($studioTool);
 
         $viewer = User::create([
@@ -147,13 +145,20 @@ class MediaAgentToolsTest extends TestCase
             'password' => Hash::make('secret123'),
         ]);
 
-        // 1. User không có quyền media.view -> bị wrapper chặn.
+        // 1. User không có quyền media.view -> bị từ chối khi đọc entity media qua studio.query_data.
         $deniedWrapper = new AuthorizedSdkToolWrapper(
             $studioTool,
-            new AgentExecutionContext(userId: $deniedUser->id, channelGroupId: $groupA->id),
+            new AgentExecutionContext(
+                userId: $deniedUser->id,
+                channelGroupId: $groupA->id,
+                variables: ['allowed_query_entities' => ['media']],
+            ),
             new ToolTraceCollector()
         );
-        $deniedRes = json_decode((string) $deniedWrapper->handle(new ToolRequest(['keyword' => 'chống nắng'])), true);
+        $deniedRes = json_decode((string) $deniedWrapper->handle(new ToolRequest([
+            'entity' => 'media',
+            'keyword' => 'chống nắng',
+        ])), true);
         $this->assertFalse($deniedRes['ok']);
         $this->assertSame('permission_denied', $deniedRes['error']);
 
@@ -161,34 +166,36 @@ class MediaAgentToolsTest extends TestCase
         $traces = new ToolTraceCollector();
         $wrapper = new AuthorizedSdkToolWrapper(
             $studioTool,
-            new AgentExecutionContext(userId: $viewer->id, channelGroupId: $groupA->id),
+            new AgentExecutionContext(
+                userId: $viewer->id,
+                channelGroupId: $groupA->id,
+                variables: ['allowed_query_entities' => ['media']],
+            ),
             $traces
         );
 
         // Tìm theo tags Unicode + folder cha + không lộ asset của groupB.
         $resKeyword = json_decode((string) $wrapper->handle(new ToolRequest([
+            'entity' => 'media',
             'keyword' => 'chống nắng',
-            'folder' => 'products',
-            'kind' => 'image',
+            'filters_json' => json_encode(['folder' => 'products', 'kind' => 'image']),
         ])), true);
 
         $this->assertTrue($resKeyword['ok']);
         $this->assertSame(1, $resKeyword['count']);
-        $this->assertSame($publicSunscreen->id, $resKeyword['items'][0]['media_asset_id']);
+        $this->assertSame($publicSunscreen->id, $resKeyword['items'][0]['id']);
         $this->assertNotEmpty($resKeyword['items'][0]['url']);
 
         // Asset private phải che url = null; asset dùng chung (null) vẫn xuất hiện khi không lọc folder.
-        $resAllGroupA = json_decode((string) $wrapper->handle(new ToolRequest(['limit' => 10])), true);
+        $resAllGroupA = json_decode((string) $wrapper->handle(new ToolRequest([
+            'entity' => 'media',
+            'limit' => 10,
+        ])), true);
         $this->assertSame(3, $resAllGroupA['count']);
-        $byId = collect($resAllGroupA['items'])->keyBy('media_asset_id');
+        $byId = collect($resAllGroupA['items'])->keyBy('id');
         $this->assertTrue($byId->has($sharedLogo->id));
         $this->assertTrue($byId->has($privateGroupA->id));
         $this->assertNull($byId->get($privateGroupA->id)['url']);
-
-        // Tham số kind không hợp lệ trả lỗi JSON sạch cho LLM tự sửa.
-        $invalidRes = json_decode((string) $wrapper->handle(new ToolRequest(['kind' => 'invalid_kind'])), true);
-        $this->assertFalse($invalidRes['ok']);
-        $this->assertSame('invalid_kind', $invalidRes['error']);
     }
 
     public function test_media_generate_image_tool_stores_asset_provenance_and_enforces_security(): void

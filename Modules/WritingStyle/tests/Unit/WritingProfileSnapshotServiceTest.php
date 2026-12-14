@@ -211,4 +211,85 @@ class WritingProfileSnapshotServiceTest extends TestCase
         $this->assertStringContainsString('Thoáng kiểu chat nhanh', $quickPrompt);
         $this->assertStringContainsString('giữ mỗi đoạn thật ngắn (1–2 câu)', $quickPrompt);
     }
+
+    public function test_agent_content_type_compiles_icon_highlight_guardrails_and_chat_safeguards(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+        $agentType = WritingContentType::Agent->value;
+
+        $dna = $blueprint->emptyDna($agentType);
+        $dna['persona_stance']['author_role'] = [
+            'value'        => 'executive_assistant',
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_CROSS,
+            'evidence_ids' => [],
+        ];
+        $dna['agent_communication_flow']['information_layout'] = [
+            'value'        => 'icon_sections_highlight',
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_CROSS,
+            'evidence_ids' => [],
+        ];
+        $dna['agent_channel_guardrails']['chat_formatting_mode'] = [
+            'value'        => 'structured_brackets_caps',
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_CROSS,
+            'evidence_ids' => [],
+        ];
+        $dna['agent_channel_guardrails']['preferred_section_icons'] = [
+            'value'        => ['📌', '⚠️', '💰', '👉'],
+            'state'        => DnaBlueprintService::STATE_OBSERVED,
+            'scope'        => DnaBlueprintService::SCOPE_CROSS,
+            'evidence_ids' => [],
+        ];
+
+        $profile = new WritingProfile([
+            'name'               => 'Trợ lý Sếp Zalo Icon',
+            'content_type'       => $agentType,
+            'language'           => 'vi',
+            'status'             => WritingProfileStatus::Active->value,
+            'is_active'          => true,
+            'dna_schema_version' => 1,
+            'dna_json'           => $dna,
+            'metrics_json'       => [
+                'total_words'             => 620,
+                'avg_sentence_words'      => 12.5,
+                'avg_paragraph_sentences' => 10.0,
+            ],
+        ]);
+        $profile->id = 9;
+
+        $dto = $snapshotService->snapshot($profile);
+
+        $this->assertStringContainsString('Trợ lý điều hành / Thư ký báo cáo trực tiếp cho Sếp', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('Tách khối bằng Icon + dòng trống + highlight điểm nóng', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('📌, ⚠️, 💰, 👉', $dto->compiledSystemPrompt);
+        $this->assertStringContainsString('Quy tắc ghép cặp xưng hô chuẩn tiếng Việt', $dto->compiledSystemPrompt);
+        $this->assertStringNotContainsString('Độ dài đoạn trung bình', $dto->compiledSystemPrompt);
+    }
+
+    public function test_compiler_skips_incomplete_pronoun_pairing_rules_rows_with_empty_pronouns(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+        $agentType = WritingContentType::Agent->value;
+
+        $dna = $blueprint->emptyDna($agentType);
+        $dna['persona_stance']['pronoun_pairing_rules'] = [
+            'value' => [
+                ['self_pronoun' => '', 'audience_pronoun' => '', 'context' => 'Báo cáo 1-1 với sếp'],
+                ['self_pronoun' => 'em', 'audience_pronoun' => 'anh', 'context' => 'Trao đổi hằng ngày với sếp'],
+            ],
+            'state'        => DnaBlueprintService::STATE_INFERRED,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+
+        $compiled = $snapshotService->compilePrompt($dna, [], [], $agentType);
+
+        $this->assertStringNotContainsString('tự xưng ""', $compiled);
+        $this->assertStringNotContainsString('Báo cáo 1-1 với sếp', $compiled);
+        $this->assertStringContainsString('tự xưng "em" ↔ gọi người nhận "anh"', $compiled);
+    }
 }

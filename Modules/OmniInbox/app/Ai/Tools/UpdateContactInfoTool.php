@@ -141,12 +141,13 @@ class UpdateContactInfoTool implements StudioToolContract
      */
     public function execute(array $args, AgentExecutionContextContract $context): string
     {
-        if ((bool) $context->variable('is_training_room', false) === true) {
+        if ((bool) $context->variable('is_training_room', false) === true
+            || (bool) $context->variable('is_executive_room', false) === true) {
             return $this->encodeJson([
                 'ok'      => false,
                 'blocked' => true,
-                'error'   => 'training_room_blocked',
-                'message' => 'Không cập nhật hồ sơ khách hàng CRM khi đang trong Phòng Train AI.',
+                'error'   => 'internal_room_blocked',
+                'message' => 'Không cập nhật hồ sơ khách hàng CRM khi đang trong Phòng Train / Phòng Điều hành nội bộ.',
             ]);
         }
 

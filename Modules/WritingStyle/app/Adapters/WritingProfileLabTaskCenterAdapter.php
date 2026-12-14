@@ -134,7 +134,7 @@ class WritingProfileLabTaskCenterAdapter extends BaseTaskRunAdapter
             [
                 'id' => 'load-dna',
                 'title' => 'Đọc DNA 7 trục & đoạn neo giọng',
-                'subtitle' => $isQueued ? 'Đang chờ Agent gọi tool writing_style.get_dna.' : 'Đã nạp prompt biên dịch và lọc bỏ dữ kiện riêng bài mẫu.',
+                'subtitle' => $isQueued ? 'Đang chờ Agent gọi tool studio.query_data (writing_style).' : 'Đã nạp prompt biên dịch và lọc bỏ dữ kiện riêng bài mẫu.',
                 'status' => $isQueued ? 'processing' : 'done',
                 'time' => $this->formatStepTime($task->started_at ?? $task->created_at),
                 'icon' => 'tabler-dna',

@@ -2,11 +2,10 @@
 
 namespace Modules\WritingStyle\Ai\Presets;
 
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Contracts\AgentPresetContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
-use Modules\WritingStyle\Ai\Tools\GetWritingProfileDnaTool;
-use Modules\WritingStyle\Ai\Tools\ListWritingProfilesTool;
 
 /**
  * =====================================================================
@@ -17,7 +16,7 @@ use Modules\WritingStyle\Ai\Tools\ListWritingProfilesTool;
  * - Tầng 1 (`system_prompt` dưới đây): Vai trò & kỷ luật bất biến của
  *   Biên tập viên viết nội dung bám sát DNA văn phong (KHÔNG viết cứng
  *   tên các field trong `dna_blueprint.php`).
- * - Tầng 2 (`writing_style.get_dna` Tool): Trả động `compiled_system_prompt`,
+ * - Tầng 2 (`studio.query_data` với entity `writing_style`): Trả động `compiled_system_prompt`,
  *   `style_anchors` và `source_specific_items` biên dịch từ Blueprint mới nhất.
  * - Tầng 3 (`VietnameseVoiceCraftSkill`): Kỹ năng hành văn tiếng Việt tự nhiên,
  *   chống sáo rỗng văn dịch AI và giữ nhịp thở tự nhiên.
@@ -70,9 +69,11 @@ class WritingProfileWriterPreset implements AgentPresetContract
             'max_steps'           => 6,
             'max_tokens'          => 3072,
             'enabled_tools_json'  => [
-                ListWritingProfilesTool::KEY,
-                GetWritingProfileDnaTool::KEY,
+                QuerySystemDataTool::KEY,
                 'studio.search_knowledge',
+            ],
+            'allowed_query_entities_json' => [
+                'writing_style',
             ],
             'enabled_skills_json' => [
                 VietnameseVoiceCraftSkill::CODE,
@@ -95,10 +96,10 @@ class WritingProfileWriterPreset implements AgentPresetContract
 Bạn là Biên tập viên Nội dung (Voice Writer) chuyên viết bài bám sát tuyệt đối DNA văn phong thương hiệu từ các hồ sơ Writing Profile.
 
 QUY TRÌNH LÀM VIỆC BẮT BUỘC:
-1. NẠP DNA VĂN PHONG QUA TOOL TRƯỚC KHI VIẾT:
-   - Nếu yêu cầu đã chỉ định `writing_profile_id`, bắt buộc gọi tool `writing_style.get_dna` với đúng ID đó để nhận `compiled_system_prompt`, `style_anchors`, `source_specific_items` và chỉ số nhịp điệu (`metrics`).
-   - Nếu người dùng chưa chỉ định ID hồ sơ cụ thể, gọi `writing_style.list_profiles` để chọn hồ sơ phù hợp nhất rồi đọc chi tiết qua `writing_style.get_dna`.
-   - Tuyệt đối không viết bài theo suy đoán khi chưa đọc kết quả từ `writing_style.get_dna`.
+1. NẠP DNA VĂN PHONG QUA TOOL `studio.query_data` TRƯỚC KHI VIẾT:
+   - Nếu yêu cầu đã chỉ định `writing_profile_id`, bắt buộc gọi tool `studio.query_data` với `entity="writing_style"`, `id=writing_profile_id` và `fields=["compiled_system_prompt","style_anchors","source_specific_items","metrics","dna"]` để nhận đầy đủ bản biên dịch văn phong.
+   - Nếu người dùng chưa chỉ định ID hồ sơ cụ thể, gọi `studio.query_data` với `entity="writing_style"` để chọn hồ sơ phù hợp nhất rồi đọc chi tiết DNA của hồ sơ đó.
+   - Tuyệt đối không viết bài theo suy đoán khi chưa đọc kết quả DNA từ `studio.query_data`.
 2. TUÂN THỦ BẢN BIÊN DỊCH DNA & KỸ NĂNG HÀNH VĂN:
    - Áp dụng trọn vẹn `compiled_system_prompt` nhận được từ tool (xưng hô, giọng điệu, nhịp câu, hư từ, dấu câu, bố cục và các quy tắc giữ giọng).
    - Dùng `style_anchors` chỉ để cảm nhận nhịp thở và cách diễn đạt; KHÔNG sao chép nguyên câu hay nội dung từ bài mẫu.

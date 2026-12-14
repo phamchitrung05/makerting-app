@@ -7,6 +7,8 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\WritingStyleProviderContract;
 use Modules\CoreAi\Models\AiModel;
 
 /**
@@ -52,6 +54,7 @@ class UpdateAiAgentRequest extends FormRequest
             'system_prompt' => ['sometimes', 'required', 'string', 'max:50000'],
             'ai_provider_id' => ['sometimes', 'nullable', 'integer', 'exists:ai_providers,id'],
             'ai_model_id' => ['sometimes', 'nullable', 'integer', 'exists:ai_models,id'],
+            'writing_profile_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'temperature' => ['sometimes', 'numeric', 'min:0', 'max:2'],
             'max_steps' => ['sometimes', 'integer', 'min:1', 'max:' . $maxStepsLimit],
             'max_tokens' => ['sometimes', 'integer', 'min:64', 'max:128000'],
@@ -61,6 +64,8 @@ class UpdateAiAgentRequest extends FormRequest
             'enabled_skills_json.*' => ['string', 'max:100'],
             'allowed_knowledge_domains_json' => ['sometimes', 'nullable', 'array'],
             'allowed_knowledge_domains_json.*' => ['string', Rule::in(KnowledgeDomain::values())],
+            'allowed_query_entities_json' => ['sometimes', 'nullable', 'array'],
+            'allowed_query_entities_json.*' => $this->queryEntityItemRules(),
             'output_schema_json' => ['sometimes', 'nullable', 'array'],
             'is_active' => ['sometimes', 'boolean'],
         ];
@@ -96,6 +101,31 @@ class UpdateAiAgentRequest extends FormRequest
                     $v->errors()->add('ai_model_id', 'Model đã chọn không thuộc nhà cung cấp AI tương ứng.');
                 }
             }
+
+            if ($this->has('writing_profile_id')) {
+                $writingProfileId = $this->input('writing_profile_id');
+                if ($writingProfileId !== null && app()->bound(WritingStyleProviderContract::class)) {
+                    if (! app(WritingStyleProviderContract::class)->profileExistsAndUsable((int) $writingProfileId)) {
+                        $v->errors()->add('writing_profile_id', 'Hồ sơ Văn phong đã chọn không tồn tại hoặc chưa ở trạng thái khả dụng.');
+                    }
+                }
+            }
         });
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    protected function queryEntityItemRules(): array
+    {
+        $rules = ['string', 'max:80', 'regex:/^[a-z0-9_]+$/'];
+        if (app()->bound(QueryableEntityRegistryContract::class)) {
+            $keys = array_keys(app(QueryableEntityRegistryContract::class)->all());
+            if ($keys !== []) {
+                $rules[] = Rule::in($keys);
+            }
+        }
+
+        return $rules;
     }
 }

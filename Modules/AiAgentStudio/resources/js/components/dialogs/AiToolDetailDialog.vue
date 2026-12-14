@@ -20,6 +20,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  queryEntities: {
+    type: Array,
+    default: () => [],
+  },
 })
 
 const emit = defineEmits(['update:modelValue', 'openAgent'])
@@ -80,6 +84,49 @@ function handleOpenAgent(agentId) {
           </div>
           <div class="text-body-1 text-high-emphasis">
             {{ tool.description }}
+          </div>
+        </div>
+
+        <div
+          v-if="queryEntities.length"
+          class="mb-4"
+        >
+          <div class="text-caption text-medium-emphasis mb-2">
+            Nguồn dữ liệu đã đăng ký cho Tool này ({{ queryEntities.length }})
+          </div>
+          <div class="d-flex flex-column gap-2">
+            <div
+              v-for="entity in queryEntities"
+              :key="entity.entity"
+              class="pa-3 rounded border bg-var-theme-background"
+            >
+              <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-1">
+                <div class="d-flex align-center gap-2">
+                  <span class="text-body-2 font-weight-semibold">{{ entity.label }}</span>
+                  <code class="text-caption">{{ entity.entity }}</code>
+                </div>
+                <VChip
+                  v-if="entity.required_permission"
+                  size="x-small"
+                  color="warning"
+                  variant="tonal"
+                >
+                  {{ entity.required_permission }}
+                </VChip>
+              </div>
+              <div class="text-caption text-medium-emphasis mb-1">
+                {{ entity.description }}
+              </div>
+              <div class="text-caption text-medium-emphasis">
+                <strong>Fields:</strong> {{ Object.keys(entity.fields || {}).join(', ') }}
+              </div>
+              <div
+                v-if="Object.keys(entity.includes || {}).length"
+                class="text-caption text-medium-emphasis"
+              >
+                <strong>Includes:</strong> {{ Object.keys(entity.includes || {}).join(', ') }}
+              </div>
+            </div>
           </div>
         </div>
 

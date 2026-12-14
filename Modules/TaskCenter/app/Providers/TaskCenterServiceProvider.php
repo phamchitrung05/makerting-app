@@ -4,6 +4,7 @@ namespace Modules\TaskCenter\Providers;
 
 use Modules\Identity\Registries\PermissionRegistry;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
+use Modules\TaskCenter\Register\RegisterAiStudio;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\TaskCenter\Services\TaskTrackerService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
@@ -75,5 +76,7 @@ class TaskCenterServiceProvider extends ModuleServiceProvider
                 'task-center.manage' => 'Quản lý tiến trình & cảnh báo',
             ],
         ]);
+
+        (new RegisterAiStudio())->register($this->app);
     }
 }

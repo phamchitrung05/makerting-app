@@ -67,6 +67,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const markingSeen = ref(false)
   const aiGenerating = ref(false)
   const aiInsightsRefreshing = ref(false)
+  const rollingSummaryRefreshing = ref(false)
   const workChecklistSaving = ref(false)
   const noteSaving = ref(false)
   const conversationMedia = ref(emptyConversationMedia())
@@ -594,6 +595,23 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Nén thủ công Tóm tắt cuốn chiếu dài hạn (Rolling Summary) và đồng bộ vào store.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object>.
+   */
+  async function refreshRollingSummary(conversationId) {
+    rollingSummaryRefreshing.value = true
+    try {
+      const res = await omniInboxApi.refreshRollingSummary(conversationId)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      rollingSummaryRefreshing.value = false
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Nhân viên tick/bỏ tick 1 chặng trong Bộ sườn Công việc 3 chặng.
    * INPUT: conversationId (number), stageKey (string), done (boolean). OUTPUT: Promise<Object>.
    */
@@ -1039,6 +1057,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     markingSeen,
     aiGenerating,
     aiInsightsRefreshing,
+    rollingSummaryRefreshing,
     workChecklistSaving,
     noteSaving,
     conversationMedia,
@@ -1073,6 +1092,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     approveAiDraft,
     discardAiDraft,
     refreshAiInsights,
+    refreshRollingSummary,
     updateWorkStage,
     addWorkTask,
     toggleWorkTask,

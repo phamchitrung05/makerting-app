@@ -54,6 +54,7 @@ export function contentTypeLabel(value, contentTypes = []) {
     social_post: 'Status mạng xã hội',
     video_script: 'Kịch bản video',
     sales_consultation: 'Văn phong tư vấn bán hàng',
+    agent: 'Văn phong AI Agent / Trợ lý',
     email: 'Email Marketing',
     general: 'Đa kênh tổng hợp',
   }

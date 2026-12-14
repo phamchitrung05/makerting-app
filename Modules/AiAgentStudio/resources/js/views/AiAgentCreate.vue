@@ -22,12 +22,14 @@ const form = ref({
   system_prompt: '',
   ai_provider_id: null,
   ai_model_id: null,
+  writing_profile_id: null,
   temperature: 0.4,
   max_steps: 6,
   max_tokens: 4096,
   enabled_tools_json: [],
   enabled_skills_json: [],
   allowed_knowledge_domains_json: ['chung_toan_shop'],
+  allowed_query_entities_json: [],
   is_active: true,
 })
 /* eslint-enable camelcase */

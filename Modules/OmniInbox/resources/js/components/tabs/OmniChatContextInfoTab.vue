@@ -18,6 +18,7 @@
 import { nextTick, reactive, ref, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import OmniChatAiInsightsPanel from '../chat/OmniChatAiInsightsPanel.vue'
+import OmniChatExecutiveRoomCard from '../chat/OmniChatExecutiveRoomCard.vue'
 import OmniChatInternalNotesPanel from '../chat/OmniChatInternalNotesPanel.vue'
 import OmniChatTrainingRoomCard from '../chat/OmniChatTrainingRoomCard.vue'
 import OmniChatWorkChecklistPanel from '../chat/OmniChatWorkChecklistPanel.vue'
@@ -44,6 +45,10 @@ const props = defineProps({
     default: () => [],
   },
   aiInsightsMeta: {
+    type: Object,
+    default: null,
+  },
+  rollingSummary: {
     type: Object,
     default: null,
   },
@@ -76,6 +81,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  rollingSummaryRefreshing: {
+    type: Boolean,
+    default: false,
+  },
   workChecklistSaving: {
     type: Boolean,
     default: false,
@@ -93,6 +102,7 @@ const emit = defineEmits([
   'saveContact',
   'markSeen',
   'refreshAiInsights',
+  'refreshRollingSummary',
   'toggleWorkStage',
   'addTask',
   'toggleTask',
@@ -210,7 +220,7 @@ defineExpose({
   >
     <!-- Khối 1: Thông tin khách hàng & Phòng Train AI -->
     <div class="pa-5">
-      <template v-if="!conversation.isTraining">
+      <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
         <div class="d-flex justify-space-between align-center mb-4">
           <div class="d-flex align-center gap-2">
             <VIcon
@@ -456,9 +466,17 @@ defineExpose({
         :conversation="conversation"
         @update-training="emit('updateTraining', $event)"
       />
+
+      <OmniChatExecutiveRoomCard
+        :conversation="conversation"
+        :rolling-summary="rollingSummary"
+        :rolling-summary-refreshing="rollingSummaryRefreshing"
+        @update-training="emit('updateTraining', $event)"
+        @refresh-rolling-summary="emit('refreshRollingSummary')"
+      />
     </div>
 
-    <template v-if="!conversation.isTraining">
+    <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
       <VDivider />
 
       <!-- Khối 2: 4 Tab (AI Assistant / Công việc / Ghi chú nội bộ / Lịch sử) -->
@@ -515,9 +533,12 @@ defineExpose({
               :ai-summary="aiSummary"
               :ai-next-actions="aiNextActions"
               :ai-insights-meta="aiInsightsMeta"
+              :rolling-summary="rollingSummary"
               :marking-seen="markingSeen"
               :ai-insights-refreshing="aiInsightsRefreshing"
+              :rolling-summary-refreshing="rollingSummaryRefreshing"
               @refresh-ai-insights="emit('refreshAiInsights')"
+              @refresh-rolling-summary="emit('refreshRollingSummary')"
               @mark-seen="emit('markSeen')"
             />
           </VWindowItem>

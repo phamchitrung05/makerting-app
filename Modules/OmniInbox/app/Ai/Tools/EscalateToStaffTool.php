@@ -274,7 +274,8 @@ class EscalateToStaffTool implements StudioToolContract
     protected function shouldBlockByContext(AgentExecutionContextContract $context): bool
     {
         return (bool) $context->variable('analysis_only', false) === true
-            || (bool) $context->variable('is_training_room', false) === true;
+            || (bool) $context->variable('is_training_room', false) === true
+            || (bool) $context->variable('is_executive_room', false) === true;
     }
 
     /**

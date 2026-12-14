@@ -81,7 +81,7 @@ class GenerateDirectAiImageTool implements StudioToolContract
     /** INPUT: không. OUTPUT: string mô tả chức năng cho Admin & LLM. */
     public function description(): string
     {
-        return 'Sinh mới 1 ảnh AI từ prompt và lưu thẳng vào thư viện Media (không dùng Visual Style DNA), hỗ trợ chọn tỉ lệ khung hình và ảnh tham chiếu có sẵn từ media.search.';
+        return 'Sinh mới 1 ảnh AI từ prompt và lưu thẳng vào thư viện Media (không dùng Visual Style DNA), hỗ trợ chọn tỉ lệ khung hình và ảnh tham chiếu có sẵn từ studio.query_data (entity="media").';
     }
 
     /** INPUT: không. OUTPUT: string quyền Spatie bắt buộc (`media.manage`). */
@@ -151,7 +151,7 @@ class GenerateDirectAiImageTool implements StudioToolContract
                         ->description('Danh sách thẻ từ khóa gắn cho ảnh.'),
                     'reference_media_id' => $schema->integer()
                         ->min(1)
-                        ->description('ID ảnh mẫu có sẵn trong Media (tìm qua media.search) để AI tham chiếu khi vẽ.'),
+                        ->description('ID ảnh mẫu có sẵn trong Media (tìm qua studio.query_data với entity="media") để AI tham chiếu khi vẽ.'),
                     'provider_key' => $schema->string()
                         ->description('Mã provider tạo ảnh tùy chọn (vd: APIKEY-IMAGE, xpiki, openai; để trống để tự chọn).'),
                     'model_id' => $schema->string()

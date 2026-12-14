@@ -6,7 +6,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Identity\Models\User;
 use Modules\Identity\Registries\PermissionRegistry;
@@ -14,8 +17,6 @@ use Modules\Media\Actions\UploadMediaAssetAction;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Registries\MediaSlotRegistry;
 use Modules\Media\Tests\Concerns\UsesIsolatedMediaDisks;
-use Modules\Product\Ai\Tools\GetProductDetailTool;
-use Modules\Product\Ai\Tools\SearchProductsTool;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 use Modules\Seo\Contracts\SeoMetadataServiceContract;
@@ -142,8 +143,9 @@ class ProductApiTest extends TestCase
         $this->assertArrayHasKey('product', $modules);
 
         $toolRegistry = app(AgentToolRegistryContract::class);
-        $this->assertNotNull($toolRegistry->get(SearchProductsTool::KEY));
-        $this->assertNotNull($toolRegistry->get(GetProductDetailTool::KEY));
+        $this->assertFalse($toolRegistry->has('product.search'));
+        $this->assertFalse($toolRegistry->has('product.get_detail'));
+        $this->assertTrue(app(QueryableEntityRegistryContract::class)->has('product'));
     }
 
     public function test_admin_can_crud_product_with_slug_taxonomy_media_and_seo(): void
@@ -362,11 +364,21 @@ class ProductApiTest extends TestCase
             ->assertJsonPath('data.variants.1.id', $variantAId)
             ->assertJsonPath('data.variants.1.sort_order', 1);
 
-        // AI tool GetProductDetailTool trả danh sách biến thể đang mở bán.
-        $toolRes = json_decode(app(GetProductDetailTool::class)->executeGet(['product_id' => $productId]), true);
+        // Tra cứu biến thể qua studio.query_data (entity = product).
+        $queryTool = app(AgentToolRegistryContract::class)->get(QuerySystemDataTool::KEY);
+        $queryCtx = new AgentExecutionContext(
+            userId: $admin->id,
+            variables: ['allowed_query_entities' => ['product']],
+        );
+        $toolRes = json_decode($queryTool->execute([
+            'entity'   => 'product',
+            'id'       => $productId,
+            'fields'   => ['id', 'has_variants'],
+            'includes' => ['variants'],
+        ], $queryCtx), true);
         $this->assertTrue($toolRes['ok']);
-        $this->assertTrue($toolRes['product']['has_variants']);
-        $this->assertCount(2, $toolRes['product']['variants']);
+        $this->assertTrue($toolRes['items'][0]['has_variants']);
+        $this->assertCount(2, $toolRes['items'][0]['variants']);
 
         // Tắt has_variants -> dọn sạch biến thể của sản phẩm.
         $this->actingAs($admin, 'sanctum')
@@ -398,21 +410,36 @@ class ProductApiTest extends TestCase
             'status' => ProductStatus::Draft->value,
         ]);
 
-        $searchTool = app(SearchProductsTool::class);
-        $searchPayload = json_decode($searchTool->executeSearch(['keyword' => 'Couche']), true);
+        $viewer = $this->admin(['product.view']);
+        $queryTool = app(AgentToolRegistryContract::class)->get(QuerySystemDataTool::KEY);
+        $queryCtx = new AgentExecutionContext(
+            userId: $viewer->id,
+            variables: ['allowed_query_entities' => ['product']],
+        );
+
+        $searchPayload = json_decode($queryTool->execute([
+            'entity'  => 'product',
+            'keyword' => 'Couche',
+        ], $queryCtx), true);
         $this->assertTrue($searchPayload['ok']);
         $this->assertSame(1, $searchPayload['count']);
-        $this->assertSame($activeProduct->id, $searchPayload['items'][0]['product_id']);
+        $this->assertSame($activeProduct->id, $searchPayload['items'][0]['id']);
 
-        $draftSearch = json_decode($searchTool->executeSearch(['keyword' => 'nháp']), true);
+        $draftSearch = json_decode($queryTool->execute([
+            'entity'  => 'product',
+            'keyword' => 'nháp',
+        ], $queryCtx), true);
         $this->assertSame(0, $draftSearch['count']);
 
-        $detailTool = app(GetProductDetailTool::class);
-        $detailBySku = json_decode($detailTool->executeGet(['sku' => 'TG-COUCHE-99']), true);
+        $detailBySku = json_decode($queryTool->execute([
+            'entity' => 'product',
+            'code'   => 'TG-COUCHE-99',
+            'fields' => ['name', 'slug', 'consultation_notes'],
+        ], $queryCtx), true);
         $this->assertTrue($detailBySku['ok']);
-        $this->assertSame('Báo giá tối ưu cho đơn 300 - 1000 túi.', $detailBySku['product']['consultation_notes']);
-        $this->assertSame('tui-giay-couche-can-mo', $detailBySku['product']['slug']);
-        $this->assertSame('Túi Giấy Couche Cán Mờ', $detailBySku['product']['name']);
+        $this->assertSame('Báo giá tối ưu cho đơn 300 - 1000 túi.', $detailBySku['items'][0]['consultation_notes']);
+        $this->assertSame('tui-giay-couche-can-mo', $detailBySku['items'][0]['slug']);
+        $this->assertSame('Túi Giấy Couche Cán Mờ', $detailBySku['items'][0]['name']);
     }
 
     public function test_permissions_are_enforced_on_product_routes(): void

@@ -315,9 +315,25 @@ class InboxChannelController extends Controller
      */
     private function normalizeChannelSettings(array $settings): array
     {
-        if (array_key_exists('ai_persona_name', $settings)) {
-            $personaName = trim((string) ($settings['ai_persona_name'] ?? ''));
-            $settings['ai_persona_name'] = $personaName !== '' ? $personaName : null;
+        foreach (['ai_persona_name', 'ai_agent_preset_key'] as $optionalTextKey) {
+            if (array_key_exists($optionalTextKey, $settings)) {
+                $normalized = trim((string) ($settings[$optionalTextKey] ?? ''));
+                $settings[$optionalTextKey] = $normalized !== '' ? $normalized : null;
+            }
+        }
+
+        if (array_key_exists('is_executive_channel', $settings)) {
+            $settings['is_executive_channel'] = filter_var($settings['is_executive_channel'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (! empty($settings['is_executive_channel'])) {
+            // Kênh Điều hành Nội bộ dùng duy nhất Center Agent, xóa `ai_agent_preset_key` tư vấn.
+            $settings['ai_agent_preset_key'] = null;
+        }
+
+        if (array_key_exists('executive_admin_user_id', $settings)) {
+            $rawId = $settings['executive_admin_user_id'];
+            $settings['executive_admin_user_id'] = is_numeric($rawId) && (int) $rawId > 0 ? (int) $rawId : null;
         }
 
         return $settings;

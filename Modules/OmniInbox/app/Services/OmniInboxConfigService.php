@@ -3,11 +3,13 @@
 namespace Modules\OmniInbox\Services;
 
 use Carbon\CarbonInterface;
+use Closure;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\Config\AiModelTargetResolver;
+use Modules\OmniInbox\Services\Config\ChannelAgentResolver;
 use Modules\OmniInbox\Services\Config\ChannelGroupPolicyResolver;
 use Modules\OmniInbox\Services\Config\PromptPolicyConfigResolver;
 use Modules\OmniInbox\Settings\OmniInboxSettings;
@@ -42,14 +44,18 @@ class OmniInboxConfigService
 
     protected readonly PromptPolicyConfigResolver $promptPolicy;
 
+    protected readonly ChannelAgentResolver $agentResolver;
+
     public function __construct(
         ?ChannelGroupPolicyResolver $groupPolicy = null,
         ?AiModelTargetResolver $modelResolver = null,
         ?PromptPolicyConfigResolver $promptPolicy = null,
+        ?ChannelAgentResolver $agentResolver = null,
     ) {
         $this->groupPolicy = $groupPolicy ?? new ChannelGroupPolicyResolver();
         $this->modelResolver = $modelResolver ?? new AiModelTargetResolver();
         $this->promptPolicy = $promptPolicy ?? new PromptPolicyConfigResolver();
+        $this->agentResolver = $agentResolver ?? new ChannelAgentResolver();
     }
     /**
      * =====================================================================
@@ -169,28 +175,72 @@ class OmniInboxConfigService
     }
 
     /**
-     * CHỨC NĂNG: Lấy số tin nhắn gần nhất đưa vào ngữ cảnh AI (5..50 tin, mặc định 15).
+     * CHỨC NĂNG: Lấy số tin nhắn gần nhất đưa vào ngữ cảnh AI (5..500 tin, mặc định 15).
      * INPUT: không. OUTPUT: int.
      */
     public function maxHistoryMessages(): int
     {
-        return max(5, min(50, (int) ($this->globalDefaults()['max_history_messages'] ?? 15)));
+        return max(5, min(500, (int) ($this->globalDefaults()['max_history_messages'] ?? 15)));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra có bật tính năng Tóm tắt cuốn chiếu dài hạn (Rolling Summary) không.
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function rollingSummaryEnabled(): bool
+    {
+        return (bool) ($this->globalDefaults()['rolling_summary_enabled'] ?? true);
+    }
+
+    /**
+     * CHỨC NĂNG: Số tin nhắn tươi giữ nguyên văn sau khi nén lịch sử cũ vào Rolling Summary (10..60).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function rollingSummaryRecentWindow(): int
+    {
+        return max(10, min(60, (int) ($this->globalDefaults()['rolling_summary_recent_window'] ?? 25)));
+    }
+
+    /**
+     * CHỨC NĂNG: Số tin nhắn trôi ra ngoài cửa sổ tươi cần tích lũy đủ mới chạy 1 lần nén cuốn chiếu (5..50).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function rollingSummaryBatchSize(): int
+    {
+        return max(5, min(50, (int) ($this->globalDefaults()['rolling_summary_batch_size'] ?? 15)));
     }
 
     /**
      * CHỨC NĂNG: Lấy mã AI Agent Preset áp dụng cho kênh (`ai_agent_preset_key` -> global -> fallback).
+     * Tự động kiểm tra Agent còn tồn tại & đang bật (hoặc là preset `omni_inbox` hệ thống),
+     * tránh lỗi nếu Agent nhân bản gắn trước đó đã bị xóa hoặc tạm tắt.
      * INPUT: ?InboxChannel $channel. OUTPUT: string.
      */
     public function agentPresetKey(?InboxChannel $channel = null): string
     {
         $channelPreset = trim((string) ($channel?->setting('ai_agent_preset_key') ?? ''));
-        if ($channelPreset !== '') {
+        if ($channelPreset !== '' && $this->isSelectableChannelAgentCode($channelPreset)) {
             return $channelPreset;
         }
 
         $globalPreset = trim((string) ($this->globalDefaults()['ai_agent_preset_key'] ?? 'omni_inbox.sales_consultant'));
+        if ($globalPreset !== '' && $this->isSelectableChannelAgentCode($globalPreset)) {
+            return $globalPreset;
+        }
 
-        return $globalPreset !== '' ? $globalPreset : 'omni_inbox.sales_consultant';
+        return 'omni_inbox.sales_consultant';
+    }
+
+    /** Kiểm tra mã Agent có hợp lệ & đang khả dụng để gán cho kênh OmniInbox hay không. */
+    public function isSelectableChannelAgentCode(string $code): bool
+    {
+        return $this->agentResolver->isSelectableChannelAgentCode($code);
+    }
+
+    /** Rule validate dùng chung cho FormRequest khi gán `settings_json.ai_agent_preset_key`. */
+    public function validateChannelAgentPresetCode(mixed $value, Closure $fail): void
+    {
+        $this->agentResolver->validateChannelAgentPresetCode($value, $fail);
     }
 
     /**
@@ -441,5 +491,27 @@ class OmniInboxConfigService
     public function visionBulkAlbumGapSeconds(): int
     {
         return max(5, min(120, (int) ($this->globalDefaults()['vision_bulk_album_gap_seconds'] ?? 30)));
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc danh sách UID Zalo của Chủ shop / Quản trị viên được phân quyền trên kênh.
+     *
+     * @return list<string>
+     */
+    public function ownerUids(InboxChannel $channel): array
+    {
+        return $this->agentResolver->ownerUids($channel);
+    }
+
+    /** Kiểm tra kênh có phải Kênh Điều hành Nội bộ (chuyên chạy Center Agent cho Chủ shop) không. */
+    public function isExecutiveChannel(?InboxChannel $channel = null): bool
+    {
+        return $this->agentResolver->isExecutiveChannel($channel);
+    }
+
+    /** Phân giải User Admin đại diện quyền Spatie khi chạy Center Agent trên kênh/hội thoại. */
+    public function executiveAdminUserId(InboxChannel $channel, ?InboxConversation $conversation = null): ?int
+    {
+        return $this->agentResolver->executiveAdminUserId($channel, $conversation);
     }
 }

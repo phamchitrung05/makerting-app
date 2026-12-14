@@ -4,9 +4,11 @@ namespace Modules\OmniInbox\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Identity\Models\User;
 use Modules\OmniInbox\Enums\ChannelAuthType;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
@@ -46,8 +48,10 @@ class InboxOptionsController extends Controller
         if (class_exists(AiAgent::class)) {
             $aiAgents = AiAgent::query()
                 ->active()
+                ->where('module_scope', AiAgent::SCOPE_OMNI_INBOX)
+                ->orderByDesc('is_system')
                 ->orderBy('name')
-                ->get(['id', 'code', 'name', 'module_scope'])
+                ->get(['id', 'code', 'name', 'module_scope', 'is_system'])
                 ->toArray();
         }
         if (class_exists(AgentPresetRegistry::class) && app()->bound(AgentPresetRegistry::class)) {
@@ -60,8 +64,25 @@ class InboxOptionsController extends Controller
                         'code'         => $preset->code(),
                         'name'         => (string) ($def['name'] ?? $preset->code()),
                         'module_scope' => $preset->moduleScope(),
+                        'is_system'    => true,
                     ]);
                 }
+            }
+        }
+
+        $executiveAgent = [
+            'code' => class_exists(CentralAssistantPreset::class) ? CentralAssistantPreset::CODE : 'studio.central_assistant',
+            'name' => 'Trợ lý Điều hành Trung tâm (Center Agent)',
+        ];
+        if (class_exists(AiAgent::class) && class_exists(CentralAssistantPreset::class)) {
+            $execRecord = AiAgent::query()
+                ->where('code', CentralAssistantPreset::CODE)
+                ->first(['code', 'name']);
+            if ($execRecord !== null) {
+                $executiveAgent = [
+                    'code' => $execRecord->code,
+                    'name' => $execRecord->name,
+                ];
             }
         }
 
@@ -97,6 +118,10 @@ class InboxOptionsController extends Controller
             'writing_profiles' => $writingProfiles,
             'visual_styles'    => $visualStyles,
             'ai_agents'        => $aiAgents,
+            'executive_agent'  => $executiveAgent,
+            'admin_users'      => class_exists(User::class)
+                ? User::query()->orderBy('name')->get(['id', 'name', 'email'])->toArray()
+                : [],
             'defaults'         => $this->config->globalDefaults(),
         ], 'Lấy cấu hình OmniInbox thành công');
     }

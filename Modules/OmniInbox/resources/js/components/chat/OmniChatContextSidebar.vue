@@ -57,6 +57,10 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  rollingSummary: {
+    type: Object,
+    default: null,
+  },
   workChecklist: {
     type: Object,
     default: () => ({
@@ -134,6 +138,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  rollingSummaryRefreshing: {
+    type: Boolean,
+    default: false,
+  },
   workChecklistSaving: {
     type: Boolean,
     default: false,
@@ -151,6 +159,7 @@ const emit = defineEmits([
   'saveContact',
   'markSeen',
   'refreshAiInsights',
+  'refreshRollingSummary',
   'toggleWorkStage',
   'addTask',
   'toggleTask',
@@ -317,12 +326,14 @@ watch(
             :ai-summary="aiSummary"
             :ai-next-actions="aiNextActions"
             :ai-insights-meta="aiInsightsMeta"
+            :rolling-summary="rollingSummary"
             :work-checklist="workChecklist"
             :internal-notes="internalNotes"
             :interaction-history="interactionHistory"
             :metrics="metrics"
             :marking-seen="markingSeen"
             :ai-insights-refreshing="aiInsightsRefreshing"
+            :rolling-summary-refreshing="rollingSummaryRefreshing"
             :work-checklist-saving="workChecklistSaving"
             :note-saving="noteSaving"
             @update:customer-status="val => emit('update:customerStatus', val)"
@@ -331,6 +342,7 @@ watch(
             @save-contact="val => emit('saveContact', val)"
             @mark-seen="emit('markSeen')"
             @refresh-ai-insights="emit('refreshAiInsights')"
+            @refresh-rolling-summary="emit('refreshRollingSummary')"
             @toggle-work-stage="val => emit('toggleWorkStage', val)"
             @add-task="val => emit('addTask', val)"
             @toggle-task="val => emit('toggleTask', val)"

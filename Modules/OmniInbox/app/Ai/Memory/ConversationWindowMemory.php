@@ -3,6 +3,7 @@
 namespace Modules\OmniInbox\Ai\Memory;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
@@ -23,8 +24,9 @@ use Modules\OmniInbox\Services\OmniInboxConfigService;
  * lịch sử hội thoại và tóm tắt đính kèm (Sticker / Ảnh / Danh thiếp Zalo / Tệp).
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - resolve(): tải và phân vùng cửa sổ lịch sử tin nhắn kèm metadata thống kê.
- * - formatSection(): dựng mục `## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY` đưa vào prompt AI.
+ * - resolveActiveRollingSummary(): kiểm tra & trả bản tóm tắt cuốn chiếu dài hạn đang hiệu lực.
+ * - resolve(): tải và phân vùng cửa sổ lịch sử tin nhắn kèm metadata thống kê + rolling summary.
+ * - formatSection(): dựng mục `## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY` đưa vào prompt AI (kèm khối Rolling Summary).
  * - formatTranscriptLine(): định dạng 1 dòng lịch sử kèm vai trò trong chat 1-1/nhóm.
  * - summarizeAttachments(): phân loại Sticker, Danh thiếp Zalo, Hình ảnh và Tệp tin.
  *
@@ -41,23 +43,90 @@ class ConversationWindowMemory
     ) {}
 
     /**
-     * CHỨC NĂNG: Tách lịch sử tin nhắn gần đây thành 2 vùng `[ĐÃ XEM TRƯỚC ĐÓ]` và
-     * `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` dựa theo dấu kẹp `staff_last_seen_message_id`.
-     * INPUT: InboxConversation $conversation.
-     * OUTPUT: array{seen: Collection, unseen: Collection, all: Collection, meta: array<string, mixed>}.
+     * CHỨC NĂNG: Trả bản Tóm tắt cuốn chiếu dài hạn (`rolling_summary_json`) đang còn hiệu lực cho hội thoại
+     * (bỏ qua nếu tính năng đang tắt, là Phòng Huấn luyện, hoặc đã bị `/reset` đè trên Phòng Điều hành).
+     * INPUT: InboxConversation $conversation. OUTPUT: ?array<string, mixed>.
      *
-     * @return array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}
+     * @return ?array<string, mixed>
+     */
+    public function resolveActiveRollingSummary(InboxConversation $conversation): ?array
+    {
+        if (! $this->config->rollingSummaryEnabled() || $conversation->isTrainingRoom()) {
+            return null;
+        }
+
+        $rolling = is_array($conversation->rolling_summary_json) ? $conversation->rolling_summary_json : null;
+        if ($rolling === null) {
+            return null;
+        }
+
+        $summaryText = trim((string) ($rolling['summary_text'] ?? ''));
+        $untilId = (int) ($rolling['summarized_until_message_id'] ?? 0);
+        if ($summaryText === '' || $untilId <= 0) {
+            return null;
+        }
+
+        if ($conversation->isExecutiveRoom()) {
+            $resetAfterId = (int) data_get($conversation->context_json, 'executive_reset_after_message_id', 0);
+            if ($resetAfterId > 0 && $untilId <= $resetAfterId) {
+                return null;
+            }
+        }
+
+        return $rolling;
+    }
+
+    /**
+     * CHỨC NĂNG: Tách lịch sử tin nhắn gần đây thành 2 vùng `[ĐÃ XEM TRƯỚC ĐÓ]` và
+     * `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` dựa theo dấu kẹp `staff_last_seen_message_id`,
+     * đồng thời áp dụng Tóm tắt cuốn chiếu dài hạn (nếu có) để cắt ngắn phần lịch sử đã nén.
+     * INPUT: InboxConversation $conversation.
+     * OUTPUT: array{seen: Collection, unseen: Collection, all: Collection, quoted: Collection, rolling_summary: ?array, meta: array<string, mixed>}.
+     *
+     * @return array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, quoted: Collection<int, InboxMessage>, rolling_summary: ?array<string, mixed>, meta: array<string, mixed>}
      */
     public function resolve(InboxConversation $conversation): array
     {
         $historyLimit = $this->config->maxHistoryMessages();
-        $messages = $conversation->messages()
-            ->reorder()
+        $rollingSummary = $this->resolveActiveRollingSummary($conversation);
+        $rollingUntilId = (int) ($rollingSummary['summarized_until_message_id'] ?? 0);
+        // Khi Rolling Summary đang hiệu lực, tự nới trần lấy tin nguyên văn tối thiểu bằng
+        // (recent_window + batch_size) để không bao giờ bị "hụt đoạn giữa" nếu max_history_messages đặt thấp.
+        $effectiveLimit = $rollingUntilId > 0
+            ? max($historyLimit, $this->config->rollingSummaryRecentWindow() + $this->config->rollingSummaryBatchSize())
+            : $historyLimit;
+
+        $messagesQuery = $conversation->messages()->reorder();
+        if ($rollingUntilId > 0) {
+            $messagesQuery->where('id', '>', $rollingUntilId);
+        }
+
+        $messages = $messagesQuery
             ->orderByDesc('id')
-            ->limit($historyLimit)
+            ->limit($effectiveLimit)
             ->get()
             ->reverse()
             ->values();
+
+        // Nạp bổ sung các tin nhắn gốc được Reply/Quote nằm ngoài cửa sổ lịch sử (cùng hội thoại)
+        // để AI không bị "mù" bảng giá/ảnh khi chủ shop hoặc khách trích dẫn tin cũ.
+        $inWindowIds = $messages->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+        $missingReplyIds = $messages->pluck('reply_to_message_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->reject(static fn (int $id): bool => in_array($id, $inWindowIds, true))
+            ->values()
+            ->all();
+
+        $quotedMessages = $missingReplyIds !== []
+            ? InboxMessage::query()
+                ->where('conversation_id', $conversation->id)
+                ->whereIn('id', $missingReplyIds)
+                ->orderBy('id')
+                ->get()
+                ->values()
+            : collect();
 
         $checkpointId = $this->seenWatermark->resolveEffectiveCheckpointId($conversation);
 
@@ -73,18 +142,22 @@ class ConversationWindowMemory
         $lastUnseen = $unseen->last();
 
         return [
-            'seen'   => $seen,
-            'unseen' => $unseen,
-            'all'    => $messages,
-            'meta'   => [
-                'checkpoint_message_id'  => $checkpointId,
-                'window_from_message_id' => $firstUnseen?->id !== null ? (int) $firstUnseen->id : null,
-                'window_to_message_id'   => $lastUnseen?->id !== null ? (int) $lastUnseen->id : null,
-                'window_from_at'         => $firstUnseen?->sent_at?->toIso8601String(),
-                'window_to_at'           => $lastUnseen?->sent_at?->toIso8601String(),
-                'delta_messages_count'   => $unseen->count(),
-                'customer_delta_count'   => $unseen->where('direction', MessageDirection::Inbound->value)->count(),
-                'ai_delta_count'         => $unseen->where('sender_type', MessageSenderType::AiAuto->value)->count(),
+            'seen'            => $seen,
+            'unseen'          => $unseen,
+            'all'             => $messages,
+            'quoted'          => $quotedMessages,
+            'rolling_summary' => $rollingSummary,
+            'meta'            => [
+                'checkpoint_message_id'    => $checkpointId,
+                'window_from_message_id'   => $firstUnseen?->id !== null ? (int) $firstUnseen->id : null,
+                'window_to_message_id'     => $lastUnseen?->id !== null ? (int) $lastUnseen->id : null,
+                'window_from_at'           => $firstUnseen?->sent_at?->toIso8601String(),
+                'window_to_at'             => $lastUnseen?->sent_at?->toIso8601String(),
+                'delta_messages_count'     => $unseen->count(),
+                'customer_delta_count'     => $unseen->where('direction', MessageDirection::Inbound->value)->count(),
+                'ai_delta_count'           => $unseen->where('sender_type', MessageSenderType::AiAuto->value)->count(),
+                'quoted_out_of_window'     => $quotedMessages->count(),
+                'rolling_summary_until_id' => $rollingUntilId > 0 ? $rollingUntilId : null,
             ],
         ];
     }
@@ -104,18 +177,38 @@ class ConversationWindowMemory
     {
         $seenMessages = $windowBundle['seen'];
         $unseenMessages = $windowBundle['unseen'];
+        $quotedMessages = $windowBundle['quoted'] ?? collect();
+        $rollingSummary = is_array($windowBundle['rolling_summary'] ?? null) ? $windowBundle['rolling_summary'] : null;
         $windowMeta = $windowBundle['meta'];
         $isGroup = $conversation->thread_type === 'group';
         $tz = $this->config->displayTimezone();
+        $quotedLookup = $seenMessages->concat($unseenMessages)->concat($quotedMessages)->keyBy('id');
 
         $transcriptLines = ["## 6. LỊCH SỬ TIN NHẮN GẦN ĐÂY (MÚI GIỜ {$tz}, PHÂN VÙNG THEO MỐC ĐÃ XEM CỦA NHÂN VIÊN)"];
-        if ($seenMessages->isEmpty() && $unseenMessages->isEmpty()) {
+        if ($seenMessages->isEmpty() && $unseenMessages->isEmpty() && $rollingSummary === null) {
             $transcriptLines[] = '(Chưa có tin nhắn nào)';
         } else {
+            if ($rollingSummary !== null) {
+                $untilId = (int) ($rollingSummary['summarized_until_message_id'] ?? 0);
+                $compressedCount = (int) ($rollingSummary['summarized_messages_count'] ?? 0);
+                $summaryText = trim((string) ($rollingSummary['summary_text'] ?? ''));
+                if ($summaryText !== '') {
+                    $transcriptLines[] = "### [TÓM TẮT CUỐN CHIẾU DÀI HẠN (Từ đầu đến tin #{$untilId} — Đã nén {$compressedCount} tin cũ)]";
+                    $transcriptLines[] = $summaryText;
+                }
+            }
+
+            if ($quotedMessages->isNotEmpty()) {
+                $transcriptLines[] = '### [TIN GỐC ĐƯỢC TRÍCH DẪN (REPLY/QUOTE) NGOÀI CỬA SỔ]';
+                foreach ($quotedMessages as $qm) {
+                    $transcriptLines[] = $this->formatTranscriptLine($qm, $isGroup, $tz, includeMessageIds: true, quotedLookup: $quotedLookup);
+                }
+            }
+
             if ($seenMessages->isNotEmpty()) {
                 $transcriptLines[] = '### [ĐÃ XEM TRƯỚC ĐÓ] (Ngữ cảnh nền trước dấu kẹp nhân viên)';
                 foreach ($seenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds, $quotedLookup);
                 }
             }
 
@@ -125,7 +218,7 @@ class ConversationWindowMemory
                 $timeSpan = $fromLabel !== '' ? " ({$fromLabel} – {$toLabel})" : '';
                 $transcriptLines[] = "### [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]{$timeSpan} — {$windowMeta['delta_messages_count']} tin mới ({$windowMeta['customer_delta_count']} khách, {$windowMeta['ai_delta_count']} AI Auto)";
                 foreach ($unseenMessages as $m) {
-                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds);
+                    $transcriptLines[] = $this->formatTranscriptLine($m, $isGroup, $tz, $includeMessageIds, $quotedLookup);
                 }
             } else {
                 $seenAtLabel = $conversation->staff_last_seen_at
@@ -147,6 +240,7 @@ class ConversationWindowMemory
         bool $isGroup = false,
         ?string $timezone = null,
         bool $includeMessageIds = false,
+        ?Collection $quotedLookup = null,
     ): string
     {
         $tz = $timezone ?? $this->config->displayTimezone();
@@ -177,7 +271,18 @@ class ConversationWindowMemory
 
         $replyHint = '';
         if ($m->reply_to_message_id) {
-            $replyHint = " (trả lời tin #{$m->reply_to_message_id})";
+            $quotedMsg = $quotedLookup?->get((int) $m->reply_to_message_id);
+            if ($quotedMsg instanceof InboxMessage) {
+                $quotedText = trim((string) $quotedMsg->content);
+                $quotedAtt = $this->summarizeAttachments($quotedMsg);
+                $combinedQuote = trim($quotedText . ($quotedAtt !== '' ? " {$quotedAtt}" : ''));
+                $compactQuote = Str::limit((string) preg_replace('/\s+/u', ' ', $combinedQuote), 140, '...');
+                $replyHint = $compactQuote !== ''
+                    ? " (trả lời tin #{$m->reply_to_message_id}: \"{$compactQuote}\")"
+                    : " (trả lời tin #{$m->reply_to_message_id})";
+            } else {
+                $replyHint = " (trả lời tin #{$m->reply_to_message_id})";
+            }
         }
 
         $header = ($includeMessageIds && $m->id)

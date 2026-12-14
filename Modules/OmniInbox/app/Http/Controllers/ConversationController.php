@@ -233,6 +233,7 @@ class ConversationController extends Controller
                 'writing_profile_id',
                 'visual_style_id',
                 'is_training',
+                'is_executive_room',
             ] as $field) {
                 if (array_key_exists($field, $data)) {
                     $updates[$field] = $data[$field];
@@ -240,9 +241,31 @@ class ConversationController extends Controller
             }
 
             if (array_key_exists('is_training', $data) && (bool) $data['is_training'] === true) {
+                $updates['is_executive_room'] = false;
                 $updates['unread_count'] = 0;
                 $updates['needs_human_attention'] = false;
                 $updates['ai_paused_until'] = null;
+            }
+
+            if (array_key_exists('is_executive_room', $data) && (bool) $data['is_executive_room'] === true) {
+                $updates['is_training'] = false;
+                $updates['unread_count'] = 0;
+                $updates['needs_human_attention'] = false;
+                $updates['ai_paused_until'] = null;
+
+                $contextJson = is_array($conversation->context_json) ? $conversation->context_json : [];
+                if (auth()->id() !== null) {
+                    $contextJson['executive_admin_user_id'] = (int) auth()->id();
+                }
+                $updates['context_json'] = $contextJson;
+            }
+
+            if (array_key_exists('executive_require_mention', $data)) {
+                $contextJson = is_array($updates['context_json'] ?? $conversation->context_json)
+                    ? ($updates['context_json'] ?? $conversation->context_json)
+                    : [];
+                $contextJson['executive_require_mention'] = (bool) $data['executive_require_mention'];
+                $updates['context_json'] = $contextJson;
             }
 
             if (array_key_exists('auto_approve_owner_training', $data)) {
