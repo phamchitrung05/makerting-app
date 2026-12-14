@@ -80,6 +80,7 @@ const emit = defineEmits([
   'switchChannel',
   'connectChannel',
   'openComposerMedia',
+  'openRoomSettings',
 ])
 </script>
 
@@ -125,6 +126,7 @@ const emit = defineEmits([
         @update-status="val => emit('updateStatus', val)"
         @update-ai-mode="val => emit('updateAiMode', val)"
         @switch-channel="id => emit('switchChannel', id)"
+        @open-room-settings="emit('openRoomSettings')"
       />
 
       <AppCardLoader

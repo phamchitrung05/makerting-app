@@ -14,7 +14,6 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import OmniChatRollingSummaryCard from './OmniChatRollingSummaryCard.vue'
 
 defineProps({
   conversation: {
@@ -33,10 +32,6 @@ defineProps({
     type: Object,
     default: null,
   },
-  rollingSummary: {
-    type: Object,
-    default: null,
-  },
   markingSeen: {
     type: Boolean,
     default: false,
@@ -45,13 +40,9 @@ defineProps({
     type: Boolean,
     default: false,
   },
-  rollingSummaryRefreshing: {
-    type: Boolean,
-    default: false,
-  },
 })
 
-const emit = defineEmits(['refreshAiInsights', 'refreshRollingSummary', 'markSeen'])
+const emit = defineEmits(['refreshAiInsights', 'markSeen'])
 
 const STAGE_BADGE_META = {
   collect_customer_info: { label: '1. Lấy thông tin', color: 'info' },
@@ -76,35 +67,11 @@ function categoryBadgeFor(category) {
 
 <template>
   <div>
-    <div class="d-flex justify-space-between align-center gap-2 mb-3">
-      <div class="d-flex align-center gap-2">
-        <VIcon
-          icon="tabler-sparkles"
-          color="primary"
-          size="18"
-        />
-        <span class="text-subtitle-1 font-weight-medium text-high-emphasis">
-          AI Assistant
-        </span>
-      </div>
-
-      <VBtn
-        size="x-small"
-        color="primary"
-        variant="tonal"
-        prepend-icon="tabler-refresh"
-        :loading="aiInsightsRefreshing"
-        @click="emit('refreshAiInsights')"
+    <div class="d-flex flex-wrap align-center justify-space-between gap-2 pa-2 rounded border omni-soft-panel mb-4">
+      <div
+        v-if="conversation.unseenSinceCheckpointCount > 0 || conversation.staffLastSeenTimeLabel || aiInsightsMeta?.windowRange"
+        class="d-flex flex-wrap align-center gap-1"
       >
-        Phân tích lại
-      </VBtn>
-    </div>
-
-    <div
-      v-if="conversation.unseenSinceCheckpointCount > 0 || conversation.staffLastSeenTimeLabel || aiInsightsMeta?.windowRange"
-      class="d-flex flex-wrap align-center justify-space-between gap-2 pa-2 rounded border omni-soft-panel mb-4"
-    >
-      <div class="d-flex flex-wrap align-center gap-1">
         <VChip
           v-if="conversation.unseenSinceCheckpointCount > 0"
           size="x-small"
@@ -138,17 +105,29 @@ function categoryBadgeFor(category) {
         </VChip>
       </div>
 
-      <VBtn
-        v-if="conversation.unseenSinceCheckpointCount > 0"
-        size="x-small"
-        variant="tonal"
-        color="primary"
-        prepend-icon="tabler-check"
-        :loading="markingSeen"
-        @click="emit('markSeen')"
-      >
-        Đánh dấu đã xem
-      </VBtn>
+      <div class="d-flex flex-wrap align-center gap-1 ms-auto">
+        <VBtn
+          v-if="conversation.unseenSinceCheckpointCount > 0"
+          size="x-small"
+          variant="tonal"
+          color="primary"
+          prepend-icon="tabler-check"
+          :loading="markingSeen"
+          @click="emit('markSeen')"
+        >
+          Đánh dấu đã xem
+        </VBtn>
+        <VBtn
+          size="x-small"
+          color="primary"
+          variant="tonal"
+          prepend-icon="tabler-refresh"
+          :loading="aiInsightsRefreshing"
+          @click="emit('refreshAiInsights')"
+        >
+          Phân tích lại
+        </VBtn>
+      </div>
     </div>
 
     <div class="mb-4">
@@ -172,13 +151,6 @@ function categoryBadgeFor(category) {
         {{ aiSummary }}
       </div>
     </div>
-
-    <OmniChatRollingSummaryCard
-      :rolling-summary="rollingSummary"
-      :refreshing="rollingSummaryRefreshing"
-      class="mb-4"
-      @refresh="emit('refreshRollingSummary')"
-    />
 
     <div>
       <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-2">

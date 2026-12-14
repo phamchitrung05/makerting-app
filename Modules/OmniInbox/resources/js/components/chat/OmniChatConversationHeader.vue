@@ -25,7 +25,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['updateStatus', 'updateAiMode', 'switchChannel'])
+const emit = defineEmits(['updateStatus', 'updateAiMode', 'switchChannel', 'openRoomSettings'])
 
 const nowMs = ref(Date.now())
 let countdownTimer = null
@@ -173,8 +173,16 @@ function onSwitchChannel(channelThread, currentId) {
               variant="flat"
               label
               prepend-icon="tabler-shield-lock"
+              class="cursor-pointer"
+              @click="emit('openRoomSettings')"
             >
               Center Agent
+              <VTooltip
+                activator="parent"
+                location="bottom"
+              >
+                Bấm để cấu hình Phòng Điều hành
+              </VTooltip>
             </VChip>
             <VChip
               v-else-if="conversation.isTraining"
@@ -183,8 +191,16 @@ function onSwitchChannel(channelThread, currentId) {
               variant="flat"
               label
               prepend-icon="tabler-school"
+              class="cursor-pointer"
+              @click="emit('openRoomSettings')"
             >
               Phòng Train AI
+              <VTooltip
+                activator="parent"
+                location="bottom"
+              >
+                Bấm để mở Cài đặt &amp; Bảng lệnh Phòng Train
+              </VTooltip>
             </VChip>
             <VChip
               v-else-if="conversation.isGroup"
@@ -262,6 +278,24 @@ function onSwitchChannel(channelThread, currentId) {
             </VListItem>
           </VList>
         </VMenu>
+
+        <IconBtn
+          size="small"
+          :color="conversation.isExecutiveRoom ? 'warning' : (conversation.isTraining ? 'primary' : 'default')"
+          aria-label="Cài đặt phòng AI"
+          @click="emit('openRoomSettings')"
+        >
+          <VIcon
+            icon="tabler-adjustments-horizontal"
+            size="18"
+          />
+          <VTooltip
+            activator="parent"
+            location="bottom"
+          >
+            Cài đặt phòng (Train AI &amp; Điều hành)
+          </VTooltip>
+        </IconBtn>
 
         <IconBtn
           size="small"

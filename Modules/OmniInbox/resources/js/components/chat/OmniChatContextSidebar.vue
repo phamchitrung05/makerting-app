@@ -31,6 +31,7 @@ import OmniChatContextInfoTab from '../tabs/OmniChatContextInfoTab.vue'
 import OmniChatContextLearningTab from '../tabs/OmniChatContextLearningTab.vue'
 import OmniChatContextMediaTab from '../tabs/OmniChatContextMediaTab.vue'
 import OmniChatContextMembersTab from '../tabs/OmniChatContextMembersTab.vue'
+import OmniChatContextRollingMemoryTab from '../tabs/OmniChatContextRollingMemoryTab.vue'
 
 const props = defineProps({
   conversation: {
@@ -154,7 +155,7 @@ const props = defineProps({
 
 const emit = defineEmits([
   'update:customerStatus',
-  'updateTraining',
+  'openRoomSettings',
   'addTag',
   'saveContact',
   'markSeen',
@@ -185,6 +186,7 @@ const infoTabRef = ref(null)
 const mediaTabRef = ref(null)
 const learningTabRef = ref(null)
 const membersTabRef = ref(null)
+const memoryTabRef = ref(null)
 
 const {
   mediaOriginFilter,
@@ -224,6 +226,7 @@ watch(
     mediaTabRef.value?.updateScroll?.()
     learningTabRef.value?.updateScroll?.()
     membersTabRef.value?.updateScroll?.()
+    memoryTabRef.value?.updateScroll?.()
   },
 )
 </script>
@@ -235,7 +238,7 @@ watch(
     class="omni-chat-col d-flex flex-column"
   >
     <template v-if="conversation">
-      <!-- Các Tab cố định ở đầu cột phải: Thông tin | Media | AI Học | Thành viên (nhóm) -->
+      <!-- Các Tab cố định ở đầu cột phải: Thông tin | Media | AI Học | Thành viên (nhóm) | Trí nhớ -->
       <VTabs
         v-model="rightMainTab"
         color="primary"
@@ -307,6 +310,24 @@ watch(
             {{ groupMembers.total || groupMembers.members.length }}
           </VChip>
         </VTab>
+        <VTab value="memory">
+          <VIcon
+            icon="tabler-layers-intersect"
+            size="18"
+            class="me-2"
+          />
+          Trí nhớ
+          <VChip
+            v-if="Number(rollingSummary?.summarized_messages_count || 0) > 0"
+            size="x-small"
+            :color="rightMainTab === 'memory' ? 'primary' : 'secondary'"
+            variant="tonal"
+            label
+            class="ms-2"
+          >
+            {{ rollingSummary.summarized_messages_count }}
+          </VChip>
+        </VTab>
       </VTabs>
 
       <VWindow
@@ -326,23 +347,20 @@ watch(
             :ai-summary="aiSummary"
             :ai-next-actions="aiNextActions"
             :ai-insights-meta="aiInsightsMeta"
-            :rolling-summary="rollingSummary"
             :work-checklist="workChecklist"
             :internal-notes="internalNotes"
             :interaction-history="interactionHistory"
             :metrics="metrics"
             :marking-seen="markingSeen"
             :ai-insights-refreshing="aiInsightsRefreshing"
-            :rolling-summary-refreshing="rollingSummaryRefreshing"
             :work-checklist-saving="workChecklistSaving"
             :note-saving="noteSaving"
             @update:customer-status="val => emit('update:customerStatus', val)"
-            @update-training="val => emit('updateTraining', val)"
+            @open-room-settings="emit('openRoomSettings')"
             @add-tag="val => emit('addTag', val)"
             @save-contact="val => emit('saveContact', val)"
             @mark-seen="emit('markSeen')"
             @refresh-ai-insights="emit('refreshAiInsights')"
-            @refresh-rolling-summary="emit('refreshRollingSummary')"
             @toggle-work-stage="val => emit('toggleWorkStage', val)"
             @add-task="val => emit('addTask', val)"
             @toggle-task="val => emit('toggleTask', val)"
@@ -403,6 +421,18 @@ watch(
             :group-members="groupMembers"
             :loading="groupMembersLoading"
             @refresh="emit('refreshMembers')"
+          />
+        </VWindowItem>
+
+        <VWindowItem
+          value="memory"
+          class="omni-right-window-item"
+        >
+          <OmniChatContextRollingMemoryTab
+            ref="memoryTabRef"
+            :rolling-summary="rollingSummary"
+            :refreshing="rollingSummaryRefreshing"
+            @refresh="emit('refreshRollingSummary')"
           />
         </VWindowItem>
       </VWindow>

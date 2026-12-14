@@ -30,11 +30,15 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  defaultExpanded: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['refresh'])
 
-const expanded = ref(false)
+const expanded = ref(props.defaultExpanded)
 
 const summaryText = computed(() => String(props.rollingSummary?.summary_text || '').trim())
 const hasSummary = computed(() => summaryText.value.length > 0)
@@ -110,13 +114,13 @@ const isLongText = computed(() => summaryText.value.length > 320 || summaryText.
 
       <div
         class="text-caption text-medium-emphasis omni-rolling-summary-body"
-        :class="{ 'omni-rolling-summary-clamped': isLongText && !expanded }"
+        :class="{ 'omni-rolling-summary-clamped': !defaultExpanded && isLongText && !expanded }"
       >
         {{ summaryText }}
       </div>
 
       <div
-        v-if="isLongText"
+        v-if="!defaultExpanded && isLongText"
         class="d-flex justify-end mt-1"
       >
         <VBtn

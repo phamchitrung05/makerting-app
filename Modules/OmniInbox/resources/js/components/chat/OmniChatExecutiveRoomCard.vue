@@ -5,34 +5,23 @@
   `OmniChatContextInfoTab.vue`.
   =====================================================================
 
-  Hiển thị công tắc bật/tắt Phòng Điều hành Trung tâm, tùy chọn chỉ trả
-  lời khi `@tag Bot / Reply AI` trong nhóm và thẻ Trí nhớ cuốn chiếu
-  (`OmniChatRollingSummaryCard`).
+  Hiển thị công tắc bật/tắt Phòng Điều hành Trung tâm và tùy chọn chỉ trả
+  lời khi `@tag Bot / Reply AI` trong nhóm.
 
   INPUT/OUTPUT CỦA COMPONENT:
-  - INPUT : `conversation`, `rollingSummary`, `rollingSummaryRefreshing`.
-  - OUTPUT: Emit `updateTraining` ({ isExecutiveRoom } | { executiveRequireMention }), `refreshRollingSummary`.
+  - INPUT : `conversation`.
+  - OUTPUT: Emit `updateTraining` ({ isExecutiveRoom } | { executiveRequireMention }).
   =====================================================================
 -->
 <script setup>
-import OmniChatRollingSummaryCard from './OmniChatRollingSummaryCard.vue'
-
 defineProps({
   conversation: {
     type: Object,
     required: true,
   },
-  rollingSummary: {
-    type: Object,
-    default: null,
-  },
-  rollingSummaryRefreshing: {
-    type: Boolean,
-    default: false,
-  },
 })
 
-const emit = defineEmits(['updateTraining', 'refreshRollingSummary'])
+const emit = defineEmits(['updateTraining'])
 
 function toggleExecutiveRoom(val) {
   emit('updateTraining', { isExecutiveRoom: Boolean(val) })
@@ -44,7 +33,7 @@ function toggleExecutiveRequireMention(val) {
 </script>
 
 <template>
-  <div class="pa-3 rounded-lg border bg-var-theme-surface mt-3">
+  <div class="pa-3 rounded-lg border bg-var-theme-surface">
     <div class="d-flex align-center justify-space-between gap-2">
       <div class="d-flex align-center gap-2">
         <VIcon
@@ -89,14 +78,6 @@ function toggleExecutiveRequireMention(val) {
           @update:model-value="toggleExecutiveRequireMention"
         />
       </div>
-
-      <OmniChatRollingSummaryCard
-        v-if="!conversation.isTraining"
-        :rolling-summary="rollingSummary"
-        :refreshing="rollingSummaryRefreshing"
-        class="mt-3"
-        @refresh="emit('refreshRollingSummary')"
-      />
     </template>
   </div>
 </template>

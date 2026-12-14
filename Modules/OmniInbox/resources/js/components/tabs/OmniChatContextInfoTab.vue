@@ -18,9 +18,7 @@
 import { nextTick, reactive, ref, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import OmniChatAiInsightsPanel from '../chat/OmniChatAiInsightsPanel.vue'
-import OmniChatExecutiveRoomCard from '../chat/OmniChatExecutiveRoomCard.vue'
 import OmniChatInternalNotesPanel from '../chat/OmniChatInternalNotesPanel.vue'
-import OmniChatTrainingRoomCard from '../chat/OmniChatTrainingRoomCard.vue'
 import OmniChatWorkChecklistPanel from '../chat/OmniChatWorkChecklistPanel.vue'
 
 const props = defineProps({
@@ -45,10 +43,6 @@ const props = defineProps({
     default: () => [],
   },
   aiInsightsMeta: {
-    type: Object,
-    default: null,
-  },
-  rollingSummary: {
     type: Object,
     default: null,
   },
@@ -81,10 +75,6 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  rollingSummaryRefreshing: {
-    type: Boolean,
-    default: false,
-  },
   workChecklistSaving: {
     type: Boolean,
     default: false,
@@ -97,12 +87,11 @@ const props = defineProps({
 
 const emit = defineEmits([
   'update:customerStatus',
-  'updateTraining',
+  'openRoomSettings',
   'addTag',
   'saveContact',
   'markSeen',
   'refreshAiInsights',
-  'refreshRollingSummary',
   'toggleWorkStage',
   'addTask',
   'toggleTask',
@@ -218,7 +207,7 @@ defineExpose({
     :options="{ wheelPropagation: false, suppressScrollX: true }"
     class="omni-chat-scroll-full"
   >
-    <!-- Khối 1: Thông tin khách hàng & Phòng Train AI -->
+    <!-- Khối 1: Thông tin khách hàng (hoặc thẻ tóm tắt chế độ phòng đang bật) -->
     <div class="pa-5">
       <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
         <div class="d-flex justify-space-between align-center mb-4">
@@ -462,18 +451,41 @@ defineExpose({
         </VRow>
       </template>
 
-      <OmniChatTrainingRoomCard
-        :conversation="conversation"
-        @update-training="emit('updateTraining', $event)"
-      />
+      <div
+        v-else
+        class="pa-4 rounded-lg border bg-var-theme-surface d-flex flex-column gap-3"
+      >
+        <div class="d-flex align-center gap-2">
+          <VIcon
+            :icon="conversation.isExecutiveRoom ? 'tabler-shield-lock' : 'tabler-school'"
+            :color="conversation.isExecutiveRoom ? 'warning' : 'primary'"
+            size="20"
+          />
+          <span class="text-subtitle-2 font-weight-semibold text-high-emphasis">
+            {{ conversation.isExecutiveRoom ? 'Đang bật chế độ Phòng Điều hành' : 'Đang bật chế độ Phòng Train AI' }}
+          </span>
+        </div>
 
-      <OmniChatExecutiveRoomCard
-        :conversation="conversation"
-        :rolling-summary="rollingSummary"
-        :rolling-summary-refreshing="rollingSummaryRefreshing"
-        @update-training="emit('updateTraining', $event)"
-        @refresh-rolling-summary="emit('refreshRollingSummary')"
-      />
+        <div class="text-body-2 text-medium-emphasis">
+          {{
+            conversation.isExecutiveRoom
+              ? 'Hội thoại này được tách riêng để Chủ shop hỏi báo cáo điều hành Center Agent (đã ẩn CRM & công việc khách hàng).'
+              : 'Hội thoại này được cô lập làm Phòng Train AI (đã ẩn CRM, tags, chỉ số & 4 tab công việc khách hàng).'
+          }}
+        </div>
+
+        <div>
+          <VBtn
+            size="small"
+            variant="tonal"
+            :color="conversation.isExecutiveRoom ? 'warning' : 'primary'"
+            prepend-icon="tabler-adjustments-horizontal"
+            @click="emit('openRoomSettings')"
+          >
+            Mở Cài đặt phòng &amp; Bảng lệnh
+          </VBtn>
+        </div>
+      </div>
     </div>
 
     <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
@@ -533,12 +545,9 @@ defineExpose({
               :ai-summary="aiSummary"
               :ai-next-actions="aiNextActions"
               :ai-insights-meta="aiInsightsMeta"
-              :rolling-summary="rollingSummary"
               :marking-seen="markingSeen"
               :ai-insights-refreshing="aiInsightsRefreshing"
-              :rolling-summary-refreshing="rollingSummaryRefreshing"
               @refresh-ai-insights="emit('refreshAiInsights')"
-              @refresh-rolling-summary="emit('refreshRollingSummary')"
               @mark-seen="emit('markSeen')"
             />
           </VWindowItem>

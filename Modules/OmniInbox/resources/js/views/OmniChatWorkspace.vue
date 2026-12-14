@@ -19,17 +19,19 @@
   =====================================================================
 -->
 <script setup>
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import OmniChatContextSidebar from '../components/chat/OmniChatContextSidebar.vue'
 import OmniChatConversation from '../components/chat/OmniChatConversation.vue'
 import OmniChatThreadList from '../components/chat/OmniChatThreadList.vue'
+import OmniChatRoomSettingsDialog from '../components/dialogs/OmniChatRoomSettingsDialog.vue'
 import { useOmniChatWorkspace } from '../composables/useOmniChatWorkspace'
 import {
   CHAT_QUICK_REPLIES,
 } from '../data/omniChatStaticData'
 
 const mediaPickerRef = ref(null)
+const roomSettingsOpen = shallowRef(false)
 
 const {
   store,
@@ -151,6 +153,7 @@ const {
             @switch-channel="selectConversation"
             @connect-channel="goToChannels"
             @open-composer-media="openMediaPicker('send')"
+            @open-room-settings="roomSettingsOpen = true"
           />
 
           <OmniChatContextSidebar
@@ -183,7 +186,7 @@ const {
             :work-checklist-saving="store.workChecklistSaving"
             :note-saving="store.noteSaving"
             @update:customer-status="updateCustomerStatus"
-            @update-training="updateTrainingSettings"
+            @open-room-settings="roomSettingsOpen = true"
             @add-tag="addCustomerTag"
             @save-contact="saveCustomerContact"
             @mark-seen="markActiveConversationSeen"
@@ -218,6 +221,12 @@ const {
       :allowed-kinds="['image']"
       :title="mediaPickerMode === 'send' ? 'Chọn ảnh gửi cho khách hàng' : 'Chọn hoặc tạo ảnh cho hội thoại'"
       @select="onMediaPickerSelected"
+    />
+
+    <OmniChatRoomSettingsDialog
+      v-model="roomSettingsOpen"
+      :conversation="selectedConv"
+      @update-training="updateTrainingSettings"
     />
   </VLayout>
 </template>
