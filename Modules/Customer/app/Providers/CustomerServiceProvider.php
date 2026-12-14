@@ -3,6 +3,7 @@
 namespace Modules\Customer\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Customer\Register\RegisterAiStudio;
 use Modules\Customer\Register\RegisterCore;
 use Modules\Customer\Register\RegisterMedia;
 use Modules\Customer\Services\CustomerService;
@@ -56,6 +57,7 @@ class CustomerServiceProvider extends ModuleServiceProvider
     protected array $registrars = [
         RegisterCore::class,
         RegisterMedia::class,
+        RegisterAiStudio::class,
     ];
 
     /**

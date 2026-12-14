@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\JsonSchema\Types\NumberType;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Modules\AiAgentStudio\Agents\DynamicJsonSchemaBuilder;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentSkill;
@@ -18,6 +19,7 @@ use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Identity\Models\User;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
@@ -127,18 +129,15 @@ class VisualStyleAgentStructureTest extends TestCase
         /** @var AgentToolRegistryContract $toolRegistry */
         $toolRegistry = app(AgentToolRegistryContract::class);
 
-        foreach ([
-            'visual_style.list_active' => 'visual.style.view',
-            'visual_style.get_dna' => 'visual.style.view',
-        ] as $key => $permission) {
-            $this->assertTrue($toolRegistry->has($key), "Thiếu tool {$key}");
-            $tool = $toolRegistry->get($key);
-            $this->assertSame('visualstyle', $tool->module());
-            $this->assertSame($permission, $tool->requiredPermission());
-        }
-
+        $this->assertFalse($toolRegistry->has('visual_style.list_active'));
+        $this->assertFalse($toolRegistry->has('visual_style.get_dna'));
         $this->assertFalse($toolRegistry->has('visual_style.preview_prompt'));
         $this->assertFalse($toolRegistry->has('visual_style.generate_image'));
+
+        /** @var QueryableEntityRegistryContract $entityRegistry */
+        $entityRegistry = app(QueryableEntityRegistryContract::class);
+        $this->assertTrue($entityRegistry->has('visual_style'));
+        $this->assertSame('visual.style.view', $entityRegistry->get('visual_style')?->requiredPermission());
 
         /** @var AgentSkillRegistryContract $skillRegistry */
         $skillRegistry = app(AgentSkillRegistryContract::class);
@@ -196,7 +195,10 @@ class VisualStyleAgentStructureTest extends TestCase
 
         $artDirector = AiAgent::query()->where('code', VisualStyleArtDirectorPreset::CODE)->firstOrFail();
         $this->assertContains(LandscapePhotographySkill::CODE, $artDirector->enabledSkills());
+        $this->assertContains(QuerySystemDataTool::KEY, $artDirector->enabledTools());
         $this->assertContains('media.generate_image', $artDirector->enabledTools());
+        $this->assertContains('visual_style', $artDirector->allowedQueryEntities());
+        $this->assertContains('media', $artDirector->allowedQueryEntities());
         $this->assertNotContains('visual_style.generate_image', $artDirector->enabledTools());
         $this->assertNotContains('visual_style.preview_prompt', $artDirector->enabledTools());
         $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', LandscapePhotographySkill::CODE)->first());
@@ -248,33 +250,46 @@ class VisualStyleAgentStructureTest extends TestCase
         $registry = app(AgentToolRegistryContract::class);
 
         $noPermUser = $this->makeUser([]);
-        $noPermCtx = new AgentExecutionContext(userId: $noPermUser->id);
-        $deniedWrapper = new AuthorizedSdkToolWrapper($registry->get('visual_style.list_active'), $noPermCtx, new ToolTraceCollector());
-        $denied = json_decode((string) $deniedWrapper->handle(new ToolRequest([])), true);
+        $noPermCtx = new AgentExecutionContext(
+            userId: $noPermUser->id,
+            variables: ['allowed_query_entities' => ['visual_style']],
+        );
+        $deniedWrapper = new AuthorizedSdkToolWrapper($registry->get(QuerySystemDataTool::KEY), $noPermCtx, new ToolTraceCollector());
+        $denied = json_decode((string) $deniedWrapper->handle(new ToolRequest(['entity' => 'visual_style'])), true);
         $this->assertFalse($denied['ok']);
         $this->assertSame('permission_denied', $denied['error']);
 
         $viewer = $this->makeUser(['visual.style.view']);
-        $viewerCtx = new AgentExecutionContext(userId: $viewer->id);
+        $viewerCtx = new AgentExecutionContext(
+            userId: $viewer->id,
+            variables: ['allowed_query_entities' => ['visual_style', 'media']],
+        );
 
-        // Kiểm chứng mọi tool của VisualStyle & Media dựng được JSON Schema an toàn qua SDK wrapper.
+        // Kiểm chứng mọi tool khả dụng của Art Director dựng được JSON Schema an toàn qua SDK wrapper.
         $schemaFactory = new JsonSchemaTypeFactory();
-        foreach (['visual_style.list_active', 'visual_style.get_dna', 'media.search', 'media.generate_image'] as $toolKey) {
+        foreach ([QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
             $wrapper = new AuthorizedSdkToolWrapper($registry->get($toolKey), $viewerCtx, new ToolTraceCollector());
             $this->assertIsArray($wrapper->schema($schemaFactory));
         }
 
-        $listWrapper = new AuthorizedSdkToolWrapper($registry->get('visual_style.list_active'), $viewerCtx, new ToolTraceCollector());
-        $listed = json_decode((string) $listWrapper->handle(new ToolRequest(['keyword' => 'Coffee'])), true);
+        $queryWrapper = new AuthorizedSdkToolWrapper($registry->get(QuerySystemDataTool::KEY), $viewerCtx, new ToolTraceCollector());
+        $listed = json_decode((string) $queryWrapper->handle(new ToolRequest([
+            'entity' => 'visual_style',
+            'keyword' => 'Coffee',
+            'includes' => ['shots'],
+        ])), true);
         $this->assertTrue($listed['ok']);
         $this->assertSame(1, $listed['count']);
-        $this->assertSame($activeStyle->id, $listed['items'][0]['visual_style_id']);
+        $this->assertSame($activeStyle->id, $listed['items'][0]['id']);
         $this->assertSame('hero', $listed['items'][0]['shots'][0]['code']);
 
-        $dnaWrapper = new AuthorizedSdkToolWrapper($registry->get('visual_style.get_dna'), $viewerCtx, new ToolTraceCollector());
-        $dnaOut = json_decode((string) $dnaWrapper->handle(new ToolRequest(['visual_style_id' => $activeStyle->id])), true);
+        $dnaOut = json_decode((string) $queryWrapper->handle(new ToolRequest([
+            'entity' => 'visual_style',
+            'id' => $activeStyle->id,
+            'fields' => ['id', 'dna', 'negative_prompt'],
+        ])), true);
         $this->assertTrue($dnaOut['ok']);
-        $this->assertSame('photograph', $dnaOut['visual_style']['dna']['camera']['shot_medium']);
-        $this->assertSame('blurry, watermark', $dnaOut['visual_style']['negative_prompt']);
+        $this->assertSame('photograph', $dnaOut['items'][0]['dna']['camera']['shot_medium']);
+        $this->assertSame('blurry, watermark', $dnaOut['items'][0]['negative_prompt']);
     }
 }

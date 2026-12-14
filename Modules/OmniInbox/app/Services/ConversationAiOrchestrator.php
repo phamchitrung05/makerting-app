@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Services;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Support\Testing\Fakes\QueueFake;
@@ -465,6 +466,20 @@ class ConversationAiOrchestrator
         // Không tự gửi tin (rơi về nháp hoặc rỗng) -> dừng giữ nhịp typing_on ngay lập tức.
         $this->stopContinuousTyping($channel, $conversation, $driver, $typingState, sendTypingOff: true);
 
+        if (($parsed['malformed_json_blocked'] ?? false) === true && $replyText === '' && $attachments === []) {
+            if ($insightsUpdates !== []) {
+                $conversation->forceFill($insightsUpdates)->save();
+            }
+
+            return [
+                'status'       => 'skipped',
+                'reason'       => 'malformed_structured_output',
+                'execution_id' => $result->executionId,
+                'ai_run_id'    => $result->aiRunId,
+                'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
+            ];
+        }
+
         $draftMeta = [
             'generated_at'         => now()->toIso8601String(),
             'agent_code'           => $result->agentCode,
@@ -639,11 +654,12 @@ class ConversationAiOrchestrator
     }
 
     /**
-     * CHỨC NĂNG: Giải mã đầu ra Structured Output từ Agent (có fallback JSON trong text hoặc text thuần).
+     * CHỨC NĂNG: Giải mã đầu ra Structured Output từ Agent (có phục hồi `reply_text` khi JSON cụt đuôi
+     * và chốt chặn tuyệt đối không để rò rỉ chuỗi JSON nội bộ ra tin nhắn/nháp).
      * INPUT: AgentRunResultDto $result, bool $analysisOnly.
-     * OUTPUT: array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array<string, string>>, structured: bool}.
+     * OUTPUT: array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array<string, string>>, structured: bool, malformed_json_blocked: bool}.
      *
-     * @return array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool}
+     * @return array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
      */
     protected function parseAgentOutput(AgentRunResultDto $result, bool $analysisOnly): array
     {
@@ -652,18 +668,39 @@ class ConversationAiOrchestrator
             : $this->tryDecodeJsonText($result->text);
 
         if (! is_array($data)) {
+            if ($this->looksLikeStructuredPayload($result->text)) {
+                return $this->recoverFromMalformedStructuredJson($result, $analysisOnly);
+            }
+
             return [
-                'reply_text'    => $analysisOnly ? '' : trim($result->text),
-                'summary'       => $analysisOnly ? trim($result->text) : '',
-                'stage_updates' => [],
-                'next_actions'  => [],
-                'structured'    => false,
+                'reply_text'             => $analysisOnly ? '' : trim($result->text),
+                'summary'                => $analysisOnly ? trim($result->text) : '',
+                'stage_updates'          => [],
+                'next_actions'           => [],
+                'structured'             => false,
+                'malformed_json_blocked' => false,
             ];
         }
 
         $replyText = trim((string) ($data['reply_text'] ?? ''));
-        if (! $analysisOnly && $replyText === '' && ! array_key_exists('reply_text', $data)) {
+        if (
+            ! $analysisOnly
+            && $replyText === ''
+            && ! array_key_exists('reply_text', $data)
+            && ! $this->looksLikeStructuredPayload($result->text)
+        ) {
             $replyText = trim($result->text);
+        }
+
+        // Chốt chặn bổ sung: nếu chính giá trị `reply_text` lại bọc thêm chuỗi JSON schema nội bộ thì bóc tiếp hoặc chặn.
+        if (! $analysisOnly && $replyText !== '' && $this->looksLikeStructuredPayload($replyText)) {
+            $nested = $this->tryDecodeJsonText($replyText);
+            if (is_array($nested) && isset($nested['reply_text']) && is_string($nested['reply_text'])) {
+                $replyText = trim($nested['reply_text']);
+            } else {
+                $recovered = $this->extractJsonStringField($replyText, 'reply_text');
+                $replyText = $recovered !== null ? trim($recovered) : '';
+            }
         }
 
         $summary = trim((string) ($data['summary'] ?? ''));
@@ -729,12 +766,99 @@ class ConversationAiOrchestrator
         }
 
         return [
-            'reply_text'    => $analysisOnly ? '' : $replyText,
-            'summary'       => $summary,
-            'stage_updates' => $stageUpdates,
-            'next_actions'  => $nextActions,
-            'structured'    => true,
+            'reply_text'             => $analysisOnly ? '' : $replyText,
+            'summary'                => $summary,
+            'stage_updates'          => $stageUpdates,
+            'next_actions'           => $nextActions,
+            'structured'             => true,
+            'malformed_json_blocked' => false,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Nhận diện văn bản mang dấu hiệu payload JSON Structured Output nội bộ
+     * (bắt đầu bằng `{`, bọc ` ```json `, hoặc chứa các khóa schema `reply_text`/`next_actions`/`stage_updates`).
+     * INPUT: string $text. OUTPUT: bool.
+     */
+    protected function looksLikeStructuredPayload(string $text): bool
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '') {
+            return false;
+        }
+
+        if (str_starts_with($trimmed, '{') || preg_match('/^```(?:json)?\s*\{/i', $trimmed) === 1) {
+            return true;
+        }
+
+        if (preg_match('/```(?:json)?\s*\{/i', $trimmed) === 1) {
+            return true;
+        }
+
+        return preg_match('/"(?:reply_text|next_actions|stage_updates)"\s*:/u', $trimmed) === 1;
+    }
+
+    /**
+     * CHỨC NĂNG: Phục hồi an toàn `reply_text` và `summary` khi LLM/proxy trả JSON lỗi cú pháp hoặc cụt đuôi;
+     * tuyệt đối không fallback trả nguyên chuỗi JSON thô ra ngoài nếu không trích được câu trả lời sạch.
+     * INPUT: AgentRunResultDto $result, bool $analysisOnly.
+     * OUTPUT: array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}.
+     * SIDE EFFECT: ghi `Log::warning` khi phát hiện JSON hỏng từ LLM/proxy.
+     *
+     * @return array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
+     */
+    protected function recoverFromMalformedStructuredJson(AgentRunResultDto $result, bool $analysisOnly): array
+    {
+        $raw = trim($result->text);
+        $recoveredReply = $this->extractJsonStringField($raw, 'reply_text');
+        $recoveredSummary = $this->extractJsonStringField($raw, 'summary');
+
+        // Nếu model viết lời trả lời thuần ở đầu rồi kẹp block ```json bị cụt ở cuối mà chưa trích được reply_text.
+        if (($recoveredReply === null || trim($recoveredReply) === '') && preg_match('/^(.*?)\s*```(?:json)?\s*\{/si', $raw, $leadMatch) === 1) {
+            $leadingProse = trim((string) ($leadMatch[1] ?? ''));
+            if ($leadingProse !== '' && ! $this->looksLikeStructuredPayload($leadingProse)) {
+                $recoveredReply = $leadingProse;
+            }
+        }
+
+        $cleanReply = $analysisOnly ? '' : trim((string) ($recoveredReply ?? ''));
+        $cleanSummary = trim((string) ($recoveredSummary ?? ''));
+
+        Log::warning('OmniInbox: detected malformed structured JSON output from LLM', [
+            'execution_id'      => $result->executionId,
+            'ai_run_id'         => $result->aiRunId,
+            'agent_code'        => $result->agentCode,
+            'analysis_only'     => $analysisOnly,
+            'recovered_reply'   => $cleanReply !== '',
+            'recovered_summary' => $cleanSummary !== '',
+            'raw_length'        => mb_strlen($raw),
+        ]);
+
+        return [
+            'reply_text'             => $cleanReply,
+            'summary'                => $cleanSummary,
+            'stage_updates'          => [],
+            'next_actions'           => [],
+            'structured'             => false,
+            'malformed_json_blocked' => $cleanReply === '',
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trích xuất và giải mã an toàn giá trị chuỗi của 1 khóa JSON (hỗ trợ escape `\"`, `\n`, `\uXXXX`)
+     * ngay cả khi toàn bộ chuỗi JSON phía sau bị lỗi cú pháp hoặc cắt cụt.
+     * INPUT: string $text, string $fieldKey. OUTPUT: ?string.
+     */
+    protected function extractJsonStringField(string $text, string $fieldKey): ?string
+    {
+        $pattern = '/"' . preg_quote($fieldKey, '/') . '"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/su';
+        if (preg_match($pattern, $text, $match) !== 1) {
+            return null;
+        }
+
+        $decoded = json_decode('"' . $match[1] . '"', true);
+
+        return is_string($decoded) ? $decoded : null;
     }
 
     /**

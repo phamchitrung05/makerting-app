@@ -7,6 +7,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\CoreAi\Models\AiModel;
 
 /**
@@ -57,6 +58,8 @@ class StoreAiAgentRequest extends FormRequest
             'enabled_skills_json.*' => ['string', 'max:100'],
             'allowed_knowledge_domains_json' => ['nullable', 'array'],
             'allowed_knowledge_domains_json.*' => ['string', Rule::in(KnowledgeDomain::values())],
+            'allowed_query_entities_json' => ['nullable', 'array'],
+            'allowed_query_entities_json.*' => $this->queryEntityItemRules(),
             'output_schema_json' => ['nullable', 'array'],
             'is_active' => ['nullable', 'boolean'],
         ];
@@ -83,5 +86,21 @@ class StoreAiAgentRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    protected function queryEntityItemRules(): array
+    {
+        $rules = ['string', 'max:80', 'regex:/^[a-z0-9_]+$/'];
+        if (app()->bound(QueryableEntityRegistryContract::class)) {
+            $keys = array_keys(app(QueryableEntityRegistryContract::class)->all());
+            if ($keys !== []) {
+                $rules[] = Rule::in($keys);
+            }
+        }
+
+        return $rules;
     }
 }

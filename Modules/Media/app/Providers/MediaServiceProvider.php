@@ -102,7 +102,7 @@ class MediaServiceProvider extends ModuleServiceProvider
      * SIDE EFFECT:
      * - RegisterMediaSlots : nạp các slot mặc định vào MediaSlotRegistry.
      * - RegisterCore       : đăng ký Settings classes + quyền module 'media'.
-     * - RegisterAiStudio   : đăng ký SearchMediaAssetsTool & GenerateDirectAiImageTool.
+     * - RegisterAiStudio   : đăng ký MediaQueryEntity (`studio.query_data`) & GenerateDirectAiImageTool.
      * =====================================================================
      */
     public function boot(): void

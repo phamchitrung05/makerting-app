@@ -17,6 +17,7 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   const agentOptions = ref([])
   const moduleScopes = ref([])
   const knowledgeDomains = ref([...DEFAULT_KNOWLEDGE_DOMAINS])
+  const queryEntities = ref([])
   const tools = ref([])
   const skills = ref([])
 
@@ -41,8 +42,9 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
       aiAgentApi.options(),
       aiAgentApi.tools(),
       aiAgentApi.skillOptions(),
+      aiAgentApi.queryEntities(),
     ])
-      .then(([optRes, toolRes, skillRes]) => {
+      .then(([optRes, toolRes, skillRes, entityRes]) => {
         if (Array.isArray(optRes?.agents))
           agentOptions.value = optRes.agents
 
@@ -51,6 +53,11 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
 
         if (Array.isArray(optRes?.knowledge_domains) && optRes.knowledge_domains.length)
           knowledgeDomains.value = optRes.knowledge_domains
+
+        if (Array.isArray(entityRes?.items))
+          queryEntities.value = entityRes.items
+        else if (Array.isArray(optRes?.query_entities))
+          queryEntities.value = optRes.query_entities
 
         if (Array.isArray(toolRes?.items))
           tools.value = toolRes.items
@@ -196,6 +203,7 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
     agentOptions,
     moduleScopes,
     knowledgeDomains,
+    queryEntities,
     tools,
     skills,
     loading,

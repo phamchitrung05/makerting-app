@@ -421,6 +421,7 @@ onMounted(() => {
       v-model="detailOpen"
       :tool="selectedTool"
       :agents="selectedTool ? (agentsByToolKey[selectedTool.key] || []) : []"
+      :query-entities="selectedTool?.key === 'studio.query_data' ? agentStore.queryEntities : []"
       @open-agent="goToAgent"
     />
   </div>

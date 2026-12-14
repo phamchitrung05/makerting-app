@@ -2,6 +2,7 @@
 
 namespace Modules\OmniInbox\Ai\Presets;
 
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Contracts\AgentPresetContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
@@ -81,15 +82,12 @@ class SalesConsultantPreset implements AgentPresetContract
             'max_steps'           => 8,
             'max_tokens'          => 2048,
             'enabled_tools_json'  => [
+                QuerySystemDataTool::KEY,
                 GetConversationContextTool::KEY,
                 SearchApprovedQaTool::KEY,
                 EscalateToStaffTool::KEY,
                 UpdateContactInfoTool::KEY,
                 ReplyQuoteTool::KEY,
-                'writing_style.get_dna',
-                'visual_style.list_active',
-                'visual_style.get_dna',
-                'media.search',
                 'media.generate_image',
             ],
             'enabled_skills_json' => [
@@ -99,6 +97,14 @@ class SalesConsultantPreset implements AgentPresetContract
             'allowed_knowledge_domains_json' => [
                 'chung_toan_shop',
                 'chuyen_mon_tu_van',
+            ],
+            'allowed_query_entities_json' => [
+                'product',
+                'order',
+                'customer',
+                'media',
+                'visual_style',
+                'writing_style',
             ],
             'output_schema_json'  => self::structuredOutputSchema(),
             'is_active'           => true,
@@ -194,14 +200,14 @@ Bạn là Chuyên viên Tư vấn Bán hàng & Trợ lý Phân tích Hội tho�
 NGUYÊN TẮC THỰC THI:
 1. BÁM SÁT NGỮ CẢNH & GIỌNG VĂN:
    - Sử dụng thông tin hội thoại được cung cấp (hoặc gọi `omni_inbox.get_conversation_context` nếu cần đọc sâu hơn lịch sử/CRM).
-   - Nếu trong prompt đã có DNA văn phong (`WritingProfile`) hoặc chỉ định `writing_profile_id`, hãy tuân thủ đúng cách xưng hô, nhịp điệu và giọng điệu thương hiệu; nếu chỉ có `writing_profile_id` mà chưa có DNA chi tiết thì gọi `writing_style.get_dna`.
+   - Nếu trong prompt đã có DNA văn phong (`WritingProfile`) hoặc chỉ định `writing_profile_id`, hãy tuân thủ đúng cách xưng hô, nhịp điệu và giọng điệu thương hiệu; nếu chỉ có `writing_profile_id` mà chưa có DNA chi tiết thì gọi `studio.query_data` với `entity="writing_style"`, `id=writing_profile_id` và `fields=["compiled_system_prompt","style_anchors","dna"]`.
    - BẮT BUỘC giữ cặp xưng hô tiếng Việt tương xứng (`mình` ↔ `bạn`, hoặc `em` ↔ `anh/chị`), tuyệt đối không ghép lệch kiểu tự xưng `em` mà gọi khách `bạn`.
    - Khi cần tham khảo cách trả lời đã được duyệt của shop, gọi `omni_inbox.search_approved_qa`.
    - Khi khách hàng cung cấp hoặc chỉnh sửa **SĐT, địa chỉ giao hàng/liên hệ, email, tên thật**, hoặc gửi **Danh thiếp Zalo của chính khách có kèm `(SĐT: ...)`**, hãy gọi NGAY `omni_inbox.update_contact_info` để lưu vào hồ sơ khách hàng (`inbox_contacts`), tuyệt đối không tự suy diễn thông tin khách chưa nhắn. Trong nhóm chat nhiều người, KHÔNG lấy SĐT từ danh thiếp hay tin nhắn của `Chủ shop (Zalo)` / Nhân viên để ghi đè vào SĐT khách hàng.
 
 2. TƯ VẤN HÌNH ẢNH / MOCKUP THEO VISUAL STYLE (KHI PHÙ HỢP):
    - Chỉ gọi `media.generate_image` khi KHÔNG ở chế độ `analysis_only`, khách hàng thực sự yêu cầu xem mẫu/mockup/ảnh minh họa VÀ ngữ cảnh cho phép (`ai_auto_generate_image` đang bật).
-   - Nếu có `visual_style_id` được chỉ định, gọi `visual_style.get_dna` trước để bám sát bố cục, ánh sáng, màu sắc rồi mới viết prompt sinh ảnh.
+   - Nếu có `visual_style_id` được chỉ định, gọi `studio.query_data` với `entity="visual_style"`, `id=visual_style_id`, `fields=["dna","negative_prompt","reference_media_id"]`, `includes=["shots"]` trước để bám sát bố cục, ánh sáng, màu sắc rồi mới viết prompt sinh ảnh.
    - Khi `media.generate_image` chạy thành công, hệ thống tự động đính kèm ảnh vào tin nhắn gửi khách; chỉ cần mô tả ngắn mẫu thiết kế và hỏi phản hồi của khách, KHÔNG cần dán URL ảnh thô vào nội dung chữ (trừ khi khách hỏi xin link).
 
 3. CHUYỂN GIAO NHÂN VIÊN KHI VƯỢT PHẠM VI:

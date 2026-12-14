@@ -90,6 +90,18 @@ const domainItems = computed(() =>
 /**
  * CHỨC NĂNG: Bật/tắt 1 nhóm domain trong `allowed_knowledge_domains_json`.
  */
+const queryEntityItems = computed(() => agentStore.queryEntities || [])
+
+const hasQueryDataTool = computed(() => (
+  Array.isArray(form.value.enabled_tools_json)
+  && form.value.enabled_tools_json.includes('studio.query_data')
+))
+
+const hasSelectedQueryEntities = computed(() => (
+  Array.isArray(form.value.allowed_query_entities_json)
+  && form.value.allowed_query_entities_json.length > 0
+))
+
 function toggleDomain(domainValue) {
   const current = Array.isArray(form.value.allowed_knowledge_domains_json)
     ? [...form.value.allowed_knowledge_domains_json]
@@ -112,6 +124,52 @@ function toggleDomain(domainValue) {
 function hasDomain(domainValue) {
   return Array.isArray(form.value.allowed_knowledge_domains_json)
     && form.value.allowed_knowledge_domains_json.includes(domainValue)
+}
+
+/**
+ * CHỨC NĂNG: Bật/tắt 1 nguồn dữ liệu trong `allowed_query_entities_json`.
+ */
+function toggleQueryEntity(entityKey) {
+  const current = Array.isArray(form.value.allowed_query_entities_json)
+    ? [...form.value.allowed_query_entities_json]
+    : []
+
+  const idx = current.indexOf(entityKey)
+  if (idx === -1)
+    current.push(entityKey)
+  else
+    current.splice(idx, 1)
+
+  /* eslint-disable camelcase -- field API allowed_query_entities_json */
+  form.value = {
+    ...form.value,
+    allowed_query_entities_json: current,
+  }
+  /* eslint-enable camelcase */
+}
+
+function hasQueryEntity(entityKey) {
+  return Array.isArray(form.value.allowed_query_entities_json)
+    && form.value.allowed_query_entities_json.includes(entityKey)
+}
+
+/**
+ * CHỨC NĂNG: Bật nhanh tool `studio.query_data` khi Admin đã chọn nguồn dữ liệu.
+ */
+function enableQueryDataTool() {
+  const current = Array.isArray(form.value.enabled_tools_json)
+    ? [...form.value.enabled_tools_json]
+    : []
+
+  if (!current.includes('studio.query_data'))
+    current.push('studio.query_data')
+
+  /* eslint-disable camelcase -- field API enabled_tools_json */
+  form.value = {
+    ...form.value,
+    enabled_tools_json: current,
+  }
+  /* eslint-enable camelcase */
 }
 
 function onProviderChange(newProviderId) {
@@ -326,6 +384,101 @@ onMounted(() => {
             density="compact"
           >
             Lưu ý: Nhóm <strong>Nội bộ Quản lý</strong> chỉ nên cấp cho Agent quản trị nội bộ, không cấp cho Agent chat trực tiếp với khách.
+          </VAlert>
+        </VCardText>
+      </VCard>
+
+      <VCard class="mb-5">
+        <VCardTitle class="pt-5 px-5 d-flex align-center gap-2">
+          <VIcon
+            icon="tabler-database-search"
+            color="primary"
+            size="20"
+          />
+          <span>Nguồn dữ liệu tra cứu</span>
+        </VCardTitle>
+        <VCardSubtitle class="px-5">
+          Phân quyền entity cho Meta-Tool <code>studio.query_data</code> — Agent chỉ đọc được bảng &amp; trường nằm trong whitelist.
+        </VCardSubtitle>
+
+        <VCardText class="d-flex flex-column gap-3">
+          <div
+            v-for="entity in queryEntityItems"
+            :key="entity.entity"
+            class="pa-3 rounded border cursor-pointer domain-select-card"
+            :class="hasQueryEntity(entity.entity) ? 'border-primary bg-var-theme-surface' : 'border-opacity-50'"
+            @click="toggleQueryEntity(entity.entity)"
+          >
+            <div class="d-flex align-start gap-2">
+              <VCheckboxBtn
+                :model-value="hasQueryEntity(entity.entity)"
+                color="primary"
+                density="compact"
+                @click.stop="toggleQueryEntity(entity.entity)"
+              />
+
+              <div class="flex-grow-1">
+                <div class="d-flex align-center gap-2 flex-wrap">
+                  <span class="text-body-2 font-weight-semibold">
+                    {{ entity.label }}
+                  </span>
+                  <VChip
+                    size="x-small"
+                    color="primary"
+                    variant="tonal"
+                  >
+                    {{ entity.entity }}
+                  </VChip>
+                  <VChip
+                    v-if="entity.required_permission"
+                    size="x-small"
+                    color="warning"
+                    variant="tonal"
+                  >
+                    {{ entity.required_permission }}
+                  </VChip>
+                </div>
+
+                <div class="text-caption text-medium-emphasis mt-1">
+                  {{ entity.description }}
+                </div>
+
+                <div class="text-caption text-disabled mt-1">
+                  {{ Object.keys(entity.fields || {}).length }} trường đọc
+                  <template v-if="Object.keys(entity.includes || {}).length">
+                    · {{ Object.keys(entity.includes || {}).length }} quan hệ
+                  </template>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-if="!queryEntityItems.length"
+            class="text-caption text-medium-emphasis"
+          >
+            Chưa có nguồn dữ liệu nào đăng ký.
+          </div>
+
+          <VAlert
+            v-if="hasSelectedQueryEntities && !hasQueryDataTool"
+            type="info"
+            variant="tonal"
+            density="compact"
+          >
+            <div class="d-flex flex-column gap-2">
+              <span>Agent chưa bật tool <strong>studio.query_data</strong> nên chưa thể tra cứu các nguồn vừa chọn.</span>
+              <div>
+                <VBtn
+                  size="x-small"
+                  color="primary"
+                  variant="flat"
+                  @click="enableQueryDataTool"
+                >
+                  Bật tool studio.query_data
+                </VBtn>
+              </div>
+            </div>
           </VAlert>
         </VCardText>
       </VCard>

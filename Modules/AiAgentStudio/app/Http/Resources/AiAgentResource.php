@@ -38,6 +38,7 @@ class AiAgentResource extends JsonResource
             'enabled_tools_json' => $this->enabledTools(),
             'enabled_skills_json' => $this->enabledSkills(),
             'allowed_knowledge_domains_json' => $this->allowedKnowledgeDomains(),
+            'allowed_query_entities_json' => $this->allowedQueryEntities(),
             'output_schema_json' => $this->output_schema_json,
             'has_structured_output' => $this->hasStructuredOutput(),
             'is_system' => (bool) $this->is_system,

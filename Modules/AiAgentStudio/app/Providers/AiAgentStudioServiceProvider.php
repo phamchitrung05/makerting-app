@@ -2,6 +2,7 @@
 
 namespace Modules\AiAgentStudio\Providers;
 
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Train\StudioKnowledgeExtractor;
@@ -15,15 +16,18 @@ use Modules\AiAgentStudio\Register\RegisterTaskCenter;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Registries\AgentSkillRegistry;
 use Modules\AiAgentStudio\Registries\AgentToolRegistry;
+use Modules\AiAgentStudio\Registries\QueryableEntityRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
+use Modules\AiAgentStudio\Services\Query\StudioDataQueryExecutor;
 use Modules\AiAgentStudio\Services\StudioKnowledgeRepository;
 use Modules\AiAgentStudio\Services\StudioPiiAnonymizer;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\CoreAi\Services\LaravelAiProviderBridge;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Nwidart\Modules\Support\ModuleServiceProvider;
@@ -94,6 +98,16 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
         $this->app->singleton(AgentToolRegistry::class, fn () => new AgentToolRegistry());
         $this->app->alias(AgentToolRegistry::class, AgentToolRegistryContract::class);
 
+        $this->app->singleton(QueryableEntityRegistry::class, fn () => new QueryableEntityRegistry());
+        $this->app->alias(QueryableEntityRegistry::class, QueryableEntityRegistryContract::class);
+
+        $this->app->singleton(
+            StudioDataQueryExecutor::class,
+            fn ($app) => new StudioDataQueryExecutor(
+                $app->make(QueryableEntityRegistryContract::class),
+            )
+        );
+
         $this->app->singleton(AgentSkillRegistry::class, fn () => new AgentSkillRegistry());
         $this->app->alias(AgentSkillRegistry::class, AgentSkillRegistryContract::class);
 
@@ -126,6 +140,7 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
                 $app->make(TaskTrackerContract::class),
                 $app->make(AgentSkillRegistryContract::class),
                 $app->make(StudioKnowledgeRepositoryContract::class),
+                $app->make(QueryableEntityRegistryContract::class),
             )
         );
 
@@ -162,6 +177,11 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
         if ($this->app->bound(AgentToolRegistryContract::class)) {
             /** @var AgentToolRegistryContract $toolRegistry */
             $toolRegistry = $this->app->make(AgentToolRegistryContract::class);
+            $toolRegistry->register(new QuerySystemDataTool(
+                $this->app->bound(StudioDataQueryExecutor::class)
+                    ? $this->app->make(StudioDataQueryExecutor::class)
+                    : null
+            ));
             $toolRegistry->register(new SearchStudioKnowledgeTool());
             $toolRegistry->register(new SaveStudioKnowledgeTool());
         }

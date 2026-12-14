@@ -80,6 +80,7 @@ class AiAgent extends Model
         'enabled_tools_json',
         'enabled_skills_json',
         'allowed_knowledge_domains_json',
+        'allowed_query_entities_json',
         'output_schema_json',
         'is_system',
         'is_active',
@@ -101,6 +102,7 @@ class AiAgent extends Model
             'enabled_tools_json' => 'array',
             'enabled_skills_json' => 'array',
             'allowed_knowledge_domains_json' => 'array',
+            'allowed_query_entities_json' => 'array',
             'output_schema_json' => 'array',
             'is_system' => 'boolean',
             'is_active' => 'boolean',
@@ -193,6 +195,20 @@ class AiAgent extends Model
         $domains = $this->normalizeCodeList($this->allowed_knowledge_domains_json);
 
         return $domains !== [] ? $domains : [KnowledgeDomain::ChungToanShop->value];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả danh sách mã nguồn dữ liệu (`entity`) Agent được phép tra cứu qua `studio.query_data`.
+     * INPUT: không. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    public function allowedQueryEntities(): array
+    {
+        return array_map(
+            static fn (string $entity): string => strtolower(trim($entity)),
+            $this->normalizeCodeList($this->allowed_query_entities_json),
+        );
     }
 
     /**

@@ -266,11 +266,15 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertSame(AiAgent::SCOPE_OMNI_INBOX, $skill->module_scope);
         $this->assertNotNull($agent);
         $this->assertSame(AiAgent::SCOPE_OMNI_INBOX, $agent->module_scope);
+        $this->assertContains('studio.query_data', $agent->enabled_tools_json);
         $this->assertContains(GetConversationContextTool::KEY, $agent->enabled_tools_json);
         $this->assertContains(UpdateContactInfoTool::KEY, $agent->enabled_tools_json);
-        $this->assertContains('writing_style.get_dna', $agent->enabled_tools_json);
-        $this->assertContains('visual_style.get_dna', $agent->enabled_tools_json);
         $this->assertContains('media.generate_image', $agent->enabled_tools_json);
+        $this->assertNotContains('writing_style.get_dna', $agent->enabled_tools_json);
+        $this->assertNotContains('visual_style.get_dna', $agent->enabled_tools_json);
+        $this->assertNotContains('media.search', $agent->enabled_tools_json);
+        $this->assertContains('writing_style', $agent->allowed_query_entities_json);
+        $this->assertContains('visual_style', $agent->allowed_query_entities_json);
     }
 
     /**

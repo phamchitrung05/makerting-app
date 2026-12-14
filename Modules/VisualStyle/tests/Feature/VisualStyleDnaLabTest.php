@@ -329,10 +329,10 @@ class VisualStyleDnaLabTest extends TestCase
             'output_text' => 'Đã tạo ảnh thử DNA thành công vào Media #' . $generatedAsset->id,
             'tool_trace_json' => [
                 [
-                    'tool_key'       => 'visual_style.get_dna',
+                    'tool_key'       => 'studio.query_data',
                     'status'         => 'ok',
                     'latency_ms'     => 18,
-                    'arguments'      => ['visual_style_id' => $style->id],
+                    'arguments'      => ['entity' => 'visual_style', 'id' => $style->id],
                     'result_preview' => '{"ok":true}',
                     'error'          => null,
                     'at'             => now()->toIso8601String(),

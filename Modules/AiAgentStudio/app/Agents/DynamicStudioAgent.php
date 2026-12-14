@@ -12,9 +12,11 @@ use Laravel\Ai\Contracts\RemembersConversations;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
 use Laravel\Ai\Skills\Skill;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Stringable;
 
 /**
@@ -58,6 +60,7 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         protected AgentExecutionContextContract $context,
         protected array $sdkSkills = [],
         protected ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
+        protected ?QueryableEntityRegistryContract $queryEntityRegistry = null,
     ) {}
 
     /**
@@ -71,6 +74,11 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         $rulesSection = $this->buildKnowledgeRulesSection();
         if ($rulesSection !== null) {
             $parts[] = $rulesSection;
+        }
+
+        $queryEntitiesSection = $this->buildQueryEntitiesSection();
+        if ($queryEntitiesSection !== null) {
+            $parts[] = $queryEntitiesSection;
         }
 
         $variables = $this->context->variables();
@@ -142,6 +150,66 @@ class DynamicStudioAgent implements Agent, HasSkills, HasTools, RemembersConvers
         }
 
         return count($lines) > 1 ? implode("\n", $lines) : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Sinh mô tả schema ngắn gọn cho các entity được cấp phép trong `studio.query_data`.
+     * Chỉ chèn vào system prompt khi Agent được gắn tool `studio.query_data` và có ít nhất 1 entity hợp lệ.
+     * INPUT: không. OUTPUT: ?string.
+     */
+    protected function buildQueryEntitiesSection(): ?string
+    {
+        if (! in_array(QuerySystemDataTool::KEY, $this->agentRecord->enabledTools(), true)) {
+            return null;
+        }
+
+        $registry = $this->queryEntityRegistry
+            ?? (app()->bound(QueryableEntityRegistryContract::class) ? app(QueryableEntityRegistryContract::class) : null);
+
+        if ($registry === null) {
+            return null;
+        }
+
+        $allowAny = (bool) $this->context->variable('allow_any_query_entity', false);
+        $contextEntities = $this->context->variable('allowed_query_entities');
+        $allowedKeys = is_array($contextEntities)
+            ? array_values(array_unique(array_filter(array_map(
+                static fn ($item): string => strtolower(trim((string) $item)),
+                $contextEntities
+            ))))
+            : $this->agentRecord->allowedQueryEntities();
+
+        if (! $allowAny && $allowedKeys === []) {
+            return null;
+        }
+
+        $catalog = $registry->describeForCatalog($allowAny && $allowedKeys === [] ? null : $allowedKeys);
+        if ($catalog === []) {
+            return null;
+        }
+
+        $lines = [
+            '### Danh mục dữ liệu có thể tra cứu (`studio.query_data`)',
+            'Chỉ truy vấn các `entity` và `fields` liệt kê dưới đây:',
+        ];
+
+        foreach ($catalog as $entry) {
+            $fieldKeys = implode(', ', array_keys((array) ($entry['fields'] ?? [])));
+            $filterKeys = implode(', ', array_keys((array) ($entry['filters'] ?? [])));
+            $includeKeys = implode(', ', array_keys((array) ($entry['includes'] ?? [])));
+
+            $line = "- **{$entry['entity']}** ({$entry['label']}): {$entry['description']} | fields: [{$fieldKeys}]";
+            if ($filterKeys !== '') {
+                $line .= " | filters: [{$filterKeys}]";
+            }
+            if ($includeKeys !== '') {
+                $line .= " | includes: [{$includeKeys}]";
+            }
+
+            $lines[] = $line;
+        }
+
+        return implode("\n", $lines);
     }
 
     /**

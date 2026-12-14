@@ -304,7 +304,7 @@ class VisualStyleLabService
     ): string {
         $lines = [
             "Nhiệm vụ: Chạy Phòng thử DNA cho hồ sơ Visual Style #{$style->id} ({$style->name}).",
-            "1. Gọi `visual_style.get_dna` với `visual_style_id` = {$style->id} để đọc đầy đủ 5 phân vùng DNA, `style_constraints`, `subject_rules`, `negative_prompt` và danh sách `shots`.",
+            "1. Gọi `studio.query_data` với `entity` = \"visual_style\", `id` = {$style->id}, `fields` = [\"id\", \"name\", \"schema_version\", \"reference_media_id\", \"negative_prompt\", \"dna\"], `includes` = [\"shots\"] để đọc đầy đủ 5 phân vùng DNA, `style_constraints`, `subject_rules`, `negative_prompt` và danh sách `shots`.",
             "2. Biên soạn một `prompt` tiếng Anh tự nhiên diễn giải chuẩn xác DNA của hồ sơ này cho chủ thể: \"{$subject}\".",
         ];
 

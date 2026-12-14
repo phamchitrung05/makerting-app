@@ -198,7 +198,7 @@ const emit = defineEmits(['updateForm', 'runLab', 'selectHistory', 'copy'])
             density="compact"
             class="mb-4"
           >
-            Model đang chọn chưa bật khả năng gọi Tool (`tool_calling`) — Agent có thể không đọc được `writing_style.get_dna`.
+            Model đang chọn chưa bật khả năng gọi Tool (`tool_calling`) — Agent có thể không đọc được `studio.query_data` (`writing_style`).
           </VAlert>
 
           <AppTextarea

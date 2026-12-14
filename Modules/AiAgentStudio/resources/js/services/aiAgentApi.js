@@ -24,6 +24,11 @@ export const aiAgentApi = {
     return $api(`${BASE}/tools`, opts)
   },
 
+  /** Danh sách nguồn dữ liệu (Queryable Entities) dùng cho `studio.query_data`. */
+  queryEntities(opts = {}) {
+    return $api(`${BASE}/query-entities`, opts)
+  },
+
   /** Danh sách Skills active để gắn cho Agent. */
   skillOptions(params = {}, opts = {}) {
     return $api(`${BASE}/skills/options`, { params, ...opts })
