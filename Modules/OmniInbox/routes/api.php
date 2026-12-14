@@ -110,6 +110,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
 
     Route::post('conversations/{conversation}/ai-insights/refresh', [AiAssistController::class, 'refreshInsights'])
         ->name('conversations.ai-insights.refresh');
+    Route::post('conversations/{conversation}/rolling-summary/refresh', [AiAssistController::class, 'refreshRollingSummary'])
+        ->name('conversations.rolling-summary.refresh');
     Route::post('conversations/{conversation}/ai-draft/generate', [AiAssistController::class, 'generateDraft'])
         ->name('conversations.ai-draft.generate');
     Route::post('conversations/{conversation}/ai-draft/approve', [AiAssistController::class, 'approveDraft'])

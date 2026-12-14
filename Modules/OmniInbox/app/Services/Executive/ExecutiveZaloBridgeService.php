@@ -13,6 +13,7 @@ use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\Core\Contracts\WritingStyleProviderContract;
+use Modules\OmniInbox\Ai\Memory\ConversationRollingSummaryService;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
@@ -227,6 +228,7 @@ class ExecutiveZaloBridgeService
         }
 
         $this->dispatchReply($conversation, $replyText, $replyToId, $result->executionId);
+        $this->scheduleRollingSummaryIfNeeded($conversation);
 
         return [
             'status'       => 'ok',
@@ -246,7 +248,10 @@ class ExecutiveZaloBridgeService
         $context = is_array($conversation->context_json) ? $conversation->context_json : [];
         $context['executive_reset_after_message_id'] = (int) $triggerMessage->id;
 
-        $conversation->forceFill(['context_json' => $context])->save();
+        $conversation->forceFill([
+            'context_json'         => $context,
+            'rolling_summary_json' => null,
+        ])->save();
         ConversationUpdated::dispatch($conversation->fresh(), null, 'executive_reset');
 
         $reply = "🔄 Đã làm mới mạch trò chuyện với Center Agent từ tin #{$triggerMessage->id}.";
@@ -269,14 +274,18 @@ class ExecutiveZaloBridgeService
     protected function buildExecutivePrompt(InboxConversation $conversation, InboxChannel $channel, InboxMessage $triggerMessage): array
     {
         $afterId = (int) data_get($conversation->context_json, 'executive_reset_after_message_id', 0);
+        $rollingSummary = $this->windowMemory->resolveActiveRollingSummary($conversation);
+        $rollingUntilId = (int) ($rollingSummary['summarized_until_message_id'] ?? 0);
+        $effectiveAfterId = max($afterId, $rollingUntilId);
+        $freshLimit = max(12, $this->config->rollingSummaryRecentWindow());
 
         /** @var Collection<int, InboxMessage> $messages */
         $messages = InboxMessage::query()
             ->where('conversation_id', $conversation->id)
-            ->when($afterId > 0, static fn ($q) => $q->where('id', '>', $afterId))
+            ->when($effectiveAfterId > 0, static fn ($q) => $q->where('id', '>', $effectiveAfterId))
             ->where('id', '<=', (int) $triggerMessage->id)
             ->orderByDesc('id')
-            ->limit(12)
+            ->limit($freshLimit)
             ->get()
             ->reverse()
             ->values();
@@ -303,6 +312,16 @@ class ExecutiveZaloBridgeService
         if ($writingSection !== null) {
             $lines[] = '';
             $lines[] = $writingSection;
+        }
+
+        if ($rollingSummary !== null) {
+            $summaryText = trim((string) ($rollingSummary['summary_text'] ?? ''));
+            $compressedCount = (int) ($rollingSummary['summarized_messages_count'] ?? 0);
+            if ($summaryText !== '') {
+                $lines[] = '';
+                $lines[] = "### [TÓM TẮT CUỐN CHIẾU DÀI HẠN (Từ đầu đến tin #{$rollingUntilId} — Đã nén {$compressedCount} tin cũ)]";
+                $lines[] = $summaryText;
+            }
         }
 
         $lines[] = '';
@@ -468,5 +487,15 @@ class ExecutiveZaloBridgeService
         SendOutboundMessageJob::dispatch($outbound->id);
 
         return $outbound;
+    }
+
+    /** CHỨC NĂNG: Kiểm tra và đẩy job nén cuốn chiếu dài hạn chạy nền cho phòng Điều hành (không làm chậm luồng trả lời). */
+    protected function scheduleRollingSummaryIfNeeded(InboxConversation $conversation): void
+    {
+        try {
+            app(ConversationRollingSummaryService::class)->dispatchBackgroundUpdate($conversation);
+        } catch (Throwable) {
+            // Bỏ qua lỗi phụ trợ để không bao giờ ảnh hưởng phản hồi chính gửi Chủ shop.
+        }
     }
 }

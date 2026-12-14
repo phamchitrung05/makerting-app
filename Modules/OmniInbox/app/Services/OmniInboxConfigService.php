@@ -165,6 +165,33 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra có bật tính năng Tóm tắt cuốn chiếu dài hạn (Rolling Summary) không.
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function rollingSummaryEnabled(): bool
+    {
+        return (bool) ($this->globalDefaults()['rolling_summary_enabled'] ?? true);
+    }
+
+    /**
+     * CHỨC NĂNG: Số tin nhắn tươi giữ nguyên văn sau khi nén lịch sử cũ vào Rolling Summary (10..60).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function rollingSummaryRecentWindow(): int
+    {
+        return max(10, min(60, (int) ($this->globalDefaults()['rolling_summary_recent_window'] ?? 25)));
+    }
+
+    /**
+     * CHỨC NĂNG: Số tin nhắn trôi ra ngoài cửa sổ tươi cần tích lũy đủ mới chạy 1 lần nén cuốn chiếu (5..50).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function rollingSummaryBatchSize(): int
+    {
+        return max(5, min(50, (int) ($this->globalDefaults()['rolling_summary_batch_size'] ?? 15)));
+    }
+
+    /**
      * CHỨC NĂNG: Lấy mã AI Agent Preset áp dụng cho kênh (`ai_agent_preset_key` -> global -> fallback).
      * Tự động kiểm tra Agent còn tồn tại & đang bật (hoặc là preset `omni_inbox` hệ thống),
      * tránh lỗi nếu Agent nhân bản gắn trước đó đã bị xóa hoặc tạm tắt.

@@ -177,6 +177,8 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   })
 
+  const activeRollingSummary = computed(() => selectedConv.value?.rollingSummary || null)
+
   const activeWorkChecklist = computed(() => {
     const checklist = selectedConv.value?.workChecklist
     if (checklist && Array.isArray(checklist.stages)) {
@@ -641,6 +643,25 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   }
 
   /**
+   * CHỨC NĂNG: Nén thủ công Tóm tắt cuốn chiếu dài hạn cho hội thoại đang mở.
+   */
+  async function handleRefreshRollingSummary() {
+    if (!selectedConv.value || store.rollingSummaryRefreshing)
+      return
+
+    try {
+      const res = await store.refreshRollingSummary(selectedConv.value.id)
+      const count = Number(res?.rolling_summary?.summarized_messages_count || 0)
+
+      snackbar.success(count > 0
+        ? `Đã nén Tóm tắt cuốn chiếu dài hạn (${count} tin cũ).`
+        : 'Đã cập nhật Tóm tắt cuốn chiếu dài hạn.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể nén Tóm tắt cuốn chiếu dài hạn.')
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Nhân viên tick/bỏ tick 1 chặng trong Bộ sườn Công việc 3 chặng (lưu DB + khóa ghi đè AI).
    */
   async function handleToggleWorkStage(stage) {
@@ -967,6 +988,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     activeAiSummary,
     activeAiNextActions,
     activeAiInsightsMeta,
+    activeRollingSummary,
     activeAiSmartReplies,
     activeWorkChecklist,
     activeInternalNotes,
@@ -976,6 +998,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     loadConversations,
     markActiveConversationSeen,
     handleRefreshAiInsights,
+    handleRefreshRollingSummary,
     handleToggleWorkStage,
     sendMessage,
     retryMessage,

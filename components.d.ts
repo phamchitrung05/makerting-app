@@ -127,6 +127,7 @@ declare module 'vue' {
     OmniChatMessageFeed: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatMessageFeed.vue')['default']
     OmniChatMessageImages: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatMessageImages.vue')['default']
     OmniChatMessageStickers: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatMessageStickers.vue')['default']
+    OmniChatRollingSummaryCard: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatRollingSummaryCard.vue')['default']
     OmniChatThreadList: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatThreadList.vue')['default']
     OmniChatWorkspace: typeof import('./Modules/OmniInbox/resources/js/views/OmniChatWorkspace.vue')['default']
     OmniInboxAiConfigTab: typeof import('./Modules/Settings/resources/js/components/tabs/OmniInboxAiConfigTab.vue')['default']

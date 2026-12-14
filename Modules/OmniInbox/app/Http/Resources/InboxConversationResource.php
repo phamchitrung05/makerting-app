@@ -93,6 +93,7 @@ class InboxConversationResource extends JsonResource
             'staff_last_seen_at'           => $this->staff_last_seen_at?->toIso8601String(),
             'unseen_since_checkpoint_count' => $unseenSinceCheckpoint,
             'ai_insights_json'             => $this->ai_insights_json,
+            'rolling_summary'              => $this->rolling_summary_json,
             'work_checklist'               => app(ConversationWorkChecklistService::class)->normalize($this->resource),
             'internal_notes'               => app(ConversationNoteService::class)->normalize($this->resource),
             'pending_ai_draft_text'        => $this->pending_ai_draft_text,

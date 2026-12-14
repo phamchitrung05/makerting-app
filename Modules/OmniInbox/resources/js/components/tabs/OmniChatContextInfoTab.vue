@@ -24,6 +24,7 @@
 /* eslint-disable camelcase */
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
+import OmniChatRollingSummaryCard from '../chat/OmniChatRollingSummaryCard.vue'
 
 const props = defineProps({
   conversation: {
@@ -47,6 +48,10 @@ const props = defineProps({
     default: () => [],
   },
   aiInsightsMeta: {
+    type: Object,
+    default: null,
+  },
+  rollingSummary: {
     type: Object,
     default: null,
   },
@@ -79,6 +84,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  rollingSummaryRefreshing: {
+    type: Boolean,
+    default: false,
+  },
   workChecklistSaving: {
     type: Boolean,
     default: false,
@@ -96,6 +105,7 @@ const emit = defineEmits([
   'saveContact',
   'markSeen',
   'refreshAiInsights',
+  'refreshRollingSummary',
   'toggleWorkStage',
   'addTask',
   'toggleTask',
@@ -676,6 +686,14 @@ defineExpose({
               @update:model-value="toggleExecutiveRequireMention"
             />
           </div>
+
+          <OmniChatRollingSummaryCard
+            v-if="!conversation.isTraining"
+            :rolling-summary="rollingSummary"
+            :refreshing="rollingSummaryRefreshing"
+            class="mt-3"
+            @refresh="emit('refreshRollingSummary')"
+          />
         </template>
       </div>
     </div>
@@ -828,6 +846,13 @@ defineExpose({
                 {{ aiSummary }}
               </div>
             </div>
+
+            <OmniChatRollingSummaryCard
+              :rolling-summary="rollingSummary"
+              :refreshing="rollingSummaryRefreshing"
+              class="mb-4"
+              @refresh="emit('refreshRollingSummary')"
+            />
 
             <div>
               <div class="d-flex align-center gap-2 text-body-2 font-weight-medium text-high-emphasis mb-2">

@@ -496,6 +496,59 @@ defineExpose({ saveSettings })
               </VRow>
             </VCardText>
           </VCard>
+
+          <VCard
+            title="Trí nhớ dài hạn (Tóm tắt cuốn chiếu — Rolling Summary)"
+            subtitle="Tự động nén các tin nhắn cũ chạy nền bằng Model Phân tích (không gọi lại Vision, không làm chậm phản hồi realtime) để AI nhớ giá báo & quy cách xuyên suốt hội thoại dài."
+            :loading="loading"
+          >
+            <VCardText>
+              <VRow>
+                <VCol cols="12">
+                  <VSwitch
+                    v-model="form.rolling_summary_enabled"
+                    label="Bật Tóm tắt cuốn chiếu dài hạn (Rolling Summary)"
+                    hint="Áp dụng cho cả hội thoại Khách hàng và Phòng Điều hành Center Agent (loại trừ Phòng Train AI). Hội thoại ngắn dưới ngưỡng sẽ không tốn thêm token."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <AppTextField
+                    v-model.number="form.rolling_summary_recent_window"
+                    label="Cửa sổ tin nhắn tươi giữ nguyên văn"
+                    type="number"
+                    min="10"
+                    max="60"
+                    :disabled="!form.rolling_summary_enabled"
+                    :error-messages="errors.rolling_summary_recent_window"
+                    hint="10–60 tin gần nhất luôn giữ nguyên văn (mặc định 25 tin)."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  md="6"
+                >
+                  <AppTextField
+                    v-model.number="form.rolling_summary_batch_size"
+                    label="Kích thước mỗi lô nén (tin)"
+                    type="number"
+                    min="5"
+                    max="50"
+                    :disabled="!form.rolling_summary_enabled"
+                    :error-messages="errors.rolling_summary_batch_size"
+                    hint="5–50 tin trôi ra ngoài cửa sổ mới kích hoạt nén 1 lần (mặc định 15 tin)."
+                    persistent-hint
+                  />
+                </VCol>
+              </VRow>
+            </VCardText>
+          </VCard>
         </div>
       </VWindowItem>
 

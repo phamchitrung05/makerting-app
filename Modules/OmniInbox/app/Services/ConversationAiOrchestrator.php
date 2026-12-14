@@ -22,6 +22,7 @@ use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
+use Modules\OmniInbox\Ai\Memory\ConversationRollingSummaryService;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
@@ -329,6 +330,7 @@ class ConversationAiOrchestrator
             }
 
             ConversationUpdated::dispatch($conversation, null, 'ai_insights_updated');
+            $this->scheduleRollingSummaryIfNeeded($conversation);
 
             return [
                 'status'       => 'insights_updated',
@@ -456,6 +458,8 @@ class ConversationAiOrchestrator
                 ConversationUpdated::dispatch($conversation, $msg, 'ai_auto_queued');
             }
 
+            $this->scheduleRollingSummaryIfNeeded($conversation);
+
             return [
                 'status'       => 'auto_sent',
                 'message_id'   => $outboundMessages[0]->id,
@@ -505,6 +509,7 @@ class ConversationAiOrchestrator
         ], $insightsUpdates))->save();
 
         ConversationUpdated::dispatch($conversation, null, 'ai_draft_saved');
+        $this->scheduleRollingSummaryIfNeeded($conversation);
 
         return [
             'status'       => 'draft_saved',
@@ -1382,5 +1387,18 @@ class ConversationAiOrchestrator
                 'mention_text' => $actualMentionText,
             ]],
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra ngưỡng và đẩy job nén tóm tắt cuốn chiếu chạy nền (không làm chậm luồng tư vấn chính).
+     * INPUT: InboxConversation $conversation. OUTPUT: void.
+     */
+    protected function scheduleRollingSummaryIfNeeded(InboxConversation $conversation): void
+    {
+        try {
+            app(ConversationRollingSummaryService::class)->dispatchBackgroundUpdate($conversation);
+        } catch (Throwable) {
+            // Bỏ qua lỗi phụ trợ để không ảnh hưởng lượt gửi tin hoặc lưu nháp.
+        }
     }
 }

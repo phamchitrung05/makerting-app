@@ -229,6 +229,16 @@ export const omniInboxApi = {
   },
 
   /**
+   * CHỨC NĂNG: Nén thủ công Tóm tắt cuốn chiếu dài hạn (Rolling Summary) cho hội thoại đang mở.
+   * INPUT: conversationId (number). OUTPUT: Promise<{ conversation: Object, rolling_summary: Object|null, result: Object }>.
+   */
+  refreshRollingSummary(conversationId) {
+    return $api(`${BASE}/conversations/${conversationId}/rolling-summary/refresh`, {
+      method: 'POST',
+    })
+  },
+
+  /**
    * CHỨC NĂNG: Nhân viên đánh dấu hoàn thành / chưa hoàn thành 1 chặng trong Bộ sườn Công việc 3 chặng.
    * INPUT: conversationId (number), stageKey (string), payload ({ done: boolean, note?: string|null }).
    * OUTPUT: Promise<Object> chi tiết hội thoại mới nhất.

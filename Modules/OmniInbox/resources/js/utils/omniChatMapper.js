@@ -219,6 +219,7 @@ export function mapOmniConversationToUi(conv) {
     pendingAiDraftText: conv.pending_ai_draft_text || '',
     pendingAiDraftMeta: conv.pending_ai_draft_meta_json || null,
     aiInsights: conv.ai_insights_json || null,
+    rollingSummary: conv.rolling_summary || null,
     workChecklist: conv.work_checklist || null,
     internalNotes: Array.isArray(conv.internal_notes) ? conv.internal_notes : [],
     phone: contact.phone || 'Chưa cập nhật',
