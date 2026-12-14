@@ -212,9 +212,31 @@ class WritingProfileSnapshotService
                 return '';
             }
             $lines = [];
+            $compileMode = strtolower((string) ($spec['compile_mode'] ?? 'include'));
+            $itemKeys = array_keys((array) ($spec['item_fields'] ?? []));
+            $templateKeys = array_values(array_filter(
+                $itemKeys,
+                static fn (string $key): bool => str_contains($template, '{{' . $key . '}}')
+            ));
+
             foreach ($value as $row) {
                 if (! is_array($row)) {
                     continue;
+                }
+                if ($compileMode === 'anchor' && trim((string) ($row['excerpt'] ?? '')) === '') {
+                    continue;
+                }
+                if ($compileMode !== 'anchor' && $templateKeys !== []) {
+                    $allPresent = true;
+                    foreach ($templateKeys as $reqKey) {
+                        if (trim((string) ($row[$reqKey] ?? '')) === '') {
+                            $allPresent = false;
+                            break;
+                        }
+                    }
+                    if (! $allPresent) {
+                        continue;
+                    }
                 }
                 $line = $template;
                 $hasNonEmpty = false;

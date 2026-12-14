@@ -268,4 +268,28 @@ class WritingProfileSnapshotServiceTest extends TestCase
         $this->assertStringContainsString('Quy tắc ghép cặp xưng hô chuẩn tiếng Việt', $dto->compiledSystemPrompt);
         $this->assertStringNotContainsString('Độ dài đoạn trung bình', $dto->compiledSystemPrompt);
     }
+
+    public function test_compiler_skips_incomplete_pronoun_pairing_rules_rows_with_empty_pronouns(): void
+    {
+        $blueprint = app(DnaBlueprintService::class);
+        $snapshotService = app(WritingProfileSnapshotService::class);
+        $agentType = WritingContentType::Agent->value;
+
+        $dna = $blueprint->emptyDna($agentType);
+        $dna['persona_stance']['pronoun_pairing_rules'] = [
+            'value' => [
+                ['self_pronoun' => '', 'audience_pronoun' => '', 'context' => 'Báo cáo 1-1 với sếp'],
+                ['self_pronoun' => 'em', 'audience_pronoun' => 'anh', 'context' => 'Trao đổi hằng ngày với sếp'],
+            ],
+            'state'        => DnaBlueprintService::STATE_INFERRED,
+            'scope'        => DnaBlueprintService::SCOPE_SINGLE,
+            'evidence_ids' => [],
+        ];
+
+        $compiled = $snapshotService->compilePrompt($dna, [], [], $agentType);
+
+        $this->assertStringNotContainsString('tự xưng ""', $compiled);
+        $this->assertStringNotContainsString('Báo cáo 1-1 với sếp', $compiled);
+        $this->assertStringContainsString('tự xưng "em" ↔ gọi người nhận "anh"', $compiled);
+    }
 }
