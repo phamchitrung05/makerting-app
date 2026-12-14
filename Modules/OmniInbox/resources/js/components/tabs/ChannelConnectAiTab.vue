@@ -51,7 +51,9 @@ function updateField(key, value) {
         item-value="value"
         :disabled="Boolean(form.is_executive_channel)"
         clearable
-        hint="Chọn Agent riêng (kể cả bản nhân bản trong AI Agent Studio) phụ trách tư vấn, nhắc việc & Phòng Train của kênh này. Để trống sẽ kế thừa cài đặt OmniInbox mặc định."
+        :hint="form.is_executive_channel
+          ? 'Đang bật Kênh Điều hành Nội bộ nên kênh này dùng Center Agent (studio.central_assistant), không dùng Agent Tư vấn khách hàng.'
+          : 'Chọn Agent Tư vấn khách hàng phụ trách kênh này (Center Agent được bật riêng bên dưới cho Zalo Cá nhân hoặc ở tab Thông tin của từng Nhóm trong Live Chat).'"
         persistent-hint
         :error-messages="formErrors['settings_json.ai_agent_preset_key']"
         @update:model-value="val => updateField('ai_agent_preset_key', val)"

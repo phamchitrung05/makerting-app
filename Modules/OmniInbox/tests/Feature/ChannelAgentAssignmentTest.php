@@ -98,6 +98,13 @@ class ChannelAgentAssignmentTest extends TestCase
         $res = $this->getJson('/api/v1/admin/omni-inbox/options');
         $res->assertStatus(200);
 
+        $platforms = collect($res->json('data.platforms'))->keyBy('value');
+        $this->assertTrue((bool) data_get($platforms, 'zalo_personal.is_ready'));
+        $this->assertSame('Zalo Cá nhân', data_get($platforms, 'zalo_personal.label'));
+
+        $adminUsers = collect($res->json('data.admin_users'));
+        $this->assertNotEmpty($adminUsers);
+
         $codes = collect($res->json('data.ai_agents'))->pluck('code')->all();
         $this->assertContains('omni_inbox.sales_consultant', $codes);
         $this->assertContains('omni_inbox.sales_consultant_copy', $codes);

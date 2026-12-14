@@ -152,7 +152,7 @@ class InboxChannelController extends Controller
             'visual_styles'    => $visualStyles,
             'ai_agents'        => $aiAgents,
             'admin_users'      => class_exists(User::class)
-                ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email'])->toArray()
+                ? User::query()->orderBy('name')->get(['id', 'name', 'email'])->toArray()
                 : [],
             'defaults'         => $this->config->globalDefaults(),
         ], 'Lấy cấu hình OmniInbox thành công');

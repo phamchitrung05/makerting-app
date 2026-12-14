@@ -222,6 +222,7 @@ const platformItems = computed(() => {
   return [
     { title: 'Facebook Messenger', value: 'facebook_messenger', disabled: false },
     { title: 'Zalo OA', value: 'zalo_oa', disabled: false },
+    { title: 'Zalo Cá nhân', value: 'zalo_personal', disabled: false },
     { title: 'Website Chat (Phase tiếp theo)', value: 'web_widget', disabled: true },
   ]
 })
@@ -245,8 +246,9 @@ const statusItems = computed(() => {
 
   return [
     { title: 'Đang hoạt động', value: 'active' },
-    { title: 'Tạm dừng', value: 'paused' },
     { title: 'Ngắt kết nối', value: 'disconnected' },
+    { title: 'Token hết hạn', value: 'token_expired' },
+    { title: 'Tạm dừng', value: 'paused' },
   ]
 })
 
@@ -397,8 +399,13 @@ function requestClose() {
 }
 
 watch(isOpen, open => {
-  if (open)
-    hydrateFormFromChannel()
+  if (!open)
+    return
+
+  if (!store.options)
+    store.fetchOptions(true).catch(() => {})
+
+  hydrateFormFromChannel()
 })
 
 watch(() => form.platform, platform => {
