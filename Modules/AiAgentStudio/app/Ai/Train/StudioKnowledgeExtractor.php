@@ -2,6 +2,7 @@
 
 namespace Modules\AiAgentStudio\Ai\Train;
 
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\NaturalTrainInputDto;
 use Modules\AiAgentStudio\DTOs\NaturalTrainResultDto;
@@ -9,6 +10,7 @@ use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Exceptions\AiValidationException;
 use Throwable;
 
 /**
@@ -66,6 +68,9 @@ Nhiệm vụ: Đọc tin nhắn mới nhất của Chủ shop/Nhân viên trong 
 1. `simulate_consult`: Người dùng đang đóng vai khách hoặc hỏi thử AI sẽ trả lời khách thế nào (vd: "nếu khách hỏi in 700ml cần báo giá thì em trả lời sao?", "thử tư vấn câu này giúp chị..."). Trích câu hỏi giả định vào `simulated_customer_question`.
 2. `teach_or_correct`: Người dùng đang DẠY kiến thức mới, CHỈNH SỬA cách trả lời vừa rồi của AI, hoặc GÓP Ý SỬA lại bản nháp đang chờ duyệt (vd: "à em nên nói là...", "từ nay cứ khách hỏi X thì báo Y", "sửa bản nháp trên thêm ý Z"). Chọn `knowledge_type` (`qa`, `guideline`, hoặc `rule`) và `knowledge_domain` (`chung_toan_shop`, `chuyen_mon_tu_van`, `chuyen_mon_thiet_ke`, `noi_bo_quan_ly`). Đặt `refines_pending_draft = true` nếu đang có bản nháp chờ và người dùng muốn chỉnh chính bản nháp đó.
 3. `chat_explain`: Người dùng chỉ đang hỏi đáp, vặn lại lý do AI trả lời lúc nãy, tra cứu hoặc trao đổi bình thường (không phải hỏi thử đóng vai khách, cũng không có ý dạy quy tắc/mẫu câu mới). Khi chọn ý định này, viết câu trả lời ngắn gọn, thẳng thắn bằng tiếng Việt vào `explanation_reply`, có nhắc nhẹ cách dạy tự nhiên hoặc `/ok`, `/list`, `/reset` nếu phù hợp. Tuyệt đối không bịa dữ liệu.
+
+YÊU CẦU ĐẦU RA: Chỉ trả về DUY NHẤT 1 object JSON hợp lệ (không giải thích ngoài JSON, không thêm key lạ) và BẮT BUỘC có đủ cả 6 key đúng tên sau (trường không dùng đặt `null`, `refines_pending_draft` luôn là `true` hoặc `false`):
+{"intent":"chat_explain","knowledge_type":null,"knowledge_domain":null,"refines_pending_draft":false,"simulated_customer_question":null,"explanation_reply":"..."}
 PROMPT;
 
         $userParts = [];
@@ -94,7 +99,8 @@ PROMPT;
                 'simulated_customer_question' => ['type' => ['string', 'null']],
                 'explanation_reply'           => ['type' => ['string', 'null']],
             ],
-            'required'             => ['intent', 'refines_pending_draft'],
+            // Liệt kê đủ 100% properties trong `required` để tương thích tuyệt đối với OpenAI `strict: true`.
+            'required'             => ['intent', 'knowledge_type', 'knowledge_domain', 'refines_pending_draft', 'simulated_customer_question', 'explanation_reply'],
         ];
 
         $response = $this->executeStructuredRaw(
@@ -111,30 +117,23 @@ PROMPT;
         $rawText = trim((string) ($response['text'] ?? ''));
 
         $intent = (string) ($data['intent'] ?? '');
-        if (! in_array($intent, [
-            NaturalTrainResultDto::INTENT_SIMULATE,
-            NaturalTrainResultDto::INTENT_TEACH,
-            NaturalTrainResultDto::INTENT_EXPLAIN,
-        ], true)) {
+        if (! in_array($intent, [NaturalTrainResultDto::INTENT_SIMULATE, NaturalTrainResultDto::INTENT_TEACH, NaturalTrainResultDto::INTENT_EXPLAIN], true)) {
             $intent = NaturalTrainResultDto::INTENT_EXPLAIN;
         }
-
-        $type = in_array($data['knowledge_type'] ?? null, ['qa', 'guideline', 'rule'], true)
-            ? (string) $data['knowledge_type']
-            : 'qa';
-
-        $domain = in_array($data['knowledge_domain'] ?? null, KnowledgeDomain::values(), true)
-            ? (string) $data['knowledge_domain']
-            : null;
+        $type = in_array($data['knowledge_type'] ?? null, ['qa', 'guideline', 'rule'], true) ? (string) $data['knowledge_type'] : 'qa';
+        $domain = in_array($data['knowledge_domain'] ?? null, KnowledgeDomain::values(), true) ? (string) $data['knowledge_domain'] : null;
 
         $explanation = trim((string) ($data['explanation_reply'] ?? ''));
         if ($explanation === '' && $rawText !== '') {
             $explanation = $rawText;
         }
         if ($explanation === '') {
-            $explanation = ! empty($response['failed'])
-                ? 'Trợ lý Trainer chưa kết nối được LLM. Anh/chị có thể dùng `/list` để xem tri thức hoặc `/help` xem hướng dẫn.'
-                : 'Hiện chưa đủ dữ kiện ngữ cảnh; anh/chị có thể nói rõ câu trả lời mẫu để em ghi nháp rồi `/ok`, hoặc dùng `/list` kiểm tra tri thức đang có ạ.';
+            $failureKind = (string) ($response['failure_kind'] ?? '');
+            $explanation = match (true) {
+                $failureKind === 'validation' => 'Model AI đã phản hồi nhưng chưa đúng định dạng JSON nội bộ. Anh/chị thử nhắn lại giúp em, hoặc dùng `/list` / `/help` ạ.',
+                ! empty($response['failed'])  => 'Trợ lý Trainer chưa kết nối được LLM (nhà cung cấp AI đang quá tải hoặc lỗi cấu hình). Anh/chị có thể dùng `/list` để xem tri thức hoặc `/help` xem hướng dẫn.',
+                default                       => 'Hiện chưa đủ dữ kiện ngữ cảnh; anh/chị có thể nói rõ câu trả lời mẫu để em ghi nháp rồi `/ok`, hoặc dùng `/list` kiểm tra tri thức đang có ạ.',
+            };
         }
 
         return [
@@ -172,7 +171,8 @@ PROMPT;
 Bạn là Trợ lý Biên tập Tri thức của hệ thống AI Studio.
 Nhiệm vụ: Chuẩn hóa chỉ dẫn của Chủ shop/Nhân viên (và đoạn thảo luận ngay phía trên nếu có) thành 1 bản ghi tri thức sạch sẽ, không chứa thông tin cá nhân khách hàng.
 Loại tri thức: {$typeDesc}
-Trả về JSON thuần theo schema: title_or_question, condition_text, content_or_answer, category (ngắn gọn: bao_gia, thiet_ke, quy_trinh, giao_hang, noi_bo...), tags (mảng 2-5 từ khóa tiếng Việt ngắn).
+YÊU CẦU ĐẦU RA: Chỉ trả về DUY NHẤT 1 object JSON hợp lệ (không thêm văn bản ngoài JSON, không thêm key lạ) với ĐỦ cả 5 key (trường không có đặt `null`):
+{"title_or_question":"...","condition_text":null,"content_or_answer":"...","category":"bao_gia","tags":["tu khoa 1","tu khoa 2"]}
 PROMPT;
 
         $userPrompt = ($transcriptText !== '' ? "## NGỮ CẢNH TRAO ĐỔI TRƯỚC ĐÓ\n{$transcriptText}\n\n" : '')
@@ -188,7 +188,7 @@ PROMPT;
                 'category'          => ['type' => ['string', 'null']],
                 'tags'              => ['type' => 'array', 'items' => ['type' => 'string']],
             ],
-            'required'             => ['title_or_question', 'content_or_answer', 'tags'],
+            'required'             => ['title_or_question', 'condition_text', 'content_or_answer', 'category', 'tags'],
         ];
 
         $data = $this->callStructuredSafe($systemPrompt, $userPrompt, $schema, 'studio_train_extract', $providerKey, $modelId);
@@ -228,7 +228,9 @@ PROMPT;
     ): array {
         $systemPrompt = <<<'PROMPT'
 Bạn là Trợ lý Biên tập Tri thức. Người dùng muốn cập nhật lại bản ghi tri thức hiện có theo yêu cầu mới.
-Hãy giữ phần hợp lý của bản ghi cũ và sửa đúng phần được yêu cầu. Trả JSON gồm: title_or_question, condition_text, content_or_answer.
+Hãy giữ phần hợp lý của bản ghi cũ và sửa đúng phần được yêu cầu.
+YÊU CẦU ĐẦU RA: Chỉ trả về DUY NHẤT 1 object JSON hợp lệ (không thêm văn bản ngoài JSON, không thêm key lạ) với ĐỦ cả 3 key (`condition_text` để `null` nếu không có):
+{"title_or_question":"...","condition_text":null,"content_or_answer":"..."}
 PROMPT;
 
         $userPrompt = implode("\n", [
@@ -248,7 +250,7 @@ PROMPT;
                 'condition_text'    => ['type' => ['string', 'null']],
                 'content_or_answer' => ['type' => 'string'],
             ],
-            'required'             => ['title_or_question', 'content_or_answer'],
+            'required'             => ['title_or_question', 'condition_text', 'content_or_answer'],
         ];
 
         $data = $this->callStructuredSafe($systemPrompt, $userPrompt, $schema, 'studio_train_rewrite', $providerKey, $modelId);
@@ -291,8 +293,11 @@ PROMPT;
     }
 
     /**
+     * CHỨC NĂNG: Gọi `CoreAiGatewayContract::executeStructured()` có dự phòng fallback về model mặc định CoreAi
+     * khi model chỉ định lỗi và phân biệt rõ lỗi định dạng JSON (`validation`) với lỗi kết nối (`gateway`).
+     *
      * @param  array<string, mixed>  $schema
-     * @return array{data: array<string, mixed>, text: string, failed: bool}
+     * @return array{data: array<string, mixed>, text: string, failed: bool, failure_kind: ?string}
      */
     protected function executeStructuredRaw(
         string $systemPrompt,
@@ -303,32 +308,53 @@ PROMPT;
         ?string $modelId = null,
         int $maxTokens = 1000,
     ): array {
-        try {
-            $response = $this->aiGateway->executeStructured(new AiStructuredRequest(
-                messages: [
-                    ['role' => 'system', 'content' => $systemPrompt],
-                    ['role' => 'user', 'content' => $userPrompt],
-                ],
-                schema: $schema,
-                options: ['temperature' => 0.2, 'max_tokens' => $maxTokens],
-                providerKey: $providerKey,
-                modelId: $modelId,
-                module: 'aiagentstudio',
-                operation: $operation,
-            ));
-
-            return [
-                'data'   => is_array($response->data) ? $response->data : [],
-                'text'   => (string) $response->text,
-                'failed' => false,
-            ];
-        } catch (Throwable) {
-            return [
-                'data'   => [],
-                'text'   => '',
-                'failed' => true,
-            ];
+        $targets = [['provider_key' => $providerKey, 'model_id' => $modelId]];
+        if ($providerKey !== null || $modelId !== null) {
+            $targets[] = ['provider_key' => null, 'model_id' => null];
         }
+
+        $lastError = null;
+        foreach ($targets as $target) {
+            try {
+                $response = $this->aiGateway->executeStructured(new AiStructuredRequest(
+                    messages: [
+                        ['role' => 'system', 'content' => $systemPrompt],
+                        ['role' => 'user', 'content' => $userPrompt],
+                    ],
+                    schema: $schema,
+                    options: ['temperature' => 0.2, 'max_tokens' => $maxTokens],
+                    providerKey: $target['provider_key'],
+                    modelId: $target['model_id'],
+                    module: 'aiagentstudio',
+                    operation: $operation,
+                ));
+
+                return [
+                    'data'         => is_array($response->data) ? $response->data : [],
+                    'text'         => (string) $response->text,
+                    'failed'       => false,
+                    'failure_kind' => null,
+                ];
+            } catch (Throwable $e) {
+                $lastError = $e;
+            }
+        }
+
+        $failureKind = $lastError instanceof AiValidationException ? 'validation' : 'gateway';
+        Log::warning('StudioKnowledgeExtractor structured call failed', [
+            'operation'    => $operation,
+            'provider_key' => $providerKey,
+            'model_id'     => $modelId,
+            'failure_kind' => $failureKind,
+            'error'        => $lastError?->getMessage(),
+        ]);
+
+        return [
+            'data'         => [],
+            'text'         => '',
+            'failed'       => true,
+            'failure_kind' => $failureKind,
+        ];
     }
 
     /**
