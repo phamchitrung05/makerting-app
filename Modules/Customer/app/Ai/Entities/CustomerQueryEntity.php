@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
 use Modules\Customer\Models\Customer;
+use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -72,9 +73,10 @@ class CustomerQueryEntity implements QueryableEntityContract
             'phone'      => 'Số điện thoại liên hệ',
             'address'    => 'Địa chỉ giao nhận mặc định',
             'note'       => 'Ghi chú hồ sơ khách hàng',
-            'is_active'  => 'Trạng thái đang hoạt động',
-            'last_order' => 'Thời điểm đặt đơn gần nhất (ISO 8601)',
-            'created_at' => 'Ngày tạo hồ sơ khách',
+            'is_active'    => 'Trạng thái đang hoạt động',
+            'orders_count' => 'Tổng số đơn hàng của khách',
+            'last_order'   => 'Thời điểm đặt đơn gần nhất (ISO 8601)',
+            'created_at'   => 'Ngày tạo hồ sơ khách',
         ];
     }
 
@@ -118,7 +120,9 @@ class CustomerQueryEntity implements QueryableEntityContract
      */
     public function allowedIncludes(): array
     {
-        return [];
+        return [
+            'orders' => 'Danh sách đơn hàng gần đây của khách (mã đơn, trạng thái, thanh toán, tổng tiền, ngày tạo)',
+        ];
     }
 
     /**
@@ -141,6 +145,15 @@ class CustomerQueryEntity implements QueryableEntityContract
     public function executeQuery(QueryEntityRequestDto $request): array
     {
         $query = Customer::query();
+
+        if (class_exists(Order::class)) {
+            if ($request->hasInclude('orders')) {
+                $query->with(['orders' => static fn ($q) => $q->latest('id')->limit(20)]);
+            }
+            if (in_array('orders_count', $request->fields, true)) {
+                $query->withCount('orders');
+            }
+        }
 
         $activeFilter = $request->filter('is_active', true);
         if ($activeFilter !== 'all' && $activeFilter !== null) {
@@ -202,14 +215,15 @@ class CustomerQueryEntity implements QueryableEntityContract
     {
         $fields = array_flip($request->fields);
         $all = [
-            'id'         => (int) $customer->id,
-            'name'       => $customer->name,
-            'phone'      => $customer->phone,
-            'address'    => $customer->address,
-            'note'       => $customer->note,
-            'is_active'  => (bool) $customer->is_active,
-            'last_order' => $customer->last_order?->toIso8601String(),
-            'created_at' => $customer->created_at?->toIso8601String(),
+            'id'           => (int) $customer->id,
+            'name'         => $customer->name,
+            'phone'        => $customer->phone,
+            'address'      => $customer->address,
+            'note'         => $customer->note,
+            'is_active'    => (bool) $customer->is_active,
+            'orders_count' => isset($customer->orders_count) ? (int) $customer->orders_count : 0,
+            'last_order'   => $customer->last_order?->toIso8601String(),
+            'created_at'   => $customer->created_at?->toIso8601String(),
         ];
 
         $row = [];
@@ -217,6 +231,21 @@ class CustomerQueryEntity implements QueryableEntityContract
             if (isset($fields[$key])) {
                 $row[$key] = $val;
             }
+        }
+
+        if ($request->hasInclude('orders')) {
+            $orders = $customer->relationLoaded('orders') ? $customer->orders : collect();
+            $row['orders'] = $orders->map(static fn (Order $order): array => [
+                'id'             => (int) $order->id,
+                'order_code'     => $order->order_code,
+                'status'         => $order->statusEnum()->value,
+                'status_label'   => $order->statusEnum()->label(),
+                'payment_status' => $order->paymentStatusEnum()->value,
+                'payment_label'  => $order->paymentStatusEnum()->label(),
+                'total_amount'   => (float) $order->total_amount,
+                'paid_amount'    => (float) $order->paid_amount,
+                'created_at'     => $order->created_at?->toIso8601String(),
+            ])->values()->all();
         }
 
         return $row;

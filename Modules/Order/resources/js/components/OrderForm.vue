@@ -5,7 +5,10 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { reactive, ref, watch } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
+import { useSnackbar } from '@/composables/useSnackbar'
 import MediaAttachmentListField from '@modules/Media/resources/js/components/MediaAttachmentListField.vue'
 import { createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
 import OrderCustomerCard from './OrderCustomerCard.vue'
@@ -28,9 +31,27 @@ const emit = defineEmits(['submit'])
 
 defineOptions({ name: 'OrderForm' })
 
+const route = useRoute()
+const snackbar = useSnackbar()
+const { dateFormat, ensureSiteDateFormat, formatDate, toIsoDate } = useSiteDateFormat()
 const formRef = ref(null)
 const rightTabsRef = ref(null)
 const form = reactive(createDefaultOrderForm())
+
+onMounted(async () => {
+  if (props.mode === 'create' && form.expected_delivery_at)
+    form.expected_delivery_at = formatDate(form.expected_delivery_at, '')
+
+  if (props.mode === 'create' && !form.customer_id && route.query?.customer_id) {
+    const qId = Number(route.query.customer_id)
+    if (Number.isFinite(qId) && qId > 0)
+      form.customer_id = qId
+  }
+
+  await ensureSiteDateFormat()
+  if (props.mode === 'create' && form.expected_delivery_at)
+    form.expected_delivery_at = formatDate(toIsoDate(form.expected_delivery_at) || form.expected_delivery_at, '')
+})
 
 function hydrateFromInitial(data) {
   if (!data)
@@ -38,10 +59,12 @@ function hydrateFromInitial(data) {
 
   form.order_code = data.order_code || ''
   form.customer_id = data.customer_id ?? null
+  form.create_customer = false
   form.conversation_id = data.conversation_id ?? null
   form.customer_name = data.customer_name || ''
   form.customer_phone = data.customer_phone || ''
   form.customer_address = data.customer_address || ''
+  form.customer_note = ''
   form.status = data.status || 'pending'
   form.payment_status = data.payment_status || 'unpaid'
   form.payment_method = data.payment_method || 'bank_transfer'
@@ -52,7 +75,7 @@ function hydrateFromInitial(data) {
   form.discount_amount = Number(data.discount_amount ?? 0)
   form.shipping_fee = Number(data.shipping_fee ?? 0)
   form.paid_amount = Number(data.paid_amount ?? 0)
-  form.expected_delivery_at = data.expected_delivery_at ? String(data.expected_delivery_at).slice(0, 10) : ''
+  form.expected_delivery_at = formatDate(data.expected_delivery_at, '')
   form.cancel_reason = data.cancel_reason || ''
   form.note = data.note || ''
   form.internal_note = data.internal_note || ''
@@ -80,41 +103,73 @@ watch(
   { immediate: true },
 )
 
+watch(dateFormat, () => {
+  if (props.initialData?.expected_delivery_at)
+    form.expected_delivery_at = formatDate(props.initialData.expected_delivery_at, '')
+  else if (form.expected_delivery_at)
+    form.expected_delivery_at = formatDate(toIsoDate(form.expected_delivery_at) || form.expected_delivery_at, '')
+})
+
 function buildPayload() {
+  const hasSelectedCustomer = Boolean(form.customer_id)
+
+  const items = (form.items || []).map(item => ({
+    product_id: item?.product_id ? Number(item.product_id) : null,
+    product_variant_id: item?.product_variant_id ? Number(item.product_variant_id) : null,
+    product_name: String(item?.product_name || '').trim(),
+    variant_name: String(item?.variant_name || '').trim() || null,
+    sku: String(item?.sku || '').trim() || null,
+    unit: String(item?.unit || '').trim() || 'cái',
+    quantity: Math.max(1, Number(item?.quantity || 1)),
+    unit_price: Math.max(0, Number(item?.unit_price || 0)),
+    specifications_note: String(item?.specifications_note || '').trim() || null,
+  }))
+
+  const subtotal = items.reduce((sum, item) => sum + (item.quantity * item.unit_price), 0)
+  const discount = Math.max(0, Number(form.discount_amount || 0))
+  const shipping = Math.max(0, Number(form.shipping_fee || 0))
+  const totalAmount = Math.max(0, subtotal - discount + shipping)
+  const paidAmount = Math.max(0, Number(form.paid_amount || 0))
+
+  let paymentStatus = form.payment_status || 'unpaid'
+  if (paymentStatus !== 'refunded') {
+    if (totalAmount > 0 && paidAmount >= totalAmount)
+      paymentStatus = 'paid'
+    else if (paidAmount > 0)
+      paymentStatus = 'partial'
+    else
+      paymentStatus = 'unpaid'
+  }
+
   const payload = {
-    customer_id: form.customer_id ? Number(form.customer_id) : null,
+    customer_id: hasSelectedCustomer ? Number(form.customer_id) : null,
+    create_customer: !hasSelectedCustomer && Boolean(form.create_customer),
     conversation_id: form.conversation_id ? Number(form.conversation_id) : null,
-    customer_name: String(form.customer_name || '').trim(),
-    customer_phone: String(form.customer_phone || '').trim() || null,
-    customer_address: String(form.customer_address || '').trim() || null,
     status: form.status || 'pending',
-    payment_status: form.payment_status || 'unpaid',
+    payment_status: paymentStatus,
     payment_method: form.payment_method || null,
     source: form.source || 'admin',
     delivery_type: form.delivery_type || 'one_time',
     shipping_method: form.shipping_method || 'express',
     shipping_tracking_code: String(form.shipping_tracking_code || '').trim() || null,
-    discount_amount: Math.max(0, Number(form.discount_amount || 0)),
-    shipping_fee: Math.max(0, Number(form.shipping_fee || 0)),
-    paid_amount: Math.max(0, Number(form.paid_amount || 0)),
-    expected_delivery_at: String(form.expected_delivery_at || '').trim() || null,
+    discount_amount: discount,
+    shipping_fee: shipping,
+    paid_amount: paidAmount,
+    expected_delivery_at: toIsoDate(form.expected_delivery_at),
     cancel_reason: String(form.cancel_reason || '').trim() || null,
     note: String(form.note || '').trim() || null,
     internal_note: String(form.internal_note || '').trim() || null,
     attachment_media_ids: Array.isArray(form.attachment_media_ids)
       ? form.attachment_media_ids.map(id => Number(id)).filter(id => id > 0)
       : [],
-    items: (form.items || []).map(item => ({
-      product_id: item?.product_id ? Number(item.product_id) : null,
-      product_variant_id: item?.product_variant_id ? Number(item.product_variant_id) : null,
-      product_name: String(item?.product_name || '').trim(),
-      variant_name: String(item?.variant_name || '').trim() || null,
-      sku: String(item?.sku || '').trim() || null,
-      unit: String(item?.unit || '').trim() || 'cái',
-      quantity: Math.max(1, Number(item?.quantity || 1)),
-      unit_price: Math.max(0, Number(item?.unit_price || 0)),
-      specifications_note: String(item?.specifications_note || '').trim() || null,
-    })),
+    items,
+  }
+
+  if (!hasSelectedCustomer) {
+    payload.customer_name = String(form.customer_name || '').trim()
+    payload.customer_phone = String(form.customer_phone || '').trim() || null
+    payload.customer_address = String(form.customer_address || '').trim() || null
+    payload.customer_note = String(form.customer_note || '').trim() || null
   }
 
   if (props.mode === 'create' && String(form.order_code || '').trim())
@@ -129,6 +184,7 @@ async function handleSubmit() {
     rightTabsRef.value?.focusFirstInvalidTab(
       (result.errors || []).map(err => err?.id).filter(Boolean),
     )
+    snackbar.warning('Vui lòng kiểm tra lại các thông tin bắt buộc trước khi lưu đơn hàng.')
 
     return
   }
@@ -151,6 +207,7 @@ defineExpose({ submit: handleSubmit })
       >
         <OrderCustomerCard
           v-model:form="form"
+          :mode="props.mode"
           :errors="props.errors"
           :disabled="props.saving"
         />
@@ -193,10 +250,6 @@ defineExpose({ submit: handleSubmit })
       >
         <OrderSummaryCard
           v-model:form="form"
-          :status-items="props.statusItems"
-          :payment-status-items="props.paymentStatusItems"
-          :payment-method-items="props.paymentMethodItems"
-          :source-items="props.sourceItems"
           :errors="props.errors"
           :disabled="props.saving"
         />

@@ -5,9 +5,15 @@ namespace Modules\Customer\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
+use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Identity\Models\User;
 use Modules\Media\Models\MediaAsset;
+use Modules\Order\Enums\OrderPaymentStatus;
+use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Models\Order;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -333,5 +339,72 @@ class CustomerApiTest extends TestCase
             'linkable_id'   => $customerId,
             'slot'          => 'customer.avatar',
         ]);
+    }
+
+    public function test_customer_exposes_orders_count_history_ai_include_and_blocks_delete_with_orders(): void
+    {
+        $admin = $this->admin();
+        Permission::firstOrCreate(['name' => 'order.view', 'guard_name' => 'admin']);
+        $admin->givePermissionTo('order.view');
+
+        $customer = Customer::factory()->create([
+            'name'      => 'Công ty Bao Bì Minh Tâm',
+            'phone'     => '0911222333',
+            'is_active' => true,
+        ]);
+
+        Order::query()->create([
+            'order_code'     => 'ORD-CUST-001',
+            'customer_id'    => $customer->id,
+            'status'         => OrderStatus::Completed->value,
+            'payment_status' => OrderPaymentStatus::Paid->value,
+            'subtotal'       => 1500000,
+            'total_amount'   => 1500000,
+            'paid_amount'    => 1500000,
+        ]);
+        Order::query()->create([
+            'order_code'     => 'ORD-CUST-002',
+            'customer_id'    => $customer->id,
+            'status'         => OrderStatus::Cancelled->value,
+            'payment_status' => OrderPaymentStatus::Unpaid->value,
+            'subtotal'       => 500000,
+            'total_amount'   => 500000,
+            'paid_amount'    => 0,
+        ]);
+
+        // Danh sách Customer trả kèm orders_count và total_spent (không tính đơn đã hủy).
+        $this->getJson('/api/v1/admin/customer/customers', $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.items.0.orders_count', 2)
+            ->assertJsonPath('data.items.0.total_spent', 1500000);
+
+        // Chi tiết Customer trả kèm mảng lịch sử `orders`.
+        $this->getJson("/api/v1/admin/customer/customers/{$customer->id}", $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.orders_count', 2)
+            ->assertJsonPath('data.total_spent', 1500000)
+            ->assertJsonCount(2, 'data.orders')
+            ->assertJsonPath('data.orders.0.order_code', 'ORD-CUST-002');
+
+        // AI query_data hỗ trợ đọc `orders_count` và `includes: ['orders']` trên entity `customer`.
+        $tool = app(AgentToolRegistryContract::class)->get(QuerySystemDataTool::KEY);
+        $ctx = new AgentExecutionContext(
+            userId: $admin->id,
+            variables: ['allowed_query_entities' => ['customer']],
+        );
+        $aiRes = json_decode($tool->execute([
+            'entity'   => 'customer',
+            'id'       => $customer->id,
+            'fields'   => ['id', 'name', 'orders_count'],
+            'includes' => ['orders'],
+        ], $ctx), true);
+        $this->assertTrue($aiRes['ok'] ?? false);
+        $this->assertSame(2, $aiRes['items'][0]['orders_count'] ?? null);
+        $this->assertCount(2, $aiRes['items'][0]['orders'] ?? []);
+
+        // Chặn xóa khách hàng đã có đơn hàng liên kết -> 422.
+        $this->deleteJson("/api/v1/admin/customer/customers/{$customer->id}", [], $this->token($admin))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['customer']);
     }
 }

@@ -4,6 +4,7 @@ namespace Modules\Order\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Modules\Customer\Models\Customer;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -26,13 +27,20 @@ class StoreOrderRequest extends FormRequest
      */
     public function rules(): array
     {
+        $customerIdRules = ['nullable', 'integer', 'min:1'];
+        if (class_exists(Customer::class)) {
+            $customerIdRules[] = Rule::exists('customers', 'id');
+        }
+
         return [
             'order_code'                  => ['nullable', 'string', 'max:40', 'unique:orders,order_code'],
-            'customer_id'                 => ['nullable', 'integer', 'min:1'],
+            'customer_id'                 => $customerIdRules,
+            'create_customer'             => ['sometimes', 'boolean'],
             'conversation_id'             => ['nullable', 'integer', 'min:1'],
-            'customer_name'               => ['required', 'string', 'max:191'],
-            'customer_phone'              => ['nullable', 'string', 'max:40'],
-            'customer_address'            => ['nullable', 'string', 'max:1000'],
+            'customer_name'               => ['required_without:customer_id', 'nullable', 'string', 'max:191'],
+            'customer_phone'              => [Rule::requiredIf($this->boolean('create_customer')), 'nullable', 'string', 'max:30'],
+            'customer_address'            => ['nullable', 'string', 'max:5000'],
+            'customer_note'               => ['nullable', 'string', 'max:10000'],
             'status'                      => ['sometimes', 'string', Rule::in(array_column(OrderStatus::cases(), 'value'))],
             'payment_status'              => ['sometimes', 'string', Rule::in(array_column(OrderPaymentStatus::cases(), 'value'))],
             'payment_method'              => ['nullable', 'string', Rule::in(array_column(OrderPaymentMethod::cases(), 'value'))],
@@ -52,12 +60,12 @@ class StoreOrderRequest extends FormRequest
             'items'                       => ['required', 'array', 'min:1'],
             'items.*.product_id'          => ['nullable', 'integer', 'min:1'],
             'items.*.product_variant_id'  => ['nullable', 'integer', 'min:1'],
-            'items.*.product_name'        => ['required', 'string', 'max:191'],
+            'items.*.product_name'        => ['required_without_all:items.*.product_id,items.*.product_variant_id', 'nullable', 'string', 'max:191'],
             'items.*.variant_name'        => ['nullable', 'string', 'max:191'],
             'items.*.sku'                 => ['nullable', 'string', 'max:80'],
             'items.*.unit'                => ['nullable', 'string', 'max:50'],
             'items.*.quantity'            => ['required', 'integer', 'min:1'],
-            'items.*.unit_price'          => ['required', 'numeric', 'min:0'],
+            'items.*.unit_price'          => ['required_without_all:items.*.product_id,items.*.product_variant_id', 'nullable', 'numeric', 'min:0'],
             'items.*.specifications_note' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -68,14 +76,16 @@ class StoreOrderRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'order_code.unique'           => 'Mã đơn hàng này đã tồn tại trong hệ thống.',
-            'customer_name.required'      => 'Vui lòng nhập tên khách hàng.',
-            'items.required'              => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
-            'items.min'                   => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
-            'items.*.product_name.required' => 'Vui lòng nhập tên sản phẩm cho tất cả các dòng.',
-            'items.*.quantity.required'   => 'Vui lòng nhập số lượng sản phẩm.',
-            'items.*.quantity.min'        => 'Số lượng sản phẩm tối thiểu là 1.',
-            'items.*.unit_price.required' => 'Vui lòng nhập đơn giá cho từng sản phẩm.',
+            'order_code.unique'                             => 'Mã đơn hàng này đã tồn tại trong hệ thống.',
+            'customer_id.exists'                            => 'Khách hàng được chọn không tồn tại trong hệ thống.',
+            'customer_name.required_without'                => 'Vui lòng chọn khách hàng có sẵn hoặc nhập tên khách hàng mới.',
+            'customer_phone.required'                       => 'Vui lòng nhập số điện thoại khách hàng.',
+            'items.required'                                => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
+            'items.min'                                     => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
+            'items.*.product_name.required_without_all'     => 'Vui lòng nhập tên sản phẩm cho tất cả các dòng.',
+            'items.*.quantity.required'                     => 'Vui lòng nhập số lượng sản phẩm.',
+            'items.*.quantity.min'                          => 'Số lượng sản phẩm tối thiểu là 1.',
+            'items.*.unit_price.required_without_all'       => 'Vui lòng nhập đơn giá cho từng sản phẩm.',
         ];
     }
 }

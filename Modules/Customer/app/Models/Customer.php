@@ -5,10 +5,12 @@ namespace Modules\Customer\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Modules\Customer\Database\Factories\CustomerFactory;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Media\Traits\HasMediaSlots;
+use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -146,5 +148,14 @@ class Customer extends Model
         return $this->morphOne(MediaAssetUsage::class, 'linkable')
             ->where('slot', 'customer.avatar')
             ->orderBy('sort_order');
+    }
+
+    /**
+     * CHỨC NĂNG: Danh sách đơn hàng thuộc khách hàng (1 Customer - nhiều Order).
+     * INPUT: không. OUTPUT: HasMany<Order, Customer>.
+     */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'customer_id')->latest('id');
     }
 }

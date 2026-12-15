@@ -61,10 +61,12 @@ export function createDefaultOrderForm() {
   return {
     order_code: '',
     customer_id: null,
+    create_customer: false,
     conversation_id: null,
     customer_name: '',
     customer_phone: '',
     customer_address: '',
+    customer_note: '',
     status: 'pending',
     payment_status: 'unpaid',
     payment_method: 'bank_transfer',

@@ -59,6 +59,7 @@ const headers = [
   { title: 'Địa chỉ', key: 'address', sortable: false },
   { title: 'Ghi chú', key: 'note', sortable: false },
   { title: 'Trạng thái', key: 'is_active' },
+  { title: 'Số đơn', key: 'orders_count' },
   { title: 'Đơn gần nhất', key: 'last_order' },
   { title: 'Ngày tạo', key: 'created_at' },
   { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
@@ -417,6 +418,17 @@ onBeforeUnmount(() => {
 
         <template #item.last_order="{ item }">
           <span class="text-body-2">{{ formatDate(item.last_order) }}</span>
+        </template>
+
+        <template #item.orders_count="{ item }">
+          <VChip
+            size="small"
+            variant="tonal"
+            :color="item.orders_count > 0 ? 'primary' : 'secondary'"
+            label
+          >
+            {{ item.orders_count || 0 }} đơn
+          </VChip>
         </template>
 
         <template #item.created_at="{ item }">

@@ -23,6 +23,7 @@ import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage, isAbortError } from '@/utils/api'
 import CustomerForm from '../components/CustomerForm.vue'
+import CustomerOrdersCard from '../components/CustomerOrdersCard.vue'
 import { useCustomerStore } from '../stores/customer'
 
 const props = defineProps({
@@ -157,15 +158,23 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <CustomerForm
-      v-else-if="customer"
-      ref="formCompRef"
-      mode="edit"
-      :initial-data="customer"
-      :saving="store.saving"
-      :errors="formErrors"
-      @submit="handleSubmit"
-    />
+    <template v-else-if="customer">
+      <CustomerForm
+        ref="formCompRef"
+        mode="edit"
+        :initial-data="customer"
+        :saving="store.saving"
+        :errors="formErrors"
+        @submit="handleSubmit"
+      />
+
+      <CustomerOrdersCard
+        :customer-id="customer.id"
+        :orders="customer.orders || []"
+        :orders-count="customer.orders_count || 0"
+        :total-spent="customer.total_spent || 0"
+      />
+    </template>
 
     <VAlert
       v-else

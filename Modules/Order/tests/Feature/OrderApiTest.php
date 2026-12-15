@@ -75,8 +75,6 @@ class OrderApiTest extends TestCase
             'id',
             'order_code',
             'customer_id',
-            'customer_name',
-            'customer_phone',
             'status',
             'payment_status',
             'subtotal',
@@ -84,6 +82,12 @@ class OrderApiTest extends TestCase
             'shipping_fee',
             'total_amount',
             'paid_amount',
+        ]));
+
+        $this->assertFalse(Schema::hasColumns('orders', [
+            'customer_name',
+            'customer_phone',
+            'customer_address',
         ]));
 
         $this->assertTrue(Schema::hasColumns('order_items', [
@@ -262,5 +266,243 @@ class OrderApiTest extends TestCase
                 'items'         => [['product_name' => 'Box', 'quantity' => 1, 'unit_price' => 1000]],
             ])
             ->assertStatus(403);
+    }
+
+    public function test_order_items_link_default_or_variant_sku_and_preserve_snapshot_after_sku_change_or_delete(): void
+    {
+        $admin = $this->admin();
+
+        $simpleProduct = Product::query()->create([
+            'name'         => 'Ly Nhựa PP 700ml',
+            'sku'          => 'LY-PP-700-DEF',
+            'price'        => 1200,
+            'unit'         => 'ly',
+            'has_variants' => false,
+            'status'       => ProductStatus::Active->value,
+        ]);
+
+        $variantProduct = Product::query()->create([
+            'name'         => 'Ly PET 500ml Cao Cấp',
+            'sku'          => 'LY-PET-500-DEF',
+            'price'        => 1500,
+            'unit'         => 'ly',
+            'has_variants' => true,
+            'status'       => ProductStatus::Active->value,
+        ]);
+
+        $variantSku = $variantProduct->variants()->create([
+            'name'       => 'Nắp cầu + In 1 màu',
+            'sku'        => 'LY-PET-500-NC',
+            'price'      => 2200,
+            'is_default' => true,
+            'is_active'  => true,
+        ]);
+
+        // Lookup theo mã SKU biến thể và kiểm tra `sku_options` có cả SKU mặc định lẫn SKU biến thể.
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders/lookup-products?search=LY-PET-500-NC')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.id', $variantProduct->id)
+            ->assertJsonPath('data.items.0.sku_options.0.sku', 'LY-PET-500-DEF')
+            ->assertJsonPath('data.items.0.sku_options.1.sku', 'LY-PET-500-NC');
+
+        // Lookup theo danh sách ID (preload khi sửa đơn).
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/lookup-products?ids={$simpleProduct->id},{$variantProduct->id}")
+            ->assertOk()
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.items.0.sku_options.0.sku', 'LY-PP-700-DEF');
+
+        // Tạo đơn gồm:
+        // 1) Sản phẩm không có variant_id -> tự nối vào SKU mặc định & snapshot giá 1200.
+        // 2) Sản phẩm chọn variant_id -> snapshot SKU biến thể & giá 2200.
+        // 3) Dòng nhập tay ngoài catalog (không product_id, không SKU).
+        $createRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name' => 'Quán Trà Sữa Bông',
+                'items'         => [
+                    [
+                        'product_id' => $simpleProduct->id,
+                        'quantity'   => 100,
+                    ],
+                    [
+                        'product_id'         => $variantProduct->id,
+                        'product_variant_id' => $variantSku->id,
+                        'quantity'           => 50,
+                    ],
+                    [
+                        'product_name' => 'Phí lên file thiết kế riêng',
+                        'quantity'     => 1,
+                        'unit_price'   => 150000,
+                    ],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.items.0.sku', 'LY-PP-700-DEF')
+            ->assertJsonPath('data.items.0.unit_price', 1200)
+            ->assertJsonPath('data.items.0.line_total', 120000)
+            ->assertJsonPath('data.items.1.sku', 'LY-PET-500-NC')
+            ->assertJsonPath('data.items.1.variant_name', 'Nắp cầu + In 1 màu')
+            ->assertJsonPath('data.items.1.unit_price', 2200)
+            ->assertJsonPath('data.items.1.line_total', 110000)
+            ->assertJsonPath('data.items.2.product_name', 'Phí lên file thiết kế riêng')
+            ->assertJsonPath('data.subtotal', 380000);
+
+        $orderId = (int) $createRes->json('data.id');
+        $createdItems = $createRes->json('data.items');
+
+        // Đổi giá + đổi SKU mặc định ở catalog, và XÓA CỨNG SKU biến thể khỏi DB.
+        $simpleProduct->update([
+            'name'  => 'Ly Nhựa PP 700ml (Mẫu mới)',
+            'sku'   => 'LY-PP-700-NEW',
+            'price' => 3500,
+        ]);
+        $variantSku->delete();
+        $this->assertDatabaseMissing('product_variants', ['id' => $variantSku->id]);
+
+        // Xem lại đơn hàng -> lịch sử snapshot phải giữ nguyên 100% giá & mã SKU lúc đặt.
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product_name', 'Ly Nhựa PP 700ml')
+            ->assertJsonPath('data.items.0.sku', 'LY-PP-700-DEF')
+            ->assertJsonPath('data.items.0.unit_price', 1200)
+            ->assertJsonPath('data.items.1.sku', 'LY-PET-500-NC')
+            ->assertJsonPath('data.items.1.variant_name', 'Nắp cầu + In 1 màu')
+            ->assertJsonPath('data.items.1.unit_price', 2200)
+            ->assertJsonPath('data.total_amount', 380000);
+
+        // Cập nhật đơn hàng (giữ lại dòng có SKU biến thể đã bị xóa cứng) -> vẫn thành công & giữ đúng snapshot.
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$orderId}", [
+                'note'  => 'Đã chốt file in',
+                'items' => $createdItems,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.sku', 'LY-PP-700-DEF')
+            ->assertJsonPath('data.items.0.unit_price', 1200)
+            ->assertJsonPath('data.items.1.sku', 'LY-PET-500-NC')
+            ->assertJsonPath('data.items.1.unit_price', 2200)
+            ->assertJsonPath('data.total_amount', 380000);
+    }
+
+    public function test_creating_order_with_new_customer_flag_persists_customer_record(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'create_customer' => true,
+                'customer_name'   => 'Trần Thị Mai',
+                'items'           => [
+                    ['product_name' => 'Hộp giấy', 'quantity' => 10, 'unit_price' => 5000],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['customer_phone']);
+
+        $res = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'create_customer'  => true,
+                'customer_name'    => 'Trần Thị Mai',
+                'customer_phone'   => '0901234567',
+                'customer_address' => '123 Lê Lợi, TP. Quy Nhơn, Bình Định',
+                'customer_note'    => 'Khách ưu tiên giao sáng',
+                'items'            => [
+                    ['product_name' => 'Hộp giấy', 'quantity' => 10, 'unit_price' => 5000],
+                ],
+            ])
+            ->assertStatus(201);
+
+        $customerId = (int) $res->json('data.customer_id');
+        $this->assertGreaterThan(0, $customerId);
+        $this->assertDatabaseHas('customers', [
+            'id'      => $customerId,
+            'name'    => 'Trần Thị Mai',
+            'phone'   => '0901234567',
+            'address' => '123 Lê Lợi, TP. Quy Nhơn, Bình Định',
+            'note'    => 'Khách ưu tiên giao sáng',
+        ]);
+    }
+
+    public function test_customer_has_many_orders_and_last_order_and_validation_stay_consistent(): void
+    {
+        $admin = $this->admin();
+
+        $customerA = Customer::query()->create([
+            'name'      => 'Khách Nhiều Đơn A',
+            'phone'     => '0905111222',
+            'address'   => '10 Lê Lợi, Quy Nhơn',
+            'is_active' => true,
+        ]);
+        $customerB = Customer::query()->create([
+            'name'      => 'Khách B',
+            'phone'     => '0905333444',
+            'is_active' => true,
+        ]);
+
+        // Tạo đơn có customer_id không tồn tại -> 422.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => 999999,
+                'items'       => [
+                    ['product_name' => 'Túi giấy', 'quantity' => 10, 'unit_price' => 3000],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['customer_id']);
+
+        // Tạo 2 đơn cho cùng 1 khách hàng mà không cần gửi trùng customer_name/phone/address.
+        $res1 = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customerA->id,
+                'items'       => [
+                    ['product_name' => 'Hộp A', 'quantity' => 5, 'unit_price' => 10000],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.customer_name', 'Khách Nhiều Đơn A')
+            ->assertJsonPath('data.customer.phone', '0905111222');
+
+        $order1 = \Modules\Order\Models\Order::query()->findOrFail((int) $res1->json('data.id'));
+        $olderCreatedAt = now()->subDays(5)->startOfSecond();
+        $order1->forceFill(['created_at' => $olderCreatedAt])->save();
+
+        $res2 = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customerA->id,
+                'items'       => [
+                    ['product_name' => 'Hộp B', 'quantity' => 2, 'unit_price' => 25000],
+                ],
+            ])
+            ->assertStatus(201);
+        $order2 = \Modules\Order\Models\Order::query()->findOrFail((int) $res2->json('data.id'));
+
+        $this->assertSame(2, $customerA->orders()->count());
+        $this->assertSame($customerA->id, $order1->customer?->id);
+        $this->assertSame($order2->created_at->format('Y-m-d H:i:s'), $customerA->fresh()->last_order->format('Y-m-d H:i:s'));
+
+        // Cập nhật đơn cũ (order1) -> last_order vẫn phải giữ mốc của order2 (mới nhất), không bị ghi lùi.
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$order1->id}", [
+                'note' => 'Cập nhật ghi chú đơn cũ',
+            ])
+            ->assertOk();
+        $this->assertSame($order2->created_at->format('Y-m-d H:i:s'), $customerA->fresh()->last_order->format('Y-m-d H:i:s'));
+
+        // Chuyển order2 sang customerB -> customerA lùi last_order về order1, customerB cập nhật last_order thành order2.
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$order2->id}", [
+                'customer_id' => $customerB->id,
+            ])
+            ->assertOk();
+        $this->assertSame($olderCreatedAt->format('Y-m-d H:i:s'), $customerA->fresh()->last_order->format('Y-m-d H:i:s'));
+        $this->assertSame($order2->created_at->format('Y-m-d H:i:s'), $customerB->fresh()->last_order->format('Y-m-d H:i:s'));
+
+        // Xóa mềm order1 -> last_order của customerA về null.
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/admin/order/orders/{$order1->id}")
+            ->assertStatus(204);
+        $this->assertNull($customerA->fresh()->last_order);
     }
 }

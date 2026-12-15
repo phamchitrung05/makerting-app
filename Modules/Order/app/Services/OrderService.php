@@ -32,6 +32,12 @@ use Modules\Product\Models\Product;
  */
 class OrderService
 {
+    private readonly OrderItemSnapshotResolver $itemResolver;
+
+    public function __construct(?OrderItemSnapshotResolver $itemResolver = null)
+    {
+        $this->itemResolver = $itemResolver ?? new OrderItemSnapshotResolver();
+    }
     /**
      * CHỨC NĂNG: Trả cấu hình dropdown trạng thái & nguồn đơn hàng cho Frontend.
      * INPUT: không. OUTPUT: array<string, mixed>.
@@ -78,68 +84,129 @@ class OrderService
 
     /**
      * CHỨC NĂNG: Tìm nhanh khách hàng để điền thông tin người đặt/giao hàng.
-     * INPUT: ?string $search, int $limit. OUTPUT: array<int, array<string, mixed>>.
+     * INPUT: ?string $search, int $limit, array<int, int> $ids. OUTPUT: array<int, array<string, mixed>>.
+     *
+     * @param  array<int, int>  $ids
      */
-    public function lookupCustomers(?string $search = null, int $limit = 15): array
+    public function lookupCustomers(?string $search = null, int $limit = 15, array $ids = []): array
     {
         if (! class_exists(Customer::class)) {
             return [];
         }
 
         $safeLimit = min(max($limit, 1), 30);
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
 
-        return Customer::query()
-            ->search($search)
-            ->orderByDesc('id')
-            ->limit($safeLimit)
-            ->get(['id', 'name', 'phone', 'address', 'is_active'])
+        $query = Customer::query();
+        if ($cleanIds !== []) {
+            $query->whereIn('id', $cleanIds);
+        } else {
+            $query->search($search)
+                ->orderByDesc('id')
+                ->limit($safeLimit);
+        }
+
+        return $query
+            ->get(['id', 'name', 'phone', 'address', 'note', 'is_active', 'last_order'])
             ->map(static fn (Customer $c): array => [
-                'id'        => (int) $c->id,
-                'name'      => $c->name,
-                'phone'     => $c->phone,
-                'address'   => $c->address,
-                'is_active' => (bool) $c->is_active,
+                'id'         => (int) $c->id,
+                'name'       => $c->name,
+                'phone'      => $c->phone,
+                'address'    => $c->address,
+                'note'       => $c->note,
+                'is_active'  => (bool) $c->is_active,
+                'last_order' => $c->last_order?->toIso8601String(),
             ])
             ->values()
             ->all();
     }
 
     /**
-     * CHỨC NĂNG: Tìm nhanh sản phẩm + biến thể đang mở bán để thêm vào đơn hàng.
-     * INPUT: ?string $search, int $limit. OUTPUT: array<int, array<string, mixed>>.
+     * CHỨC NĂNG: Tìm nhanh sản phẩm + danh sách SKU (SKU mặc định & SKU biến thể) để thêm/sửa đơn hàng.
+     * INPUT: ?string $search, int $limit, array<int, int> $ids.
+     * OUTPUT: array<int, array<string, mixed>>.
+     *
+     * @param  array<int, int>  $ids
      */
-    public function lookupProducts(?string $search = null, int $limit = 15): array
+    public function lookupProducts(?string $search = null, int $limit = 15, array $ids = []): array
     {
         if (! class_exists(Product::class)) {
             return [];
         }
 
         $safeLimit = min(max($limit, 1), 30);
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
 
-        return Product::query()
-            ->with(['variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order')])
-            ->where('status', '!=', ProductStatus::Inactive->value)
-            ->search($search)
-            ->orderByDesc('is_featured')
-            ->orderByDesc('id')
-            ->limit($safeLimit)
-            ->get()
-            ->map(static fn (Product $p): array => [
-                'id'           => (int) $p->id,
-                'name'         => $p->name,
-                'sku'          => $p->sku,
-                'price'        => (float) $p->price,
-                'unit'         => (string) ($p->unit ?: 'cái'),
-                'status'       => $p->status,
-                'has_variants' => (bool) $p->has_variants,
-                'variants'     => $p->variants->map(static fn ($v): array => [
+        $query = Product::query()
+            ->with(['variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order')]);
+
+        if ($cleanIds !== []) {
+            $query->whereIn('id', $cleanIds);
+        } else {
+            $query->where('status', '!=', ProductStatus::Inactive->value)
+                ->search($search)
+                ->orderByDesc('is_featured')
+                ->orderByDesc('id')
+                ->limit($safeLimit);
+        }
+
+        return $query->get()
+            ->map(static function (Product $p): array {
+                $unit = (string) ($p->unit ?: 'cái');
+                $variantItems = $p->variants->map(static fn ($v): array => [
                     'id'         => (int) $v->id,
                     'name'       => $v->name,
                     'sku'        => $v->sku,
                     'price'      => (float) $v->price,
+                    'unit'       => (string) ($v->unit ?: $unit),
                     'is_default' => (bool) $v->is_default,
-                ])->values()->all(),
-            ])
+                ])->values()->all();
+
+                $skuOptions = [];
+                if ($p->sku !== null && trim((string) $p->sku) !== '') {
+                    $defaultSku = trim((string) $p->sku);
+                    $skuOptions[] = [
+                        'key'          => 'default:' . $p->id,
+                        'sku'          => $defaultSku,
+                        'variant_id'   => null,
+                        'variant_name' => null,
+                        'name'         => 'Mặc định',
+                        'label'        => $defaultSku . ' (Mặc định)',
+                        'price'        => (float) $p->price,
+                        'unit'         => $unit,
+                        'is_default'   => $variantItems === [],
+                    ];
+                }
+
+                foreach ($variantItems as $v) {
+                    if (empty($v['sku'])) {
+                        continue;
+                    }
+                    $skuOptions[] = [
+                        'key'          => 'variant:' . $v['id'],
+                        'sku'          => (string) $v['sku'],
+                        'variant_id'   => (int) $v['id'],
+                        'variant_name' => (string) $v['name'],
+                        'name'         => (string) $v['name'],
+                        'label'        => $v['sku'] . ' — ' . $v['name'],
+                        'price'        => (float) $v['price'],
+                        'unit'         => (string) ($v['unit'] ?: $unit),
+                        'is_default'   => (bool) $v['is_default'],
+                    ];
+                }
+
+                return [
+                    'id'           => (int) $p->id,
+                    'name'         => $p->name,
+                    'sku'          => $p->sku,
+                    'price'        => (float) $p->price,
+                    'unit'         => $unit,
+                    'status'       => $p->status,
+                    'has_variants' => (bool) $p->has_variants,
+                    'variants'     => $variantItems,
+                    'sku_options'  => $skuOptions,
+                ];
+            })
             ->values()
             ->all();
     }
@@ -151,6 +218,9 @@ class OrderService
     public function detailRelations(): array
     {
         $relations = ['items'];
+        if (class_exists(Customer::class)) {
+            $relations[] = 'customer';
+        }
         if (class_exists(MediaAssetUsage::class)) {
             $relations[] = 'attachmentUsages.mediaAsset.media';
         }
@@ -175,31 +245,41 @@ class OrderService
             $paymentStatus = (string) ($data['payment_status'] ?? OrderPaymentStatus::Unpaid->value);
             $paidAmount = $this->resolvePaidAmount($data, $paymentStatus, $total);
 
+            $customerId = ! empty($data['customer_id']) ? (int) $data['customer_id'] : null;
+            if ($customerId === null && class_exists(Customer::class) && (! empty($data['create_customer']) || trim((string) ($data['customer_name'] ?? '')) !== '')) {
+                $newCustomer = Customer::query()->create([
+                    'name'       => trim((string) ($data['customer_name'] ?? '')),
+                    'phone'      => trim((string) ($data['customer_phone'] ?? '')),
+                    'address'    => $this->nullableTrim($data['customer_address'] ?? null),
+                    'note'       => $this->nullableTrim($data['customer_note'] ?? null),
+                    'is_active'  => true,
+                    'last_order' => now(),
+                ]);
+                $customerId = (int) $newCustomer->id;
+            }
+
             $attributes = [
-                'order_code'           => $this->resolveOrderCode($data['order_code'] ?? null),
-                'customer_id'          => ! empty($data['customer_id']) ? (int) $data['customer_id'] : null,
-                'conversation_id'      => ! empty($data['conversation_id']) ? (int) $data['conversation_id'] : null,
-                'customer_name'        => trim((string) ($data['customer_name'] ?? '')),
-                'customer_phone'       => $this->nullableTrim($data['customer_phone'] ?? null),
-                'customer_address'     => $this->nullableTrim($data['customer_address'] ?? null),
-                'status'               => $status,
-                'payment_status'       => $paymentStatus,
+                'order_code'             => $this->resolveOrderCode($data['order_code'] ?? null),
+                'customer_id'            => $customerId,
+                'conversation_id'        => ! empty($data['conversation_id']) ? (int) $data['conversation_id'] : null,
+                'status'                 => $status,
+                'payment_status'         => $paymentStatus,
                 'payment_method'         => $this->nullableTrim($data['payment_method'] ?? null),
                 'source'                 => (string) ($data['source'] ?? OrderSource::Admin->value),
                 'delivery_type'          => $this->nullableTrim($data['delivery_type'] ?? null) ?? 'one_time',
                 'shipping_method'        => $this->nullableTrim($data['shipping_method'] ?? null) ?? 'express',
                 'shipping_tracking_code' => $this->nullableTrim($data['shipping_tracking_code'] ?? null),
                 'subtotal'               => $subtotal,
-                'discount_amount'      => $discount,
-                'shipping_fee'         => $shipping,
-                'total_amount'         => $total,
-                'paid_amount'          => $paidAmount,
-                'expected_delivery_at' => ! empty($data['expected_delivery_at']) ? Carbon::parse((string) $data['expected_delivery_at']) : null,
-                'cancel_reason'        => $this->nullableTrim($data['cancel_reason'] ?? null),
-                'note'                 => $this->nullableTrim($data['note'] ?? null),
-                'internal_note'        => $this->nullableTrim($data['internal_note'] ?? null),
-                'created_by'           => $userId,
-                'updated_by'           => $userId,
+                'discount_amount'        => $discount,
+                'shipping_fee'           => $shipping,
+                'total_amount'           => $total,
+                'paid_amount'            => $paidAmount,
+                'expected_delivery_at'   => ! empty($data['expected_delivery_at']) ? Carbon::parse((string) $data['expected_delivery_at']) : null,
+                'cancel_reason'          => $this->nullableTrim($data['cancel_reason'] ?? null),
+                'note'                   => $this->nullableTrim($data['note'] ?? null),
+                'internal_note'          => $this->nullableTrim($data['internal_note'] ?? null),
+                'created_by'             => $userId,
+                'updated_by'             => $userId,
             ];
 
             $attributes = array_merge($attributes, $this->resolveLifecycleTimestamps(null, $status));
@@ -207,7 +287,7 @@ class OrderService
             $order = Order::query()->create($attributes);
             $this->syncItems($order, $items);
             $this->syncAttachments($order, $data);
-            $this->touchCustomerLastOrder($order);
+            $this->refreshCustomerLastOrder($order->customer_id ? (int) $order->customer_id : null);
 
             return $order->fresh($this->detailRelations());
         });
@@ -246,20 +326,24 @@ class OrderService
                 'updated_by'      => $userId,
             ];
 
+            $previousCustomerId = $locked->customer_id ? (int) $locked->customer_id : null;
+
             if (array_key_exists('customer_id', $data)) {
                 $attributes['customer_id'] = ! empty($data['customer_id']) ? (int) $data['customer_id'] : null;
             }
+            if (empty($attributes['customer_id'] ?? $locked->customer_id) && ! empty($data['create_customer']) && class_exists(Customer::class)) {
+                $newCustomer = Customer::query()->create([
+                    'name'       => trim((string) ($data['customer_name'] ?? '')),
+                    'phone'      => trim((string) ($data['customer_phone'] ?? '')),
+                    'address'    => $this->nullableTrim($data['customer_address'] ?? null),
+                    'note'       => $this->nullableTrim($data['customer_note'] ?? null),
+                    'is_active'  => true,
+                    'last_order' => $locked->created_at ?? now(),
+                ]);
+                $attributes['customer_id'] = (int) $newCustomer->id;
+            }
             if (array_key_exists('conversation_id', $data)) {
                 $attributes['conversation_id'] = ! empty($data['conversation_id']) ? (int) $data['conversation_id'] : null;
-            }
-            if (array_key_exists('customer_name', $data)) {
-                $attributes['customer_name'] = trim((string) ($data['customer_name'] ?? ''));
-            }
-            if (array_key_exists('customer_phone', $data)) {
-                $attributes['customer_phone'] = $this->nullableTrim($data['customer_phone']);
-            }
-            if (array_key_exists('customer_address', $data)) {
-                $attributes['customer_address'] = $this->nullableTrim($data['customer_address']);
             }
             if (array_key_exists('status', $data)) {
                 $attributes['status'] = $nextStatus;
@@ -309,7 +393,12 @@ class OrderService
             }
 
             $this->syncAttachments($locked, $data);
-            $this->touchCustomerLastOrder($locked);
+
+            $currentCustomerId = $locked->customer_id ? (int) $locked->customer_id : null;
+            $this->refreshCustomerLastOrder($currentCustomerId);
+            if ($previousCustomerId !== null && $previousCustomerId !== $currentCustomerId) {
+                $this->refreshCustomerLastOrder($previousCustomerId);
+            }
 
             return $locked->fresh($this->detailRelations());
         });
@@ -330,8 +419,10 @@ class OrderService
      */
     public function delete(Order $order): void
     {
-        DB::transaction(static function () use ($order): void {
+        DB::transaction(function () use ($order): void {
+            $customerId = $order->customer_id ? (int) $order->customer_id : null;
             $order->delete();
+            $this->refreshCustomerLastOrder($customerId);
         });
     }
 
@@ -355,37 +446,13 @@ class OrderService
     }
 
     /**
-     * CHỨC NĂNG: Chuẩn hóa mảng `order_items` và tính `line_total` cho từng dòng.
+     * CHỨC NĂNG: Chuẩn hóa mảng `order_items`, tự liên kết SKU mặc định/biến thể và snapshot giá/tên lúc lên đơn.
      * INPUT: array<int, array<string, mixed>> $rows.
      * OUTPUT: array<int, array<string, mixed>>.
      */
     private function normalizeItems(array $rows): array
     {
-        $normalized = [];
-        foreach (array_values($rows) as $index => $row) {
-            if (! is_array($row)) {
-                continue;
-            }
-
-            $qty = max(1, (int) ($row['quantity'] ?? 1));
-            $unitPrice = max(0, (float) ($row['unit_price'] ?? 0));
-
-            $normalized[] = [
-                'product_id'          => ! empty($row['product_id']) ? (int) $row['product_id'] : null,
-                'product_variant_id'  => ! empty($row['product_variant_id']) ? (int) $row['product_variant_id'] : null,
-                'product_name'        => trim((string) ($row['product_name'] ?? '')),
-                'variant_name'        => $this->nullableTrim($row['variant_name'] ?? null),
-                'sku'                 => $this->nullableTrim($row['sku'] ?? null),
-                'unit'                => trim((string) ($row['unit'] ?? '')) ?: 'cái',
-                'quantity'            => $qty,
-                'unit_price'          => $unitPrice,
-                'line_total'          => round($qty * $unitPrice, 2),
-                'specifications_note' => $this->nullableTrim($row['specifications_note'] ?? null),
-                'sort_order'          => $index,
-            ];
-        }
-
-        return $normalized;
+        return $this->itemResolver->resolveAll($rows);
     }
 
     /**
@@ -463,18 +530,22 @@ class OrderService
     }
 
     /**
-     * CHỨC NĂNG: Cập nhật mốc `customers.last_order` khi đơn gắn với khách hàng trong CRM.
-     * INPUT: Order $order. OUTPUT: void.
+     * CHỨC NĂNG: Tính lại mốc `customers.last_order` theo đơn hàng mới nhất còn hiệu lực (`MAX(created_at)`).
+     * INPUT: ?int $customerId. OUTPUT: void.
      */
-    private function touchCustomerLastOrder(Order $order): void
+    private function refreshCustomerLastOrder(?int $customerId): void
     {
-        if (! $order->customer_id || ! class_exists(Customer::class)) {
+        if (! $customerId || ! class_exists(Customer::class)) {
             return;
         }
 
+        $latestCreatedAt = Order::query()
+            ->where('customer_id', $customerId)
+            ->max('created_at');
+
         Customer::query()
-            ->where('id', $order->customer_id)
-            ->update(['last_order' => $order->created_at ?? now()]);
+            ->where('id', $customerId)
+            ->update(['last_order' => $latestCreatedAt]);
     }
 
     /**

@@ -105,11 +105,17 @@ class ExecutiveSummaryToolTest extends TestCase
     {
         $owner = $this->makeAdmin(['order.view', 'omni_inbox.view', 'task-center.view', 'customer.view']);
 
-        // 1. Order fixtures (1 đang sản xuất trễ hẹn nợ 3tr5, 1 hoàn thành trả đủ 2tr hôm qua, 1 đã hủy 9tr).
+        // 1. Customer & Order fixtures (1 đang sản xuất trễ hẹn nợ 3tr5, 1 hoàn thành trả đủ 2tr hôm qua, 1 đã hủy 9tr).
+        $crmCustomer = Customer::query()->create([
+            'name'       => 'Khách CRM 1',
+            'phone'      => '0909333444',
+            'is_active'  => true,
+            'last_order' => now(),
+        ]);
+
         $todayOrder = Order::query()->create([
             'order_code'           => 'ORD-TODAY-1',
-            'customer_name'        => 'Khách Hôm Nay',
-            'customer_phone'       => '0909111001',
+            'customer_id'          => $crmCustomer->id,
             'status'               => OrderStatus::InProduction->value,
             'payment_status'       => OrderPaymentStatus::Partial->value,
             'subtotal'             => 5000000,
@@ -120,8 +126,7 @@ class ExecutiveSummaryToolTest extends TestCase
 
         $yesterdayOrder = Order::query()->create([
             'order_code'     => 'ORD-YEST-2',
-            'customer_name'  => 'Khách Hôm Qua',
-            'customer_phone' => '0909111002',
+            'customer_id'    => $crmCustomer->id,
             'status'         => OrderStatus::Completed->value,
             'payment_status' => OrderPaymentStatus::Paid->value,
             'subtotal'       => 2000000,
@@ -132,8 +137,7 @@ class ExecutiveSummaryToolTest extends TestCase
 
         Order::query()->create([
             'order_code'     => 'ORD-CANCEL-3',
-            'customer_name'  => 'Khách Hủy',
-            'customer_phone' => '0909111003',
+            'customer_id'    => $crmCustomer->id,
             'status'         => OrderStatus::Cancelled->value,
             'payment_status' => OrderPaymentStatus::Unpaid->value,
             'subtotal'       => 9000000,
@@ -255,13 +259,7 @@ class ExecutiveSummaryToolTest extends TestCase
             'estimated_cost_usd' => 0.005,
         ]);
 
-        // 4. Customer fixtures.
-        Customer::query()->create([
-            'name'       => 'Khách CRM 1',
-            'phone'      => '0909333444',
-            'is_active'  => true,
-            'last_order' => now(),
-        ]);
+        // 4. Customer fixture đã tạo ở bước 1 để gắn cho 3 đơn hàng.
 
         /** @var ExecutiveSummaryExecutor $executor */
         $executor = app(ExecutiveSummaryExecutor::class);

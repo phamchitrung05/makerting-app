@@ -5,7 +5,8 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { DELIVERY_TYPE_ITEMS, SHIPPING_METHOD_ITEMS } from '../data/orderStaticData'
 
 const props = defineProps({
@@ -17,7 +18,12 @@ const form = defineModel('form', { type: Object, required: true })
 
 defineOptions({ name: 'OrderRightTabsCard' })
 
+const { dateFormat, flatpickrDateFormat, ensureSiteDateFormat } = useSiteDateFormat()
 const activeTab = ref('order')
+
+onMounted(() => {
+  ensureSiteDateFormat()
+})
 
 const SHIPPING_ERROR_KEYS = ['shipping_method', 'shipping_tracking_code', 'customer_address']
 const ORDER_ERROR_KEYS = ['order_code', 'delivery_type', 'expected_delivery_at', 'note']
@@ -46,7 +52,7 @@ watch(
 
 function focusFirstInvalidTab(invalidIds = []) {
   const shippingIds = new Set(['order-shipping-method', 'order-shipping-tracking-code', 'order-customer-address'])
-  const orderIds = new Set(['order-code', 'order-delivery-type', 'order-expected-delivery-at', 'order-note'])
+  const orderIds = new Set(['order-code', 'order-delivery-type', 'order-expected-delivery-at', 'app-picker-field-order-expected-delivery-at', 'order-note'])
 
   if (invalidIds.some(id => orderIds.has(String(id)))) {
     activeTab.value = 'order'
@@ -149,10 +155,13 @@ defineExpose({ focusFirstInvalidTab })
               <VLabel class="mb-1 text-body-2 font-weight-medium">
                 Ngày dự kiến giao<span class="text-error ms-1">*</span>
               </VLabel>
-              <AppTextField
+              <AppDateTimePicker
                 id="order-expected-delivery-at"
                 v-model="form.expected_delivery_at"
-                type="date"
+                :placeholder="dateFormat"
+                :config="{ dateFormat: flatpickrDateFormat }"
+                append-inner-icon="tabler-calendar"
+                clearable
                 :disabled="disabled"
                 :rules="[v => !!v || 'Vui lòng chọn ngày dự kiến giao']"
                 :error-messages="props.errors.expected_delivery_at"
@@ -202,31 +211,31 @@ defineExpose({ focusFirstInvalidTab })
 
             <VCol cols="12">
               <VLabel class="mb-1 text-body-2 font-weight-medium">
-                Mã giao hàng nhanh<span class="text-error ms-1">*</span>
+                Mã giao hàng nhanh
               </VLabel>
               <AppTextField
                 id="order-shipping-tracking-code"
                 v-model="form.shipping_tracking_code"
-                placeholder="Nhập mã giao hàng nhanh..."
+                placeholder="Nhập mã giao hàng nhanh (nếu có)..."
                 maxlength="100"
                 :disabled="disabled"
-                :rules="form.shipping_method !== 'pickup' ? [v => !!(v && String(v).trim()) || 'Vui lòng nhập mã giao hàng nhanh'] : []"
                 :error-messages="props.errors.shipping_tracking_code"
               />
             </VCol>
 
             <VCol cols="12">
               <VLabel class="mb-1 text-body-2 font-weight-medium">
-                Địa chỉ giao hàng
+                Địa chỉ giao hàng (theo khách hàng)
               </VLabel>
               <AppTextarea
                 id="order-customer-address"
-                v-model="form.customer_address"
-                placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành..."
+                :model-value="form.customer_address || ''"
+                placeholder="Địa chỉ sẽ tự động lấy từ hồ sơ khách hàng liên kết..."
                 rows="2"
                 auto-grow
-                :disabled="disabled"
-                :error-messages="props.errors.customer_address"
+                readonly
+                hint="Đơn hàng liên kết trực tiếp hồ sơ Khách hàng để đồng bộ địa chỉ."
+                persistent-hint
               />
             </VCol>
           </VRow>

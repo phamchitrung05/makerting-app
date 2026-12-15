@@ -318,6 +318,7 @@ class ProductQueryEntity implements QueryableEntityContract
                 'sku'              => $v->sku,
                 'price'            => (float) $v->price,
                 'compare_at_price' => $v->compare_at_price !== null ? (float) $v->compare_at_price : null,
+                'unit'             => (string) ($v->unit ?: ($product->unit ?: 'cái')),
                 'min_order_qty'    => (int) $v->min_order_qty,
                 'stock_qty'        => $v->stock_qty,
                 'is_default'       => (bool) $v->is_default,

@@ -150,8 +150,6 @@ class StudioPilotEntitiesQueryTest extends TestCase
         $order = Order::query()->create([
             'order_code'      => 'ORD-20261214-TEST',
             'customer_id'     => $customer->id,
-            'customer_name'   => $customer->name,
-            'customer_phone'  => $customer->phone,
             'status'          => OrderStatus::InProduction->value,
             'payment_status'  => OrderPaymentStatus::Partial->value,
             'subtotal'        => 2000000,

@@ -78,14 +78,27 @@ class OrderResource extends JsonResource
             ->filter()
             ->values();
 
+        $customer = $this->resource->relationLoaded('customer')
+            ? $this->customer
+            : $this->customer()->first();
+
         return [
             'id'                   => (int) $this->id,
             'order_code'           => $this->order_code,
             'customer_id'          => $this->customer_id ? (int) $this->customer_id : null,
             'conversation_id'      => $this->conversation_id ? (int) $this->conversation_id : null,
-            'customer_name'        => $this->customer_name,
-            'customer_phone'       => $this->customer_phone,
-            'customer_address'     => $this->customer_address,
+            'customer'             => $customer ? [
+                'id'         => (int) $customer->id,
+                'name'       => $customer->name,
+                'phone'      => (string) ($customer->phone ?? ''),
+                'address'    => $customer->address,
+                'note'       => $customer->note,
+                'is_active'  => (bool) $customer->is_active,
+                'last_order' => $customer->last_order?->toIso8601String(),
+            ] : null,
+            'customer_name'        => $customer?->name,
+            'customer_phone'       => $customer?->phone,
+            'customer_address'     => $customer?->address,
             'status'               => $statusEnum->value,
             'status_label'         => $statusEnum->label(),
             'status_color'         => $statusEnum->color(),

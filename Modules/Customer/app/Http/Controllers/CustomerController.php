@@ -11,6 +11,8 @@ use Modules\Customer\Http\Requests\UpdateCustomerRequest;
 use Modules\Customer\Http\Resources\CustomerResource;
 use Modules\Customer\Models\Customer;
 use Modules\Customer\Services\CustomerService;
+use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -39,6 +41,7 @@ class CustomerController extends Controller
         'name',
         'phone',
         'is_active',
+        'orders_count',
         'last_order',
         'created_at',
     ];
@@ -66,6 +69,13 @@ class CustomerController extends Controller
         $query = Customer::query()
             ->with('avatarUsage.mediaAsset.media')
             ->search($request->string('search')->toString());
+
+        if (class_exists(Order::class)) {
+            $query->withCount('orders')
+                ->withSum(['orders as total_spent' => static function ($q): void {
+                    $q->where('status', '!=', OrderStatus::Cancelled->value);
+                }], 'total_amount');
+        }
 
         $isActiveParam = $request->query('is_active');
         if ($isActiveParam !== null && $isActiveParam !== '') {
@@ -123,6 +133,16 @@ class CustomerController extends Controller
     public function show(Request $request, Customer $customer): JsonResponse
     {
         $customer->loadMissing('avatarUsage.mediaAsset.media');
+
+        if (class_exists(Order::class)) {
+            $customer->loadCount('orders');
+            $customer->loadSum(['orders as total_spent' => static function ($q): void {
+                $q->where('status', '!=', OrderStatus::Cancelled->value);
+            }], 'total_amount');
+            $customer->load(['orders' => static function ($q): void {
+                $q->with('items')->latest('id')->limit(50);
+            }]);
+        }
 
         return BaseResponse::success(
             (new CustomerResource($customer))->resolve($request),

@@ -5,9 +5,9 @@
   =====================================================================
 
   Hiển thị ở cột chính (`md="8"`) trong màn hình Tạo mới / Chỉnh sửa sản phẩm:
-  - Tab 1 (`general`): Tên sản phẩm, Mã SKU, Slug, Mô tả ngắn.
+  - Tab 1 (`general`): Tên sản phẩm, Mã SKU, Slug, Đơn vị tính, Mô tả ngắn.
   - Tab 2 (`description`): Giới thiệu chi tiết sản phẩm & Lưu ý tư vấn cho AI/Sales.
-  - Tab 3 (`pricing`): Giá bán, Đơn vị tính, Tồn kho.
+  - Tab 3 (`pricing`): Giá bán, MOQ, Tồn kho.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - hasGeneralError / hasDescriptionError / hasPricingError (computed): phát hiện tab đang có lỗi validation backend để hiển thị cảnh báo.
@@ -42,7 +42,11 @@ defineOptions({ name: 'ProductInfoCard' })
 const activeTab = shallowRef('general')
 
 const hasGeneralError = computed(() => Boolean(
-  props.errors?.name || props.errors?.sku || props.errors?.slug || props.errors?.short_description,
+  props.errors?.name
+  || props.errors?.sku
+  || props.errors?.slug
+  || props.errors?.unit
+  || props.errors?.short_description,
 ))
 
 const hasDescriptionError = computed(() => Boolean(
@@ -51,9 +55,17 @@ const hasDescriptionError = computed(() => Boolean(
 
 const hasPricingError = computed(() => Boolean(
   props.errors?.price
-  || props.errors?.unit
+  || props.errors?.min_order_qty
   || props.errors?.stock_qty,
 ))
+
+watch(
+  () => form.value.has_variants,
+  hasVariants => {
+    if (hasVariants && activeTab.value === 'pricing')
+      activeTab.value = 'general'
+  },
+)
 
 watch(
   () => props.errors,
@@ -62,7 +74,7 @@ watch(
       activeTab.value = 'general'
     else if (hasDescriptionError.value)
       activeTab.value = 'description'
-    else if (hasPricingError.value)
+    else if (hasPricingError.value && !form.value.has_variants)
       activeTab.value = 'pricing'
   },
   { deep: true },
@@ -107,7 +119,10 @@ watch(
         />
       </VTab>
 
-      <VTab value="pricing">
+      <VTab
+        value="pricing"
+        :disabled="Boolean(form.has_variants)"
+      >
         <VIcon
           icon="tabler-currency-dong"
           size="18"
@@ -115,7 +130,7 @@ watch(
         />
         <span>Giá bán</span>
         <VIcon
-          v-if="hasPricingError"
+          v-if="hasPricingError && !form.has_variants"
           icon="tabler-alert-circle"
           size="16"
           color="error"
@@ -159,15 +174,19 @@ watch(
             >
               <AppTextField
                 v-model="form.sku"
-                label="Mã sản phẩm (SKU)"
+                :label="form.has_variants ? 'Mã sản phẩm (SKU theo biến thể)' : 'Mã sản phẩm (SKU mặc định) *'"
                 placeholder="VD: HG-IVR-01"
                 maxlength="80"
-                :disabled="disabled"
+                :disabled="disabled || Boolean(form.has_variants)"
+                :rules="[v => Boolean(form.has_variants) || !!(v && String(v).trim()) || 'Vui lòng nhập mã SKU mặc định']"
                 :error-messages="errors.sku"
               />
             </VCol>
 
-            <VCol cols="12">
+            <VCol
+              cols="12"
+              md="8"
+            >
               <SlugField
                 v-model="form.slug"
                 label="Đường dẫn tĩnh (Slug)"
@@ -185,6 +204,20 @@ watch(
                 :error-messages="errors.slug"
                 @update:model-value="v => emit('slugInput', v)"
                 @request-suggest="emit('slugBlur')"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="4"
+            >
+              <AppCombobox
+                v-model="form.unit"
+                label="Đơn vị tính"
+                placeholder="cái, hộp, túi..."
+                :items="PRODUCT_UNIT_SUGGESTIONS"
+                :disabled="disabled"
+                :error-messages="errors.unit"
               />
             </VCol>
 
@@ -268,13 +301,16 @@ watch(
               cols="12"
               sm="4"
             >
-              <AppCombobox
-                v-model="form.unit"
-                label="Đơn vị tính"
-                placeholder="cái, hộp, túi..."
-                :items="PRODUCT_UNIT_SUGGESTIONS"
+              <AppTextField
+                v-model.number="form.min_order_qty"
+                type="number"
+                min="1"
+                step="1"
+                label="MOQ (Số lượng tối thiểu)"
+                placeholder="1"
                 :disabled="disabled"
-                :error-messages="errors.unit"
+                :rules="[v => v === '' || v === null || v === undefined || Number(v) >= 1 || 'MOQ tối thiểu là 1']"
+                :error-messages="errors.min_order_qty"
               />
             </VCol>
 

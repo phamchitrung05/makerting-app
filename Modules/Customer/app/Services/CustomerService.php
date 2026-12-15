@@ -3,7 +3,9 @@
 namespace Modules\Customer\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Modules\Customer\Models\Customer;
+use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -130,6 +132,12 @@ class CustomerService
      */
     public function delete(Customer $customer): void
     {
+        if (class_exists(Order::class) && Order::query()->withTrashed()->where('customer_id', $customer->id)->exists()) {
+            throw ValidationException::withMessages([
+                'customer' => ['Không thể xóa khách hàng đã có đơn hàng liên kết. Vui lòng chuyển sang trạng thái Ngưng hoạt động.'],
+            ]);
+        }
+
         DB::transaction(function () use ($customer): void {
             $customer->detachAllMedia('avatar');
             $customer->delete();

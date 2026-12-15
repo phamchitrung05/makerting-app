@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Services\Query\StudioDataQueryExecutor;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Customer\Models\Customer;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
@@ -253,10 +254,12 @@ class CenterAgentQueryEntitiesTest extends TestCase
         $salesUser = $this->makeAdmin(['order.view']);
         $ownerUser = $this->makeAdmin(['order.view', 'order.manage']);
 
+        $customerA = Customer::query()->create(['name' => 'Trần Văn A', 'phone' => '0909000111']);
+        $customerB = Customer::query()->create(['name' => 'Lê Thị B', 'phone' => '0909000222']);
+
         $overdueUnpaidOrder = Order::query()->create([
             'order_code'             => 'ORD-2026-0001',
-            'customer_name'          => 'Trần Văn A',
-            'customer_phone'         => '0909000111',
+            'customer_id'            => $customerA->id,
             'status'                 => OrderStatus::InProduction->value,
             'payment_status'         => OrderPaymentStatus::Partial->value,
             'subtotal'               => 5000000,
@@ -270,8 +273,7 @@ class CenterAgentQueryEntitiesTest extends TestCase
 
         Order::query()->create([
             'order_code'           => 'ORD-2026-0002',
-            'customer_name'        => 'Lê Thị B',
-            'customer_phone'       => '0909000222',
+            'customer_id'          => $customerB->id,
             'status'               => OrderStatus::Completed->value,
             'payment_status'       => OrderPaymentStatus::Paid->value,
             'subtotal'             => 2000000,

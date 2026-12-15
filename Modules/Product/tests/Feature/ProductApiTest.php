@@ -284,15 +284,41 @@ class ProductApiTest extends TestCase
     {
         $admin = $this->admin();
 
+        // Bỏ trống SKU mặc định hoặc chỉ có khoảng trắng -> 422 bắt buộc nhập SKU.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/products', [
+                'name'  => 'Sản phẩm thiếu SKU',
+                'sku'   => '   ',
+                'price' => 10000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['sku']);
+
         // Bật has_variants nhưng không truyền biến thể -> lỗi 422.
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/admin/product/products', [
                 'name'         => 'Hộp Quà Biến Thể',
+                'sku'          => 'HQ-VAR-00',
                 'price'        => 10000,
                 'has_variants' => true,
                 'variants'     => [],
             ])
             ->assertStatus(422);
+
+        // Biến thể bỏ trống SKU hoặc trùng SKU mặc định -> lỗi 422.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/products', [
+                'name'         => 'Hộp Quà Thiếu SKU Biến Thể',
+                'sku'          => 'HQ-VAR-01',
+                'price'        => 10000,
+                'has_variants' => true,
+                'variants'     => [
+                    ['name' => 'Biến thể A', 'sku' => '', 'price' => 10000],
+                    ['name' => 'Biến thể B', 'sku' => 'HQ-VAR-01', 'price' => 12000],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['variants.0.sku', 'variants.1.sku']);
 
         // Tạo mới sản phẩm có 2 biến thể.
         $createRes = $this->actingAs($admin, 'sanctum')
@@ -331,6 +357,23 @@ class ProductApiTest extends TestCase
         $productId = (int) $createRes->json('data.id');
         $variantAId = (int) $createRes->json('data.variants.0.id');
         $variantBId = (int) $createRes->json('data.variants.1.id');
+
+        // Trùng chéo SKU biến thể của sản phẩm khác vào SKU mặc định sản phẩm mới -> 422.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/products', [
+                'name'  => 'Sản phẩm trùng SKU biến thể',
+                'sku'   => 'TG-VAR-S',
+                'price' => 1000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['sku']);
+
+        // Tìm sản phẩm theo mã SKU biến thể -> ra đúng sản phẩm cha.
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/product/products?search=TG-VAR-L')
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 1)
+            ->assertJsonPath('data.items.0.id', $productId);
 
         // Đổi thứ tự + hoán đổi SKU giữa 2 biến thể và thêm biến thể thứ 3.
         $this->actingAs($admin, 'sanctum')
@@ -391,6 +434,51 @@ class ProductApiTest extends TestCase
             ->assertJsonPath('data.variants_count', 0);
 
         $this->assertDatabaseCount('product_variants', 0);
+    }
+
+    public function test_variant_product_allows_null_parent_sku_and_persists_variant_unit(): void
+    {
+        $admin = $this->admin();
+
+        $variantOnlyRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/products', [
+                'name'         => 'Ly Nhựa Nhiều Dung Tích',
+                'sku'          => null,
+                'price'        => 0,
+                'unit'         => 'cái',
+                'has_variants' => true,
+                'status'       => ProductStatus::Active->value,
+                'variants'     => [
+                    [
+                        'name'          => '500ml',
+                        'sku'           => 'LY-PP-500',
+                        'price'         => 1200,
+                        'unit'          => 'ly',
+                        'min_order_qty' => 500,
+                        'is_active'     => true,
+                    ],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.sku', null)
+            ->assertJsonPath('data.price', 1200)
+            ->assertJsonPath('data.variants.0.unit', 'ly');
+
+        $variantProductId = (int) $variantOnlyRes->json('data.id');
+        $this->assertDatabaseHas('product_variants', [
+            'product_id' => $variantProductId,
+            'sku'        => 'LY-PP-500',
+            'unit'       => 'ly',
+        ]);
+
+        // Khi tắt biến thể mà sản phẩm chưa có SKU mặc định -> 422 bắt buộc nhập SKU.
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/product/products/{$variantProductId}", [
+                'has_variants' => false,
+                'variants'     => [],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['sku']);
     }
 
     public function test_ai_tools_only_expose_active_products_and_return_consultation_details(): void

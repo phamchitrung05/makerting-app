@@ -267,6 +267,19 @@ class ProductService
             $product->variants()->delete();
         } elseif (array_key_exists('variants', $data) && is_array($data['variants'])) {
             $this->syncVariants($product, $data['variants']);
+
+            // Khi sản phẩm dùng biến thể và giá cha đang = 0 (tab Giá bán bị disable), đồng bộ mức giá tham khảo tối thiểu từ biến thể.
+            if ($product->has_variants && (float) $product->price <= 0) {
+                $refVariant = $product->variants()->where('is_active', true)->orderBy('price')->first()
+                    ?? $product->variants()->orderBy('sort_order')->first();
+                if ($refVariant !== null) {
+                    $product->update([
+                        'price'         => (float) $refVariant->price,
+                        'unit'          => (string) ($refVariant->unit ?: ($product->unit ?: 'cái')),
+                        'min_order_qty' => max(1, (int) $refVariant->min_order_qty),
+                    ]);
+                }
+            }
         }
     }
 
@@ -324,6 +337,8 @@ class ProductService
                 $defaultAssigned = true;
             }
 
+            $variantUnit = trim((string) ($row['unit'] ?? ''));
+
             $payload = [
                 'name'             => trim((string) ($row['name'] ?? '')),
                 'sku'              => $this->nullableTrim($row['sku'] ?? null),
@@ -331,6 +346,7 @@ class ProductService
                 'compare_at_price' => (isset($row['compare_at_price']) && $row['compare_at_price'] !== '')
                     ? max(0, (float) $row['compare_at_price'])
                     : null,
+                'unit'             => $variantUnit !== '' ? $variantUnit : ($product->unit ?: 'cái'),
                 'min_order_qty'    => max(1, (int) ($row['min_order_qty'] ?? 1)),
                 'stock_qty'        => (isset($row['stock_qty']) && $row['stock_qty'] !== '')
                     ? max(0, (int) $row['stock_qty'])

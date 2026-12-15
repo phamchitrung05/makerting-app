@@ -58,6 +58,31 @@ class CustomerResource extends JsonResource
             'created_at'      => $this->created_at?->toIso8601String(),
             'avatar_media_id' => $avatarAsset ? (int) $avatarAsset->id : null,
             'avatar_url'      => $avatarDto ? ($avatarDto->conversions['thumb'] ?? $avatarDto->url) : null,
+            'orders_count'    => isset($this->orders_count)
+                ? (int) $this->orders_count
+                : ($this->resource->relationLoaded('orders') ? $this->orders->count() : 0),
+            'total_spent'     => isset($this->total_spent) ? round((float) $this->total_spent, 2) : 0.0,
+            'orders'          => $this->whenLoaded('orders', fn (): array => $this->orders->map(static function ($order): array {
+                $statusEnum = $order->statusEnum();
+                $payEnum = $order->paymentStatusEnum();
+
+                return [
+                    'id'                   => (int) $order->id,
+                    'order_code'           => $order->order_code,
+                    'status'               => $statusEnum->value,
+                    'status_label'         => $statusEnum->label(),
+                    'status_color'         => $statusEnum->color(),
+                    'payment_status'       => $payEnum->value,
+                    'payment_status_label' => $payEnum->label(),
+                    'payment_status_color' => $payEnum->color(),
+                    'total_amount'         => (float) $order->total_amount,
+                    'paid_amount'          => (float) $order->paid_amount,
+                    'items_count'          => $order->relationLoaded('items')
+                        ? $order->items->count()
+                        : $order->items()->count(),
+                    'created_at'           => $order->created_at?->toIso8601String(),
+                ];
+            })->values()->all()),
         ];
     }
 }

@@ -147,7 +147,8 @@ class OrderQueryEntity implements QueryableEntityContract
     public function allowedIncludes(): array
     {
         return [
-            'items' => 'Danh sách chi tiết từng dòng sản phẩm, biến thể, số lượng, đơn giá và quy cách in',
+            'items'    => 'Danh sách chi tiết từng dòng sản phẩm, biến thể, số lượng, đơn giá và quy cách in',
+            'customer' => 'Thông tin hồ sơ khách hàng liên kết (tên, SĐT, địa chỉ, ghi chú)',
         ];
     }
 
@@ -170,7 +171,16 @@ class OrderQueryEntity implements QueryableEntityContract
      */
     public function executeQuery(QueryEntityRequestDto $request): array
     {
-        $eager = $request->hasInclude('items') ? ['items'] : [];
+        $eager = [];
+        if ($request->hasInclude('items')) {
+            $eager[] = 'items';
+        }
+        $needsCustomer = $request->hasInclude('customer')
+            || array_intersect($request->fields, ['customer_name', 'customer_phone', 'customer_address']) !== [];
+        if ($needsCustomer) {
+            $eager[] = 'customer';
+        }
+
         $query = Order::query()->with($eager);
 
         if ($request->id !== null && $request->id !== '') {
@@ -196,7 +206,9 @@ class OrderQueryEntity implements QueryableEntityContract
             }
             if ($phone = trim((string) $request->filter('customer_phone', ''))) {
                 $escapedPhone = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $phone);
-                $query->whereRaw("customer_phone LIKE ? ESCAPE '!'", ["%{$escapedPhone}%"]);
+                $query->whereHas('customer', static function (Builder $custQuery) use ($escapedPhone): void {
+                    $custQuery->whereRaw("phone LIKE ? ESCAPE '!'", ["%{$escapedPhone}%"]);
+                });
             }
             $customerId = (int) $request->filter('customer_id', 0);
             if ($customerId > 0) {
@@ -249,9 +261,9 @@ class OrderQueryEntity implements QueryableEntityContract
             'id'                   => (int) $order->id,
             'order_code'           => $order->order_code,
             'customer_id'          => $order->customer_id,
-            'customer_name'        => $order->customer_name,
-            'customer_phone'       => $order->customer_phone,
-            'customer_address'     => $order->customer_address,
+            'customer_name'        => $order->customer?->name,
+            'customer_phone'       => $order->customer?->phone,
+            'customer_address'     => $order->customer?->address,
             'status'               => $statusEnum->value,
             'status_label'         => $statusEnum->label(),
             'payment_status'       => $payEnum->value,
@@ -291,6 +303,19 @@ class OrderQueryEntity implements QueryableEntityContract
                 'line_total'          => (float) $item->line_total,
                 'specifications_note' => $item->specifications_note,
             ])->values()->all();
+        }
+
+        if ($request->hasInclude('customer')) {
+            $c = $order->customer;
+            $row['customer'] = $c ? [
+                'id'         => (int) $c->id,
+                'name'       => $c->name,
+                'phone'      => (string) ($c->phone ?? ''),
+                'address'    => $c->address,
+                'note'       => $c->note,
+                'is_active'  => (bool) $c->is_active,
+                'last_order' => $c->last_order?->toIso8601String(),
+            ] : null;
         }
 
         return $row;

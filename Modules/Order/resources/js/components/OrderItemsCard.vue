@@ -5,7 +5,7 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { createDefaultOrderItem, formatOrderMoney } from '../data/orderStaticData'
 import { orderApi } from '../services/orderApi'
 
@@ -19,8 +19,19 @@ const form = defineModel('form', { type: Object, required: true })
 defineOptions({ name: 'OrderItemsCard' })
 
 const productOptions = ref([])
+const preloadedProducts = ref([])
 const lookupLoading = shallowRef(false)
 let debounceTimer = null
+
+const allKnownProducts = computed(() => {
+  const byId = new Map()
+  for (const p of [...preloadedProducts.value, ...productOptions.value]) {
+    if (p?.id)
+      byId.set(Number(p.id), p)
+  }
+
+  return Array.from(byId.values())
+})
 
 async function fetchProducts(keyword = '') {
   lookupLoading.value = true
@@ -35,6 +46,28 @@ async function fetchProducts(keyword = '') {
   }
 }
 
+async function ensureMissingSelectedProducts() {
+  const knownIds = new Set(allKnownProducts.value.map(p => Number(p.id)))
+
+  const missingIds = Array.from(new Set(
+    (form.value?.items || [])
+      .map(i => Number(i?.product_id || 0))
+      .filter(id => id > 0 && !knownIds.has(id)),
+  ))
+
+  if (!missingIds.length)
+    return
+
+  try {
+    const res = await orderApi.lookupProducts({ ids: missingIds.join(',') })
+    const fetched = Array.isArray(res?.items) ? res.items : []
+    if (fetched.length)
+      preloadedProducts.value = [...preloadedProducts.value, ...fetched]
+  } catch {
+    // Bỏ qua nếu sản phẩm gốc đã bị xóa cứng khỏi DB (vẫn giữ snapshot lịch sử trên order_item).
+  }
+}
+
 function onSearchProducts(val) {
   clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
@@ -42,24 +75,68 @@ function onSearchProducts(val) {
   }, 300)
 }
 
-function variantsFor(item) {
+function findProductFor(item) {
   if (!item?.product_id)
-    return []
+    return null
 
-  const matched = productOptions.value.find(p => Number(p.id) === Number(item.product_id))
-
-  return Array.isArray(matched?.variants) ? matched.variants : []
+  return allKnownProducts.value.find(p => Number(p.id) === Number(item.product_id)) || null
 }
 
 function skuOptionsFor(item) {
-  return variantsFor(item)
-    .filter(v => Boolean(v?.sku))
-    .map(v => ({
+  const matched = findProductFor(item)
+  if (!matched)
+    return []
+
+  if (Array.isArray(matched.sku_options) && matched.sku_options.length)
+    return matched.sku_options
+
+  const options = []
+  const unit = matched.unit || 'cái'
+  const variants = Array.isArray(matched.variants) ? matched.variants : []
+
+  if (matched.sku) {
+    options.push({
+      key: `default:${matched.id}`,
+      sku: String(matched.sku),
+      variant_id: null,
+      variant_name: '',
+      name: 'Mặc định',
+      label: `${matched.sku} (Mặc định)`,
+      price: Number(matched.price ?? 0),
+      unit,
+      is_default: variants.length === 0,
+    })
+  }
+
+  for (const v of variants) {
+    if (!v?.sku)
+      continue
+    options.push({
+      key: `variant:${v.id}`,
       sku: String(v.sku),
-      name: v.name,
-      price: Number(v.price ?? 0),
       variant_id: Number(v.id),
-    }))
+      variant_name: String(v.name || ''),
+      name: String(v.name || ''),
+      label: `${v.sku} — ${v.name}`,
+      price: Number(v.price ?? 0),
+      unit,
+      is_default: Boolean(v.is_default),
+    })
+  }
+
+  return options
+}
+
+function applySkuOption(row, opt) {
+  if (!row || !opt)
+    return
+
+  row.sku = String(opt.sku || '')
+  row.product_variant_id = opt.variant_id ? Number(opt.variant_id) : null
+  row.variant_name = opt.variant_name || ''
+  row.unit_price = Number(opt.price ?? row.unit_price ?? 0)
+  if (opt.unit)
+    row.unit = opt.unit
 }
 
 function onSelectCatalogProduct(index, productId) {
@@ -75,27 +152,23 @@ function onSelectCatalogProduct(index, productId) {
     return
   }
 
-  const product = productOptions.value.find(p => Number(p.id) === Number(productId))
+  const product = allKnownProducts.value.find(p => Number(p.id) === Number(productId))
   if (!product)
     return
 
   row.product_id = Number(product.id)
   row.product_name = product.name
-  row.sku = product.sku || ''
   row.unit = product.unit || 'cái'
-  row.unit_price = Number(product.price ?? 0)
   row.product_variant_id = null
   row.variant_name = ''
 
-  if (Array.isArray(product.variants) && product.variants.length) {
-    const defVariant = product.variants.find(v => v.is_default) || product.variants[0]
-    if (defVariant) {
-      row.product_variant_id = Number(defVariant.id)
-      row.variant_name = defVariant.name
-      row.unit_price = Number(defVariant.price ?? row.unit_price)
-      if (defVariant.sku)
-        row.sku = defVariant.sku
-    }
+  const skuOpts = skuOptionsFor(row)
+  const defaultOpt = skuOpts.find(o => o.is_default) || skuOpts[0]
+  if (defaultOpt) {
+    applySkuOption(row, defaultOpt)
+  } else {
+    row.sku = product.sku || ''
+    row.unit_price = Number(product.price ?? 0)
   }
 }
 
@@ -111,7 +184,7 @@ function onProductInput(index, val) {
   }
 
   const text = String(val ?? '')
-  const matchedCatalog = productOptions.value.find(p => p.name === text)
+  const matchedCatalog = allKnownProducts.value.find(p => p.name === text)
   if (matchedCatalog && Number(row.product_id) === Number(matchedCatalog.id)) {
     row.product_name = text
 
@@ -133,15 +206,25 @@ function onSkuInput(index, val) {
     return
 
   if (val && typeof val === 'object') {
-    row.sku = String(val.sku || '')
-    row.product_variant_id = Number(val.variant_id)
-    row.variant_name = val.name || ''
-    row.unit_price = Number(val.price ?? row.unit_price)
+    applySkuOption(row, val)
 
     return
   }
 
-  row.sku = String(val ?? '')
+  const typedSku = String(val ?? '')
+
+  row.sku = typedSku
+
+  const matchedOpt = skuOptionsFor(row).find(
+    o => o.sku && o.sku.toLowerCase() === typedSku.trim().toLowerCase(),
+  )
+
+  if (matchedOpt) {
+    applySkuOption(row, matchedOpt)
+  } else {
+    row.product_variant_id = null
+    row.variant_name = ''
+  }
 }
 
 function addItem() {
@@ -168,7 +251,15 @@ function formatAmountNumber(value) {
 
 onMounted(() => {
   fetchProducts()
+  ensureMissingSelectedProducts()
 })
+
+watch(
+  () => (form.value?.items || []).map(i => i?.product_id || 0).join(','),
+  () => {
+    ensureMissingSelectedProducts()
+  },
+)
 
 onBeforeUnmount(() => {
   clearTimeout(debounceTimer)
@@ -206,7 +297,7 @@ onBeforeUnmount(() => {
               Sản phẩm<span class="text-error">*</span>
             </div>
             <div class="order-repeater__th">
-              SKU<span class="text-error">*</span>
+              SKU
             </div>
             <div class="order-repeater__th">
               Đơn giá<span class="text-error">*</span>
@@ -234,8 +325,8 @@ onBeforeUnmount(() => {
               <div class="order-repeater__cell">
                 <AppCombobox
                   :model-value="item.product_name"
-                  placeholder="Chọn một tùy chọn"
-                  :items="productOptions"
+                  placeholder="Chọn sản phẩm hoặc nhập tay"
+                  :items="allKnownProducts"
                   item-title="name"
                   item-value="id"
                   return-object
@@ -260,11 +351,11 @@ onBeforeUnmount(() => {
                 </AppCombobox>
               </div>
 
-              <!-- SKU* -->
+              <!-- SKU (tự load danh sách SKU của sản phẩm hoặc cho phép nhập tay) -->
               <div class="order-repeater__cell">
                 <AppCombobox
                   :model-value="item.sku"
-                  placeholder="Chọn hoặc nhập SKU"
+                  placeholder="Chọn SKU hoặc nhập tay"
                   :items="skuOptionsFor(item)"
                   item-title="sku"
                   item-value="sku"
@@ -273,7 +364,7 @@ onBeforeUnmount(() => {
                   density="compact"
                   hide-details="auto"
                   :disabled="disabled"
-                  :rules="[v => !!(typeof v === 'object' ? v?.sku : v)?.trim() || 'Vui lòng nhập SKU']"
+                  :rules="[v => !item.product_id || !!(typeof v === 'object' ? v?.sku : v)?.trim() || 'Vui lòng chọn SKU của sản phẩm']"
                   :error-messages="props.errors[`items.${idx}.sku`]"
                   @update:model-value="val => onSkuInput(idx, val)"
                 >

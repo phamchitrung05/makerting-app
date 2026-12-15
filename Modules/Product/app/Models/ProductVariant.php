@@ -30,6 +30,7 @@ class ProductVariant extends Model
         'sku',
         'price',
         'compare_at_price',
+        'unit',
         'min_order_qty',
         'stock_qty',
         'is_default',

@@ -5,13 +5,11 @@
 
   Hiển thị ở cột chính (`md="8"`) trong màn hình Tạo mới & Chỉnh sửa sản phẩm:
   - Công tắc bật/tắt `has_variants` ("Sản phẩm có biến thể").
-  - Khi bật, hiển thị danh sách biến thể lặp động bằng `<AppRepeaterField>`
-    (thêm biến thể, đổi thứ tự lên/xuống, xóa biến thể, chọn mặc định).
+  - Khi bật, hiển thị danh sách biến thể lặp động bằng `<AppRepeaterField>` (thêm biến thể, đổi thứ tự lên/xuống, xóa biến thể).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - createEmptyVariant(): tạo dữ liệu mặc định cho 1 biến thể mới.
   - onToggleHasVariants(enabled): tự thêm biến thể đầu tiên khi vừa bật.
-  - setDefaultVariant(targetIndex, val): đảm bảo duy nhất 1 biến thể mặc định.
   - variantError(index, field): lấy thông báo lỗi validate từ Backend theo chỉ số.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -40,6 +38,7 @@ function createEmptyVariant() {
   const base = createDefaultProductVariant(!form.value.variants?.length)
 
   base.price = Number(form.value.price || 0)
+  base.unit = String(form.value.unit || '').trim() || 'cái'
   base.min_order_qty = Math.max(1, Number(form.value.min_order_qty || 1))
 
   return base
@@ -52,26 +51,6 @@ function createEmptyVariant() {
 function onToggleHasVariants(enabled) {
   if (enabled && (!Array.isArray(form.value.variants) || !form.value.variants.length))
     form.value.variants = [createEmptyVariant()]
-}
-
-/**
- * CHỨC NĂNG: Đặt 1 biến thể làm mặc định (bỏ cờ mặc định ở các dòng còn lại).
- * INPUT: targetIndex (number), value (boolean). OUTPUT: void.
- */
-function setDefaultVariant(targetIndex, value) {
-  const list = Array.isArray(form.value.variants) ? form.value.variants : []
-  if (!list[targetIndex])
-    return
-
-  if (!value) {
-    list[targetIndex].is_default = false
-
-    return
-  }
-
-  list.forEach((variant, idx) => {
-    variant.is_default = idx === targetIndex
-  })
 }
 
 /**
@@ -145,17 +124,18 @@ function variantError(index, field) {
             >
               <AppTextField
                 v-model="item.sku"
-                label="Mã SKU biến thể"
+                label="Mã SKU *"
                 placeholder="VD: HG-IVR-2015"
                 maxlength="80"
                 :disabled="disabled"
+                :rules="[v => !form.has_variants || !!(v && String(v).trim()) || 'Vui lòng nhập mã SKU']"
                 :error-messages="variantError(index, 'sku')"
               />
             </VCol>
 
             <VCol
               cols="12"
-              sm="3"
+              sm="4"
             >
               <AppTextField
                 v-model.number="item.price"
@@ -170,24 +150,8 @@ function variantError(index, field) {
             </VCol>
 
             <VCol
-              cols="12"
-              sm="3"
-            >
-              <AppTextField
-                v-model="item.compare_at_price"
-                type="number"
-                min="0"
-                step="100"
-                label="Giá gốc"
-                placeholder="Tùy chọn"
-                :disabled="disabled"
-                :error-messages="variantError(index, 'compare_at_price')"
-              />
-            </VCol>
-
-            <VCol
               cols="6"
-              sm="3"
+              sm="4"
             >
               <AppTextField
                 v-model.number="item.min_order_qty"
@@ -202,13 +166,13 @@ function variantError(index, field) {
 
             <VCol
               cols="6"
-              sm="3"
+              sm="4"
             >
               <AppTextField
                 v-model="item.stock_qty"
                 type="number"
                 min="0"
-                label="Tồn kho"
+                label="Tồn kho đầu kỳ"
                 placeholder="Theo đơn"
                 :disabled="disabled"
                 :error-messages="variantError(index, 'stock_qty')"
@@ -219,14 +183,6 @@ function variantError(index, field) {
               cols="12"
               class="d-flex flex-wrap align-center gap-6 pt-1"
             >
-              <VSwitch
-                :model-value="Boolean(item.is_default)"
-                label="Biến thể mặc định"
-                color="primary"
-                hide-details
-                :disabled="disabled"
-                @update:model-value="val => setDefaultVariant(index, Boolean(val))"
-              />
               <VSwitch
                 v-model="item.is_active"
                 label="Đang mở bán"

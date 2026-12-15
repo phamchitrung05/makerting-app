@@ -38,6 +38,7 @@ export function createDefaultProductVariant(isDefault = false) {
     sku: '',
     price: 0,
     compare_at_price: null,
+    unit: 'cái',
     min_order_qty: 1,
     stock_qty: null,
     is_default: isDefault,

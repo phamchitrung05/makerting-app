@@ -5,9 +5,11 @@ namespace Modules\Order\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Modules\Customer\Models\Customer;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Media\Traits\HasMediaSlots;
 use Modules\Order\Database\Factories\OrderFactory;
@@ -43,9 +45,6 @@ class Order extends Model
         'order_code',
         'customer_id',
         'conversation_id',
-        'customer_name',
-        'customer_phone',
-        'customer_address',
         'status',
         'payment_status',
         'payment_method',
@@ -102,6 +101,15 @@ class Order extends Model
     }
 
     /**
+     * CHỨC NĂNG: Khách hàng sở hữu đơn hàng (N Order - 1 Customer).
+     * INPUT: không. OUTPUT: BelongsTo<Customer, Order>.
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
+    }
+
+    /**
      * CHỨC NĂNG: Danh sách hạng mục sản phẩm trong đơn hàng.
      * INPUT: không. OUTPUT: HasMany<OrderItem, Order>.
      */
@@ -113,7 +121,7 @@ class Order extends Model
     }
 
     /**
-     * CHỨC NĂNG: Tìm kiếm theo mã đơn, tên khách hàng, SĐT, địa chỉ hoặc tên sản phẩm trong đơn.
+     * CHỨC NĂNG: Tìm kiếm theo mã đơn, thông tin khách hàng liên kết hoặc sản phẩm trong đơn.
      * INPUT: Builder $query, ?string $term. OUTPUT: Builder.
      */
     public function scopeSearch(Builder $query, ?string $term): Builder
@@ -128,9 +136,11 @@ class Order extends Model
 
         return $query->where(function (Builder $sub) use ($like): void {
             $sub->where('order_code', 'like', $like)
-                ->orWhere('customer_name', 'like', $like)
-                ->orWhere('customer_phone', 'like', $like)
-                ->orWhere('customer_address', 'like', $like)
+                ->orWhereHas('customer', static function (Builder $custQuery) use ($like): void {
+                    $custQuery->where('name', 'like', $like)
+                        ->orWhere('phone', 'like', $like)
+                        ->orWhere('address', 'like', $like);
+                })
                 ->orWhereHas('items', static function (Builder $itemQuery) use ($like): void {
                     $itemQuery->where('product_name', 'like', $like)
                         ->orWhere('sku', 'like', $like);

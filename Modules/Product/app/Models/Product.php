@@ -146,7 +146,11 @@ class Product extends Model
             $sub->where('name', 'like', $like)
                 ->orWhere('sku', 'like', $like)
                 ->orWhere('short_description', 'like', $like)
-                ->orWhere('description', 'like', $like);
+                ->orWhere('description', 'like', $like)
+                ->orWhereHas('variants', static function (Builder $vq) use ($like): void {
+                    $vq->where('sku', 'like', $like)
+                        ->orWhere('name', 'like', $like);
+                });
         });
     }
 

@@ -261,10 +261,15 @@ class StudioDataQueryVerificationTest extends TestCase
             'status' => ProductStatus::Active->value,
         ]);
 
+        $edgeCustomer = Customer::query()->create([
+            'name'      => 'Khách Test Edge',
+            'phone'     => '0909111222',
+            'is_active' => true,
+        ]);
+
         Order::query()->create([
             'order_code'     => 'ORD-EDGE-01',
-            'customer_name'  => 'Khách Test Edge',
-            'customer_phone' => '0909111222',
+            'customer_id'    => $edgeCustomer->id,
             'status'         => OrderStatus::Pending->value,
             'payment_status' => OrderPaymentStatus::Unpaid->value,
             'subtotal'       => 500000,
@@ -420,8 +425,6 @@ class StudioDataQueryVerificationTest extends TestCase
         Order::query()->create([
             'order_code'     => 'ORD-WILD-01',
             'customer_id'    => $customer->id,
-            'customer_name'  => $customer->name,
-            'customer_phone' => '0901234567',
             'status'         => OrderStatus::Pending->value,
             'payment_status' => OrderPaymentStatus::Unpaid->value,
             'subtotal'       => 100000,

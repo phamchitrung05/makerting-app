@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Customer\Models\Customer;
 use Modules\Order\Http\Requests\StoreOrderRequest;
 use Modules\Order\Http\Requests\UpdateOrderRequest;
 use Modules\Order\Http\Requests\UpdateOrderStatusRequest;
@@ -58,9 +59,15 @@ class OrderController extends Controller
 
     public function lookupCustomers(Request $request): JsonResponse
     {
+        $rawIds = $request->query('ids');
+        $ids = is_array($rawIds)
+            ? array_map('intval', $rawIds)
+            : array_filter(array_map('intval', explode(',', (string) ($rawIds ?? ''))));
+
         $items = $this->orderService->lookupCustomers(
             $request->string('search')->toString(),
             (int) $request->integer('limit', 15),
+            $ids,
         );
 
         return BaseResponse::success(['items' => $items], 'Tra cứu khách hàng thành công');
@@ -68,9 +75,15 @@ class OrderController extends Controller
 
     public function lookupProducts(Request $request): JsonResponse
     {
+        $rawIds = $request->query('ids');
+        $ids = is_array($rawIds)
+            ? array_map('intval', $rawIds)
+            : array_filter(array_map('intval', explode(',', (string) ($rawIds ?? ''))));
+
         $items = $this->orderService->lookupProducts(
             $request->string('search')->toString(),
             (int) $request->integer('limit', 15),
+            $ids,
         );
 
         return BaseResponse::success(['items' => $items], 'Tra cứu sản phẩm thành công');
@@ -82,7 +95,7 @@ class OrderController extends Controller
         $page = max((int) $request->integer('page', 1), 1);
 
         $query = Order::query()
-            ->with(['items'])
+            ->with(class_exists(Customer::class) ? ['customer', 'items'] : ['items'])
             ->search($request->string('search')->toString())
             ->status($request->query('status'))
             ->paymentStatus($request->query('payment_status'))
@@ -92,9 +105,23 @@ class OrderController extends Controller
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';
         $sortDir = filter_var($request->query('sortDesc', true), FILTER_VALIDATE_BOOLEAN) ? 'desc' : 'asc';
 
-        $paginator = $query
-            ->orderBy($sortColumn, $sortDir)
-            ->paginate($perPage, ['*'], 'page', $page);
+        if ($sortColumn === 'customer_name') {
+            if (class_exists(Customer::class)) {
+                $query->orderBy(
+                    Customer::query()
+                        ->select('name')
+                        ->whereColumn('customers.id', 'orders.customer_id')
+                        ->limit(1),
+                    $sortDir,
+                );
+            } else {
+                $query->orderBy('id', $sortDir);
+            }
+        } else {
+            $query->orderBy($sortColumn, $sortDir);
+        }
+
+        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
 
         return BaseResponse::success([
             'items'         => OrderResource::collection($paginator->items())->resolve($request),
