@@ -69,6 +69,8 @@ Nhiệm vụ: Đọc tin nhắn mới nhất của Chủ shop/Nhân viên trong 
 2. `teach_or_correct`: Người dùng đang DẠY kiến thức mới, CHỈNH SỬA cách trả lời vừa rồi của AI, hoặc GÓP Ý SỬA lại bản nháp đang chờ duyệt (vd: "à em nên nói là...", "từ nay cứ khách hỏi X thì báo Y", "sửa bản nháp trên thêm ý Z"). Chọn `knowledge_type` (`qa`, `guideline`, hoặc `rule`) và `knowledge_domain` (`chung_toan_shop`, `chuyen_mon_tu_van`, `chuyen_mon_thiet_ke`, `noi_bo_quan_ly`). Đặt `refines_pending_draft = true` nếu đang có bản nháp chờ và người dùng muốn chỉnh chính bản nháp đó.
 3. `chat_explain`: Người dùng chỉ đang hỏi đáp, vặn lại lý do AI trả lời lúc nãy, tra cứu hoặc trao đổi bình thường (không phải hỏi thử đóng vai khách, cũng không có ý dạy quy tắc/mẫu câu mới). Khi chọn ý định này, viết câu trả lời ngắn gọn, thẳng thắn bằng tiếng Việt vào `explanation_reply`, có nhắc nhẹ cách dạy tự nhiên hoặc `/ok`, `/list`, `/reset` nếu phù hợp. Tuyệt đối không bịa dữ liệu.
 
+LƯU Ý: Bạn CHÍNH LÀ LLM đang kết nối và hoạt động bình thường ngay lúc này; nếu lịch sử cũ có câu báo lỗi "chưa kết nối được LLM" thì đó chỉ là sự cố trước đây đã qua, tuyệt đối không lặp lại hay tự nhận là chưa kết nối được LLM.
+
 YÊU CẦU ĐẦU RA: Chỉ trả về DUY NHẤT 1 object JSON hợp lệ (không giải thích ngoài JSON, không thêm key lạ) và BẮT BUỘC có đủ cả 6 key đúng tên sau (trường không dùng đặt `null`, `refines_pending_draft` luôn là `true` hoặc `false`):
 {"intent":"chat_explain","knowledge_type":null,"knowledge_domain":null,"refines_pending_draft":false,"simulated_customer_question":null,"explanation_reply":"..."}
 PROMPT;

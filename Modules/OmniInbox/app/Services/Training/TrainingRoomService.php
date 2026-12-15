@@ -224,9 +224,12 @@ class TrainingRoomService
      */
     protected function buildRecentContextTranscript(InboxConversation $conversation, int $beforeMessageId, int $limit = 10): array
     {
+        $afterId = (int) data_get($conversation->context_json, 'training_reset_after_message_id', 0);
+
         /** @var Collection<int, InboxMessage> $messages */
         $messages = InboxMessage::query()
             ->where('conversation_id', $conversation->id)
+            ->when($afterId > 0, static fn ($q) => $q->where('id', '>', $afterId))
             ->where('id', '<', $beforeMessageId)
             ->orderByDesc('id')
             ->limit($limit)
@@ -240,6 +243,9 @@ class TrainingRoomService
             if ($text === '' || str_starts_with($text, '/')) {
                 continue;
             }
+            if ($msg->sender_type === MessageSenderType::AiAuto->value && $this->isTransientTrainerErrorMessage($text)) {
+                continue;
+            }
             $role = $msg->direction === MessageDirection::Outbound->value
                 ? ($msg->sender_type === MessageSenderType::AiAuto->value ? 'Bot AI' : 'Chủ shop/NV')
                 : 'Thành viên nhóm';
@@ -247,6 +253,28 @@ class TrainingRoomService
         }
 
         return $transcript;
+    }
+
+    /**
+     * CHỨC NĂNG: Nhận diện tin báo lỗi kỹ thuật cũ của Bot Trainer để lọc khỏi ngữ cảnh (tránh LLM bị nhiễm lỗi lặp lại).
+     */
+    protected function isTransientTrainerErrorMessage(string $text): bool
+    {
+        $lower = mb_strtolower($text, 'UTF-8');
+        foreach ([
+            'chưa kết nối được llm',
+            'chưa đúng định dạng json',
+            'không chạy thử được agent',
+            'không chạy test được agent',
+            'từ chối: chỉ chủ shop',
+            'không nhận diện được lệnh',
+        ] as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
