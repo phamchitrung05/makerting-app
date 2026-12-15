@@ -2,14 +2,30 @@
   =====================================================================
   CHỨC NĂNG FILE: Panel cột phải gồm 2 tab Thông tin đơn hàng & Thông tin giao hàng.
   =====================================================================
+
+  Hiển thị mã đơn, selector Loại đơn hàng (`Hàng lấy 1 lần` | `Hàng ký gửi`),
+  ngày dự kiến giao và ghi chú ở Tab 1; phương thức vận chuyển, mã vận đơn và
+  địa chỉ khách ở Tab 2. Khóa chọn lại `order_type` khi đơn ký gửi đã nhập kho.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - resolvedOrderTypeItems: chuẩn hóa options loại đơn từ API hoặc fallback tĩnh.
+  - hasOrderTabError / hasShippingTabError: đánh dấu badge lỗi trên tab.
+  - focusFirstInvalidTab(invalidIds): chuyển tab chứa trường lỗi đầu tiên.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : model `form`, props `orderTypeItems`, `stockLocked`, `errors`, `disabled`.
+  - OUTPUT: Cập nhật trường của `form` và điều hướng tab lỗi khi validate.
+  =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
-import { DELIVERY_TYPE_ITEMS, SHIPPING_METHOD_ITEMS } from '../data/orderStaticData'
+import { ORDER_TYPE_ITEMS, SHIPPING_METHOD_ITEMS } from '../data/orderStaticData'
 
 const props = defineProps({
+  orderTypeItems: { type: Array, default: () => [] },
+  stockLocked: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
 })
@@ -26,7 +42,18 @@ onMounted(() => {
 })
 
 const SHIPPING_ERROR_KEYS = ['shipping_method', 'shipping_tracking_code', 'customer_address']
-const ORDER_ERROR_KEYS = ['order_code', 'delivery_type', 'expected_delivery_at', 'note']
+const ORDER_ERROR_KEYS = ['order_code', 'order_type', 'delivery_type', 'expected_delivery_at', 'note']
+
+const resolvedOrderTypeItems = computed(() => {
+  if (Array.isArray(props.orderTypeItems) && props.orderTypeItems.length) {
+    return props.orderTypeItems.map(item => ({
+      label: item.label,
+      value: item.value,
+    }))
+  }
+
+  return ORDER_TYPE_ITEMS
+})
 
 const hasOrderTabError = computed(() =>
   ORDER_ERROR_KEYS.some(key => Boolean(props.errors?.[key])),
@@ -52,7 +79,7 @@ watch(
 
 function focusFirstInvalidTab(invalidIds = []) {
   const shippingIds = new Set(['order-shipping-method', 'order-shipping-tracking-code', 'order-customer-address'])
-  const orderIds = new Set(['order-code', 'order-delivery-type', 'order-expected-delivery-at', 'app-picker-field-order-expected-delivery-at', 'order-note'])
+  const orderIds = new Set(['order-code', 'order-type', 'order-expected-delivery-at', 'app-picker-field-order-expected-delivery-at', 'order-note'])
 
   if (invalidIds.some(id => orderIds.has(String(id)))) {
     activeTab.value = 'order'
@@ -137,17 +164,19 @@ defineExpose({ focusFirstInvalidTab })
 
             <VCol cols="12">
               <VLabel class="mb-1 text-body-2 font-weight-medium">
-                Hình thức giao hàng<span class="text-error ms-1">*</span>
+                Loại đơn hàng<span class="text-error ms-1">*</span>
               </VLabel>
               <AppSelect
-                id="order-delivery-type"
-                v-model="form.delivery_type"
-                :items="DELIVERY_TYPE_ITEMS"
+                id="order-type"
+                v-model="form.order_type"
+                :items="resolvedOrderTypeItems"
                 item-title="label"
                 item-value="value"
-                :disabled="disabled"
-                :rules="[v => !!v || 'Vui lòng chọn hình thức giao hàng']"
-                :error-messages="props.errors.delivery_type"
+                :disabled="disabled || stockLocked"
+                :hint="form.order_type === 'consignment' ? 'Khi đơn Hoàn thành, sản phẩm sẽ tự nhập vào Kho ký gửi để lấy nhiều đợt.' : 'Đơn giao hết 1 lần, không đưa vào Kho ký gửi.'"
+                persistent-hint
+                :rules="[v => !!v || 'Vui lòng chọn loại đơn hàng']"
+                :error-messages="props.errors.order_type"
               />
             </VCol>
 

@@ -22,6 +22,7 @@ import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage, isAbortError } from '@/utils/api'
+import CustomerConsignmentStockCard from '@modules/CustomerStock/resources/js/components/CustomerConsignmentStockCard.vue'
 import CustomerForm from '../components/CustomerForm.vue'
 import CustomerOrdersCard from '../components/CustomerOrdersCard.vue'
 import { useCustomerStore } from '../stores/customer'
@@ -174,6 +175,8 @@ onBeforeUnmount(() => {
         :orders-count="customer.orders_count || 0"
         :total-spent="customer.total_spent || 0"
       />
+
+      <CustomerConsignmentStockCard :customer-id="customer.id" />
     </template>
 
     <VAlert

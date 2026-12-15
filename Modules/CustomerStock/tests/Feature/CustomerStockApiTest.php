@@ -1,0 +1,535 @@
+<?php
+
+namespace Modules\CustomerStock\Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
+use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
+use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Customer\Models\Customer;
+use Modules\CustomerStock\Enums\CustomerStockMovementType;
+use Modules\CustomerStock\Enums\CustomerStockStatus;
+use Modules\CustomerStock\Models\CustomerStock;
+use Modules\CustomerStock\Services\CustomerStockService;
+use Modules\Identity\Models\User;
+use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Enums\OrderType;
+use Modules\Product\Enums\ProductStatus;
+use Modules\Product\Models\Product;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Feature test toàn diện cho Giai đoạn 1 (OrderType + CustomerStock).
+ * =====================================================================
+ *
+ * Kiểm chứng toàn bộ luồng nghiệp vụ:
+ * - Phân biệt đơn `one_time` vs `consignment` khi chuyển sang Hoàn thành (`OrderCompleted`).
+ * - Idempotency theo `order_item_id`, không bao giờ nhập kho 2 lần.
+ * - Khóa bảo vệ `OrderService`: chặn đổi `order_type`/`items` sau khi nhập kho;
+ *   cho phép hủy khi chưa xuất kho (thu hồi lô), chặn hủy/xóa khi đã xuất (`delivered_qty > 0`).
+ * - Kiểm kê điều chỉnh thủ công (`adjust`), cập nhật ghi chú (`updateNote`), trừ/hoàn kho
+ *   (`deductForShipment`/`restoreFromShipment`) và phân quyền `customer_stock.*`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - setUp() / admin(): khởi tạo DB test, quyền và tài khoản quản trị mẫu.
+ * - test_schema_and_permissions_are_registered(): kiểm tra bảng, cột và PermissionRegistry.
+ * - test_consignment_order_ingests_to_stock_idempotently_while_one_time_does_not(): kiểm tra nhập kho & idempotent.
+ * - test_order_guards_protect_ingested_and_dispatched_consignment_stocks(): kiểm tra khóa sửa/hủy/xóa đơn.
+ * - test_stock_adjust_note_deduct_restore_and_permissions_work_properly(): kiểm tra sổ cái, kiểm kê & 403/422.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Request HTTP Sanctum và lời gọi `CustomerStockService`.
+ * - OUTPUT: Toàn bộ assertion PHPUnit pass với SQLite in-memory.
+ * =====================================================================
+ */
+class CustomerStockApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi tạo danh sách quyền `order.*` và `customer_stock.*` cho test.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Tạo Permission trong guard `admin` và xóa cache Spatie.
+     * =====================================================================
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        foreach ([
+            'order.view',
+            'order.create',
+            'order.update',
+            'order.manage',
+            'customer_stock.view',
+            'customer_stock.manage',
+        ] as $perm) {
+            Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'admin']);
+        }
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tạo user quản trị mẫu với tập quyền được chỉ định.
+     * =====================================================================
+     *
+     * INPUT: array<int, string> $perms.
+     * OUTPUT: User.
+     * SIDE EFFECT: Ghi bản ghi vào `users`.
+     * =====================================================================
+     */
+    private function admin(array $perms = [
+        'order.view',
+        'order.create',
+        'order.update',
+        'order.manage',
+        'customer_stock.view',
+        'customer_stock.manage',
+    ]): User {
+        static $seq = 0;
+        $seq++;
+
+        $user = User::query()->create([
+            'name'     => "Stock Admin {$seq}",
+            'email'    => "stock-admin-{$seq}@example.test",
+            'password' => Hash::make('secret123'),
+        ]);
+
+        if ($perms !== []) {
+            $user->givePermissionTo($perms);
+        }
+
+        return $user;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra schema bảng mới và đăng ký quyền module CustomerStock.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Chỉ đọc schema & container registry.
+     * =====================================================================
+     */
+    public function test_schema_and_permissions_are_registered(): void
+    {
+        $this->assertTrue(Schema::hasColumn('orders', 'order_type'));
+
+        $this->assertTrue(Schema::hasColumns('customer_stocks', [
+            'id',
+            'stock_code',
+            'customer_id',
+            'order_id',
+            'order_item_id',
+            'product_id',
+            'product_variant_id',
+            'product_name',
+            'initial_qty',
+            'delivered_qty',
+            'remaining_qty',
+            'status',
+            'stocked_at',
+        ]));
+
+        $this->assertTrue(Schema::hasColumns('customer_stock_movements', [
+            'id',
+            'customer_stock_id',
+            'type',
+            'qty_delta',
+            'balance_after',
+            'reference_type',
+            'reference_id',
+            'note',
+        ]));
+
+        $permRegistry = app(PermissionRegistry::class);
+        $this->assertArrayHasKey('customer_stock', $permRegistry->all());
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra đơn ký gửi hoàn thành tự nhập kho idempotent, đơn lấy 1 lần thì không.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Tạo Customer, Product, Orders và xác minh `customer_stocks` + sổ cái.
+     * =====================================================================
+     */
+    public function test_consignment_order_ingests_to_stock_idempotently_while_one_time_does_not(): void
+    {
+        $admin = $this->admin();
+
+        $customer = Customer::query()->create([
+            'name'      => 'Chuỗi Trà Sữa Mây',
+            'phone'     => '0909888777',
+            'address'   => '99 Hai Bà Trưng, Q1',
+            'is_active' => true,
+        ]);
+
+        $product = Product::query()->create([
+            'name'   => 'Ly Nhựa PP 500ml In Logo',
+            'sku'    => 'LY-PP-500-CS',
+            'price'  => 1400,
+            'unit'   => 'ly',
+            'status' => ProductStatus::Active->value,
+        ]);
+
+        // 1) Đơn lấy 1 lần hoàn thành -> KHÔNG tạo dòng nào trong customer_stocks.
+        $oneTimeRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customer->id,
+                'order_type'  => OrderType::OneTime->value,
+                'status'      => OrderStatus::Completed->value,
+                'items'       => [
+                    [
+                        'product_id' => $product->id,
+                        'quantity'   => 1000,
+                    ],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.order_type', 'one_time')
+            ->assertJsonPath('data.consignment_stock_locked', false);
+
+        $this->assertSame(0, CustomerStock::query()->count());
+        $this->assertNotNull($oneTimeRes->json('data.id'));
+
+        // 2) Đơn hàng ký gửi khi còn `in_production` -> CHƯA nhập kho.
+        $consignRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customer->id,
+                'order_type'  => OrderType::Consignment->value,
+                'status'      => OrderStatus::InProduction->value,
+                'items'       => [
+                    [
+                        'product_id' => $product->id,
+                        'quantity'   => 5000,
+                    ],
+                    [
+                        'product_name' => 'Nắp bằng PP phi 95',
+                        'unit'         => 'cái',
+                        'quantity'     => 5000,
+                        'unit_price'   => 300,
+                    ],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.order_type', 'consignment')
+            ->assertJsonPath('data.consignment_stock_locked', false);
+
+        $orderId = (int) $consignRes->json('data.id');
+        $orderCode = (string) $consignRes->json('data.order_code');
+        $this->assertSame(0, CustomerStock::query()->count());
+
+        // 3) Chuyển đơn ký gửi sang `completed` -> Tự động tạo 2 lô `customer_stocks` + 2 sổ cái `stock_in`.
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
+                'status' => OrderStatus::Completed->value,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.consignment_stock_locked', true);
+
+        $this->assertSame(2, CustomerStock::query()->where('order_id', $orderId)->count());
+
+        /** @var CustomerStock $firstLot */
+        $firstLot = CustomerStock::query()->where('order_id', $orderId)->orderBy('id')->firstOrFail();
+        $this->assertStringStartsWith('STK-', $firstLot->stock_code);
+        $this->assertSame(5000, $firstLot->initial_qty);
+        $this->assertSame(0, $firstLot->delivered_qty);
+        $this->assertSame(5000, $firstLot->remaining_qty);
+        $this->assertSame(CustomerStockStatus::InStock->value, $firstLot->status);
+        $this->assertSame(1, $firstLot->movements()->count());
+        $this->assertSame(CustomerStockMovementType::StockIn->value, $firstLot->movements()->first()->type);
+
+        // 4) Idempotency: gọi ingest lại trực tiếp hoặc patch completed lại không tạo trùng lô.
+        app(CustomerStockService::class)->ingestFromCompletedOrderId($orderId, $admin->id);
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
+                'status' => OrderStatus::Completed->value,
+            ])
+            ->assertOk();
+
+        $this->assertSame(2, CustomerStock::query()->where('order_id', $orderId)->count());
+
+        // 5) Kiểm tra Query Tool (`order`) có đọc được `order_type` và `order_type_label`.
+        $queryTool = app(AgentToolRegistryContract::class)->get(QuerySystemDataTool::KEY);
+        $queryCtx = new AgentExecutionContext(
+            userId: $admin->id,
+            variables: ['allowed_query_entities' => ['order']],
+        );
+        $detailJson = json_decode($queryTool->execute([
+            'entity' => 'order',
+            'code'   => $orderCode,
+            'fields' => ['order_code', 'order_type', 'order_type_label'],
+        ], $queryCtx), true);
+
+        $this->assertTrue($detailJson['ok'] ?? false);
+        $this->assertSame('consignment', $detailJson['items'][0]['order_type'] ?? null);
+        $this->assertSame('Hàng ký gửi', $detailJson['items'][0]['order_type_label'] ?? null);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra khóa bảo vệ đơn hàng ký gửi đã nhập kho và đã xuất kho.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Thử đổi loại đơn, đổi số lượng, hủy/xóa đơn trước và sau xuất kho.
+     * =====================================================================
+     */
+    public function test_order_guards_protect_ingested_and_dispatched_consignment_stocks(): void
+    {
+        $admin = $this->admin();
+
+        $customer = Customer::query()->create([
+            'name'      => 'Cafe Gió',
+            'phone'     => '0907000111',
+            'is_active' => true,
+        ]);
+
+        // Tạo đơn ký gửi ở trạng thái Hoàn thành luôn -> tự nhập kho 1 lô 2000 cái.
+        $res = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customer->id,
+                'order_type'  => OrderType::Consignment->value,
+                'status'      => OrderStatus::Completed->value,
+                'items'       => [
+                    [
+                        'product_name' => 'Túi chữ T đựng 1 ly',
+                        'unit'         => 'cái',
+                        'quantity'     => 2000,
+                        'unit_price'   => 200,
+                    ],
+                ],
+            ])
+            ->assertStatus(201);
+
+        $orderId = (int) $res->json('data.id');
+        $itemsPayload = $res->json('data.items');
+
+        // 1) Vẫn cho phép lưu cập nhật ghi chú / thanh toán nếu items và order_type KHÔNG thay đổi.
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$orderId}", [
+                'order_type'     => OrderType::Consignment->value,
+                'note'           => 'Khách hẹn tuần sau lấy đợt 1',
+                'payment_status' => 'partial',
+                'paid_amount'    => 200000,
+                'items'          => $itemsPayload,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.note', 'Khách hẹn tuần sau lấy đợt 1');
+
+        // 2) Chặn đổi `order_type` sang `one_time` (HTTP 422).
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$orderId}", [
+                'order_type' => OrderType::OneTime->value,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['order_type']);
+
+        // 3) Chặn sửa đổi `items` (thay đổi số lượng từ 2000 -> 1500) (HTTP 422).
+        $modifiedItems = $itemsPayload;
+        $modifiedItems[0]['quantity'] = 1500;
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$orderId}", [
+                'items' => $modifiedItems,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items']);
+
+        // 4) Khi chưa xuất đợt nào (`delivered_qty = 0`), hủy đơn sẽ thu hồi lô về `cancelled`.
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
+                'status'        => OrderStatus::Cancelled->value,
+                'cancel_reason' => 'Khách đổi quy cách in',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.consignment_stock_locked', false);
+
+        /** @var CustomerStock $lot */
+        $lot = CustomerStock::query()->where('order_id', $orderId)->firstOrFail();
+        $this->assertSame(CustomerStockStatus::Cancelled->value, $lot->status);
+        $this->assertSame(0, $lot->remaining_qty);
+
+        // 5) Mở hoàn thành lại đơn đó -> khôi phục lô về `in_stock` với đủ 2000 cái (không lỗi trùng `order_item_id`).
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
+                'status' => OrderStatus::Completed->value,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.consignment_stock_locked', true);
+
+        $lot->refresh();
+        $this->assertSame(CustomerStockStatus::InStock->value, $lot->status);
+        $this->assertSame(2000, $lot->remaining_qty);
+
+        // 6) Sau khi xuất kho 500 cái -> chặn hủy đơn và chặn xóa đơn (HTTP 422).
+        app(CustomerStockService::class)->deductForShipment($lot->id, 500, 'shipment', 1, 'Xuất giao đợt 1', $admin->id);
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
+                'status' => OrderStatus::Cancelled->value,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['status']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/admin/order/orders/{$orderId}")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['order']);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra trừ/hoàn kho, kiểm kê điều chỉnh, lọc danh sách và phân quyền API.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Thao tác API `/v1/admin/customer-stock/stocks/*` và kiểm tra sổ cái.
+     * =====================================================================
+     */
+    public function test_stock_adjust_note_deduct_restore_and_permissions_work_properly(): void
+    {
+        $noPermUser = $this->admin([]);
+        $viewer = $this->admin(['customer_stock.view']);
+        $manager = $this->admin(['order.create', 'order.view', 'customer_stock.view', 'customer_stock.manage']);
+
+        $customer = Customer::query()->create([
+            'name'      => 'Bếp Bánh Sourdough',
+            'phone'     => '0912345678',
+            'is_active' => true,
+        ]);
+
+        $orderRes = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customer->id,
+                'order_type'  => OrderType::Consignment->value,
+                'status'      => OrderStatus::Completed->value,
+                'items'       => [
+                    [
+                        'product_name' => 'Hộp bánh Kraft 15x15',
+                        'sku'          => 'HB-KRF-15',
+                        'unit'         => 'hộp',
+                        'quantity'     => 1000,
+                        'unit_price'   => 3200,
+                    ],
+                ],
+            ])
+            ->assertStatus(201);
+
+        $orderId = (int) $orderRes->json('data.id');
+        /** @var CustomerStock $stock */
+        $stock = CustomerStock::query()->where('order_id', $orderId)->firstOrFail();
+
+        // Phân quyền API: user không quyền -> 403, viewer xem được -> 200 nhưng adjust -> 403.
+        $this->actingAs($noPermUser, 'sanctum')
+            ->getJson('/api/v1/admin/customer-stock/stocks')
+            ->assertStatus(403);
+
+        $this->actingAs($viewer, 'sanctum')
+            ->getJson('/api/v1/admin/customer-stock/stocks/options')
+            ->assertOk()
+            ->assertJsonCount(4, 'data.statuses')
+            ->assertJsonCount(4, 'data.movement_types');
+
+        $this->actingAs($viewer, 'sanctum')
+            ->getJson("/api/v1/admin/customer-stock/stocks?customer_id={$customer->id}&only_available=1")
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 1)
+            ->assertJsonPath('data.summary_counts.total_remaining_qty', 1000);
+
+        $this->actingAs($viewer, 'sanctum')
+            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
+                'qty_delta' => -10,
+                'note'      => 'Thử quyền',
+            ])
+            ->assertStatus(403);
+
+        // Chặn kiểm kê `qty_delta = 0` hoặc trừ âm vượt tồn kho (422).
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
+                'qty_delta' => 0,
+                'note'      => 'Không hợp lệ',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['qty_delta']);
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
+                'qty_delta' => -1500,
+                'note'      => 'Trừ lố',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['qty_delta']);
+
+        // Kiểm kê trừ 50 hộp hỏng -> còn 950 hộp.
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
+                'qty_delta' => -50,
+                'note'      => 'Loại 50 hộp bị ẩm góc kệ A1',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.remaining_qty', 950)
+            ->assertJsonPath('data.status', 'in_stock');
+
+        // Cập nhật ghi chú vị trí kệ.
+        $this->actingAs($manager, 'sanctum')
+            ->patchJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/note", [
+                'note' => 'Kệ A1 - Tầng 2',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.note', 'Kệ A1 - Tầng 2');
+
+        // Trừ xuất 600 hộp -> partially_delivered (remaining 350), sau đó chặn xuất 400 (> 350), rồi xuất nốt 350 -> depleted.
+        $service = app(CustomerStockService::class);
+        $afterFirstDispatch = $service->deductForShipment($stock->id, 600, 'shipment', 101, 'Giao đợt 1', $manager->id);
+        $this->assertSame(600, $afterFirstDispatch->delivered_qty);
+        $this->assertSame(350, $afterFirstDispatch->remaining_qty);
+        $this->assertSame(CustomerStockStatus::PartiallyDelivered->value, $afterFirstDispatch->status);
+
+        $caughtOver = false;
+        try {
+            $service->deductForShipment($stock->id, 400, 'shipment', 102, 'Giao lố', $manager->id);
+        } catch (ValidationException) {
+            $caughtOver = true;
+        }
+        $this->assertTrue($caughtOver);
+
+        $afterSecondDispatch = $service->deductForShipment($stock->id, 350, 'shipment', 103, 'Giao nốt đợt 2', $manager->id);
+        $this->assertSame(950, $afterSecondDispatch->delivered_qty);
+        $this->assertSame(0, $afterSecondDispatch->remaining_qty);
+        $this->assertSame(CustomerStockStatus::Depleted->value, $afterSecondDispatch->status);
+        $this->assertNotNull($afterSecondDispatch->depleted_at);
+
+        // Hoàn nhập lại 350 hộp từ đợt 2 bị hủy -> quay về partially_delivered.
+        $afterRestore = $service->restoreFromShipment($stock->id, 350, 'shipment', 103, 'Hủy chuyến đợt 2', $manager->id);
+        $this->assertSame(600, $afterRestore->delivered_qty);
+        $this->assertSame(350, $afterRestore->remaining_qty);
+        $this->assertSame(CustomerStockStatus::PartiallyDelivered->value, $afterRestore->status);
+        $this->assertNull($afterRestore->depleted_at);
+
+        // Xem chi tiết sổ cái có đủ 5 dòng lịch sử.
+        $this->actingAs($viewer, 'sanctum')
+            ->getJson("/api/v1/admin/customer-stock/stocks/{$stock->id}")
+            ->assertOk()
+            ->assertJsonCount(5, 'data.movements');
+    }
+}

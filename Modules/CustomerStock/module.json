@@ -1,0 +1,11 @@
+{
+    "name": "CustomerStock",
+    "alias": "customerstock",
+    "description": "Quản lý tồn kho hàng ký gửi của khách hàng theo từng lô đặt in và sổ cái xuất/nhập kho.",
+    "keywords": [],
+    "priority": 38,
+    "providers": [
+        "Modules\\CustomerStock\\Providers\\CustomerStockServiceProvider"
+    ],
+    "files": []
+}

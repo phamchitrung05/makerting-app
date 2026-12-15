@@ -83,6 +83,8 @@ class OrderQueryEntity implements QueryableEntityContract
             'payment_label'        => 'Nhãn thanh toán tiếng Việt',
             'payment_method'       => 'Phương thức thanh toán',
             'source'               => 'Nguồn tạo đơn',
+            'order_type'           => 'Loại đơn (one_time: Hàng lấy 1 lần, consignment: Hàng ký gửi)',
+            'order_type_label'     => 'Nhãn loại đơn hàng tiếng Việt',
             'subtotal'             => 'Tạm tính tiền hàng (VNĐ)',
             'discount_amount'      => 'Giảm giá / chiết khấu (VNĐ)',
             'shipping_fee'         => 'Phí vận chuyển (VNĐ)',
@@ -132,6 +134,7 @@ class OrderQueryEntity implements QueryableEntityContract
             'status'         => 'Lọc theo trạng thái đơn: pending, confirmed, in_production, shipping, completed, cancelled',
             'payment_status' => 'Lọc theo thanh toán: unpaid, partial, paid, refunded',
             'source'         => 'Lọc theo nguồn đơn: admin, omni_inbox, ai_agent, website',
+            'order_type'     => 'Lọc theo loại đơn: one_time (lấy 1 lần), consignment (ký gửi)',
             'order_code'     => 'Lọc chính xác theo mã đơn',
             'customer_phone' => 'Lọc theo số điện thoại khách hàng',
             'customer_id'    => 'Lọc các đơn thuộc ID khách hàng cụ thể',
@@ -201,6 +204,9 @@ class OrderQueryEntity implements QueryableEntityContract
             if ($source = trim((string) $request->filter('source', ''))) {
                 $query->source($source);
             }
+            if ($orderType = trim((string) $request->filter('order_type', ''))) {
+                $query->orderType($orderType);
+            }
             if ($orderCode = trim((string) $request->filter('order_code', ''))) {
                 $query->where('order_code', strtoupper($orderCode));
             }
@@ -256,6 +262,7 @@ class OrderQueryEntity implements QueryableEntityContract
         $fields = array_flip($request->fields);
         $statusEnum = $order->statusEnum();
         $payEnum = $order->paymentStatusEnum();
+        $orderTypeEnum = $order->orderTypeEnum();
 
         $all = array_merge([
             'id'                   => (int) $order->id,
@@ -270,6 +277,8 @@ class OrderQueryEntity implements QueryableEntityContract
             'payment_label'        => $payEnum->label(),
             'payment_method'       => $order->payment_method,
             'source'               => $order->source,
+            'order_type'           => $orderTypeEnum->value,
+            'order_type_label'     => $orderTypeEnum->label(),
             'subtotal'             => (float) $order->subtotal,
             'discount_amount'      => (float) $order->discount_amount,
             'shipping_fee'         => (float) $order->shipping_fee,

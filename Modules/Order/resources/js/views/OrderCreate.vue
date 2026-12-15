@@ -85,6 +85,7 @@ onMounted(() => {
       :payment-status-items="store.options.payment_statuses"
       :payment-method-items="store.options.payment_methods"
       :source-items="store.options.sources"
+      :order-type-items="store.options.order_types"
       :saving="store.saving"
       :errors="formErrors"
       @submit="handleSubmit"

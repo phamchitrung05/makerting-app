@@ -5,14 +5,19 @@ namespace Modules\Order\Services;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Media\Models\MediaAssetUsage;
+use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Enums\OrderType;
+use Modules\Order\Events\OrderCompleted;
 use Modules\Order\Models\Order;
+use Modules\Order\Models\OrderItem;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 
@@ -34,9 +39,28 @@ class OrderService
 {
     private readonly OrderItemSnapshotResolver $itemResolver;
 
-    public function __construct(?OrderItemSnapshotResolver $itemResolver = null)
-    {
+    private readonly ?ConsignmentStockGuardContract $consignmentGuard;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Khởi tạo OrderService với resolver snapshot và guard kho ký gửi tùy chọn.
+     * =====================================================================
+     *
+     * INPUT: ?OrderItemSnapshotResolver $itemResolver, ?ConsignmentStockGuardContract $consignmentGuard.
+     * OUTPUT: Instance `OrderService`.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function __construct(
+        ?OrderItemSnapshotResolver $itemResolver = null,
+        ?ConsignmentStockGuardContract $consignmentGuard = null,
+    ) {
         $this->itemResolver = $itemResolver ?? new OrderItemSnapshotResolver();
+        $this->consignmentGuard = $consignmentGuard ?? (
+            interface_exists(ConsignmentStockGuardContract::class) && app()->bound(ConsignmentStockGuardContract::class)
+                ? app(ConsignmentStockGuardContract::class)
+                : null
+        );
     }
     /**
      * CHỨC NĂNG: Trả cấu hình dropdown trạng thái & nguồn đơn hàng cho Frontend.
@@ -49,6 +73,7 @@ class OrderService
             'payment_statuses' => OrderPaymentStatus::options(),
             'payment_methods'  => OrderPaymentMethod::options(),
             'sources'          => OrderSource::options(),
+            'order_types'      => OrderType::options(),
         ];
     }
 
@@ -229,12 +254,20 @@ class OrderService
     }
 
     /**
-     * CHỨC NĂNG: Tạo mới đơn hàng kèm đồng bộ hạng mục sản phẩm và cập nhật khách hàng.
-     * INPUT: array<string, mixed> $data, ?int $userId. OUTPUT: Order.
+     * =====================================================================
+     * CHỨC NĂNG: Tạo mới đơn hàng kèm đồng bộ hạng mục sản phẩm, cập nhật khách
+     * và phát Domain Event `OrderCompleted` nếu đơn hoàn thành ngay khi tạo.
+     * =====================================================================
+     *
+     * INPUT: array<string, mixed> $data, ?int $userId.
+     * OUTPUT: Order (đã eager-load `detailRelations()`).
+     * SIDE EFFECT: Ghi `orders`, `order_items`, `media_asset_usages`, `customers.last_order`; phát `OrderCompleted` sau commit.
+     * EXCEPTION/TRANSACTION: Bọc trong `DB::transaction`.
+     * =====================================================================
      */
     public function create(array $data, ?int $userId = null): Order
     {
-        return DB::transaction(function () use ($data, $userId): Order {
+        $order = DB::transaction(function () use ($data, $userId): Order {
             $items = $this->normalizeItems($data['items'] ?? []);
             $subtotal = $this->sumItemsSubtotal($items);
             $discount = max(0, (float) ($data['discount_amount'] ?? 0));
@@ -244,6 +277,7 @@ class OrderService
             $status = (string) ($data['status'] ?? OrderStatus::Pending->value);
             $paymentStatus = (string) ($data['payment_status'] ?? OrderPaymentStatus::Unpaid->value);
             $paidAmount = $this->resolvePaidAmount($data, $paymentStatus, $total);
+            $orderType = (string) ($data['order_type'] ?? OrderType::OneTime->value);
 
             $customerId = ! empty($data['customer_id']) ? (int) $data['customer_id'] : null;
             if ($customerId === null && class_exists(Customer::class) && (! empty($data['create_customer']) || trim((string) ($data['customer_name'] ?? '')) !== '')) {
@@ -266,7 +300,8 @@ class OrderService
                 'payment_status'         => $paymentStatus,
                 'payment_method'         => $this->nullableTrim($data['payment_method'] ?? null),
                 'source'                 => (string) ($data['source'] ?? OrderSource::Admin->value),
-                'delivery_type'          => $this->nullableTrim($data['delivery_type'] ?? null) ?? 'one_time',
+                'order_type'             => $orderType,
+                'delivery_type'          => $this->nullableTrim($data['delivery_type'] ?? null) ?? ($orderType === OrderType::Consignment->value ? 'multiple' : 'one_time'),
                 'shipping_method'        => $this->nullableTrim($data['shipping_method'] ?? null) ?? 'express',
                 'shipping_tracking_code' => $this->nullableTrim($data['shipping_tracking_code'] ?? null),
                 'subtotal'               => $subtotal,
@@ -291,20 +326,77 @@ class OrderService
 
             return $order->fresh($this->detailRelations());
         });
+
+        if ($order->status === OrderStatus::Completed->value) {
+            OrderCompleted::dispatch(
+                (int) $order->id,
+                (string) $order->order_code,
+                (string) ($order->order_type ?: OrderType::OneTime->value),
+                $order->customer_id ? (int) $order->customer_id : null,
+                $userId,
+            );
+        }
+
+        return $order;
     }
 
     /**
-     * CHỨC NĂNG: Cập nhật toàn bộ thông tin đơn hàng và tính lại tổng tiền.
-     * INPUT: Order $order, array<string, mixed> $data, ?int $userId. OUTPUT: Order.
+     * =====================================================================
+     * CHỨC NĂNG: Cập nhật toàn bộ thông tin đơn hàng, kiểm tra khóa bảo vệ kho
+     * ký gửi và phát Event `OrderCompleted` khi chuyển sang Hoàn thành.
+     * =====================================================================
+     *
+     * INPUT: Order $order, array<string, mixed> $data, ?int $userId.
+     * OUTPUT: Order.
+     * SIDE EFFECT: Cập nhật `orders`, `order_items`; thu hồi kho nếu hủy đơn ký gửi chưa xuất;
+     *              phát `OrderCompleted` sau commit nếu chuyển sang `completed`.
+     * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`; ném `ValidationException` (422)
+     *                        nếu vi phạm khóa toàn vẹn kho ký gửi.
+     * =====================================================================
      */
     public function update(Order $order, array $data, ?int $userId = null): Order
     {
-        return DB::transaction(function () use ($order, $data, $userId): Order {
+        $shouldDispatchCompleted = false;
+
+        $updated = DB::transaction(function () use ($order, $data, $userId, &$shouldDispatchCompleted): Order {
             /** @var Order $locked */
-            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $locked = Order::query()->with('items')->lockForUpdate()->findOrFail($order->id);
+
+            $previousStatus = (string) $locked->status;
+            $nextStatus = (string) ($data['status'] ?? $locked->status);
+            $nextPaymentStatus = (string) ($data['payment_status'] ?? $locked->payment_status);
 
             $hasItems = array_key_exists('items', $data) && is_array($data['items']);
             $items = $hasItems ? $this->normalizeItems($data['items']) : null;
+
+            $guard = $this->resolveConsignmentGuard();
+            $isStockLocked = $guard !== null && $guard->hasStockForOrder((int) $locked->id);
+
+            if ($isStockLocked) {
+                $currentOrderType = (string) ($locked->order_type ?: OrderType::OneTime->value);
+                if (array_key_exists('order_type', $data) && (string) $data['order_type'] !== $currentOrderType) {
+                    throw ValidationException::withMessages([
+                        'order_type' => ['Đơn hàng đã nhập kho ký gửi, không thể thay đổi loại đơn hàng.'],
+                    ]);
+                }
+
+                if ($items !== null && $this->itemsChanged($locked, $items)) {
+                    throw ValidationException::withMessages([
+                        'items' => ['Đơn hàng đã nhập kho ký gửi, không thể sửa đổi sản phẩm hoặc số lượng.'],
+                    ]);
+                }
+
+                if ($nextStatus === OrderStatus::Cancelled->value && $previousStatus !== OrderStatus::Cancelled->value) {
+                    if ($guard->hasDispatchedStockForOrder((int) $locked->id)) {
+                        throw ValidationException::withMessages([
+                            'status' => ['Đơn ký gửi đã có đợt xuất kho cho khách, không thể hủy đơn hàng.'],
+                        ]);
+                    }
+
+                    $guard->revokeStockForCancelledOrder((int) $locked->id, $userId);
+                }
+            }
+
             $subtotal = $items !== null ? $this->sumItemsSubtotal($items) : (float) $locked->subtotal;
 
             $discount = array_key_exists('discount_amount', $data)
@@ -314,9 +406,6 @@ class OrderService
                 ? max(0, (float) ($data['shipping_fee'] ?? 0))
                 : (float) $locked->shipping_fee;
             $total = max(0, $subtotal - $discount + $shipping);
-
-            $nextStatus = (string) ($data['status'] ?? $locked->status);
-            $nextPaymentStatus = (string) ($data['payment_status'] ?? $locked->payment_status);
 
             $attributes = [
                 'subtotal'        => $subtotal,
@@ -357,8 +446,13 @@ class OrderService
             if (array_key_exists('source', $data)) {
                 $attributes['source'] = (string) ($data['source'] ?: OrderSource::Admin->value);
             }
+            if (array_key_exists('order_type', $data)) {
+                $attributes['order_type'] = (string) ($data['order_type'] ?: OrderType::OneTime->value);
+            }
             if (array_key_exists('delivery_type', $data)) {
                 $attributes['delivery_type'] = $this->nullableTrim($data['delivery_type']) ?? 'one_time';
+            } elseif (array_key_exists('order_type', $data)) {
+                $attributes['delivery_type'] = $attributes['order_type'] === OrderType::Consignment->value ? 'multiple' : 'one_time';
             }
             if (array_key_exists('shipping_method', $data)) {
                 $attributes['shipping_method'] = $this->nullableTrim($data['shipping_method']) ?? 'express';
@@ -388,7 +482,7 @@ class OrderService
 
             $locked->update($attributes);
 
-            if ($items !== null) {
+            if ($items !== null && ! $isStockLocked) {
                 $this->syncItems($locked, $items);
             }
 
@@ -400,8 +494,24 @@ class OrderService
                 $this->refreshCustomerLastOrder($previousCustomerId);
             }
 
+            if ($nextStatus === OrderStatus::Completed->value && $previousStatus !== OrderStatus::Completed->value) {
+                $shouldDispatchCompleted = true;
+            }
+
             return $locked->fresh($this->detailRelations());
         });
+
+        if ($shouldDispatchCompleted) {
+            OrderCompleted::dispatch(
+                (int) $updated->id,
+                (string) $updated->order_code,
+                (string) ($updated->order_type ?: OrderType::OneTime->value),
+                $updated->customer_id ? (int) $updated->customer_id : null,
+                $userId,
+            );
+        }
+
+        return $updated;
     }
 
     /**
@@ -414,14 +524,35 @@ class OrderService
     }
 
     /**
-     * CHỨC NĂNG: Xóa mềm đơn hàng.
-     * INPUT: Order $order. OUTPUT: void.
+     * =====================================================================
+     * CHỨC NĂNG: Xóa mềm đơn hàng (chặn nếu đơn ký gửi đã có đợt xuất kho).
+     * =====================================================================
+     *
+     * INPUT: Order $order.
+     * OUTPUT: void.
+     * SIDE EFFECT: Thu hồi lô tồn chưa xuất (nếu có), soft-delete đơn và cập nhật `customers.last_order`.
+     * EXCEPTION/TRANSACTION: `DB::transaction`; ném `ValidationException` (422) nếu đã xuất kho.
+     * =====================================================================
      */
     public function delete(Order $order): void
     {
         DB::transaction(function () use ($order): void {
-            $customerId = $order->customer_id ? (int) $order->customer_id : null;
-            $order->delete();
+            /** @var Order $locked */
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+
+            $guard = $this->resolveConsignmentGuard();
+            if ($guard !== null && $guard->hasStockForOrder((int) $locked->id)) {
+                if ($guard->hasDispatchedStockForOrder((int) $locked->id)) {
+                    throw ValidationException::withMessages([
+                        'order' => ['Đơn ký gửi đã phát sinh xuất kho cho khách, không thể xóa đơn hàng.'],
+                    ]);
+                }
+
+                $guard->revokeStockForCancelledOrder((int) $locked->id);
+            }
+
+            $customerId = $locked->customer_id ? (int) $locked->customer_id : null;
+            $locked->delete();
             $this->refreshCustomerLastOrder($customerId);
         });
     }
@@ -575,6 +706,73 @@ class OrderService
         }
 
         $order->syncMedia($ids, 'attachments');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy instance `ConsignmentStockGuardContract` nếu module kho ký gửi đang bật.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: ?ConsignmentStockGuardContract.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    private function resolveConsignmentGuard(): ?ConsignmentStockGuardContract
+    {
+        if ($this->consignmentGuard !== null) {
+            return $this->consignmentGuard;
+        }
+
+        if (interface_exists(ConsignmentStockGuardContract::class) && app()->bound(ConsignmentStockGuardContract::class)) {
+            return app(ConsignmentStockGuardContract::class);
+        }
+
+        return null;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: So sánh xem danh sách `items` gửi lên khi cập nhật có thay đổi so với DB không.
+     * =====================================================================
+     *
+     * Cho phép người dùng lưu chỉnh sửa `note`, `payment_status`, `paid_amount` từ UI
+     * (nơi form luôn gửi kèm mảng `items`) mà không bị báo lỗi khóa kho ký gửi
+     * nếu sản phẩm và số lượng thực sự không thay đổi.
+     *
+     * INPUT: Order $locked (đã load `items`), array<int, array<string, mixed>> $incomingItems.
+     * OUTPUT: bool (`true` nếu có bất kỳ khác biệt về số dòng, SP, biến thể, số lượng, giá, đơn vị).
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    private function itemsChanged(Order $locked, array $incomingItems): bool
+    {
+        $existing = $locked->items->values();
+        if ($existing->count() !== count($incomingItems)) {
+            return true;
+        }
+
+        foreach ($incomingItems as $index => $next) {
+            /** @var OrderItem|null $prev */
+            $prev = $existing->get($index);
+            if (! $prev) {
+                return true;
+            }
+
+            $sameProduct = (int) ($prev->product_id ?? 0) === (int) ($next['product_id'] ?? 0);
+            $sameVariant = (int) ($prev->product_variant_id ?? 0) === (int) ($next['product_variant_id'] ?? 0);
+            $sameName = trim((string) $prev->product_name) === trim((string) ($next['product_name'] ?? ''));
+            $sameSku = trim((string) ($prev->sku ?? '')) === trim((string) ($next['sku'] ?? ''));
+            $sameUnit = trim((string) ($prev->unit ?: 'cái')) === trim((string) ($next['unit'] ?: 'cái'));
+            $sameQty = (int) $prev->quantity === (int) ($next['quantity'] ?? 0);
+            $samePrice = round((float) $prev->unit_price, 2) === round((float) ($next['unit_price'] ?? 0), 2);
+
+            if (! ($sameProduct && $sameVariant && $sameName && $sameSku && $sameUnit && $sameQty && $samePrice)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function nullableTrim(mixed $value): ?string

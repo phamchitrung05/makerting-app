@@ -16,18 +16,20 @@ use Modules\Order\Database\Factories\OrderFactory;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Enums\OrderType;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Eloquent Model cho bảng `orders` trong module Order.
  * =====================================================================
  *
- * Lưu thông tin đơn hàng tổng hợp, snapshot khách hàng giao nhận, tổng tiền,
- * trạng thái xử lý & thanh toán và quan hệ 1-N `items()` tới `OrderItem`.
+ * Lưu thông tin đơn hàng tổng hợp, liên kết khách hàng, phân loại `order_type`,
+ * tổng tiền, trạng thái xử lý & thanh toán và quan hệ 1-N `items()` tới `OrderItem`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - items(): HasMany `OrderItem` theo `sort_order`.
- * - scopeSearch() / scopeStatus() / scopePaymentStatus() / scopeSource().
+ * - customer() / items() / attachmentUsages(): quan hệ Eloquent của đơn hàng.
+ * - scopeSearch() / scopeStatus() / scopePaymentStatus() / scopeSource() / scopeOrderType().
+ * - statusEnum() / paymentStatusEnum() / sourceEnum() / orderTypeEnum(): ánh xạ enum an toàn.
  * =====================================================================
  */
 class Order extends Model
@@ -49,6 +51,7 @@ class Order extends Model
         'payment_status',
         'payment_method',
         'source',
+        'order_type',
         'delivery_type',
         'shipping_method',
         'shipping_tracking_code',
@@ -191,6 +194,26 @@ class Order extends Model
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Lọc theo loại đơn hàng (`one_time` | `consignment`).
+     * =====================================================================
+     *
+     * INPUT: Builder $query, ?string $orderType.
+     * OUTPUT: Builder.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function scopeOrderType(Builder $query, ?string $orderType): Builder
+    {
+        $clean = trim((string) $orderType);
+        if ($clean === '' || $clean === 'all') {
+            return $query;
+        }
+
+        return $query->where('order_type', $clean);
+    }
+
+    /**
      * CHỨC NĂNG: Helper đọc enum trạng thái đơn an toàn.
      * INPUT: không. OUTPUT: OrderStatus.
      */
@@ -215,6 +238,21 @@ class Order extends Model
     public function sourceEnum(): OrderSource
     {
         return OrderSource::tryFrom((string) $this->source) ?? OrderSource::Admin;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Helper đọc enum phân loại đơn (`one_time` | `consignment`) an toàn.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: OrderType.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function orderTypeEnum(): OrderType
+    {
+        return OrderType::tryFrom((string) $this->order_type) ?? OrderType::OneTime;
     }
 
     /**

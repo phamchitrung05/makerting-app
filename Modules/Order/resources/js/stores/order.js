@@ -50,6 +50,10 @@ export const useOrderStore = defineStore('order', () => {
       { value: 'ai_agent', label: 'Trợ lý AI chốt đơn', color: 'info' },
       { value: 'website', label: 'Website đặt hàng', color: 'success' },
     ],
+    order_types: [
+      { value: 'one_time', label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
+      { value: 'consignment', label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
+    ],
   })
 
   const currentOrder = ref(null)
@@ -66,6 +70,7 @@ export const useOrderStore = defineStore('order', () => {
         payment_statuses: Array.isArray(data.payment_statuses) ? data.payment_statuses : options.value.payment_statuses,
         payment_methods: Array.isArray(data.payment_methods) ? data.payment_methods : options.value.payment_methods,
         sources: Array.isArray(data.sources) ? data.sources : options.value.sources,
+        order_types: Array.isArray(data.order_types) ? data.order_types : options.value.order_types,
       }
     }
 

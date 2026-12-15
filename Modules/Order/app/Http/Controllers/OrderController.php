@@ -99,7 +99,8 @@ class OrderController extends Controller
             ->search($request->string('search')->toString())
             ->status($request->query('status'))
             ->paymentStatus($request->query('payment_status'))
-            ->source($request->query('source'));
+            ->source($request->query('source'))
+            ->orderType($request->query('order_type'));
 
         $requestedSort = $request->string('sortBy', 'id')->toString();
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';

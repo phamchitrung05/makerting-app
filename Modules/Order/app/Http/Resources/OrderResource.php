@@ -6,7 +6,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAssetUsage;
+use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Enums\OrderPaymentMethod;
+use Modules\Order\Enums\OrderType;
 use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderItem;
 
@@ -27,7 +29,21 @@ class OrderResource extends JsonResource
         $statusEnum = $this->resource->statusEnum();
         $paymentStatusEnum = $this->resource->paymentStatusEnum();
         $sourceEnum = $this->resource->sourceEnum();
+        $orderTypeEnum = $this->resource->orderTypeEnum();
         $paymentMethodEnum = $this->payment_method ? OrderPaymentMethod::tryFrom((string) $this->payment_method) : null;
+
+        $consignmentLocked = false;
+        $consignmentDispatched = false;
+        if (
+            $orderTypeEnum === OrderType::Consignment
+            && interface_exists(ConsignmentStockGuardContract::class)
+            && app()->bound(ConsignmentStockGuardContract::class)
+        ) {
+            /** @var ConsignmentStockGuardContract $stockGuard */
+            $stockGuard = app(ConsignmentStockGuardContract::class);
+            $consignmentLocked = $stockGuard->hasStockForOrder((int) $this->id);
+            $consignmentDispatched = $consignmentLocked && $stockGuard->hasDispatchedStockForOrder((int) $this->id);
+        }
 
         $items = $this->resource->relationLoaded('items')
             ? $this->items
@@ -111,6 +127,12 @@ class OrderResource extends JsonResource
             'source'               => $sourceEnum->value,
             'source_label'         => $sourceEnum->label(),
             'source_color'         => $sourceEnum->color(),
+            'order_type'           => $orderTypeEnum->value,
+            'order_type_label'     => $orderTypeEnum->label(),
+            'order_type_color'     => $orderTypeEnum->color(),
+            'order_type_icon'      => $orderTypeEnum->icon(),
+            'consignment_stock_locked'     => $consignmentLocked,
+            'consignment_stock_dispatched' => $consignmentDispatched,
             'delivery_type'          => $this->delivery_type ?: 'one_time',
             'shipping_method'        => $this->shipping_method ?: 'express',
             'shipping_tracking_code' => $this->shipping_tracking_code,

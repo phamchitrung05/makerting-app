@@ -18,5 +18,6 @@
     "OmniInbox": true,
     "Customer": true,
     "Product": true,
-    "Order": true
+    "Order": true,
+    "CustomerStock": true
 }

@@ -494,6 +494,7 @@
     "useAiAgentsStore": true,
     "useAiKnowledgeStore": true,
     "useAiSkillsStore": true,
-    "useMediaDirectUpload": true
+    "useMediaDirectUpload": true,
+    "useCustomerStockStore": true
   }
 }

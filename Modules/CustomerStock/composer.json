@@ -1,0 +1,28 @@
+{
+    "name": "makerting/customer-stock",
+    "description": "Module quản lý kho hàng ký gửi của khách hàng (Tầng 3).",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\CustomerStock\\": "app/",
+            "Modules\\CustomerStock\\Database\\Factories\\": "database/factories/",
+            "Modules\\CustomerStock\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\CustomerStock\\Tests\\": "tests/"
+        }
+    }
+}

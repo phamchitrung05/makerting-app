@@ -9,6 +9,7 @@ use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Enums\OrderType;
 
 /**
  * =====================================================================
@@ -44,6 +45,7 @@ class UpdateOrderRequest extends FormRequest
             'payment_status'              => ['sometimes', 'string', Rule::in(array_column(OrderPaymentStatus::cases(), 'value'))],
             'payment_method'              => ['sometimes', 'nullable', 'string', Rule::in(array_column(OrderPaymentMethod::cases(), 'value'))],
             'source'                      => ['sometimes', 'string', Rule::in(array_column(OrderSource::cases(), 'value'))],
+            'order_type'                  => ['sometimes', 'string', Rule::in(array_column(OrderType::cases(), 'value'))],
             'delivery_type'               => ['sometimes', 'nullable', 'string', 'max:40'],
             'shipping_method'             => ['sometimes', 'nullable', 'string', 'max:40'],
             'shipping_tracking_code'      => ['sometimes', 'nullable', 'string', 'max:100'],
@@ -78,6 +80,7 @@ class UpdateOrderRequest extends FormRequest
             'customer_id.exists'                        => 'Khách hàng được chọn không tồn tại trong hệ thống.',
             'customer_name.required'                    => 'Vui lòng nhập tên khách hàng.',
             'customer_phone.required'                   => 'Vui lòng nhập số điện thoại khách hàng.',
+            'order_type.in'                             => 'Loại đơn hàng không hợp lệ (chỉ chấp nhận lấy 1 lần hoặc ký gửi).',
             'items.min'                                 => 'Đơn hàng phải có ít nhất 1 sản phẩm.',
             'items.*.product_name.required_without_all' => 'Vui lòng nhập tên sản phẩm cho tất cả các dòng.',
             'items.*.quantity.min'                      => 'Số lượng sản phẩm tối thiểu là 1.',

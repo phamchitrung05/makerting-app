@@ -14,6 +14,7 @@ import OrderConfirmDialog from '../components/dialogs/OrderConfirmDialog.vue'
 import {
   ORDER_PAYMENT_STATUS_META,
   ORDER_STATUS_META,
+  ORDER_TYPE_META,
   formatOrderMoney,
 } from '../data/orderStaticData'
 import { useOrderStore } from '../stores/order'
@@ -26,6 +27,7 @@ const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 const searchQuery = shallowRef('')
 const statusFilter = shallowRef('all')
 const paymentStatusFilter = shallowRef('all')
+const orderTypeFilter = shallowRef('all')
 
 const tableOptions = ref({
   page: 1,
@@ -102,6 +104,14 @@ const paymentFilterItems = computed(() => [
   })),
 ])
 
+const orderTypeFilterItems = computed(() => [
+  { title: 'Tất cả loại đơn', value: 'all' },
+  ...(store.options.order_types || []).map(t => ({
+    title: t.label,
+    value: t.value,
+  })),
+])
+
 async function loadOrders() {
   if (listController)
     listController.abort()
@@ -128,6 +138,9 @@ async function loadOrders() {
   if (paymentStatusFilter.value && paymentStatusFilter.value !== 'all')
     params.payment_status = paymentStatusFilter.value
 
+  if (orderTypeFilter.value && orderTypeFilter.value !== 'all')
+    params.order_type = orderTypeFilter.value
+
   try {
     await store.fetchOrders(params, { signal: controller.signal })
   } catch (error) {
@@ -148,6 +161,7 @@ function resetFilters() {
   searchQuery.value = ''
   statusFilter.value = 'all'
   paymentStatusFilter.value = 'all'
+  orderTypeFilter.value = 'all'
   tableOptions.value.page = 1
   loadOrders()
 }
@@ -191,7 +205,7 @@ watch(searchQuery, () => {
   }, 350)
 })
 
-watch([statusFilter, paymentStatusFilter], () => {
+watch([statusFilter, paymentStatusFilter, orderTypeFilter], () => {
   tableOptions.value.page = 1
   loadOrders()
 })
@@ -277,7 +291,7 @@ onBeforeUnmount(() => {
         <VRow class="align-center">
           <VCol
             cols="12"
-            md="5"
+            md="4"
           >
             <AppTextField
               v-model="searchQuery"
@@ -301,11 +315,22 @@ onBeforeUnmount(() => {
           <VCol
             cols="12"
             sm="6"
-            md="3"
+            md="2"
           >
             <AppSelect
               v-model="paymentStatusFilter"
               :items="paymentFilterItems"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            sm="6"
+            md="2"
+          >
+            <AppSelect
+              v-model="orderTypeFilter"
+              :items="orderTypeFilterItems"
             />
           </VCol>
 
@@ -346,8 +371,23 @@ onBeforeUnmount(() => {
             >
               {{ item.order_code }}
             </a>
-            <div class="text-caption text-medium-emphasis">
-              {{ item.source_label }}
+            <div class="d-flex align-center gap-2 mt-1 flex-wrap">
+              <VChip
+                size="x-small"
+                :color="ORDER_TYPE_META[item.order_type]?.color || item.order_type_color || 'secondary'"
+                variant="tonal"
+                label
+              >
+                <VIcon
+                  :icon="ORDER_TYPE_META[item.order_type]?.icon || item.order_type_icon || 'tabler-package-export'"
+                  size="12"
+                  start
+                />
+                {{ ORDER_TYPE_META[item.order_type]?.label || item.order_type_label || 'Hàng lấy 1 lần' }}
+              </VChip>
+              <span class="text-caption text-medium-emphasis">
+                {{ item.source_label }}
+              </span>
             </div>
           </div>
         </template>

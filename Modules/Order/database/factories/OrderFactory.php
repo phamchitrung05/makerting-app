@@ -8,6 +8,7 @@ use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Enums\OrderType;
 use Modules\Order\Models\Order;
 
 /**
@@ -29,6 +30,7 @@ class OrderFactory extends Factory
             'payment_status'   => OrderPaymentStatus::Unpaid->value,
             'payment_method'   => OrderPaymentMethod::BankTransfer->value,
             'source'           => OrderSource::Admin->value,
+            'order_type'       => OrderType::OneTime->value,
             'subtotal'         => $subtotal,
             'discount_amount'  => 0,
             'shipping_fee'     => $shipping,

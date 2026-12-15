@@ -31,6 +31,8 @@ declare module 'vue-router/auto-routes' {
     'admin-customer-customers-create': RouteRecordInfo<'admin-customer-customers-create', '/admin/customer/customers/create', Record<never, never>, Record<never, never>>,
     'admin-customer-customers-edit-id': RouteRecordInfo<'admin-customer-customers-edit-id', '/admin/customer/customers/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-customer-customers-list': RouteRecordInfo<'admin-customer-customers-list', '/admin/customer/customers/list', Record<never, never>, Record<never, never>>,
+    'admin-customer-stock-stocks-detail-id': RouteRecordInfo<'admin-customer-stock-stocks-detail-id', '/admin/customer-stock/stocks/detail/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    'admin-customer-stock-stocks-list': RouteRecordInfo<'admin-customer-stock-stocks-list', '/admin/customer-stock/stocks/list', Record<never, never>, Record<never, never>>,
     'admin-identity-channel-groups': RouteRecordInfo<'admin-identity-channel-groups', '/admin/identity/channel-groups', Record<never, never>, Record<never, never>>,
     'admin-identity-roles-edit-id': RouteRecordInfo<'admin-identity-roles-edit-id', '/admin/identity/roles/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-identity-roles-list': RouteRecordInfo<'admin-identity-roles-list', '/admin/identity/roles/list', Record<never, never>, Record<never, never>>,

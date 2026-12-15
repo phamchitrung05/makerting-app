@@ -2,6 +2,16 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Hằng số UI, form mặc định và formatter tiền tệ cho module Order.
  * =====================================================================
+ *
+ * CÁC HÀM/HẰNG SỐ TRONG FILE:
+ * - ORDER_STATUS_META / ORDER_PAYMENT_STATUS_META / ORDER_TYPE_META: metadata badge & icon.
+ * - ORDER_TYPE_ITEMS / DELIVERY_TYPE_ITEMS / SHIPPING_METHOD_ITEMS: danh sách options dropdown.
+ * - createDefaultOrderItem() / createDefaultOrderForm() / formatOrderMoney().
+ *
+ * INPUT/OUTPUT CỦA FILE (tổng thể):
+ * - INPUT : Giá trị enum hoặc số tiền từ API/form đơn hàng.
+ * - OUTPUT: Cấu hình UI và cấu trúc form mặc định.
+ * =====================================================================
  */
 /* eslint-disable camelcase */
 
@@ -20,6 +30,16 @@ export const ORDER_PAYMENT_STATUS_META = {
   paid: { label: 'Đã thanh toán', color: 'success' },
   refunded: { label: 'Hoàn tiền', color: 'secondary' },
 }
+
+export const ORDER_TYPE_META = {
+  one_time: { label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
+  consignment: { label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
+}
+
+export const ORDER_TYPE_ITEMS = [
+  { label: 'Hàng lấy 1 lần', value: 'one_time' },
+  { label: 'Hàng ký gửi', value: 'consignment' },
+]
 
 export const DELIVERY_TYPE_ITEMS = [
   { label: 'Giao hàng một lần', value: 'one_time' },
@@ -43,6 +63,16 @@ function todayIsoDate() {
   return `${y}-${m}-${d}`
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Tạo một dòng sản phẩm mặc định rỗng cho repeater `OrderItemsCard`.
+ * =====================================================================
+ *
+ * INPUT: Không có.
+ * OUTPUT: Object dòng sản phẩm mặc định.
+ * SIDE EFFECT: Không có.
+ * =====================================================================
+ */
 export function createDefaultOrderItem() {
   return {
     product_id: null,
@@ -57,6 +87,16 @@ export function createDefaultOrderItem() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Tạo dữ liệu khởi tạo mặc định cho `OrderForm` khi tạo đơn mới.
+ * =====================================================================
+ *
+ * INPUT: Không có.
+ * OUTPUT: Object dữ liệu form mặc định.
+ * SIDE EFFECT: Không có.
+ * =====================================================================
+ */
 export function createDefaultOrderForm() {
   return {
     order_code: '',
@@ -71,6 +111,7 @@ export function createDefaultOrderForm() {
     payment_status: 'unpaid',
     payment_method: 'bank_transfer',
     source: 'admin',
+    order_type: 'one_time',
     delivery_type: 'one_time',
     shipping_method: 'express',
     shipping_tracking_code: '',
@@ -86,6 +127,16 @@ export function createDefaultOrderForm() {
   }
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Định dạng số tiền VNĐ theo chuẩn phân cách hàng nghìn Việt Nam.
+ * =====================================================================
+ *
+ * INPUT: value (number|string|null).
+ * OUTPUT: string (ví dụ `'150.000 đ'`).
+ * SIDE EFFECT: Không có.
+ * =====================================================================
+ */
 export function formatOrderMoney(value) {
   const num = Number(value)
   if (!Number.isFinite(num))

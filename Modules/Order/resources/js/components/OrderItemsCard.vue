@@ -10,6 +10,7 @@ import { createDefaultOrderItem, formatOrderMoney } from '../data/orderStaticDat
 import { orderApi } from '../services/orderApi'
 
 const props = defineProps({
+  stockLocked: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
 })
@@ -17,6 +18,8 @@ const props = defineProps({
 const form = defineModel('form', { type: Object, required: true })
 
 defineOptions({ name: 'OrderItemsCard' })
+
+const itemsDisabled = computed(() => props.disabled || props.stockLocked)
 
 const productOptions = ref([])
 const preloadedProducts = ref([])
@@ -281,6 +284,15 @@ onBeforeUnmount(() => {
 
     <VCardText>
       <VAlert
+        v-if="props.stockLocked"
+        type="info"
+        variant="tonal"
+        class="mb-4"
+      >
+        Đơn hàng này đã nhập vào <strong>Kho ký gửi</strong> nên danh sách sản phẩm và số lượng đã được khóa để bảo toàn số liệu tồn kho.
+      </VAlert>
+
+      <VAlert
         v-if="props.errors.items"
         type="error"
         variant="tonal"
@@ -335,7 +347,7 @@ onBeforeUnmount(() => {
                   no-filter
                   density="compact"
                   hide-details="auto"
-                  :disabled="disabled"
+                  :disabled="itemsDisabled"
                   :rules="[v => !!(typeof v === 'object' ? v?.name : v)?.trim() || 'Vui lòng chọn hoặc nhập sản phẩm']"
                   :error-messages="props.errors[`items.${idx}.product_name`]"
                   @update:search="onSearchProducts"
@@ -363,7 +375,7 @@ onBeforeUnmount(() => {
                   clearable
                   density="compact"
                   hide-details="auto"
-                  :disabled="disabled"
+                  :disabled="itemsDisabled"
                   :rules="[v => !item.product_id || !!(typeof v === 'object' ? v?.sku : v)?.trim() || 'Vui lòng chọn SKU của sản phẩm']"
                   :error-messages="props.errors[`items.${idx}.sku`]"
                   @update:model-value="val => onSkuInput(idx, val)"
@@ -389,7 +401,7 @@ onBeforeUnmount(() => {
                   density="compact"
                   hide-details="auto"
                   class="order-repeater__currency-input"
-                  :disabled="disabled"
+                  :disabled="itemsDisabled"
                   :rules="[v => (v !== '' && v !== null && Number(v) >= 0) || 'Nhập đơn giá']"
                   :error-messages="props.errors[`items.${idx}.unit_price`]"
                 >
@@ -409,7 +421,7 @@ onBeforeUnmount(() => {
                   placeholder="1"
                   density="compact"
                   hide-details="auto"
-                  :disabled="disabled"
+                  :disabled="itemsDisabled"
                   :rules="[v => Number(v) >= 1 || 'Tối thiểu là 1']"
                   :error-messages="props.errors[`items.${idx}.quantity`]"
                 />
@@ -423,7 +435,7 @@ onBeforeUnmount(() => {
                   maxlength="1000"
                   density="compact"
                   hide-details="auto"
-                  :disabled="disabled"
+                  :disabled="itemsDisabled"
                 />
               </div>
 
@@ -449,7 +461,7 @@ onBeforeUnmount(() => {
                   size="small"
                   color="error"
                   variant="text"
-                  :disabled="disabled || form.items.length <= 1"
+                  :disabled="itemsDisabled || form.items.length <= 1"
                   @click="removeItem(idx)"
                 />
               </div>
@@ -465,7 +477,7 @@ onBeforeUnmount(() => {
           color="secondary"
           size="small"
           class="text-high-emphasis font-weight-medium px-5"
-          :disabled="disabled"
+          :disabled="itemsDisabled"
           @click="addItem"
         >
           Thêm sản phẩm

@@ -2,10 +2,24 @@
   =====================================================================
   CHỨC NĂNG FILE: Form dùng chung cho Tạo mới và Chỉnh sửa đơn hàng (`OrderForm`).
   =====================================================================
+
+  Quản lý state form đặt hàng đa phần (khách hàng, đính kèm, tab phải thông
+  tin đơn & phân loại `order_type`, repeater sản phẩm và tổng kết thanh toán),
+  kèm khóa bảo vệ sửa `items`/`order_type` khi đơn ký gửi đã nhập kho.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - hydrateFromInitial(data): nạp dữ liệu đơn có sẵn vào reactive `form`.
+  - buildPayload(): chuẩn hóa payload gửi POST/PUT API.
+  - handleSubmit(): validate form, focus tab lỗi và emit `'submit'`.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : props `mode`, `initialData`, options danh mục, `saving`, `errors`.
+  - OUTPUT: Emit `'submit'` kèm payload đơn hàng hợp lệ.
+  =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
@@ -23,6 +37,7 @@ const props = defineProps({
   paymentStatusItems: { type: Array, default: () => [] },
   paymentMethodItems: { type: Array, default: () => [] },
   sourceItems: { type: Array, default: () => [] },
+  orderTypeItems: { type: Array, default: () => [] },
   saving: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
 })
@@ -30,6 +45,8 @@ const props = defineProps({
 const emit = defineEmits(['submit'])
 
 defineOptions({ name: 'OrderForm' })
+
+const isStockLocked = computed(() => Boolean(props.initialData?.consignment_stock_locked))
 
 const route = useRoute()
 const snackbar = useSnackbar()
@@ -69,7 +86,8 @@ function hydrateFromInitial(data) {
   form.payment_status = data.payment_status || 'unpaid'
   form.payment_method = data.payment_method || 'bank_transfer'
   form.source = data.source || 'admin'
-  form.delivery_type = data.delivery_type || 'one_time'
+  form.order_type = data.order_type || 'one_time'
+  form.delivery_type = data.delivery_type || (form.order_type === 'consignment' ? 'multiple' : 'one_time')
   form.shipping_method = data.shipping_method || 'express'
   form.shipping_tracking_code = data.shipping_tracking_code || ''
   form.discount_amount = Number(data.discount_amount ?? 0)
@@ -149,7 +167,8 @@ function buildPayload() {
     payment_status: paymentStatus,
     payment_method: form.payment_method || null,
     source: form.source || 'admin',
-    delivery_type: form.delivery_type || 'one_time',
+    order_type: form.order_type || 'one_time',
+    delivery_type: form.order_type === 'consignment' ? 'multiple' : (form.delivery_type || 'one_time'),
     shipping_method: form.shipping_method || 'express',
     shipping_tracking_code: String(form.shipping_tracking_code || '').trim() || null,
     discount_amount: discount,
@@ -231,6 +250,8 @@ defineExpose({ submit: handleSubmit })
         <OrderRightTabsCard
           ref="rightTabsRef"
           v-model:form="form"
+          :order-type-items="props.orderTypeItems"
+          :stock-locked="isStockLocked"
           :errors="props.errors"
           :disabled="props.saving"
         />
@@ -239,6 +260,7 @@ defineExpose({ submit: handleSubmit })
       <VCol cols="12">
         <OrderItemsCard
           v-model:form="form"
+          :stock-locked="isStockLocked"
           :errors="props.errors"
           :disabled="props.saving"
         />
