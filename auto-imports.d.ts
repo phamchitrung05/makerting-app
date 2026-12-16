@@ -47,6 +47,8 @@ declare global {
   const buildDuplicateStylePayload: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']
   const buildEvidenceMap: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']
   const buildLiveSchemaPreview: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildLiveSchemaPreview']
+  const buildOrderCopyText: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['buildOrderCopyText']
+  const buildOrderTimelineEvents: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['buildOrderTimelineEvents']
   const buildSeoAuditChecks: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildSeoAuditChecks']
   const buildStaticSchemaPreview: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildStaticSchemaPreview']
   const buildTaskLifecycleSteps: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']
@@ -105,6 +107,8 @@ declare global {
   const fmtDateTime: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDateTime']
   const fmtDuration: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDuration']
   const fmtSize: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']
+  const formatAmountNumber: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatAmountNumber']
+  const formatCompactMoney: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['formatCompactMoney']
   const formatDate: typeof import('./resources/js/@core/utils/formatters.js')['formatDate']
   const formatDateToMonthShort: typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']
   const formatFieldDisplay: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']
@@ -120,6 +124,7 @@ declare global {
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
+  const getCustomerInitials: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['getCustomerInitials']
   const getTaskCategoryMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']
   const getTaskStatusMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']
   const h: typeof import('vue')['h']
@@ -148,6 +153,7 @@ declare global {
   const kFormatter: typeof import('./resources/js/@core/utils/formatters.js')['kFormatter']
   const kindMeta: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['kindMeta']
   const lengthValidator: typeof import('./resources/js/@core/utils/validators.js')['lengthValidator']
+  const lineTotal: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['lineTotal']
   const logicAnd: typeof import('@vueuse/math')['logicAnd']
   const logicNot: typeof import('@vueuse/math')['logicNot']
   const logicOr: typeof import('@vueuse/math')['logicOr']
@@ -162,6 +168,7 @@ declare global {
   const mapStyleToCard: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['mapStyleToCard']
   const mapWritableState: typeof import('pinia')['mapWritableState']
   const markRaw: typeof import('vue')['markRaw']
+  const maxStockForItem: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']
   const nextTick: typeof import('vue')['nextTick']
   const normalizeSchemaType: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
@@ -192,9 +199,12 @@ declare global {
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
   const prefixWithPlus: typeof import('./resources/js/@core/utils/formatters.js')['prefixWithPlus']
   const previewOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['previewOf']
+  const printOrderSummary: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['printOrderSummary']
+  const productHasAvailableSku: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['productHasAvailableSku']
   const profileStatusMeta: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['profileStatusMeta']
   const provide: typeof import('vue')['provide']
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
+  const rawSkuOptionsForProduct: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['rawSkuOptionsForProduct']
   const reactify: typeof import('@vueuse/core')['reactify']
   const reactifyObject: typeof import('@vueuse/core')['reactifyObject']
   const reactive: typeof import('vue')['reactive']
@@ -220,6 +230,7 @@ declare global {
   const resolvePlatformVisual: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveSeoLengthMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['resolveSeoLengthMeta']
+  const resolveShippingMethodLabel: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['resolveShippingMethodLabel']
   const resolveSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
@@ -383,10 +394,13 @@ declare global {
   const useOmniChatWorkspace: typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatWorkspace.js')['useOmniChatWorkspace']
   const useOmniInboxStore: typeof import('./Modules/OmniInbox/resources/js/stores/omniInbox.js')['useOmniInboxStore']
   const useOnline: typeof import('@vueuse/core')['useOnline']
+  const useOrderCustomerLookup: typeof import('./Modules/Order/resources/js/composables/useOrderCustomerLookup.js')['useOrderCustomerLookup']
+  const useOrderItemsCatalog: typeof import('./Modules/Order/resources/js/composables/useOrderItemsCatalog.js')['useOrderItemsCatalog']
   const useOrderStore: typeof import('./Modules/Order/resources/js/stores/order.js')['useOrderStore']
   const usePageLeave: typeof import('@vueuse/core')['usePageLeave']
   const useParallax: typeof import('@vueuse/core')['useParallax']
   const useParentElement: typeof import('@vueuse/core')['useParentElement']
+  const usePaymentStore: typeof import('./Modules/Payment/resources/js/stores/payment.js')['usePaymentStore']
   const usePerformanceObserver: typeof import('@vueuse/core')['usePerformanceObserver']
   const usePermission: typeof import('@vueuse/core')['usePermission']
   const usePointer: typeof import('@vueuse/core')['usePointer']
@@ -416,6 +430,7 @@ declare global {
   const useSessionStorage: typeof import('@vueuse/core')['useSessionStorage']
   const useSettingsGroup: typeof import('./Modules/Settings/resources/js/composables/useSettingsGroup.js')['useSettingsGroup']
   const useShare: typeof import('@vueuse/core')['useShare']
+  const useShippingStore: typeof import('./Modules/Shipping/resources/js/stores/shipping.js')['useShippingStore']
   const useSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['useSiteDateFormat']
   const useSkins: typeof import('./resources/js/@core/composable/useSkins.js')['useSkins']
   const useSlots: typeof import('vue')['useSlots']
@@ -471,6 +486,7 @@ declare global {
   const useWritingProfileEditor: typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileEditor.js')['useWritingProfileEditor']
   const useWritingProfileLab: typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']
   const useWritingStyleStore: typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']
+  const usedSkuMapForProduct: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']
   const watch: typeof import('vue')['watch']
   const watchArray: typeof import('@vueuse/core')['watchArray']
   const watchAtMost: typeof import('@vueuse/core')['watchAtMost']
@@ -542,6 +558,8 @@ declare module 'vue' {
     readonly buildDuplicateStylePayload: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['buildDuplicateStylePayload']>
     readonly buildEvidenceMap: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['buildEvidenceMap']>
     readonly buildLiveSchemaPreview: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildLiveSchemaPreview']>
+    readonly buildOrderCopyText: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['buildOrderCopyText']>
+    readonly buildOrderTimelineEvents: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['buildOrderTimelineEvents']>
     readonly buildSeoAuditChecks: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildSeoAuditChecks']>
     readonly buildStaticSchemaPreview: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['buildStaticSchemaPreview']>
     readonly buildTaskLifecycleSteps: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskLifecycleSteps']>
@@ -600,6 +618,8 @@ declare module 'vue' {
     readonly fmtDateTime: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDateTime']>
     readonly fmtDuration: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDuration']>
     readonly fmtSize: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']>
+    readonly formatAmountNumber: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatAmountNumber']>
+    readonly formatCompactMoney: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['formatCompactMoney']>
     readonly formatDate: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDate']>
     readonly formatDateToMonthShort: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']>
     readonly formatFieldDisplay: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']>
@@ -615,6 +635,7 @@ declare module 'vue' {
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
+    readonly getCustomerInitials: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['getCustomerInitials']>
     readonly getTaskCategoryMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']>
     readonly getTaskStatusMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
@@ -643,6 +664,7 @@ declare module 'vue' {
     readonly kFormatter: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['kFormatter']>
     readonly kindMeta: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['kindMeta']>
     readonly lengthValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['lengthValidator']>
+    readonly lineTotal: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['lineTotal']>
     readonly logicAnd: UnwrapRef<typeof import('@vueuse/math')['logicAnd']>
     readonly logicNot: UnwrapRef<typeof import('@vueuse/math')['logicNot']>
     readonly logicOr: UnwrapRef<typeof import('@vueuse/math')['logicOr']>
@@ -657,6 +679,7 @@ declare module 'vue' {
     readonly mapStyleToCard: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['mapStyleToCard']>
     readonly mapWritableState: UnwrapRef<typeof import('pinia')['mapWritableState']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
+    readonly maxStockForItem: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
     readonly normalizeSchemaType: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']>
     readonly normalizeSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']>
@@ -687,9 +710,12 @@ declare module 'vue' {
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly prefixWithPlus: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['prefixWithPlus']>
     readonly previewOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['previewOf']>
+    readonly printOrderSummary: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['printOrderSummary']>
+    readonly productHasAvailableSku: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['productHasAvailableSku']>
     readonly profileStatusMeta: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['profileStatusMeta']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
+    readonly rawSkuOptionsForProduct: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['rawSkuOptionsForProduct']>
     readonly reactify: UnwrapRef<typeof import('@vueuse/core')['reactify']>
     readonly reactifyObject: UnwrapRef<typeof import('@vueuse/core')['reactifyObject']>
     readonly reactive: UnwrapRef<typeof import('vue')['reactive']>
@@ -715,6 +741,7 @@ declare module 'vue' {
     readonly resolvePlatformVisual: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['resolvePlatformVisual']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveSeoLengthMeta: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['resolveSeoLengthMeta']>
+    readonly resolveShippingMethodLabel: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['resolveShippingMethodLabel']>
     readonly resolveSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
@@ -799,6 +826,7 @@ declare module 'vue' {
     readonly useCssVar: UnwrapRef<typeof import('@vueuse/core')['useCssVar']>
     readonly useCssVars: UnwrapRef<typeof import('vue')['useCssVars']>
     readonly useCurrentElement: UnwrapRef<typeof import('@vueuse/core')['useCurrentElement']>
+    readonly useCustomerStockStore: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/stores/customerStock.js')['useCustomerStockStore']>
     readonly useCustomerStore: UnwrapRef<typeof import('./Modules/Customer/resources/js/stores/customer.js')['useCustomerStore']>
     readonly useCycleList: UnwrapRef<typeof import('@vueuse/core')['useCycleList']>
     readonly useDark: UnwrapRef<typeof import('@vueuse/core')['useDark']>
@@ -877,10 +905,13 @@ declare module 'vue' {
     readonly useOmniChatWorkspace: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/composables/useOmniChatWorkspace.js')['useOmniChatWorkspace']>
     readonly useOmniInboxStore: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/stores/omniInbox.js')['useOmniInboxStore']>
     readonly useOnline: UnwrapRef<typeof import('@vueuse/core')['useOnline']>
+    readonly useOrderCustomerLookup: UnwrapRef<typeof import('./Modules/Order/resources/js/composables/useOrderCustomerLookup.js')['useOrderCustomerLookup']>
+    readonly useOrderItemsCatalog: UnwrapRef<typeof import('./Modules/Order/resources/js/composables/useOrderItemsCatalog.js')['useOrderItemsCatalog']>
     readonly useOrderStore: UnwrapRef<typeof import('./Modules/Order/resources/js/stores/order.js')['useOrderStore']>
     readonly usePageLeave: UnwrapRef<typeof import('@vueuse/core')['usePageLeave']>
     readonly useParallax: UnwrapRef<typeof import('@vueuse/core')['useParallax']>
     readonly useParentElement: UnwrapRef<typeof import('@vueuse/core')['useParentElement']>
+    readonly usePaymentStore: UnwrapRef<typeof import('./Modules/Payment/resources/js/stores/payment.js')['usePaymentStore']>
     readonly usePerformanceObserver: UnwrapRef<typeof import('@vueuse/core')['usePerformanceObserver']>
     readonly usePermission: UnwrapRef<typeof import('@vueuse/core')['usePermission']>
     readonly usePointer: UnwrapRef<typeof import('@vueuse/core')['usePointer']>
@@ -910,6 +941,7 @@ declare module 'vue' {
     readonly useSessionStorage: UnwrapRef<typeof import('@vueuse/core')['useSessionStorage']>
     readonly useSettingsGroup: UnwrapRef<typeof import('./Modules/Settings/resources/js/composables/useSettingsGroup.js')['useSettingsGroup']>
     readonly useShare: UnwrapRef<typeof import('@vueuse/core')['useShare']>
+    readonly useShippingStore: UnwrapRef<typeof import('./Modules/Shipping/resources/js/stores/shipping.js')['useShippingStore']>
     readonly useSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['useSiteDateFormat']>
     readonly useSkins: UnwrapRef<typeof import('./resources/js/@core/composable/useSkins.js')['useSkins']>
     readonly useSlots: UnwrapRef<typeof import('vue')['useSlots']>
@@ -965,6 +997,7 @@ declare module 'vue' {
     readonly useWritingProfileEditor: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileEditor.js')['useWritingProfileEditor']>
     readonly useWritingProfileLab: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']>
     readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
+    readonly usedSkuMapForProduct: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>

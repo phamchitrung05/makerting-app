@@ -1,6 +1,15 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Hộp thoại xác nhận thao tác xóa đơn hàng (3 vùng Vuexy).
+  CHỨC NĂNG FILE: Hộp thoại xác nhận thao tác xóa đơn hàng (3 vùng `AppDialogLayout`).
+  =====================================================================
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - requestClose(): đóng dialog nếu không ở trạng thái `loading`.
+  - confirmAction(): phát sự kiện `confirm` ra component cha.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : model `isOpen`, props `title`, `subtitle`, `message`, `confirmLabel`, `confirmColor`, `loading`.
+  - OUTPUT: Emit `'confirm'` khi người dùng bấm nút xác nhận.
   =====================================================================
 -->
 <script setup>
@@ -21,11 +30,13 @@ defineOptions({ name: 'OrderConfirmDialog' })
 
 const isOpen = defineModel({ type: Boolean, default: false })
 
+/** CHỨC NĂNG: Đóng hộp thoại nếu không đang xử lý bất đồng bộ. */
 function requestClose() {
   if (!props.loading)
     isOpen.value = false
 }
 
+/** CHỨC NĂNG: Phát sự kiện xác nhận hành động cho màn hình gọi. */
 function confirmAction() {
   if (!props.loading)
     emit('confirm')

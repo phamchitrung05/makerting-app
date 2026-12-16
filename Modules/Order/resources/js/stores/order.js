@@ -1,11 +1,24 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Pinia Store quản lý state cho module Order.
+ * CHỨC NĂNG FILE: Pinia Store quản lý state dùng chung cho module Order.
+ * =====================================================================
+ *
+ * Lưu trữ danh sách đơn hàng phân trang, KPI đếm theo trạng thái, options
+ * danh mục từ `ORDER_DEFAULT_OPTIONS` / API và chi tiết đơn đang chọn.
+ *
+ * CÁC HÀM/ACTION TRONG FILE:
+ * - fetchOptions() / fetchOrders() / fetchOrder(): nạp dữ liệu đọc từ `orderApi`.
+ * - createOrder() / updateOrder() / updateOrderStatus() / deleteOrder(): thao tác ghi và đồng bộ state cục bộ.
+ *
+ * INPUT/OUTPUT CỦA STORE:
+ * - INPUT : Tham số truy vấn hoặc payload tạo/sửa đơn từ các Smart View (`OrderList`, `OrderCreate`, `OrderEdit`).
+ * - OUTPUT: Reactive state (`items`, `total`, `statusCounts`, `options`, `currentOrder`, `loading`, `saving`).
  * =====================================================================
  */
 /* eslint-disable camelcase */
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import { ORDER_DEFAULT_OPTIONS } from '../data/orderStaticData'
 import { orderApi } from '../services/orderApi'
 
 export const useOrderStore = defineStore('order', () => {
@@ -15,46 +28,13 @@ export const useOrderStore = defineStore('order', () => {
   const statusCounts = ref({
     all: 0,
     pending: 0,
-    confirmed: 0,
-    in_production: 0,
-    shipping: 0,
+    processing: 0,
     completed: 0,
     cancelled: 0,
     total_revenue: 0,
   })
 
-  const options = ref({
-    statuses: [
-      { value: 'pending', label: 'Chờ xác nhận', color: 'warning', icon: 'tabler-clock' },
-      { value: 'confirmed', label: 'Đã xác nhận', color: 'info', icon: 'tabler-checklist' },
-      { value: 'in_production', label: 'Đang sản xuất', color: 'primary', icon: 'tabler-printer' },
-      { value: 'shipping', label: 'Đang giao hàng', color: 'info', icon: 'tabler-truck-delivery' },
-      { value: 'completed', label: 'Hoàn thành', color: 'success', icon: 'tabler-circle-check' },
-      { value: 'cancelled', label: 'Đã hủy', color: 'error', icon: 'tabler-circle-x' },
-    ],
-    payment_statuses: [
-      { value: 'unpaid', label: 'Chưa thanh toán', color: 'warning' },
-      { value: 'partial', label: 'Đã đặt cọc', color: 'info' },
-      { value: 'paid', label: 'Đã thanh toán', color: 'success' },
-      { value: 'refunded', label: 'Hoàn tiền', color: 'secondary' },
-    ],
-    payment_methods: [
-      { value: 'bank_transfer', label: 'Chuyển khoản ngân hàng' },
-      { value: 'cod', label: 'Thu hộ khi giao (COD)' },
-      { value: 'cash', label: 'Tiền mặt trực tiếp' },
-      { value: 'other', label: 'Khác' },
-    ],
-    sources: [
-      { value: 'admin', label: 'Tạo tại Admin', color: 'secondary' },
-      { value: 'omni_inbox', label: 'Từ hộp thư OmniInbox', color: 'primary' },
-      { value: 'ai_agent', label: 'Trợ lý AI chốt đơn', color: 'info' },
-      { value: 'website', label: 'Website đặt hàng', color: 'success' },
-    ],
-    order_types: [
-      { value: 'one_time', label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
-      { value: 'consignment', label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
-    ],
-  })
+  const options = ref({ ...ORDER_DEFAULT_OPTIONS })
 
   const currentOrder = ref(null)
   const loading = shallowRef(false)
@@ -62,6 +42,10 @@ export const useOrderStore = defineStore('order', () => {
 
   let listRequestSeq = 0
 
+  /**
+   * CHỨC NĂNG: Nạp danh sách options enum từ API (giữ fallback tĩnh nếu chưa tải).
+   * INPUT: opts (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Cập nhật `options`.
+   */
   async function fetchOptions(opts = {}) {
     const data = await orderApi.options(opts)
     if (data && typeof data === 'object') {
@@ -77,6 +61,10 @@ export const useOrderStore = defineStore('order', () => {
     return data
   }
 
+  /**
+   * CHỨC NĂNG: Tải danh sách đơn hàng phân trang & KPI theo bộ lọc (chống race-condition bằng request sequence).
+   * INPUT: params (Object), opts (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Cập nhật `items`, `total`, `statusCounts`.
+   */
   async function fetchOrders(params = {}, opts = {}) {
     const seq = ++listRequestSeq
 
@@ -93,9 +81,7 @@ export const useOrderStore = defineStore('order', () => {
         statusCounts.value = {
           all: Number(data.status_counts.all ?? 0),
           pending: Number(data.status_counts.pending ?? 0),
-          confirmed: Number(data.status_counts.confirmed ?? 0),
-          in_production: Number(data.status_counts.in_production ?? 0),
-          shipping: Number(data.status_counts.shipping ?? 0),
+          processing: Number(data.status_counts.processing ?? 0),
           completed: Number(data.status_counts.completed ?? 0),
           cancelled: Number(data.status_counts.cancelled ?? 0),
           total_revenue: Number(data.status_counts.total_revenue ?? 0),
@@ -109,6 +95,10 @@ export const useOrderStore = defineStore('order', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Tải chi tiết một đơn hàng theo ID.
+   * INPUT: id (number|string), opts (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Gán `currentOrder`.
+   */
   async function fetchOrder(id, opts = {}) {
     const data = await orderApi.show(id, opts)
 
@@ -117,6 +107,10 @@ export const useOrderStore = defineStore('order', () => {
     return data
   }
 
+  /**
+   * CHỨC NĂNG: Gửi yêu cầu tạo mới đơn hàng.
+   * INPUT: payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Gọi POST API, cập nhật `currentOrder`.
+   */
   async function createOrder(payload) {
     saving.value = true
     try {
@@ -130,6 +124,10 @@ export const useOrderStore = defineStore('order', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Gửi yêu cầu cập nhật đơn hàng và đồng bộ lại dòng tương ứng trong `items`.
+   * INPUT: id (number|string), payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Cập nhật `currentOrder` & `items`.
+   */
   async function updateOrder(id, payload) {
     saving.value = true
     try {
@@ -147,6 +145,10 @@ export const useOrderStore = defineStore('order', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Cập nhật nhanh trạng thái đơn / trạng thái thanh toán qua PATCH API.
+   * INPUT: id (number|string), payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Đồng bộ `items` & `currentOrder`.
+   */
   async function updateOrderStatus(id, payload) {
     saving.value = true
     try {
@@ -165,6 +167,54 @@ export const useOrderStore = defineStore('order', () => {
     }
   }
 
+  /**
+   * CHỨC NĂNG: Xác nhận thu toàn bộ tiền còn lại cho đơn hàng đã hoàn thành.
+   * INPUT: id (number|string), payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Đồng bộ `items` & `currentOrder`.
+   */
+  async function collectWorkflowPayment(id, payload = {}) {
+    saving.value = true
+    try {
+      const data = await orderApi.collectWorkflowPayment(id, payload)
+
+      const idx = items.value.findIndex(item => item.id === Number(id))
+      if (idx !== -1)
+        items.value[idx] = data
+
+      if (currentOrder.value?.id === Number(id))
+        currentOrder.value = data
+
+      return data
+    } finally {
+      saving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Xác nhận đã giao hàng cho đơn lấy 1 lần đã hoàn thành.
+   * INPUT: id (number|string). OUTPUT: Promise<Object>. SIDE EFFECT: Đồng bộ `items` & `currentOrder`.
+   */
+  async function confirmWorkflowDelivery(id) {
+    saving.value = true
+    try {
+      const data = await orderApi.confirmWorkflowDelivery(id)
+
+      const idx = items.value.findIndex(item => item.id === Number(id))
+      if (idx !== -1)
+        items.value[idx] = data
+
+      if (currentOrder.value?.id === Number(id))
+        currentOrder.value = data
+
+      return data
+    } finally {
+      saving.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Xóa mềm đơn hàng khỏi hệ thống và loại khỏi danh sách hiện tại.
+   * INPUT: id (number|string). OUTPUT: Promise<void>. SIDE EFFECT: Gọi DELETE API, cập nhật `items` & `total`.
+   */
   async function deleteOrder(id) {
     await orderApi.remove(id)
     items.value = items.value.filter(item => item.id !== Number(id))
@@ -185,6 +235,8 @@ export const useOrderStore = defineStore('order', () => {
     createOrder,
     updateOrder,
     updateOrderStatus,
+    collectWorkflowPayment,
+    confirmWorkflowDelivery,
     deleteOrder,
   }
 })

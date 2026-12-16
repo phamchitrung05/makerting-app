@@ -1,0 +1,410 @@
+/*
+ * =====================================================================
+ * CHỨC NĂNG FILE: Composable quản lý tra cứu sản phẩm, SKU khả dụng
+ * và giới hạn số lượng theo tồn kho cho `OrderItemsCard`.
+ * =====================================================================
+ *
+ * CÁC HÀM/COMPUTED TRONG FILE:
+ * - useOrderItemsCatalog(options): điều phối state lookup và hành động chọn SP/SKU, kiểm soát tồn kho.
+ *
+ * INPUT/OUTPUT CỦA COMPOSABLE:
+ * - INPUT : { form (Ref/Model), snackbar }.
+ * - OUTPUT: Trạng thái lookup và tập handler cho bảng repeater sản phẩm.
+ * =====================================================================
+ */
+/* eslint-disable camelcase */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { createDefaultOrderItem } from '../data/orderStaticData'
+import { orderApi } from '../services/orderApi'
+import {
+  formatAmountNumber,
+  lineTotal,
+  maxStockForItem,
+  productHasAvailableSku,
+  rawSkuOptionsForProduct,
+  usedSkuMapForProduct,
+} from '../utils/orderItemHelpers'
+
+export function useOrderItemsCatalog({ form, snackbar }) {
+  const catalogProducts = ref([])
+  const cachedProducts = ref([])
+  const searchResults = ref(null)
+  const activeSearchRow = shallowRef(null)
+  const productSearchQuery = shallowRef('')
+  const lookupLoading = shallowRef(false)
+  let debounceTimer = null
+
+  const allKnownProducts = computed(() => {
+    const byId = new Map()
+    for (const p of [...catalogProducts.value, ...cachedProducts.value]) {
+      if (p?.id)
+        byId.set(Number(p.id), p)
+    }
+
+    return Array.from(byId.values())
+  })
+
+  function rememberProducts(rows = []) {
+    if (!Array.isArray(rows) || !rows.length)
+      return
+
+    const byId = new Map(cachedProducts.value.map(p => [Number(p.id), p]))
+    for (const p of rows) {
+      if (p?.id)
+        byId.set(Number(p.id), p)
+    }
+
+    cachedProducts.value = Array.from(byId.values())
+  }
+
+  async function fetchCatalogProducts() {
+    lookupLoading.value = true
+    try {
+      const res = await orderApi.lookupProducts({ search: '', limit: 50 })
+      const rows = Array.isArray(res?.items) ? res.items : []
+
+      catalogProducts.value = rows
+      rememberProducts(rows)
+    } catch {
+      // Giữ nguyên danh mục hiện có nếu mất mạng tạm thời.
+    } finally {
+      lookupLoading.value = false
+    }
+  }
+
+  async function fetchProducts(keyword = '') {
+    const clean = String(keyword || '').trim()
+    if (!clean) {
+      searchResults.value = null
+      if (!catalogProducts.value.length)
+        await fetchCatalogProducts()
+
+      return
+    }
+
+    lookupLoading.value = true
+    try {
+      const res = await orderApi.lookupProducts({ search: clean, limit: 30 })
+      const rows = Array.isArray(res?.items) ? res.items : []
+
+      rememberProducts(rows)
+      searchResults.value = rows
+    } catch {
+      searchResults.value = []
+    } finally {
+      lookupLoading.value = false
+    }
+  }
+
+  async function ensureMissingSelectedProducts() {
+    const knownIds = new Set(allKnownProducts.value.map(p => Number(p.id)))
+
+    const missingIds = Array.from(new Set(
+      (form.value?.items || [])
+        .map(i => Number(i?.product_id || 0))
+        .filter(id => id > 0 && !knownIds.has(id)),
+    ))
+
+    if (!missingIds.length)
+      return
+
+    try {
+      const res = await orderApi.lookupProducts({ ids: missingIds.join(',') })
+      const fetched = Array.isArray(res?.items) ? res.items : []
+      if (fetched.length)
+        rememberProducts(fetched)
+    } catch {
+      // Bỏ qua nếu sản phẩm gốc đã bị xóa khỏi DB (giữ snapshot lịch sử trên order_item).
+    }
+  }
+
+  function focusProductSearch() {
+    nextTick(() => {
+      setTimeout(() => {
+        document.querySelector('.product-menu-search input')?.focus()
+      }, 60)
+    })
+  }
+
+  function findProductFor(item) {
+    if (!item?.product_id)
+      return null
+
+    return allKnownProducts.value.find(p => Number(p.id) === Number(item.product_id)) || null
+  }
+
+  function rawSkuOptionsFor(item) {
+    return rawSkuOptionsForProduct(findProductFor(item), item)
+  }
+
+  function skuOptionsFor(item, currentIndex = -1) {
+    const allOptions = rawSkuOptionsFor(item)
+    if (currentIndex < 0)
+      return allOptions
+
+    const { usedSkus, usedVariantIds } = usedSkuMapForProduct(form.value?.items, item?.product_id, currentIndex)
+
+    return allOptions.filter(opt => {
+      const skuKey = String(opt?.sku || '').trim().toLowerCase()
+      const variantId = Number(opt?.variant_id || 0)
+
+      return !(skuKey && usedSkus.has(skuKey)) && !(variantId > 0 && usedVariantIds.has(variantId))
+    })
+  }
+
+  function itemsForRow(idx) {
+    const row = form.value?.items?.[idx]
+    const currentProductId = Number(row?.product_id || 0)
+    const isSearchingThisRow = activeSearchRow.value === idx && searchResults.value !== null
+
+    const sourceList = isSearchingThisRow
+      ? searchResults.value
+      : (catalogProducts.value.length ? catalogProducts.value : allKnownProducts.value)
+
+    const byId = new Map()
+    for (const p of sourceList) {
+      if (!p?.id)
+        continue
+
+      const pid = Number(p.id)
+      if ((currentProductId <= 0 || pid !== currentProductId) && !productHasAvailableSku(p, form.value?.items, idx))
+        continue
+
+      byId.set(pid, { ...p, _hiddenInList: false })
+    }
+
+    if (currentProductId > 0 && !byId.has(currentProductId)) {
+      const selected = findProductFor(row)
+      if (selected) {
+        byId.set(currentProductId, {
+          ...selected,
+          _hiddenInList: Boolean(isSearchingThisRow && productSearchQuery.value.trim()),
+        })
+      }
+    }
+
+    return Array.from(byId.values())
+  }
+
+  function maxStockFor(item) {
+    return maxStockForItem(findProductFor(item), item)
+  }
+
+  function applySkuOption(row, opt) {
+    if (!row || !opt)
+      return
+
+    row.sku = String(opt.sku || '')
+    row.product_variant_id = opt.variant_id ? Number(opt.variant_id) : null
+    row.variant_name = opt.variant_name || ''
+    row.unit_price = Number(opt.price ?? row.unit_price ?? 0)
+    if (opt.unit)
+      row.unit = opt.unit
+
+    if (opt.stock_qty !== null && opt.stock_qty !== undefined) {
+      const maxStock = Math.max(0, Number(opt.stock_qty))
+      if (Number(row.quantity || 1) > maxStock)
+        row.quantity = maxStock
+    }
+  }
+
+  function onProductMenuToggle(idx, isOpen) {
+    if (isOpen) {
+      activeSearchRow.value = idx
+      productSearchQuery.value = ''
+      searchResults.value = null
+      if (!catalogProducts.value.length)
+        fetchCatalogProducts()
+
+      focusProductSearch()
+
+      return
+    }
+
+    if (activeSearchRow.value === idx) {
+      activeSearchRow.value = null
+      productSearchQuery.value = ''
+      searchResults.value = null
+    }
+  }
+
+  function onProductSearchInput(idx, val) {
+    const text = String(val ?? '')
+
+    productSearchQuery.value = text
+    activeSearchRow.value = idx
+    clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(() => fetchProducts(text), 250)
+  }
+
+  function onSelectCatalogProduct(index, productId) {
+    const row = form.value.items[index]
+    if (!row)
+      return
+
+    if (!productId) {
+      Object.assign(row, { product_id: null, product_name: '', product_variant_id: null, variant_name: '', sku: '' })
+
+      return
+    }
+
+    const product = allKnownProducts.value.find(p => Number(p.id) === Number(productId))
+    if (!product)
+      return
+
+    Object.assign(row, {
+      product_id: Number(product.id),
+      product_name: product.name,
+      unit: product.unit || 'cái',
+      product_variant_id: null,
+      variant_name: '',
+    })
+
+    const availableOpts = skuOptionsFor(row, index)
+    const inStockOpts = availableOpts.filter(o => !o.is_out_of_stock)
+    const defaultOpt = inStockOpts.find(o => o.is_default) || inStockOpts[0]
+
+    if (defaultOpt) {
+      applySkuOption(row, defaultOpt)
+    } else {
+      row.sku = ''
+      row.unit_price = Number(product.price ?? 0)
+      if (product.stock_qty !== null && product.stock_qty !== undefined && Number(row.quantity || 1) > Number(product.stock_qty))
+        row.quantity = Math.max(0, Number(product.stock_qty))
+
+      if (availableOpts.length === 0 && rawSkuOptionsFor(row).length > 0)
+        snackbar.warning('Tất cả SKU của sản phẩm này đã được chọn ở các dòng trên.')
+      else if (availableOpts.length > 0 && inStockOpts.length === 0)
+        snackbar.warning('Các SKU còn lại của sản phẩm này hiện đã hết hàng.')
+    }
+
+    searchResults.value = null
+    activeSearchRow.value = null
+    productSearchQuery.value = ''
+  }
+
+  function onSelectSku(index, skuVal) {
+    const row = form.value.items[index]
+    if (!row)
+      return
+
+    if (!skuVal) {
+      Object.assign(row, { sku: '', product_variant_id: null, variant_name: '' })
+
+      return
+    }
+
+    const targetSku = String(typeof skuVal === 'object' ? skuVal?.sku || '' : skuVal).trim()
+    const matchedOpt = skuOptionsFor(row, index).find(o => o.sku === targetSku)
+    if (!matchedOpt)
+      return
+
+    if (matchedOpt.is_out_of_stock) {
+      snackbar.warning(`SKU ${matchedOpt.sku} hiện đã hết hàng.`)
+
+      return
+    }
+
+    applySkuOption(row, matchedOpt)
+  }
+
+  function clampQuantityValue(index, rawValue, inputEl = null) {
+    const row = form.value.items[index]
+    if (!row)
+      return
+
+    if (rawValue === '' || rawValue === null || rawValue === undefined) {
+      row.quantity = ''
+
+      return
+    }
+
+    let parsed = Math.floor(Number(rawValue))
+    if (!Number.isFinite(parsed) || parsed < 1)
+      parsed = 1
+
+    const maxStock = maxStockFor(row)
+    if (maxStock !== null && parsed > maxStock)
+      parsed = Math.max(0, maxStock)
+
+    row.quantity = parsed
+    if (inputEl && String(inputEl.value) !== String(parsed))
+      inputEl.value = String(parsed)
+  }
+
+  function onQuantityInput(index, event) {
+    const inputEl = event?.target || null
+
+    clampQuantityValue(index, inputEl ? inputEl.value : event, inputEl)
+  }
+
+  function onQuantityBlur(index, event) {
+    const row = form.value.items[index]
+    if (!row)
+      return
+
+    const inputEl = event?.target || null
+    if (row.quantity === '' || row.quantity === null || row.quantity === undefined || Number(row.quantity) < 1) {
+      const maxStock = maxStockFor(row)
+      const fallback = maxStock !== null && maxStock === 0 ? 0 : 1
+
+      row.quantity = fallback
+      if (inputEl)
+        inputEl.value = String(fallback)
+    } else {
+      clampQuantityValue(index, row.quantity, inputEl)
+    }
+  }
+
+  function addItem() {
+    if (!Array.isArray(form.value.items))
+      form.value.items = []
+
+    form.value.items.push(createDefaultOrderItem())
+  }
+
+  function removeItem(index) {
+    if (!Array.isArray(form.value.items) || form.value.items.length <= 1)
+      return
+
+    form.value.items.splice(index, 1)
+  }
+
+  function skuItemProps(opt) {
+    return { disabled: Boolean(opt?.is_out_of_stock || opt?.disabled) }
+  }
+
+  onMounted(() => {
+    fetchCatalogProducts()
+    ensureMissingSelectedProducts()
+  })
+
+  watch(
+    () => (form.value?.items || []).map(i => i?.product_id || 0).join(','),
+    () => { ensureMissingSelectedProducts() },
+  )
+
+  onBeforeUnmount(() => { clearTimeout(debounceTimer) })
+
+  return {
+    productSearchQuery,
+    activeSearchRow,
+    lookupLoading,
+    itemsForRow,
+    skuOptionsFor,
+    rawSkuOptionsFor,
+    skuItemProps,
+    maxStockFor,
+    clampQuantityValue,
+    onQuantityInput,
+    onQuantityBlur,
+    onProductMenuToggle,
+    onProductSearchInput,
+    onSelectCatalogProduct,
+    onSelectSku,
+    addItem,
+    removeItem,
+    lineTotal,
+    formatAmountNumber,
+  }
+}

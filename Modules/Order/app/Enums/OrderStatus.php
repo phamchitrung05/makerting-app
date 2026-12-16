@@ -7,23 +7,33 @@ namespace Modules\Order\Enums;
  * CHỨC NĂNG FILE: Enum trạng thái vòng đời đơn hàng trong module Order.
  * =====================================================================
  *
- * Các trạng thái:
- * - `pending`       : Chờ xác nhận.
- * - `confirmed`     : Đã xác nhận.
- * - `in_production` : Đang sản xuất / in ấn.
- * - `shipping`      : Đang giao hàng.
- * - `completed`     : Hoàn thành.
- * - `cancelled`     : Đã hủy.
+ * Gồm 4 trạng thái chính:
+ * - `pending`    : Đơn mới.
+ * - `processing` : Đang xử lý.
+ * - `completed`  : Hoàn thành.
+ * - `cancelled`  : Đã hủy.
  * =====================================================================
  */
 enum OrderStatus: string
 {
     case Pending = 'pending';
-    case Confirmed = 'confirmed';
-    case InProduction = 'in_production';
-    case Shipping = 'shipping';
+    case Processing = 'processing';
     case Completed = 'completed';
     case Cancelled = 'cancelled';
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa chuỗi trạng thái từ DB/legacy sang đúng enum hiện hành.
+     * INPUT: ?string $value. OUTPUT: self.
+     */
+    public static function normalize(?string $value): self
+    {
+        return match ((string) $value) {
+            'processing', 'confirmed', 'in_production', 'shipping' => self::Processing,
+            'completed' => self::Completed,
+            'cancelled' => self::Cancelled,
+            default     => self::Pending,
+        };
+    }
 
     /**
      * CHỨC NĂNG: Nhãn tiếng Việt của trạng thái đơn hàng.
@@ -32,12 +42,10 @@ enum OrderStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Pending      => 'Chờ xác nhận',
-            self::Confirmed    => 'Đã xác nhận',
-            self::InProduction => 'Đang sản xuất',
-            self::Shipping     => 'Đang giao hàng',
-            self::Completed    => 'Hoàn thành',
-            self::Cancelled    => 'Đã hủy',
+            self::Pending    => 'Đơn mới',
+            self::Processing => 'Đang xử lý',
+            self::Completed  => 'Hoàn thành',
+            self::Cancelled  => 'Đã hủy',
         };
     }
 
@@ -48,12 +56,10 @@ enum OrderStatus: string
     public function color(): string
     {
         return match ($this) {
-            self::Pending      => 'warning',
-            self::Confirmed    => 'info',
-            self::InProduction => 'primary',
-            self::Shipping     => 'info',
-            self::Completed    => 'success',
-            self::Cancelled    => 'error',
+            self::Pending    => 'warning',
+            self::Processing => 'info',
+            self::Completed  => 'success',
+            self::Cancelled  => 'error',
         };
     }
 
@@ -64,12 +70,10 @@ enum OrderStatus: string
     public function icon(): string
     {
         return match ($this) {
-            self::Pending      => 'tabler-clock',
-            self::Confirmed    => 'tabler-checklist',
-            self::InProduction => 'tabler-printer',
-            self::Shipping     => 'tabler-truck-delivery',
-            self::Completed    => 'tabler-circle-check',
-            self::Cancelled    => 'tabler-circle-x',
+            self::Pending    => 'tabler-clock',
+            self::Processing => 'tabler-settings',
+            self::Completed  => 'tabler-circle-check',
+            self::Cancelled  => 'tabler-circle-x',
         };
     }
 

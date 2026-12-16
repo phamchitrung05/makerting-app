@@ -16,6 +16,7 @@ use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Enums\OrderType;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 use Spatie\Permission\Models\Permission;
@@ -71,6 +72,13 @@ class OrderApiTest extends TestCase
 
     public function test_orders_schema_and_registries_are_properly_configured(): void
     {
+        $this->assertTrue(Schema::hasColumns('code_sequences', [
+            'id',
+            'scope',
+            'sequence_key',
+            'last_number',
+        ]));
+
         $this->assertTrue(Schema::hasColumns('orders', [
             'id',
             'order_code',
@@ -80,6 +88,7 @@ class OrderApiTest extends TestCase
             'subtotal',
             'discount_amount',
             'shipping_fee',
+            'service_fee',
             'total_amount',
             'paid_amount',
         ]));
@@ -140,8 +149,9 @@ class OrderApiTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/order/orders/options')
             ->assertOk()
-            ->assertJsonCount(6, 'data.statuses')
-            ->assertJsonCount(4, 'data.payment_statuses');
+            ->assertJsonCount(4, 'data.statuses')
+            ->assertJsonCount(4, 'data.payment_statuses')
+            ->assertJsonCount(2, 'data.payment_methods');
 
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/order/orders/lookup-customers?search=Sen')
@@ -160,7 +170,7 @@ class OrderApiTest extends TestCase
                 'customer_name'   => $customer->name,
                 'customer_phone'  => $customer->phone,
                 'customer_address' => $customer->address,
-                'status'          => OrderStatus::Confirmed->value,
+                'status'          => OrderStatus::Processing->value,
                 'payment_status'  => OrderPaymentStatus::Partial->value,
                 'payment_method'  => OrderPaymentMethod::BankTransfer->value,
                 'source'          => OrderSource::OmniInbox->value,
@@ -185,23 +195,25 @@ class OrderApiTest extends TestCase
             ->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.subtotal', 3000000)
-            ->assertJsonPath('data.total_amount', 2950000)
-            ->assertJsonPath('data.remaining_amount', 1950000)
+            ->assertJsonPath('data.service_fee', 85000)
+            ->assertJsonPath('data.total_amount', 3035000)
+            ->assertJsonPath('data.remaining_amount', 2035000)
             ->assertJsonPath('data.items_count', 1);
 
         $orderId = (int) $createRes->json('data.id');
         $orderCode = (string) $createRes->json('data.order_code');
-        $this->assertStringStartsWith('ORD-', $orderCode);
+        $this->assertSame('ODR-' . now()->format('dmy') . '-001', $orderCode);
+        $this->assertNotEmpty($createRes->json('data.delivery_status_label'));
         $this->assertNotNull($createRes->json('data.confirmed_at'));
         $this->assertNotNull($customer->fresh()->last_order);
 
         // Lọc theo danh sách & kiểm tra KPI doanh thu.
         $this->actingAs($admin, 'sanctum')
-            ->getJson("/api/v1/admin/order/orders?search={$orderCode}&status=confirmed&payment_status=partial")
+            ->getJson("/api/v1/admin/order/orders?search={$orderCode}&status=processing&payment_status=partial")
             ->assertOk()
             ->assertJsonPath('data.itemsLength', 1)
-            ->assertJsonPath('data.status_counts.confirmed', 1)
-            ->assertJsonPath('data.status_counts.total_revenue', 2950000);
+            ->assertJsonPath('data.status_counts.processing', 1)
+            ->assertJsonPath('data.status_counts.total_revenue', 3035000);
 
         // Chuyển nhanh trạng thái sang Hoàn thành & Đã thanh toán.
         $this->actingAs($admin, 'sanctum')
@@ -212,7 +224,7 @@ class OrderApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.payment_status', 'paid')
-            ->assertJsonPath('data.paid_amount', 2950000)
+            ->assertJsonPath('data.paid_amount', 3035000)
             ->assertJsonPath('data.remaining_amount', 0);
 
         // Kiểm tra tra cứu đơn hàng qua studio.query_data (entity = order).
@@ -504,5 +516,111 @@ class OrderApiTest extends TestCase
             ->deleteJson("/api/v1/admin/order/orders/{$order1->id}")
             ->assertStatus(204);
         $this->assertNull($customerA->fresh()->last_order);
+    }
+
+    public function test_order_code_uses_daily_code_sequence_and_skips_preexisting_manual_codes(): void
+    {
+        $admin = $this->admin();
+        $prefix = 'ODR-' . now()->format('dmy') . '-';
+
+        $first = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name' => 'Khách Sequence 1',
+                'items'         => [['product_name' => 'Ly PP', 'quantity' => 10, 'unit_price' => 1000]],
+            ])
+            ->assertStatus(201);
+        $this->assertSame($prefix . '001', $first->json('data.order_code'));
+
+        // Tạo 1 đơn nhập tay chiếm trước mã -002 -> đơn tự động tiếp theo phải bỏ qua -002 và lấy -003.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'order_code'    => $prefix . '002',
+                'customer_name' => 'Khách Nhập Tay',
+                'items'         => [['product_name' => 'Ly PP', 'quantity' => 5, 'unit_price' => 1000]],
+            ])
+            ->assertStatus(201);
+
+        $third = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name' => 'Khách Sequence 3',
+                'items'         => [['product_name' => 'Ly PP', 'quantity' => 20, 'unit_price' => 1000]],
+            ])
+            ->assertStatus(201);
+        $this->assertSame($prefix . '003', $third->json('data.order_code'));
+
+        $this->assertDatabaseHas('code_sequences', [
+            'scope'        => 'order_code',
+            'sequence_key' => $prefix,
+            'last_number'  => 3,
+        ]);
+    }
+
+    public function test_completed_order_locks_edits_and_supports_independent_workflow_payment_and_delivery(): void
+    {
+        $admin = $this->admin();
+
+        $created = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name' => 'Khách Workflow',
+                'order_type'    => OrderType::OneTime->value,
+                'status'        => OrderStatus::Pending->value,
+                'items'         => [['product_name' => 'Ly giấy 500ml', 'quantity' => 100, 'unit_price' => 1000]],
+            ])
+            ->assertStatus(201);
+
+        $orderId = (int) $created->json('data.id');
+
+        // Chưa hoàn thành -> chưa cho thu tiền / xác nhận giao hàng qua workflow.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/order/orders/{$orderId}/workflow/collect-payment")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['status']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/order/orders/{$orderId}/workflow/confirm-delivery")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['status']);
+
+        // Đẩy từng bước: pending -> processing -> completed.
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", ['status' => OrderStatus::Processing->value])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'processing');
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", ['status' => OrderStatus::Completed->value])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.delivery_status', 'not_delivered');
+
+        // Đã hoàn thành -> chặn chỉnh sửa nội dung đơn qua PUT và chặn hủy đơn qua PATCH /status (HTTP 422).
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$orderId}", ['note' => 'Sửa trái phép'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['order']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
+                'status' => OrderStatus::Cancelled->value,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['status']);
+
+        // Giao hàng trước khi thu tiền -> độc lập hoàn toàn, thành công!
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/order/orders/{$orderId}/workflow/confirm-delivery")
+            ->assertOk()
+            ->assertJsonPath('data.delivery_status', 'delivered')
+            ->assertJsonPath('data.payment_status', 'unpaid');
+
+        // Thu toàn bộ tiền sau khi giao hàng -> thành công & đồng bộ paid_amount!
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/order/orders/{$orderId}/workflow/collect-payment", [
+                'payment_method' => OrderPaymentMethod::Cash->value,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', 'paid')
+            ->assertJsonPath('data.paid_amount', 100000)
+            ->assertJsonPath('data.remaining_amount', 0);
     }
 }

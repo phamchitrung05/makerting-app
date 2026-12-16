@@ -16,10 +16,8 @@
 /* eslint-disable camelcase */
 
 export const ORDER_STATUS_META = {
-  pending: { label: 'Chờ xác nhận', color: 'warning', icon: 'tabler-clock' },
-  confirmed: { label: 'Đã xác nhận', color: 'info', icon: 'tabler-checklist' },
-  in_production: { label: 'Đang sản xuất', color: 'primary', icon: 'tabler-printer' },
-  shipping: { label: 'Đang giao hàng', color: 'info', icon: 'tabler-truck-delivery' },
+  pending: { label: 'Đơn mới', color: 'warning', icon: 'tabler-clock' },
+  processing: { label: 'Đang xử lý', color: 'info', icon: 'tabler-settings' },
   completed: { label: 'Hoàn thành', color: 'success', icon: 'tabler-circle-check' },
   cancelled: { label: 'Đã hủy', color: 'error', icon: 'tabler-circle-x' },
 }
@@ -34,6 +32,48 @@ export const ORDER_PAYMENT_STATUS_META = {
 export const ORDER_TYPE_META = {
   one_time: { label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
   consignment: { label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
+}
+
+export const ORDER_SERVICE_FEE_RATE = 170
+
+export const ORDER_LIST_HEADERS = [
+  { title: 'Mã đơn', key: 'order_code' },
+  { title: 'Khách hàng', key: 'customer_name', sortable: false },
+  { title: 'Ngày dự kiến giao', key: 'expected_delivery_at' },
+  { title: 'Trạng thái', key: 'status', sortable: false },
+  { title: 'Thanh toán', key: 'payment_status', sortable: false },
+  { title: 'Giao hàng', key: 'delivery_status', sortable: false },
+  { title: 'Tổng tiền', key: 'total_amount', sortable: false },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
+]
+
+export const ORDER_DEFAULT_OPTIONS = {
+  statuses: [
+    { value: 'pending', label: 'Đơn mới', color: 'warning', icon: 'tabler-clock' },
+    { value: 'processing', label: 'Đang xử lý', color: 'info', icon: 'tabler-settings' },
+    { value: 'completed', label: 'Hoàn thành', color: 'success', icon: 'tabler-circle-check' },
+    { value: 'cancelled', label: 'Đã hủy', color: 'error', icon: 'tabler-circle-x' },
+  ],
+  payment_statuses: [
+    { value: 'unpaid', label: 'Chưa thanh toán', color: 'warning' },
+    { value: 'partial', label: 'Đã đặt cọc', color: 'info' },
+    { value: 'paid', label: 'Đã thanh toán', color: 'success' },
+    { value: 'refunded', label: 'Hoàn tiền', color: 'secondary' },
+  ],
+  payment_methods: [
+    { value: 'bank_transfer', label: 'Chuyển khoản' },
+    { value: 'cash', label: 'Tiền mặt' },
+  ],
+  sources: [
+    { value: 'admin', label: 'Tạo tại Admin', color: 'secondary' },
+    { value: 'omni_inbox', label: 'Từ hộp thư OmniInbox', color: 'primary' },
+    { value: 'ai_agent', label: 'Trợ lý AI chốt đơn', color: 'info' },
+    { value: 'website', label: 'Website đặt hàng', color: 'success' },
+  ],
+  order_types: [
+    { value: 'one_time', label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
+    { value: 'consignment', label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
+  ],
 }
 
 export const ORDER_TYPE_ITEMS = [

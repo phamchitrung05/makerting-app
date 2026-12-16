@@ -23,6 +23,7 @@ export const useLayoutConfigStore = defineStore('layoutConfig', () => {
 
   // 👉 App Content Width
   const appContentWidth = cookieRef('appContentWidth', layoutConfig.app.contentWidth)
+  const effectiveContentWidth = computed(() => route.meta?.contentWidth || appContentWidth.value || layoutConfig.app.contentWidth)
 
   // 👉 App Content Layout Nav
   const appContentLayoutNav = ref(layoutConfig.app.contentLayoutNav)
@@ -79,7 +80,7 @@ export const useLayoutConfigStore = defineStore('layoutConfig', () => {
                     && !isLessThanOverlayNavBreakpoint.value,
       },
       { [`horizontal-nav-${horizontalNavType.value}`]: appContentLayoutNav.value === 'horizontal' },
-      `layout-content-width-${appContentWidth.value}`,
+      `layout-content-width-${effectiveContentWidth.value}`,
       { 'layout-overlay-nav': isLessThanOverlayNavBreakpoint.value },
       { 'window-scrolled': unref(windowScrollY) },
       route.meta.layoutWrapperClasses ? route.meta.layoutWrapperClasses : null,
@@ -115,6 +116,7 @@ export const useLayoutConfigStore = defineStore('layoutConfig', () => {
 
   return {
     appContentWidth,
+    effectiveContentWidth,
     appContentLayoutNav,
     navbarType,
     isNavbarBlurEnabled,

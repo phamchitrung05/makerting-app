@@ -4,13 +4,14 @@
   =====================================================================
 
   Nạp chi tiết đơn hàng từ `useOrderStore`, hiển thị badge phân loại đơn
-  (`Hàng lấy 1 lần` / `Hàng ký gửi`), `OrderForm` và nhúng thêm khối theo dõi
-  Kho ký gửi (`OrderConsignmentStockCard`) khi đơn thuộc loại ký gửi.
+  (`Hàng lấy 1 lần` / `Hàng ký gửi`) và `OrderForm` để cập nhật đơn hàng.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - loadDetail(): tải chi tiết đơn hàng từ API.
+  - isCompletedLocked: khóa chỉnh sửa khi đơn hàng đã `Hoàn thành` hoặc `Đã hủy`.
   - handleSubmit(payload): lưu cập nhật đơn hàng qua `store.updateOrder`.
   - triggerSave(): kích hoạt submit của `OrderForm` từ Page Header.
+  - onWorkflowUpdated(updated): đồng bộ lại chi tiết đơn sau khi cập nhật từ Phiếu trạng thái.
   - goBack(): quay về danh sách đơn hàng.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -19,12 +20,12 @@
   =====================================================================
 -->
 <script setup>
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage, isAbortError } from '@/utils/api'
-import OrderConsignmentStockCard from '@modules/CustomerStock/resources/js/components/OrderConsignmentStockCard.vue'
 import OrderForm from '../components/OrderForm.vue'
+import OrderWorkflowStatusDialog from '../components/dialogs/OrderWorkflowStatusDialog.vue'
 import { ORDER_TYPE_META } from '../data/orderStaticData'
 import { useOrderStore } from '../stores/order'
 
@@ -40,6 +41,9 @@ const formCompRef = ref(null)
 const order = ref(null)
 const loading = shallowRef(true)
 const formErrors = ref({})
+const workflowDialog = shallowRef(false)
+
+const isCompletedLocked = computed(() => ['completed', 'cancelled'].includes(order.value?.status))
 
 let detailController = null
 
@@ -84,6 +88,11 @@ function triggerSave() {
 
 function goBack() {
   router.push({ name: 'admin-order-orders-list' })
+}
+
+function onWorkflowUpdated(updated) {
+  if (updated)
+    order.value = { ...order.value, ...updated }
 }
 
 onMounted(() => {
@@ -151,6 +160,16 @@ onBeforeUnmount(() => {
           Danh sách
         </VBtn>
         <VBtn
+          variant="tonal"
+          color="info"
+          prepend-icon="tabler-list-check"
+          :disabled="loading || !order || store.saving"
+          @click="workflowDialog = true"
+        >
+          Trạng thái đơn
+        </VBtn>
+        <VBtn
+          v-if="!isCompletedLocked"
           variant="flat"
           color="primary"
           prepend-icon="tabler-device-floppy"
@@ -175,6 +194,15 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="order">
+      <VAlert
+        v-if="isCompletedLocked"
+        type="info"
+        variant="tonal"
+        class="mb-6"
+      >
+        Đơn hàng đã ở trạng thái <strong>{{ order.status_label }}</strong> nên chỉ cho phép xem thông tin, không thể chỉnh sửa nội dung đơn hàng.
+      </VAlert>
+
       <OrderForm
         ref="formCompRef"
         mode="edit"
@@ -184,15 +212,9 @@ onBeforeUnmount(() => {
         :payment-method-items="store.options.payment_methods"
         :source-items="store.options.sources"
         :order-type-items="store.options.order_types"
-        :saving="store.saving"
+        :saving="store.saving || isCompletedLocked"
         :errors="formErrors"
         @submit="handleSubmit"
-      />
-
-      <OrderConsignmentStockCard
-        :order-id="order.id"
-        :order-status="order.status"
-        :order-type="order.order_type"
       />
     </template>
 
@@ -203,5 +225,11 @@ onBeforeUnmount(() => {
     >
       Không tìm thấy đơn hàng được yêu cầu.
     </VAlert>
+
+    <OrderWorkflowStatusDialog
+      v-model="workflowDialog"
+      :order="order"
+      @updated="onWorkflowUpdated"
+    />
   </div>
 </template>

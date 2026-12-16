@@ -73,6 +73,9 @@ class CentralAssistantSkill implements StudioSkillContract
    - Gọi **`studio.query_data`**:
      - Xem tất cả các ô chat đa kênh: `entity = "inbox_conversation"` (hỗ trợ lọc `needs_human_attention`, `has_unread`, `channel_id`, `platform`, `keyword`; dùng `includes: ["recent_messages"]` khi cần đọc nội dung đoạn chat).
      - Xem đơn hàng kể cả ghi chú xưởng (`internal_note`): `entity = "order_management"` (lọc `overdue_delivery: true`, `unpaid_only: true`, `status`, `keyword`, `includes: ["items"]`).
+     - Xem tồn kho hàng ký gửi khách đang gửi tại xưởng: `entity = "customer_stock"` (lọc `customer_id`, `customer_phone`, `order_code`, `only_available: true`, `includes: ["movements", "order"]`).
+     - Xem các đợt xuất kho / giao hàng & mã vận đơn: `entity = "shipping"` (lọc `customer_id`, `customer_phone`, `order_id`, `status`, `tracking_code`, `includes: ["items"]`).
+     - Xem các đợt cọc / thu tiền / hoàn tiền & đối soát: `entity = "payment"` (lọc `order_code`, `customer_id`, `status`, `transaction_type`, `method`).
      - Xem tiến trình AI / tác vụ nền: `entity = "task_run"` (lọc `failed_only: true`, `active_only: true`).
      - Xem khách hàng / sản phẩm / media: `customer`, `product`, `media`, `writing_style`, `visual_style`.
 3. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:

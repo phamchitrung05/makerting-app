@@ -1,0 +1,11 @@
+{
+    "name": "Payment",
+    "alias": "payment",
+    "description": "Quản lý thu tiền cọc, thanh toán nhiều đợt, hoàn tiền và tự động đồng bộ công nợ đơn hàng.",
+    "keywords": [],
+    "priority": 40,
+    "providers": [
+        "Modules\\Payment\\Providers\\PaymentServiceProvider"
+    ],
+    "files": []
+}

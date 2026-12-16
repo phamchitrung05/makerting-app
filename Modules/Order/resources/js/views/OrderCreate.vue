@@ -2,6 +2,19 @@
   =====================================================================
   CHỨC NĂNG FILE: Giao diện Tạo mới đơn hàng (`OrderCreate`).
   =====================================================================
+
+  Hiển thị Page Header chuẩn Vuexy, bao bọc `OrderForm` ở chế độ `create` và
+  điều hướng về danh sách đơn hàng sau khi tạo thành công.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - handleSubmit(payload): gọi `store.createOrder` và xử lý lỗi 422.
+  - triggerSave(): kích hoạt validate & submit của `OrderForm`.
+  - goBack(): quay về trang danh sách đơn hàng.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : Pinia `useOrderStore` (`options`, `saving`).
+  - OUTPUT: Tạo đơn hàng mới qua API và chuyển về route `admin-order-orders-list`.
+  =====================================================================
 -->
 <script setup>
 import { onMounted, ref } from 'vue'
@@ -18,13 +31,17 @@ const store = useOrderStore()
 const formCompRef = ref(null)
 const formErrors = ref({})
 
+/**
+ * CHỨC NĂNG: Gửi payload tạo mới đơn hàng và quay về danh sách khi thành công.
+ * INPUT: payload (Object). OUTPUT: Promise<void>. SIDE EFFECT: Gọi POST API, hiển thị thông báo và điều hướng.
+ */
 async function handleSubmit(payload) {
   formErrors.value = {}
   try {
     const created = await store.createOrder(payload)
 
     snackbar.success(`Đã tạo đơn hàng ${created.order_code}`)
-    router.push({ name: 'admin-order-orders-edit-id', params: { id: created.id } })
+    router.push({ name: 'admin-order-orders-list' })
   } catch (error) {
     formErrors.value = fieldErrors(error)
     snackbar.error(firstErrorMessage(error))

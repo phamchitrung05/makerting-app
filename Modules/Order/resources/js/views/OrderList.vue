@@ -2,6 +2,20 @@
   =====================================================================
   CHỨC NĂNG FILE: Giao diện danh sách & quản lý đơn hàng (`OrderList`).
   =====================================================================
+
+  Hiển thị hàng thẻ KPI theo trạng thái, bộ lọc đa tiêu chí (tìm kiếm,
+  trạng thái đơn, thanh toán, loại đơn), bảng `VDataTableServer` và hộp thoại
+  xác nhận xóa mềm đơn hàng.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - loadOrders(): nạp danh sách đơn phân trang và KPI từ `useOrderStore`.
+  - selectStatusCard(key) / resetFilters(): lọc nhanh theo KPI hoặc đặt lại bộ lọc.
+  - goCreate() / goEdit(item) / openConfirmDelete(item) / confirmDelete(): điều hướng & xóa mềm.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : Pinia `useOrderStore` (`items`, `total`, `statusCounts`, `options`).
+  - OUTPUT: Render bảng danh sách, điều hướng tới trang Tạo/Sửa và cập nhật danh sách khi xóa.
+  =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
@@ -10,8 +24,12 @@ import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import OrderListKpiRow from '../components/OrderListKpiRow.vue'
 import OrderConfirmDialog from '../components/dialogs/OrderConfirmDialog.vue'
+import OrderQuickViewDialog from '../components/dialogs/OrderQuickViewDialog.vue'
+import OrderWorkflowStatusDialog from '../components/dialogs/OrderWorkflowStatusDialog.vue'
 import {
+  ORDER_LIST_HEADERS,
   ORDER_PAYMENT_STATUS_META,
   ORDER_STATUS_META,
   ORDER_TYPE_META,
@@ -22,7 +40,7 @@ import { useOrderStore } from '../stores/order'
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useOrderStore()
-const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
+const { ensureSiteDateFormat, formatDate } = useSiteDateFormat()
 
 const searchQuery = shallowRef('')
 const statusFilter = shallowRef('all')
@@ -37,21 +55,16 @@ const tableOptions = ref({
 
 const confirmDialog = shallowRef(false)
 const targetOrder = ref(null)
+const quickViewDialog = shallowRef(false)
+const targetQuickViewOrder = ref(null)
+const workflowDialog = shallowRef(false)
+const targetWorkflowOrder = ref(null)
 const actionBusy = shallowRef(false)
 
 let listController = null
 let searchDebounceTimer = null
 
-const headers = [
-  { title: 'Mã đơn', key: 'order_code' },
-  { title: 'Khách hàng', key: 'customer_name' },
-  { title: 'Sản phẩm', key: 'items', sortable: false },
-  { title: 'Tổng tiền', key: 'total_amount' },
-  { title: 'Thanh toán', key: 'payment_status' },
-  { title: 'Trạng thái', key: 'status' },
-  { title: 'Ngày tạo', key: 'created_at' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
-]
+const headers = ORDER_LIST_HEADERS
 
 const kpiCards = computed(() => [
   {
@@ -64,17 +77,17 @@ const kpiCards = computed(() => [
   },
   {
     key: 'pending',
-    label: 'Chờ xác nhận',
+    label: 'Đơn mới',
     value: store.statusCounts.pending,
     icon: 'tabler-clock',
     color: 'warning',
     isMoney: false,
   },
   {
-    key: 'in_production',
-    label: 'Đang sản xuất',
-    value: store.statusCounts.in_production,
-    icon: 'tabler-printer',
+    key: 'processing',
+    label: 'Đang xử lý',
+    value: store.statusCounts.processing,
+    icon: 'tabler-settings',
     color: 'info',
     isMoney: false,
   },
@@ -112,6 +125,10 @@ const orderTypeFilterItems = computed(() => [
   })),
 ])
 
+/**
+ * CHỨC NĂNG: Gọi `store.fetchOrders` với bộ lọc, tìm kiếm, phân trang và sắp xếp hiện tại.
+ * INPUT: Không có. OUTPUT: Promise<void>. SIDE EFFECT: Cập nhật danh sách và KPI trong `store`.
+ */
 async function loadOrders() {
   if (listController)
     listController.abort()
@@ -174,11 +191,33 @@ function goEdit(item) {
   router.push({ name: 'admin-order-orders-edit-id', params: { id: item.id } })
 }
 
+function isOrderLocked(item) {
+  return ['completed', 'cancelled'].includes(item?.status)
+}
+
+function openQuickViewDialog(item) {
+  targetQuickViewOrder.value = item
+  quickViewDialog.value = true
+}
+
+function openWorkflowDialog(item) {
+  targetWorkflowOrder.value = item
+  workflowDialog.value = true
+}
+
+async function onWorkflowUpdated() {
+  await loadOrders()
+}
+
 function openConfirmDelete(item) {
   targetOrder.value = item
   confirmDialog.value = true
 }
 
+/**
+ * CHỨC NĂNG: Xác nhận xóa mềm đơn hàng qua `store.deleteOrder` và tải lại bảng.
+ * INPUT: Không có. OUTPUT: Promise<void>. SIDE EFFECT: Gọi DELETE API, đóng dialog và reload bảng.
+ */
 async function confirmDelete() {
   if (!targetOrder.value || actionBusy.value)
     return
@@ -246,44 +285,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Hàng KPI trạng thái -->
-    <VRow class="mb-6">
-      <VCol
-        v-for="card in kpiCards"
-        :key="card.key"
-        cols="12"
-        sm="6"
-        md="3"
-      >
-        <VCard
-          class="cursor-pointer"
-          :class="{ 'border-primary': statusFilter === card.key }"
-          @click="selectStatusCard(card.key)"
-        >
-          <VCardText class="d-flex align-center justify-space-between">
-            <div>
-              <div class="text-body-2 text-medium-emphasis mb-1">
-                {{ card.label }}
-              </div>
-              <h4 class="text-h4 font-weight-medium">
-                {{ card.value }}
-              </h4>
-            </div>
-
-            <VAvatar
-              :color="card.color"
-              variant="tonal"
-              size="44"
-              rounded="lg"
-            >
-              <VIcon
-                :icon="card.icon"
-                size="24"
-              />
-            </VAvatar>
-          </VCardText>
-        </VCard>
-      </VCol>
-    </VRow>
+    <OrderListKpiRow
+      :cards="kpiCards"
+      :active-key="statusFilter"
+      @select="selectStatusCard"
+    />
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
@@ -385,39 +391,53 @@ onBeforeUnmount(() => {
                 />
                 {{ ORDER_TYPE_META[item.order_type]?.label || item.order_type_label || 'Hàng lấy 1 lần' }}
               </VChip>
-              <span class="text-caption text-medium-emphasis">
-                {{ item.source_label }}
-              </span>
             </div>
           </div>
         </template>
 
         <template #item.customer_name="{ item }">
-          <div>
-            <div class="text-body-2 font-weight-medium">
-              {{ item.customer_name }}
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              {{ item.customer_phone || 'Chưa có SĐT' }}
-            </div>
+          <div class="text-body-1 font-weight-medium text-high-emphasis">
+            {{ item.customer_name }}
           </div>
         </template>
 
-        <template #item.items="{ item }">
-          <div>
-            <div class="text-body-2">
-              {{ item.items?.[0]?.product_name || '—' }}
-              <span
-                v-if="item.items_count > 1"
-                class="text-caption text-primary"
-              >
-                (+{{ item.items_count - 1 }} dòng)
-              </span>
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              Tổng SL: {{ item.total_quantity }}
-            </div>
-          </div>
+        <template #item.expected_delivery_at="{ item }">
+          <span class="text-body-2 text-medium-emphasis">
+            {{ formatDate(item.expected_delivery_at, '—') }}
+          </span>
+        </template>
+
+        <template #item.status="{ item }">
+          <VChip
+            size="small"
+            :color="ORDER_STATUS_META[item.status]?.color || item.status_color"
+            variant="tonal"
+            label
+          >
+            {{ ORDER_STATUS_META[item.status]?.label || item.status_label }}
+          </VChip>
+        </template>
+
+        <template #item.payment_status="{ item }">
+          <VChip
+            size="small"
+            :color="ORDER_PAYMENT_STATUS_META[item.payment_status]?.color || item.payment_status_color"
+            variant="tonal"
+            label
+          >
+            {{ ORDER_PAYMENT_STATUS_META[item.payment_status]?.label || item.payment_status_label }}
+          </VChip>
+        </template>
+
+        <template #item.delivery_status="{ item }">
+          <VChip
+            size="small"
+            :color="item.delivery_status_color || 'secondary'"
+            variant="tonal"
+            label
+          >
+            {{ item.delivery_status_label || 'Chưa giao hàng' }}
+          </VChip>
         </template>
 
         <template #item.total_amount="{ item }">
@@ -434,41 +454,30 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <template #item.payment_status="{ item }">
-          <VChip
-            size="small"
-            :color="ORDER_PAYMENT_STATUS_META[item.payment_status]?.color || item.payment_status_color"
-            variant="tonal"
-            label
-          >
-            {{ ORDER_PAYMENT_STATUS_META[item.payment_status]?.label || item.payment_status_label }}
-          </VChip>
-        </template>
-
-        <template #item.status="{ item }">
-          <VChip
-            size="small"
-            :color="ORDER_STATUS_META[item.status]?.color || item.status_color"
-            variant="tonal"
-            label
-          >
-            {{ ORDER_STATUS_META[item.status]?.label || item.status_label }}
-          </VChip>
-        </template>
-
-        <template #item.created_at="{ item }">
-          <span class="text-body-2 text-medium-emphasis">
-            {{ formatDateTime(item.created_at) }}
-          </span>
-        </template>
-
         <template #item.actions="{ item }">
           <div class="d-flex justify-end gap-1">
+            <VBtn
+              icon="tabler-eye"
+              size="small"
+              variant="text"
+              color="secondary"
+              title="Xem nhanh chi tiết đơn hàng"
+              @click="openQuickViewDialog(item)"
+            />
+            <VBtn
+              icon="tabler-list-check"
+              size="small"
+              variant="text"
+              color="info"
+              title="Cập nhật trạng thái đơn hàng"
+              @click="openWorkflowDialog(item)"
+            />
             <VBtn
               icon="tabler-edit"
               size="small"
               variant="text"
               color="primary"
+              :title="isOrderLocked(item) ? 'Mở trang đơn hàng (chỉ xem)' : 'Chỉnh sửa đơn hàng'"
               @click="goEdit(item)"
             />
             <VBtn
@@ -476,6 +485,7 @@ onBeforeUnmount(() => {
               size="small"
               variant="text"
               color="error"
+              title="Xóa đơn hàng"
               @click="openConfirmDelete(item)"
             />
           </div>
@@ -498,6 +508,17 @@ onBeforeUnmount(() => {
       confirm-color="error"
       :loading="actionBusy"
       @confirm="confirmDelete"
+    />
+
+    <OrderWorkflowStatusDialog
+      v-model="workflowDialog"
+      :order="targetWorkflowOrder"
+      @updated="onWorkflowUpdated"
+    />
+
+    <OrderQuickViewDialog
+      v-model="quickViewDialog"
+      :order="targetQuickViewOrder"
     />
   </div>
 </template>

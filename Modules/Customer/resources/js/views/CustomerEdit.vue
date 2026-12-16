@@ -23,6 +23,8 @@ import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage, isAbortError } from '@/utils/api'
 import CustomerConsignmentStockCard from '@modules/CustomerStock/resources/js/components/CustomerConsignmentStockCard.vue'
+import PaymentHistoryCard from '@modules/Payment/resources/js/components/PaymentHistoryCard.vue'
+import ShippingHistoryCard from '@modules/Shipping/resources/js/components/ShippingHistoryCard.vue'
 import CustomerForm from '../components/CustomerForm.vue'
 import CustomerOrdersCard from '../components/CustomerOrdersCard.vue'
 import { useCustomerStore } from '../stores/customer'
@@ -177,6 +179,18 @@ onBeforeUnmount(() => {
       />
 
       <CustomerConsignmentStockCard :customer-id="customer.id" />
+
+      <ShippingHistoryCard
+        :customer-id="customer.id"
+        title="Lịch sử các đợt giao hàng của khách"
+        subtitle="Danh sách toàn bộ phiếu xuất từ Kho ký gửi và giao đơn hàng cho khách này"
+      />
+
+      <PaymentHistoryCard
+        :customer-id="customer.id"
+        title="Lịch sử thanh toán & Công nợ của khách"
+        subtitle="Toàn bộ giao dịch đặt cọc, thu nhiều đợt và hoàn tiền của khách hàng này"
+      />
     </template>
 
     <VAlert

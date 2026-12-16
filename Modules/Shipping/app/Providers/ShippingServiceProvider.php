@@ -1,0 +1,90 @@
+<?php
+
+namespace Modules\Shipping\Providers;
+
+use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Shipping\Register\RegisterAiStudio;
+use Modules\Shipping\Register\RegisterCore;
+use Modules\Shipping\Register\RegisterMedia;
+use Modules\Shipping\Services\ShippingService;
+use Nwidart\Modules\Support\ModuleServiceProvider;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Service Provider khởi động chính của module Shipping.
+ * =====================================================================
+ *
+ * Khai báo migrations, config, singleton `ShippingService` và chạy các
+ * registrar (`RegisterCore`, `RegisterMedia`) đăng ký quyền và slot ảnh.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - register(): đăng ký `ShippingService`.
+ * - boot(): chạy `$registrars` để đăng ký quyền `shipping.*` và slot `shipping.proofs`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Service Container của Laravel.
+ * - OUTPUT: Module Shipping sẵn sàng phục vụ API Admin & tích hợp `CustomerStock`.
+ * =====================================================================
+ */
+class ShippingServiceProvider extends ModuleServiceProvider
+{
+    /** Tên module PascalCase. */
+    protected string $name = 'Shipping';
+
+    /** Tên alias chữ thường (`shipping`). */
+    protected string $nameLower = 'shipping';
+
+    /**
+     * @var string[]
+     */
+    protected array $providers = [
+        RouteServiceProvider::class,
+    ];
+
+    /**
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterCore::class,
+        RegisterMedia::class,
+        RegisterAiStudio::class,
+    ];
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đăng ký `ShippingService` làm singleton trong Service Container.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Bind singleton `ShippingService`.
+     * =====================================================================
+     */
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->singleton(ShippingService::class);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Boot module và kích hoạt các Registrar quyền + media slot.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Đăng ký quyền `shipping.*` vào `PermissionRegistry` và slot `shipping.proofs`.
+     * =====================================================================
+     */
+    public function boot(): void
+    {
+        parent::boot();
+
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
+        }
+    }
+}

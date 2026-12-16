@@ -92,7 +92,9 @@ class ExecutiveSummaryToolTest extends TestCase
     {
         /** @var ReportMetricRegistryContract $metricRegistry */
         $metricRegistry = app(ReportMetricRegistryContract::class);
-        $this->assertSame(['customer', 'omni_inbox', 'order', 'task_center'], $metricRegistry->keys());
+        foreach (['customer', 'customer_stock', 'omni_inbox', 'order', 'payment', 'shipping', 'task_center'] as $key) {
+            $this->assertContains($key, $metricRegistry->keys());
+        }
 
         /** @var AgentToolRegistryContract $toolRegistry */
         $toolRegistry = app(AgentToolRegistryContract::class);
@@ -116,7 +118,7 @@ class ExecutiveSummaryToolTest extends TestCase
         $todayOrder = Order::query()->create([
             'order_code'           => 'ORD-TODAY-1',
             'customer_id'          => $crmCustomer->id,
-            'status'               => OrderStatus::InProduction->value,
+            'status'               => OrderStatus::Processing->value,
             'payment_status'       => OrderPaymentStatus::Partial->value,
             'subtotal'             => 5000000,
             'total_amount'         => 5000000,

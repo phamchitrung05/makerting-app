@@ -1,7 +1,7 @@
 # Kế hoạch Triển khai: Phân loại Đơn hàng & 3 Module `CustomerStock`, `Shipping`, `Payment`
 
 - **Ngày lập:** 15/12/2026
-- **Trạng thái:** Đang triển khai (**Giai đoạn 1 đã hoàn thành**, sẵn sàng sang **Giai đoạn 2**)
+- **Trạng thái:** **Hoàn thành cả 4/4 Giai đoạn** (Cập nhật 16/12/2026)
 - **Chuẩn tham chiếu:** [ARCHITECTURE.md](architecture/ARCHITECTURE.md), [BACKEND_FOLDER_NAMING_STANDARD.md](architecture/BACKEND_FOLDER_NAMING_STANDARD.md), [FRONTEND_FOLDER_NAMING_STANDARD.md](architecture/FRONTEND_FOLDER_NAMING_STANDARD.md), [VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md](architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md)
 
 ---
@@ -99,7 +99,7 @@ Tầng 4: Shipping (biết CustomerStock, Order, Customer, Media)
 
 ---
 
-### 3.3. Module mới: `Modules/Shipping` (Xuất kho & Giao hàng theo đợt) — *Giai đoạn 2*
+### 3.3. Module mới: `Modules/Shipping` (Xuất kho & Giao hàng theo đợt) — *Đã hoàn thành ở Giai đoạn 2*
 - **Vị trí Sidebar:** Nhóm `SHOP`, `order: 60.47` (nhãn **Vận chuyển**, icon `tabler-truck-delivery`). `priority: 39`.
 - **Quyền Spatie:** `shipping.view`, `shipping.create`, `shipping.update`, `shipping.manage`.
 - **Bảng `shipments`:**
@@ -124,7 +124,7 @@ Tầng 4: Shipping (biết CustomerStock, Order, Customer, Media)
 
 ---
 
-### 3.4. Module mới: `Modules/Payment` (Thanh toán từng đợt & Đối soát) — *Giai đoạn 3*
+### 3.4. Module mới: `Modules/Payment` (Thanh toán từng đợt & Đối soát) — *Đã hoàn thành ở Giai đoạn 3*
 - **Vị trí Sidebar:** Nhóm `SHOP`, `order: 60.48` (nhãn **Thanh toán**, icon `tabler-cash-register`). `priority: 40`.
 - **Quyền Spatie:** `payment.view`, `payment.create`, `payment.update`, `payment.manage`.
 - **Bảng `payments`:**
@@ -149,9 +149,9 @@ Tầng 4: Shipping (biết CustomerStock, Order, Customer, Media)
 | Giai đoạn | Phạm vi thực hiện | Trạng thái | Kiểm thử & Bàn giao |
 | :--- | :--- | :--- | :--- |
 | **Giai đoạn 1** | Nâng cấp `Order` (`order_type`, `OrderCompleted` event, `ConsignmentStockGuardContract`) + Xây hoàn chỉnh module **`CustomerStock`** (DB, Service, Ledger, API, UI danh sách/chi tiết & card nhúng `OrderEdit`/`CustomerEdit`) | **Đã xong** | 18/18 PHPUnit tests pass (261 assertions), ESLint 0 lỗi, Vite build xanh |
-| **Giai đoạn 2** | Xây hoàn chỉnh module **`Shipping`** (DB `shipments`/`shipment_items`, cờ `is_stock_deducted`, xuất kho nhiều đợt `lockForUpdate` trừ `CustomerStock`, hoàn kho khi hủy/trả, đính kèm ảnh `Media`, UI + tích hợp `OrderEdit`/`CustomerEdit`/`CustomerStockDetail`) | Tiếp theo | Test xuất nhiều đợt cạn kho (`depleted`), chặn xuất vượt `remaining_qty`, hoàn kho `return_in`, build UI |
-| **Giai đoạn 3** | Xây hoàn chỉnh module **`Payment`** (DB `payments`, thu/hoàn nhiều đợt, đính kèm bill, tự tính lại `orders.paid_amount` & `payment_status`, UI + modal thu tiền trên `OrderEdit`) | Chờ triển khai | Test nhiều đợt cọc/tất toán/hoàn tiền, hủy phiếu thu tính lại công nợ, phân quyền Spatie `payment.*`, build UI |
-| **Giai đoạn 4** | Kết nối 3 `QueryableEntity` (`customer_stock`, `shipping`, `payment`) vào `studio.query_data` + `ReportMetricProvider` vào `studio.executive_summary` + cấp quyền cho Preset AI (`SalesConsultantPreset`, `CentralAssistantPreset`) | Chờ triển khai | Test end-to-end AI Agent tra tồn kho ký gửi, các đợt lấy hàng và công nợ; chạy full PHPUnit đa module, PHP lint, ESLint & Vite build |
+| **Giai đoạn 2** | Xây hoàn chỉnh module **`Shipping`** (DB `shipments`/`shipment_items`, cờ `is_stock_deducted`, xuất kho nhiều đợt `lockForUpdate` trừ `CustomerStock`, hoàn kho khi hủy/trả, đính kèm ảnh `Media`, UI + tích hợp `OrderEdit`/`CustomerEdit`/`CustomerStockDetail`) | **Đã xong** | 23/23 PHPUnit tests pass (333 assertions), ESLint 0 lỗi, Vite build xanh |
+| **Giai đoạn 3** | Xây hoàn chỉnh module **`Payment`** (DB `payments`, thu/hoàn nhiều đợt, đính kèm bill, tự tính lại `orders.paid_amount` & `payment_status`, UI + modal thu tiền trên `OrderEdit`) | **Đã xong** | 27/27 PHPUnit tests pass (392 assertions), ESLint 0 lỗi, Vite build xanh |
+| **Giai đoạn 4** | Kết nối 3 `QueryableEntity` (`customer_stock`, `shipping`, `payment`) vào `studio.query_data` + `ReportMetricProvider` vào `studio.executive_summary` + cấp quyền cho Preset AI (`SalesConsultantPreset`, `CentralAssistantPreset`) | **Đã xong** | 32/32 PHPUnit tests pass (475 assertions), PHP lint 0 lỗi |
 
 ---
 

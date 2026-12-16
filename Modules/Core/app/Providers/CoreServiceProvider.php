@@ -3,10 +3,12 @@
 namespace Modules\Core\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Core\Contracts\CodeSequenceServiceContract;
 use Modules\Core\Contracts\SafeRemoteFetcherContract;
 use Modules\Core\Contracts\SlugServiceContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Core\Services\AccountRateLimiter;
+use Modules\Core\Services\CodeSequenceService;
 use Modules\Core\Services\CredentialVault;
 use Modules\Core\Services\JitterScheduler;
 use Modules\Core\Services\SafeRemoteFetcher;
@@ -49,7 +51,9 @@ class CoreServiceProvider extends ModuleServiceProvider
 
         $this->app->bind(SlugServiceContract::class, SlugService::class);
         $this->app->bind(SafeRemoteFetcherContract::class, SafeRemoteFetcher::class);
+        $this->app->bind(CodeSequenceServiceContract::class, CodeSequenceService::class);
 
+        $this->app->singleton(CodeSequenceService::class, fn () => new CodeSequenceService());
         $this->app->singleton(SlugService::class, fn ($app) => new SlugService($app->make(SlugRegistry::class)));
         $this->app->singleton(CredentialVault::class, fn () => new CredentialVault());
         $this->app->singleton(AccountRateLimiter::class, fn () => new AccountRateLimiter());

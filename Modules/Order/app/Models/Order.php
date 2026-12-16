@@ -58,6 +58,7 @@ class Order extends Model
         'subtotal',
         'discount_amount',
         'shipping_fee',
+        'service_fee',
         'total_amount',
         'paid_amount',
         'expected_delivery_at',
@@ -92,6 +93,7 @@ class Order extends Model
             'subtotal'             => 'float',
             'discount_amount'      => 'float',
             'shipping_fee'         => 'float',
+            'service_fee'          => 'float',
             'total_amount'         => 'float',
             'paid_amount'          => 'float',
             'expected_delivery_at' => 'datetime',
@@ -121,6 +123,16 @@ class Order extends Model
         return $this->hasMany(OrderItem::class, 'order_id')
             ->orderBy('sort_order')
             ->orderBy('id');
+    }
+
+    /**
+     * CHỨC NĂNG: Các đợt xuất/giao hàng gắn với đơn hàng (khi module Shipping đang bật).
+     * INPUT: không. OUTPUT: HasMany.
+     */
+    public function shipments(): HasMany
+    {
+        return $this->hasMany(\Modules\Shipping\Models\Shipment::class, 'order_id')
+            ->orderByDesc('id');
     }
 
     /**
@@ -219,7 +231,7 @@ class Order extends Model
      */
     public function statusEnum(): OrderStatus
     {
-        return OrderStatus::tryFrom((string) $this->status) ?? OrderStatus::Pending;
+        return OrderStatus::normalize($this->status);
     }
 
     /**

@@ -20,6 +20,7 @@ const props = defineProps({
   closeLabel: { type: String, default: 'Đóng dialog' },
   closeDisabled: { type: Boolean, default: false },
   bodyScroll: { type: Boolean, default: true },
+  hideFooter: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close'])
@@ -64,8 +65,11 @@ function requestClose() {
     >
       <slot />
     </div>
-    <VDivider />
-    <footer class="app-dialog-layout__footer">
+    <VDivider v-if="!props.hideFooter" />
+    <footer
+      v-if="!props.hideFooter"
+      class="app-dialog-layout__footer"
+    >
       <slot name="footer">
         <VCardActions class="justify-end">
           <VBtn

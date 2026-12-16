@@ -1,0 +1,98 @@
+<?php
+
+namespace Modules\Payment\Providers;
+
+use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Order\Contracts\PaymentLedgerGuardContract;
+use Modules\Payment\Register\RegisterAiStudio;
+use Modules\Payment\Register\RegisterCore;
+use Modules\Payment\Register\RegisterMedia;
+use Modules\Payment\Services\PaymentService;
+use Modules\Payment\Services\PaymentSyncService;
+use Nwidart\Modules\Support\ModuleServiceProvider;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Service Provider khởi động chính của module Payment.
+ * =====================================================================
+ *
+ * Đăng ký singleton `PaymentSyncService`, `PaymentService`, bind contract
+ * `PaymentLedgerGuardContract` cho `OrderService` và chạy các registrar
+ * (`RegisterCore`, `RegisterMedia`) đăng ký quyền & media slot.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - register(): đăng ký services và bind `PaymentLedgerGuardContract`.
+ * - boot(): chạy `$registrars` để đăng ký quyền `payment.*` và slot `payment.receipts`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Service Container của Laravel.
+ * - OUTPUT: Module Payment sẵn sàng phục vụ API Admin & đồng bộ `Order`.
+ * =====================================================================
+ */
+class PaymentServiceProvider extends ModuleServiceProvider
+{
+    /** Tên module PascalCase. */
+    protected string $name = 'Payment';
+
+    /** Tên alias chữ thường (`payment`). */
+    protected string $nameLower = 'payment';
+
+    /**
+     * @var string[]
+     */
+    protected array $providers = [
+        RouteServiceProvider::class,
+    ];
+
+    /**
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterCore::class,
+        RegisterMedia::class,
+        RegisterAiStudio::class,
+    ];
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Đăng ký `PaymentSyncService`, `PaymentService` và bind `PaymentLedgerGuardContract`.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Bind singleton trong Container.
+     * =====================================================================
+     */
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->singleton(PaymentSyncService::class);
+        $this->app->singleton(PaymentService::class);
+
+        if (interface_exists(PaymentLedgerGuardContract::class)) {
+            $this->app->singleton(PaymentLedgerGuardContract::class, PaymentSyncService::class);
+        }
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Boot module và kích hoạt các Registrar quyền + media slot.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Đăng ký quyền `payment.*` vào `PermissionRegistry` và slot `payment.receipts`.
+     * =====================================================================
+     */
+    public function boot(): void
+    {
+        parent::boot();
+
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
+        }
+    }
+}

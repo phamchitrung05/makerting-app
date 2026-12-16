@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Order\Http\Controllers\OrderController;
+use Modules\Order\Http\Controllers\OrderWorkflowController;
 
 /*
  * =====================================================================
@@ -33,6 +34,14 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->g
     Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus'])
         ->middleware('permission:order.update')
         ->name('orders.update-status');
+
+    Route::post('orders/{order}/workflow/collect-payment', [OrderWorkflowController::class, 'collectPayment'])
+        ->middleware('permission:order.update')
+        ->name('orders.workflow.collect-payment');
+
+    Route::post('orders/{order}/workflow/confirm-delivery', [OrderWorkflowController::class, 'confirmDelivery'])
+        ->middleware('permission:order.update')
+        ->name('orders.workflow.confirm-delivery');
 
     Route::apiResource('orders', OrderController::class)
         ->middlewareFor('index', 'permission:order.view')

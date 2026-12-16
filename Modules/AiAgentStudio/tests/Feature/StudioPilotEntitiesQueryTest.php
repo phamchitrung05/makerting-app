@@ -150,7 +150,7 @@ class StudioPilotEntitiesQueryTest extends TestCase
         $order = Order::query()->create([
             'order_code'      => 'ORD-20261214-TEST',
             'customer_id'     => $customer->id,
-            'status'          => OrderStatus::InProduction->value,
+            'status'          => OrderStatus::Processing->value,
             'payment_status'  => OrderPaymentStatus::Partial->value,
             'subtotal'        => 2000000,
             'total_amount'    => 2000000,
@@ -183,7 +183,7 @@ class StudioPilotEntitiesQueryTest extends TestCase
         $this->assertTrue($orderJson['ok'] ?? false);
         $row = $orderJson['items'][0];
         $this->assertSame('ORD-20261214-TEST', $row['order_code']);
-        $this->assertSame('Đang sản xuất', $row['status_label']);
+        $this->assertSame('Đang xử lý', $row['status_label']);
         $this->assertEquals(1200000, $row['remaining_amount']);
         $this->assertArrayNotHasKey('internal_note', $row);
         $this->assertSame('Túi Giấy Ivory', $row['items'][0]['product_name'] ?? null);

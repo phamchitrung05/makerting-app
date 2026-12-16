@@ -24,7 +24,7 @@ import { useRoute } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import MediaAttachmentListField from '@modules/Media/resources/js/components/MediaAttachmentListField.vue'
-import { createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
+import { ORDER_SERVICE_FEE_RATE, createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
 import OrderCustomerCard from './OrderCustomerCard.vue'
 import OrderItemsCard from './OrderItemsCard.vue'
 import OrderRightTabsCard from './OrderRightTabsCard.vue'
@@ -38,6 +38,7 @@ const props = defineProps({
   paymentMethodItems: { type: Array, default: () => [] },
   sourceItems: { type: Array, default: () => [] },
   orderTypeItems: { type: Array, default: () => [] },
+  paymentManaged: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
 })
@@ -144,9 +145,14 @@ function buildPayload() {
   }))
 
   const subtotal = items.reduce((sum, item) => sum + (item.quantity * item.unit_price), 0)
+
+  const serviceFee = items.reduce((sum, item) => (
+    item.specifications_note ? sum + (item.quantity * ORDER_SERVICE_FEE_RATE) : sum
+  ), 0)
+
   const discount = Math.max(0, Number(form.discount_amount || 0))
   const shipping = Math.max(0, Number(form.shipping_fee || 0))
-  const totalAmount = Math.max(0, subtotal - discount + shipping)
+  const totalAmount = Math.max(0, subtotal + serviceFee - discount + shipping)
   const paidAmount = Math.max(0, Number(form.paid_amount || 0))
 
   let paymentStatus = form.payment_status || 'unpaid'
@@ -272,6 +278,7 @@ defineExpose({ submit: handleSubmit })
       >
         <OrderSummaryCard
           v-model:form="form"
+          :payment-managed="props.paymentManaged"
           :errors="props.errors"
           :disabled="props.saving"
         />

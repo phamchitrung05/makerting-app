@@ -62,9 +62,7 @@ class OrderReportMetricProvider implements ReportMetricProviderContract
     {
         $activeStatuses = [
             OrderStatus::Pending->value,
-            OrderStatus::Confirmed->value,
-            OrderStatus::InProduction->value,
-            OrderStatus::Shipping->value,
+            OrderStatus::Processing->value,
         ];
 
         $unpaidStatuses = [

@@ -31,6 +31,24 @@ use Modules\Order\Services\OrderService;
  * - DELETE /{order}           : xóa mềm đơn hàng (HTTP 204).
  * =====================================================================
  */
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Controller CRUD & Lookup API cho module Order.
+ * =====================================================================
+ *
+ * Điều phối HTTP mỏng cho prefix `/api/v1/admin/order/orders`:
+ * nhận `FormRequest`, ủy quyền sang `OrderService` và trả `BaseResponse`.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(OrderService $orderService): tiêm `OrderService`.
+ * - options() / lookupCustomers() / lookupProducts(): cung cấp metadata & tra cứu cho form.
+ * - index() / store() / show() / update() / updateStatus() / destroy(): CRUD & cập nhật trạng thái đơn.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP Request / `FormRequest` đã validate và route model binding `Order`.
+ * - OUTPUT: `JsonResponse` chuẩn `BaseResponse` kèm `OrderResource`.
+ * =====================================================================
+ */
 class OrderController extends Controller
 {
     private const SORTABLE_COLUMNS = [
@@ -45,10 +63,32 @@ class OrderController extends Controller
         'updated_at',
     ];
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tiêm `OrderService` xử lý nghiệp vụ đơn hàng.
+     * =====================================================================
+     *
+     * INPUT: OrderService $orderService.
+     * OUTPUT: Instance `OrderController`.
+     * SIDE EFFECT: Không có.
+     * EXCEPTION/TRANSACTION: Không có.
+     * =====================================================================
+     */
     public function __construct(
         private readonly OrderService $orderService,
     ) {}
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Trả cấu hình tùy chọn dropdown (trạng thái, thanh toán, loại đơn) cho UI.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: JsonResponse.
+     * SIDE EFFECT: Không có.
+     * EXCEPTION/TRANSACTION: Không có.
+     * =====================================================================
+     */
     public function options(): JsonResponse
     {
         return BaseResponse::success(
@@ -57,6 +97,17 @@ class OrderController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tra cứu nhanh khách hàng CRM khi tạo/sửa đơn hàng.
+     * =====================================================================
+     *
+     * INPUT: Request $request (`search`, `limit`, `ids`).
+     * OUTPUT: JsonResponse (`data.items`).
+     * SIDE EFFECT: Chỉ đọc bảng `customers`.
+     * EXCEPTION/TRANSACTION: Không có.
+     * =====================================================================
+     */
     public function lookupCustomers(Request $request): JsonResponse
     {
         $rawIds = $request->query('ids');
@@ -73,6 +124,17 @@ class OrderController extends Controller
         return BaseResponse::success(['items' => $items], 'Tra cứu khách hàng thành công');
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tra cứu nhanh sản phẩm + biến thể kèm tồn kho SKU.
+     * =====================================================================
+     *
+     * INPUT: Request $request (`search`, `limit`, `ids`).
+     * OUTPUT: JsonResponse (`data.items`).
+     * SIDE EFFECT: Chỉ đọc bảng `products` và `product_variants`.
+     * EXCEPTION/TRANSACTION: Không có.
+     * =====================================================================
+     */
     public function lookupProducts(Request $request): JsonResponse
     {
         $rawIds = $request->query('ids');
@@ -89,13 +151,32 @@ class OrderController extends Controller
         return BaseResponse::success(['items' => $items], 'Tra cứu sản phẩm thành công');
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy danh sách đơn hàng phân trang, lọc, sắp xếp và KPI tổng hợp.
+     * =====================================================================
+     *
+     * INPUT: Request $request (`page`, `itemsPerPage`, `search`, `status`, `payment_status`, `source`, `order_type`, `sortBy`, `sortDesc`).
+     * OUTPUT: JsonResponse (`data.items`, `data.itemsLength`, `data.status_counts`, `meta.pagination`).
+     * SIDE EFFECT: Eager-load `items`, `customer`, `shipments` để tránh N+1 query.
+     * EXCEPTION/TRANSACTION: Không có.
+     * =====================================================================
+     */
     public function index(Request $request): JsonResponse
     {
         $perPage = min(max((int) $request->integer('itemsPerPage', (int) config('order.per_page', 15)), 1), 100);
         $page = max((int) $request->integer('page', 1), 1);
 
+        $relations = ['items'];
+        if (class_exists(Customer::class)) {
+            $relations[] = 'customer';
+        }
+        if (class_exists(\Modules\Shipping\Models\Shipment::class)) {
+            $relations[] = 'shipments';
+        }
+
         $query = Order::query()
-            ->with(class_exists(Customer::class) ? ['customer', 'items'] : ['items'])
+            ->with($relations)
             ->search($request->string('search')->toString())
             ->status($request->query('status'))
             ->paymentStatus($request->query('payment_status'))
@@ -138,6 +219,17 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tạo mới đơn hàng từ payload đã validate (HTTP 201).
+     * =====================================================================
+     *
+     * INPUT: StoreOrderRequest $request.
+     * OUTPUT: JsonResponse (`OrderResource`).
+     * SIDE EFFECT: Ghi DB qua `OrderService::create()`.
+     * EXCEPTION/TRANSACTION: Chạy `DB::transaction` bên trong `OrderService::create()`.
+     * =====================================================================
+     */
     public function store(StoreOrderRequest $request): JsonResponse
     {
         $order = $this->orderService->create(
@@ -151,6 +243,17 @@ class OrderController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy chi tiết đầy đủ một đơn hàng kèm sản phẩm và đính kèm.
+     * =====================================================================
+     *
+     * INPUT: Request $request, Order $order.
+     * OUTPUT: JsonResponse (`OrderResource`).
+     * SIDE EFFECT: Eager-load `detailRelations()` còn thiếu.
+     * EXCEPTION/TRANSACTION: Không có.
+     * =====================================================================
+     */
     public function show(Request $request, Order $order): JsonResponse
     {
         $order->loadMissing($this->orderService->detailRelations());
@@ -161,6 +264,17 @@ class OrderController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Cập nhật thông tin và danh sách sản phẩm của đơn hàng.
+     * =====================================================================
+     *
+     * INPUT: UpdateOrderRequest $request, Order $order.
+     * OUTPUT: JsonResponse (`OrderResource`).
+     * SIDE EFFECT: Ghi DB qua `OrderService::update()`.
+     * EXCEPTION/TRANSACTION: Bắt buộc qua khóa `lockForUpdate()` và kiểm tra khóa kho ký gửi.
+     * =====================================================================
+     */
     public function update(UpdateOrderRequest $request, Order $order): JsonResponse
     {
         $updated = $this->orderService->update(
@@ -175,6 +289,17 @@ class OrderController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Chuyển nhanh trạng thái đơn hàng hoặc trạng thái thanh toán.
+     * =====================================================================
+     *
+     * INPUT: UpdateOrderStatusRequest $request, Order $order.
+     * OUTPUT: JsonResponse (`OrderResource`).
+     * SIDE EFFECT: Cập nhật trạng thái qua `OrderService::updateStatus()`.
+     * EXCEPTION/TRANSACTION: Theo `OrderService::update()`.
+     * =====================================================================
+     */
     public function updateStatus(UpdateOrderStatusRequest $request, Order $order): JsonResponse
     {
         $updated = $this->orderService->updateStatus(
@@ -189,6 +314,17 @@ class OrderController extends Controller
         );
     }
 
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Xóa mềm đơn hàng (HTTP 204).
+     * =====================================================================
+     *
+     * INPUT: Order $order.
+     * OUTPUT: JsonResponse (`204 No Content`).
+     * SIDE EFFECT: Soft-delete qua `OrderService::delete()`.
+     * EXCEPTION/TRANSACTION: Bị chặn HTTP 422 nếu đơn ký gửi đã xuất kho.
+     * =====================================================================
+     */
     public function destroy(Order $order): JsonResponse
     {
         $this->orderService->delete($order);

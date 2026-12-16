@@ -77,7 +77,7 @@ class OrderQueryEntity implements QueryableEntityContract
             'customer_name'        => 'Tên người nhận / khách hàng',
             'customer_phone'       => 'Số điện thoại nhận hàng',
             'customer_address'     => 'Địa chỉ giao hàng',
-            'status'               => 'Mã trạng thái (pending, confirmed, in_production, shipping, completed, cancelled)',
+            'status'               => 'Mã trạng thái (pending: Đơn mới, processing: Đang xử lý, completed: Hoàn thành, cancelled: Đã hủy)',
             'status_label'         => 'Nhãn trạng thái tiếng Việt',
             'payment_status'       => 'Mã thanh toán (unpaid, partial, paid, refunded)',
             'payment_label'        => 'Nhãn thanh toán tiếng Việt',
@@ -88,6 +88,7 @@ class OrderQueryEntity implements QueryableEntityContract
             'subtotal'             => 'Tạm tính tiền hàng (VNĐ)',
             'discount_amount'      => 'Giảm giá / chiết khấu (VNĐ)',
             'shipping_fee'         => 'Phí vận chuyển (VNĐ)',
+            'service_fee'          => 'Phí dịch vụ in ly (VNĐ)',
             'total_amount'         => 'Tổng giá trị đơn hàng (VNĐ)',
             'paid_amount'          => 'Số tiền đã đặt cọc / thanh toán (VNĐ)',
             'remaining_amount'     => 'Số tiền còn phải thu (VNĐ)',
@@ -131,7 +132,7 @@ class OrderQueryEntity implements QueryableEntityContract
     public function allowedFilters(): array
     {
         return [
-            'status'         => 'Lọc theo trạng thái đơn: pending, confirmed, in_production, shipping, completed, cancelled',
+            'status'         => 'Lọc theo trạng thái đơn: pending (Đơn mới), processing (Đang xử lý), completed (Hoàn thành), cancelled (Đã hủy)',
             'payment_status' => 'Lọc theo thanh toán: unpaid, partial, paid, refunded',
             'source'         => 'Lọc theo nguồn đơn: admin, omni_inbox, ai_agent, website',
             'order_type'     => 'Lọc theo loại đơn: one_time (lấy 1 lần), consignment (ký gửi)',
@@ -282,6 +283,7 @@ class OrderQueryEntity implements QueryableEntityContract
             'subtotal'             => (float) $order->subtotal,
             'discount_amount'      => (float) $order->discount_amount,
             'shipping_fee'         => (float) $order->shipping_fee,
+            'service_fee'          => (float) ($order->service_fee ?? 0),
             'total_amount'         => (float) $order->total_amount,
             'paid_amount'          => (float) $order->paid_amount,
             'remaining_amount'     => max(0, round((float) $order->total_amount - (float) $order->paid_amount, 2)),

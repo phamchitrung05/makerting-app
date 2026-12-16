@@ -101,6 +101,9 @@ class SalesConsultantPreset implements AgentPresetContract
             'allowed_query_entities_json' => [
                 'product',
                 'order',
+                'customer_stock',
+                'shipping',
+                'payment',
                 'customer',
                 'media',
                 'visual_style',

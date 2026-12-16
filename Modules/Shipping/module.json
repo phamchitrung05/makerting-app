@@ -1,0 +1,11 @@
+{
+    "name": "Shipping",
+    "alias": "shipping",
+    "description": "Quản lý phiếu xuất kho ký gửi và các đợt giao hàng cho khách hàng.",
+    "keywords": [],
+    "priority": 39,
+    "providers": [
+        "Modules\\Shipping\\Providers\\ShippingServiceProvider"
+    ],
+    "files": []
+}

@@ -23,6 +23,7 @@ definePage({
   meta: {
     layout: 'default',
     layoutWrapperClasses: 'layout-content-height-fixed',
+    contentWidth: 'fluid',
   },
 })
 </script>

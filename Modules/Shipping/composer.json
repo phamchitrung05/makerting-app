@@ -1,0 +1,28 @@
+{
+    "name": "makerting/shipping",
+    "description": "Module quản lý xuất kho ký gửi và giao hàng theo đợt (Tầng 3).",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Shipping\\": "app/",
+            "Modules\\Shipping\\Database\\Factories\\": "database/factories/",
+            "Modules\\Shipping\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\Shipping\\Tests\\": "tests/"
+        }
+    }
+}

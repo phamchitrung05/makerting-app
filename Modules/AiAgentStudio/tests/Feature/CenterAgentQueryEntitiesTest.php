@@ -260,7 +260,7 @@ class CenterAgentQueryEntitiesTest extends TestCase
         $overdueUnpaidOrder = Order::query()->create([
             'order_code'             => 'ORD-2026-0001',
             'customer_id'            => $customerA->id,
-            'status'                 => OrderStatus::InProduction->value,
+            'status'                 => OrderStatus::Processing->value,
             'payment_status'         => OrderPaymentStatus::Partial->value,
             'subtotal'               => 5000000,
             'total_amount'           => 5000000,

@@ -294,12 +294,12 @@ class ProductService
      */
     private function syncVariants(Product $product, array $rows): void
     {
-        $existingMap = $product->variants()->get()->keyBy('id');
+        $existingIds = $product->variants()->pluck('id')->all();
 
         $keptIds = [];
         foreach ($rows as $row) {
             $id = isset($row['id']) ? (int) $row['id'] : 0;
-            if ($id > 0 && $existingMap->has($id)) {
+            if ($id > 0 && in_array($id, $existingIds, true)) {
                 $keptIds[] = $id;
             }
         }
@@ -327,6 +327,9 @@ class ProductService
                 ->whereIn('id', $keptIds)
                 ->update(['sku' => null]);
         }
+
+        // Nạp lại map sau khi tạm xóa SKU để Eloquent nhận diện `sku` là dirty và ghi lại đầy đủ vào DB.
+        $existingMap = $product->variants()->get()->keyBy('id');
 
         $defaultAssigned = false;
         foreach (array_values($rows) as $index => $row) {

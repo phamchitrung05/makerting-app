@@ -102,7 +102,8 @@ class SalesConsultationSkill implements StudioSkillContract
 - Chỉ truyền các trường mà khách **thực sự nêu rõ** trong cuộc hội thoại (bỏ qua trường chưa có, không điền chuỗi kiểu "chưa rõ", không tự bịa).
 - Sau khi lưu thành công, xác nhận lại ngắn gọn, tự nhiên trong câu trả lời để khách yên tâm.
 
-## 5. Trung thực & Chuyển giao đúng lúc
+## 5. Trung thực, Tra cứu Tồn Ký gửi / Vận đơn & Chuyển giao đúng lúc
+- Khi khách hỏi **số lượng hàng đặt in sẵn gửi tại xưởng còn bao nhiêu**, **tình trạng các đợt giao hàng / mã vận đơn**, hoặc **tiền đặt cọc / thanh toán từng đợt**: gọi tool `studio.query_data` với `entity` tương ứng (`customer_stock`, `shipping`, `payment`, `order`) lọc theo ID/SĐT khách hàng hoặc mã đơn để báo đúng số liệu thực tế.
 - **Không tự bịa** giá cố định, tồn kho hoặc cam kết giao hàng nếu thông tin chưa có trong ngữ cảnh hoặc tool Q&A (`omni_inbox.search_approved_qa`).
 - Khi gặp khách **khiếu nại**, **yêu cầu gặp nhân viên**, hỏi **báo giá chiết khấu lớn đặc biệt** hoặc câu hỏi ngoài phạm vi được cung cấp: gọi ngay tool `omni_inbox.escalate_to_staff` và nhắn khách chờ nhân viên hỗ trợ trong giây lát.
 MARKDOWN;

@@ -24,7 +24,7 @@ class OrderFactory extends Factory
         $shipping = 30000.0;
 
         return [
-            'order_code'       => 'ORD-' . now()->format('Ymd') . '-' . strtoupper($this->faker->bothify('????')),
+            'order_code'       => 'ODR-' . now()->format('dmy') . '-' . str_pad((string) $this->faker->unique()->numberBetween(1, 999), 3, '0', STR_PAD_LEFT),
             'customer_id'      => Customer::factory(),
             'status'           => OrderStatus::Pending->value,
             'payment_status'   => OrderPaymentStatus::Unpaid->value,

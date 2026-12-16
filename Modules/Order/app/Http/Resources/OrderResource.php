@@ -4,10 +4,12 @@ namespace Modules\Order\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Enums\OrderPaymentMethod;
+use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
 use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderItem;
@@ -66,6 +68,7 @@ class OrderResource extends JsonResource
 
         $totalQty = array_sum(array_map(static fn (array $r): int => (int) $r['quantity'], $itemRows));
         $remaining = max(0, round((float) $this->total_amount - (float) $this->paid_amount, 2));
+        $deliverySummary = $this->resolveDeliverySummary($statusEnum, $consignmentLocked, $consignmentDispatched);
 
         $attachmentUsages = $this->resource->relationLoaded('attachmentUsages')
             ? $this->attachmentUsages
@@ -134,11 +137,15 @@ class OrderResource extends JsonResource
             'consignment_stock_locked'     => $consignmentLocked,
             'consignment_stock_dispatched' => $consignmentDispatched,
             'delivery_type'          => $this->delivery_type ?: 'one_time',
+            'delivery_status'        => $deliverySummary['status'],
+            'delivery_status_label'  => $deliverySummary['label'],
+            'delivery_status_color'  => $deliverySummary['color'],
             'shipping_method'        => $this->shipping_method ?: 'express',
             'shipping_tracking_code' => $this->shipping_tracking_code,
             'subtotal'             => (float) $this->subtotal,
             'discount_amount'      => (float) $this->discount_amount,
             'shipping_fee'         => (float) $this->shipping_fee,
+            'service_fee'          => (float) ($this->service_fee ?? 0),
             'total_amount'         => (float) $this->total_amount,
             'paid_amount'          => (float) $this->paid_amount,
             'remaining_amount'     => $remaining,
@@ -157,5 +164,58 @@ class OrderResource extends JsonResource
             'created_at'           => $this->created_at?->toIso8601String(),
             'updated_at'           => $this->updated_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Tổng hợp trạng thái giao hàng từ danh sách phiếu xuất/giao (`shipments`) hoặc trạng thái đơn.
+     * INPUT: OrderStatus $statusEnum, bool $consignmentLocked, bool $consignmentDispatched.
+     * OUTPUT: array{status: string, label: string, color: string}.
+     */
+    private function resolveDeliverySummary(OrderStatus $statusEnum, bool $consignmentLocked, bool $consignmentDispatched): array
+    {
+        /** @var Collection<int, mixed> $activeShipments */
+        $activeShipments = collect();
+
+        if (class_exists(\Modules\Shipping\Models\Shipment::class)) {
+            $shipments = $this->resource->relationLoaded('shipments')
+                ? $this->shipments
+                : $this->shipments()->get(['id', 'order_id', 'status']);
+
+            $activeShipments = $shipments->filter(
+                static fn ($s): bool => (string) ($s->status ?? '') !== 'cancelled',
+            )->values();
+        }
+
+        if ($activeShipments->isNotEmpty()) {
+            $statuses = $activeShipments->pluck('status')->map(static fn ($v): string => (string) $v);
+
+            if ($statuses->contains('shipping')) {
+                return ['status' => 'shipping', 'label' => 'Đang vận chuyển', 'color' => 'info'];
+            }
+            if ($statuses->every(static fn (string $s): bool => $s === 'delivered')) {
+                return ['status' => 'delivered', 'label' => 'Đã giao hàng', 'color' => 'success'];
+            }
+            if ($statuses->contains('delivered')) {
+                return ['status' => 'partial', 'label' => 'Giao một phần', 'color' => 'info'];
+            }
+            if ($statuses->contains('dispatched')) {
+                return ['status' => 'dispatched', 'label' => 'Đã xuất kho', 'color' => 'primary'];
+            }
+            if ($statuses->every(static fn (string $s): bool => $s === 'returned')) {
+                return ['status' => 'returned', 'label' => 'Hoàn hàng', 'color' => 'secondary'];
+            }
+
+            return ['status' => 'pending', 'label' => 'Chờ xuất kho', 'color' => 'warning'];
+        }
+
+        return match ($statusEnum) {
+            OrderStatus::Completed => $consignmentLocked
+                ? ($consignmentDispatched
+                    ? ['status' => 'dispatched', 'label' => 'Đã xuất ký gửi', 'color' => 'primary']
+                    : ['status' => 'awaiting_dispatch', 'label' => 'Đã nhập kho ký gửi', 'color' => 'primary'])
+                : ['status' => 'not_delivered', 'label' => 'Chưa giao hàng', 'color' => 'secondary'],
+            OrderStatus::Cancelled => ['status' => 'cancelled', 'label' => 'Đã hủy', 'color' => 'error'],
+            default                => ['status' => 'not_delivered', 'label' => 'Chưa giao hàng', 'color' => 'secondary'],
+        };
     }
 }

@@ -52,9 +52,16 @@ async function loadDetail() {
 
   detailController = controller
   loading.value = true
+  product.value = null
+  formErrors.value = {}
 
   try {
-    product.value = await store.fetchProduct(props.productId, { signal: controller.signal })
+    const [detail] = await Promise.all([
+      store.fetchProduct(props.productId, { signal: controller.signal }),
+      store.fetchOptions({ signal: controller.signal }).catch(() => null),
+    ])
+
+    product.value = detail
   } catch (error) {
     if (controller.signal.aborted || isAbortError(error))
       return
@@ -100,7 +107,7 @@ function goBack() {
 }
 
 onMounted(() => {
-  store.fetchOptions().catch(() => null)
+  // Options đã được tải đồng bộ cùng loadDetail().
 })
 
 watch(
@@ -153,13 +160,59 @@ onBeforeUnmount(() => {
 
     <div
       v-if="loading"
-      class="d-flex justify-center py-12"
+      class="py-4"
     >
-      <VProgressCircular
+      <VProgressLinear
         indeterminate
         color="primary"
-        size="42"
+        height="3"
+        class="mb-6 rounded"
       />
+
+      <VRow>
+        <VCol
+          cols="12"
+          md="8"
+        >
+          <VCard class="mb-6">
+            <VCardText>
+              <VSkeletonLoader type="heading, text, paragraph, paragraph" />
+            </VCardText>
+          </VCard>
+
+          <VCard>
+            <VCardText>
+              <VSkeletonLoader type="heading, table-row-divider@3" />
+            </VCardText>
+          </VCard>
+        </VCol>
+
+        <VCol
+          cols="12"
+          md="4"
+        >
+          <VCard class="mb-6">
+            <VCardText>
+              <VSkeletonLoader type="heading, list-item-two-line@2" />
+            </VCardText>
+          </VCard>
+
+          <VCard>
+            <VCardText>
+              <VSkeletonLoader type="heading, image" />
+            </VCardText>
+          </VCard>
+        </VCol>
+      </VRow>
+
+      <div class="d-flex justify-center align-center gap-3 mt-4 text-medium-emphasis">
+        <VProgressCircular
+          indeterminate
+          color="primary"
+          size="22"
+        />
+        <span class="text-body-2">Đang tải dữ liệu sản phẩm...</span>
+      </div>
     </div>
 
     <ProductForm

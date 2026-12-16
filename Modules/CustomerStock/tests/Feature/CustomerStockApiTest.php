@@ -16,6 +16,7 @@ use Modules\CustomerStock\Models\CustomerStock;
 use Modules\CustomerStock\Services\CustomerStockService;
 use Modules\Identity\Models\User;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
 use Modules\Product\Enums\ProductStatus;
@@ -209,12 +210,12 @@ class CustomerStockApiTest extends TestCase
         $this->assertSame(0, CustomerStock::query()->count());
         $this->assertNotNull($oneTimeRes->json('data.id'));
 
-        // 2) Đơn hàng ký gửi khi còn `in_production` -> CHƯA nhập kho.
+        // 2) Đơn hàng ký gửi khi còn `processing` -> CHƯA nhập kho.
         $consignRes = $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/admin/order/orders', [
                 'customer_id' => $customer->id,
                 'order_type'  => OrderType::Consignment->value,
-                'status'      => OrderStatus::InProduction->value,
+                'status'      => OrderStatus::Processing->value,
                 'items'       => [
                     [
                         'product_id' => $product->id,
@@ -322,66 +323,47 @@ class CustomerStockApiTest extends TestCase
             ->assertStatus(201);
 
         $orderId = (int) $res->json('data.id');
-        $itemsPayload = $res->json('data.items');
 
-        // 1) Vẫn cho phép lưu cập nhật ghi chú / thanh toán nếu items và order_type KHÔNG thay đổi.
+        // 1) Đơn đã Hoàn thành sẽ bị khóa chỉnh sửa toàn bộ nội dung qua PUT (HTTP 422).
         $this->actingAs($admin, 'sanctum')
             ->putJson("/api/v1/admin/order/orders/{$orderId}", [
-                'order_type'     => OrderType::Consignment->value,
-                'note'           => 'Khách hẹn tuần sau lấy đợt 1',
-                'payment_status' => 'partial',
-                'paid_amount'    => 200000,
-                'items'          => $itemsPayload,
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.note', 'Khách hẹn tuần sau lấy đợt 1');
-
-        // 2) Chặn đổi `order_type` sang `one_time` (HTTP 422).
-        $this->actingAs($admin, 'sanctum')
-            ->putJson("/api/v1/admin/order/orders/{$orderId}", [
-                'order_type' => OrderType::OneTime->value,
+                'order_type' => OrderType::Consignment->value,
+                'note'       => 'Thử sửa đơn đã hoàn thành',
             ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['order_type']);
+            ->assertJsonValidationErrors(['order']);
 
-        // 3) Chặn sửa đổi `items` (thay đổi số lượng từ 2000 -> 1500) (HTTP 422).
-        $modifiedItems = $itemsPayload;
-        $modifiedItems[0]['quantity'] = 1500;
-        $this->actingAs($admin, 'sanctum')
-            ->putJson("/api/v1/admin/order/orders/{$orderId}", [
-                'items' => $modifiedItems,
-            ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['items']);
-
-        // 4) Khi chưa xuất đợt nào (`delivered_qty = 0`), hủy đơn sẽ thu hồi lô về `cancelled`.
+        // 2) Đơn đã Hoàn thành không thể chuyển sang Đã hủy qua PATCH /status (HTTP 422).
         $this->actingAs($admin, 'sanctum')
             ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
                 'status'        => OrderStatus::Cancelled->value,
                 'cancel_reason' => 'Khách đổi quy cách in',
             ])
-            ->assertOk()
-            ->assertJsonPath('data.consignment_stock_locked', false);
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['status']);
 
         /** @var CustomerStock $lot */
         $lot = CustomerStock::query()->where('order_id', $orderId)->firstOrFail();
+        $this->assertSame(CustomerStockStatus::InStock->value, $lot->status);
+        $this->assertSame(2000, $lot->remaining_qty);
+
+        // 3) Kiểm tra guard thu hồi & khôi phục lô ký gửi idempotent khi chưa xuất đợt nào (`delivered_qty = 0`).
+        $guard = app(ConsignmentStockGuardContract::class);
+        $stockService = app(CustomerStockService::class);
+        $guard->revokeStockForCancelledOrder($orderId, $admin->id);
+
+        $lot->refresh();
         $this->assertSame(CustomerStockStatus::Cancelled->value, $lot->status);
         $this->assertSame(0, $lot->remaining_qty);
 
-        // 5) Mở hoàn thành lại đơn đó -> khôi phục lô về `in_stock` với đủ 2000 cái (không lỗi trùng `order_item_id`).
-        $this->actingAs($admin, 'sanctum')
-            ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [
-                'status' => OrderStatus::Completed->value,
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.consignment_stock_locked', true);
+        $stockService->ingestFromCompletedOrderId($orderId, $admin->id);
 
         $lot->refresh();
         $this->assertSame(CustomerStockStatus::InStock->value, $lot->status);
         $this->assertSame(2000, $lot->remaining_qty);
 
-        // 6) Sau khi xuất kho 500 cái -> chặn hủy đơn và chặn xóa đơn (HTTP 422).
-        app(CustomerStockService::class)->deductForShipment($lot->id, 500, 'shipment', 1, 'Xuất giao đợt 1', $admin->id);
+        // 4) Sau khi xuất kho 500 cái -> chặn hủy đơn và chặn xóa đơn (HTTP 422).
+        $stockService->deductForShipment($lot->id, 500, 'shipment', 1, 'Xuất giao đợt 1', $admin->id);
 
         $this->actingAs($admin, 'sanctum')
             ->patchJson("/api/v1/admin/order/orders/{$orderId}/status", [

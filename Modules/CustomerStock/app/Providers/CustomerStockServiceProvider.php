@@ -3,6 +3,7 @@
 namespace Modules\CustomerStock\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\CustomerStock\Register\RegisterAiStudio;
 use Modules\CustomerStock\Register\RegisterCore;
 use Modules\CustomerStock\Services\CustomerStockService;
 use Modules\CustomerStock\Services\OrderConsignmentGuardService;
@@ -47,6 +48,7 @@ class CustomerStockServiceProvider extends ModuleServiceProvider
      */
     protected array $registrars = [
         RegisterCore::class,
+        RegisterAiStudio::class,
     ];
 
     /**

@@ -75,6 +75,9 @@ class CentralAssistantPreset implements AgentPresetContract
             'allowed_query_entities_json'    => [
                 'order_management',
                 'order',
+                'customer_stock',
+                'shipping',
+                'payment',
                 'inbox_conversation',
                 'customer',
                 'product',

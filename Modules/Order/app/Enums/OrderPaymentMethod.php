@@ -4,15 +4,13 @@ namespace Modules\Order\Enums;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Enum phương thức thanh toán & nguồn tạo đơn hàng.
+ * CHỨC NĂNG FILE: Enum phương thức thanh toán đơn hàng (`tiền mặt` / `chuyển khoản`).
  * =====================================================================
  */
 enum OrderPaymentMethod: string
 {
     case BankTransfer = 'bank_transfer';
-    case Cod = 'cod';
     case Cash = 'cash';
-    case Other = 'other';
 
     /**
      * CHỨC NĂNG: Nhãn tiếng Việt phương thức thanh toán.
@@ -21,10 +19,8 @@ enum OrderPaymentMethod: string
     public function label(): string
     {
         return match ($this) {
-            self::BankTransfer => 'Chuyển khoản ngân hàng',
-            self::Cod          => 'Thu hộ khi giao (COD)',
-            self::Cash         => 'Tiền mặt trực tiếp',
-            self::Other        => 'Khác',
+            self::BankTransfer => 'Chuyển khoản',
+            self::Cash         => 'Tiền mặt',
         };
     }
 

@@ -2,12 +2,27 @@
   =====================================================================
   CHỨC NĂNG FILE: Bảng repeater danh sách sản phẩm đặt hàng (`items`).
   =====================================================================
+
+  Hiển thị danh sách từng dòng sản phẩm đặt hàng với:
+  - Chọn sản phẩm trong danh mục (tìm kiếm trong menu, ẩn SP đã hết SKU khả dụng).
+  - Chọn SKU khả dụng (ẩn SKU đã chọn ở dòng trên, disable SKU hết hàng).
+  - Nhập đơn giá, số lượng (tự động ép tối đa theo `stock_qty`) và ghi chú dịch vụ in ly.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - itemsDisabled: khóa thao tác sửa khi form đang lưu hoặc đơn ký gửi đã nhập kho.
+  - useOrderItemsCatalog(): toàn bộ state lookup sản phẩm, SKU và giới hạn tồn kho.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : model `form`, props `stockLocked`, `errors`, `disabled`.
+  - OUTPUT: Cập nhật mảng `form.items` trực tiếp theo thao tác chọn/nhập của người dùng.
+  =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { createDefaultOrderItem, formatOrderMoney } from '../data/orderStaticData'
-import { orderApi } from '../services/orderApi'
+import { computed } from 'vue'
+import { useSnackbar } from '@/composables/useSnackbar'
+import { useOrderItemsCatalog } from '../composables/useOrderItemsCatalog'
+import { formatOrderMoney } from '../data/orderStaticData'
 
 const props = defineProps({
   stockLocked: { type: Boolean, default: false },
@@ -19,254 +34,31 @@ const form = defineModel('form', { type: Object, required: true })
 
 defineOptions({ name: 'OrderItemsCard' })
 
+const snackbar = useSnackbar()
+
 const itemsDisabled = computed(() => props.disabled || props.stockLocked)
 
-const productOptions = ref([])
-const preloadedProducts = ref([])
-const lookupLoading = shallowRef(false)
-let debounceTimer = null
-
-const allKnownProducts = computed(() => {
-  const byId = new Map()
-  for (const p of [...preloadedProducts.value, ...productOptions.value]) {
-    if (p?.id)
-      byId.set(Number(p.id), p)
-  }
-
-  return Array.from(byId.values())
-})
-
-async function fetchProducts(keyword = '') {
-  lookupLoading.value = true
-  try {
-    const res = await orderApi.lookupProducts({ search: keyword, limit: 20 })
-
-    productOptions.value = Array.isArray(res?.items) ? res.items : []
-  } catch {
-    productOptions.value = []
-  } finally {
-    lookupLoading.value = false
-  }
-}
-
-async function ensureMissingSelectedProducts() {
-  const knownIds = new Set(allKnownProducts.value.map(p => Number(p.id)))
-
-  const missingIds = Array.from(new Set(
-    (form.value?.items || [])
-      .map(i => Number(i?.product_id || 0))
-      .filter(id => id > 0 && !knownIds.has(id)),
-  ))
-
-  if (!missingIds.length)
-    return
-
-  try {
-    const res = await orderApi.lookupProducts({ ids: missingIds.join(',') })
-    const fetched = Array.isArray(res?.items) ? res.items : []
-    if (fetched.length)
-      preloadedProducts.value = [...preloadedProducts.value, ...fetched]
-  } catch {
-    // Bỏ qua nếu sản phẩm gốc đã bị xóa cứng khỏi DB (vẫn giữ snapshot lịch sử trên order_item).
-  }
-}
-
-function onSearchProducts(val) {
-  clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    fetchProducts(val || '')
-  }, 300)
-}
-
-function findProductFor(item) {
-  if (!item?.product_id)
-    return null
-
-  return allKnownProducts.value.find(p => Number(p.id) === Number(item.product_id)) || null
-}
-
-function skuOptionsFor(item) {
-  const matched = findProductFor(item)
-  if (!matched)
-    return []
-
-  if (Array.isArray(matched.sku_options) && matched.sku_options.length)
-    return matched.sku_options
-
-  const options = []
-  const unit = matched.unit || 'cái'
-  const variants = Array.isArray(matched.variants) ? matched.variants : []
-
-  if (matched.sku) {
-    options.push({
-      key: `default:${matched.id}`,
-      sku: String(matched.sku),
-      variant_id: null,
-      variant_name: '',
-      name: 'Mặc định',
-      label: `${matched.sku} (Mặc định)`,
-      price: Number(matched.price ?? 0),
-      unit,
-      is_default: variants.length === 0,
-    })
-  }
-
-  for (const v of variants) {
-    if (!v?.sku)
-      continue
-    options.push({
-      key: `variant:${v.id}`,
-      sku: String(v.sku),
-      variant_id: Number(v.id),
-      variant_name: String(v.name || ''),
-      name: String(v.name || ''),
-      label: `${v.sku} — ${v.name}`,
-      price: Number(v.price ?? 0),
-      unit,
-      is_default: Boolean(v.is_default),
-    })
-  }
-
-  return options
-}
-
-function applySkuOption(row, opt) {
-  if (!row || !opt)
-    return
-
-  row.sku = String(opt.sku || '')
-  row.product_variant_id = opt.variant_id ? Number(opt.variant_id) : null
-  row.variant_name = opt.variant_name || ''
-  row.unit_price = Number(opt.price ?? row.unit_price ?? 0)
-  if (opt.unit)
-    row.unit = opt.unit
-}
-
-function onSelectCatalogProduct(index, productId) {
-  const row = form.value.items[index]
-  if (!row)
-    return
-
-  if (!productId) {
-    row.product_id = null
-    row.product_variant_id = null
-    row.variant_name = ''
-
-    return
-  }
-
-  const product = allKnownProducts.value.find(p => Number(p.id) === Number(productId))
-  if (!product)
-    return
-
-  row.product_id = Number(product.id)
-  row.product_name = product.name
-  row.unit = product.unit || 'cái'
-  row.product_variant_id = null
-  row.variant_name = ''
-
-  const skuOpts = skuOptionsFor(row)
-  const defaultOpt = skuOpts.find(o => o.is_default) || skuOpts[0]
-  if (defaultOpt) {
-    applySkuOption(row, defaultOpt)
-  } else {
-    row.sku = product.sku || ''
-    row.unit_price = Number(product.price ?? 0)
-  }
-}
-
-function onProductInput(index, val) {
-  const row = form.value.items[index]
-  if (!row)
-    return
-
-  if (val && typeof val === 'object') {
-    onSelectCatalogProduct(index, val.id)
-
-    return
-  }
-
-  const text = String(val ?? '')
-  const matchedCatalog = allKnownProducts.value.find(p => p.name === text)
-  if (matchedCatalog && Number(row.product_id) === Number(matchedCatalog.id)) {
-    row.product_name = text
-
-    return
-  }
-
-  if (text !== row.product_name) {
-    row.product_id = null
-    row.product_variant_id = null
-    row.variant_name = ''
-  }
-
-  row.product_name = text
-}
-
-function onSkuInput(index, val) {
-  const row = form.value.items[index]
-  if (!row)
-    return
-
-  if (val && typeof val === 'object') {
-    applySkuOption(row, val)
-
-    return
-  }
-
-  const typedSku = String(val ?? '')
-
-  row.sku = typedSku
-
-  const matchedOpt = skuOptionsFor(row).find(
-    o => o.sku && o.sku.toLowerCase() === typedSku.trim().toLowerCase(),
-  )
-
-  if (matchedOpt) {
-    applySkuOption(row, matchedOpt)
-  } else {
-    row.product_variant_id = null
-    row.variant_name = ''
-  }
-}
-
-function addItem() {
-  if (!Array.isArray(form.value.items))
-    form.value.items = []
-
-  form.value.items.push(createDefaultOrderItem())
-}
-
-function removeItem(index) {
-  if (!Array.isArray(form.value.items) || form.value.items.length <= 1)
-    return
-
-  form.value.items.splice(index, 1)
-}
-
-function lineTotal(item) {
-  return Math.max(1, Number(item?.quantity || 1)) * Math.max(0, Number(item?.unit_price || 0))
-}
-
-function formatAmountNumber(value) {
-  return new Intl.NumberFormat('vi-VN').format(Math.round(Number(value || 0)))
-}
-
-onMounted(() => {
-  fetchProducts()
-  ensureMissingSelectedProducts()
-})
-
-watch(
-  () => (form.value?.items || []).map(i => i?.product_id || 0).join(','),
-  () => {
-    ensureMissingSelectedProducts()
-  },
-)
-
-onBeforeUnmount(() => {
-  clearTimeout(debounceTimer)
-})
+const {
+  productSearchQuery,
+  activeSearchRow,
+  lookupLoading,
+  itemsForRow,
+  skuOptionsFor,
+  rawSkuOptionsFor,
+  skuItemProps,
+  maxStockFor,
+  clampQuantityValue,
+  onQuantityInput,
+  onQuantityBlur,
+  onProductMenuToggle,
+  onProductSearchInput,
+  onSelectCatalogProduct,
+  onSelectSku,
+  addItem,
+  removeItem,
+  lineTotal,
+  formatAmountNumber,
+} = useOrderItemsCatalog({ form, snackbar })
 </script>
 
 <template>
@@ -305,22 +97,22 @@ onBeforeUnmount(() => {
         <div class="order-repeater">
           <!-- Header bảng repeater -->
           <div class="order-repeater__header">
-            <div class="order-repeater__th">
+            <div class="order-repeater__th text-body-2">
               Sản phẩm<span class="text-error">*</span>
             </div>
-            <div class="order-repeater__th">
+            <div class="order-repeater__th text-body-2">
               SKU
             </div>
-            <div class="order-repeater__th">
+            <div class="order-repeater__th text-body-2">
               Đơn giá<span class="text-error">*</span>
             </div>
-            <div class="order-repeater__th">
+            <div class="order-repeater__th text-body-2">
               Số lượng<span class="text-error">*</span>
             </div>
-            <div class="order-repeater__th">
+            <div class="order-repeater__th text-body-2">
               Dịch vụ in ly
             </div>
-            <div class="order-repeater__th">
+            <div class="order-repeater__th text-body-2">
               Tiền sản phẩm<span class="text-error">*</span>
             </div>
             <div class="order-repeater__th order-repeater__th--action" />
@@ -333,61 +125,107 @@ onBeforeUnmount(() => {
               :key="idx"
               class="order-repeater__row"
             >
-              <!-- Sản phẩm* -->
+              <!-- Sản phẩm* (chỉ chọn trong danh mục) -->
               <div class="order-repeater__cell">
-                <AppCombobox
-                  :model-value="item.product_name"
-                  placeholder="Chọn sản phẩm hoặc nhập tay"
-                  :items="allKnownProducts"
+                <AppSelect
+                  :model-value="item.product_id"
+                  placeholder="Chọn sản phẩm..."
+                  :items="itemsForRow(idx)"
                   item-title="name"
                   item-value="id"
-                  return-object
-                  :loading="lookupLoading"
+                  :loading="lookupLoading && activeSearchRow === idx"
                   clearable
-                  no-filter
-                  density="compact"
                   hide-details="auto"
                   :disabled="itemsDisabled"
-                  :rules="[v => !!(typeof v === 'object' ? v?.name : v)?.trim() || 'Vui lòng chọn hoặc nhập sản phẩm']"
+                  :rules="[v => Boolean(v) || 'Vui lòng chọn sản phẩm trong danh mục']"
                   :error-messages="props.errors[`items.${idx}.product_name`]"
-                  @update:search="onSearchProducts"
-                  @update:model-value="val => onProductInput(idx, val)"
+                  @update:menu="open => onProductMenuToggle(idx, open)"
+                  @update:model-value="val => onSelectCatalogProduct(idx, val)"
                 >
+                  <template #prepend-item>
+                    <div
+                      class="pa-2 pb-1 product-menu-search"
+                      @mousedown.stop
+                      @click.stop
+                      @keydown.stop
+                    >
+                      <AppTextField
+                        v-model="productSearchQuery"
+                        autofocus
+                        placeholder="Tìm tên sản phẩm hoặc SKU..."
+                        prepend-inner-icon="tabler-search"
+                        clearable
+                        hide-details
+                        @update:model-value="val => onProductSearchInput(idx, val)"
+                      />
+                    </div>
+                    <VDivider class="mb-1" />
+                  </template>
+
                   <template #item="{ props: itemProps, item: opt }">
-                    <VListItem v-bind="itemProps">
+                    <VListItem
+                      v-if="!opt.raw._hiddenInList"
+                      v-bind="itemProps"
+                    >
                       <template #subtitle>
                         {{ opt.raw.sku ? `SKU: ${opt.raw.sku} • ` : '' }}{{ formatOrderMoney(opt.raw.price) }}/{{ opt.raw.unit }}
                       </template>
                     </VListItem>
                   </template>
-                </AppCombobox>
+
+                  <template #no-data>
+                    <div class="px-4 py-2 text-body-2 text-medium-emphasis">
+                      Không tìm thấy sản phẩm phù hợp còn SKU khả dụng
+                    </div>
+                  </template>
+                </AppSelect>
               </div>
 
-              <!-- SKU (tự load danh sách SKU của sản phẩm hoặc cho phép nhập tay) -->
+              <!-- SKU (chỉ chọn trong danh sách SKU của sản phẩm) -->
               <div class="order-repeater__cell">
-                <AppCombobox
-                  :model-value="item.sku"
-                  placeholder="Chọn SKU hoặc nhập tay"
-                  :items="skuOptionsFor(item)"
+                <AppSelect
+                  :model-value="item.sku || null"
+                  placeholder="Chọn SKU..."
+                  :items="skuOptionsFor(item, idx)"
+                  :item-props="skuItemProps"
                   item-title="sku"
                   item-value="sku"
-                  return-object
                   clearable
-                  density="compact"
                   hide-details="auto"
-                  :disabled="itemsDisabled"
-                  :rules="[v => !item.product_id || !!(typeof v === 'object' ? v?.sku : v)?.trim() || 'Vui lòng chọn SKU của sản phẩm']"
+                  :disabled="itemsDisabled || !item.product_id"
+                  :rules="[v => !item.product_id || !rawSkuOptionsFor(item).length || Boolean(v && String(v).trim()) || 'Vui lòng chọn SKU của sản phẩm']"
                   :error-messages="props.errors[`items.${idx}.sku`]"
-                  @update:model-value="val => onSkuInput(idx, val)"
+                  @update:model-value="val => onSelectSku(idx, val)"
                 >
                   <template #item="{ props: skuProps, item: skuOpt }">
-                    <VListItem v-bind="skuProps">
+                    <VListItem
+                      v-bind="skuProps"
+                      :disabled="Boolean(skuOpt.raw.is_out_of_stock)"
+                    >
                       <template #subtitle>
-                        {{ skuOpt.raw.name }} • {{ formatOrderMoney(skuOpt.raw.price) }}
+                        <span>{{ skuOpt.raw.name }} • {{ formatOrderMoney(skuOpt.raw.price) }}</span>
+                        <span
+                          v-if="skuOpt.raw.is_out_of_stock"
+                          class="text-error font-weight-medium"
+                        >
+                          • Hết hàng
+                        </span>
+                        <span
+                          v-else-if="skuOpt.raw.stock_qty !== null"
+                          class="text-success"
+                        >
+                          • Tồn: {{ skuOpt.raw.stock_qty }}
+                        </span>
                       </template>
                     </VListItem>
                   </template>
-                </AppCombobox>
+
+                  <template #no-data>
+                    <div class="px-4 py-2 text-body-2 text-medium-emphasis">
+                      Không có SKU khả dụng
+                    </div>
+                  </template>
+                </AppSelect>
               </div>
 
               <!-- Đơn giá* -->
@@ -398,7 +236,6 @@ onBeforeUnmount(() => {
                   min="0"
                   step="100"
                   placeholder="0"
-                  density="compact"
                   hide-details="auto"
                   class="order-repeater__currency-input"
                   :disabled="itemsDisabled"
@@ -406,7 +243,7 @@ onBeforeUnmount(() => {
                   :error-messages="props.errors[`items.${idx}.unit_price`]"
                 >
                   <template #append-inner>
-                    <span class="order-repeater__unit-addon">đ</span>
+                    <span class="order-repeater__unit-addon text-body-2">đ</span>
                   </template>
                 </AppTextField>
               </div>
@@ -414,16 +251,24 @@ onBeforeUnmount(() => {
               <!-- Số lượng* -->
               <div class="order-repeater__cell">
                 <AppTextField
-                  v-model.number="item.quantity"
+                  :model-value="item.quantity"
                   type="number"
                   min="1"
+                  :max="maxStockFor(item) ?? undefined"
                   step="1"
                   placeholder="1"
-                  density="compact"
                   hide-details="auto"
+                  :hint="maxStockFor(item) !== null ? `Tồn tối đa: ${maxStockFor(item)}` : undefined"
+                  :persistent-hint="maxStockFor(item) !== null"
                   :disabled="itemsDisabled"
-                  :rules="[v => Number(v) >= 1 || 'Tối thiểu là 1']"
+                  :rules="[
+                    v => Number(v) >= 1 || 'Tối thiểu là 1',
+                    v => maxStockFor(item) === null || Number(v) <= maxStockFor(item) || `Tối đa ${maxStockFor(item)}`,
+                  ]"
                   :error-messages="props.errors[`items.${idx}.quantity`]"
+                  @input="e => onQuantityInput(idx, e)"
+                  @update:model-value="val => clampQuantityValue(idx, val)"
+                  @blur="e => onQuantityBlur(idx, e)"
                 />
               </div>
 
@@ -433,7 +278,6 @@ onBeforeUnmount(() => {
                   v-model="item.specifications_note"
                   placeholder=""
                   maxlength="1000"
-                  density="compact"
                   hide-details="auto"
                   :disabled="itemsDisabled"
                 />
@@ -443,13 +287,12 @@ onBeforeUnmount(() => {
               <div class="order-repeater__cell">
                 <AppTextField
                   :model-value="formatAmountNumber(lineTotal(item))"
-                  density="compact"
                   hide-details="auto"
                   class="order-repeater__currency-input"
                   readonly
                 >
                   <template #append-inner>
-                    <span class="order-repeater__unit-addon">đ</span>
+                    <span class="order-repeater__unit-addon text-body-2">đ</span>
                   </template>
                 </AppTextField>
               </div>
@@ -521,7 +364,6 @@ onBeforeUnmount(() => {
 .order-repeater__th {
   padding: 12px 10px;
   text-align: center;
-  font-size: 0.875rem;
   font-weight: 600;
   color: rgba(var(--v-theme-on-surface), 0.87);
   border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
@@ -571,7 +413,6 @@ onBeforeUnmount(() => {
   min-width: 36px;
   height: 100%;
   padding-inline: 10px;
-  font-size: 0.875rem;
   color: rgba(var(--v-theme-on-surface), 0.68);
   border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgba(var(--v-theme-on-surface), 0.02);

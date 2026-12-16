@@ -27,6 +27,7 @@ import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
 import CustomerStockAdjustDialog from '../components/dialogs/CustomerStockAdjustDialog.vue'
+import ShippingHistoryCard from '@modules/Shipping/resources/js/components/ShippingHistoryCard.vue'
 import {
   CUSTOMER_STOCK_MOVEMENT_META,
   CUSTOMER_STOCK_STATUS_META,
@@ -34,11 +35,11 @@ import {
 } from '../data/customerStockStaticData'
 import { useCustomerStockStore } from '../stores/customerStock'
 
-defineOptions({ name: 'CustomerStockDetail' })
-
 const props = defineProps({
   stockId: { type: [Number, String], required: true },
 })
+
+defineOptions({ name: 'CustomerStockDetail' })
 
 const router = useRouter()
 const snackbar = useSnackbar()
@@ -150,6 +151,30 @@ function openAdjustDialog() {
 
 /**
  * =====================================================================
+ * CHỨC NĂNG: Điều hướng sang trang tạo phiếu xuất kho mới với lô ký gửi hiện tại.
+ * =====================================================================
+ *
+ * INPUT: Không có.
+ * OUTPUT: void.
+ * SIDE EFFECT: Chuyển route sang `admin-shipping-shipments-create?stock_id=...`.
+ * =====================================================================
+ */
+function goToCreateDispatch() {
+  if (!stock.value?.id)
+    return
+
+  router.push({
+    name: 'admin-shipping-shipments-create',
+    query: {
+      stock_id: stock.value.id,
+      customer_id: stock.value.customer_id || undefined,
+      order_id: stock.value.order_id || undefined,
+    },
+  })
+}
+
+/**
+ * =====================================================================
  * CHỨC NĂNG: Quay về trang danh sách Kho hàng ký gửi.
  * =====================================================================
  *
@@ -210,6 +235,15 @@ onBeforeUnmount(() => {
           @click="goBack"
         >
           Danh sách kho
+        </VBtn>
+        <VBtn
+          v-if="stock && stock.status !== 'cancelled' && Number(stock.remaining_qty) > 0"
+          variant="tonal"
+          color="success"
+          prepend-icon="tabler-truck-delivery"
+          @click="goToCreateDispatch"
+        >
+          Tạo đợt xuất hàng
         </VBtn>
         <VBtn
           v-if="stock && stock.status !== 'cancelled'"
@@ -442,6 +476,16 @@ onBeforeUnmount(() => {
     >
       Không tìm thấy lô hàng ký gửi được yêu cầu.
     </VAlert>
+
+    <ShippingHistoryCard
+      v-if="stock"
+      :customer-stock-id="stock.id"
+      :customer-id="stock.customer_id"
+      :order-id="stock.order_id"
+      :can-create="stock.status !== 'cancelled' && Number(stock.remaining_qty) > 0"
+      title="Các đợt xuất kho của lô hàng này"
+      subtitle="Lịch sử phiếu giao trích xuất từ lô ký gửi và hoàn nhập khi hủy/trả"
+    />
 
     <CustomerStockAdjustDialog
       v-model="adjustDialog"
