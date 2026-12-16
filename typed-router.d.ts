@@ -57,7 +57,6 @@ declare module 'vue-router/auto-routes' {
     'admin-settings-omni-inbox': RouteRecordInfo<'admin-settings-omni-inbox', '/admin/settings/omni-inbox', Record<never, never>, Record<never, never>>,
     'admin-settings-security': RouteRecordInfo<'admin-settings-security', '/admin/settings/security', Record<never, never>, Record<never, never>>,
     'admin-shipping-shipments-create': RouteRecordInfo<'admin-shipping-shipments-create', '/admin/shipping/shipments/create', Record<never, never>, Record<never, never>>,
-    'admin-shipping-shipments-edit-id': RouteRecordInfo<'admin-shipping-shipments-edit-id', '/admin/shipping/shipments/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-shipping-shipments-list': RouteRecordInfo<'admin-shipping-shipments-list', '/admin/shipping/shipments/list', Record<never, never>, Record<never, never>>,
     'admin-task-center-alerts': RouteRecordInfo<'admin-task-center-alerts', '/admin/task-center/alerts', Record<never, never>, Record<never, never>>,
     'admin-task-center-tasks': RouteRecordInfo<'admin-task-center-tasks', '/admin/task-center/tasks', Record<never, never>, Record<never, never>>,

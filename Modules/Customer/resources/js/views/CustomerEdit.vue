@@ -182,12 +182,14 @@ onBeforeUnmount(() => {
 
       <ShippingHistoryCard
         :customer-id="customer.id"
+        :can-create="false"
         title="Lịch sử các đợt giao hàng của khách"
         subtitle="Danh sách toàn bộ phiếu xuất từ Kho ký gửi và giao đơn hàng cho khách này"
       />
 
       <PaymentHistoryCard
         :customer-id="customer.id"
+        :can-create="false"
         title="Lịch sử thanh toán & Công nợ của khách"
         subtitle="Toàn bộ giao dịch đặt cọc, thu nhiều đợt và hoàn tiền của khách hàng này"
       />

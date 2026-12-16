@@ -19,7 +19,7 @@
   =====================================================================
 -->
 <script setup>
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, fieldErrors, isAbortError } from '@/utils/api'
@@ -36,6 +36,8 @@ const formCompRef = ref(null)
 const prefillContext = ref(null)
 const loadingContext = shallowRef(false)
 const formErrors = ref({})
+
+const isStockDispatchFlow = computed(() => Boolean(route.query.stock_id))
 
 let contextController = null
 
@@ -101,7 +103,7 @@ async function handleSubmit(payload) {
     const created = await store.createShipment(payload)
 
     snackbar.success(`Đã tạo phiếu giao hàng ${created.shipment_code}`)
-    router.replace({ name: 'admin-shipping-shipments-edit-id', params: { id: created.id } })
+    router.replace({ name: 'admin-shipping-shipments-list' })
   } catch (error) {
     formErrors.value = fieldErrors(error)
     snackbar.error(firstErrorMessage(error))
@@ -137,6 +139,9 @@ function goBack() {
 }
 
 onMounted(() => {
+  if (!isStockDispatchFlow.value)
+    return
+
   store.fetchOptions().catch(() => null)
   loadPrefillContext()
 })
@@ -153,10 +158,10 @@ onBeforeUnmount(() => {
     <div class="d-flex flex-wrap justify-start justify-sm-space-between gap-y-4 gap-x-6 mb-6">
       <div class="d-flex flex-column justify-center">
         <h4 class="text-h4 font-weight-medium">
-          Tạo phiếu xuất kho / Giao hàng
+          {{ isStockDispatchFlow ? 'Tạo đợt xuất kho ký gửi' : 'Phiếu vận chuyển & Xuất kho' }}
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Lên đợt xuất hàng từ Kho ký gửi hoặc phiếu giao đơn lấy 1 lần
+          {{ isStockDispatchFlow ? 'Lên đợt xuất hàng giao khách từ lô Kho ký gửi' : 'Module Vận chuyển chỉ hỗ trợ xuất đợt giao hàng từ Kho ký gửi hoặc tự động từ Đơn hàng' }}
         </div>
       </div>
 
@@ -171,6 +176,7 @@ onBeforeUnmount(() => {
           Danh sách
         </VBtn>
         <VBtn
+          v-if="isStockDispatchFlow"
           variant="flat"
           color="primary"
           prepend-icon="tabler-device-floppy"
@@ -183,8 +189,39 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <VCard v-if="!isStockDispatchFlow">
+      <VCardText>
+        <VAlert
+          type="info"
+          variant="tonal"
+          class="mb-4"
+        >
+          Không thể tạo mới phiếu vận chuyển bằng tay trực tiếp trong module Vận chuyển. Vui lòng xác nhận giao hàng trong <strong>Đơn hàng</strong> hoặc bấm <strong>Tạo đợt xuất hàng</strong> từ chi tiết lô <strong>Kho ký gửi</strong>.
+        </VAlert>
+
+        <div class="d-flex gap-3 flex-wrap">
+          <VBtn
+            variant="flat"
+            color="primary"
+            prepend-icon="tabler-packages"
+            @click="router.push({ name: 'admin-customer-stock-stocks-list' })"
+          >
+            Mở Kho ký gửi
+          </VBtn>
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            prepend-icon="tabler-shopping-cart"
+            @click="router.push({ name: 'admin-order-orders-list' })"
+          >
+            Mở Đơn hàng
+          </VBtn>
+        </div>
+      </VCardText>
+    </VCard>
+
     <div
-      v-if="loadingContext"
+      v-else-if="loadingContext"
       class="d-flex justify-center py-12"
     >
       <VProgressCircular

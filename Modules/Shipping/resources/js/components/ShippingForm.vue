@@ -987,7 +987,7 @@ defineExpose({ submit })
                 <AppTextField
                   v-model="form.shipment_code"
                   label="Mã phiếu giao (bỏ trống tự sinh)"
-                  placeholder="VD: SHP-20261216-XXXX"
+                  placeholder="VD: SHIP-161226-001"
                   :disabled="saving"
                   :error-messages="errors.shipment_code"
                 />

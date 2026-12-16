@@ -168,6 +168,24 @@ class CustomerStockController extends Controller
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Trả ngữ cảnh đầy đủ cho dialog Xuất hàng cho khách (tồn kho, đơn giá, phí DV).
+     * =====================================================================
+     *
+     * INPUT: CustomerStock $stock.
+     * OUTPUT: JsonResponse.
+     * SIDE EFFECT: Chỉ đọc DB.
+     * =====================================================================
+     */
+    public function dispatchContext(CustomerStock $stock): JsonResponse
+    {
+        return BaseResponse::success(
+            $this->stockService->dispatchContext($stock),
+            'Lấy thông tin xuất hàng cho khách thành công',
+        );
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Thực hiện kiểm kê điều chỉnh tăng/giảm số lượng tồn của lô.
      * =====================================================================
      *

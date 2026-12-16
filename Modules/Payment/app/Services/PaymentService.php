@@ -6,8 +6,9 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Modules\Core\Contracts\CodeSequenceServiceContract;
+use Modules\Core\Services\CodeSequenceService;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Media\Models\MediaAssetUsage;
@@ -40,6 +41,7 @@ class PaymentService
 {
     public function __construct(
         private readonly PaymentSyncService $paymentSyncService,
+        private readonly ?CodeSequenceServiceContract $sequenceService = null,
     ) {}
 
     /**
@@ -448,12 +450,12 @@ class PaymentService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Sinh mã giao dịch thanh toán duy nhất dạng `PAY-YYYYMMDD-XXXX`.
+     * CHỨC NĂNG: Sinh mã giao dịch thanh toán duy nhất dạng `PAY-DDMMYY-001` qua bảng `code_sequences`.
      * =====================================================================
      *
      * INPUT: ?string $requestedCode.
      * OUTPUT: string.
-     * SIDE EFFECT: Không có.
+     * SIDE EFFECT: Cấp phát số thứ tự tăng dần theo ngày (`scope = 'payment_code'`).
      * =====================================================================
      */
     private function resolvePaymentCode(?string $requestedCode): string
@@ -463,12 +465,65 @@ class PaymentService
             return $clean;
         }
 
-        $prefix = 'PAY-' . now()->format('Ymd') . '-';
+        $prefix = 'PAY-' . now()->format('dmy') . '-';
+        $sequence = $this->resolveSequenceService();
+
+        if ($sequence !== null) {
+            do {
+                $candidate = $sequence->nextFormatted(
+                    scope: 'payment_code',
+                    prefix: $prefix,
+                    padLength: 3,
+                    seedResolver: fn (): int => $this->maxDailySuffixForPrefix($prefix),
+                );
+            } while (Payment::withTrashed()->where('payment_code', $candidate)->exists());
+
+            return $candidate;
+        }
+
+        $nextSeq = $this->maxDailySuffixForPrefix($prefix) + 1;
         do {
-            $candidate = $prefix . strtoupper(Str::random(4));
+            $candidate = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
+            $nextSeq++;
         } while (Payment::withTrashed()->where('payment_code', $candidate)->exists());
 
         return $candidate;
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm số thứ tự lớn nhất hiện có trong ngày của tiền tố `PAY-DDMMYY-` để seed sequence lần đầu.
+     */
+    private function maxDailySuffixForPrefix(string $prefix): int
+    {
+        $existingCodes = Payment::withTrashed()
+            ->where('payment_code', 'like', $prefix . '%')
+            ->pluck('payment_code');
+
+        $maxSeq = 0;
+        foreach ($existingCodes as $code) {
+            $suffix = substr((string) $code, strlen($prefix));
+            if (ctype_digit($suffix)) {
+                $maxSeq = max($maxSeq, (int) $suffix);
+            }
+        }
+
+        return $maxSeq;
+    }
+
+    /**
+     * CHỨC NĂNG: Resolve `CodeSequenceServiceContract` từ container hoặc fallback `CodeSequenceService`.
+     */
+    private function resolveSequenceService(): ?CodeSequenceServiceContract
+    {
+        if ($this->sequenceService !== null) {
+            return $this->sequenceService;
+        }
+
+        if (app()->bound(CodeSequenceServiceContract::class)) {
+            return app(CodeSequenceServiceContract::class);
+        }
+
+        return class_exists(CodeSequenceService::class) ? new CodeSequenceService() : null;
     }
 
     /**

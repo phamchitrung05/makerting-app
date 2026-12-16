@@ -11,7 +11,6 @@
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - loadShipments(): gọi `shippingApi.list(...)` với `AbortController`.
   - createShipment(): chuyển sang `/admin/shipping/shipments/create` kèm query prefill.
-  - openShipment(item): mở chi tiết phiếu `SHP-...`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : props `customerId`, `orderId`, `customerStockId`, `title`, `subtitle`,
@@ -41,7 +40,7 @@ const props = defineProps({
   customerStockId: { type: [Number, String], default: null },
   title: { type: String, default: 'Lịch sử các đợt xuất kho & giao hàng' },
   subtitle: { type: String, default: 'Theo dõi từng chuyến giao hàng và cước phí vận chuyển phát sinh' },
-  canCreate: { type: Boolean, default: true },
+  canCreate: { type: Boolean, default: false },
   createLabel: { type: String, default: 'Tạo đợt xuất hàng' },
 })
 
@@ -137,21 +136,9 @@ function createShipment() {
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Mở trang chi tiết phiếu giao hàng khi bấm vào mã phiếu.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Điều hướng tới `admin-shipping-shipments-edit-id`.
+ * CHỨC NĂNG: Nạp lại danh sách khi khởi tạo hoặc đổi props ngữ cảnh.
  * =====================================================================
  */
-function openShipment(item) {
-  router.push({
-    name: 'admin-shipping-shipments-edit-id',
-    params: { id: item.id },
-  })
-}
-
 onMounted(() => {
   ensureSiteDateFormat()
 })
@@ -250,9 +237,6 @@ onBeforeUnmount(() => {
           </th>
           <th>Trạng thái</th>
           <th>Thời gian</th>
-          <th class="text-end">
-            Chi tiết
-          </th>
         </tr>
       </thead>
       <tbody>
@@ -311,16 +295,6 @@ onBeforeUnmount(() => {
             <span class="text-caption text-medium-emphasis">
               {{ formatDateTime(item.dispatched_at || item.created_at) }}
             </span>
-          </td>
-          <td class="text-end">
-            <IconBtn
-              size="small"
-              color="primary"
-              title="Mở phiếu giao hàng"
-              @click="openShipment(item)"
-            >
-              <VIcon icon="tabler-external-link" />
-            </IconBtn>
           </td>
         </tr>
       </tbody>

@@ -242,6 +242,8 @@ class PaymentApiTest extends TestCase
         $shipmentId = (int) $shipRes->json('data.id');
         $shipmentCode = (string) $shipRes->json('data.shipment_code');
 
+        $expectedPayPrefix = 'PAY-' . now()->format('dmy') . '-';
+
         // Đợt 1: Đặt cọc chuyển khoản 300.000 đã xác nhận -> Order chuyển `partial`, paid = 300.000
         $pay1Res = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/payment/payments', [
             'order_id'         => $order->id,
@@ -252,6 +254,7 @@ class PaymentApiTest extends TestCase
             'reference_code'   => 'FT-DEPOSIT-01',
             'note'             => 'Đặt cọc 30%',
         ])->assertCreated()
+            ->assertJsonPath('data.payment_code', $expectedPayPrefix . '001')
             ->assertJsonPath('data.order_paid_amount', 300000)
             ->assertJsonPath('data.order_payment_status', OrderPaymentStatus::Partial->value);
 
@@ -269,6 +272,7 @@ class PaymentApiTest extends TestCase
             'status'           => PaymentStatus::Pending->value,
             'note'             => 'Chờ đối soát COD',
         ])->assertCreated()
+            ->assertJsonPath('data.payment_code', $expectedPayPrefix . '002')
             ->assertJsonPath('data.shipment_code', $shipmentCode)
             ->assertJsonPath('data.order_paid_amount', 300000);
 

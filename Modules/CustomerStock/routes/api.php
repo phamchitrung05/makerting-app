@@ -28,6 +28,10 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/customer-stock')->name('cu
         ->middleware('permission:customer_stock.view')
         ->name('stocks.show');
 
+    Route::get('stocks/{stock}/dispatch-context', [CustomerStockController::class, 'dispatchContext'])
+        ->middleware('permission:customer_stock.view')
+        ->name('stocks.dispatch-context');
+
     Route::post('stocks/{stock}/adjust', [CustomerStockController::class, 'adjust'])
         ->middleware('permission:customer_stock.manage')
         ->name('stocks.adjust');

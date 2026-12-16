@@ -74,6 +74,22 @@ export const customerStockApi = {
 
   /**
    * =====================================================================
+   * CHỨC NĂNG: Lấy đầy đủ ngữ cảnh Xuất hàng cho khách (khách, đơn nguồn, tồn kho & phí DV).
+   * =====================================================================
+   *
+   * INPUT: id (number|string), opts ({ signal }).
+   * OUTPUT: Promise<Object>.
+   * SIDE EFFECT: Gọi GET `/v1/admin/customer-stock/stocks/{id}/dispatch-context`.
+   * =====================================================================
+   */
+  dispatchContext(id, opts = {}) {
+    return $api(`${BASE}/${id}/dispatch-context`, {
+      signal: opts.signal,
+    })
+  },
+
+  /**
+   * =====================================================================
    * CHỨC NĂNG: Gửi yêu cầu kiểm kê điều chỉnh tăng/giảm tồn kho của lô.
    * =====================================================================
    *

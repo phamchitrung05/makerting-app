@@ -12,6 +12,7 @@ use Modules\Customer\Models\Customer;
 use Modules\CustomerStock\Enums\CustomerStockStatus;
 use Modules\Identity\Models\User;
 use Modules\Order\Models\Order;
+use Modules\Order\Models\OrderItem;
 
 /**
  * =====================================================================
@@ -118,6 +119,21 @@ class CustomerStock extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'order_id');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Dòng sản phẩm gốc trên Đơn hàng (chứa đơn giá & ghi chú quy cách dịch vụ).
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: BelongsTo<OrderItem, CustomerStock>.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function orderItem(): BelongsTo
+    {
+        return $this->belongsTo(OrderItem::class, 'order_item_id');
     }
 
     /**

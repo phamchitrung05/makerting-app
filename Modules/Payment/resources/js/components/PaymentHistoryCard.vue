@@ -9,7 +9,7 @@
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - loadPayments(): gọi `paymentApi.list(...)` với `AbortController`.
-  - openCreate(type) / openEdit(item) / openStatusDialog(item) / confirmDelete().
+  - openStatusDialog(item) / openDeleteDialog(item) / confirmDelete().
   - handleMutated(): nạp lại bảng và emit `'synced'` + `'has-payments'` lên parent.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -24,7 +24,6 @@ import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
 import PaymentConfirmDialog from './dialogs/PaymentConfirmDialog.vue'
-import PaymentFormDialog from './dialogs/PaymentFormDialog.vue'
 import PaymentStatusDialog from './dialogs/PaymentStatusDialog.vue'
 import {
   PAYMENT_METHOD_META,
@@ -42,7 +41,7 @@ const props = defineProps({
   customerId: { type: [Number, String], default: null },
   title: { type: String, default: 'Lịch sử các đợt thanh toán' },
   subtitle: { type: String, default: 'Ghi nhận đặt cọc, thu tiền nhiều đợt và tự động cập nhật công nợ' },
-  canCreate: { type: Boolean, default: true },
+  canCreate: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['synced', 'has-payments'])
@@ -56,32 +55,15 @@ const summary = ref(null)
 const loading = shallowRef(false)
 const accessDenied = shallowRef(false)
 
-const formDialog = shallowRef(false)
 const statusDialog = shallowRef(false)
 const deleteDialog = shallowRef(false)
 const targetPayment = ref(null)
-const defaultTxType = shallowRef('payment')
 const actionBusy = shallowRef(false)
 
 let controller = null
 
 const effectiveOrderId = computed(() => props.order?.id || null)
 const effectiveCustomerId = computed(() => props.customerId || props.order?.customer_id || null)
-
-const presetOrderPayload = computed(() => {
-  if (!props.order?.id)
-    return null
-
-  return {
-    id: props.order.id,
-    order_code: props.order.order_code,
-    customer_id: props.order.customer_id,
-    customer_name: props.order.customer_name,
-    total_amount: Number(props.order.total_amount || 0),
-    paid_amount: Number(props.order.paid_amount || 0),
-    remaining_amount: Math.max(0, Number(props.order.total_amount || 0) - Number(props.order.paid_amount || 0)),
-  }
-})
 
 /**
  * =====================================================================
@@ -137,37 +119,6 @@ async function loadPayments() {
     if (controller === current)
       loading.value = false
   }
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở modal ghi nhận thanh toán hoặc hoàn tiền mới.
- * =====================================================================
- *
- * INPUT: txType (`'payment'` | `'refund'`).
- * OUTPUT: void.
- * SIDE EFFECT: Thiết lập `defaultTxType` và bật `formDialog`.
- * =====================================================================
- */
-function openCreate(txType = 'payment') {
-  targetPayment.value = null
-  defaultTxType.value = txType
-  formDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở modal sửa chi tiết một giao dịch thanh toán.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetPayment` và bật `formDialog`.
- * =====================================================================
- */
-function openEdit(item) {
-  targetPayment.value = item
-  formDialog.value = true
 }
 
 /**
@@ -282,28 +233,6 @@ onBeforeUnmount(() => {
           >
             Thực thu: {{ formatPaymentMoney(summary.net_collected || 0) }}
           </VChip>
-
-          <VBtn
-            v-if="canCreate && order && Number(order.paid_amount || 0) > 0"
-            size="small"
-            variant="tonal"
-            color="warning"
-            prepend-icon="tabler-arrow-up-right"
-            @click="openCreate('refund')"
-          >
-            Hoàn tiền
-          </VBtn>
-
-          <VBtn
-            v-if="canCreate"
-            size="small"
-            variant="flat"
-            color="primary"
-            prepend-icon="tabler-plus"
-            @click="openCreate('payment')"
-          >
-            Ghi nhận thanh toán
-          </VBtn>
         </div>
       </template>
     </VCardItem>
@@ -444,14 +373,6 @@ onBeforeUnmount(() => {
               </IconBtn>
               <IconBtn
                 size="small"
-                color="default"
-                title="Sửa giao dịch"
-                @click="openEdit(item)"
-              >
-                <VIcon icon="tabler-edit" />
-              </IconBtn>
-              <IconBtn
-                size="small"
                 color="error"
                 title="Xóa giao dịch"
                 @click="openDeleteDialog(item)"
@@ -463,15 +384,6 @@ onBeforeUnmount(() => {
         </tr>
       </tbody>
     </VTable>
-
-    <PaymentFormDialog
-      v-model="formDialog"
-      :payment="targetPayment"
-      :preset-order="presetOrderPayload"
-      :preset-customer-id="effectiveCustomerId"
-      :default-transaction-type="defaultTxType"
-      @saved="handleMutated"
-    />
 
     <PaymentStatusDialog
       v-model="statusDialog"

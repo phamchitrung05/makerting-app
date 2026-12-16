@@ -514,4 +514,120 @@ class CustomerStockApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(5, 'data.movements');
     }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra endpoint `dispatch-context` trả đủ đơn giá, phí dịch vụ 170đ/SP & KPI.
+     * =====================================================================
+     */
+    public function test_dispatch_context_returns_customer_order_prices_and_service_fees(): void
+    {
+        $manager = $this->admin(['order.create', 'order.view', 'customer_stock.view', 'customer_stock.manage']);
+
+        $customer = Customer::query()->create([
+            'name'      => 'Chè Nhỏ',
+            'phone'     => '0909111222',
+            'address'   => '124 Trần Thị Kỉ',
+            'is_active' => true,
+        ]);
+
+        $orderRes = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id'  => $customer->id,
+                'order_type'   => OrderType::Consignment->value,
+                'status'       => OrderStatus::Completed->value,
+                'shipping_fee' => 0,
+                'items'        => [
+                    [
+                        'product_name'        => 'Ly nhựa PP 500ml',
+                        'sku'                 => 'A-500-BAU',
+                        'unit'                => 'cái',
+                        'quantity'            => 1000,
+                        'unit_price'          => 1150,
+                        'specifications_note' => 'Dịch vụ in ly',
+                    ],
+                ],
+            ])
+            ->assertStatus(201);
+
+        $orderId = (int) $orderRes->json('data.id');
+        /** @var CustomerStock $stock */
+        $stock = CustomerStock::query()->where('order_id', $orderId)->firstOrFail();
+
+        // Tạo 1 đợt xuất hàng thật (400 cái) + phiếu thu pending -> kiểm tra dispatchContext trả đủ breakdown & dispatch_receipts.
+        foreach (['shipping.create', 'payment.create', 'payment.update'] as $extraPerm) {
+            Permission::firstOrCreate(['name' => $extraPerm, 'guard_name' => 'admin']);
+        }
+        $manager->givePermissionTo(['shipping.create', 'payment.create', 'payment.update']);
+
+        $shipRes = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/v1/admin/shipping/shipments', [
+                'shipment_type'   => 'consignment_dispatch',
+                'customer_id'     => $customer->id,
+                'order_id'        => $orderId,
+                'shipping_method' => 'freight',
+                'shipping_fee'    => 25000,
+                'status'          => 'dispatched',
+                'items'           => [
+                    ['customer_stock_id' => $stock->id, 'quantity' => 400],
+                ],
+            ])
+            ->assertCreated();
+
+        $shipmentId = (int) $shipRes->json('data.id');
+        $payRes = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/v1/admin/payment/payments', [
+                'order_id'         => $orderId,
+                'customer_id'      => $customer->id,
+                'shipment_id'      => $shipmentId,
+                'transaction_type' => 'payment',
+                'method'           => 'bank_transfer',
+                'amount'           => 553000,
+                'status'           => 'pending',
+            ])
+            ->assertCreated();
+
+        // Khi chưa xác nhận thu tiền -> collected_at & collector_name phải để trống (null).
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/dispatch-context")
+            ->assertOk()
+            ->assertJsonPath('data.customer.name', 'Chè Nhỏ')
+            ->assertJsonPath('data.order.id', $orderId)
+            ->assertJsonPath('data.summary.total_remaining_qty', 600)
+            ->assertJsonPath('data.summary.total_remaining_product_value', 690000)
+            ->assertJsonPath('data.summary.total_service_fee', 170000)
+            ->assertJsonPath('data.items.0.unit_price', 1150)
+            ->assertJsonPath('data.items.0.service_fee_per_unit', 170)
+            ->assertJsonPath('data.items.0.remaining_service_fee', 102000)
+            ->assertJsonCount(1, 'data.dispatch_receipts')
+            ->assertJsonPath('data.dispatch_receipts.0.shipment_id', $shipmentId)
+            ->assertJsonPath('data.dispatch_receipts.0.payment_code', $payRes->json('data.payment_code'))
+            ->assertJsonPath('data.dispatch_receipts.0.payment_status', 'pending')
+            ->assertJsonPath('data.dispatch_receipts.0.collected_at', null)
+            ->assertJsonPath('data.dispatch_receipts.0.collector_name', null)
+            ->assertJsonPath('data.dispatch_receipts.0.product_amount', 460000)
+            ->assertJsonPath('data.dispatch_receipts.0.service_fee', 68000)
+            ->assertJsonPath('data.dispatch_receipts.0.shipping_fee', 25000)
+            ->assertJsonPath('data.dispatch_receipts.0.total_amount', 553000);
+
+        // Khi người dùng xác nhận thu tiền -> hiện tên người thu & ngày thu.
+        $paymentId = (int) $payRes->json('data.id');
+        $this->actingAs($manager, 'sanctum')
+            ->patchJson("/api/v1/admin/payment/payments/{$paymentId}/status", [
+                'status' => 'confirmed',
+            ])
+            ->assertOk();
+
+        $confirmedRes = $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/dispatch-context")
+            ->assertOk()
+            ->assertJsonPath('data.dispatch_receipts.0.payment_status', 'confirmed')
+            ->assertJsonPath('data.dispatch_receipts.0.collector_name', $manager->name)
+            ->assertJsonPath('data.dispatch_receipts.0.dispatcher_name', $manager->name)
+            ->assertJsonPath('data.dispatch_receipts.0.discount_amount', 0)
+            ->assertJsonPath('data.dispatch_receipts.0.adjustment_amount', 0);
+
+        $this->assertNotNull($confirmedRes->json('data.dispatch_receipts.0.collected_at'));
+        $this->assertNotNull($confirmedRes->json('data.dispatch_receipts.0.dispatched_at'));
+    }
 }

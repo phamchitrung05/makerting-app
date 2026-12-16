@@ -14,7 +14,7 @@ use Modules\Shipping\Models\Shipment;
  * =====================================================================
  *
  * Cho phép AI Agent tra cứu các đợt xuất kho ký gửi và giao hàng theo mã
- * phiếu (`SHP-...`), mã vận đơn (`tracking_code`), khách hàng, đơn hàng
+ * phiếu (`SHIP-...`), mã vận đơn (`tracking_code`), khách hàng, đơn hàng
  * hoặc lô kho ký gửi (`customer_stock_id`), kèm chi tiết dòng hàng `items`.
  *
  * CÁC HÀM/METHOD TRONG FILE:

@@ -4,8 +4,9 @@ namespace Modules\Shipping\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Modules\Core\Contracts\CodeSequenceServiceContract;
+use Modules\Core\Services\CodeSequenceService;
 use Modules\Customer\Models\Customer;
 use Modules\CustomerStock\Services\CustomerStockService;
 use Modules\Media\Contracts\MediaUsageServiceContract;
@@ -41,6 +42,7 @@ class ShippingService
     public function __construct(
         private readonly CustomerStockService $customerStockService,
         private readonly ShipmentItemResolver $itemResolver,
+        private readonly ?CodeSequenceServiceContract $sequenceService = null,
     ) {}
 
     /**
@@ -554,12 +556,12 @@ class ShippingService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Sinh mã phiếu giao hàng duy nhất dạng `SHP-YYYYMMDD-XXXX`.
+     * CHỨC NĂNG: Sinh mã phiếu giao hàng duy nhất dạng `SHIP-DDMMYY-001` qua bảng `code_sequences`.
      * =====================================================================
      *
      * INPUT: ?string $requestedCode.
      * OUTPUT: string.
-     * SIDE EFFECT: Không có.
+     * SIDE EFFECT: Cấp phát số thứ tự tăng dần theo ngày (`scope = 'shipment_code'`).
      * =====================================================================
      */
     private function resolveShipmentCode(?string $requestedCode): string
@@ -569,12 +571,65 @@ class ShippingService
             return $clean;
         }
 
-        $prefix = 'SHP-' . now()->format('Ymd') . '-';
+        $prefix = 'SHIP-' . now()->format('dmy') . '-';
+        $sequence = $this->resolveSequenceService();
+
+        if ($sequence !== null) {
+            do {
+                $candidate = $sequence->nextFormatted(
+                    scope: 'shipment_code',
+                    prefix: $prefix,
+                    padLength: 3,
+                    seedResolver: fn (): int => $this->maxDailySuffixForPrefix($prefix),
+                );
+            } while (Shipment::withTrashed()->where('shipment_code', $candidate)->exists());
+
+            return $candidate;
+        }
+
+        $nextSeq = $this->maxDailySuffixForPrefix($prefix) + 1;
         do {
-            $candidate = $prefix . strtoupper(Str::random(4));
+            $candidate = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
+            $nextSeq++;
         } while (Shipment::withTrashed()->where('shipment_code', $candidate)->exists());
 
         return $candidate;
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm số thứ tự lớn nhất hiện có trong ngày của tiền tố `SHIP-DDMMYY-` để seed sequence lần đầu.
+     */
+    private function maxDailySuffixForPrefix(string $prefix): int
+    {
+        $existingCodes = Shipment::withTrashed()
+            ->where('shipment_code', 'like', $prefix . '%')
+            ->pluck('shipment_code');
+
+        $maxSeq = 0;
+        foreach ($existingCodes as $code) {
+            $suffix = substr((string) $code, strlen($prefix));
+            if (ctype_digit($suffix)) {
+                $maxSeq = max($maxSeq, (int) $suffix);
+            }
+        }
+
+        return $maxSeq;
+    }
+
+    /**
+     * CHỨC NĂNG: Resolve `CodeSequenceServiceContract` từ container hoặc fallback `CodeSequenceService`.
+     */
+    private function resolveSequenceService(): ?CodeSequenceServiceContract
+    {
+        if ($this->sequenceService !== null) {
+            return $this->sequenceService;
+        }
+
+        if (app()->bound(CodeSequenceServiceContract::class)) {
+            return app(CodeSequenceServiceContract::class);
+        }
+
+        return class_exists(CodeSequenceService::class) ? new CodeSequenceService() : null;
     }
 
     /**

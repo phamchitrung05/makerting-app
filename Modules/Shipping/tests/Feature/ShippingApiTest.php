@@ -250,7 +250,10 @@ class ShippingApiTest extends TestCase
             ],
         ]);
 
+        $expectedCodePrefix = 'SHIP-' . now()->format('dmy') . '-';
+
         $res1->assertCreated()
+            ->assertJsonPath('data.shipment_code', $expectedCodePrefix . '001')
             ->assertJsonPath('data.is_stock_deducted', true)
             ->assertJsonPath('data.recipient_name', 'Kho Quận 7')
             ->assertJsonPath('data.recipient_phone', $customer->phone)
@@ -277,7 +280,9 @@ class ShippingApiTest extends TestCase
             ],
         ]);
 
-        $res2->assertCreated()->assertJsonPath('data.is_stock_deducted', false);
+        $res2->assertCreated()
+            ->assertJsonPath('data.shipment_code', $expectedCodePrefix . '002')
+            ->assertJsonPath('data.is_stock_deducted', false);
         $shipment2Id = (int) $res2->json('data.id');
 
         $stock->refresh();

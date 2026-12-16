@@ -5,16 +5,15 @@
 
   Hiển thị KPI thực thu ròng (`net_collected`), tổng thu đã xác nhận, tổng hoàn
   tiền, số tiền đang chờ đối soát, thanh lọc theo từ khóa / loại thu-hoàn / phương
-  thức / trạng thái và cho phép tạo/sửa/xác nhận/xóa phiếu thu chi trực tiếp.
+  thức / trạng thái và bảng dữ liệu phân trang server-side.
 
   CÁC HÀM/COMPUTED TRONG FILE:
   - loadList(): gọi `store.fetchPayments()` kèm `AbortController`.
-  - openCreate() / openEdit(item) / openStatusDialog(item) / openDeleteDialog(item).
-  - confirmDelete() / handleFilterChange().
+  - handleFilterChange(): đưa về trang 1 khi thay đổi bộ lọc.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Route `/admin/payment/payments/list`.
-  - OUTPUT: Danh sách giao dịch thanh toán và thao tác đối soát trực tiếp.
+  - OUTPUT: Danh sách giao dịch thanh toán.
   =====================================================================
 -->
 <script setup>
@@ -23,9 +22,6 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
-import PaymentConfirmDialog from '../components/dialogs/PaymentConfirmDialog.vue'
-import PaymentFormDialog from '../components/dialogs/PaymentFormDialog.vue'
-import PaymentStatusDialog from '../components/dialogs/PaymentStatusDialog.vue'
 import {
   PAYMENT_METHOD_META,
   PAYMENT_STATUS_META,
@@ -49,12 +45,6 @@ const tableOptions = ref({
   sortBy: [{ key: 'id', order: 'desc' }],
 })
 
-const formDialog = shallowRef(false)
-const statusDialog = shallowRef(false)
-const deleteDialog = shallowRef(false)
-const targetPayment = ref(null)
-const actionBusy = shallowRef(false)
-
 let listController = null
 let searchDebounceTimer = null
 
@@ -65,7 +55,6 @@ const headers = [
   { title: 'Số tiền', key: 'amount', align: 'end' },
   { title: 'Trạng thái', key: 'status' },
   { title: 'Ngày thu', key: 'paid_at' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
 ]
 
 const kpiCards = computed(() => [
@@ -150,93 +139,6 @@ async function loadList() {
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Mở modal ghi nhận giao dịch thanh toán mới.
- * =====================================================================
- *
- * INPUT: Không có.
- * OUTPUT: void.
- * SIDE EFFECT: Reset `targetPayment` và bật `formDialog`.
- * =====================================================================
- */
-function openCreate() {
-  targetPayment.value = null
-  formDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở modal chỉnh sửa thông tin / bill của một giao dịch.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetPayment` và bật `formDialog`.
- * =====================================================================
- */
-function openEdit(item) {
-  targetPayment.value = item
-  formDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở dialog đối soát trạng thái (`pending`/`confirmed`/`cancelled`).
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetPayment` và bật `statusDialog`.
- * =====================================================================
- */
-function openStatusDialog(item) {
-  targetPayment.value = item
-  statusDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở hộp thoại xác nhận xóa giao dịch thanh toán.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetPayment` và bật `deleteDialog`.
- * =====================================================================
- */
-function openDeleteDialog(item) {
-  targetPayment.value = item
-  deleteDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Thực hiện xóa mềm giao dịch và nạp lại danh sách + KPI.
- * =====================================================================
- *
- * INPUT: Không có.
- * OUTPUT: Promise<void>.
- * SIDE EFFECT: Gọi `store.deletePayment()`, thông báo snackbar và reload danh sách.
- * =====================================================================
- */
-async function confirmDelete() {
-  if (!targetPayment.value?.id)
-    return
-
-  actionBusy.value = true
-  try {
-    await store.deletePayment(targetPayment.value.id)
-    snackbar.success(`Đã xóa giao dịch ${targetPayment.value.payment_code}`)
-    deleteDialog.value = false
-    await loadList()
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  } finally {
-    actionBusy.value = false
-  }
-}
-
-/**
- * =====================================================================
  * CHỨC NĂNG: Đưa về trang 1 khi thay đổi điều kiện lọc.
  * =====================================================================
  *
@@ -284,19 +186,8 @@ onBeforeUnmount(() => {
           Thanh toán & Đối soát công nợ
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Theo dõi thu tiền đặt cọc, thu theo từng đợt giao COD, hoàn tiền và tự động cập nhật công nợ Đơn hàng
+          Theo dõi và đối soát các giao dịch thu tiền, hoàn tiền phát sinh tự động từ Đơn hàng
         </div>
-      </div>
-
-      <div class="d-flex gap-3 align-center">
-        <VBtn
-          variant="flat"
-          color="primary"
-          prepend-icon="tabler-plus"
-          @click="openCreate"
-        >
-          Ghi nhận thanh toán
-        </VBtn>
       </div>
     </div>
 
@@ -501,57 +392,7 @@ onBeforeUnmount(() => {
             {{ formatDateTime(item.paid_at || item.created_at) }}
           </div>
         </template>
-
-        <template #item.actions="{ item }">
-          <div class="d-flex justify-end gap-1">
-            <IconBtn
-              size="small"
-              color="info"
-              title="Đối soát trạng thái"
-              @click="openStatusDialog(item)"
-            >
-              <VIcon icon="tabler-check" />
-            </IconBtn>
-
-            <IconBtn
-              size="small"
-              color="default"
-              title="Xem & Sửa giao dịch"
-              @click="openEdit(item)"
-            >
-              <VIcon icon="tabler-edit" />
-            </IconBtn>
-
-            <IconBtn
-              size="small"
-              color="error"
-              title="Xóa giao dịch"
-              @click="openDeleteDialog(item)"
-            >
-              <VIcon icon="tabler-trash" />
-            </IconBtn>
-          </div>
-        </template>
       </VDataTableServer>
     </VCard>
-
-    <PaymentFormDialog
-      v-model="formDialog"
-      :payment="targetPayment"
-      @saved="loadList"
-    />
-
-    <PaymentStatusDialog
-      v-model="statusDialog"
-      :payment="targetPayment"
-      @updated="loadList"
-    />
-
-    <PaymentConfirmDialog
-      v-model="deleteDialog"
-      :payment="targetPayment"
-      :loading="actionBusy"
-      @confirm="confirmDelete"
-    />
   </div>
 </template>

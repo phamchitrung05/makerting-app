@@ -13,6 +13,7 @@
   - resetFilters(): đặt lại toàn bộ bộ lọc về mặc định.
   - goDetail(item): chuyển sang màn hình chi tiết sổ cái lô ký gửi.
   - openAdjustDialog(item): mở dialog kiểm kê điều chỉnh số lượng.
+  - openDispatchDialog(item): mở dialog Xuất hàng cho khách.
   - watcher searchQuery / statusFilter / onlyAvailable: tự động nạp lại trang 1.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -28,6 +29,7 @@ import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
 import CustomerStockAdjustDialog from '../components/dialogs/CustomerStockAdjustDialog.vue'
+import CustomerStockDispatchDialog from '../components/dialogs/CustomerStockDispatchDialog.vue'
 import {
   CUSTOMER_STOCK_STATUS_META,
   formatStockNumber,
@@ -53,6 +55,8 @@ const tableOptions = ref({
 
 const adjustDialog = shallowRef(false)
 const targetStock = ref(null)
+const dispatchDialog = shallowRef(false)
+const targetDispatchStock = ref(null)
 
 let listController = null
 let searchDebounceTimer = null
@@ -216,6 +220,21 @@ function goDetail(item) {
 function openAdjustDialog(item) {
   targetStock.value = item
   adjustDialog.value = true
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Mở dialog Xuất hàng cho khách cho lô ký gửi được chọn.
+ * =====================================================================
+ *
+ * INPUT: item (Object).
+ * OUTPUT: void.
+ * SIDE EFFECT: Gán `targetDispatchStock` và bật `dispatchDialog`.
+ * =====================================================================
+ */
+function openDispatchDialog(item) {
+  targetDispatchStock.value = item
+  dispatchDialog.value = true
 }
 
 watch(searchQuery, () => {
@@ -471,10 +490,20 @@ onBeforeUnmount(() => {
           <div class="d-flex justify-end gap-1">
             <VBtn
               v-if="item.status !== 'cancelled'"
+              icon="tabler-truck-delivery"
+              size="small"
+              variant="text"
+              color="primary"
+              title="Xuất hàng cho khách"
+              @click="openDispatchDialog(item)"
+            />
+            <VBtn
+              v-if="item.status !== 'cancelled'"
               icon="tabler-adjustments"
               size="small"
               variant="text"
               color="warning"
+              title="Kiểm kê điều chỉnh"
               @click="openAdjustDialog(item)"
             />
             <VBtn
@@ -482,6 +511,7 @@ onBeforeUnmount(() => {
               size="small"
               variant="text"
               color="primary"
+              title="Xem chi tiết sổ cái"
               @click="goDetail(item)"
             />
           </div>
@@ -499,6 +529,12 @@ onBeforeUnmount(() => {
       v-model="adjustDialog"
       :stock="targetStock"
       @adjusted="loadStocks"
+    />
+
+    <CustomerStockDispatchDialog
+      v-model="dispatchDialog"
+      :stock="targetDispatchStock"
+      @dispatched="loadStocks"
     />
   </div>
 </template>

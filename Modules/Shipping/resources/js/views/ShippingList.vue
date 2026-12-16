@@ -4,28 +4,24 @@
   =====================================================================
 
   Hiển thị KPI tổng quan (Tổng phiếu, Đã xuất/Đang giao, Đã giao khách, Hoàn/Hủy,
-  Tổng cước phí), thanh lọc tìm kiếm + loại phiếu + hình thức giao + trạng thái,
-  bảng dữ liệu phân trang server-side và thao tác nhanh chuyển trạng thái / xóa.
+  Tổng cước phí), thanh lọc tìm kiếm + loại phiếu + hình thức giao + trạng thái
+  và bảng dữ liệu phân trang server-side.
 
   CÁC HÀM/COMPUTED TRONG FILE:
   - loadList(): gọi `store.fetchShipments()` với AbortController chống race.
-  - openStatusDialog(item) / openDeleteDialog(item) / confirmDelete().
-  - goToCreate() / goToEdit(item).
+  - handleFilterChange(): đưa về trang 1 khi thay đổi bộ lọc.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Route `/admin/shipping/shipments/list`.
-  - OUTPUT: Danh sách phiếu giao và điều hướng sang Create/Edit.
+  - OUTPUT: Danh sách phiếu giao hàng & xuất kho.
   =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
-import ShippingConfirmDialog from '../components/dialogs/ShippingConfirmDialog.vue'
-import ShippingStatusDialog from '../components/dialogs/ShippingStatusDialog.vue'
 import {
   SHIPMENT_STATUS_META,
   SHIPMENT_TYPE_META,
@@ -35,7 +31,6 @@ import {
 } from '../data/shippingStaticData'
 import { useShippingStore } from '../stores/shipping'
 
-const router = useRouter()
 const snackbar = useSnackbar()
 const store = useShippingStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
@@ -51,11 +46,6 @@ const tableOptions = ref({
   sortBy: [{ key: 'id', order: 'desc' }],
 })
 
-const statusDialog = shallowRef(false)
-const deleteDialog = shallowRef(false)
-const targetShipment = ref(null)
-const actionBusy = shallowRef(false)
-
 let listController = null
 let searchDebounceTimer = null
 
@@ -66,7 +56,6 @@ const headers = [
   { title: 'Vận chuyển & Cước', key: 'shipping_fee' },
   { title: 'Trạng thái', key: 'status' },
   { title: 'Ngày tạo', key: 'created_at' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
 ]
 
 const kpiCards = computed(() => [
@@ -151,91 +140,6 @@ async function loadList() {
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Điều hướng sang trang tạo mới phiếu xuất / giao hàng.
- * =====================================================================
- *
- * INPUT: Không có.
- * OUTPUT: void.
- * SIDE EFFECT: Chuyển route sang `admin-shipping-shipments-create`.
- * =====================================================================
- */
-function goToCreate() {
-  router.push({ name: 'admin-shipping-shipments-create' })
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Điều hướng sang trang chi tiết / chỉnh sửa một phiếu giao.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Chuyển route sang `admin-shipping-shipments-edit-id`.
- * =====================================================================
- */
-function goToEdit(item) {
-  router.push({ name: 'admin-shipping-shipments-edit-id', params: { id: item.id } })
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở dialog chuyển nhanh trạng thái cho phiếu giao.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetShipment` và bật `statusDialog`.
- * =====================================================================
- */
-function openStatusDialog(item) {
-  targetShipment.value = item
-  statusDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở hộp thoại xác nhận xóa mềm phiếu giao.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetShipment` và bật `deleteDialog`.
- * =====================================================================
- */
-function openDeleteDialog(item) {
-  targetShipment.value = item
-  deleteDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Thực hiện xóa mềm phiếu giao và nạp lại bảng + KPI.
- * =====================================================================
- *
- * INPUT: Không có.
- * OUTPUT: Promise<void>.
- * SIDE EFFECT: Gọi `store.deleteShipment()`, hiển thị snackbar và reload danh sách.
- * =====================================================================
- */
-async function confirmDelete() {
-  if (!targetShipment.value?.id)
-    return
-
-  actionBusy.value = true
-  try {
-    await store.deleteShipment(targetShipment.value.id)
-    snackbar.success(`Đã xóa phiếu giao ${targetShipment.value.shipment_code}`)
-    deleteDialog.value = false
-    await loadList()
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  } finally {
-    actionBusy.value = false
-  }
-}
-
-/**
- * =====================================================================
  * CHỨC NĂNG: Đặt lại về trang 1 khi thay đổi điều kiện lọc.
  * =====================================================================
  *
@@ -283,19 +187,8 @@ onBeforeUnmount(() => {
           Vận chuyển & Xuất kho theo đợt
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Quản lý các chuyến xuất hàng từ Kho ký gửi (trừ tồn tự động) và giao đơn lấy 1 lần
+          Theo dõi các chuyến xuất hàng từ Kho ký gửi và giao đơn lấy 1 lần (phiếu được tạo tự động từ Đơn hàng hoặc Kho ký gửi)
         </div>
-      </div>
-
-      <div class="d-flex gap-3 align-center">
-        <VBtn
-          variant="flat"
-          color="primary"
-          prepend-icon="tabler-plus"
-          @click="goToCreate"
-        >
-          Tạo phiếu xuất / giao
-        </VBtn>
       </div>
     </div>
 
@@ -341,7 +234,7 @@ onBeforeUnmount(() => {
           >
             <AppTextField
               v-model="searchQuery"
-              placeholder="Tìm mã phiếu SHP, vận đơn, người nhận, SĐT..."
+              placeholder="Tìm mã phiếu SHIP, vận đơn, người nhận, SĐT..."
               prepend-inner-icon="tabler-search"
               clearable
             />
@@ -403,12 +296,9 @@ onBeforeUnmount(() => {
       >
         <template #item.shipment_code="{ item }">
           <div class="d-flex flex-column py-2">
-            <RouterLink
-              :to="{ name: 'admin-shipping-shipments-edit-id', params: { id: item.id } }"
-              class="font-weight-bold text-primary text-decoration-none"
-            >
+            <span class="font-weight-bold text-primary">
               {{ item.shipment_code }}
-            </RouterLink>
+            </span>
             <div class="mt-1">
               <VChip
                 size="x-small"
@@ -518,52 +408,7 @@ onBeforeUnmount(() => {
             {{ formatDateTime(item.created_at) }}
           </div>
         </template>
-
-        <template #item.actions="{ item }">
-          <div class="d-flex justify-end gap-1">
-            <IconBtn
-              size="small"
-              color="primary"
-              title="Đổi trạng thái nhanh"
-              @click="openStatusDialog(item)"
-            >
-              <VIcon icon="tabler-transfer" />
-            </IconBtn>
-
-            <IconBtn
-              size="small"
-              color="default"
-              title="Xem & Sửa phiếu"
-              @click="goToEdit(item)"
-            >
-              <VIcon icon="tabler-edit" />
-            </IconBtn>
-
-            <IconBtn
-              size="small"
-              color="error"
-              title="Xóa phiếu"
-              @click="openDeleteDialog(item)"
-            >
-              <VIcon icon="tabler-trash" />
-            </IconBtn>
-          </div>
-        </template>
       </VDataTableServer>
     </VCard>
-
-    <ShippingStatusDialog
-      v-model="statusDialog"
-      :shipment="targetShipment"
-      :status-options="store.options.statuses"
-      @updated="loadList"
-    />
-
-    <ShippingConfirmDialog
-      v-model="deleteDialog"
-      :shipment="targetShipment"
-      :loading="actionBusy"
-      @confirm="confirmDelete"
-    />
   </div>
 </template>
