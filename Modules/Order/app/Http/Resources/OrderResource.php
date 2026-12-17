@@ -5,9 +5,11 @@ namespace Modules\Order\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
+use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
@@ -101,6 +103,22 @@ class OrderResource extends JsonResource
             ? $this->customer
             : $this->customer()->first();
 
+        $shippingMethodCode = (string) ($this->shipping_method ?: 'express');
+        $shippingMethodName = $this->resource->resolvedShippingMethodName;
+        if (
+            $shippingMethodName === null
+            && interface_exists(ShippingDirectoryContract::class)
+            && app()->bound(ShippingDirectoryContract::class)
+        ) {
+            /** @var ShippingDirectoryContract $shippingDirectory */
+            $shippingDirectory = app(ShippingDirectoryContract::class);
+            $methodSnap = $shippingDirectory->resolveMethodSnapshot(
+                $this->shipping_method_id ? (int) $this->shipping_method_id : null,
+                $shippingMethodCode,
+            );
+            $shippingMethodName = $methodSnap['name'] ?? null;
+        }
+
         return [
             'id'                   => (int) $this->id,
             'order_code'           => $this->order_code,
@@ -140,7 +158,13 @@ class OrderResource extends JsonResource
             'delivery_status'        => $deliverySummary['status'],
             'delivery_status_label'  => $deliverySummary['label'],
             'delivery_status_color'  => $deliverySummary['color'],
-            'shipping_method'        => $this->shipping_method ?: 'express',
+            'shipping_method'        => $shippingMethodCode,
+            'shipping_method_id'     => $this->shipping_method_id ? (int) $this->shipping_method_id : null,
+            'shipping_method_name'   => $shippingMethodName,
+            'shipping_driver_id'     => $this->shipping_driver_id ? (int) $this->shipping_driver_id : null,
+            'driver_name'            => $this->driver_name,
+            'driver_phone'           => $this->driver_phone,
+            'driver_vehicle_plate'   => $this->driver_vehicle_plate,
             'shipping_tracking_code' => $this->shipping_tracking_code,
             'subtotal'             => (float) $this->subtotal,
             'discount_amount'      => (float) $this->discount_amount,
@@ -173,21 +197,19 @@ class OrderResource extends JsonResource
      */
     private function resolveDeliverySummary(OrderStatus $statusEnum, bool $consignmentLocked, bool $consignmentDispatched): array
     {
-        /** @var Collection<int, mixed> $activeShipments */
-        $activeShipments = collect();
+        /** @var Collection<int, string> $statuses */
+        $statuses = collect();
 
-        if (class_exists(\Modules\Shipping\Models\Shipment::class)) {
-            $shipments = $this->resource->relationLoaded('shipments')
-                ? $this->shipments
-                : $this->shipments()->get(['id', 'order_id', 'status']);
-
-            $activeShipments = $shipments->filter(
-                static fn ($s): bool => (string) ($s->status ?? '') !== 'cancelled',
-            )->values();
+        if (is_array($this->resource->resolvedShipmentStatuses)) {
+            $statuses = collect($this->resource->resolvedShipmentStatuses)->map(static fn ($v): string => (string) $v);
+        } elseif (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
+            /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
+            $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
+            $grouped = $deliveryWorkflow->activeShipmentStatusesByOrderIds([(int) $this->id]);
+            $statuses = collect($grouped[(int) $this->id] ?? [])->map(static fn ($v): string => (string) $v);
         }
 
-        if ($activeShipments->isNotEmpty()) {
-            $statuses = $activeShipments->pluck('status')->map(static fn ($v): string => (string) $v);
+        if ($statuses->isNotEmpty()) {
 
             if ($statuses->contains('shipping')) {
                 return ['status' => 'shipping', 'label' => 'Đang vận chuyển', 'color' => 'info'];

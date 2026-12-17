@@ -126,9 +126,17 @@ class SalesConsultantPreset implements AgentPresetContract
             'type'                 => 'object',
             'additionalProperties' => false,
             'properties'           => [
+                'should_reply'  => [
+                    'type'        => 'boolean',
+                    'description' => 'true nếu cần gửi câu trả lời cho khách hàng; false nếu nên chủ động im lặng (khách chỉ nhắn xác nhận/cảm ơn/sticker kết thúc không có yêu cầu mới, hoặc nội dung sắp nói lặp lại ý vừa nhắn trước đó).',
+                ],
+                'silence_reason' => [
+                    'type'        => 'string',
+                    'description' => 'Lý do ngắn gọn bằng tiếng Việt khi đặt should_reply = false (để ghi log/trace). Để chuỗi rỗng "" khi should_reply = true.',
+                ],
                 'reply_text'    => [
                     'type'        => 'string',
-                    'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA; câu ngắn/1 ý giữ gọn 1 đoạn, chỉ tách bằng dòng trống \\n\\n thành tối đa 2–3 đoạn 1–2 câu khi có nhiều ý tách biệt rõ rệt). Để chuỗi rỗng "" khi ở chế độ chỉ phân tích (analysis_only).',
+                    'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA; câu ngắn/1 ý giữ gọn 1 đoạn, chỉ tách bằng dòng trống \\n\\n thành tối đa 2–3 đoạn 1–2 câu khi có nhiều ý tách biệt rõ rệt). Bắt buộc để chuỗi rỗng "" khi should_reply = false hoặc ở chế độ chỉ phân tích (analysis_only).',
                 ],
                 'summary'       => [
                     'type'        => 'string',
@@ -187,7 +195,7 @@ class SalesConsultantPreset implements AgentPresetContract
                     ],
                 ],
             ],
-            'required'             => ['reply_text', 'summary', 'stage_updates', 'next_actions'],
+            'required'             => ['should_reply', 'silence_reason', 'reply_text', 'summary', 'stage_updates', 'next_actions'],
         ];
     }
 
@@ -224,8 +232,9 @@ NGUYÊN TẮC THỰC THI:
    - Sinh 2-3 `next_actions` cụ thể bám trực tiếp vào chặng đang dở dang/ưu tiên tiếp theo, gắn đúng `stage_key`, `category` (`sales`|`crm`|`ops`) và `priority` (`high`|`normal`).
 
 5. ĐẦU RA JSON CẤU TRÚC:
-   - Luôn trả về đúng JSON khớp `output_schema_json` gồm `reply_text`, `summary`, `stage_updates`, `next_actions`.
-   - `reply_text` phải là lời nhắn tự nhiên bằng tiếng Việt gửi khách (KHÔNG kèm giải thích kỹ thuật, KHÔNG bịa số liệu/link ảnh). Riêng khi prompt yêu cầu chế độ `analysis_only`, trả `reply_text: ""`.
+   - Luôn trả về đúng JSON khớp `output_schema_json` gồm `should_reply`, `silence_reason`, `reply_text`, `summary`, `stage_updates`, `next_actions`.
+   - `reply_text` phải là lời nhắn tự nhiên bằng tiếng Việt gửi khách (KHÔNG kèm giải thích kỹ thuật, KHÔNG bịa số liệu/link ảnh). Khi quyết định im lặng kết thúc lượt (`should_reply: false`) hoặc khi prompt yêu cầu chế độ `analysis_only`, trả `reply_text: ""`.
+   - Khi `should_reply: false`, ghi ngắn gọn lý do vào `silence_reason`; ngược lại để `silence_reason: ""`.
 PROMPT;
     }
 }

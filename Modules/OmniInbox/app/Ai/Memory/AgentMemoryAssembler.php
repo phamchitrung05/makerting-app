@@ -70,12 +70,13 @@ class AgentMemoryAssembler
         array $windowBundle,
         bool $analysisOnly = false,
         ?WritingProfileSnapshotDto $writingSnapshot = null,
+        bool $forceDraftOnly = false,
     ): string {
         $sections = [
             $this->customerProfileMemory->formatSection($channel, $conversation),
         ];
 
-        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly);
+        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly, $forceDraftOnly);
         $ruleAssembler = $this->ruleAssembler ?? app(AgentRuleAssembler::class);
         $rulesSection = $ruleAssembler->formatSection($ruleContext);
         $includeMessageIds = in_array('reply_quote', $ruleAssembler->activeRuleKeys($ruleContext), true);
@@ -105,6 +106,7 @@ class AgentMemoryAssembler
         InboxConversation $conversation,
         array $windowBundle,
         bool $analysisOnly,
+        bool $forceDraftOnly = false,
     ): AgentRuleContextDto {
         $isGroup = $conversation->thread_type === 'group';
         $isFirstOutboundReply = ! $analysisOnly && ! $conversation->messages()
@@ -127,6 +129,7 @@ class AgentMemoryAssembler
             isGroup: $isGroup,
             isFirstOutboundReply: $isFirstOutboundReply,
             latestSenderRole: $latestSenderRole,
+            forceDraftOnly: $forceDraftOnly,
         );
     }
 
@@ -194,15 +197,16 @@ class AgentMemoryAssembler
     {
         if ($analysisOnly) {
             return "## YÊU CẦU (CHẾ ĐỘ CHỈ PHÂN TÍCH — analysis_only)\n"
-                . "Chỉ phân tích hội thoại cho AI Assistant và tuân thủ các quy tắc ở mục 2, KHÔNG soạn tin gửi khách (`reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.\n"
+                . "Chỉ phân tích hội thoại cho AI Assistant và tuân thủ các quy tắc ở mục 2, KHÔNG soạn tin gửi khách (`should_reply` đặt là `false`, `silence_reason` đặt là `\"analysis_only\"`, `reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.\n"
                 . "- `summary`: tóm tắt cô đọng 2-4 câu phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]` (nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại và ghi rõ chưa có tin mới).\n"
                 . "- `stage_updates`: đánh giá đúng 3 chặng (`collect_customer_info`, `consult_and_close`, `after_sales_care`).\n"
                 . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng đang cần hoàn thành tiếp theo.";
         }
 
         return "## YÊU CẦU\n"
-            . "Hãy tuân thủ toàn bộ quy tắc hành vi ở mục 2 và trả về JSON chuẩn theo schema gồm `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
-            . "- `reply_text`: soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
+            . "Hãy tuân thủ toàn bộ quy tắc hành vi ở mục 2 và trả về JSON chuẩn theo schema gồm `should_reply`, `silence_reason`, `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
+            . "- `should_reply` & `silence_reason`: kiểm tra kỹ `Quy tắc Kết thúc hội thoại & Chống lặp`. Nếu khách chỉ xác nhận/cảm ơn/gửi sticker kết thúc không có yêu cầu mới hoặc câu định nói bị lặp lại ý vừa nhắn → đặt `should_reply: false`, ghi lý do ngắn vào `silence_reason` và đặt `reply_text: \"\"`. Ngược lại đặt `should_reply: true` và `silence_reason: \"\"`.\n"
+            . "- `reply_text`: khi `should_reply = true`, soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
             . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
             . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
             . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng còn thiếu trong Bộ sườn 3 chặng.";

@@ -30,6 +30,11 @@ function createInitialFormState() {
     customer_id: null,
     order_id: null,
     shipping_method: 'local_courier',
+    shipping_method_id: null,
+    shipping_driver_id: null,
+    driver_name: '',
+    driver_phone: '',
+    driver_vehicle_plate: '',
     carrier_name: '',
     tracking_code: '',
     recipient_name: '',
@@ -271,6 +276,17 @@ export function useShippingForm(props, emit) {
 
     if (!isConsignment.value && !isStockLocked.value && Array.isArray(order.items) && order.items.length)
       form.value.items = order.items.map(item => mapOrderItemRow(item, order.id))
+
+    if (order.shipping_method)
+      form.value.shipping_method = order.shipping_method
+    if (order.shipping_method_id)
+      form.value.shipping_method_id = order.shipping_method_id
+    if (order.shipping_driver_id) {
+      form.value.shipping_driver_id = order.shipping_driver_id
+      form.value.driver_name = order.driver_name || ''
+      form.value.driver_phone = order.driver_phone || ''
+      form.value.driver_vehicle_plate = order.driver_vehicle_plate || ''
+    }
   }
 
   function removeItem(idx) {
@@ -298,6 +314,11 @@ export function useShippingForm(props, emit) {
       customer_id: d.customer_id || null,
       order_id: d.order_id || null,
       shipping_method: d.shipping_method || 'local_courier',
+      shipping_method_id: d.shipping_method_id || null,
+      shipping_driver_id: d.shipping_driver_id || null,
+      driver_name: d.driver_name || '',
+      driver_phone: d.driver_phone || '',
+      driver_vehicle_plate: d.driver_vehicle_plate || '',
       carrier_name: d.carrier_name || '',
       tracking_code: d.tracking_code || '',
       recipient_name: d.recipient_name || '',
@@ -328,6 +349,16 @@ export function useShippingForm(props, emit) {
       form.value.order_id = ctx.order.id
       if (!orderOptions.value.some(o => Number(o.id) === Number(ctx.order.id)))
         orderOptions.value.unshift(ctx.order)
+      if (ctx.order.shipping_method)
+        form.value.shipping_method = ctx.order.shipping_method
+      if (ctx.order.shipping_method_id)
+        form.value.shipping_method_id = ctx.order.shipping_method_id
+      if (ctx.order.shipping_driver_id) {
+        form.value.shipping_driver_id = ctx.order.shipping_driver_id
+        form.value.driver_name = ctx.order.driver_name || ''
+        form.value.driver_phone = ctx.order.driver_phone || ''
+        form.value.driver_vehicle_plate = ctx.order.driver_vehicle_plate || ''
+      }
     }
 
     const stocks = Array.isArray(ctx.available_stocks) ? ctx.available_stocks : []
@@ -374,6 +405,11 @@ export function useShippingForm(props, emit) {
       customer_id: form.value.customer_id || null,
       order_id: form.value.order_id || null,
       shipping_method: form.value.shipping_method,
+      shipping_method_id: form.value.shipping_method_id || null,
+      shipping_driver_id: form.value.shipping_driver_id || null,
+      driver_name: form.value.driver_name || null,
+      driver_phone: form.value.driver_phone || null,
+      driver_vehicle_plate: form.value.driver_vehicle_plate || null,
       carrier_name: form.value.carrier_name || null,
       tracking_code: form.value.tracking_code || null,
       recipient_name: form.value.recipient_name || null,

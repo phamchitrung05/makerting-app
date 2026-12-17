@@ -522,4 +522,90 @@ class ShippingApiTest extends TestCase
             ])
             ->assertStatus(403);
     }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra xuất kho ký gửi tự kế thừa phương thức + tài xế từ Order và giữ snapshot cũ khi đổi SĐT.
+     * =====================================================================
+     */
+    public function test_consignment_dispatch_inherits_order_driver_and_preserves_snapshot(): void
+    {
+        $admin = $this->createAdminUser();
+
+        $freightMethod = \Modules\Shipping\Models\ShippingMethodConfig::query()
+            ->where('code', ShippingMethod::Freight->value)
+            ->firstOrFail();
+        $methodId = (int) $freightMethod->id;
+
+        $driverId = (int) $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/shipping/drivers', [
+                'shipping_method_id' => $methodId,
+                'name'               => 'Chú Năm Xe Tải',
+                'phone'              => '0906111222',
+                'vehicle_plate'      => '77H-333.44',
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $customer = Customer::query()->create([
+            'name'      => 'Đại lý Miền Trung',
+            'phone'     => '0902222333',
+            'address'   => '12 Trần Phú',
+            'is_active' => true,
+        ]);
+
+        $product = Product::query()->create([
+            'name'      => 'Ly PP 500ml Nắp Cầu',
+            'slug'      => 'ly-pp-500-cau-' . uniqid(),
+            'sku'       => 'CAU500-' . uniqid(),
+            'price'     => 1500,
+            'stock_qty' => 20000,
+            'status'    => ProductStatus::Active->value,
+        ]);
+
+        $orderId = (int) $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id'        => $customer->id,
+                'order_type'         => OrderType::Consignment->value,
+                'status'             => OrderStatus::Completed->value,
+                'shipping_method_id' => $methodId,
+                'shipping_driver_id' => $driverId,
+                'items'              => [['product_id' => $product->id, 'quantity' => 500, 'unit_price' => 1500]],
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $stock = CustomerStock::query()->where('order_id', $orderId)->firstOrFail();
+
+        // Xuất kho ký gửi không truyền đè shipping_method hay shipping_driver_id -> kế thừa trọn vẹn từ Order
+        $shipRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/shipping/shipments', [
+                'shipment_type' => ShipmentType::ConsignmentDispatch->value,
+                'customer_id'   => $customer->id,
+                'status'        => ShipmentStatus::Dispatched->value,
+                'items'         => [['customer_stock_id' => $stock->id, 'quantity' => 250]],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.shipping_method', ShippingMethod::Freight->value)
+            ->assertJsonPath('data.shipping_method_id', $methodId)
+            ->assertJsonPath('data.shipping_method_label', $freightMethod->name)
+            ->assertJsonPath('data.shipping_driver_id', $driverId)
+            ->assertJsonPath('data.driver_name', 'Chú Năm Xe Tải')
+            ->assertJsonPath('data.driver_phone', '0906111222')
+            ->assertJsonPath('data.driver_vehicle_plate', '77H-333.44');
+
+        $shipmentId = (int) $shipRes->json('data.id');
+
+        // Đổi SĐT tài xế trong danh mục -> phiếu giao cũ vẫn giữ nguyên snapshot SĐT cũ '0906111222'
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/shipping/drivers/{$driverId}", [
+                'phone' => '0999888777',
+            ])
+            ->assertOk();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/shipping/shipments/{$shipmentId}")
+            ->assertOk()
+            ->assertJsonPath('data.driver_phone', '0906111222');
+    }
 }

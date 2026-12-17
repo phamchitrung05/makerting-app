@@ -20,8 +20,12 @@ use Modules\Order\Http\Controllers\OrderWorkflowController;
 
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->group(function () {
     Route::get('orders/options', [OrderController::class, 'options'])
-        ->middleware('permission:order.view')
+        ->middleware('permission:order.view|order.create|order.update')
         ->name('orders.options');
+
+    Route::get('orders/lookup-shipping', [OrderController::class, 'lookupShipping'])
+        ->middleware('permission:order.view|order.create|order.update')
+        ->name('orders.lookup-shipping');
 
     Route::get('orders/lookup-customers', [OrderController::class, 'lookupCustomers'])
         ->middleware('permission:order.view|order.create|order.update')

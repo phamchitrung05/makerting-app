@@ -39,6 +39,8 @@ const props = defineProps({
   paymentMethodItems: { type: Array, default: () => [] },
   sourceItems: { type: Array, default: () => [] },
   orderTypeItems: { type: Array, default: () => [] },
+  shippingMethodItems: { type: Array, default: () => [] },
+  shippingDriverItems: { type: Array, default: () => [] },
   paymentManaged: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
@@ -91,6 +93,12 @@ function hydrateFromInitial(data) {
   form.order_type = data.order_type || 'one_time'
   form.delivery_type = data.delivery_type || (form.order_type === 'consignment' ? 'multiple' : 'one_time')
   form.shipping_method = data.shipping_method || 'express'
+  form.shipping_method_id = data.shipping_method_id ?? null
+  form.shipping_method_name = data.shipping_method_name || ''
+  form.shipping_driver_id = data.shipping_driver_id ?? null
+  form.driver_name = data.driver_name || ''
+  form.driver_phone = data.driver_phone || ''
+  form.driver_vehicle_plate = data.driver_vehicle_plate || ''
   form.shipping_tracking_code = data.shipping_tracking_code || ''
   form.discount_amount = Number(data.discount_amount ?? 0)
   form.shipping_fee = Number(data.shipping_fee ?? 0)
@@ -180,6 +188,11 @@ function buildPayload() {
     order_type: form.order_type || 'one_time',
     delivery_type: form.order_type === 'consignment' ? 'multiple' : (form.delivery_type || 'one_time'),
     shipping_method: form.shipping_method || 'express',
+    shipping_method_id: form.shipping_method_id ? Number(form.shipping_method_id) : null,
+    shipping_driver_id: form.shipping_driver_id ? Number(form.shipping_driver_id) : null,
+    driver_name: String(form.driver_name || '').trim() || null,
+    driver_phone: String(form.driver_phone || '').trim() || null,
+    driver_vehicle_plate: String(form.driver_vehicle_plate || '').trim() || null,
     shipping_tracking_code: String(form.shipping_tracking_code || '').trim() || null,
     discount_amount: discount,
     shipping_fee: shipping,
@@ -261,6 +274,8 @@ defineExpose({ submit: handleSubmit })
           ref="rightTabsRef"
           v-model:form="form"
           :order-type-items="props.orderTypeItems"
+          :shipping-method-items="props.shippingMethodItems"
+          :shipping-driver-items="props.shippingDriverItems"
           :stock-locked="isStockLocked"
           :errors="props.errors"
           :disabled="props.saving"

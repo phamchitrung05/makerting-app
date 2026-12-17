@@ -5,9 +5,11 @@ namespace Modules\Order\Services;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -65,9 +67,11 @@ class OrderService
         $this->syncService = $syncService ?? new OrderSyncService($this->pricingService, $consignmentGuard);
     }
 
-    /** CHỨC NĂNG: Trả cấu hình dropdown trạng thái, thanh toán, nguồn đơn và đơn giá dịch vụ. */
+    /** CHỨC NĂNG: Trả cấu hình dropdown trạng thái, thanh toán, nguồn đơn, vận chuyển và đơn giá dịch vụ. */
     public function options(): array
     {
+        $shippingDirectory = $this->syncService->resolveShippingDirectory();
+
         return [
             'statuses'             => OrderStatus::options(),
             'payment_statuses'     => OrderPaymentStatus::options(),
@@ -75,6 +79,19 @@ class OrderService
             'sources'              => OrderSource::options(),
             'order_types'          => OrderType::options(),
             'service_fee_per_unit' => self::SERVICE_FEE_PER_UNIT,
+            'shipping_methods'     => $shippingDirectory?->methodOptions(true) ?? [],
+            'shipping_drivers'     => $shippingDirectory?->driverOptions(true) ?? [],
+        ];
+    }
+
+    /** CHỨC NĂNG: Tra cứu động danh mục phương thức vận chuyển & tài xế cho form Order. */
+    public function lookupShipping(?int $shippingMethodId = null): array
+    {
+        $shippingDirectory = $this->syncService->resolveShippingDirectory();
+
+        return [
+            'shipping_methods' => $shippingDirectory?->methodOptions(true) ?? [],
+            'shipping_drivers' => $shippingDirectory?->driverOptions(true, $shippingMethodId) ?? [],
         ];
     }
 
@@ -111,14 +128,49 @@ class OrderService
         if (class_exists(Customer::class)) {
             $relations[] = 'customer';
         }
-        if (class_exists(\Modules\Shipping\Models\Shipment::class)) {
-            $relations[] = 'shipments';
-        }
         if (class_exists(MediaAssetUsage::class)) {
             $relations[] = 'attachmentUsages.mediaAsset.media';
         }
 
         return $relations;
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp batch trạng thái phiếu giao & tên phương thức vận chuyển qua Contract (tránh N+1 & phụ thuộc ngược).
+     *
+     * @param  iterable<int, Order>  $orders
+     */
+    public function hydrateDeliveryContext(iterable $orders): void
+    {
+        $list = collect($orders)->filter(static fn ($row): bool => $row instanceof Order)->values();
+        if ($list->isEmpty()) {
+            return;
+        }
+
+        $statusesByOrderId = [];
+        if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
+            /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
+            $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
+            $statusesByOrderId = $deliveryWorkflow->activeShipmentStatusesByOrderIds(
+                $list->pluck('id')->map(static fn ($id): int => (int) $id)->all(),
+            );
+        }
+
+        $methodLabels = ['by_id' => [], 'by_code' => []];
+        if (interface_exists(ShippingDirectoryContract::class) && app()->bound(ShippingDirectoryContract::class)) {
+            /** @var ShippingDirectoryContract $directory */
+            $directory = app(ShippingDirectoryContract::class);
+            $methodLabels = $directory->methodLabels();
+        }
+
+        foreach ($list as $order) {
+            $order->resolvedShipmentStatuses = $statusesByOrderId[(int) $order->id] ?? [];
+
+            $methodId = $order->shipping_method_id ? (int) $order->shipping_method_id : null;
+            $methodCode = (string) ($order->shipping_method ?: 'express');
+            $order->resolvedShippingMethodName = ($methodId !== null ? ($methodLabels['by_id'][$methodId] ?? null) : null)
+                ?? ($methodLabels['by_code'][$methodCode] ?? null);
+        }
     }
 
     /**
@@ -142,33 +194,34 @@ class OrderService
             $paymentStatus = (string) ($data['payment_status'] ?? OrderPaymentStatus::Unpaid->value);
             $orderType = (string) ($data['order_type'] ?? OrderType::OneTime->value);
 
-            $attributes = [
-                'order_code'             => $this->pricingService->resolveOrderCode($data['order_code'] ?? null),
-                'customer_id'            => $this->syncService->resolveOrCreateCustomerId($data),
-                'conversation_id'        => ! empty($data['conversation_id']) ? (int) $data['conversation_id'] : null,
-                'status'                 => $status,
-                'payment_status'         => $paymentStatus,
-                'payment_method'         => $this->syncService->nullableTrim($data['payment_method'] ?? null),
-                'source'                 => (string) ($data['source'] ?? OrderSource::Admin->value),
-                'order_type'             => $orderType,
-                'delivery_type'          => $this->syncService->nullableTrim($data['delivery_type'] ?? null) ?? ($orderType === OrderType::Consignment->value ? 'multiple' : 'one_time'),
-                'shipping_method'        => $this->syncService->nullableTrim($data['shipping_method'] ?? null) ?? 'express',
-                'shipping_tracking_code' => $this->syncService->nullableTrim($data['shipping_tracking_code'] ?? null),
-                'subtotal'               => $subtotal,
-                'discount_amount'        => $discount,
-                'shipping_fee'           => $shipping,
-                'service_fee'            => $serviceFee,
-                'total_amount'           => $total,
-                'paid_amount'            => $this->pricingService->resolvePaidAmount($data, $paymentStatus, $total),
-                'expected_delivery_at'   => ! empty($data['expected_delivery_at']) ? Carbon::parse((string) $data['expected_delivery_at']) : null,
-                'cancel_reason'          => $this->syncService->nullableTrim($data['cancel_reason'] ?? null),
-                'note'                   => $this->syncService->nullableTrim($data['note'] ?? null),
-                'internal_note'          => $this->syncService->nullableTrim($data['internal_note'] ?? null),
-                'created_by'             => $userId,
-                'updated_by'             => $userId,
-            ];
-
-            $attributes = array_merge($attributes, $this->syncService->resolveLifecycleTimestamps(null, $status));
+            $attributes = array_merge(
+                [
+                    'order_code'             => $this->pricingService->resolveOrderCode($data['order_code'] ?? null),
+                    'customer_id'            => $this->syncService->resolveOrCreateCustomerId($data),
+                    'conversation_id'        => ! empty($data['conversation_id']) ? (int) $data['conversation_id'] : null,
+                    'status'                 => $status,
+                    'payment_status'         => $paymentStatus,
+                    'payment_method'         => $this->syncService->nullableTrim($data['payment_method'] ?? null),
+                    'source'                 => (string) ($data['source'] ?? OrderSource::Admin->value),
+                    'order_type'             => $orderType,
+                    'delivery_type'          => $this->syncService->nullableTrim($data['delivery_type'] ?? null) ?? ($orderType === OrderType::Consignment->value ? 'multiple' : 'one_time'),
+                    'shipping_tracking_code' => $this->syncService->nullableTrim($data['shipping_tracking_code'] ?? null),
+                    'subtotal'               => $subtotal,
+                    'discount_amount'        => $discount,
+                    'shipping_fee'           => $shipping,
+                    'service_fee'            => $serviceFee,
+                    'total_amount'           => $total,
+                    'paid_amount'            => $this->pricingService->resolvePaidAmount($data, $paymentStatus, $total),
+                    'expected_delivery_at'   => ! empty($data['expected_delivery_at']) ? Carbon::parse((string) $data['expected_delivery_at']) : null,
+                    'cancel_reason'          => $this->syncService->nullableTrim($data['cancel_reason'] ?? null),
+                    'note'                   => $this->syncService->nullableTrim($data['note'] ?? null),
+                    'internal_note'          => $this->syncService->nullableTrim($data['internal_note'] ?? null),
+                    'created_by'             => $userId,
+                    'updated_by'             => $userId,
+                ],
+                $this->syncService->resolveShippingAttributes($data, null),
+                $this->syncService->resolveLifecycleTimestamps(null, $status),
+            );
             $order = Order::query()->create($attributes);
             $this->syncService->syncItems($order, $items);
 
@@ -184,7 +237,10 @@ class OrderService
             $this->syncService->syncAttachments($order, $data);
             $this->syncService->refreshCustomerLastOrder($order->customer_id ? (int) $order->customer_id : null);
 
-            return $order->fresh($this->detailRelations());
+            $fresh = $order->fresh($this->detailRelations());
+            $this->hydrateDeliveryContext([$fresh]);
+
+            return $fresh;
         });
 
         if ($order->status === OrderStatus::Completed->value) {
@@ -307,7 +363,10 @@ class OrderService
                 $shouldDispatchCompleted = true;
             }
 
-            return $locked->fresh($this->detailRelations());
+            $fresh = $locked->fresh($this->detailRelations());
+            $this->hydrateDeliveryContext([$fresh]);
+
+            return $fresh;
         });
 
         if ($shouldDispatchCompleted) {

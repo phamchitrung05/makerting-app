@@ -1,28 +1,30 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Khai báo mục menu 'Vận chuyển' trong nhóm SHOP trên Sidebar.
+ * CHỨC NĂNG FILE: Khai báo nhóm header 'GIAO HÀNG VÀ THANH TOÁN' và menu Vận chuyển / Tài xế.
  * =====================================================================
  *
- * Đặt tại `order = 60.47`, `position = 'top'` để nằm ngay dưới mục
- * `'Kho ký gửi'` (`60.45`) và ngay trên `'Sản phẩm'` (`60.5`) trong nhóm `'SHOP'`.
+ * Đặt tại `order = 60.6`, `position = 'top'` ngay dưới nhóm `'SHOP'`
+ * (`Order`, `Sản phẩm`, `Tồn kho`, `Kho ký gửi`) và ngay trên mục `'Thanh toán'` (`60.7`).
  *
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
  * - order / position: xác định thứ tự hiển thị trên sidebar Vuexy.
- * - default export: mảng item điều hướng tới danh sách Phiếu giao hàng.
- *
- * INPUT/OUTPUT CỦA FILE (tổng thể):
- * - INPUT : Không có.
- * - OUTPUT: Mảng cấu hình menu điều hướng cho VerticalNav / HorizontalNav.
+ * - default export: `{ heading: 'GIAO HÀNG VÀ THANH TOÁN' }` + mục `'Vận chuyển'`, `'Tài xế'`.
  * =====================================================================
  */
-export const order = 60.47
+export const order = 60.6
 
 export const position = 'top'
 
 export default [
+  { heading: 'GIAO HÀNG VÀ THANH TOÁN' },
   {
     title: 'Vận chuyển',
     icon: { icon: 'tabler-truck-delivery' },
     to: 'admin-shipping-shipments-list',
+  },
+  {
+    title: 'Tài xế',
+    icon: { icon: 'tabler-id-badge-2' },
+    to: 'admin-shipping-drivers-list',
   },
 ]

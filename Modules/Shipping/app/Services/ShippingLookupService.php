@@ -46,9 +46,14 @@ class ShippingLookupService
         'created_at',
     ];
 
+    private readonly ShippingDirectoryService $directoryService;
+
     public function __construct(
         private readonly CustomerStockService $customerStockService,
-    ) {}
+        ?ShippingDirectoryService $directoryService = null,
+    ) {
+        $this->directoryService = $directoryService ?? new ShippingDirectoryService();
+    }
 
     /**
      * =====================================================================
@@ -62,10 +67,14 @@ class ShippingLookupService
      */
     public function options(): array
     {
+        $methods = $this->directoryService->methodOptions(true);
+
         return [
-            'shipment_types'   => ShipmentType::toOptions(),
-            'statuses'         => ShipmentStatus::toOptions(),
-            'shipping_methods' => ShippingMethod::toOptions(),
+            'shipment_types'        => ShipmentType::toOptions(),
+            'statuses'              => ShipmentStatus::toOptions(),
+            'shipping_methods'      => $methods !== [] ? $methods : ShippingMethod::toOptions(),
+            'shipping_method_groups' => ShippingMethod::toOptions(),
+            'shipping_drivers'      => $this->directoryService->driverOptions(true),
         ];
     }
 
@@ -298,6 +307,7 @@ class ShippingLookupService
         $relations = [
             'customer:id,name,phone,address',
             'order:id,order_code,order_type,status',
+            'shippingMethodConfig:id,code,name,group_type',
             'items.customerStock:id,remaining_qty,status',
             'items.order:id,order_code',
             'creator:id,name',
@@ -323,11 +333,17 @@ class ShippingLookupService
     private function formatLookupOrder(Order $order, bool $includeCustomer): array
     {
         $payload = [
-            'id'         => $order->id,
-            'order_code' => $order->order_code,
-            'order_type' => $order->order_type,
-            'status'     => $order->status,
-            'items'      => $order->items->map(fn ($item): array => [
+            'id'                   => $order->id,
+            'order_code'           => $order->order_code,
+            'order_type'           => $order->order_type,
+            'status'               => $order->status,
+            'shipping_method'      => $order->shipping_method ?: 'express',
+            'shipping_method_id'   => $order->shipping_method_id ? (int) $order->shipping_method_id : null,
+            'shipping_driver_id'   => $order->shipping_driver_id ? (int) $order->shipping_driver_id : null,
+            'driver_name'          => $order->driver_name,
+            'driver_phone'         => $order->driver_phone,
+            'driver_vehicle_plate' => $order->driver_vehicle_plate,
+            'items'                => $order->items->map(fn ($item): array => [
                 'order_item_id' => $item->id,
                 'order_id'      => $order->id,
                 'product_name'  => $item->product_name,

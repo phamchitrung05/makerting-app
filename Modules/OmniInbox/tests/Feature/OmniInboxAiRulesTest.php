@@ -5,13 +5,19 @@ namespace Modules\OmniInbox\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
+use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
+use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
 use Modules\OmniInbox\Ai\Memory\CustomerProfileMemory;
+use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
 use Modules\OmniInbox\Ai\Rules\ContactExtractionRule;
+use Modules\OmniInbox\Ai\Rules\ConversationClosureRule;
 use Modules\OmniInbox\Ai\Rules\FirstReplyGreetingRule;
 use Modules\OmniInbox\Ai\Rules\GroupChatBehaviorRule;
 use Modules\OmniInbox\Ai\Rules\ReplyQuoteRule;
@@ -29,7 +35,9 @@ use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\ConversationAiOrchestrator;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
+use Modules\OmniInbox\Services\Orchestrator\AgentArtifactSyncer;
 use Modules\OmniInbox\Settings\OmniInboxSettings;
 use Tests\TestCase;
 
@@ -117,6 +125,7 @@ class OmniInboxAiRulesTest extends TestCase
             'first_reply_greeting',
             'reply_quote',
             'group_chat_behavior',
+            'conversation_closure',
             'contact_extraction',
         ], $keys);
 
@@ -383,5 +392,117 @@ class OmniInboxAiRulesTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.ai_persona_name', null)
             ->assertJsonPath('data.settings_json.ai_persona_name', null);
+    }
+
+    public function test_conversation_closure_rule_silence_decision_and_schema_sync(): void
+    {
+        Queue::fake();
+        $this->artisan('migrate', ['--path' => 'Modules/OmniInbox/database/settings', '--realpath' => true]);
+
+        ['channel' => $groupCh, 'conversation' => $groupConv] = $this->seedConversation(['thread_type' => 'group']);
+
+        // 1. ConversationClosureRule chỉ bật ở luồng tự động (không bật ở analysisOnly hay forceDraftOnly).
+        $closureRule = app(ConversationClosureRule::class);
+        $this->assertFalse($closureRule->appliesTo($this->makeContext($groupCh, $groupConv, analysisOnly: true)));
+        $this->assertFalse($closureRule->appliesTo(new AgentRuleContextDto(
+            channel: $groupCh,
+            conversation: $groupConv,
+            windowBundle: ['seen' => new Collection(), 'unseen' => new Collection(), 'all' => new Collection(), 'meta' => []],
+            analysisOnly: false,
+            isGroup: true,
+            isFirstOutboundReply: false,
+            latestSenderRole: 'customer',
+            forceDraftOnly: true,
+        )));
+
+        $autoCtx = $this->makeContext($groupCh, $groupConv, analysisOnly: false, isFirstOutboundReply: false, latestSenderRole: 'customer');
+        $this->assertTrue($closureRule->appliesTo($autoCtx));
+        $renderedRule = (string) $closureRule->render($autoCtx);
+        $this->assertStringContainsString('should_reply: false', $renderedRule);
+        $this->assertStringContainsString('Chống tự lặp ý', $renderedRule);
+        $this->assertStringContainsString('Nhóm chat 3 bên', $renderedRule);
+
+        // 2. AgentArtifactSyncer tự nâng cấp output_schema_json bổ sung should_reply nhưng giữ nguyên system_prompt đã tùy biến.
+        app(AgentArtifactSyncer::class)->ensureSynced();
+        $agent = AiAgent::query()->where('code', SalesConsultantPreset::CODE)->firstOrFail();
+        $legacySchema = SalesConsultantPreset::structuredOutputSchema();
+        unset($legacySchema['properties']['should_reply'], $legacySchema['properties']['silence_reason']);
+        $legacySchema['required'] = ['reply_text', 'summary', 'stage_updates', 'next_actions'];
+        $agent->forceFill([
+            'system_prompt'      => 'Prompt tuy chinh rieng cua shop',
+            'output_schema_json' => $legacySchema,
+        ])->save();
+
+        app(AgentArtifactSyncer::class)->ensureSynced();
+        $refreshedAgent = $agent->fresh();
+        $this->assertSame('Prompt tuy chinh rieng cua shop', $refreshedAgent->system_prompt);
+        $this->assertArrayHasKey('should_reply', $refreshedAgent->output_schema_json['properties'] ?? []);
+        $this->assertArrayHasKey('silence_reason', $refreshedAgent->output_schema_json['properties'] ?? []);
+
+        // 3. Tái hiện ca khách nhắn "Dạ" sau khi AI đã hẹn kiểm tra -> AI quyết định should_reply = false:
+        //    không gửi tin, không lưu nháp rỗng, nhưng vẫn cập nhật ai_insights_json.
+        InboxMessage::query()->create([
+            'conversation_id' => $groupConv->id,
+            'direction'       => MessageDirection::Outbound->value,
+            'sender_type'     => MessageSenderType::AiAuto->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Dạ để em kiểm tra lại giờ xe giao với shop rồi báo chị nha.',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => now()->subMinutes(2),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id' => $groupConv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Dạ',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => now()->subMinute(),
+        ]);
+
+        $runner = $this->mock(AgentStudioRunner::class);
+        $runner->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+            executionId: 'exec-silence',
+            agentId: $agent->id,
+            agentCode: SalesConsultantPreset::CODE,
+            conversationId: null,
+            text: json_encode([
+                'should_reply'   => false,
+                'silence_reason' => 'Khách chỉ nhắn Dạ xác nhận sau khi AI đã hẹn kiểm tra với shop.',
+                'reply_text'     => '',
+                'summary'        => 'Khách đã xác nhận "Dạ", chờ nhân viên kiểm tra giờ xe.',
+                'stage_updates'  => [
+                    'collect_customer_info' => true,
+                    'consult_and_close'     => true,
+                    'after_sales_care'      => false,
+                ],
+                'next_actions'   => [
+                    [
+                        'title'     => 'Kiểm tra giờ xe giao và báo lại khách',
+                        'stage_key' => 'after_sales_care',
+                        'category'  => 'ops',
+                        'priority'  => 'high',
+                    ],
+                ],
+            ], JSON_UNESCAPED_UNICODE),
+            structuredData: [],
+            aiRunId: 'run-silence',
+        ));
+
+        $result = app(ConversationAiOrchestrator::class)->handleConversation($groupConv->id);
+
+        $this->assertSame('skipped', $result['status']);
+        $this->assertSame('ai_decided_no_reply', $result['reason']);
+        $this->assertSame('Khách chỉ nhắn Dạ xác nhận sau khi AI đã hẹn kiểm tra với shop.', $result['silence_reason']);
+        $this->assertSame(
+            1,
+            InboxMessage::query()->where('conversation_id', $groupConv->id)->where('direction', MessageDirection::Outbound->value)->count()
+        );
+        $freshConv = $groupConv->fresh();
+        $this->assertNull($freshConv->pending_ai_draft_text);
+        $this->assertSame(
+            'Khách đã xác nhận "Dạ", chờ nhân viên kiểm tra giờ xe.',
+            $freshConv->ai_insights_json['summary'] ?? null
+        );
     }
 }

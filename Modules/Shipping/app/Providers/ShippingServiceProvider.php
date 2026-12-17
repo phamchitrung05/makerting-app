@@ -3,12 +3,17 @@
 namespace Modules\Shipping\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\ShippingDirectoryContract;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
 use Modules\Shipping\Register\RegisterAiStudio;
 use Modules\Shipping\Register\RegisterCore;
 use Modules\Shipping\Register\RegisterMedia;
 use Modules\Shipping\Services\ShipmentItemResolver;
+use Modules\Shipping\Services\ShipmentSnapshotResolver;
+use Modules\Shipping\Services\ShippingDirectoryService;
 use Modules\Shipping\Services\ShippingGuardService;
 use Modules\Shipping\Services\ShippingLookupService;
+use Modules\Shipping\Services\ShippingOrderWorkflowService;
 use Modules\Shipping\Services\ShippingService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -68,9 +73,20 @@ class ShippingServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(ShipmentItemResolver::class);
+        $this->app->singleton(ShippingDirectoryService::class);
+        $this->app->singleton(ShipmentSnapshotResolver::class);
         $this->app->singleton(ShippingLookupService::class);
         $this->app->singleton(ShippingGuardService::class);
+        $this->app->singleton(ShippingOrderWorkflowService::class);
         $this->app->singleton(ShippingService::class);
+
+        if (interface_exists(ShippingDirectoryContract::class)) {
+            $this->app->singleton(ShippingDirectoryContract::class, ShippingDirectoryService::class);
+        }
+
+        if (interface_exists(OrderDeliveryWorkflowContract::class)) {
+            $this->app->singleton(OrderDeliveryWorkflowContract::class, ShippingOrderWorkflowService::class);
+        }
     }
 
     /**

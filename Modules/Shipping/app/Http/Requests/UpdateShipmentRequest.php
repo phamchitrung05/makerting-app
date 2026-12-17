@@ -7,6 +7,7 @@ use Illuminate\Validation\Rule;
 use Modules\Shipping\Enums\ShipmentStatus;
 use Modules\Shipping\Enums\ShipmentType;
 use Modules\Shipping\Enums\ShippingMethod;
+use Modules\Shipping\Models\ShippingMethodConfig;
 
 /**
  * =====================================================================
@@ -55,10 +56,30 @@ class UpdateShipmentRequest extends FormRequest
     {
         return [
             'shipment_type'       => ['sometimes', Rule::in(array_column(ShipmentType::cases(), 'value'))],
-            'customer_id'         => ['nullable', 'integer', 'exists:customers,id'],
-            'order_id'            => ['nullable', 'integer', 'exists:orders,id'],
-            'shipping_method'     => ['sometimes', Rule::in(array_column(ShippingMethod::cases(), 'value'))],
-            'carrier_name'        => ['nullable', 'string', 'max:120'],
+            'customer_id'          => ['nullable', 'integer', 'exists:customers,id'],
+            'order_id'             => ['nullable', 'integer', 'exists:orders,id'],
+            'shipping_method'      => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:40',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $clean = trim((string) $value);
+                    if ($clean === '') {
+                        return;
+                    }
+                    $existsInCatalog = ShippingMethodConfig::withTrashed()->where('code', $clean)->exists();
+                    if (! $existsInCatalog && ShippingMethod::tryFrom($clean) === null) {
+                        $fail('Hình thức vận chuyển không tồn tại trong danh mục.');
+                    }
+                },
+            ],
+            'shipping_method_id'   => ['sometimes', 'nullable', 'integer', 'exists:shipping_methods,id'],
+            'shipping_driver_id'   => ['sometimes', 'nullable', 'integer', 'exists:shipping_drivers,id'],
+            'driver_name'          => ['sometimes', 'nullable', 'string', 'max:150'],
+            'driver_phone'         => ['sometimes', 'nullable', 'string', 'max:50'],
+            'driver_vehicle_plate' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'carrier_name'         => ['nullable', 'string', 'max:120'],
             'tracking_code'       => ['nullable', 'string', 'max:120'],
             'recipient_name'      => ['nullable', 'string', 'max:150'],
             'recipient_phone'     => ['nullable', 'string', 'max:50'],

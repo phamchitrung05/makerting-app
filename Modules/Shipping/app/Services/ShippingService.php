@@ -30,11 +30,16 @@ use Modules\Shipping\Models\Shipment;
  */
 class ShippingService
 {
+    private readonly ShipmentSnapshotResolver $snapshotResolver;
+
     public function __construct(
         private readonly ShippingLookupService $lookupService,
         private readonly ShippingGuardService $guardService,
         private readonly ShipmentItemResolver $itemResolver,
-    ) {}
+        ?ShipmentSnapshotResolver $snapshotResolver = null,
+    ) {
+        $this->snapshotResolver = $snapshotResolver ?? new ShipmentSnapshotResolver();
+    }
 
     /**
      * =====================================================================
@@ -170,15 +175,15 @@ class ShippingService
             $orderId ??= $this->resolveSingleOrderIdFromItems($resolvedItems);
 
             $recipient = $this->guardService->resolveRecipientSnapshot($data, $customerId);
+            $shippingSnapshot = $this->snapshotResolver->resolveForCreate($data, $orderId);
             $code = $this->guardService->resolveShipmentCode($data['shipment_code'] ?? null);
 
             /** @var Shipment $shipment */
-            $shipment = Shipment::query()->create([
+            $shipment = Shipment::query()->create(array_merge([
                 'shipment_code'     => $code,
                 'shipment_type'     => $type->value,
                 'customer_id'       => $customerId,
                 'order_id'          => $orderId,
-                'shipping_method'   => (string) $data['shipping_method'],
                 'carrier_name'      => $this->guardService->nullableTrim($data['carrier_name'] ?? null),
                 'tracking_code'     => $this->guardService->nullableTrim($data['tracking_code'] ?? null),
                 'recipient_name'    => $recipient['recipient_name'],
@@ -191,7 +196,7 @@ class ShippingService
                 'note'              => $this->guardService->nullableTrim($data['note'] ?? null),
                 'created_by'        => $userId,
                 'updated_by'        => $userId,
-            ]);
+            ], $shippingSnapshot));
 
             $shipment->items()->createMany($resolvedItems);
             $this->guardService->syncProofs($shipment, $data);
@@ -346,11 +351,10 @@ class ShippingService
         array $data,
         ?int $userId,
     ): array {
-        return [
+        return array_merge([
             'shipment_type'    => $nextType->value,
             'customer_id'      => $customerId,
             'order_id'         => $orderId,
-            'shipping_method'  => (string) ($data['shipping_method'] ?? $locked->shipping_method),
             'carrier_name'     => array_key_exists('carrier_name', $data) ? $this->guardService->nullableTrim($data['carrier_name']) : $locked->carrier_name,
             'tracking_code'    => array_key_exists('tracking_code', $data) ? $this->guardService->nullableTrim($data['tracking_code']) : $locked->tracking_code,
             'recipient_name'   => array_key_exists('recipient_name', $data) ? $this->guardService->nullableTrim($data['recipient_name']) : $locked->recipient_name,
@@ -360,6 +364,6 @@ class ShippingService
             'expected_at'      => array_key_exists('expected_at', $data) ? $data['expected_at'] : $locked->expected_at,
             'note'             => array_key_exists('note', $data) ? $this->guardService->nullableTrim($data['note']) : $locked->note,
             'updated_by'       => $userId,
-        ];
+        ], $this->snapshotResolver->resolveForUpdate($locked, $data));
     }
 }

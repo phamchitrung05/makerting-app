@@ -76,9 +76,11 @@ class CommerceAiIntegrationTest extends TestCase
             'order.view',
             'order.create',
             'order.update',
+            'order.manage',
             'customer_stock.view',
             'shipping.view',
             'shipping.create',
+            'shipping.manage',
             'payment.view',
             'payment.create',
         ] as $perm) {
@@ -142,13 +144,17 @@ class CommerceAiIntegrationTest extends TestCase
         ]);
 
         $orderRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/admin/order/orders', [
-            'customer_id'    => $customer->id,
-            'order_type'     => OrderType::Consignment->value,
-            'status'         => OrderStatus::Completed->value,
-            'payment_method' => 'bank_transfer',
-            'payment_status' => 'unpaid',
-            'paid_amount'    => 0,
-            'items'          => [
+            'customer_id'          => $customer->id,
+            'order_type'           => OrderType::Consignment->value,
+            'status'               => OrderStatus::Completed->value,
+            'payment_method'       => 'bank_transfer',
+            'payment_status'       => 'unpaid',
+            'paid_amount'          => 0,
+            'shipping_method'      => ShippingMethod::Express->value,
+            'driver_name'          => 'Anh Tài AI Test',
+            'driver_phone'         => '0909555111',
+            'driver_vehicle_plate' => '51C-777.88',
+            'items'                => [
                 [
                     'product_id' => $product->id,
                     'quantity'   => 1000,
@@ -252,6 +258,7 @@ class CommerceAiIntegrationTest extends TestCase
             'order.view',
             'order.create',
             'order.update',
+            'order.manage',
             'customer_stock.view',
             'shipping.view',
             'shipping.create',
@@ -266,6 +273,7 @@ class CommerceAiIntegrationTest extends TestCase
             variables: [
                 'allowed_query_entities' => [
                     'order',
+                    'order_management',
                     'customer_stock',
                     'shipping',
                     'payment',
@@ -300,9 +308,24 @@ class CommerceAiIntegrationTest extends TestCase
         $this->assertTrue($shipJson['ok']);
         $this->assertSame(1, $shipJson['count']);
         $this->assertSame($scenario['shipment_code'], $shipJson['items'][0]['shipment_code']);
+        $this->assertSame('Anh Tài AI Test', $shipJson['items'][0]['driver_name']);
+        $this->assertSame('0909555111', $shipJson['items'][0]['driver_phone']);
+        $this->assertSame('51C-777.88', $shipJson['items'][0]['driver_vehicle_plate']);
         $this->assertSame(400, $shipJson['items'][0]['total_quantity']);
         $this->assertEquals(45000.0, $shipJson['items'][0]['shipping_fee']);
         $this->assertCount(1, $shipJson['items'][0]['items']);
+
+        // 2b. Tra cứu order_management theo driver_keyword đọc được tài xế đang chạy đơn
+        $orderMgmtJson = json_decode($queryTool->execute([
+            'entity'       => 'order_management',
+            'filters_json' => json_encode(['driver_keyword' => 'Anh Tài AI Test']),
+        ], $fullContext), true);
+
+        $this->assertTrue($orderMgmtJson['ok']);
+        $this->assertSame(1, $orderMgmtJson['count']);
+        $this->assertSame($scenario['order_code'], $orderMgmtJson['items'][0]['order_code']);
+        $this->assertSame('0909555111', $orderMgmtJson['items'][0]['driver_phone']);
+        $this->assertSame('51C-777.88', $orderMgmtJson['items'][0]['driver_vehicle_plate']);
 
         // 3. Tra cứu lịch sử thanh toán qua mã đơn hàng + nạp tổng hợp công nợ đơn
         $payJson = json_decode($queryTool->execute([

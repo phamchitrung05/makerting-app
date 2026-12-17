@@ -6,6 +6,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
 use Modules\OmniInbox\Ai\Rules\ContactExtractionRule;
+use Modules\OmniInbox\Ai\Rules\ConversationClosureRule;
 use Modules\OmniInbox\Ai\Rules\FirstReplyGreetingRule;
 use Modules\OmniInbox\Ai\Rules\GroupChatBehaviorRule;
 use Modules\OmniInbox\Ai\Rules\ReplyQuoteRule;
@@ -109,6 +110,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
                 $app->make(FirstReplyGreetingRule::class),
                 $app->make(ReplyQuoteRule::class),
                 $app->make(GroupChatBehaviorRule::class),
+                $app->make(ConversationClosureRule::class),
                 $app->make(ContactExtractionRule::class),
             ]);
         });

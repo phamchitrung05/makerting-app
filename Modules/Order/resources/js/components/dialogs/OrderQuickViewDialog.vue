@@ -995,18 +995,35 @@ function formatFileSize(bytes) {
               <VRow class="text-body-2">
                 <VCol
                   cols="12"
-                  sm="4"
+                  sm="3"
                 >
                   <div class="text-caption text-medium-emphasis">
                     Phương thức vận chuyển
                   </div>
                   <div class="font-weight-semibold text-high-emphasis">
-                    {{ resolveShippingMethodLabel(activeOrder.shipping_method) }}
+                    {{ activeOrder.shipping_method_name || resolveShippingMethodLabel(activeOrder.shipping_method) }}
                   </div>
                 </VCol>
                 <VCol
                   cols="12"
-                  sm="4"
+                  sm="3"
+                >
+                  <div class="text-caption text-medium-emphasis">
+                    Tài xế / Nhà xe
+                  </div>
+                  <div class="font-weight-semibold text-high-emphasis">
+                    {{ activeOrder.driver_name || 'Chưa gán tài xế' }}
+                  </div>
+                  <div
+                    v-if="activeOrder.driver_phone"
+                    class="text-caption text-medium-emphasis"
+                  >
+                    {{ activeOrder.driver_phone }}
+                  </div>
+                </VCol>
+                <VCol
+                  cols="12"
+                  sm="3"
                 >
                   <div class="text-caption text-medium-emphasis">
                     Ngày dự kiến giao
@@ -1017,7 +1034,7 @@ function formatFileSize(bytes) {
                 </VCol>
                 <VCol
                   cols="12"
-                  sm="4"
+                  sm="3"
                 >
                   <div class="text-caption text-medium-emphasis">
                     Mã vận đơn / Theo dõi
@@ -1067,7 +1084,17 @@ function formatFileSize(bytes) {
                         {{ s.shipment_type_label }}
                       </VChip>
                     </td>
-                    <td>{{ s.shipping_method_label }}</td>
+                    <td>
+                      <div class="font-weight-medium">
+                        {{ s.shipping_method_label }}
+                      </div>
+                      <div
+                        v-if="s.driver_name || s.driver_phone"
+                        class="text-caption text-medium-emphasis"
+                      >
+                        {{ [s.driver_name, s.driver_phone].filter(Boolean).join(' • ') }}
+                      </div>
+                    </td>
                     <td class="text-end">
                       {{ s.total_quantity }}
                     </td>

@@ -3,8 +3,8 @@
  * CHỨC NĂNG FILE: Khai báo mục menu 'Kho ký gửi' trong nhóm SHOP trên Sidebar.
  * =====================================================================
  *
- * Đặt tại `order = 60.45`, `position = 'top'` để nằm ngay dưới mục `'Order'`
- * (`60.4`) và ngay trên mục `'Sản phẩm'` (`60.5`) trong cùng nhóm `'SHOP'`.
+ * Đặt tại `order = 60.48`, `position = 'top'` để nằm dưới `'Tồn kho'` (`60.45`)
+ * trong nhóm `'SHOP'`.
  *
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
  * - order / position: xác định thứ tự hiển thị trên sidebar Vuexy.
@@ -15,7 +15,7 @@
  * - OUTPUT: Mảng cấu hình menu điều hướng cho VerticalNav / HorizontalNav.
  * =====================================================================
  */
-export const order = 60.45
+export const order = 60.48
 
 export const position = 'top'
 

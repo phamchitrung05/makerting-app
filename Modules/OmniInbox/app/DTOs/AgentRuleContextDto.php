@@ -42,6 +42,7 @@ final readonly class AgentRuleContextDto
         public bool $isGroup,
         public bool $isFirstOutboundReply,
         public ?string $latestSenderRole = null,
+        public bool $forceDraftOnly = false,
     ) {}
 
     /**

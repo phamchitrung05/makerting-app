@@ -187,6 +187,24 @@ watch(isOpen, open => {
     >
       <VCardText>
         <VAlert
+          v-if="shipment && (shipment.shipping_method_label || shipment.driver_name || shipment.driver_phone)"
+          color="secondary"
+          variant="tonal"
+          icon="tabler-truck"
+          class="mb-4"
+        >
+          <div class="text-body-2 font-weight-medium">
+            {{ shipment.shipping_method_label || 'Vận chuyển' }}
+          </div>
+          <div
+            v-if="shipment.driver_name || shipment.driver_phone"
+            class="text-caption text-medium-emphasis mt-1"
+          >
+            Tài xế / Nhà xe: {{ [shipment.driver_name, shipment.driver_phone].filter(Boolean).join(' • ') }}
+          </div>
+        </VAlert>
+
+        <VAlert
           v-if="stockImpactAlert"
           :color="stockImpactAlert.color"
           :icon="stockImpactAlert.icon"

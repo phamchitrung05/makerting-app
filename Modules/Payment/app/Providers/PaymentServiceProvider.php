@@ -3,12 +3,14 @@
 namespace Modules\Payment\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Order\Contracts\OrderPaymentWorkflowContract;
 use Modules\Order\Contracts\PaymentLedgerGuardContract;
 use Modules\Payment\Register\RegisterAiStudio;
 use Modules\Payment\Register\RegisterCore;
 use Modules\Payment\Register\RegisterMedia;
 use Modules\Payment\Services\PaymentGuardService;
 use Modules\Payment\Services\PaymentLookupService;
+use Modules\Payment\Services\PaymentOrderWorkflowService;
 use Modules\Payment\Services\PaymentService;
 use Modules\Payment\Services\PaymentSyncService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
@@ -73,9 +75,14 @@ class PaymentServiceProvider extends ModuleServiceProvider
         $this->app->singleton(PaymentLookupService::class);
         $this->app->singleton(PaymentSyncService::class);
         $this->app->singleton(PaymentService::class);
+        $this->app->singleton(PaymentOrderWorkflowService::class);
 
         if (interface_exists(PaymentLedgerGuardContract::class)) {
             $this->app->singleton(PaymentLedgerGuardContract::class, PaymentSyncService::class);
+        }
+
+        if (interface_exists(OrderPaymentWorkflowContract::class)) {
+            $this->app->singleton(OrderPaymentWorkflowContract::class, PaymentOrderWorkflowService::class);
         }
     }
 

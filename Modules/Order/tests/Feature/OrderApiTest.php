@@ -628,4 +628,105 @@ class OrderApiTest extends TestCase
             ->assertJsonPath('data.paid_amount', 100000)
             ->assertJsonPath('data.remaining_amount', 0);
     }
+
+    public function test_quick_shipping_method_driver_snapshot_and_direct_delivery_inheritance(): void
+    {
+        foreach (['shipping.view', 'shipping.create', 'shipping.manage'] as $perm) {
+            Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'admin']);
+        }
+
+        $admin = $this->admin([
+            'order.view',
+            'order.create',
+            'order.update',
+            'order.manage',
+            'shipping.view',
+            'shipping.create',
+            'shipping.manage',
+        ]);
+
+        // Lấy phương thức vận chuyển sẵn có (`freight`) và tạo nhanh tài xế mới từ form Order
+        $freightMethod = \Modules\Shipping\Models\ShippingMethodConfig::query()->where('code', 'freight')->firstOrFail();
+        $methodId = (int) $freightMethod->id;
+
+        $driverRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/shipping/drivers', [
+                'shipping_method_id' => $methodId,
+                'name'               => 'Tài xế Hùng',
+                'phone'              => '0907000111',
+                'vehicle_plate'      => '77C-888.99',
+            ])
+            ->assertCreated();
+        $driverId = (int) $driverRes->json('data.id');
+
+        // Gán phương thức & tài xế vào Order -> tự động snapshot lên `orders`
+        $orderRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name'      => 'Khách Chành Xe',
+                'customer_phone'     => '0901999888',
+                'order_type'         => OrderType::OneTime->value,
+                'status'             => OrderStatus::Completed->value,
+                'shipping_method_id' => $methodId,
+                'shipping_driver_id' => $driverId,
+                'items'              => [['product_name' => 'Ly PP 700ml', 'quantity' => 200, 'unit_price' => 1000]],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.shipping_method', 'freight')
+            ->assertJsonPath('data.shipping_method_id', $methodId)
+            ->assertJsonPath('data.shipping_method_name', $freightMethod->name)
+            ->assertJsonPath('data.shipping_driver_id', $driverId)
+            ->assertJsonPath('data.driver_name', 'Tài xế Hùng')
+            ->assertJsonPath('data.driver_phone', '0907000111')
+            ->assertJsonPath('data.driver_vehicle_plate', '77C-888.99');
+
+        $orderId = (int) $orderRes->json('data.id');
+        $orderCode = (string) $orderRes->json('data.order_code');
+
+        // Đổi SĐT tài xế trong danh mục -> snapshot trên Order cũ không bị ghi đè
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/shipping/drivers/{$driverId}", [
+                'phone' => '0907999000',
+            ])
+            ->assertOk();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonPath('data.driver_phone', '0907000111');
+
+        // Xác nhận giao đơn 1 lần -> Shipment kế thừa nguyên vẹn snapshot SĐT '0907000111' từ Order
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/order/orders/{$orderId}/workflow/confirm-delivery")
+            ->assertOk();
+
+        $this->assertDatabaseHas('shipments', [
+            'order_id'             => $orderId,
+            'shipping_method'      => 'freight',
+            'shipping_method_id'   => $methodId,
+            'shipping_driver_id'   => $driverId,
+            'driver_name'          => 'Tài xế Hùng',
+            'driver_phone'         => '0907000111',
+            'driver_vehicle_plate' => '77C-888.99',
+        ]);
+
+        // AI Query `order_management` tra cứu được thông tin tài xế đang chạy đơn này
+        $queryTool = app(AgentToolRegistryContract::class)->get(QuerySystemDataTool::KEY);
+        $centerCtx = new AgentExecutionContext(
+            userId: $admin->id,
+            variables: ['allowed_query_entities' => ['order_management']],
+        );
+
+        $mgmtJson = json_decode($queryTool->execute([
+            'entity'       => 'order_management',
+            'filters_json' => json_encode(['driver_keyword' => '77C-888.99']),
+            'fields'       => ['order_code', 'shipping_method_name', 'driver_name', 'driver_phone', 'driver_vehicle_plate'],
+        ], $centerCtx), true);
+
+        $this->assertTrue($mgmtJson['ok'] ?? false);
+        $this->assertSame(1, $mgmtJson['count'] ?? 0);
+        $this->assertSame($orderCode, $mgmtJson['items'][0]['order_code']);
+        $this->assertSame($freightMethod->name, $mgmtJson['items'][0]['shipping_method_name']);
+        $this->assertSame('Tài xế Hùng', $mgmtJson['items'][0]['driver_name']);
+        $this->assertSame('0907000111', $mgmtJson['items'][0]['driver_phone']);
+    }
 }

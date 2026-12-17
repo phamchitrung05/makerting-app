@@ -175,7 +175,7 @@ class OrderQueryEntity implements QueryableEntityContract
      */
     public function executeQuery(QueryEntityRequestDto $request): array
     {
-        $eager = [];
+        $eager = $this->extraEagerRelations($request);
         if ($request->hasInclude('items')) {
             $eager[] = 'items';
         }
@@ -330,6 +330,17 @@ class OrderQueryEntity implements QueryableEntityContract
         }
 
         return $row;
+    }
+
+    /**
+     * CHỨC NĂNG: Hook cho lớp con bổ sung danh sách relation eager-load khi truy vấn.
+     * INPUT: QueryEntityRequestDto $request. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    protected function extraEagerRelations(QueryEntityRequestDto $request): array
+    {
+        return [];
     }
 
     /**

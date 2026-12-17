@@ -239,6 +239,7 @@ onBeforeUnmount(() => {
       :shipment-type-options="store.options.shipment_types"
       :status-options="store.options.statuses"
       :method-options="store.options.shipping_methods"
+      :driver-options="store.options.shipping_drivers"
       :saving="store.saving"
       :errors="formErrors"
       @submit="handleSubmit"

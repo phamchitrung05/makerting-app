@@ -44,7 +44,12 @@ export const useShippingStore = defineStore('shipping', () => {
     shipment_types: SHIPMENT_TYPE_DEFAULT_OPTIONS,
     statuses: SHIPMENT_STATUS_DEFAULT_OPTIONS,
     shipping_methods: SHIPPING_METHOD_DEFAULT_OPTIONS,
+    shipping_method_groups: SHIPPING_METHOD_DEFAULT_OPTIONS,
+    shipping_drivers: [],
   })
+
+  const methods = ref([])
+  const drivers = ref([])
 
   const currentShipment = ref(null)
   const loading = shallowRef(false)
@@ -69,6 +74,8 @@ export const useShippingStore = defineStore('shipping', () => {
         shipment_types: Array.isArray(data.shipment_types) ? data.shipment_types : options.value.shipment_types,
         statuses: Array.isArray(data.statuses) ? data.statuses : options.value.statuses,
         shipping_methods: Array.isArray(data.shipping_methods) ? data.shipping_methods : options.value.shipping_methods,
+        shipping_method_groups: Array.isArray(data.shipping_method_groups) ? data.shipping_method_groups : options.value.shipping_method_groups,
+        shipping_drivers: Array.isArray(data.shipping_drivers) ? data.shipping_drivers : options.value.shipping_drivers,
       }
     }
 
@@ -236,11 +243,60 @@ export const useShippingStore = defineStore('shipping', () => {
       items.value.splice(idx, 1, row)
   }
 
+  /** CHỨC NĂNG: Nạp danh sách phương thức vận chuyển động phục vụ quản trị danh mục. */
+  async function fetchMethods(params = {}, opts = {}) {
+    const data = await shippingApi.listMethods({ itemsPerPage: 100, ...params }, opts)
+
+    methods.value = Array.isArray(data?.items) ? data.items : []
+
+    return data
+  }
+
+  /** CHỨC NĂNG: Nạp danh sách tài xế / nhà xe phục vụ quản trị danh mục. */
+  async function fetchDrivers(params = {}, opts = {}) {
+    const data = await shippingApi.listDrivers({ itemsPerPage: 100, ...params }, opts)
+
+    drivers.value = Array.isArray(data?.items) ? data.items : []
+
+    return data
+  }
+
+  async function updateMethod(id, payload) {
+    const updated = await shippingApi.updateMethod(id, payload)
+
+    await Promise.allSettled([fetchMethods(), fetchOptions()])
+
+    return updated
+  }
+
+  async function createDriver(payload) {
+    const created = await shippingApi.createDriver(payload)
+
+    await Promise.allSettled([fetchDrivers(), fetchOptions()])
+
+    return created
+  }
+
+  async function updateDriver(id, payload) {
+    const updated = await shippingApi.updateDriver(id, payload)
+
+    await Promise.allSettled([fetchDrivers(), fetchOptions()])
+
+    return updated
+  }
+
+  async function deleteDriver(id) {
+    await shippingApi.removeDriver(id)
+    await Promise.allSettled([fetchDrivers(), fetchOptions()])
+  }
+
   return {
     items,
     total,
     summaryCounts,
     options,
+    methods,
+    drivers,
     currentShipment,
     loading,
     saving,
@@ -251,5 +307,11 @@ export const useShippingStore = defineStore('shipping', () => {
     updateShipment,
     updateShipmentStatus,
     deleteShipment,
+    fetchMethods,
+    fetchDrivers,
+    updateMethod,
+    createDriver,
+    updateDriver,
+    deleteDriver,
   }
 })

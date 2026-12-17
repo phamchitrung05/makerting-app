@@ -94,8 +94,13 @@ class ShipmentQueryEntity implements QueryableEntityContract
             'customer_phone'        => 'Số điện thoại khách hàng',
             'order_id'              => 'ID đơn hàng chính liên kết',
             'order_code'            => 'Mã đơn hàng (ORD-...)',
-            'shipping_method'       => 'Hình thức giao: express, local_courier, freight, pickup',
-            'shipping_method_label' => 'Nhãn hình thức giao tiếng Việt',
+            'shipping_method'       => 'Mã hình thức giao (VD: express, local_courier, freight, pickup hoặc mã mở rộng)',
+            'shipping_method_id'    => 'ID danh mục phương thức vận chuyển',
+            'shipping_method_label' => 'Tên phương thức vận chuyển tiếng Việt',
+            'shipping_driver_id'    => 'ID hồ sơ tài xế / nhà xe',
+            'driver_name'           => 'Tên tài xế / nhà xe (snapshot chuyến giao)',
+            'driver_phone'          => 'SĐT tài xế / nhà xe (snapshot chuyến giao)',
+            'driver_vehicle_plate'  => 'Biển số xe giao hàng (snapshot chuyến giao)',
             'carrier_name'          => 'Đơn vị vận chuyển / Chành xe',
             'tracking_code'         => 'Mã vận đơn / Số xe',
             'recipient_name'        => 'Tên người nhận chuyến này',
@@ -132,6 +137,9 @@ class ShipmentQueryEntity implements QueryableEntityContract
             'customer_name',
             'order_code',
             'shipping_method_label',
+            'driver_name',
+            'driver_phone',
+            'driver_vehicle_plate',
             'carrier_name',
             'tracking_code',
             'recipient_name',
@@ -156,9 +164,11 @@ class ShipmentQueryEntity implements QueryableEntityContract
             'status'            => 'Lọc trạng thái: pending, dispatched, shipping, delivered, returned, cancelled',
             'shipment_type'     => 'Lọc loại: consignment_dispatch (xuất kho ký gửi), direct_order (giao đơn 1 lần)',
             'shipping_method'   => 'Lọc hình thức: express, local_courier, freight, pickup',
-            'shipment_code'     => 'Lọc chính xác theo mã phiếu SHP-...',
-            'tracking_code'     => 'Lọc theo mã vận đơn',
-            'customer_id'       => 'Lọc theo ID khách hàng',
+            'shipment_code'      => 'Lọc chính xác theo mã phiếu SHP-...',
+            'tracking_code'      => 'Lọc theo mã vận đơn',
+            'shipping_driver_id' => 'Lọc theo ID tài xế / nhà xe',
+            'driver_keyword'     => 'Tìm theo tên tài xế, SĐT tài xế hoặc biển số xe',
+            'customer_id'        => 'Lọc theo ID khách hàng',
             'customer_phone'    => 'Lọc theo số điện thoại khách hàng hoặc người nhận',
             'order_id'          => 'Lọc các đợt giao gắn với ID đơn hàng',
             'customer_stock_id' => 'Lọc các đợt giao có xuất từ ID lô kho ký gửi cụ thể',
@@ -216,6 +226,10 @@ class ShipmentQueryEntity implements QueryableEntityContract
             $eager[] = 'order:id,order_code,order_type,status';
         }
 
+        if (array_intersect($request->fields, ['shipping_method_label', 'shipping_method']) !== []) {
+            $eager[] = 'shippingMethodConfig:id,code,name,group_type';
+        }
+
         $query = Shipment::query()->with($eager);
 
         if ($request->id !== null && $request->id !== '') {
@@ -268,6 +282,21 @@ class ShipmentQueryEntity implements QueryableEntityContract
             if ($stockId > 0) {
                 $query->forCustomerStock($stockId);
             }
+
+            $driverId = (int) $request->filter('shipping_driver_id', 0);
+            if ($driverId > 0) {
+                $query->where('shipping_driver_id', $driverId);
+            }
+
+            if ($driverKw = trim((string) $request->filter('driver_keyword', ''))) {
+                $escapedDriver = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $driverKw);
+                $likeDriver = "%{$escapedDriver}%";
+                $query->where(static function (Builder $sub) use ($likeDriver): void {
+                    $sub->whereRaw("driver_name LIKE ? ESCAPE '!'", [$likeDriver])
+                        ->orWhereRaw("driver_phone LIKE ? ESCAPE '!'", [$likeDriver])
+                        ->orWhereRaw("driver_vehicle_plate LIKE ? ESCAPE '!'", [$likeDriver]);
+                });
+            }
         }
 
         $this->applySort($query, $request->sort);
@@ -311,6 +340,9 @@ class ShipmentQueryEntity implements QueryableEntityContract
         $statusEnum = $shipment->statusEnum();
         $customer = $shipment->relationLoaded('customer') ? $shipment->customer : null;
         $order = $shipment->relationLoaded('order') ? $shipment->order : null;
+        $methodConfig = $shipment->relationLoaded('shippingMethodConfig') ? $shipment->shippingMethodConfig : null;
+        $shippingMethodCode = (string) ($shipment->shipping_method ?: ($methodConfig?->code ?? $methodEnum->value));
+        $shippingMethodLabel = $methodConfig?->name ?? $methodEnum->label();
 
         $all = [
             'id'                    => (int) $shipment->id,
@@ -322,8 +354,13 @@ class ShipmentQueryEntity implements QueryableEntityContract
             'customer_phone'        => $customer?->phone,
             'order_id'              => $shipment->order_id,
             'order_code'            => $order?->order_code,
-            'shipping_method'       => $methodEnum->value,
-            'shipping_method_label' => $methodEnum->label(),
+            'shipping_method'       => $shippingMethodCode,
+            'shipping_method_id'    => $shipment->shipping_method_id,
+            'shipping_method_label' => $shippingMethodLabel,
+            'shipping_driver_id'    => $shipment->shipping_driver_id,
+            'driver_name'           => $shipment->driver_name,
+            'driver_phone'          => $shipment->driver_phone,
+            'driver_vehicle_plate'  => $shipment->driver_vehicle_plate,
             'carrier_name'          => $shipment->carrier_name,
             'tracking_code'         => $shipment->tracking_code,
             'recipient_name'        => $shipment->recipient_name,

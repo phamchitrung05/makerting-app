@@ -123,4 +123,34 @@ export const shippingApi = {
       method: 'DELETE',
     })
   },
+
+  /** CHỨC NĂNG: Lấy danh sách phương thức vận chuyển động. INPUT: params, opts. OUTPUT: Promise<Object>. */
+  listMethods(params = {}, opts = {}) {
+    return $api('/v1/admin/shipping/methods', { params, signal: opts.signal })
+  },
+
+  /** CHỨC NĂNG: Cập nhật phương thức vận chuyển cố định. INPUT: id, payload. OUTPUT: Promise<Object>. */
+  updateMethod(id, payload) {
+    return $api(`/v1/admin/shipping/methods/${id}`, { method: 'PUT', body: payload })
+  },
+
+  /** CHỨC NĂNG: Lấy danh sách tài xế / nhà xe. INPUT: params, opts. OUTPUT: Promise<Object>. */
+  listDrivers(params = {}, opts = {}) {
+    return $api('/v1/admin/shipping/drivers', { params, signal: opts.signal })
+  },
+
+  /** CHỨC NĂNG: Tạo mới tài xế / nhà xe. INPUT: payload. OUTPUT: Promise<Object>. */
+  createDriver(payload) {
+    return $api('/v1/admin/shipping/drivers', { method: 'POST', body: payload })
+  },
+
+  /** CHỨC NĂNG: Cập nhật hồ sơ tài xế / nhà xe. INPUT: id, payload. OUTPUT: Promise<Object>. */
+  updateDriver(id, payload) {
+    return $api(`/v1/admin/shipping/drivers/${id}`, { method: 'PUT', body: payload })
+  },
+
+  /** CHỨC NĂNG: Xóa mềm tài xế / nhà xe. INPUT: id. OUTPUT: Promise<null>. */
+  removeDriver(id) {
+    return $api(`/v1/admin/shipping/drivers/${id}`, { method: 'DELETE' })
+  },
 }

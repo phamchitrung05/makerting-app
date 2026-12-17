@@ -82,6 +82,26 @@ class AgentArtifactSyncer
                 $agent->system_prompt = (string) ($def['system_prompt'] ?? $agent->system_prompt);
             }
             $dirty = true;
+        } elseif (! isset($currentSchema['properties']['should_reply']) || ! isset($currentSchema['properties']['silence_reason'])) {
+            $latestSchema = SalesConsultantPreset::structuredOutputSchema();
+            $currentProps = is_array($currentSchema['properties'] ?? null) ? $currentSchema['properties'] : [];
+            $currentRequired = is_array($currentSchema['required'] ?? null) ? $currentSchema['required'] : [];
+
+            foreach (['should_reply', 'silence_reason', 'reply_text'] as $propKey) {
+                if (isset($latestSchema['properties'][$propKey])) {
+                    $currentProps[$propKey] = $latestSchema['properties'][$propKey];
+                }
+            }
+            foreach (['should_reply', 'silence_reason'] as $reqKey) {
+                if (! in_array($reqKey, $currentRequired, true)) {
+                    $currentRequired[] = $reqKey;
+                }
+            }
+
+            $currentSchema['properties'] = $currentProps;
+            $currentSchema['required'] = array_values($currentRequired);
+            $agent->output_schema_json = $currentSchema;
+            $dirty = true;
         }
 
         if ($dirty) {

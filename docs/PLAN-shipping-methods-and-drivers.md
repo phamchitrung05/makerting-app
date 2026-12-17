@@ -1,7 +1,7 @@
 # Kế hoạch Triển khai: Danh mục Phương thức Vận chuyển & Tài xế (`Order` thao tác chính → `Shipping` kế thừa)
 
 - **Ngày lập:** 17/12/2026
-- **Trạng thái:** Đang chờ xác nhận triển khai
+- **Trạng thái:** Đã hoàn thành (4/4 giai đoạn — 17/12/2026)
 - **Chuẩn tham chiếu:** [ARCHITECTURE.md](architecture/ARCHITECTURE.md), [BACKEND_FOLDER_NAMING_STANDARD.md](architecture/BACKEND_FOLDER_NAMING_STANDARD.md), [FRONTEND_FOLDER_NAMING_STANDARD.md](architecture/FRONTEND_FOLDER_NAMING_STANDARD.md), [VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md](architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md)
 
 ---

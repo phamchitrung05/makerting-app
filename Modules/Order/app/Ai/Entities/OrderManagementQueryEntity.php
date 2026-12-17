@@ -3,6 +3,7 @@
 namespace Modules\Order\Ai\Entities;
 
 use Illuminate\Database\Eloquent\Builder;
+use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderStatus;
@@ -32,6 +33,9 @@ use Modules\Order\Models\Order;
 class OrderManagementQueryEntity extends OrderQueryEntity
 {
     public const ENTITY_KEY = 'order_management';
+
+    /** @var array{by_id: array<int, string>, by_code: array<string, string>} */
+    private array $cachedMethodLabels = ['by_id' => [], 'by_code' => []];
 
     /** CHỨC NĂNG: Trả khóa entity 'order_management'. INPUT: không. OUTPUT: string. */
     public function entity(): string
@@ -69,7 +73,13 @@ class OrderManagementQueryEntity extends OrderQueryEntity
             'cancel_reason'          => 'Lý do hủy đơn hàng',
             'cancelled_at'           => 'Thời điểm hủy đơn (ISO 8601)',
             'delivery_type'          => 'Hình thức giao nhận',
-            'shipping_method'        => 'Đơn vị / phương thức vận chuyển',
+            'shipping_method'        => 'Mã đơn vị / phương thức vận chuyển',
+            'shipping_method_id'     => 'ID danh mục phương thức vận chuyển',
+            'shipping_method_name'   => 'Tên phương thức vận chuyển (VD: Chành xe Tô Châu)',
+            'shipping_driver_id'     => 'ID hồ sơ tài xế / nhà xe',
+            'driver_name'            => 'Tên tài xế / nhà xe (snapshot đơn hàng)',
+            'driver_phone'           => 'Số điện thoại tài xế / nhà xe (snapshot)',
+            'driver_vehicle_plate'   => 'Biển số xe giao hàng (snapshot)',
             'shipping_tracking_code' => 'Mã vận đơn giao hàng',
             'conversation_id'        => 'ID hội thoại OmniInbox tạo đơn',
             'created_by'             => 'ID nhân viên tạo đơn',
@@ -86,6 +96,11 @@ class OrderManagementQueryEntity extends OrderQueryEntity
     {
         return array_merge(parent::defaultFields(), [
             'internal_note',
+            'shipping_method',
+            'shipping_method_name',
+            'driver_name',
+            'driver_phone',
+            'driver_vehicle_plate',
             'shipping_tracking_code',
             'created_at',
         ]);
@@ -101,6 +116,7 @@ class OrderManagementQueryEntity extends OrderQueryEntity
         return array_merge(parent::allowedFilters(), [
             'overdue_delivery' => 'true = đơn chưa hoàn thành/hủy nhưng đã quá hạn expected_delivery_at',
             'unpaid_only'      => 'true = đơn chưa hủy và payment_status chưa paid (unpaid/partial)',
+            'driver_keyword'   => 'Tìm theo tên tài xế, SĐT tài xế hoặc biển số xe',
             'created_from'     => 'Lọc đơn tạo từ ngày (YYYY-MM-DD)',
             'created_to'       => 'Lọc đơn tạo đến ngày (YYYY-MM-DD)',
         ]);
@@ -134,6 +150,38 @@ class OrderManagementQueryEntity extends OrderQueryEntity
         if ($to !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) === 1) {
             $query->whereDate('created_at', '<=', $to);
         }
+
+        if ($driverKw = trim((string) $request->filter('driver_keyword', ''))) {
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $driverKw);
+            $like = "%{$escaped}%";
+            $query->where(static function (Builder $sub) use ($like): void {
+                $sub->whereRaw("driver_name LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("driver_phone LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("driver_vehicle_plate LIKE ? ESCAPE '!'", [$like]);
+            });
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp trước bảng tên phương thức vận chuyển qua `ShippingDirectoryContract` (nếu cần), sau đó chạy truy vấn.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function executeQuery(QueryEntityRequestDto $request): array
+    {
+        $this->cachedMethodLabels = ['by_id' => [], 'by_code' => []];
+
+        if (
+            in_array('shipping_method_name', $request->fields, true)
+            && interface_exists(ShippingDirectoryContract::class)
+            && app()->bound(ShippingDirectoryContract::class)
+        ) {
+            /** @var ShippingDirectoryContract $directory */
+            $directory = app(ShippingDirectoryContract::class);
+            $this->cachedMethodLabels = $directory->methodLabels();
+        }
+
+        return parent::executeQuery($request);
     }
 
     /**
@@ -143,12 +191,23 @@ class OrderManagementQueryEntity extends OrderQueryEntity
      */
     protected function extraRowFields(Order $order): array
     {
+        $methodId = $order->shipping_method_id ? (int) $order->shipping_method_id : null;
+        $methodCode = (string) ($order->shipping_method ?: 'express');
+        $methodName = ($methodId !== null ? ($this->cachedMethodLabels['by_id'][$methodId] ?? null) : null)
+            ?? ($this->cachedMethodLabels['by_code'][$methodCode] ?? null);
+
         return [
             'internal_note'          => $order->internal_note,
             'cancel_reason'          => $order->cancel_reason,
             'cancelled_at'           => $order->cancelled_at?->toIso8601String(),
             'delivery_type'          => $order->delivery_type,
-            'shipping_method'        => $order->shipping_method,
+            'shipping_method'        => $methodCode,
+            'shipping_method_id'     => $order->shipping_method_id,
+            'shipping_method_name'   => $methodName,
+            'shipping_driver_id'     => $order->shipping_driver_id,
+            'driver_name'            => $order->driver_name,
+            'driver_phone'           => $order->driver_phone,
+            'driver_vehicle_plate'   => $order->driver_vehicle_plate,
             'shipping_tracking_code' => $order->shipping_tracking_code,
             'conversation_id'        => $order->conversation_id,
             'created_by'             => $order->created_by,

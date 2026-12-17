@@ -4,6 +4,7 @@ namespace Modules\Order\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
@@ -33,6 +34,19 @@ class StoreOrderRequest extends FormRequest
             $customerIdRules[] = Rule::exists('customers', 'id');
         }
 
+        $shippingDirectoryBound = interface_exists(ShippingDirectoryContract::class)
+            && app()->bound(ShippingDirectoryContract::class);
+
+        $shippingMethodIdRules = ['nullable', 'integer', 'min:1'];
+        if ($shippingDirectoryBound) {
+            $shippingMethodIdRules[] = Rule::exists('shipping_methods', 'id')->whereNull('deleted_at');
+        }
+
+        $shippingDriverIdRules = ['nullable', 'integer', 'min:1'];
+        if ($shippingDirectoryBound) {
+            $shippingDriverIdRules[] = Rule::exists('shipping_drivers', 'id')->whereNull('deleted_at');
+        }
+
         return [
             'order_code'                  => ['nullable', 'string', 'max:40', 'unique:orders,order_code'],
             'customer_id'                 => $customerIdRules,
@@ -49,6 +63,11 @@ class StoreOrderRequest extends FormRequest
             'order_type'                  => ['sometimes', 'string', Rule::in(array_column(OrderType::cases(), 'value'))],
             'delivery_type'               => ['nullable', 'string', 'max:40'],
             'shipping_method'             => ['nullable', 'string', 'max:40'],
+            'shipping_method_id'          => $shippingMethodIdRules,
+            'shipping_driver_id'          => $shippingDriverIdRules,
+            'driver_name'                 => ['nullable', 'string', 'max:150'],
+            'driver_phone'                => ['nullable', 'string', 'max:50'],
+            'driver_vehicle_plate'        => ['nullable', 'string', 'max:40'],
             'shipping_tracking_code'      => ['nullable', 'string', 'max:100'],
             'discount_amount'             => ['nullable', 'numeric', 'min:0'],
             'shipping_fee'                => ['nullable', 'numeric', 'min:0'],
@@ -80,6 +99,8 @@ class StoreOrderRequest extends FormRequest
         return [
             'order_code.unique'                             => 'Mã đơn hàng này đã tồn tại trong hệ thống.',
             'customer_id.exists'                            => 'Khách hàng được chọn không tồn tại trong hệ thống.',
+            'shipping_method_id.exists'                     => 'Phương thức vận chuyển được chọn không tồn tại.',
+            'shipping_driver_id.exists'                     => 'Tài xế được chọn không tồn tại.',
             'customer_name.required_without'                => 'Vui lòng chọn khách hàng có sẵn hoặc nhập tên khách hàng mới.',
             'customer_phone.required'                       => 'Vui lòng nhập số điện thoại khách hàng.',
             'order_type.in'                                 => 'Loại đơn hàng không hợp lệ (chỉ chấp nhận lấy 1 lần hoặc ký gửi).',

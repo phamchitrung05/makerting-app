@@ -33,6 +33,7 @@ const props = defineProps({
   shipmentTypeOptions: { type: Array, default: () => [] },
   statusOptions: { type: Array, default: () => [] },
   methodOptions: { type: Array, default: () => [] },
+  driverOptions: { type: Array, default: () => [] },
   saving: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
 })
@@ -159,6 +160,7 @@ defineExpose({ submit })
           :is-edit="isEdit"
           :selectable-statuses="selectableStatuses"
           :method-options="props.methodOptions"
+          :driver-options="props.driverOptions"
           :saving="props.saving"
           :errors="props.errors"
           @update-field="updateFormField"

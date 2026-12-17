@@ -3,6 +3,7 @@
 namespace Modules\Order\Services;
 
 use Illuminate\Support\Carbon;
+use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
@@ -115,9 +116,7 @@ class OrderSyncService
         } elseif (array_key_exists('order_type', $data)) {
             $attributes['delivery_type'] = $attributes['order_type'] === OrderType::Consignment->value ? 'multiple' : 'one_time';
         }
-        if (array_key_exists('shipping_method', $data)) {
-            $attributes['shipping_method'] = $this->nullableTrim($data['shipping_method']) ?? 'express';
-        }
+        $attributes = array_merge($attributes, $this->resolveShippingAttributes($data, $locked));
         if (array_key_exists('shipping_tracking_code', $data)) {
             $attributes['shipping_tracking_code'] = $this->nullableTrim($data['shipping_tracking_code']);
         }
@@ -255,6 +254,101 @@ class OrderSyncService
         }
 
         return null;
+    }
+
+    /** CHỨC NĂNG: Lấy instance `ShippingDirectoryContract` nếu module Shipping đang bật. */
+    public function resolveShippingDirectory(): ?ShippingDirectoryContract
+    {
+        if (interface_exists(ShippingDirectoryContract::class) && app()->bound(ShippingDirectoryContract::class)) {
+            return app(ShippingDirectoryContract::class);
+        }
+
+        return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa trường phương thức vận chuyển & snapshot tài xế từ `ShippingDirectoryContract`.
+     * INPUT: array<string, mixed> $data, ?Order $existing.
+     * OUTPUT: array<string, mixed>.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function resolveShippingAttributes(array $data, ?Order $existing = null): array
+    {
+        $directory = $this->resolveShippingDirectory();
+        $attributes = [];
+
+        if ($existing === null) {
+            $reqMethodId = ! empty($data['shipping_method_id']) ? (int) $data['shipping_method_id'] : null;
+            $reqMethodCode = $this->nullableTrim($data['shipping_method'] ?? null);
+            if ($reqMethodId === null && $reqMethodCode === null) {
+                $reqMethodCode = 'express';
+            }
+
+            $methodSnapshot = $directory?->resolveMethodSnapshot($reqMethodId, $reqMethodCode);
+            $attributes['shipping_method'] = $methodSnapshot['shipping_method'] ?? ($reqMethodCode ?: 'express');
+            $attributes['shipping_method_id'] = $methodSnapshot !== null
+                ? $methodSnapshot['shipping_method_id']
+                : $reqMethodId;
+
+            $reqDriverId = ! empty($data['shipping_driver_id']) ? (int) $data['shipping_driver_id'] : null;
+            $driverSnapshot = $reqDriverId !== null ? $directory?->resolveDriverSnapshot($reqDriverId) : null;
+
+            if ($driverSnapshot !== null) {
+                return array_merge($attributes, $driverSnapshot);
+            }
+
+            return array_merge($attributes, [
+                'shipping_driver_id'   => $reqDriverId,
+                'driver_name'          => $this->nullableTrim($data['driver_name'] ?? null),
+                'driver_phone'         => $this->nullableTrim($data['driver_phone'] ?? null),
+                'driver_vehicle_plate' => $this->nullableTrim($data['driver_vehicle_plate'] ?? null),
+            ]);
+        }
+
+        if (array_key_exists('shipping_method_id', $data) || array_key_exists('shipping_method', $data)) {
+            $reqMethodId = ! empty($data['shipping_method_id']) ? (int) $data['shipping_method_id'] : null;
+            $reqMethodCode = array_key_exists('shipping_method', $data) ? $this->nullableTrim($data['shipping_method']) : null;
+
+            if ($reqMethodId === null && $reqMethodCode === null) {
+                if (array_key_exists('shipping_method_id', $data)) {
+                    $attributes['shipping_method_id'] = null;
+                }
+                if (array_key_exists('shipping_method', $data)) {
+                    $attributes['shipping_method'] = 'express';
+                }
+            } else {
+                $methodSnapshot = $directory?->resolveMethodSnapshot($reqMethodId, $reqMethodCode);
+                $attributes['shipping_method_id'] = $methodSnapshot !== null
+                    ? $methodSnapshot['shipping_method_id']
+                    : $reqMethodId;
+                $attributes['shipping_method'] = $methodSnapshot['shipping_method']
+                    ?? ($reqMethodCode ?: ($existing->shipping_method ?: 'express'));
+            }
+        }
+
+        if (array_key_exists('shipping_driver_id', $data)) {
+            $reqDriverId = ! empty($data['shipping_driver_id']) ? (int) $data['shipping_driver_id'] : null;
+            $driverSnapshot = $reqDriverId !== null ? $directory?->resolveDriverSnapshot($reqDriverId) : null;
+
+            if ($driverSnapshot !== null) {
+                $attributes = array_merge($attributes, $driverSnapshot);
+            } else {
+                $attributes['shipping_driver_id'] = null;
+                $attributes['driver_name'] = $this->nullableTrim($data['driver_name'] ?? null);
+                $attributes['driver_phone'] = $this->nullableTrim($data['driver_phone'] ?? null);
+                $attributes['driver_vehicle_plate'] = $this->nullableTrim($data['driver_vehicle_plate'] ?? null);
+            }
+        } else {
+            foreach (['driver_name', 'driver_phone', 'driver_vehicle_plate'] as $driverField) {
+                if (array_key_exists($driverField, $data)) {
+                    $attributes[$driverField] = $this->nullableTrim($data[$driverField]);
+                }
+            }
+        }
+
+        return $attributes;
     }
 
     /** CHỨC NĂNG: Trim chuỗi đầu vào hoặc trả về `null` nếu rỗng. */

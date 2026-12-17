@@ -21,7 +21,7 @@ use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 class AiReplyPostProcessor
 {
     /**
-     * @return array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
+     * @return array{should_reply: bool, silence_reason: string, reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
      */
     public function parseAgentOutput(AgentRunResultDto $result, bool $analysisOnly): array
     {
@@ -34,8 +34,12 @@ class AiReplyPostProcessor
                 return $this->recoverFromMalformedStructuredJson($result, $analysisOnly);
             }
 
+            $plainReply = $analysisOnly ? '' : trim($result->text);
+
             return [
-                'reply_text'             => $analysisOnly ? '' : trim($result->text),
+                'should_reply'           => ! $analysisOnly && $plainReply !== '',
+                'silence_reason'         => $analysisOnly ? 'analysis_only' : '',
+                'reply_text'             => $plainReply,
                 'summary'                => $analysisOnly ? trim($result->text) : '',
                 'stage_updates'          => [],
                 'next_actions'           => [],
@@ -44,9 +48,14 @@ class AiReplyPostProcessor
             ];
         }
 
-        $replyText = trim((string) ($data['reply_text'] ?? ''));
+        $shouldReply = $analysisOnly
+            ? false
+            : (! array_key_exists('should_reply', $data) || (bool) $data['should_reply']);
+        $silenceReason = trim((string) ($data['silence_reason'] ?? ''));
+
+        $replyText = $shouldReply ? trim((string) ($data['reply_text'] ?? '')) : '';
         if (
-            ! $analysisOnly
+            $shouldReply
             && $replyText === ''
             && ! array_key_exists('reply_text', $data)
             && ! $this->looksLikeStructuredPayload($result->text)
@@ -54,7 +63,7 @@ class AiReplyPostProcessor
             $replyText = trim($result->text);
         }
 
-        if (! $analysisOnly && $replyText !== '' && $this->looksLikeStructuredPayload($replyText)) {
+        if ($shouldReply && $replyText !== '' && $this->looksLikeStructuredPayload($replyText)) {
             $nested = $this->tryDecodeJsonText($replyText);
             if (is_array($nested) && isset($nested['reply_text']) && is_string($nested['reply_text'])) {
                 $replyText = trim($nested['reply_text']);
@@ -62,6 +71,10 @@ class AiReplyPostProcessor
                 $recovered = $this->extractJsonStringField($replyText, 'reply_text');
                 $replyText = $recovered !== null ? trim($recovered) : '';
             }
+        }
+
+        if ($replyText === '' && $shouldReply && array_key_exists('should_reply', $data) && $silenceReason !== '') {
+            $shouldReply = false;
         }
 
         $summary = trim((string) ($data['summary'] ?? ''));
@@ -127,7 +140,9 @@ class AiReplyPostProcessor
         }
 
         return [
-            'reply_text'             => $analysisOnly ? '' : $replyText,
+            'should_reply'           => $shouldReply,
+            'silence_reason'         => $silenceReason,
+            'reply_text'             => ($analysisOnly || ! $shouldReply) ? '' : $replyText,
             'summary'                => $summary,
             'stage_updates'          => $stageUpdates,
             'next_actions'           => $nextActions,
@@ -160,7 +175,7 @@ class AiReplyPostProcessor
     /**
      * CHỨC NĂNG: Phục hồi an toàn `reply_text` và `summary` khi LLM/proxy trả JSON lỗi cú pháp hoặc cụt đuôi.
      *
-     * @return array{reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
+     * @return array{should_reply: bool, silence_reason: string, reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
      */
     public function recoverFromMalformedStructuredJson(AgentRunResultDto $result, bool $analysisOnly): array
     {
@@ -189,6 +204,8 @@ class AiReplyPostProcessor
         ]);
 
         return [
+            'should_reply'           => $cleanReply !== '',
+            'silence_reason'         => trim((string) ($this->extractJsonStringField($raw, 'silence_reason') ?? '')),
             'reply_text'             => $cleanReply,
             'summary'                => $cleanSummary,
             'stage_updates'          => [],

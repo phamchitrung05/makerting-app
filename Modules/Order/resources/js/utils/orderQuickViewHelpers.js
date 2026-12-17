@@ -73,6 +73,8 @@ export function buildOrderCopyText(order, formatDateTime) {
     `SĐT: ${order.customer?.phone || order.customer_phone || '-'}`,
     `Trạng thái: ${order.status_label || '-'}`,
     `Giao hàng: ${order.delivery_status_label || '-'}`,
+    ...(order.shipping_method_name || order.shipping_method ? [`Vận chuyển: ${order.shipping_method_name || resolveShippingMethodLabel(order.shipping_method)}`] : []),
+    ...(order.driver_name ? [`Tài xế: ${[order.driver_name, order.driver_phone].filter(Boolean).join(' • ')}`] : []),
     `Thanh toán: ${order.payment_status_label || '-'}`,
     `Ngày tạo: ${formatDateTime(order.created_at) || '-'}`,
     `Tổng cộng: ${formatCompactMoney(order.total_amount)}`,

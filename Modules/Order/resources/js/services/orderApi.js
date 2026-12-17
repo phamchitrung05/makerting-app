@@ -27,6 +27,22 @@ export const orderApi = {
     })
   },
 
+  /** CHỨC NĂNG: Tra cứu danh mục phương thức vận chuyển & tài xế cho form Order. INPUT: params, opts. OUTPUT: Promise<Object>. */
+  lookupShipping(params = {}, opts = {}) {
+    return $api(`${BASE}/lookup-shipping`, {
+      params,
+      signal: opts.signal,
+    })
+  },
+
+  /** CHỨC NĂNG: Thêm nhanh tài xế / nhà xe từ form Order. INPUT: payload. OUTPUT: Promise<Object>. */
+  quickCreateShippingDriver(payload) {
+    return $api('/v1/admin/shipping/drivers', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
   /** CHỨC NĂNG: Tra cứu khách hàng CRM cho selector. INPUT: params, opts. OUTPUT: Promise<Object>. */
   lookupCustomers(params = {}, opts = {}) {
     return $api(`${BASE}/lookup-customers`, {

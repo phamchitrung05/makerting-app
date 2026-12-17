@@ -55,6 +55,11 @@ class Shipment extends Model
         'customer_id',
         'order_id',
         'shipping_method',
+        'shipping_method_id',
+        'shipping_driver_id',
+        'driver_name',
+        'driver_phone',
+        'driver_vehicle_plate',
         'carrier_name',
         'tracking_code',
         'recipient_name',
@@ -86,9 +91,11 @@ class Shipment extends Model
     protected function casts(): array
     {
         return [
-            'customer_id'       => 'integer',
-            'order_id'          => 'integer',
-            'shipping_fee'      => 'float',
+            'customer_id'        => 'integer',
+            'order_id'           => 'integer',
+            'shipping_method_id' => 'integer',
+            'shipping_driver_id' => 'integer',
+            'shipping_fee'       => 'float',
             'is_stock_deducted' => 'boolean',
             'expected_at'       => 'datetime',
             'dispatched_at'     => 'datetime',
@@ -128,6 +135,36 @@ class Shipment extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'order_id');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Cấu hình phương thức vận chuyển gắn với phiếu giao.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: BelongsTo<ShippingMethodConfig, Shipment>.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function shippingMethodConfig(): BelongsTo
+    {
+        return $this->belongsTo(ShippingMethodConfig::class, 'shipping_method_id');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tài xế / nhà xe đảm nhận chuyến giao hàng này.
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: BelongsTo<ShippingDriver, Shipment>.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function driver(): BelongsTo
+    {
+        return $this->belongsTo(ShippingDriver::class, 'shipping_driver_id');
     }
 
     /**
@@ -215,6 +252,9 @@ class Shipment extends Model
             $q->where('shipment_code', 'like', $like)
                 ->orWhere('tracking_code', 'like', $like)
                 ->orWhere('carrier_name', 'like', $like)
+                ->orWhere('driver_name', 'like', $like)
+                ->orWhere('driver_phone', 'like', $like)
+                ->orWhere('driver_vehicle_plate', 'like', $like)
                 ->orWhere('recipient_name', 'like', $like)
                 ->orWhere('recipient_phone', 'like', $like)
                 ->orWhereHas('customer', function (Builder $cq) use ($like) {

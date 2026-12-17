@@ -43,6 +43,12 @@ class Order extends Model
 
     protected $table = 'orders';
 
+    /** Trạng thái các phiếu giao đang hiệu lực được nạp theo batch từ Contract (không lưu DB). */
+    public ?array $resolvedShipmentStatuses = null;
+
+    /** Tên phương thức vận chuyển được nạp theo batch từ Contract (không lưu DB). */
+    public ?string $resolvedShippingMethodName = null;
+
     protected $fillable = [
         'order_code',
         'customer_id',
@@ -54,6 +60,11 @@ class Order extends Model
         'order_type',
         'delivery_type',
         'shipping_method',
+        'shipping_method_id',
+        'shipping_driver_id',
+        'driver_name',
+        'driver_phone',
+        'driver_vehicle_plate',
         'shipping_tracking_code',
         'subtotal',
         'discount_amount',
@@ -90,6 +101,8 @@ class Order extends Model
         return [
             'customer_id'          => 'integer',
             'conversation_id'      => 'integer',
+            'shipping_method_id'   => 'integer',
+            'shipping_driver_id'   => 'integer',
             'subtotal'             => 'float',
             'discount_amount'      => 'float',
             'shipping_fee'         => 'float',
@@ -123,16 +136,6 @@ class Order extends Model
         return $this->hasMany(OrderItem::class, 'order_id')
             ->orderBy('sort_order')
             ->orderBy('id');
-    }
-
-    /**
-     * CHỨC NĂNG: Các đợt xuất/giao hàng gắn với đơn hàng (khi module Shipping đang bật).
-     * INPUT: không. OUTPUT: HasMany.
-     */
-    public function shipments(): HasMany
-    {
-        return $this->hasMany(\Modules\Shipping\Models\Shipment::class, 'order_id')
-            ->orderByDesc('id');
     }
 
     /**

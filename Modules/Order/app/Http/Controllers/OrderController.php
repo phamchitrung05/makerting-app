@@ -19,29 +19,12 @@ use Modules\Order\Services\OrderService;
  * CHỨC NĂNG FILE: Controller CRUD & Lookup API cho module Order.
  * =====================================================================
  *
- * Prefix `/api/v1/admin/order/orders`:
- * - GET    /options           : trạng thái đơn, thanh toán, phương thức, nguồn đơn.
- * - GET    /lookup-customers  : tìm nhanh khách hàng CRM khi tạo đơn.
- * - GET    /lookup-products   : tìm nhanh sản phẩm + biến thể khi lên đơn.
- * - GET    /                  : danh sách phân trang, lọc, KPI trạng thái & doanh thu.
- * - POST   /                  : tạo đơn hàng mới (HTTP 201).
- * - GET    /{order}           : chi tiết đơn hàng.
- * - PUT    /{order}           : cập nhật thông tin và hạng mục đơn hàng.
- * - PATCH  /{order}/status    : cập nhật nhanh trạng thái đơn / thanh toán.
- * - DELETE /{order}           : xóa mềm đơn hàng (HTTP 204).
- * =====================================================================
- */
-/**
- * =====================================================================
- * CHỨC NĂNG FILE: Controller CRUD & Lookup API cho module Order.
- * =====================================================================
- *
  * Điều phối HTTP mỏng cho prefix `/api/v1/admin/order/orders`:
  * nhận `FormRequest`, ủy quyền sang `OrderService` và trả `BaseResponse`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(OrderService $orderService): tiêm `OrderService`.
- * - options() / lookupCustomers() / lookupProducts(): cung cấp metadata & tra cứu cho form.
+ * - options() / lookupShipping() / lookupCustomers() / lookupProducts(): metadata & tra cứu cho form.
  * - index() / store() / show() / update() / updateStatus() / destroy(): CRUD & cập nhật trạng thái đơn.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -94,6 +77,21 @@ class OrderController extends Controller
         return BaseResponse::success(
             $this->orderService->options(),
             'Lấy cấu hình tùy chọn đơn hàng thành công',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tra cứu danh mục phương thức vận chuyển & tài xế cho form Order.
+     * =====================================================================
+     */
+    public function lookupShipping(Request $request): JsonResponse
+    {
+        $methodId = $request->integer('shipping_method_id') ?: null;
+
+        return BaseResponse::success(
+            $this->orderService->lookupShipping($methodId),
+            'Tra cứu danh mục vận chuyển thành công',
         );
     }
 
@@ -171,9 +169,6 @@ class OrderController extends Controller
         if (class_exists(Customer::class)) {
             $relations[] = 'customer';
         }
-        if (class_exists(\Modules\Shipping\Models\Shipment::class)) {
-            $relations[] = 'shipments';
-        }
 
         $query = Order::query()
             ->with($relations)
@@ -204,6 +199,7 @@ class OrderController extends Controller
         }
 
         $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+        $this->orderService->hydrateDeliveryContext($paginator->getCollection());
 
         return BaseResponse::success([
             'items'         => OrderResource::collection($paginator->items())->resolve($request),
@@ -257,6 +253,7 @@ class OrderController extends Controller
     public function show(Request $request, Order $order): JsonResponse
     {
         $order->loadMissing($this->orderService->detailRelations());
+        $this->orderService->hydrateDeliveryContext([$order]);
 
         return BaseResponse::success(
             (new OrderResource($order))->resolve($request),

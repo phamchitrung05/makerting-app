@@ -215,6 +215,7 @@ class ConversationAiOrchestrator
             windowBundle: $windowBundle,
             analysisOnly: $analysisOnly,
             writingSnapshot: $writingSnapshot,
+            forceDraftOnly: $forceDraftOnly,
         );
 
         $actingUserId = $initiatorUserId ?? $conversation->assigned_user_id ?? $channel->created_by;
@@ -356,6 +357,7 @@ class ConversationAiOrchestrator
         $shouldAutoSend = ! $forceDraftOnly
             && $conversation->ai_mode === ConversationAiMode::AiAuto->value
             && $replyWindowOpen
+            && ($parsed['should_reply'] ?? true) !== false
             && ($replyText !== '' || $attachments !== []);
 
         if ($shouldAutoSend) {
@@ -392,6 +394,29 @@ class ConversationAiOrchestrator
                 'execution_id' => $result->executionId,
                 'ai_run_id'    => $result->aiRunId,
                 'insights'     => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
+            ];
+        }
+
+        // Nếu AI chủ động quyết định im lặng kết thúc lượt (vd: khách chỉ nhắn "Dạ", "Ok", thả sticker)
+        // thì dừng sạch sẽ: không gửi tin và không lưu bản nháp rỗng, nhưng vẫn lưu cập nhật phân tích/checklist.
+        $shouldSilence = ! $forceDraftOnly
+            && ! $analysisOnly
+            && (($parsed['should_reply'] ?? true) === false || ($replyText === '' && $attachments === []));
+
+        if ($shouldSilence) {
+            if ($insightsUpdates !== []) {
+                $conversation->forceFill($insightsUpdates)->save();
+                ConversationUpdated::dispatch($conversation, null, 'ai_insights_updated');
+            }
+            $this->scheduleRollingSummaryIfNeeded($conversation);
+
+            return [
+                'status'         => 'skipped',
+                'reason'         => 'ai_decided_no_reply',
+                'silence_reason' => (string) ($parsed['silence_reason'] ?? ''),
+                'execution_id'   => $result->executionId,
+                'ai_run_id'      => $result->aiRunId,
+                'insights'       => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
             ];
         }
 
@@ -436,6 +461,7 @@ class ConversationAiOrchestrator
         array $windowBundle,
         bool $analysisOnly = false,
         ?WritingProfileSnapshotDto $writingSnapshot = null,
+        bool $forceDraftOnly = false,
     ): string {
         return $this->memoryAssembler->buildPrompt(
             channel: $channel,
@@ -446,6 +472,7 @@ class ConversationAiOrchestrator
             windowBundle: $windowBundle,
             analysisOnly: $analysisOnly,
             writingSnapshot: $writingSnapshot,
+            forceDraftOnly: $forceDraftOnly,
         );
     }
     /**

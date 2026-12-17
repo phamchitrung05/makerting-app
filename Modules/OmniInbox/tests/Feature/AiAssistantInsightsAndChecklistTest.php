@@ -115,6 +115,8 @@ class AiAssistantInsightsAndChecklistTest extends TestCase
         $factory = new JsonSchemaTypeFactory();
         $fields = DynamicJsonSchemaBuilder::build($factory, SalesConsultantPreset::structuredOutputSchema());
 
+        $this->assertArrayHasKey('should_reply', $fields);
+        $this->assertArrayHasKey('silence_reason', $fields);
         $this->assertArrayHasKey('reply_text', $fields);
         $this->assertArrayHasKey('summary', $fields);
         $this->assertArrayHasKey('stage_updates', $fields);

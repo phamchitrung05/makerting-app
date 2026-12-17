@@ -74,6 +74,8 @@ export const ORDER_DEFAULT_OPTIONS = {
     { value: 'one_time', label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
     { value: 'consignment', label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
   ],
+  shipping_methods: [],
+  shipping_drivers: [],
 }
 
 export const ORDER_TYPE_ITEMS = [
@@ -154,6 +156,11 @@ export function createDefaultOrderForm() {
     order_type: 'one_time',
     delivery_type: 'one_time',
     shipping_method: 'express',
+    shipping_method_id: null,
+    shipping_driver_id: null,
+    driver_name: '',
+    driver_phone: '',
+    driver_vehicle_plate: '',
     shipping_tracking_code: '',
     discount_amount: 0,
     shipping_fee: 0,

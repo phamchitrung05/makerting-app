@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Shipping\Http\Controllers\ShippingController;
+use Modules\Shipping\Http\Controllers\ShippingDriverController;
+use Modules\Shipping\Http\Controllers\ShippingMethodController;
 
 /*
  * =====================================================================
@@ -57,4 +59,36 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/shipping')->name('shipping
     Route::delete('shipments/{shipment}', [ShippingController::class, 'destroy'])
         ->middleware('permission:shipping.manage')
         ->name('shipments.destroy');
+
+    Route::get('methods', [ShippingMethodController::class, 'index'])
+        ->middleware('permission:shipping.view|shipping.manage|order.view|order.create|order.update')
+        ->name('methods.index');
+
+    Route::get('methods/{shippingMethod}', [ShippingMethodController::class, 'show'])
+        ->middleware('permission:shipping.view|shipping.manage|order.view|order.create|order.update')
+        ->name('methods.show');
+
+    Route::match(['put', 'patch'], 'methods/{shippingMethod}', [ShippingMethodController::class, 'update'])
+        ->middleware('permission:shipping.manage')
+        ->name('methods.update');
+
+    Route::get('drivers', [ShippingDriverController::class, 'index'])
+        ->middleware('permission:shipping.view|shipping.manage|order.view|order.create|order.update')
+        ->name('drivers.index');
+
+    Route::get('drivers/{shippingDriver}', [ShippingDriverController::class, 'show'])
+        ->middleware('permission:shipping.view|shipping.manage|order.view|order.create|order.update')
+        ->name('drivers.show');
+
+    Route::post('drivers', [ShippingDriverController::class, 'store'])
+        ->middleware('permission:shipping.manage|shipping.create|order.create|order.update')
+        ->name('drivers.store');
+
+    Route::match(['put', 'patch'], 'drivers/{shippingDriver}', [ShippingDriverController::class, 'update'])
+        ->middleware('permission:shipping.manage')
+        ->name('drivers.update');
+
+    Route::delete('drivers/{shippingDriver}', [ShippingDriverController::class, 'destroy'])
+        ->middleware('permission:shipping.manage')
+        ->name('drivers.destroy');
 });

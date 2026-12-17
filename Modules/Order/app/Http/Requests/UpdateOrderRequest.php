@@ -4,6 +4,7 @@ namespace Modules\Order\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
@@ -33,6 +34,19 @@ class UpdateOrderRequest extends FormRequest
             $customerIdRules[] = Rule::exists('customers', 'id');
         }
 
+        $shippingDirectoryBound = interface_exists(ShippingDirectoryContract::class)
+            && app()->bound(ShippingDirectoryContract::class);
+
+        $shippingMethodIdRules = ['sometimes', 'nullable', 'integer', 'min:1'];
+        if ($shippingDirectoryBound) {
+            $shippingMethodIdRules[] = Rule::exists('shipping_methods', 'id')->whereNull('deleted_at');
+        }
+
+        $shippingDriverIdRules = ['sometimes', 'nullable', 'integer', 'min:1'];
+        if ($shippingDirectoryBound) {
+            $shippingDriverIdRules[] = Rule::exists('shipping_drivers', 'id')->whereNull('deleted_at');
+        }
+
         return [
             'customer_id'                 => $customerIdRules,
             'create_customer'             => ['sometimes', 'boolean'],
@@ -48,6 +62,11 @@ class UpdateOrderRequest extends FormRequest
             'order_type'                  => ['sometimes', 'string', Rule::in(array_column(OrderType::cases(), 'value'))],
             'delivery_type'               => ['sometimes', 'nullable', 'string', 'max:40'],
             'shipping_method'             => ['sometimes', 'nullable', 'string', 'max:40'],
+            'shipping_method_id'          => $shippingMethodIdRules,
+            'shipping_driver_id'          => $shippingDriverIdRules,
+            'driver_name'                 => ['sometimes', 'nullable', 'string', 'max:150'],
+            'driver_phone'                => ['sometimes', 'nullable', 'string', 'max:50'],
+            'driver_vehicle_plate'        => ['sometimes', 'nullable', 'string', 'max:40'],
             'shipping_tracking_code'      => ['sometimes', 'nullable', 'string', 'max:100'],
             'discount_amount'             => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'shipping_fee'                => ['sometimes', 'nullable', 'numeric', 'min:0'],
@@ -78,6 +97,8 @@ class UpdateOrderRequest extends FormRequest
     {
         return [
             'customer_id.exists'                        => 'Khách hàng được chọn không tồn tại trong hệ thống.',
+            'shipping_method_id.exists'                 => 'Phương thức vận chuyển được chọn không tồn tại.',
+            'shipping_driver_id.exists'                 => 'Tài xế được chọn không tồn tại.',
             'customer_name.required'                    => 'Vui lòng nhập tên khách hàng.',
             'customer_phone.required'                   => 'Vui lòng nhập số điện thoại khách hàng.',
             'order_type.in'                             => 'Loại đơn hàng không hợp lệ (chỉ chấp nhận lấy 1 lần hoặc ký gửi).',

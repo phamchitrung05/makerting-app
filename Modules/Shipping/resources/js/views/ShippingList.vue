@@ -22,6 +22,7 @@ import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
 import ShippingListKpiRow from '../components/ShippingListKpiRow.vue'
+import ShippingDirectoryDialog from '../components/dialogs/ShippingDirectoryDialog.vue'
 import {
   SHIPMENT_LIST_HEADERS,
   SHIPMENT_STATUS_META,
@@ -42,6 +43,7 @@ const searchQuery = shallowRef('')
 const statusFilter = shallowRef('all')
 const typeFilter = shallowRef('all')
 const methodFilter = shallowRef('all')
+const directoryDialog = shallowRef(false)
 
 const tableOptions = ref({
   page: 1,
@@ -140,6 +142,17 @@ onBeforeUnmount(() => {
         <div class="text-body-1 text-medium-emphasis">
           Theo dõi các chuyến xuất hàng từ Kho ký gửi và giao đơn lấy 1 lần (phiếu được tạo tự động từ Đơn hàng hoặc Kho ký gửi)
         </div>
+      </div>
+
+      <div class="d-flex align-center gap-3 flex-wrap">
+        <VBtn
+          variant="tonal"
+          color="primary"
+          prepend-icon="tabler-address-book"
+          @click="directoryDialog = true"
+        >
+          Phương thức & Tài xế
+        </VBtn>
       </div>
     </div>
 
@@ -290,11 +303,22 @@ onBeforeUnmount(() => {
           <div class="d-flex flex-column py-2">
             <div class="text-body-2 font-weight-medium">
               <VIcon
-                :icon="SHIPPING_METHOD_META[item.shipping_method]?.icon || 'tabler-truck'"
+                :icon="item.shipping_method_icon || SHIPPING_METHOD_META[item.shipping_method]?.icon || 'tabler-truck'"
                 size="14"
                 class="me-1"
               />
-              {{ item.carrier_name || SHIPPING_METHOD_META[item.shipping_method]?.label }}
+              {{ item.shipping_method_label || item.carrier_name || SHIPPING_METHOD_META[item.shipping_method]?.label }}
+            </div>
+            <div
+              v-if="item.driver_name || item.driver_phone"
+              class="text-caption text-medium-emphasis"
+            >
+              <VIcon
+                icon="tabler-user-check"
+                size="12"
+                class="me-1"
+              />
+              {{ [item.driver_name, item.driver_phone].filter(Boolean).join(' • ') }}
             </div>
             <div
               v-if="item.tracking_code"
@@ -331,6 +355,8 @@ onBeforeUnmount(() => {
         </template>
       </VDataTableServer>
     </VCard>
+
+    <ShippingDirectoryDialog v-model="directoryDialog" />
   </div>
 </template>
 

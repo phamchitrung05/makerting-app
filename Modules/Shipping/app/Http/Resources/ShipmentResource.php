@@ -41,6 +41,14 @@ class ShipmentResource extends JsonResource
         $statusEnum = $this->statusEnum();
         $typeEnum = $this->typeEnum();
         $methodEnum = $this->methodEnum();
+        $methodConfig = $this->shipping_method_id
+            ? ($this->resource->relationLoaded('shippingMethodConfig')
+                ? $this->shippingMethodConfig
+                : $this->shippingMethodConfig()->first())
+            : null;
+        $methodGroupEnum = $methodConfig?->groupEnum() ?? $methodEnum;
+        $shippingMethodCode = (string) ($this->shipping_method ?: ($methodConfig?->code ?? $methodEnum->value));
+        $shippingMethodLabel = $methodConfig?->name ?? $methodEnum->label();
 
         $itemsCollection = $this->relationLoaded('items') ? $this->items : collect();
         $totalQuantity = (int) $itemsCollection->sum('quantity');
@@ -75,10 +83,15 @@ class ShipmentResource extends JsonResource
             'customer_phone'         => $this->whenLoaded('customer', fn () => $this->customer?->phone),
             'order_id'               => $this->order_id,
             'order_code'             => $this->whenLoaded('order', fn () => $this->order?->order_code),
-            'shipping_method'        => $methodEnum->value,
-            'shipping_method_label'  => $methodEnum->label(),
-            'shipping_method_color'  => $methodEnum->color(),
-            'shipping_method_icon'   => $methodEnum->icon(),
+            'shipping_method'        => $shippingMethodCode,
+            'shipping_method_id'     => $this->shipping_method_id ? (int) $this->shipping_method_id : null,
+            'shipping_method_label'  => $shippingMethodLabel,
+            'shipping_method_color'  => $methodGroupEnum->color(),
+            'shipping_method_icon'   => $methodGroupEnum->icon(),
+            'shipping_driver_id'     => $this->shipping_driver_id ? (int) $this->shipping_driver_id : null,
+            'driver_name'            => $this->driver_name,
+            'driver_phone'           => $this->driver_phone,
+            'driver_vehicle_plate'   => $this->driver_vehicle_plate,
             'carrier_name'           => $this->carrier_name,
             'tracking_code'          => $this->tracking_code,
             'recipient_name'         => $this->recipient_name,
