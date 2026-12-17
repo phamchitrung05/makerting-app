@@ -6,11 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
-use Modules\Customer\Models\Customer;
 use Modules\CustomerStock\Http\Resources\CustomerStockResource;
-use Modules\CustomerStock\Models\CustomerStock;
-use Modules\CustomerStock\Services\CustomerStockService;
-use Modules\Order\Models\Order;
 use Modules\Shipping\Http\Requests\StoreShipmentRequest;
 use Modules\Shipping\Http\Requests\UpdateShipmentRequest;
 use Modules\Shipping\Http\Requests\UpdateShipmentStatusRequest;
@@ -23,12 +19,12 @@ use Modules\Shipping\Services\ShippingService;
  * CHỨC NĂNG FILE: Controller HTTP điều phối API Vận chuyển & Xuất kho (`/api/v1/admin/shipping/shipments`).
  * =====================================================================
  *
- * Giữ vai trò mỏng nhận request đã validate, gọi `ShippingService` và trả JSON
- * thống nhất qua `BaseResponse`. Ngoài CRUD chuẩn còn cung cấp endpoint nạp nhanh
- * bối cảnh tạo phiếu (`lookupContext`: khách hàng, lô `CustomerStock` còn tồn, đơn hàng).
+ * Giữ vai trò mỏng chỉ nhận Request đã validate, ủy quyền toàn bộ truy vấn và
+ * nghiệp vụ sang `ShippingService` rồi chuyển đổi Resource trả về qua `BaseResponse`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - options() / lookupContext() / index() / show() / store() / update() / updateStatus() / destroy().
+ * - options() / lookupCustomers() / lookupOrders() / lookupContext().
+ * - index() / show() / store() / update() / updateStatus() / destroy().
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : HTTP Request từ Admin SPA (`shippingApi.js`).
@@ -37,21 +33,8 @@ use Modules\Shipping\Services\ShippingService;
  */
 class ShippingController extends Controller
 {
-    private const SORTABLE_COLUMNS = [
-        'id',
-        'shipment_code',
-        'customer_name',
-        'shipping_fee',
-        'status',
-        'expected_at',
-        'dispatched_at',
-        'delivered_at',
-        'created_at',
-    ];
-
     public function __construct(
         private readonly ShippingService $shippingService,
-        private readonly CustomerStockService $customerStockService,
     ) {}
 
     /**
@@ -84,24 +67,8 @@ class ShippingController extends Controller
      */
     public function lookupCustomers(Request $request): JsonResponse
     {
-        $keyword = trim((string) $request->query('q', ''));
-
-        $customers = Customer::query()
-            ->select(['id', 'name', 'phone', 'address'])
-            ->when($keyword !== '', function ($q) use ($keyword) {
-                $like = "%{$keyword}%";
-                $q->where(function ($sub) use ($like) {
-                    $sub->where('name', 'like', $like)
-                        ->orWhere('phone', 'like', $like)
-                        ->orWhere('address', 'like', $like);
-                });
-            })
-            ->orderByDesc('id')
-            ->limit(20)
-            ->get();
-
         return BaseResponse::success([
-            'items' => $customers,
+            'items' => $this->shippingService->lookupCustomers((string) $request->query('q', '')),
         ], 'Tìm kiếm khách hàng thành công');
     }
 
@@ -117,40 +84,11 @@ class ShippingController extends Controller
      */
     public function lookupOrders(Request $request): JsonResponse
     {
-        $keyword = trim((string) $request->query('q', ''));
-        $customerId = $request->integer('customer_id') ?: null;
-
-        $orders = Order::query()
-            ->with(['customer:id,name,phone,address', 'items'])
-            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
-            ->when($keyword !== '', function ($q) use ($keyword) {
-                $like = "%{$keyword}%";
-                $q->where('order_code', 'like', $like);
-            })
-            ->orderByDesc('id')
-            ->limit(20)
-            ->get()
-            ->map(fn (Order $order) => [
-                'id'          => $order->id,
-                'order_code'  => $order->order_code,
-                'order_type'  => $order->order_type,
-                'status'      => $order->status,
-                'customer_id' => $order->customer_id,
-                'customer'    => $order->customer,
-                'items'       => $order->items->map(fn ($item) => [
-                    'order_item_id' => $item->id,
-                    'order_id'      => $order->id,
-                    'product_name'  => $item->product_name,
-                    'variant_name'  => $item->variant_name,
-                    'sku'           => $item->sku,
-                    'unit'          => $item->unit ?: 'cái',
-                    'quantity'      => (int) $item->quantity,
-                ])->values()->all(),
-            ])
-            ->values();
-
         return BaseResponse::success([
-            'items' => $orders,
+            'items' => $this->shippingService->lookupOrders(
+                (string) $request->query('q', ''),
+                $request->integer('customer_id') ?: null,
+            ),
         ], 'Tìm kiếm đơn hàng thành công');
     }
 
@@ -159,84 +97,26 @@ class ShippingController extends Controller
      * CHỨC NĂNG: Nạp dữ liệu ngữ cảnh để tạo phiếu xuất/giao hàng nhanh.
      * =====================================================================
      *
-     * Hỗ trợ 3 tham số truy vấn: `customer_id`, `order_id`, `stock_id` -> trả thông tin
-     * khách hàng (gợi ý người nhận), đơn hàng nguồn (nếu có) và danh sách lô `CustomerStock`
-     * còn tồn sẵn sàng xuất kho.
-     *
-     * INPUT: Request $request.
+     * INPUT: Request $request (`customer_id`, `order_id`, `stock_id`).
      * OUTPUT: JsonResponse.
      * SIDE EFFECT: Không có.
      * =====================================================================
      */
     public function lookupContext(Request $request): JsonResponse
     {
-        $customerId = $request->integer('customer_id') ?: null;
-        $orderId = $request->integer('order_id') ?: null;
-        $stockId = $request->integer('stock_id') ?: null;
-
-        $selectedStock = null;
-        if ($stockId !== null) {
-            $selectedStock = CustomerStock::query()
-                ->with($this->customerStockService->detailRelations(false))
-                ->findOrFail($stockId);
-            $customerId = $customerId ?? $selectedStock->customer_id;
-            $orderId = $orderId ?? $selectedStock->order_id;
-        }
-
-        $order = null;
-        if ($orderId !== null) {
-            $order = Order::query()
-                ->with(['customer:id,name,phone,address', 'items'])
-                ->find($orderId);
-
-            if ($order !== null && $customerId === null) {
-                $customerId = $order->customer_id;
-            }
-        }
-
-        $customer = null;
-        if ($customerId !== null) {
-            $customer = Customer::query()
-                ->select(['id', 'name', 'phone', 'address'])
-                ->find($customerId);
-        }
-
-        $availableStocks = [];
-        if ($customerId !== null || $orderId !== null) {
-            $stocks = CustomerStock::query()
-                ->with($this->customerStockService->detailRelations(false))
-                ->forCustomer($customerId)
-                ->forOrder($orderId)
-                ->onlyAvailable(true)
-                ->orderByDesc('id')
-                ->limit(100)
-                ->get();
-
-            $availableStocks = CustomerStockResource::collection($stocks)
-                ->resolve($request);
-        }
+        $context = $this->shippingService->lookupContext(
+            $request->integer('customer_id') ?: null,
+            $request->integer('order_id') ?: null,
+            $request->integer('stock_id') ?: null,
+        );
 
         return BaseResponse::success([
-            'customer'         => $customer,
-            'order'            => $order ? [
-                'id'         => $order->id,
-                'order_code' => $order->order_code,
-                'order_type' => $order->order_type,
-                'status'     => $order->status,
-                'items'      => $order->items->map(fn ($item) => [
-                    'order_item_id' => $item->id,
-                    'order_id'      => $order->id,
-                    'product_name'  => $item->product_name,
-                    'variant_name'  => $item->variant_name,
-                    'sku'           => $item->sku,
-                    'unit'          => $item->unit ?: 'cái',
-                    'quantity'      => (int) $item->quantity,
-                ])->values()->all(),
-            ] : null,
-            'selected_stock'   => $selectedStock
-                ? (new CustomerStockResource($selectedStock))->resolve($request)
+            'customer'         => $context['customer'],
+            'order'            => $context['order'],
+            'selected_stock'   => $context['selected_stock'] !== null
+                ? (new CustomerStockResource($context['selected_stock']))->resolve($request)
                 : null,
-            'available_stocks' => $availableStocks,
+            'available_stocks' => CustomerStockResource::collection($context['available_stocks'])->resolve($request),
         ], 'Lấy dữ liệu ngữ cảnh tạo phiếu xuất thành công');
     }
 
@@ -254,9 +134,6 @@ class ShippingController extends Controller
     {
         $perPage = max(1, min($request->integer('itemsPerPage', 15), 100));
         $sortBy = (string) $request->query('sortBy', 'id');
-        if (! in_array($sortBy, self::SORTABLE_COLUMNS, true)) {
-            $sortBy = 'id';
-        }
         $sortDesc = strtolower((string) $request->query('sortDesc', 'desc')) === 'asc' ? 'asc' : 'desc';
 
         $filters = [

@@ -4,14 +4,8 @@ namespace Modules\Payment\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
-use Modules\Core\Contracts\CodeSequenceServiceContract;
-use Modules\Core\Services\CodeSequenceService;
-use Modules\Customer\Models\Customer;
-use Modules\Media\Contracts\MediaUsageServiceContract;
-use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Models\Order;
 use Modules\Payment\Enums\PaymentMethod;
 use Modules\Payment\Enums\PaymentStatus;
@@ -20,17 +14,17 @@ use Modules\Payment\Models\Payment;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Service điều phối toàn bộ nghiệp vụ Thanh toán & Hoàn tiền (`Payment`).
+ * CHỨC NĂNG FILE: Facade Service điều phối nghiệp vụ Thanh toán & Hoàn tiền (`Payment`).
  * =====================================================================
  *
- * Quản lý CRUD phiếu thu/chi, đối soát trạng thái (`pending`/`confirmed`/`cancelled`),
- * đính kèm ảnh bill chuyển khoản (`payment.receipts`), liên kết tùy chọn tới đợt giao
- * (`shipment_id` dạng số nguyên) và tự động kích hoạt `PaymentSyncService` để giữ
- * `orders.paid_amount` + `orders.payment_status` luôn khớp sổ cái.
+ * Giữ dưới 450 dòng bằng cách ủy quyền tra cứu/KPI sang `PaymentLookupService`,
+ * kiểm tra toàn vẹn/mã/chứng từ sang `PaymentGuardService`, và đồng bộ công nợ
+ * sang `PaymentSyncService`, đồng thời thực thi giao dịch CRUD trong `DB::transaction`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - options() / paginate() / summaryCounts() / findDetail() / lookupShipmentMap().
- * - create() / update() / updateStatus() / delete().
+ * - options() / paginate() / summaryCounts() / lookupShipmentMap() / lookupOrders() / lookupShipments(): ủy quyền `PaymentLookupService`.
+ * - findDetail(): nạp chi tiết giao dịch kèm bill & người thực hiện.
+ * - create() / update() / updateStatus() / delete(): ghi giao dịch thu/hoàn và đồng bộ công nợ `Order`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Dữ liệu HTTP đã validate từ `PaymentController`.
@@ -39,9 +33,20 @@ use Modules\Payment\Models\Payment;
  */
 class PaymentService
 {
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tiêm các service cộng tác của module Payment.
+     * =====================================================================
+     *
+     * INPUT: PaymentSyncService, PaymentLookupService, PaymentGuardService.
+     * OUTPUT: Instance `PaymentService`.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
     public function __construct(
         private readonly PaymentSyncService $paymentSyncService,
-        private readonly ?CodeSequenceServiceContract $sequenceService = null,
+        private readonly PaymentLookupService $lookupService,
+        private readonly PaymentGuardService $guardService,
     ) {}
 
     /**
@@ -56,11 +61,7 @@ class PaymentService
      */
     public function options(): array
     {
-        return [
-            'transaction_types' => PaymentTransactionType::toOptions(),
-            'methods'           => PaymentMethod::toOptions(),
-            'statuses'          => PaymentStatus::toOptions(),
-        ];
+        return $this->lookupService->options();
     }
 
     /**
@@ -69,7 +70,7 @@ class PaymentService
      * =====================================================================
      *
      * INPUT: array $filters, int $perPage, string $sortBy, string $sortDesc.
-     * OUTPUT: LengthAwarePaginator.
+     * OUTPUT: LengthAwarePaginator<Payment>.
      * SIDE EFFECT: Chỉ đọc DB.
      * =====================================================================
      */
@@ -79,27 +80,7 @@ class PaymentService
         string $sortBy = 'id',
         string $sortDesc = 'desc',
     ): LengthAwarePaginator {
-        $query = Payment::query()
-            ->with($this->detailRelations(false))
-            ->search($filters['q'] ?? null)
-            ->status($filters['status'] ?? null)
-            ->transactionType($filters['transaction_type'] ?? null)
-            ->method($filters['method'] ?? null)
-            ->forOrder(isset($filters['order_id']) ? (int) $filters['order_id'] : null)
-            ->forCustomer(isset($filters['customer_id']) ? (int) $filters['customer_id'] : null)
-            ->forShipment(isset($filters['shipment_id']) ? (int) $filters['shipment_id'] : null);
-
-        $dir = strtolower($sortDesc) === 'asc' ? 'asc' : 'desc';
-        if ($sortBy === 'customer_name') {
-            $query->orderBy(
-                Customer::query()->select('name')->whereColumn('customers.id', 'payments.customer_id')->limit(1),
-                $dir,
-            );
-        } else {
-            $query->orderBy($sortBy, $dir);
-        }
-
-        return $query->paginate(max(1, min($perPage, 100)));
+        return $this->lookupService->paginate($filters, $perPage, $sortBy, $sortDesc);
     }
 
     /**
@@ -114,43 +95,7 @@ class PaymentService
      */
     public function summaryCounts(array $scopeFilters = []): array
     {
-        $base = Payment::query()
-            ->forOrder(isset($scopeFilters['order_id']) ? (int) $scopeFilters['order_id'] : null)
-            ->forCustomer(isset($scopeFilters['customer_id']) ? (int) $scopeFilters['customer_id'] : null)
-            ->forShipment(isset($scopeFilters['shipment_id']) ? (int) $scopeFilters['shipment_id'] : null);
-
-        $row = (clone $base)
-            ->selectRaw('COUNT(*) as total_all')
-            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_count', [PaymentStatus::Pending->value])
-            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as confirmed_count', [PaymentStatus::Confirmed->value])
-            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled_count', [PaymentStatus::Cancelled->value])
-            ->selectRaw(
-                'SUM(CASE WHEN status = ? AND transaction_type = ? THEN amount ELSE 0 END) as confirmed_in',
-                [PaymentStatus::Confirmed->value, PaymentTransactionType::Payment->value],
-            )
-            ->selectRaw(
-                'SUM(CASE WHEN status = ? AND transaction_type = ? THEN amount ELSE 0 END) as confirmed_refund',
-                [PaymentStatus::Confirmed->value, PaymentTransactionType::Refund->value],
-            )
-            ->selectRaw(
-                'SUM(CASE WHEN status = ? AND transaction_type = ? THEN amount ELSE 0 END) as pending_in',
-                [PaymentStatus::Pending->value, PaymentTransactionType::Payment->value],
-            )
-            ->first();
-
-        $confirmedIn = round((float) ($row?->confirmed_in ?? 0), 2);
-        $confirmedRefund = round((float) ($row?->confirmed_refund ?? 0), 2);
-
-        return [
-            'all'                      => (int) ($row?->total_all ?? 0),
-            'pending'                  => (int) ($row?->pending_count ?? 0),
-            'confirmed'                => (int) ($row?->confirmed_count ?? 0),
-            'cancelled'                => (int) ($row?->cancelled_count ?? 0),
-            'total_confirmed_payment'  => $confirmedIn,
-            'total_confirmed_refund'   => $confirmedRefund,
-            'net_collected'            => round(max(0.0, $confirmedIn - $confirmedRefund), 2),
-            'pending_amount'           => round((float) ($row?->pending_in ?? 0), 2),
-        ];
+        return $this->lookupService->summaryCounts($scopeFilters);
     }
 
     /**
@@ -160,21 +105,42 @@ class PaymentService
      *
      * INPUT: array<int, int> $shipmentIds.
      * OUTPUT: array<int, string>.
-     * SIDE EFFECT: Đọc nhẹ bảng `shipments` nếu module `Shipping` đã cài đặt.
+     * SIDE EFFECT: Chỉ đọc bảng `shipments`.
      * =====================================================================
      */
     public function lookupShipmentMap(array $shipmentIds): array
     {
-        $ids = array_values(array_unique(array_filter(array_map('intval', $shipmentIds), fn (int $id) => $id > 0)));
-        if ($ids === [] || ! Schema::hasTable('shipments')) {
-            return [];
-        }
+        return $this->lookupService->lookupShipmentMap($shipmentIds);
+    }
 
-        return DB::table('shipments')
-            ->whereIn('id', $ids)
-            ->pluck('shipment_code', 'id')
-            ->mapWithKeys(fn ($code, $id) => [(int) $id => (string) $code])
-            ->all();
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tìm nhanh đơn hàng kèm số còn phải thu.
+     * =====================================================================
+     *
+     * INPUT: ?string $keyword, ?int $customerId.
+     * OUTPUT: Collection<int, array<string, mixed>>.
+     * SIDE EFFECT: Chỉ đọc DB.
+     * =====================================================================
+     */
+    public function lookupOrders(?string $keyword = null, ?int $customerId = null): Collection
+    {
+        return $this->lookupService->lookupOrders($keyword, $customerId);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tra cứu đợt giao hàng theo `order_id` hoặc `customer_id`.
+     * =====================================================================
+     *
+     * INPUT: ?int $orderId, ?int $customerId.
+     * OUTPUT: Collection<int, object>.
+     * SIDE EFFECT: Chỉ đọc DB.
+     * =====================================================================
+     */
+    public function lookupShipments(?int $orderId = null, ?int $customerId = null): Collection
+    {
+        return $this->lookupService->lookupShipments($orderId, $customerId);
     }
 
     /**
@@ -184,14 +150,16 @@ class PaymentService
      *
      * INPUT: Payment|int $payment.
      * OUTPUT: Payment.
-     * SIDE EFFECT: Không có.
+     * SIDE EFFECT: Chỉ đọc DB.
      * =====================================================================
      */
     public function findDetail(Payment|int $payment): Payment
     {
         $id = $payment instanceof Payment ? $payment->id : $payment;
 
-        return Payment::query()->with($this->detailRelations(true))->findOrFail($id);
+        return Payment::query()
+            ->with($this->lookupService->detailRelations(true))
+            ->findOrFail($id);
     }
 
     /**
@@ -202,8 +170,7 @@ class PaymentService
      * INPUT: array $data, ?int $userId.
      * OUTPUT: Payment (đã eager-load quan hệ chi tiết).
      * SIDE EFFECT: Ghi `payments`, `media_asset_usages` và cập nhật `orders.paid_amount` + `payment_status`.
-     * EXCEPTION/TRANSACTION: Ném `ValidationException` (422) nếu `shipment_id` không tồn tại
-     * hoặc hoàn tiền vượt quá số đã thanh toán xác nhận.
+     * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`; ném `ValidationException` (422) nếu không hợp lệ.
      * =====================================================================
      */
     public function create(array $data, ?int $userId = null): Payment
@@ -222,13 +189,13 @@ class PaymentService
                 : ($order->customer_id ? (int) $order->customer_id : null);
 
             $shipmentId = ! empty($data['shipment_id']) ? (int) $data['shipment_id'] : null;
-            $this->assertValidShipmentReference($shipmentId);
+            $this->guardService->assertValidShipmentReference($shipmentId);
 
             if ($type === PaymentTransactionType::Refund && $status === PaymentStatus::Confirmed) {
-                $this->assertRefundWithinPaidBalance($order, $amount);
+                $this->guardService->assertRefundWithinPaidBalance($order, $amount);
             }
 
-            $code = $this->resolvePaymentCode($data['payment_code'] ?? null);
+            $code = $this->guardService->resolvePaymentCode($data['payment_code'] ?? null);
             $paidAt = ! empty($data['paid_at'])
                 ? Carbon::parse((string) $data['paid_at'])
                 : ($status === PaymentStatus::Confirmed ? now() : null);
@@ -250,7 +217,7 @@ class PaymentService
                 'confirmed_by'     => $status === PaymentStatus::Confirmed ? $userId : null,
             ]);
 
-            $this->syncReceipts($payment, $data);
+            $this->guardService->syncReceipts($payment, $data);
             $this->paymentSyncService->syncOrderPaymentSummary($order);
 
             return $this->findDetail($payment->id);
@@ -265,6 +232,7 @@ class PaymentService
      * INPUT: Payment $payment, array $data, ?int $userId.
      * OUTPUT: Payment.
      * SIDE EFFECT: Cập nhật `payments`, `media_asset_usages` và tính lại công nợ cho `Order`.
+     * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`.
      * =====================================================================
      */
     public function update(Payment $payment, array $data, ?int $userId = null): Payment
@@ -286,10 +254,10 @@ class PaymentService
             $shipmentId = array_key_exists('shipment_id', $data)
                 ? (! empty($data['shipment_id']) ? (int) $data['shipment_id'] : null)
                 : $locked->shipment_id;
-            $this->assertValidShipmentReference($shipmentId);
+            $this->guardService->assertValidShipmentReference($shipmentId);
 
             if ($nextType === PaymentTransactionType::Refund && $nextStatus === PaymentStatus::Confirmed) {
-                $this->assertRefundWithinPaidBalance($order, $nextAmount, (int) $locked->id);
+                $this->guardService->assertRefundWithinPaidBalance($order, $nextAmount, (int) $locked->id);
             }
 
             $customerId = array_key_exists('customer_id', $data)
@@ -322,7 +290,7 @@ class PaymentService
                 'confirmed_by'     => $confirmedBy,
             ]);
 
-            $this->syncReceipts($locked, $data);
+            $this->guardService->syncReceipts($locked, $data);
 
             $this->paymentSyncService->syncOrderPaymentSummary($order);
             if ($previousOrderId !== $nextOrderId) {
@@ -361,6 +329,7 @@ class PaymentService
      * INPUT: Payment $payment.
      * OUTPUT: void.
      * SIDE EFFECT: Soft delete `Payment` và gọi `PaymentSyncService::syncOrderById()`.
+     * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`.
      * =====================================================================
      */
     public function delete(Payment $payment): void
@@ -373,218 +342,6 @@ class PaymentService
 
             $this->paymentSyncService->syncOrderById($orderId);
         });
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Kiểm tra `shipment_id` (nếu có) có tồn tại hợp lệ trong bảng `shipments`.
-     * =====================================================================
-     *
-     * INPUT: ?int $shipmentId.
-     * OUTPUT: void.
-     * SIDE EFFECT: Không có; ném `ValidationException` (422) nếu ID đợt giao không hợp lệ.
-     * =====================================================================
-     */
-    private function assertValidShipmentReference(?int $shipmentId): void
-    {
-        if ($shipmentId === null) {
-            return;
-        }
-
-        if (! Schema::hasTable('shipments')) {
-            throw ValidationException::withMessages([
-                'shipment_id' => ['Module Vận chuyển chưa được kích hoạt nên chưa thể liên kết đợt giao.'],
-            ]);
-        }
-
-        $exists = DB::table('shipments')
-            ->where('id', $shipmentId)
-            ->whereNull('deleted_at')
-            ->exists();
-
-        if (! $exists) {
-            throw ValidationException::withMessages([
-                'shipment_id' => ['Đợt giao hàng được chọn không tồn tại hoặc đã bị xóa.'],
-            ]);
-        }
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Chặn hoàn tiền vượt quá tổng thực thu đã xác nhận của đơn hàng.
-     * =====================================================================
-     *
-     * INPUT: Order $order, float $refundAmount, ?int $excludePaymentId.
-     * OUTPUT: void.
-     * SIDE EFFECT: Ném `ValidationException` (422) nếu `refundAmount` vượt số đã thu.
-     * =====================================================================
-     */
-    private function assertRefundWithinPaidBalance(Order $order, float $refundAmount, ?int $excludePaymentId = null): void
-    {
-        $query = Payment::query()
-            ->where('order_id', $order->id)
-            ->where('status', PaymentStatus::Confirmed->value);
-
-        if ($excludePaymentId !== null) {
-            $query->where('id', '!=', $excludePaymentId);
-        }
-
-        $confirmedRows = $query->get(['transaction_type', 'amount']);
-        $paidIn = (float) $confirmedRows
-            ->where('transaction_type', PaymentTransactionType::Payment->value)
-            ->sum('amount');
-        $refundOut = (float) $confirmedRows
-            ->where('transaction_type', PaymentTransactionType::Refund->value)
-            ->sum('amount');
-
-        $netAvailable = round(max(0.0, $paidIn - $refundOut), 2);
-        if ($refundAmount > $netAvailable) {
-            throw ValidationException::withMessages([
-                'amount' => [
-                    'Số tiền hoàn (' . number_format($refundAmount, 0, ',', '.')
-                    . ' ₫) vượt quá số tiền đã thu xác nhận còn lại (' . number_format($netAvailable, 0, ',', '.') . ' ₫).',
-                ],
-            ]);
-        }
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Sinh mã giao dịch thanh toán duy nhất dạng `PAY-DDMMYY-001` qua bảng `code_sequences`.
-     * =====================================================================
-     *
-     * INPUT: ?string $requestedCode.
-     * OUTPUT: string.
-     * SIDE EFFECT: Cấp phát số thứ tự tăng dần theo ngày (`scope = 'payment_code'`).
-     * =====================================================================
-     */
-    private function resolvePaymentCode(?string $requestedCode): string
-    {
-        $clean = strtoupper(trim((string) $requestedCode));
-        if ($clean !== '') {
-            return $clean;
-        }
-
-        $prefix = 'PAY-' . now()->format('dmy') . '-';
-        $sequence = $this->resolveSequenceService();
-
-        if ($sequence !== null) {
-            do {
-                $candidate = $sequence->nextFormatted(
-                    scope: 'payment_code',
-                    prefix: $prefix,
-                    padLength: 3,
-                    seedResolver: fn (): int => $this->maxDailySuffixForPrefix($prefix),
-                );
-            } while (Payment::withTrashed()->where('payment_code', $candidate)->exists());
-
-            return $candidate;
-        }
-
-        $nextSeq = $this->maxDailySuffixForPrefix($prefix) + 1;
-        do {
-            $candidate = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
-            $nextSeq++;
-        } while (Payment::withTrashed()->where('payment_code', $candidate)->exists());
-
-        return $candidate;
-    }
-
-    /**
-     * CHỨC NĂNG: Tìm số thứ tự lớn nhất hiện có trong ngày của tiền tố `PAY-DDMMYY-` để seed sequence lần đầu.
-     */
-    private function maxDailySuffixForPrefix(string $prefix): int
-    {
-        $existingCodes = Payment::withTrashed()
-            ->where('payment_code', 'like', $prefix . '%')
-            ->pluck('payment_code');
-
-        $maxSeq = 0;
-        foreach ($existingCodes as $code) {
-            $suffix = substr((string) $code, strlen($prefix));
-            if (ctype_digit($suffix)) {
-                $maxSeq = max($maxSeq, (int) $suffix);
-            }
-        }
-
-        return $maxSeq;
-    }
-
-    /**
-     * CHỨC NĂNG: Resolve `CodeSequenceServiceContract` từ container hoặc fallback `CodeSequenceService`.
-     */
-    private function resolveSequenceService(): ?CodeSequenceServiceContract
-    {
-        if ($this->sequenceService !== null) {
-            return $this->sequenceService;
-        }
-
-        if (app()->bound(CodeSequenceServiceContract::class)) {
-            return app(CodeSequenceServiceContract::class);
-        }
-
-        return class_exists(CodeSequenceService::class) ? new CodeSequenceService() : null;
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Đồng bộ danh sách ảnh/bill chuyển khoản vào slot `payment.receipts`.
-     * =====================================================================
-     *
-     * INPUT: Payment $payment, array $data.
-     * OUTPUT: void.
-     * SIDE EFFECT: Cập nhật bảng `media_asset_usages`.
-     * =====================================================================
-     */
-    private function syncReceipts(Payment $payment, array $data): void
-    {
-        if (
-            ! array_key_exists('receipt_media_ids', $data)
-            || ! is_array($data['receipt_media_ids'])
-            || ! interface_exists(MediaUsageServiceContract::class)
-            || ! app()->bound(MediaUsageServiceContract::class)
-        ) {
-            return;
-        }
-
-        $ids = array_values(array_unique(array_filter(
-            array_map('intval', $data['receipt_media_ids']),
-            fn (int $id) => $id > 0,
-        )));
-
-        if ($ids === []) {
-            $payment->detachAllMedia('receipts');
-
-            return;
-        }
-
-        $payment->syncMedia($ids, 'receipts');
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Trả danh sách quan hệ Eloquent cần eager-load cho danh sách / chi tiết.
-     * =====================================================================
-     *
-     * INPUT: bool $includeMedia (`true` nếu cần nạp kèm chứng từ `payment.receipts`).
-     * OUTPUT: array<int, string>.
-     * SIDE EFFECT: Không có.
-     * =====================================================================
-     */
-    private function detailRelations(bool $includeMedia): array
-    {
-        $relations = [
-            'order:id,order_code,total_amount,paid_amount,payment_status,customer_id',
-            'customer:id,name,phone',
-            'creator:id,name',
-            'confirmer:id,name',
-        ];
-
-        if ($includeMedia && class_exists(MediaAssetUsage::class)) {
-            $relations[] = 'receiptUsages.mediaAsset.media';
-        }
-
-        return $relations;
     }
 
     /**

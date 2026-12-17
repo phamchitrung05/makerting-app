@@ -164,6 +164,8 @@ export function createDefaultOrderForm() {
     internal_note: '',
     attachment_media_ids: [],
     items: [createDefaultOrderItem()],
+    _reserved_by_key: {},
+    _reserved_revision: 0,
   }
 }
 

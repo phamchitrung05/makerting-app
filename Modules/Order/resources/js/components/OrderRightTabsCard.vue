@@ -157,6 +157,7 @@ defineExpose({ focusFirstInvalidTab })
                 v-model="form.order_code"
                 placeholder="Tự động sau khi lưu"
                 maxlength="40"
+                readonly
                 :disabled="disabled"
                 :error-messages="props.errors.order_code"
               />

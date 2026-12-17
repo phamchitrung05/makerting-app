@@ -11,8 +11,6 @@
   - loadStocks(): nạp danh sách phân trang từ `useCustomerStockStore`.
   - selectStatusCard(key): lọc nhanh theo card KPI trạng thái.
   - resetFilters(): đặt lại toàn bộ bộ lọc về mặc định.
-  - goDetail(item): chuyển sang màn hình chi tiết sổ cái lô ký gửi.
-  - openAdjustDialog(item): mở dialog kiểm kê điều chỉnh số lượng.
   - openDispatchDialog(item): mở dialog Xuất hàng cho khách.
   - watcher searchQuery / statusFilter / onlyAvailable: tự động nạp lại trang 1.
 
@@ -24,13 +22,13 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
-import CustomerStockAdjustDialog from '../components/dialogs/CustomerStockAdjustDialog.vue'
+import CustomerStockListKpiRow from '../components/CustomerStockListKpiRow.vue'
 import CustomerStockDispatchDialog from '../components/dialogs/CustomerStockDispatchDialog.vue'
 import {
+  CUSTOMER_STOCK_LIST_HEADERS,
   CUSTOMER_STOCK_STATUS_META,
   formatStockNumber,
 } from '../data/customerStockStaticData'
@@ -38,7 +36,6 @@ import { useCustomerStockStore } from '../stores/customerStock'
 
 defineOptions({ name: 'CustomerStockList' })
 
-const router = useRouter()
 const snackbar = useSnackbar()
 const store = useCustomerStockStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
@@ -53,30 +50,18 @@ const tableOptions = ref({
   sortBy: [{ key: 'id', order: 'desc' }],
 })
 
-const adjustDialog = shallowRef(false)
-const targetStock = ref(null)
 const dispatchDialog = shallowRef(false)
 const targetDispatchStock = ref(null)
 
 let listController = null
 let searchDebounceTimer = null
 
-const headers = [
-  { title: 'Mã lô', key: 'stock_code' },
-  { title: 'Khách hàng', key: 'customer_name' },
-  { title: 'Sản phẩm / SKU', key: 'product_name', sortable: false },
-  { title: 'SL nhập', key: 'initial_qty', align: 'end' },
-  { title: 'Đã lấy', key: 'delivered_qty', align: 'end' },
-  { title: 'Còn tại xưởng', key: 'remaining_qty', align: 'end' },
-  { title: 'Trạng thái', key: 'status' },
-  { title: 'Ngày nhập kho', key: 'stocked_at' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
-]
+const headers = CUSTOMER_STOCK_LIST_HEADERS
 
 const kpiCards = computed(() => [
   {
     key: 'all',
-    label: 'Tổng lô ký gửi',
+    label: 'Tổng đơn ký gửi',
     value: formatStockNumber(store.summaryCounts.all),
     icon: 'tabler-packages',
     color: 'primary',
@@ -138,6 +123,7 @@ async function loadStocks() {
     itemsPerPage: tableOptions.value.itemsPerPage,
     sortBy: sort?.key || 'id',
     sortDesc: sort ? sort.order === 'desc' : true,
+    group_by: 'order',
   }
 
   if (searchQuery.value.trim())
@@ -195,36 +181,7 @@ function resetFilters() {
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Mở trang chi tiết sổ cái của một lô hàng ký gửi.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Điều hướng Vue Router tới `admin-customer-stock-stocks-detail-id`.
- * =====================================================================
- */
-function goDetail(item) {
-  router.push({ name: 'admin-customer-stock-stocks-detail-id', params: { id: item.id } })
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở dialog kiểm kê điều chỉnh số lượng cho lô hàng được chọn.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Gán `targetStock` và bật `adjustDialog`.
- * =====================================================================
- */
-function openAdjustDialog(item) {
-  targetStock.value = item
-  adjustDialog.value = true
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở dialog Xuất hàng cho khách cho lô ký gửi được chọn.
+ * CHỨC NĂNG: Mở dialog Xuất hàng cho khách cho đơn ký gửi được chọn.
  * =====================================================================
  *
  * INPUT: item (Object).
@@ -287,44 +244,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Hàng KPI trạng thái lô ký gửi -->
-    <VRow class="mb-6">
-      <VCol
-        v-for="card in kpiCards"
-        :key="card.key"
-        cols="12"
-        sm="6"
-        md="3"
-      >
-        <VCard
-          class="cursor-pointer"
-          :class="{ 'border-primary': statusFilter === card.key }"
-          @click="selectStatusCard(card.key)"
-        >
-          <VCardText class="d-flex align-center justify-space-between">
-            <div>
-              <div class="text-body-2 text-medium-emphasis mb-1">
-                {{ card.label }}
-              </div>
-              <h4 class="text-h4 font-weight-medium">
-                {{ card.value }}
-              </h4>
-            </div>
-
-            <VAvatar
-              :color="card.color"
-              variant="tonal"
-              size="44"
-              rounded="lg"
-            >
-              <VIcon
-                :icon="card.icon"
-                size="24"
-              />
-            </VAvatar>
-          </VCardText>
-        </VCard>
-      </VCol>
-    </VRow>
+    <CustomerStockListKpiRow
+      :kpi-cards="kpiCards"
+      :active-status="statusFilter"
+      @select="selectStatusCard"
+    />
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
@@ -336,7 +260,7 @@ onBeforeUnmount(() => {
           >
             <AppTextField
               v-model="searchQuery"
-              placeholder="Tìm mã lô, mã đơn, tên khách, SĐT hoặc SKU..."
+              placeholder="Tìm mã đơn, tên khách, SĐT, sản phẩm hoặc SKU..."
               prepend-inner-icon="tabler-search"
               clearable
             />
@@ -393,53 +317,76 @@ onBeforeUnmount(() => {
         class="text-no-wrap"
         @update:options="loadStocks"
       >
-        <template #item.stock_code="{ item }">
+        <template #item.order_id="{ item }">
           <div class="py-2">
-            <a
-              href="javascript:void(0)"
-              class="text-body-1 font-weight-medium text-primary text-decoration-none"
-              @click="goDetail(item)"
-            >
-              {{ item.stock_code }}
-            </a>
-            <div
+            <RouterLink
               v-if="item.order_id"
-              class="text-caption text-medium-emphasis"
+              :to="{ name: 'admin-order-orders-edit-id', params: { id: item.order_id } }"
+              class="text-body-1 font-weight-medium text-primary text-decoration-none"
             >
-              Đơn:
-              <RouterLink
-                :to="{ name: 'admin-order-orders-edit-id', params: { id: item.order_id } }"
-                class="text-decoration-none text-medium-emphasis"
+              {{ item.order_code || `#${item.order_id}` }}
+            </RouterLink>
+            <div class="text-caption text-medium-emphasis mt-1">
+              <VChip
+                size="x-small"
+                color="primary"
+                variant="tonal"
+                label
               >
-                {{ item.order_code || `#${item.order_id}` }}
-              </RouterLink>
+                {{ item.items_count || 1 }} sản phẩm
+              </VChip>
             </div>
           </div>
         </template>
 
         <template #item.customer_name="{ item }">
-          <div>
-            <RouterLink
-              v-if="item.customer_id"
-              :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.customer_id } }"
-              class="text-body-2 font-weight-medium text-high-emphasis text-decoration-none"
-            >
-              {{ item.customer_name || 'Khách lẻ' }}
-            </RouterLink>
-            <div
-              v-else
-              class="text-body-2 font-weight-medium"
-            >
-              Khách lẻ
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              {{ item.customer_phone || 'Chưa có SĐT' }}
-            </div>
+          <RouterLink
+            v-if="item.customer_id"
+            :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.customer_id } }"
+            class="text-body-1 font-weight-medium text-high-emphasis text-decoration-none"
+          >
+            {{ item.customer_name || 'Khách lẻ' }}
+          </RouterLink>
+          <div
+            v-else
+            class="text-body-1 font-weight-medium text-high-emphasis"
+          >
+            Khách lẻ
           </div>
         </template>
 
         <template #item.product_name="{ item }">
-          <div>
+          <div
+            v-if="Array.isArray(item.items) && item.items.length"
+            class="d-flex flex-column gap-1 py-2"
+          >
+            <div
+              v-for="lot in item.items"
+              :key="lot.id"
+              class="d-flex align-center justify-space-between gap-3"
+            >
+              <div>
+                <div class="text-body-2 font-weight-medium text-high-emphasis">
+                  {{ lot.product_name }}
+                </div>
+                <div
+                  v-if="lot.variant_name || lot.sku"
+                  class="text-caption text-medium-emphasis"
+                >
+                  {{ [lot.variant_name, lot.sku ? `SKU: ${lot.sku}` : ''].filter(Boolean).join(' • ') }}
+                </div>
+              </div>
+              <VChip
+                size="x-small"
+                :color="lot.remaining_qty > 0 ? 'primary' : 'secondary'"
+                variant="tonal"
+                label
+              >
+                {{ formatStockNumber(lot.remaining_qty) }}/{{ formatStockNumber(lot.initial_qty) }} {{ lot.unit }}
+              </VChip>
+            </div>
+          </div>
+          <div v-else>
             <div class="text-body-2 font-weight-medium">
               {{ item.product_name }}
             </div>
@@ -497,23 +444,6 @@ onBeforeUnmount(() => {
               title="Xuất hàng cho khách"
               @click="openDispatchDialog(item)"
             />
-            <VBtn
-              v-if="item.status !== 'cancelled'"
-              icon="tabler-adjustments"
-              size="small"
-              variant="text"
-              color="warning"
-              title="Kiểm kê điều chỉnh"
-              @click="openAdjustDialog(item)"
-            />
-            <VBtn
-              icon="tabler-eye"
-              size="small"
-              variant="text"
-              color="primary"
-              title="Xem chi tiết sổ cái"
-              @click="goDetail(item)"
-            />
           </div>
         </template>
 
@@ -524,12 +454,6 @@ onBeforeUnmount(() => {
         </template>
       </VDataTableServer>
     </VCard>
-
-    <CustomerStockAdjustDialog
-      v-model="adjustDialog"
-      :stock="targetStock"
-      @adjusted="loadStocks"
-    />
 
     <CustomerStockDispatchDialog
       v-model="dispatchDialog"

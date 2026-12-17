@@ -118,7 +118,7 @@ function hydrateFromInitial(data) {
   form.compare_at_price = data.compare_at_price ?? null
   form.unit = data.unit || 'cái'
   form.min_order_qty = data.min_order_qty ?? 1
-  form.stock_qty = data.stock_qty ?? null
+  form.stock_qty = data.stock_qty ?? 0
   form.status = data.status || 'active'
   form.has_variants = Boolean(data.has_variants)
   form.variants = Array.isArray(data.variants)
@@ -130,7 +130,7 @@ function hydrateFromInitial(data) {
       compare_at_price: v?.compare_at_price ?? null,
       unit: v?.unit || data.unit || 'cái',
       min_order_qty: v?.min_order_qty ?? 1,
-      stock_qty: v?.stock_qty ?? null,
+      stock_qty: v?.stock_qty ?? 0,
       is_default: Boolean(v?.is_default),
       is_active: v?.is_active === undefined ? true : Boolean(v.is_active),
     }))
@@ -191,7 +191,7 @@ function buildPayload() {
       compare_at_price: v?.compare_at_price !== null && v?.compare_at_price !== '' ? Number(v.compare_at_price) : null,
       unit: String(form.unit || '').trim() || 'cái',
       min_order_qty: Math.max(1, Number(v?.min_order_qty || 1)),
-      stock_qty: v?.stock_qty !== null && v?.stock_qty !== '' ? Math.max(0, Number(v.stock_qty)) : null,
+      stock_qty: v?.stock_qty !== null && v?.stock_qty !== '' ? Math.max(0, Number(v.stock_qty)) : 0,
       is_default: Boolean(v?.is_default),
       is_active: v?.is_active === undefined ? true : Boolean(v.is_active),
     }))
@@ -208,7 +208,7 @@ function buildPayload() {
     compare_at_price: rawCompare !== null && rawCompare !== '' ? Number(rawCompare) : null,
     unit: String(form.unit || '').trim() || 'cái',
     min_order_qty: Math.max(1, Number(form.min_order_qty || 1)),
-    stock_qty: rawStock !== null && rawStock !== '' ? Math.max(0, Number(rawStock)) : null,
+    stock_qty: rawStock !== null && rawStock !== '' ? Math.max(0, Number(rawStock)) : 0,
     status: form.status || 'active',
     has_variants: Boolean(form.has_variants),
     variants: normalizedVariants,

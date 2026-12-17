@@ -319,12 +319,14 @@ watch(
               sm="4"
             >
               <AppTextField
-                v-model="form.stock_qty"
+                v-model.number="form.stock_qty"
                 type="number"
                 min="0"
-                label="Tồn kho (tùy chọn)"
-                placeholder="Trống = làm theo đơn"
-                :disabled="disabled"
+                :label="mode === 'edit' ? 'Tồn kho (chỉ sửa ở Tồn Kho)' : 'Tồn kho ban đầu'"
+                placeholder="0"
+                :hint="mode === 'edit' ? 'Đã khóa — chỉ cập nhật ở module Tồn Kho' : 'Mặc định 0, khóa ngay sau khi tạo mới'"
+                persistent-hint
+                :disabled="disabled || mode === 'edit'"
                 :error-messages="errors.stock_qty"
               />
             </VCol>

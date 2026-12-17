@@ -6,6 +6,9 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Shipping\Register\RegisterAiStudio;
 use Modules\Shipping\Register\RegisterCore;
 use Modules\Shipping\Register\RegisterMedia;
+use Modules\Shipping\Services\ShipmentItemResolver;
+use Modules\Shipping\Services\ShippingGuardService;
+use Modules\Shipping\Services\ShippingLookupService;
 use Modules\Shipping\Services\ShippingService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -64,6 +67,9 @@ class ShippingServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->app->singleton(ShipmentItemResolver::class);
+        $this->app->singleton(ShippingLookupService::class);
+        $this->app->singleton(ShippingGuardService::class);
         $this->app->singleton(ShippingService::class);
     }
 

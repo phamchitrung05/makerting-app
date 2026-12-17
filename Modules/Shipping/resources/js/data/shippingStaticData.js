@@ -4,10 +4,11 @@
  * =====================================================================
  *
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
- * - SHIPMENT_TYPE_META: ánh xạ nhãn/màu/icon loại phiếu (`consignment_dispatch`, `direct_order`).
- * - SHIPMENT_STATUS_META: ánh xạ nhãn/màu/icon trạng thái vòng đời phiếu giao.
- * - SHIPPING_METHOD_META: ánh xạ nhãn/màu/icon hình thức giao hàng.
- * - formatShippingMoney(value) / formatShippingQty(value): định dạng tiền VND và số lượng nguyên.
+ * - SHIPMENT_TYPE_META / SHIPMENT_TYPE_DEFAULT_OPTIONS: loại phiếu (`consignment_dispatch`, `direct_order`).
+ * - SHIPMENT_STATUS_META / SHIPMENT_STATUS_DEFAULT_OPTIONS: trạng thái vòng đời phiếu giao.
+ * - SHIPPING_METHOD_META / SHIPPING_METHOD_DEFAULT_OPTIONS: hình thức giao hàng.
+ * - SHIPMENT_LIST_HEADERS: cột bảng danh sách phiếu giao hàng.
+ * - formatShippingMoney(value) / formatShippingQty(value) / toShipmentDateTimeLocal(iso).
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
  * - INPUT : Giá trị enum hoặc số liệu vận chuyển.
@@ -36,6 +37,36 @@ export const SHIPPING_METHOD_META = {
   freight: { label: 'Chành xe / Xe tải', color: 'warning', icon: 'tabler-truck' },
   pickup: { label: 'Khách tự đến lấy tại xưởng', color: 'success', icon: 'tabler-building-store' },
 }
+
+export const SHIPMENT_TYPE_DEFAULT_OPTIONS = [
+  { value: 'consignment_dispatch', ...SHIPMENT_TYPE_META.consignment_dispatch },
+  { value: 'direct_order', ...SHIPMENT_TYPE_META.direct_order },
+]
+
+export const SHIPMENT_STATUS_DEFAULT_OPTIONS = [
+  { value: 'pending', ...SHIPMENT_STATUS_META.pending, is_stock_holding: false },
+  { value: 'dispatched', ...SHIPMENT_STATUS_META.dispatched, is_stock_holding: true },
+  { value: 'shipping', ...SHIPMENT_STATUS_META.shipping, is_stock_holding: true },
+  { value: 'delivered', ...SHIPMENT_STATUS_META.delivered, is_stock_holding: true },
+  { value: 'returned', ...SHIPMENT_STATUS_META.returned, is_stock_holding: false },
+  { value: 'cancelled', ...SHIPMENT_STATUS_META.cancelled, is_stock_holding: false },
+]
+
+export const SHIPPING_METHOD_DEFAULT_OPTIONS = [
+  { value: 'express', ...SHIPPING_METHOD_META.express },
+  { value: 'local_courier', ...SHIPPING_METHOD_META.local_courier },
+  { value: 'freight', ...SHIPPING_METHOD_META.freight },
+  { value: 'pickup', ...SHIPPING_METHOD_META.pickup },
+]
+
+export const SHIPMENT_LIST_HEADERS = [
+  { title: 'Mã phiếu', key: 'shipment_code' },
+  { title: 'Khách hàng / Người nhận', key: 'customer_name' },
+  { title: 'Hàng xuất đợt này', key: 'items', sortable: false },
+  { title: 'Vận chuyển & Cước', key: 'shipping_fee' },
+  { title: 'Trạng thái', key: 'status' },
+  { title: 'Ngày tạo', key: 'created_at' },
+]
 
 /**
  * =====================================================================
@@ -71,4 +102,27 @@ export function formatShippingQty(value) {
     return '0'
 
   return new Intl.NumberFormat('vi-VN').format(Math.round(num))
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Chuyển ISO datetime từ API về giá trị `YYYY-MM-DDTHH:mm` cho input datetime-local.
+ * =====================================================================
+ *
+ * INPUT: iso (string|null).
+ * OUTPUT: string.
+ * SIDE EFFECT: Không có.
+ * =====================================================================
+ */
+export function toShipmentDateTimeLocal(iso) {
+  if (!iso)
+    return ''
+
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime()))
+    return ''
+
+  const pad = n => String(n).padStart(2, '0')
+
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }

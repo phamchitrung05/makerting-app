@@ -55,7 +55,6 @@ class CustomerStockResource extends JsonResource
 
         return [
             'id'                 => (int) $this->id,
-            'stock_code'         => $this->stock_code,
             'customer_id'        => $this->customer_id ? (int) $this->customer_id : null,
             'customer'           => $customer ? [
                 'id'    => (int) $customer->id,

@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
           <div class="d-flex flex-column">
             <span class="text-body-2">Từ {{ item.min_order_qty || 1 }} {{ item.unit || 'cái' }}</span>
             <span class="text-caption text-medium-emphasis">
-              {{ item.stock_qty !== null && item.stock_qty !== undefined ? `Kho: ${item.stock_qty}` : 'Theo đơn' }}
+              Kho: {{ item.stock_qty ?? 0 }}
             </span>
           </div>
         </template>

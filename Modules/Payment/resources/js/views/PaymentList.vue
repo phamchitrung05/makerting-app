@@ -22,13 +22,17 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import PaymentListKpiRow from '../components/PaymentListKpiRow.vue'
 import {
+  PAYMENT_LIST_HEADERS,
   PAYMENT_METHOD_META,
   PAYMENT_STATUS_META,
   PAYMENT_TRANSACTION_TYPE_META,
   formatPaymentMoney,
 } from '../data/paymentStaticData'
 import { usePaymentStore } from '../stores/payment'
+
+defineOptions({ name: 'PaymentList' })
 
 const snackbar = useSnackbar()
 const store = usePaymentStore()
@@ -48,14 +52,7 @@ const tableOptions = ref({
 let listController = null
 let searchDebounceTimer = null
 
-const headers = [
-  { title: 'Mã giao dịch', key: 'payment_code' },
-  { title: 'Đơn hàng & Khách', key: 'customer_name' },
-  { title: 'Loại & Phương thức', key: 'method' },
-  { title: 'Số tiền', key: 'amount', align: 'end' },
-  { title: 'Trạng thái', key: 'status' },
-  { title: 'Ngày thu', key: 'paid_at' },
-]
+const headers = PAYMENT_LIST_HEADERS
 
 const kpiCards = computed(() => [
   {
@@ -154,6 +151,25 @@ function handleFilterChange() {
     loadList()
 }
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Đặt lại toàn bộ bộ lọc danh sách thanh toán về mặc định.
+ * =====================================================================
+ *
+ * INPUT: Không có.
+ * OUTPUT: void.
+ * SIDE EFFECT: Reset `searchQuery`, `typeFilter`, `methodFilter`, `statusFilter` và nạp lại danh sách.
+ * =====================================================================
+ */
+function resetFilters() {
+  searchQuery.value = ''
+  typeFilter.value = 'all'
+  methodFilter.value = 'all'
+  statusFilter.value = 'all'
+  tableOptions.value.page = 1
+  loadList()
+}
+
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer)
   searchDebounceTimer = setTimeout(() => {
@@ -192,41 +208,12 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- KPI Cards -->
-    <VRow class="mb-6">
-      <VCol
-        v-for="card in kpiCards"
-        :key="card.key"
-        cols="12"
-        sm="6"
-        md=""
-      >
-        <VCard>
-          <VCardText class="d-flex align-center justify-space-between">
-            <div>
-              <div class="text-body-2 text-medium-emphasis">
-                {{ card.label }}
-              </div>
-              <div class="text-h5 font-weight-bold mt-1">
-                {{ card.isMoney ? formatPaymentMoney(card.value) : new Intl.NumberFormat('vi-VN').format(card.value || 0) }}
-              </div>
-            </div>
-            <VAvatar
-              :color="card.color"
-              variant="tonal"
-              rounded
-              size="42"
-            >
-              <VIcon :icon="card.icon" />
-            </VAvatar>
-          </VCardText>
-        </VCard>
-      </VCol>
-    </VRow>
+    <PaymentListKpiRow :kpi-cards="kpiCards" />
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
       <VCardText>
-        <VRow>
+        <VRow class="align-center">
           <VCol
             cols="12"
             md="4"
@@ -255,7 +242,7 @@ onBeforeUnmount(() => {
           <VCol
             cols="12"
             sm="4"
-            md="3"
+            md="2"
           >
             <AppSelect
               v-model="methodFilter"
@@ -277,6 +264,20 @@ onBeforeUnmount(() => {
               item-value="value"
             />
           </VCol>
+
+          <VCol
+            cols="12"
+            md="1"
+            class="d-flex justify-end"
+          >
+            <VBtn
+              icon="tabler-refresh"
+              variant="tonal"
+              color="secondary"
+              title="Đặt lại bộ lọc"
+              @click="resetFilters"
+            />
+          </VCol>
         </VRow>
       </VCardText>
 
@@ -295,7 +296,7 @@ onBeforeUnmount(() => {
       >
         <template #item.payment_code="{ item }">
           <div class="d-flex flex-column py-2">
-            <span class="font-weight-bold text-primary">
+            <span class="font-weight-semibold text-primary">
               {{ item.payment_code }}
             </span>
             <span
@@ -364,7 +365,7 @@ onBeforeUnmount(() => {
 
         <template #item.amount="{ item }">
           <span
-            class="font-weight-bold"
+            class="font-weight-semibold"
             :class="item.transaction_type === 'refund' ? 'text-warning' : 'text-success'"
           >
             {{ item.transaction_type === 'refund' ? '-' : '+' }}{{ formatPaymentMoney(item.amount) }}

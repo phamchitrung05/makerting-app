@@ -1,12 +1,16 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Hằng số loại giao dịch, phương thức, trạng thái & format tiền `Payment`.
+ * CHỨC NĂNG FILE: Hằng số loại giao dịch, phương thức, trạng thái, cột bảng & format tiền `Payment`.
  * =====================================================================
  *
+ * Tập trung toàn bộ dữ liệu tĩnh dùng chung giữa Pinia Store, View và Components
+ * của module Payment theo chuẩn `FRONTEND-FOLDER-NAMING-STANDARD`.
+ *
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
- * - PAYMENT_TRANSACTION_TYPE_META: ánh xạ nhãn/màu/icon (`payment`, `refund`).
- * - PAYMENT_METHOD_META: ánh xạ nhãn/màu/icon (`bank_transfer`, `cod`, `cash`, `other`).
- * - PAYMENT_STATUS_META: ánh xạ nhãn/màu/icon (`pending`, `confirmed`, `cancelled`).
+ * - PAYMENT_TRANSACTION_TYPE_META / PAYMENT_TRANSACTION_TYPE_OPTIONS: (`payment`, `refund`).
+ * - PAYMENT_METHOD_META / PAYMENT_METHOD_OPTIONS: (`bank_transfer`, `cod`, `cash`, `other`).
+ * - PAYMENT_STATUS_META / PAYMENT_STATUS_OPTIONS: (`pending`, `confirmed`, `cancelled`).
+ * - PAYMENT_LIST_HEADERS: cột bảng `PaymentList`.
  * - formatPaymentMoney(value): định dạng tiền VND theo chuẩn vi-VN.
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
@@ -33,6 +37,30 @@ export const PAYMENT_STATUS_META = {
   confirmed: { label: 'Đã xác nhận', color: 'success', icon: 'tabler-circle-check' },
   cancelled: { label: 'Đã hủy', color: 'error', icon: 'tabler-circle-x' },
 }
+
+export const PAYMENT_TRANSACTION_TYPE_OPTIONS = Object.entries(PAYMENT_TRANSACTION_TYPE_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}))
+
+export const PAYMENT_METHOD_OPTIONS = Object.entries(PAYMENT_METHOD_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}))
+
+export const PAYMENT_STATUS_OPTIONS = Object.entries(PAYMENT_STATUS_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}))
+
+export const PAYMENT_LIST_HEADERS = [
+  { title: 'Mã giao dịch', key: 'payment_code' },
+  { title: 'Đơn hàng & Khách', key: 'customer_name' },
+  { title: 'Loại & Phương thức', key: 'method' },
+  { title: 'Số tiền', key: 'amount', align: 'end' },
+  { title: 'Trạng thái', key: 'status' },
+  { title: 'Ngày thu', key: 'paid_at' },
+]
 
 /**
  * =====================================================================

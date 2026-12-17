@@ -40,7 +40,6 @@ class CustomerStock extends Model
     protected $table = 'customer_stocks';
 
     protected $fillable = [
-        'stock_code',
         'customer_id',
         'order_id',
         'order_item_id',
@@ -203,8 +202,7 @@ class CustomerStock extends Model
         $like = "%{$escaped}%";
 
         return $query->where(function (Builder $sub) use ($like): void {
-            $sub->where('stock_code', 'like', $like)
-                ->orWhere('product_name', 'like', $like)
+            $sub->where('product_name', 'like', $like)
                 ->orWhere('variant_name', 'like', $like)
                 ->orWhere('sku', 'like', $like);
 

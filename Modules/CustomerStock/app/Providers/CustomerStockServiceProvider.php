@@ -3,8 +3,12 @@
 namespace Modules\CustomerStock\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\CustomerStock\Actions\IngestConsignmentOrderAction;
 use Modules\CustomerStock\Register\RegisterAiStudio;
 use Modules\CustomerStock\Register\RegisterCore;
+use Modules\CustomerStock\Services\CustomerStockDispatchContextService;
+use Modules\CustomerStock\Services\CustomerStockLookupService;
+use Modules\CustomerStock\Services\CustomerStockOrderGroupService;
 use Modules\CustomerStock\Services\CustomerStockService;
 use Modules\CustomerStock\Services\OrderConsignmentGuardService;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
@@ -65,6 +69,10 @@ class CustomerStockServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->app->singleton(IngestConsignmentOrderAction::class);
+        $this->app->singleton(CustomerStockLookupService::class);
+        $this->app->singleton(CustomerStockOrderGroupService::class);
+        $this->app->singleton(CustomerStockDispatchContextService::class);
         $this->app->singleton(CustomerStockService::class);
         if (interface_exists(ConsignmentStockGuardContract::class)) {
             $this->app->singleton(ConsignmentStockGuardContract::class, OrderConsignmentGuardService::class);

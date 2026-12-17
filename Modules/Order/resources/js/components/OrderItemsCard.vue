@@ -214,7 +214,7 @@ const {
                           v-else-if="skuOpt.raw.stock_qty !== null"
                           class="text-success"
                         >
-                          • Tồn: {{ skuOpt.raw.stock_qty }}
+                          • Tồn: {{ skuOpt.raw.stock_qty }}{{ skuOpt.raw.own_reserved_qty > 0 ? ` (đơn này giữ ${skuOpt.raw.own_reserved_qty})` : '' }}
                         </span>
                       </template>
                     </VListItem>
@@ -258,12 +258,12 @@ const {
                   step="1"
                   placeholder="1"
                   hide-details="auto"
-                  :hint="maxStockFor(item) !== null ? `Tồn tối đa: ${maxStockFor(item)}` : undefined"
-                  :persistent-hint="maxStockFor(item) !== null"
+                  :hint="!itemsDisabled && maxStockFor(item) !== null ? `Tồn tối đa: ${maxStockFor(item)}` : undefined"
+                  :persistent-hint="!itemsDisabled && maxStockFor(item) !== null"
                   :disabled="itemsDisabled"
                   :rules="[
                     v => Number(v) >= 1 || 'Tối thiểu là 1',
-                    v => maxStockFor(item) === null || Number(v) <= maxStockFor(item) || `Tối đa ${maxStockFor(item)}`,
+                    v => itemsDisabled || maxStockFor(item) === null || Number(v) <= maxStockFor(item) || `Tối đa ${maxStockFor(item)}`,
                   ]"
                   :error-messages="props.errors[`items.${idx}.quantity`]"
                   @input="e => onQuantityInput(idx, e)"

@@ -4,7 +4,9 @@
  * =====================================================================
  *
  * CÁC HÀM TRONG FILE:
- * - rawSkuOptionsForProduct(): chuẩn hóa danh sách SKU + tồn kho của một sản phẩm.
+ * - buildOrderReservedByKey(): gom SL giữ chỗ theo biến thể/SKU/SP của đơn đang sửa.
+ * - reservedQtyForSku(): lấy số lượng SKU mà chính đơn đang sửa hiện giữ chỗ.
+ * - rawSkuOptionsForProduct(): chuẩn hóa danh sách SKU + tồn kho khả dụng (cộng phần đơn này đang giữ).
  * - usedSkuMapForProduct(): gom SKU / biến thể đã chọn ở các dòng khác trong đơn.
  * - productHasAvailableSku(): kiểm tra sản phẩm còn ít nhất 1 SKU khả dụng chưa bị chọn.
  * - maxStockForItem(): lấy tồn kho tối đa hiện có của dòng hàng (`null` nếu không quản lý tồn).
@@ -13,18 +15,75 @@
  */
 /* eslint-disable camelcase */
 
-export function rawSkuOptionsForProduct(matched, currentRow = null) {
+export function buildOrderReservedByKey(order) {
+  const reservedByKey = {}
+  if (!order || !['pending', 'processing'].includes(order.status) || !Array.isArray(order.items))
+    return reservedByKey
+
+  for (const item of order.items) {
+    const qty = Math.max(0, Number(item?.quantity || 0))
+    if (qty <= 0)
+      continue
+
+    if (item?.product_variant_id) {
+      const key = `v:${Number(item.product_variant_id)}`
+
+      reservedByKey[key] = (reservedByKey[key] || 0) + qty
+    } else if (item?.sku) {
+      const key = `s:${String(item.sku).trim().toLowerCase()}`
+
+      reservedByKey[key] = (reservedByKey[key] || 0) + qty
+    } else if (item?.product_id) {
+      const key = `p:${Number(item.product_id)}`
+
+      reservedByKey[key] = (reservedByKey[key] || 0) + qty
+    }
+  }
+
+  return reservedByKey
+}
+
+export function reservedQtyForSku(reservedByKey, { variantId = null, sku = '', productId = null } = {}) {
+  if (!reservedByKey || typeof reservedByKey !== 'object')
+    return 0
+
+  const vId = Number(variantId || 0)
+  if (vId > 0 && reservedByKey[`v:${vId}`] !== undefined)
+    return Math.max(0, Number(reservedByKey[`v:${vId}`] || 0))
+
+  const skuKey = String(sku || '').trim().toLowerCase()
+  if (skuKey && reservedByKey[`s:${skuKey}`] !== undefined)
+    return Math.max(0, Number(reservedByKey[`s:${skuKey}`] || 0))
+
+  const pId = Number(productId || 0)
+  if (pId > 0 && reservedByKey[`p:${pId}`] !== undefined)
+    return Math.max(0, Number(reservedByKey[`p:${pId}`] || 0))
+
+  return 0
+}
+
+export function rawSkuOptionsForProduct(matched, currentRow = null, reservedByKey = null) {
   if (!matched)
     return []
 
   if (Array.isArray(matched.sku_options) && matched.sku_options.length) {
     return matched.sku_options.map(opt => {
-      const stockQty = opt.stock_qty !== null && opt.stock_qty !== undefined ? Number(opt.stock_qty) : null
-      const outOfStock = Boolean(opt.is_out_of_stock) || (stockQty !== null && stockQty <= 0)
+      const baseStock = opt.stock_qty !== null && opt.stock_qty !== undefined ? Number(opt.stock_qty) : null
+
+      const ownReserved = reservedQtyForSku(reservedByKey, {
+        variantId: opt.variant_id,
+        sku: opt.sku,
+        productId: matched.id,
+      })
+
+      const effectiveStock = baseStock !== null ? baseStock + ownReserved : null
+
+      const outOfStock = effectiveStock !== null ? effectiveStock <= 0 : Boolean(opt.is_out_of_stock)
 
       return {
         ...opt,
-        stock_qty: stockQty,
+        stock_qty: effectiveStock,
+        own_reserved_qty: ownReserved,
         is_out_of_stock: outOfStock,
         disabled: outOfStock,
       }
@@ -37,7 +96,13 @@ export function rawSkuOptionsForProduct(matched, currentRow = null) {
   const productStock = matched.stock_qty !== null && matched.stock_qty !== undefined ? Number(matched.stock_qty) : null
 
   if (matched.sku) {
-    const outOfStock = productStock !== null && productStock <= 0
+    const ownReserved = reservedQtyForSku(reservedByKey, {
+      sku: matched.sku,
+      productId: matched.id,
+    })
+
+    const effectiveStock = productStock !== null ? productStock + ownReserved : null
+    const outOfStock = effectiveStock !== null && effectiveStock <= 0
 
     options.push({
       key: `default:${matched.id}`,
@@ -48,7 +113,8 @@ export function rawSkuOptionsForProduct(matched, currentRow = null) {
       label: `${matched.sku} (Mặc định)`,
       price: Number(matched.price ?? 0),
       unit,
-      stock_qty: productStock,
+      stock_qty: effectiveStock,
+      own_reserved_qty: ownReserved,
       is_out_of_stock: outOfStock,
       disabled: outOfStock,
       is_default: variants.length === 0,
@@ -60,7 +126,15 @@ export function rawSkuOptionsForProduct(matched, currentRow = null) {
       continue
 
     const vStock = v.stock_qty !== null && v.stock_qty !== undefined ? Number(v.stock_qty) : null
-    const outOfStock = vStock !== null && vStock <= 0
+
+    const ownReserved = reservedQtyForSku(reservedByKey, {
+      variantId: v.id,
+      sku: v.sku,
+      productId: matched.id,
+    })
+
+    const effectiveStock = vStock !== null ? vStock + ownReserved : null
+    const outOfStock = effectiveStock !== null && effectiveStock <= 0
 
     options.push({
       key: `variant:${v.id}`,
@@ -71,7 +145,8 @@ export function rawSkuOptionsForProduct(matched, currentRow = null) {
       label: `${v.sku} — ${v.name}`,
       price: Number(v.price ?? 0),
       unit,
-      stock_qty: vStock,
+      stock_qty: effectiveStock,
+      own_reserved_qty: ownReserved,
       is_out_of_stock: outOfStock,
       disabled: outOfStock,
       is_default: Boolean(v.is_default),
@@ -107,15 +182,19 @@ export function usedSkuMapForProduct(items, productId, currentIndex) {
   return { usedSkus, usedVariantIds }
 }
 
-export function productHasAvailableSku(product, items, currentIndex) {
+export function productHasAvailableSku(product, items, currentIndex, reservedByKey = null) {
   if (!product)
     return false
 
-  const rawOpts = rawSkuOptionsForProduct(product)
+  const rawOpts = rawSkuOptionsForProduct(product, null, reservedByKey)
   if (!rawOpts.length) {
-    const stock = product.stock_qty !== null && product.stock_qty !== undefined ? Number(product.stock_qty) : null
+    const baseStock = product.stock_qty !== null && product.stock_qty !== undefined ? Number(product.stock_qty) : null
+    if (baseStock === null)
+      return true
 
-    return stock === null || stock > 0
+    const ownReserved = reservedQtyForSku(reservedByKey, { productId: product.id })
+
+    return baseStock + ownReserved > 0
   }
 
   const { usedSkus, usedVariantIds } = usedSkuMapForProduct(items, product.id, currentIndex)
@@ -131,11 +210,11 @@ export function productHasAvailableSku(product, items, currentIndex) {
   })
 }
 
-export function maxStockForItem(product, item) {
+export function maxStockForItem(product, item, reservedByKey = null) {
   if (!product)
     return null
 
-  const rawOpts = rawSkuOptionsForProduct(product, item)
+  const rawOpts = rawSkuOptionsForProduct(product, item, reservedByKey)
   if (item?.product_variant_id) {
     const matchedByVariant = rawOpts.find(opt => Number(opt?.variant_id || 0) === Number(item.product_variant_id))
     if (matchedByVariant)
@@ -149,7 +228,16 @@ export function maxStockForItem(product, item) {
       return matchedBySku.stock_qty !== null && matchedBySku.stock_qty !== undefined ? Number(matchedBySku.stock_qty) : null
   }
 
-  return product.stock_qty !== null && product.stock_qty !== undefined ? Number(product.stock_qty) : null
+  if (product.stock_qty === null || product.stock_qty === undefined)
+    return null
+
+  const ownReserved = reservedQtyForSku(reservedByKey, {
+    variantId: item?.product_variant_id,
+    sku: item?.sku,
+    productId: product.id,
+  })
+
+  return Number(product.stock_qty) + ownReserved
 }
 
 export function lineTotal(item) {

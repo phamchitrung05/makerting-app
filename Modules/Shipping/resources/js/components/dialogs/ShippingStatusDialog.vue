@@ -20,7 +20,7 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, fieldErrors } from '@/utils/api'
 import { useShippingStore } from '../../stores/shipping'
@@ -39,7 +39,7 @@ const snackbar = useSnackbar()
 const store = useShippingStore()
 
 const formRef = ref(null)
-const formId = 'shipping-status-form'
+const formId = useId()
 const saving = shallowRef(false)
 const nextStatus = shallowRef('dispatched')
 const carrierName = shallowRef('')
@@ -254,7 +254,7 @@ watch(isOpen, open => {
         </VForm>
       </VCardText>
 
-      <template #actions>
+      <template #footer>
         <VBtn
           variant="tonal"
           color="secondary"

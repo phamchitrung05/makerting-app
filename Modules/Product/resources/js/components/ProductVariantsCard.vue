@@ -169,12 +169,14 @@ function variantError(index, field) {
               sm="4"
             >
               <AppTextField
-                v-model="item.stock_qty"
+                v-model.number="item.stock_qty"
                 type="number"
                 min="0"
-                label="Tồn kho đầu kỳ"
-                placeholder="Theo đơn"
-                :disabled="disabled"
+                :label="item.id ? 'Tồn kho (chỉ sửa ở Tồn Kho)' : 'Tồn kho ban đầu'"
+                placeholder="0"
+                :hint="item.id ? 'Đã khóa — cập nhật ở module Tồn Kho' : 'Nhập tồn ban đầu cho SKU mới (mặc định 0)'"
+                persistent-hint
+                :disabled="disabled || Boolean(item.id)"
                 :error-messages="variantError(index, 'stock_qty')"
               />
             </VCol>

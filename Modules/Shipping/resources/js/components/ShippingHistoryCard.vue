@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
           :key="item.id"
         >
           <td>
-            <div class="font-weight-bold text-primary">
+            <div class="font-weight-medium text-primary">
               {{ item.shipment_code }}
             </div>
             <div
@@ -272,8 +272,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="item.items?.length"
-              class="text-caption text-medium-emphasis text-truncate"
-              style="max-width: 240px;"
+              class="text-caption text-medium-emphasis text-truncate shipping-history-items"
             >
               {{ item.items.map(r => `${r.product_name} (${formatShippingQty(r.quantity)})`).join(', ') }}
             </div>
@@ -301,3 +300,9 @@ onBeforeUnmount(() => {
     </VTable>
   </VCard>
 </template>
+
+<style lang="scss" scoped>
+.shipping-history-items {
+  max-inline-size: 240px;
+}
+</style>

@@ -85,8 +85,7 @@ class CustomerStockQueryEntity implements QueryableEntityContract
     public function allowedFields(): array
     {
         return [
-            'id'                 => 'ID lô ký gửi',
-            'stock_code'         => 'Mã lô ký gửi (STK-...)',
+            'id'                 => 'ID hàng ký gửi',
             'customer_id'        => 'ID khách hàng sở hữu',
             'customer_name'      => 'Tên khách hàng',
             'customer_phone'     => 'Số điện thoại khách hàng',
@@ -121,7 +120,6 @@ class CustomerStockQueryEntity implements QueryableEntityContract
     {
         return [
             'id',
-            'stock_code',
             'customer_name',
             'customer_phone',
             'order_code',
@@ -146,8 +144,7 @@ class CustomerStockQueryEntity implements QueryableEntityContract
     {
         return [
             'status'         => 'Lọc trạng thái: in_stock, partially_delivered, depleted, cancelled',
-            'only_available' => 'Truyền 1 hoặc true để chỉ lấy các lô còn hàng tại xưởng (remaining_qty > 0)',
-            'stock_code'     => 'Lọc chính xác theo mã lô STK-...',
+            'only_available' => 'Truyền 1 hoặc true để chỉ lấy các mặt hàng còn tại xưởng (remaining_qty > 0)',
             'customer_id'    => 'Lọc theo ID khách hàng',
             'customer_phone' => 'Lọc theo số điện thoại khách hàng',
             'order_id'       => 'Lọc theo ID đơn hàng nguồn',
@@ -215,7 +212,8 @@ class CustomerStockQueryEntity implements QueryableEntityContract
         if ($request->id !== null && $request->id !== '') {
             $query->whereKey((int) $request->id);
         } elseif ($request->code !== null && trim($request->code) !== '') {
-            $query->where('stock_code', strtoupper(trim($request->code)));
+            $upperCode = strtoupper(trim($request->code));
+            $query->whereHas('order', static fn (Builder $oq) => $oq->where('order_code', $upperCode));
         } else {
             if ($request->keyword !== null && trim($request->keyword) !== '') {
                 $query->search($request->keyword);
@@ -228,10 +226,6 @@ class CustomerStockQueryEntity implements QueryableEntityContract
             $onlyAvailable = filter_var($request->filter('only_available', false), FILTER_VALIDATE_BOOLEAN);
             if ($onlyAvailable) {
                 $query->onlyAvailable(true);
-            }
-
-            if ($stockCode = trim((string) $request->filter('stock_code', ''))) {
-                $query->where('stock_code', strtoupper($stockCode));
             }
 
             $customerId = (int) $request->filter('customer_id', 0);
@@ -299,7 +293,6 @@ class CustomerStockQueryEntity implements QueryableEntityContract
 
         $all = [
             'id'                 => (int) $stock->id,
-            'stock_code'         => $stock->stock_code,
             'customer_id'        => $stock->customer_id,
             'customer_name'      => $customer?->name,
             'customer_phone'     => $customer?->phone,

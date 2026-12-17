@@ -132,7 +132,6 @@ class CustomerStockApiTest extends TestCase
 
         $this->assertTrue(Schema::hasColumns('customer_stocks', [
             'id',
-            'stock_code',
             'customer_id',
             'order_id',
             'order_item_id',
@@ -183,11 +182,12 @@ class CustomerStockApiTest extends TestCase
         ]);
 
         $product = Product::query()->create([
-            'name'   => 'Ly Nhựa PP 500ml In Logo',
-            'sku'    => 'LY-PP-500-CS',
-            'price'  => 1400,
-            'unit'   => 'ly',
-            'status' => ProductStatus::Active->value,
+            'name'      => 'Ly Nhựa PP 500ml In Logo',
+            'sku'       => 'LY-PP-500-CS',
+            'price'     => 1400,
+            'unit'      => 'ly',
+            'stock_qty' => 50000,
+            'status'    => ProductStatus::Active->value,
         ]);
 
         // 1) Đơn lấy 1 lần hoàn thành -> KHÔNG tạo dòng nào trong customer_stocks.
@@ -250,7 +250,7 @@ class CustomerStockApiTest extends TestCase
 
         /** @var CustomerStock $firstLot */
         $firstLot = CustomerStock::query()->where('order_id', $orderId)->orderBy('id')->firstOrFail();
-        $this->assertStringStartsWith('STK-', $firstLot->stock_code);
+        $this->assertFalse(Schema::hasColumn('customer_stocks', 'stock_code'));
         $this->assertSame(5000, $firstLot->initial_qty);
         $this->assertSame(0, $firstLot->delivered_qty);
         $this->assertSame(5000, $firstLot->remaining_qty);
@@ -438,81 +438,36 @@ class CustomerStockApiTest extends TestCase
             ->assertJsonPath('data.itemsLength', 1)
             ->assertJsonPath('data.summary_counts.total_remaining_qty', 1000);
 
-        $this->actingAs($viewer, 'sanctum')
-            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
-                'qty_delta' => -10,
-                'note'      => 'Thử quyền',
-            ])
-            ->assertStatus(403);
-
-        // Chặn kiểm kê `qty_delta = 0` hoặc trừ âm vượt tồn kho (422).
-        $this->actingAs($manager, 'sanctum')
-            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
-                'qty_delta' => 0,
-                'note'      => 'Không hợp lệ',
-            ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['qty_delta']);
-
-        $this->actingAs($manager, 'sanctum')
-            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
-                'qty_delta' => -1500,
-                'note'      => 'Trừ lố',
-            ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['qty_delta']);
-
-        // Kiểm kê trừ 50 hộp hỏng -> còn 950 hộp.
-        $this->actingAs($manager, 'sanctum')
-            ->postJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/adjust", [
-                'qty_delta' => -50,
-                'note'      => 'Loại 50 hộp bị ẩm góc kệ A1',
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.remaining_qty', 950)
-            ->assertJsonPath('data.status', 'in_stock');
-
-        // Cập nhật ghi chú vị trí kệ.
-        $this->actingAs($manager, 'sanctum')
-            ->patchJson("/api/v1/admin/customer-stock/stocks/{$stock->id}/note", [
-                'note' => 'Kệ A1 - Tầng 2',
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.note', 'Kệ A1 - Tầng 2');
-
-        // Trừ xuất 600 hộp -> partially_delivered (remaining 350), sau đó chặn xuất 400 (> 350), rồi xuất nốt 350 -> depleted.
+        // Trừ xuất 600 hộp -> partially_delivered (remaining 400), sau đó chặn xuất 500 (> 400), rồi xuất nốt 400 -> depleted.
         $service = app(CustomerStockService::class);
         $afterFirstDispatch = $service->deductForShipment($stock->id, 600, 'shipment', 101, 'Giao đợt 1', $manager->id);
         $this->assertSame(600, $afterFirstDispatch->delivered_qty);
-        $this->assertSame(350, $afterFirstDispatch->remaining_qty);
+        $this->assertSame(400, $afterFirstDispatch->remaining_qty);
         $this->assertSame(CustomerStockStatus::PartiallyDelivered->value, $afterFirstDispatch->status);
 
         $caughtOver = false;
         try {
-            $service->deductForShipment($stock->id, 400, 'shipment', 102, 'Giao lố', $manager->id);
+            $service->deductForShipment($stock->id, 500, 'shipment', 102, 'Giao lố', $manager->id);
         } catch (ValidationException) {
             $caughtOver = true;
         }
         $this->assertTrue($caughtOver);
 
-        $afterSecondDispatch = $service->deductForShipment($stock->id, 350, 'shipment', 103, 'Giao nốt đợt 2', $manager->id);
-        $this->assertSame(950, $afterSecondDispatch->delivered_qty);
+        $afterSecondDispatch = $service->deductForShipment($stock->id, 400, 'shipment', 103, 'Giao nốt đợt 2', $manager->id);
+        $this->assertSame(1000, $afterSecondDispatch->delivered_qty);
         $this->assertSame(0, $afterSecondDispatch->remaining_qty);
         $this->assertSame(CustomerStockStatus::Depleted->value, $afterSecondDispatch->status);
         $this->assertNotNull($afterSecondDispatch->depleted_at);
 
-        // Hoàn nhập lại 350 hộp từ đợt 2 bị hủy -> quay về partially_delivered.
-        $afterRestore = $service->restoreFromShipment($stock->id, 350, 'shipment', 103, 'Hủy chuyến đợt 2', $manager->id);
+        // Hoàn nhập lại 400 hộp từ đợt 2 bị hủy -> quay về partially_delivered.
+        $afterRestore = $service->restoreFromShipment($stock->id, 400, 'shipment', 103, 'Hủy chuyến đợt 2', $manager->id);
         $this->assertSame(600, $afterRestore->delivered_qty);
-        $this->assertSame(350, $afterRestore->remaining_qty);
+        $this->assertSame(400, $afterRestore->remaining_qty);
         $this->assertSame(CustomerStockStatus::PartiallyDelivered->value, $afterRestore->status);
         $this->assertNull($afterRestore->depleted_at);
 
-        // Xem chi tiết sổ cái có đủ 5 dòng lịch sử.
-        $this->actingAs($viewer, 'sanctum')
-            ->getJson("/api/v1/admin/customer-stock/stocks/{$stock->id}")
-            ->assertOk()
-            ->assertJsonCount(5, 'data.movements');
+        // Sổ cái biến động có đủ 4 dòng lịch sử (stock_in, 2 stock_out, return_in).
+        $this->assertSame(4, $stock->movements()->count());
     }
 
     /**
@@ -629,5 +584,88 @@ class CustomerStockApiTest extends TestCase
 
         $this->assertNotNull($confirmedRes->json('data.dispatch_receipts.0.collected_at'));
         $this->assertNotNull($confirmedRes->json('data.dispatch_receipts.0.dispatched_at'));
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra gom nhóm danh sách Kho ký gửi theo từng Đơn hàng (`group_by=order`).
+     * =====================================================================
+     *
+     * INPUT: Không có.
+     * OUTPUT: void.
+     * SIDE EFFECT: Tạo đơn ký gửi gồm 2 sản phẩm và kiểm tra API trả 1 dòng tổng hợp khi `group_by=order`.
+     * =====================================================================
+     */
+    public function test_group_by_order_aggregates_multi_item_consignment_orders_cleanly(): void
+    {
+        $manager = $this->admin(['order.create', 'order.view', 'customer_stock.view', 'customer_stock.manage']);
+
+        $customer = Customer::query()->create([
+            'name'      => 'Khách Gom Đơn Ký Gửi',
+            'phone'     => '0933222111',
+            'is_active' => true,
+        ]);
+
+        $orderRes = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id' => $customer->id,
+                'order_type'  => OrderType::Consignment->value,
+                'status'      => OrderStatus::Completed->value,
+                'items'       => [
+                    [
+                        'product_name' => 'Túi Zip Kraft 250g',
+                        'sku'          => 'ZIP-250',
+                        'unit'         => 'túi',
+                        'quantity'     => 1500,
+                        'unit_price'   => 1200,
+                    ],
+                    [
+                        'product_name' => 'Tem Decal Dán Túi',
+                        'sku'          => 'TEM-DEC',
+                        'unit'         => 'túi',
+                        'quantity'     => 2500,
+                        'unit_price'   => 400,
+                    ],
+                ],
+            ])
+            ->assertCreated();
+
+        $orderId = (int) $orderRes->json('data.id');
+
+        // API thường vẫn trả 2 lô chi tiết theo từng order_item.
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/v1/admin/customer-stock/stocks?order_id={$orderId}")
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 2)
+            ->assertJsonPath('data.summary_counts.all', 2);
+
+        // API gom nhóm theo đơn trả đúng 1 dòng đại diện đơn hàng kèm 2 sản phẩm con.
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/v1/admin/customer-stock/stocks?group_by=order&customer_id={$customer->id}")
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 1)
+            ->assertJsonPath('data.summary_counts.all', 1)
+            ->assertJsonPath('data.summary_counts.in_stock', 1)
+            ->assertJsonPath('data.summary_counts.total_remaining_qty', 4000)
+            ->assertJsonPath('data.items.0.order_id', $orderId)
+            ->assertJsonPath('data.items.0.items_count', 2)
+            ->assertJsonPath('data.items.0.initial_qty', 4000)
+            ->assertJsonPath('data.items.0.remaining_qty', 4000)
+            ->assertJsonPath('data.items.0.unit', 'túi')
+            ->assertJsonPath('data.items.0.status', 'in_stock')
+            ->assertJsonCount(2, 'data.items.0.items');
+
+        // Xuất 500 chiếc ở lô đầu tiên -> nhóm chuyển sang `partially_delivered`, tổng còn lại 3500.
+        $firstStock = CustomerStock::query()->where('order_id', $orderId)->orderBy('id')->firstOrFail();
+        app(CustomerStockService::class)->deductForShipment($firstStock->id, 500, 'shipment', 1, 'Xuất thử nghiệm', $manager->id);
+
+        $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/v1/admin/customer-stock/stocks?group_by=order&status=partially_delivered&search=Tem%20Decal')
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 1)
+            ->assertJsonPath('data.items.0.status', 'partially_delivered')
+            ->assertJsonPath('data.items.0.delivered_qty', 500)
+            ->assertJsonPath('data.items.0.remaining_qty', 3500)
+            ->assertJsonCount(2, 'data.items.0.items');
     }
 }

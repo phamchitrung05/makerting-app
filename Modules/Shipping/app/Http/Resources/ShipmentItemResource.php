@@ -39,10 +39,9 @@ class ShipmentItemResource extends JsonResource
         $order = $this->whenLoaded('order');
 
         return [
-            'id'                => $this->id,
-            'shipment_id'       => $this->shipment_id,
-            'customer_stock_id' => $this->customer_stock_id,
-            'stock_code'        => $stock?->stock_code,
+            'id'                  => $this->id,
+            'shipment_id'         => $this->shipment_id,
+            'customer_stock_id'   => $this->customer_stock_id,
             'stock_remaining_qty' => $stock ? (int) $stock->remaining_qty : null,
             'stock_status'      => $stock?->status,
             'order_id'          => $this->order_id,

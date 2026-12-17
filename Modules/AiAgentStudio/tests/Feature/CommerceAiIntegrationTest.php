@@ -132,12 +132,13 @@ class CommerceAiIntegrationTest extends TestCase
         ]);
 
         $product = Product::query()->create([
-            'name'   => 'Ly PP 700ml In 2 Màu',
-            'slug'   => 'ly-pp-700ml-' . uniqid(),
-            'sku'    => 'LY-700-' . strtoupper(uniqid()),
-            'price'  => 2500,
-            'unit'   => 'ly',
-            'status' => ProductStatus::Active->value,
+            'name'      => 'Ly PP 700ml In 2 Màu',
+            'slug'      => 'ly-pp-700ml-' . uniqid(),
+            'sku'       => 'LY-700-' . strtoupper(uniqid()),
+            'price'     => 2500,
+            'unit'      => 'ly',
+            'stock_qty' => 50000,
+            'status'    => ProductStatus::Active->value,
         ]);
 
         $orderRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/admin/order/orders', [

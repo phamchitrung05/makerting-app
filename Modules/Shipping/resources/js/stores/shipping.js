@@ -18,6 +18,11 @@
 /* eslint-disable camelcase */
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import {
+  SHIPMENT_STATUS_DEFAULT_OPTIONS,
+  SHIPMENT_TYPE_DEFAULT_OPTIONS,
+  SHIPPING_METHOD_DEFAULT_OPTIONS,
+} from '../data/shippingStaticData'
 import { shippingApi } from '../services/shippingApi'
 
 export const useShippingStore = defineStore('shipping', () => {
@@ -36,24 +41,9 @@ export const useShippingStore = defineStore('shipping', () => {
   })
 
   const options = ref({
-    shipment_types: [
-      { value: 'consignment_dispatch', label: 'Xuất từ kho ký gửi', color: 'primary', icon: 'tabler-packages' },
-      { value: 'direct_order', label: 'Giao đơn lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
-    ],
-    statuses: [
-      { value: 'pending', label: 'Chờ xuất kho', color: 'warning', icon: 'tabler-clock', is_stock_holding: false },
-      { value: 'dispatched', label: 'Đã xuất kho', color: 'primary', icon: 'tabler-box-seam', is_stock_holding: true },
-      { value: 'shipping', label: 'Đang vận chuyển', color: 'info', icon: 'tabler-truck-delivery', is_stock_holding: true },
-      { value: 'delivered', label: 'Đã giao khách', color: 'success', icon: 'tabler-circle-check', is_stock_holding: true },
-      { value: 'returned', label: 'Hoàn về xưởng', color: 'secondary', icon: 'tabler-rotate-clockwise', is_stock_holding: false },
-      { value: 'cancelled', label: 'Đã hủy phiếu', color: 'error', icon: 'tabler-circle-x', is_stock_holding: false },
-    ],
-    shipping_methods: [
-      { value: 'express', label: 'Chuyển phát nhanh (GHN/GHTK/VTP)', color: 'primary', icon: 'tabler-plane-departure' },
-      { value: 'local_courier', label: 'Giao nội thành / Xe máy', color: 'info', icon: 'tabler-motorbike' },
-      { value: 'freight', label: 'Chành xe / Xe tải', color: 'warning', icon: 'tabler-truck' },
-      { value: 'pickup', label: 'Khách tự đến lấy tại xưởng', color: 'success', icon: 'tabler-building-store' },
-    ],
+    shipment_types: SHIPMENT_TYPE_DEFAULT_OPTIONS,
+    statuses: SHIPMENT_STATUS_DEFAULT_OPTIONS,
+    shipping_methods: SHIPPING_METHOD_DEFAULT_OPTIONS,
   })
 
   const currentShipment = ref(null)

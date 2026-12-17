@@ -1,0 +1,11 @@
+{
+    "name": "Inventory",
+    "alias": "inventory",
+    "description": "Quản lý tồn kho thực tế, giữ chỗ đơn hàng (reserved), khả dụng bán (available) và sổ cái biến động nhập/xuất/kiểm kê theo từng SKU.",
+    "keywords": [],
+    "priority": 37,
+    "providers": [
+        "Modules\\Inventory\\Providers\\InventoryServiceProvider"
+    ],
+    "files": []
+}

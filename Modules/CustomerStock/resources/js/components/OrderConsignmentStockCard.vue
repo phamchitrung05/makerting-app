@@ -24,7 +24,6 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { CUSTOMER_STOCK_STATUS_META, formatStockNumber } from '../data/customerStockStaticData'
 import { customerStockApi } from '../services/customerStockApi'
-import CustomerStockAdjustDialog from './dialogs/CustomerStockAdjustDialog.vue'
 
 defineOptions({ name: 'OrderConsignmentStockCard' })
 
@@ -38,8 +37,6 @@ const stocks = ref([])
 const summary = ref(null)
 const loading = shallowRef(false)
 const accessDenied = shallowRef(false)
-const adjustDialog = shallowRef(false)
-const targetStock = ref(null)
 
 let controller = null
 
@@ -92,21 +89,6 @@ async function loadOrderStocks() {
     if (controller === current)
       loading.value = false
   }
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Mở dialog kiểm kê điều chỉnh nhanh cho một lô ký gửi của đơn.
- * =====================================================================
- *
- * INPUT: item (Object).
- * OUTPUT: void.
- * SIDE EFFECT: Mở `adjustDialog`.
- * =====================================================================
- */
-function openAdjust(item) {
-  targetStock.value = item
-  adjustDialog.value = true
 }
 
 watch(
@@ -189,7 +171,6 @@ onBeforeUnmount(() => {
     >
       <thead>
         <tr>
-          <th>Mã lô</th>
           <th>Sản phẩm / SKU</th>
           <th class="text-end">
             SL nhập
@@ -201,9 +182,6 @@ onBeforeUnmount(() => {
             Còn lại
           </th>
           <th>Trạng thái</th>
-          <th class="text-end">
-            Thao tác
-          </th>
         </tr>
       </thead>
       <tbody>
@@ -212,15 +190,7 @@ onBeforeUnmount(() => {
           :key="stock.id"
         >
           <td>
-            <RouterLink
-              :to="{ name: 'admin-customer-stock-stocks-detail-id', params: { id: stock.id } }"
-              class="font-weight-medium text-primary text-decoration-none"
-            >
-              {{ stock.stock_code }}
-            </RouterLink>
-          </td>
-          <td>
-            <div class="text-body-2 font-weight-medium">
+            <div class="text-body-2 font-weight-medium text-high-emphasis">
               {{ stock.product_name }}
             </div>
             <div
@@ -249,33 +219,8 @@ onBeforeUnmount(() => {
               {{ CUSTOMER_STOCK_STATUS_META[stock.status]?.label || stock.status_label }}
             </VChip>
           </td>
-          <td class="text-end">
-            <div class="d-flex justify-end gap-1">
-              <VBtn
-                v-if="stock.status !== 'cancelled'"
-                icon="tabler-adjustments"
-                size="small"
-                variant="text"
-                color="warning"
-                @click="openAdjust(stock)"
-              />
-              <VBtn
-                icon="tabler-eye"
-                size="small"
-                variant="text"
-                color="primary"
-                :to="{ name: 'admin-customer-stock-stocks-detail-id', params: { id: stock.id } }"
-              />
-            </div>
-          </td>
         </tr>
       </tbody>
     </VTable>
-
-    <CustomerStockAdjustDialog
-      v-model="adjustDialog"
-      :stock="targetStock"
-      @adjusted="loadOrderStocks"
-    />
   </VCard>
 </template>

@@ -92,7 +92,7 @@ class ExecutiveSummaryToolTest extends TestCase
     {
         /** @var ReportMetricRegistryContract $metricRegistry */
         $metricRegistry = app(ReportMetricRegistryContract::class);
-        foreach (['customer', 'customer_stock', 'omni_inbox', 'order', 'payment', 'shipping', 'task_center'] as $key) {
+        foreach (['customer', 'customer_stock', 'inventory', 'omni_inbox', 'order', 'payment', 'shipping', 'task_center'] as $key) {
             $this->assertContains($key, $metricRegistry->keys());
         }
 

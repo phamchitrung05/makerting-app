@@ -40,7 +40,7 @@ export function createDefaultProductVariant(isDefault = false) {
     compare_at_price: null,
     unit: 'cái',
     min_order_qty: 1,
-    stock_qty: null,
+    stock_qty: 0,
     is_default: isDefault,
     is_active: true,
   }
@@ -62,7 +62,7 @@ export function createDefaultProductForm() {
     compare_at_price: null,
     unit: 'cái',
     min_order_qty: 1,
-    stock_qty: null,
+    stock_qty: 0,
     status: 'active',
     has_variants: false,
     variants: [],

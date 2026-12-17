@@ -3,6 +3,7 @@
 namespace Modules\Product\Services;
 
 use Illuminate\Support\Facades\DB;
+use Modules\Core\Contracts\InventoryCatalogSyncContract;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 use Modules\Product\Models\ProductVariant;
@@ -34,6 +35,9 @@ use Modules\Taxonomy\Models\Category;
  */
 class ProductService
 {
+    public function __construct(
+        private readonly ?InventoryCatalogSyncContract $inventorySync = null,
+    ) {}
     /**
      * =====================================================================
      * CHỨC NĂNG: Trả cấu hình lựa chọn trạng thái và danh mục sản phẩm cho UI.
@@ -136,7 +140,11 @@ class ProductService
                 $product->syncSlugNow((string) $data['slug']);
             }
 
-            $this->syncRelations($product, $data);
+            $syncResult = $this->syncRelations($product, $data);
+            $inventorySync = $this->resolveInventorySync();
+            if ($inventorySync !== null) {
+                $inventorySync->syncProduct((int) $product->id, $syncResult['created_variant_ids'], $userId);
+            }
 
             return $product->fresh($this->detailRelations());
         });
@@ -170,7 +178,14 @@ class ProductService
                 }
             }
 
-            $this->syncRelations($locked, $data);
+            $syncResult = $this->syncRelations($locked, $data);
+            $inventorySync = $this->resolveInventorySync();
+            if ($inventorySync !== null) {
+                if ($syncResult['deleted_variant_ids'] !== []) {
+                    $inventorySync->deleteVariants($syncResult['deleted_variant_ids']);
+                }
+                $inventorySync->syncProduct((int) $locked->id, $syncResult['created_variant_ids'], $userId);
+            }
 
             return $locked->fresh($this->detailRelations());
         });
@@ -190,6 +205,7 @@ class ProductService
         DB::transaction(function () use ($product): void {
             $product->detachAllMedia('thumbnail');
             $product->detachAllMedia('gallery');
+            $this->resolveInventorySync()?->deleteByProduct((int) $product->id);
             $product->delete();
         });
     }
@@ -218,10 +234,11 @@ class ProductService
      * CHỨC NĂNG: Đồng bộ taxonomy, thumbnail, gallery và SEO metadata cho sản phẩm.
      * =====================================================================
      * INPUT: Product $product, array<string, mixed> $data.
-     * OUTPUT: void.
+     * OUTPUT: array{created_variant_ids: array<int, int>, deleted_variant_ids: array<int, int>}.
      */
-    private function syncRelations(Product $product, array $data): void
+    private function syncRelations(Product $product, array $data): array
     {
+        $variantSyncResult = ['created_variant_ids' => [], 'deleted_variant_ids' => []];
         if (
             array_key_exists('categories', $data)
             || array_key_exists('new_categories', $data)
@@ -264,9 +281,10 @@ class ProductService
         }
 
         if (array_key_exists('has_variants', $data) && ! (bool) $data['has_variants']) {
+            $variantSyncResult['deleted_variant_ids'] = $product->variants()->pluck('id')->map(fn ($id): int => (int) $id)->all();
             $product->variants()->delete();
         } elseif (array_key_exists('variants', $data) && is_array($data['variants'])) {
-            $this->syncVariants($product, $data['variants']);
+            $variantSyncResult = $this->syncVariants($product, $data['variants']);
 
             // Khi sản phẩm dùng biến thể và giá cha đang = 0 (tab Giá bán bị disable), đồng bộ mức giá tham khảo tối thiểu từ biến thể.
             if ($product->has_variants && (float) $product->price <= 0) {
@@ -281,6 +299,8 @@ class ProductService
                 }
             }
         }
+
+        return $variantSyncResult;
     }
 
     /**
@@ -288,11 +308,11 @@ class ProductService
      * CHỨC NĂNG: Đồng bộ danh sách biến thể (`product_variants`) của sản phẩm.
      * =====================================================================
      * INPUT: Product $product, array<int, array<string, mixed>> $rows.
-     * OUTPUT: void.
+     * OUTPUT: array{created_variant_ids: array<int, int>, deleted_variant_ids: array<int, int>}.
      * SIDE EFFECT: xóa biến thể không còn trong mảng, cập nhật hoặc tạo mới theo thứ tự `sort_order`.
      * =====================================================================
      */
-    private function syncVariants(Product $product, array $rows): void
+    private function syncVariants(Product $product, array $rows): array
     {
         $existingIds = $product->variants()->pluck('id')->all();
 
@@ -303,6 +323,8 @@ class ProductService
                 $keptIds[] = $id;
             }
         }
+
+        $deletedVariantIds = array_values(array_map('intval', array_diff($existingIds, $keptIds)));
 
         // Xóa trước các biến thể bị gỡ bỏ (giải phóng SKU cũ trước khi cập nhật/thêm mới).
         if ($keptIds === []) {
@@ -332,6 +354,7 @@ class ProductService
         $existingMap = $product->variants()->get()->keyBy('id');
 
         $defaultAssigned = false;
+        $createdVariantIds = [];
         foreach (array_values($rows) as $index => $row) {
             $isDefault = $hasExplicitDefault
                 ? (! $defaultAssigned && ! empty($row['is_default']))
@@ -351,9 +374,6 @@ class ProductService
                     : null,
                 'unit'             => $variantUnit !== '' ? $variantUnit : ($product->unit ?: 'cái'),
                 'min_order_qty'    => max(1, (int) ($row['min_order_qty'] ?? 1)),
-                'stock_qty'        => (isset($row['stock_qty']) && $row['stock_qty'] !== '')
-                    ? max(0, (int) $row['stock_qty'])
-                    : null,
                 'is_default'       => $isDefault,
                 'is_active'        => array_key_exists('is_active', $row) ? (bool) $row['is_active'] : true,
                 'sort_order'       => $index,
@@ -363,11 +383,21 @@ class ProductService
             if ($variantId > 0 && $existingMap->has($variantId)) {
                 /** @var ProductVariant $variant */
                 $variant = $existingMap->get($variantId);
+                // Biến thể đã tạo không cho sửa `stock_qty` ở Product; chỉ quản lý qua module Tồn kho.
                 $variant->update($payload);
             } else {
-                $product->variants()->create($payload);
+                $payload['stock_qty'] = (isset($row['stock_qty']) && $row['stock_qty'] !== '')
+                    ? max(0, (int) $row['stock_qty'])
+                    : 0;
+                $createdVariant = $product->variants()->create($payload);
+                $createdVariantIds[] = (int) $createdVariant->id;
             }
         }
+
+        return [
+            'created_variant_ids' => $createdVariantIds,
+            'deleted_variant_ids' => $deletedVariantIds,
+        ];
     }
 
     /**
@@ -425,11 +455,11 @@ class ProductService
             $attributes['min_order_qty'] = max(1, (int) ($data['min_order_qty'] ?? 1));
         }
 
-        if ($isCreate || array_key_exists('stock_qty', $data)) {
-            $rawStock = $data['stock_qty'] ?? null;
+        if ($isCreate) {
+            $rawStock = $data['stock_qty'] ?? 0;
             $attributes['stock_qty'] = ($rawStock !== null && $rawStock !== '')
                 ? max(0, (int) $rawStock)
-                : null;
+                : 0;
         }
 
         if ($isCreate || array_key_exists('status', $data)) {
@@ -505,5 +535,19 @@ class ProductService
         $trimmed = trim((string) $value);
 
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    /** Resolve `InventoryCatalogSyncContract` từ container khi module Tồn kho đang bật. */
+    private function resolveInventorySync(): ?InventoryCatalogSyncContract
+    {
+        if ($this->inventorySync !== null) {
+            return $this->inventorySync;
+        }
+
+        if (interface_exists(InventoryCatalogSyncContract::class) && app()->bound(InventoryCatalogSyncContract::class)) {
+            return app(InventoryCatalogSyncContract::class);
+        }
+
+        return null;
     }
 }

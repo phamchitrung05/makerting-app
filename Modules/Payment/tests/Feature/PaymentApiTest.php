@@ -143,11 +143,12 @@ class PaymentApiTest extends TestCase
         ]);
 
         $product = Product::query()->create([
-            'name'   => 'Hộp giấy Kraft cao cấp',
-            'slug'   => 'hop-giay-kraft-' . uniqid(),
-            'sku'    => 'BOX-' . strtoupper(uniqid()),
-            'price'  => $unitPrice,
-            'status' => ProductStatus::Active->value,
+            'name'      => 'Hộp giấy Kraft cao cấp',
+            'slug'      => 'hop-giay-kraft-' . uniqid(),
+            'sku'       => 'BOX-' . strtoupper(uniqid()),
+            'price'     => $unitPrice,
+            'stock_qty' => 50000,
+            'status'    => ProductStatus::Active->value,
         ]);
 
         $res = $this->actingAs($user, 'sanctum')->postJson('/api/v1/admin/order/orders', [

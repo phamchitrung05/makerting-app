@@ -5,10 +5,7 @@ namespace Modules\Payment\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Modules\Core\Http\Responses\BaseResponse;
-use Modules\Order\Models\Order;
 use Modules\Payment\Http\Requests\StorePaymentRequest;
 use Modules\Payment\Http\Requests\UpdatePaymentRequest;
 use Modules\Payment\Http\Requests\UpdatePaymentStatusRequest;
@@ -36,17 +33,6 @@ use Modules\Payment\Services\PaymentService;
  */
 class PaymentController extends Controller
 {
-    private const SORTABLE_COLUMNS = [
-        'id',
-        'payment_code',
-        'customer_name',
-        'amount',
-        'method',
-        'status',
-        'paid_at',
-        'created_at',
-    ];
-
     public function __construct(
         private readonly PaymentService $paymentService,
     ) {}
@@ -81,40 +67,10 @@ class PaymentController extends Controller
      */
     public function lookupOrders(Request $request): JsonResponse
     {
-        $keyword = trim((string) $request->query('q', ''));
-        $customerId = $request->integer('customer_id') ?: null;
-
-        $orders = Order::query()
-            ->with('customer:id,name,phone')
-            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
-            ->when($keyword !== '', function ($q) use ($keyword) {
-                $like = "%{$keyword}%";
-                $q->where(function ($sub) use ($like) {
-                    $sub->where('order_code', 'like', $like)
-                        ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', $like)->orWhere('phone', 'like', $like));
-                });
-            })
-            ->orderByDesc('id')
-            ->limit(20)
-            ->get()
-            ->map(function (Order $order) {
-                $total = round((float) $order->total_amount, 2);
-                $paid = round((float) $order->paid_amount, 2);
-
-                return [
-                    'id'               => $order->id,
-                    'order_code'       => $order->order_code,
-                    'customer_id'      => $order->customer_id,
-                    'customer_name'    => $order->customer?->name,
-                    'customer_phone'   => $order->customer?->phone,
-                    'total_amount'     => $total,
-                    'paid_amount'      => $paid,
-                    'remaining_amount' => round(max(0.0, $total - $paid), 2),
-                    'payment_status'   => $order->payment_status,
-                    'status'           => $order->status,
-                ];
-            })
-            ->values();
+        $orders = $this->paymentService->lookupOrders(
+            $request->query('q'),
+            $request->integer('customer_id') ?: null,
+        );
 
         return BaseResponse::success([
             'items' => $orders,
@@ -126,8 +82,7 @@ class PaymentController extends Controller
      * CHỨC NĂNG: Lấy danh sách đợt giao hàng theo `order_id`/`customer_id` để gắn thu COD.
      * =====================================================================
      *
-     * Đọc an toàn từ bảng `shipments` khi module `Shipping` đã bật để không
-     * tạo phụ thuộc code chéo tầng.
+     * Ủy quyền sang `PaymentService::lookupShipments()` đọc an toàn từ bảng `shipments`.
      *
      * INPUT: Request $request (`order_id`, `customer_id`).
      * OUTPUT: JsonResponse.
@@ -136,31 +91,10 @@ class PaymentController extends Controller
      */
     public function lookupShipments(Request $request): JsonResponse
     {
-        if (! Schema::hasTable('shipments')) {
-            return BaseResponse::success(['items' => []], 'Chưa bật module Shipping');
-        }
-
-        $orderId = $request->integer('order_id') ?: null;
-        $customerId = $request->integer('customer_id') ?: null;
-
-        $query = DB::table('shipments')
-            ->select(['id', 'shipment_code', 'order_id', 'customer_id', 'status', 'shipping_fee', 'tracking_code', 'created_at'])
-            ->whereNull('deleted_at');
-
-        if ($orderId !== null) {
-            $query->where(function ($q) use ($orderId) {
-                $q->where('order_id', $orderId);
-                if (Schema::hasTable('shipment_items')) {
-                    $q->orWhereIn('id', function ($sub) use ($orderId) {
-                        $sub->select('shipment_id')->from('shipment_items')->where('order_id', $orderId);
-                    });
-                }
-            });
-        } elseif ($customerId !== null) {
-            $query->where('customer_id', $customerId);
-        }
-
-        $items = $query->orderByDesc('id')->limit(30)->get();
+        $items = $this->paymentService->lookupShipments(
+            $request->integer('order_id') ?: null,
+            $request->integer('customer_id') ?: null,
+        );
 
         return BaseResponse::success([
             'items' => $items,
@@ -179,12 +113,9 @@ class PaymentController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $perPage = max(1, min($request->integer('itemsPerPage', (int) config('payment.per_page', 15)), 100));
+        $perPage = (int) $request->integer('itemsPerPage', (int) config('payment.per_page', 15));
         $sortBy = (string) $request->query('sortBy', 'id');
-        if (! in_array($sortBy, self::SORTABLE_COLUMNS, true)) {
-            $sortBy = 'id';
-        }
-        $sortDesc = strtolower((string) $request->query('sortDesc', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $sortDesc = (string) $request->query('sortDesc', 'desc');
 
         $filters = [
             'q'                => $request->query('q'),

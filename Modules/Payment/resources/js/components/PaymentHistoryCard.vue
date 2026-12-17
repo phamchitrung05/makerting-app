@@ -32,7 +32,6 @@ import {
   formatPaymentMoney,
 } from '../data/paymentStaticData'
 import { paymentApi } from '../services/paymentApi'
-import { usePaymentStore } from '../stores/payment'
 
 defineOptions({ name: 'PaymentHistoryCard' })
 
@@ -47,7 +46,6 @@ const props = defineProps({
 const emit = defineEmits(['synced', 'has-payments'])
 
 const snackbar = useSnackbar()
-const store = usePaymentStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 
 const payments = ref([])
@@ -167,7 +165,7 @@ async function confirmDelete() {
 
   actionBusy.value = true
   try {
-    await store.deletePayment(targetPayment.value.id)
+    await paymentApi.remove(targetPayment.value.id)
     snackbar.success(`Đã xóa giao dịch ${targetPayment.value.payment_code}`)
     deleteDialog.value = false
     await handleMutated()
@@ -212,14 +210,16 @@ onBeforeUnmount(() => {
 <template>
   <VCard class="mt-6">
     <VCardItem>
-      <VCardTitle class="d-flex align-center gap-2">
-        <VIcon
-          icon="tabler-cash-register"
-          size="20"
-          color="primary"
-        />
-        <span>{{ title }}</span>
-      </VCardTitle>
+      <template #title>
+        <div class="d-flex align-center gap-2">
+          <VIcon
+            icon="tabler-cash-register"
+            size="20"
+            color="primary"
+          />
+          <span>{{ title }}</span>
+        </div>
+      </template>
       <VCardSubtitle>{{ subtitle }}</VCardSubtitle>
 
       <template #append>
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
           :key="item.id"
         >
           <td>
-            <div class="font-weight-bold text-primary">
+            <div class="font-weight-semibold text-primary">
               {{ item.payment_code }}
             </div>
             <div
@@ -334,14 +334,13 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="item.note"
-              class="text-caption text-medium-emphasis text-truncate"
-              style="max-width: 240px;"
+              class="text-caption text-medium-emphasis text-truncate payment-history-note"
             >
               {{ item.note }}
             </div>
           </td>
           <td
-            class="text-end font-weight-bold"
+            class="text-end font-weight-semibold"
             :class="item.transaction_type === 'refund' ? 'text-warning' : 'text-success'"
           >
             {{ item.transaction_type === 'refund' ? '-' : '+' }}{{ formatPaymentMoney(item.amount) }}
@@ -363,22 +362,22 @@ onBeforeUnmount(() => {
           </td>
           <td class="text-end">
             <div class="d-flex justify-end gap-1">
-              <IconBtn
+              <VBtn
+                icon="tabler-check"
                 size="small"
+                variant="text"
                 color="info"
                 title="Đối soát trạng thái"
                 @click="openStatusDialog(item)"
-              >
-                <VIcon icon="tabler-check" />
-              </IconBtn>
-              <IconBtn
+              />
+              <VBtn
+                icon="tabler-trash"
                 size="small"
+                variant="text"
                 color="error"
                 title="Xóa giao dịch"
                 @click="openDeleteDialog(item)"
-              >
-                <VIcon icon="tabler-trash" />
-              </IconBtn>
+              />
             </div>
           </td>
         </tr>
@@ -399,3 +398,9 @@ onBeforeUnmount(() => {
     />
   </VCard>
 </template>
+
+<style scoped>
+.payment-history-note {
+  max-inline-size: 240px;
+}
+</style>

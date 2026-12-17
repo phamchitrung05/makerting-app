@@ -1,11 +1,16 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Hằng số trạng thái, loại biến động và hàm format số lượng kho ký gửi.
+ * CHỨC NĂNG FILE: Hằng số trạng thái, loại biến động, cột bảng và hàm format kho ký gửi.
  * =====================================================================
  *
+ * Tập trung toàn bộ dữ liệu tĩnh (> 20 dòng) dùng chung giữa Store, View và
+ * các Dialog của module CustomerStock theo chuẩn `FRONTEND-FOLDER-NAMING-STANDARD`.
+ *
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
- * - CUSTOMER_STOCK_STATUS_META: ánh xạ nhãn/màu/icon trạng thái lô ký gửi.
- * - CUSTOMER_STOCK_MOVEMENT_META: ánh xạ nhãn/màu/icon loại biến động sổ cái.
+ * - CUSTOMER_STOCK_STATUS_META / CUSTOMER_STOCK_STATUS_OPTIONS: ánh xạ nhãn/màu/icon trạng thái.
+ * - CUSTOMER_STOCK_MOVEMENT_META / CUSTOMER_STOCK_MOVEMENT_OPTIONS: ánh xạ loại biến động sổ cái.
+ * - CUSTOMER_STOCK_LIST_HEADERS: cấu hình cột bảng `CustomerStockList`.
+ * - CUSTOMER_STOCK_SHIPPING_METHOD_ITEMS: danh sách hình thức vận chuyển khi xuất kho ký gửi.
  * - formatStockNumber(value): định dạng số lượng theo chuẩn vi-VN.
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
@@ -28,6 +33,28 @@ export const CUSTOMER_STOCK_MOVEMENT_META = {
   return_in: { label: 'Hoàn nhập kho', color: 'info', icon: 'tabler-rotate-clockwise' },
   adjustment: { label: 'Kiểm kê / Điều chỉnh', color: 'warning', icon: 'tabler-adjustments' },
 }
+
+export const CUSTOMER_STOCK_STATUS_OPTIONS = Object.entries(CUSTOMER_STOCK_STATUS_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}))
+
+export const CUSTOMER_STOCK_MOVEMENT_OPTIONS = Object.entries(CUSTOMER_STOCK_MOVEMENT_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}))
+
+export const CUSTOMER_STOCK_LIST_HEADERS = [
+  { title: 'Đơn hàng ký gửi', key: 'order_id' },
+  { title: 'Khách hàng', key: 'customer_name' },
+  { title: 'Sản phẩm trong đơn', key: 'product_name', sortable: false },
+  { title: 'SL nhập', key: 'initial_qty', align: 'end' },
+  { title: 'Đã lấy', key: 'delivered_qty', align: 'end' },
+  { title: 'Còn tại xưởng', key: 'remaining_qty', align: 'end' },
+  { title: 'Trạng thái', key: 'status' },
+  { title: 'Ngày nhập kho', key: 'stocked_at' },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
+]
 
 /**
  * =====================================================================

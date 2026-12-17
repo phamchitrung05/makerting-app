@@ -18,6 +18,11 @@
 /* eslint-disable camelcase */
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import {
+  PAYMENT_METHOD_OPTIONS,
+  PAYMENT_STATUS_OPTIONS,
+  PAYMENT_TRANSACTION_TYPE_OPTIONS,
+} from '../data/paymentStaticData'
 import { paymentApi } from '../services/paymentApi'
 
 export const usePaymentStore = defineStore('payment', () => {
@@ -36,21 +41,9 @@ export const usePaymentStore = defineStore('payment', () => {
   })
 
   const options = ref({
-    transaction_types: [
-      { value: 'payment', label: 'Thu tiền', color: 'success', icon: 'tabler-arrow-down-left' },
-      { value: 'refund', label: 'Hoàn tiền', color: 'warning', icon: 'tabler-arrow-up-right' },
-    ],
-    methods: [
-      { value: 'bank_transfer', label: 'Chuyển khoản ngân hàng', color: 'primary', icon: 'tabler-building-bank' },
-      { value: 'cod', label: 'Thu hộ khi giao (COD)', color: 'info', icon: 'tabler-truck-delivery' },
-      { value: 'cash', label: 'Tiền mặt trực tiếp', color: 'success', icon: 'tabler-cash' },
-      { value: 'other', label: 'Khác', color: 'secondary', icon: 'tabler-wallet' },
-    ],
-    statuses: [
-      { value: 'pending', label: 'Chờ xác nhận', color: 'warning', icon: 'tabler-clock' },
-      { value: 'confirmed', label: 'Đã xác nhận', color: 'success', icon: 'tabler-circle-check' },
-      { value: 'cancelled', label: 'Đã hủy', color: 'error', icon: 'tabler-circle-x' },
-    ],
+    transaction_types: [...PAYMENT_TRANSACTION_TYPE_OPTIONS],
+    methods: [...PAYMENT_METHOD_OPTIONS],
+    statuses: [...PAYMENT_STATUS_OPTIONS],
   })
 
   const currentPayment = ref(null)

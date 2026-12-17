@@ -511,6 +511,15 @@
     "formatCompactMoney": true,
     "getCustomerInitials": true,
     "printOrderSummary": true,
-    "resolveShippingMethodLabel": true
+    "resolveShippingMethodLabel": true,
+    "formatDispatchDateLines": true,
+    "formatStockMoney": true,
+    "getDispatchCustomerInitials": true,
+    "printStockDispatchReceipt": true,
+    "useCustomerStockDispatch": true,
+    "useShippingForm": true,
+    "useInventoryStore": true,
+    "buildOrderReservedByKey": true,
+    "reservedQtyForSku": true
   }
 }

@@ -94,7 +94,7 @@ class OrderConsignmentGuardService implements ConsignmentStockGuardContract
             foreach ($stocks as $stock) {
                 if ((int) $stock->delivered_qty > 0) {
                     throw ValidationException::withMessages([
-                        'status' => ["Lô hàng {$stock->stock_code} đã có đợt xuất giao cho khách, không thể thu hồi."],
+                        'status' => ["Mặt hàng ký gửi {$stock->product_name} đã có đợt xuất giao cho khách, không thể thu hồi."],
                     ]);
                 }
 
@@ -113,7 +113,7 @@ class OrderConsignmentGuardService implements ConsignmentStockGuardContract
                         'balance_after'     => 0,
                         'reference_type'    => 'order_cancelled',
                         'reference_id'      => $orderId,
-                        'note'              => "Thu hồi lô {$stock->stock_code} do đơn hàng bị hủy/xóa trước lúc xuất kho",
+                        'note'              => "Thu hồi hàng ký gửi {$stock->product_name} do đơn hàng bị hủy/xóa trước lúc xuất kho",
                         'created_by'        => $userId,
                         'created_at'        => $now,
                     ]);

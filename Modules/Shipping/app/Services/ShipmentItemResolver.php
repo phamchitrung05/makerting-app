@@ -166,7 +166,7 @@ class ShipmentItemResolver
 
             if ($stock->status === CustomerStockStatus::Cancelled->value) {
                 throw ValidationException::withMessages([
-                    "items.{$index}.customer_stock_id" => ["Lô hàng {$stock->stock_code} đã bị hủy/thu hồi."],
+                    "items.{$index}.customer_stock_id" => ["Mặt hàng ký gửi {$stock->product_name} đã bị hủy/thu hồi."],
                 ]);
             }
 
@@ -178,7 +178,7 @@ class ShipmentItemResolver
                 && (int) $stock->customer_id !== $customerId
             ) {
                 throw ValidationException::withMessages([
-                    "items.{$index}.customer_stock_id" => ["Lô {$stock->stock_code} thuộc khách hàng khác, không thể gộp chung phiếu xuất."],
+                    "items.{$index}.customer_stock_id" => ["Hàng ký gửi {$stock->product_name} thuộc khách hàng khác, không thể gộp chung phiếu xuất."],
                 ]);
             }
 
@@ -192,7 +192,7 @@ class ShipmentItemResolver
             if ($qty > (int) $stock->remaining_qty) {
                 throw ValidationException::withMessages([
                     "items.{$index}.quantity" => [
-                        "Lô {$stock->stock_code} chỉ còn {$stock->remaining_qty} {$stock->unit}, không thể lên phiếu {$qty} {$stock->unit}.",
+                        "Mặt hàng {$stock->product_name} chỉ còn {$stock->remaining_qty} {$stock->unit}, không thể lên phiếu {$qty} {$stock->unit}.",
                     ],
                 ]);
             }

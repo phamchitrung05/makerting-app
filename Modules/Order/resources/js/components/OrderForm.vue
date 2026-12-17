@@ -25,6 +25,7 @@ import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import MediaAttachmentListField from '@modules/Media/resources/js/components/MediaAttachmentListField.vue'
 import { ORDER_SERVICE_FEE_RATE, createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
+import { buildOrderReservedByKey } from '../utils/orderItemHelpers'
 import OrderCustomerCard from './OrderCustomerCard.vue'
 import OrderItemsCard from './OrderItemsCard.vue'
 import OrderRightTabsCard from './OrderRightTabsCard.vue'
@@ -114,6 +115,9 @@ function hydrateFromInitial(data) {
       specifications_note: item?.specifications_note || '',
     }))
     : [createDefaultOrderItem()]
+
+  form._reserved_by_key = buildOrderReservedByKey(data)
+  form._reserved_revision = Number(form._reserved_revision || 0) + 1
 }
 
 watch(

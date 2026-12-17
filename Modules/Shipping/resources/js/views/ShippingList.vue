@@ -3,9 +3,8 @@
   CHỨC NĂNG FILE: Giao diện danh sách & quản lý các đợt Xuất kho / Giao hàng (`ShippingList`).
   =====================================================================
 
-  Hiển thị KPI tổng quan (Tổng phiếu, Đã xuất/Đang giao, Đã giao khách, Hoàn/Hủy,
-  Tổng cước phí), thanh lọc tìm kiếm + loại phiếu + hình thức giao + trạng thái
-  và bảng dữ liệu phân trang server-side.
+  Hiển thị KPI tổng quan qua `ShippingListKpiRow`, thanh lọc tìm kiếm + loại phiếu +
+  hình thức giao + trạng thái và bảng dữ liệu phân trang server-side.
 
   CÁC HÀM/COMPUTED TRONG FILE:
   - loadList(): gọi `store.fetchShipments()` với AbortController chống race.
@@ -18,11 +17,13 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import ShippingListKpiRow from '../components/ShippingListKpiRow.vue'
 import {
+  SHIPMENT_LIST_HEADERS,
   SHIPMENT_STATUS_META,
   SHIPMENT_TYPE_META,
   SHIPPING_METHOD_META,
@@ -30,6 +31,8 @@ import {
   formatShippingQty,
 } from '../data/shippingStaticData'
 import { useShippingStore } from '../stores/shipping'
+
+defineOptions({ name: 'ShippingList' })
 
 const snackbar = useSnackbar()
 const store = useShippingStore()
@@ -48,58 +51,6 @@ const tableOptions = ref({
 
 let listController = null
 let searchDebounceTimer = null
-
-const headers = [
-  { title: 'Mã phiếu', key: 'shipment_code' },
-  { title: 'Khách hàng / Người nhận', key: 'customer_name' },
-  { title: 'Hàng xuất đợt này', key: 'items', sortable: false },
-  { title: 'Vận chuyển & Cước', key: 'shipping_fee' },
-  { title: 'Trạng thái', key: 'status' },
-  { title: 'Ngày tạo', key: 'created_at' },
-]
-
-const kpiCards = computed(() => [
-  {
-    key: 'all',
-    label: 'Tổng phiếu giao',
-    value: store.summaryCounts.all,
-    icon: 'tabler-truck-delivery',
-    color: 'primary',
-    isMoney: false,
-  },
-  {
-    key: 'pending',
-    label: 'Chờ xuất kho',
-    value: store.summaryCounts.pending,
-    icon: 'tabler-clock',
-    color: 'warning',
-    isMoney: false,
-  },
-  {
-    key: 'shipping',
-    label: 'Đã xuất / Đang giao',
-    value: Number(store.summaryCounts.dispatched || 0) + Number(store.summaryCounts.shipping || 0),
-    icon: 'tabler-box-seam',
-    color: 'info',
-    isMoney: false,
-  },
-  {
-    key: 'delivered',
-    label: 'Đã giao khách',
-    value: store.summaryCounts.delivered,
-    icon: 'tabler-circle-check',
-    color: 'success',
-    isMoney: false,
-  },
-  {
-    key: 'fee',
-    label: 'Tổng cước vận chuyển',
-    value: store.summaryCounts.total_shipping_fee,
-    icon: 'tabler-receipt',
-    color: 'secondary',
-    isMoney: true,
-  },
-])
 
 /**
  * =====================================================================
@@ -193,36 +144,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- KPI Cards -->
-    <VRow class="mb-6">
-      <VCol
-        v-for="card in kpiCards"
-        :key="card.key"
-        cols="12"
-        sm="6"
-        md=""
-      >
-        <VCard>
-          <VCardText class="d-flex align-center justify-space-between">
-            <div>
-              <div class="text-body-2 text-medium-emphasis">
-                {{ card.label }}
-              </div>
-              <div class="text-h5 font-weight-bold mt-1">
-                {{ card.isMoney ? formatShippingMoney(card.value) : formatShippingQty(card.value) }}
-              </div>
-            </div>
-            <VAvatar
-              :color="card.color"
-              variant="tonal"
-              rounded
-              size="42"
-            >
-              <VIcon :icon="card.icon" />
-            </VAvatar>
-          </VCardText>
-        </VCard>
-      </VCol>
-    </VRow>
+    <ShippingListKpiRow :summary-counts="store.summaryCounts" />
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
@@ -287,7 +209,7 @@ onBeforeUnmount(() => {
         v-model:page="tableOptions.page"
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="headers"
+        :headers="SHIPMENT_LIST_HEADERS"
         :items="store.items"
         :items-length="store.total"
         :loading="store.loading"
@@ -296,7 +218,7 @@ onBeforeUnmount(() => {
       >
         <template #item.shipment_code="{ item }">
           <div class="d-flex flex-column py-2">
-            <span class="font-weight-bold text-primary">
+            <span class="font-weight-medium text-primary">
               {{ item.shipment_code }}
             </span>
             <div class="mt-1">
@@ -344,8 +266,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="item.items?.length"
-              class="text-caption text-medium-emphasis text-truncate"
-              style="max-width: 240px;"
+              class="text-caption text-medium-emphasis text-truncate shipping-items-summary"
             >
               {{ item.items.map(r => `${r.product_name} (${formatShippingQty(r.quantity)})`).join(', ') }}
             </div>
@@ -382,7 +303,7 @@ onBeforeUnmount(() => {
               VĐ: {{ item.tracking_code }}
             </div>
             <div class="text-caption text-medium-emphasis">
-              Cước: <strong>{{ formatShippingMoney(item.shipping_fee) }}</strong>
+              Cước: <span class="font-weight-medium">{{ formatShippingMoney(item.shipping_fee) }}</span>
             </div>
           </div>
         </template>
@@ -412,3 +333,9 @@ onBeforeUnmount(() => {
     </VCard>
   </div>
 </template>
+
+<style lang="scss" scoped>
+.shipping-items-summary {
+  max-inline-size: 240px;
+}
+</style>

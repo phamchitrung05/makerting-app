@@ -7,6 +7,8 @@ use Modules\Order\Contracts\PaymentLedgerGuardContract;
 use Modules\Payment\Register\RegisterAiStudio;
 use Modules\Payment\Register\RegisterCore;
 use Modules\Payment\Register\RegisterMedia;
+use Modules\Payment\Services\PaymentGuardService;
+use Modules\Payment\Services\PaymentLookupService;
 use Modules\Payment\Services\PaymentService;
 use Modules\Payment\Services\PaymentSyncService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
@@ -67,6 +69,8 @@ class PaymentServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->app->singleton(PaymentGuardService::class);
+        $this->app->singleton(PaymentLookupService::class);
         $this->app->singleton(PaymentSyncService::class);
         $this->app->singleton(PaymentService::class);
 

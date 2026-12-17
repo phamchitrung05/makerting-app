@@ -42,7 +42,7 @@ class ProductFactory extends Factory
             'compare_at_price' => null,
             'unit'             => 'hộp',
             'min_order_qty'    => 100,
-            'stock_qty'        => null,
+            'stock_qty'        => 0,
             'status'           => ProductStatus::Active->value,
             'is_featured'      => false,
             'sort_order'       => 0,

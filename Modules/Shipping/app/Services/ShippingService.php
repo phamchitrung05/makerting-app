@@ -3,46 +3,37 @@
 namespace Modules\Shipping\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
-use Modules\Core\Contracts\CodeSequenceServiceContract;
-use Modules\Core\Services\CodeSequenceService;
-use Modules\Customer\Models\Customer;
-use Modules\CustomerStock\Services\CustomerStockService;
-use Modules\Media\Contracts\MediaUsageServiceContract;
-use Modules\Media\Models\MediaAssetUsage;
-use Modules\Order\Models\Order;
 use Modules\Shipping\Enums\ShipmentStatus;
 use Modules\Shipping\Enums\ShipmentType;
-use Modules\Shipping\Enums\ShippingMethod;
 use Modules\Shipping\Models\Shipment;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Service điều phối toàn bộ nghiệp vụ Xuất kho & Giao hàng (`Shipping`).
+ * CHỨC NĂNG FILE: Service Facade điều phối toàn bộ nghiệp vụ Xuất kho & Giao hàng (`Shipping`).
  * =====================================================================
  *
- * Quản lý tạo/sửa/xóa/chuyển trạng thái phiếu giao hàng, đồng bộ an toàn với
- * `CustomerStockService::deductForShipment()` và `restoreFromShipment()` qua
- * cờ bảo vệ `is_stock_deducted` trong `DB::transaction` + `lockForUpdate()`,
- * đồng bộ slot ảnh chứng từ `shipping.proofs` và tuyệt đối không ghi đè
- * `orders.shipping_fee`.
+ * Giữ giao diện công khai gọn nhẹ và ổn định cho Controller cũng như các module khác
+ * (`OrderWorkflowService`), ủy quyền truy vấn/lookup cho `ShippingLookupService` và
+ * các quy tắc khóa sổ cái/trừ-hoàn kho cho `ShippingGuardService`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - options() / paginate() / summaryCounts() / findDetail().
+ * - lookupCustomers() / lookupOrders() / lookupContext().
  * - create() / update() / updateStatus() / delete().
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Dữ liệu HTTP đã validate từ `ShippingController`.
- * - OUTPUT: Model `Shipment` hoặc cấu trúc phân trang & KPI.
+ * - INPUT : Dữ liệu HTTP đã validate từ `ShippingController` hoặc gọi nội bộ từ `Order`.
+ * - OUTPUT: Model `Shipment`, Paginator hoặc cấu trúc dữ liệu ngữ cảnh tạo phiếu.
  * =====================================================================
  */
 class ShippingService
 {
     public function __construct(
-        private readonly CustomerStockService $customerStockService,
+        private readonly ShippingLookupService $lookupService,
+        private readonly ShippingGuardService $guardService,
         private readonly ShipmentItemResolver $itemResolver,
-        private readonly ?CodeSequenceServiceContract $sequenceService = null,
     ) {}
 
     /**
@@ -57,11 +48,7 @@ class ShippingService
      */
     public function options(): array
     {
-        return [
-            'shipment_types'   => ShipmentType::toOptions(),
-            'statuses'         => ShipmentStatus::toOptions(),
-            'shipping_methods' => ShippingMethod::toOptions(),
-        ];
+        return $this->lookupService->options();
     }
 
     /**
@@ -80,27 +67,7 @@ class ShippingService
         string $sortBy = 'id',
         string $sortDesc = 'desc',
     ): LengthAwarePaginator {
-        $query = Shipment::query()
-            ->with($this->detailRelations(false))
-            ->search($filters['q'] ?? null)
-            ->status($filters['status'] ?? null)
-            ->shipmentType($filters['shipment_type'] ?? null)
-            ->shippingMethod($filters['shipping_method'] ?? null)
-            ->forCustomer(isset($filters['customer_id']) ? (int) $filters['customer_id'] : null)
-            ->forOrder(isset($filters['order_id']) ? (int) $filters['order_id'] : null)
-            ->forCustomerStock(isset($filters['customer_stock_id']) ? (int) $filters['customer_stock_id'] : null);
-
-        $dir = strtolower($sortDesc) === 'asc' ? 'asc' : 'desc';
-        if ($sortBy === 'customer_name') {
-            $query->orderBy(
-                Customer::query()->select('name')->whereColumn('customers.id', 'shipments.customer_id')->limit(1),
-                $dir,
-            );
-        } else {
-            $query->orderBy($sortBy, $dir);
-        }
-
-        return $query->paginate(max(1, min($perPage, 100)));
+        return $this->lookupService->paginate($filters, $perPage, $sortBy, $sortDesc);
     }
 
     /**
@@ -115,32 +82,7 @@ class ShippingService
      */
     public function summaryCounts(array $scopeFilters = []): array
     {
-        $base = Shipment::query()
-            ->forCustomer(isset($scopeFilters['customer_id']) ? (int) $scopeFilters['customer_id'] : null)
-            ->forOrder(isset($scopeFilters['order_id']) ? (int) $scopeFilters['order_id'] : null)
-            ->forCustomerStock(isset($scopeFilters['customer_stock_id']) ? (int) $scopeFilters['customer_stock_id'] : null);
-
-        $rows = (clone $base)
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status')
-            ->all();
-
-        $counts = [
-            'all'        => array_sum(array_map('intval', $rows)),
-            'pending'    => (int) ($rows[ShipmentStatus::Pending->value] ?? 0),
-            'dispatched' => (int) ($rows[ShipmentStatus::Dispatched->value] ?? 0),
-            'shipping'   => (int) ($rows[ShipmentStatus::Shipping->value] ?? 0),
-            'delivered'  => (int) ($rows[ShipmentStatus::Delivered->value] ?? 0),
-            'returned'   => (int) ($rows[ShipmentStatus::Returned->value] ?? 0),
-            'cancelled'  => (int) ($rows[ShipmentStatus::Cancelled->value] ?? 0),
-        ];
-
-        $counts['total_shipping_fee'] = (float) (clone $base)
-            ->where('status', '!=', ShipmentStatus::Cancelled->value)
-            ->sum('shipping_fee');
-
-        return $counts;
+        return $this->lookupService->summaryCounts($scopeFilters);
     }
 
     /**
@@ -155,9 +97,52 @@ class ShippingService
      */
     public function findDetail(Shipment|int $shipment): Shipment
     {
-        $id = $shipment instanceof Shipment ? $shipment->id : $shipment;
+        return $this->lookupService->findDetail($shipment);
+    }
 
-        return Shipment::query()->with($this->detailRelations(true))->findOrFail($id);
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tìm nhanh khách hàng phục vụ chọn người nhận khi tạo phiếu giao.
+     * =====================================================================
+     *
+     * INPUT: string $keyword.
+     * OUTPUT: Collection.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function lookupCustomers(string $keyword = ''): Collection
+    {
+        return $this->lookupService->lookupCustomers($keyword);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tìm nhanh đơn hàng (ưu tiên đơn của khách đang chọn) khi tạo phiếu giao.
+     * =====================================================================
+     *
+     * INPUT: string $keyword, ?int $customerId.
+     * OUTPUT: array<int, array<string, mixed>>.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function lookupOrders(string $keyword = '', ?int $customerId = null): array
+    {
+        return $this->lookupService->lookupOrders($keyword, $customerId);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nạp ngữ cảnh tạo nhanh phiếu (`customer`, `order`, `selected_stock`, `available_stocks`).
+     * =====================================================================
+     *
+     * INPUT: ?int $customerId, ?int $orderId, ?int $stockId.
+     * OUTPUT: array<string, mixed>.
+     * SIDE EFFECT: Không có.
+     * =====================================================================
+     */
+    public function lookupContext(?int $customerId = null, ?int $orderId = null, ?int $stockId = null): array
+    {
+        return $this->lookupService->lookupContext($customerId, $orderId, $stockId);
     }
 
     /**
@@ -181,23 +166,11 @@ class ShippingService
             $customerId = ! empty($data['customer_id']) ? (int) $data['customer_id'] : null;
             $orderId = ! empty($data['order_id']) ? (int) $data['order_id'] : null;
 
-            $resolvedItems = $this->itemResolver->resolveAll(
-                $type,
-                $customerId,
-                $orderId,
-                $data['items'] ?? [],
-            );
+            $resolvedItems = $this->itemResolver->resolveAll($type, $customerId, $orderId, $data['items'] ?? []);
+            $orderId ??= $this->resolveSingleOrderIdFromItems($resolvedItems);
 
-            // Suy ra order_id đại diện nếu toàn bộ các dòng cùng thuộc một đơn hàng duy nhất.
-            if ($orderId === null) {
-                $distinctOrderIds = collect($resolvedItems)->pluck('order_id')->filter()->unique()->values();
-                if ($distinctOrderIds->count() === 1) {
-                    $orderId = (int) $distinctOrderIds->first();
-                }
-            }
-
-            $recipient = $this->resolveRecipientSnapshot($data, $customerId);
-            $code = $this->resolveShipmentCode($data['shipment_code'] ?? null);
+            $recipient = $this->guardService->resolveRecipientSnapshot($data, $customerId);
+            $code = $this->guardService->resolveShipmentCode($data['shipment_code'] ?? null);
 
             /** @var Shipment $shipment */
             $shipment = Shipment::query()->create([
@@ -206,8 +179,8 @@ class ShippingService
                 'customer_id'       => $customerId,
                 'order_id'          => $orderId,
                 'shipping_method'   => (string) $data['shipping_method'],
-                'carrier_name'      => $this->nullableTrim($data['carrier_name'] ?? null),
-                'tracking_code'     => $this->nullableTrim($data['tracking_code'] ?? null),
+                'carrier_name'      => $this->guardService->nullableTrim($data['carrier_name'] ?? null),
+                'tracking_code'     => $this->guardService->nullableTrim($data['tracking_code'] ?? null),
                 'recipient_name'    => $recipient['recipient_name'],
                 'recipient_phone'   => $recipient['recipient_phone'],
                 'shipping_address'  => $recipient['shipping_address'],
@@ -215,16 +188,16 @@ class ShippingService
                 'status'            => ShipmentStatus::Pending->value,
                 'is_stock_deducted' => false,
                 'expected_at'       => $data['expected_at'] ?? null,
-                'note'              => $this->nullableTrim($data['note'] ?? null),
+                'note'              => $this->guardService->nullableTrim($data['note'] ?? null),
                 'created_by'        => $userId,
                 'updated_by'        => $userId,
             ]);
 
             $shipment->items()->createMany($resolvedItems);
-            $this->syncProofs($shipment, $data);
+            $this->guardService->syncProofs($shipment, $data);
 
             if ($targetStatus !== ShipmentStatus::Pending) {
-                $this->applyStatusTransition($shipment, $targetStatus, $userId, $shipment->note);
+                $this->guardService->applyStatusTransition($shipment, $targetStatus, $userId, $shipment->note);
             }
 
             return $this->findDetail($shipment->id);
@@ -248,35 +221,7 @@ class ShippingService
             /** @var Shipment $locked */
             $locked = Shipment::query()->with('items')->lockForUpdate()->findOrFail($shipment->id);
 
-            if ($locked->is_stock_deducted) {
-                if (
-                    array_key_exists('shipment_type', $data)
-                    && (string) $data['shipment_type'] !== (string) $locked->shipment_type
-                ) {
-                    throw ValidationException::withMessages([
-                        'shipment_type' => ['Phiếu đã trừ kho ký gửi, không thể đổi loại phiếu giao.'],
-                    ]);
-                }
-
-                if (
-                    array_key_exists('customer_id', $data)
-                    && (int) ($data['customer_id'] ?? 0) !== (int) ($locked->customer_id ?? 0)
-                ) {
-                    throw ValidationException::withMessages([
-                        'customer_id' => ['Phiếu đã trừ kho ký gửi, không thể đổi sang khách hàng khác.'],
-                    ]);
-                }
-
-                if (
-                    array_key_exists('items', $data)
-                    && is_array($data['items'])
-                    && $this->itemResolver->itemsChanged($locked, $data['items'])
-                ) {
-                    throw ValidationException::withMessages([
-                        'items' => ['Phiếu đã xuất kho, không thể sửa danh sách sản phẩm. Hãy chuyển sang Hoàn về xưởng hoặc Đã hủy để hoàn kho trước.'],
-                    ]);
-                }
-            }
+            $this->guardService->assertMutableBeforeUpdate($locked, $data);
 
             $nextType = ShipmentType::from((string) ($data['shipment_type'] ?? $locked->shipment_type));
             $customerId = array_key_exists('customer_id', $data)
@@ -286,45 +231,19 @@ class ShippingService
                 ? (! empty($data['order_id']) ? (int) $data['order_id'] : null)
                 : $locked->order_id;
 
-            if (
-                ! $locked->is_stock_deducted
-                && array_key_exists('items', $data)
-                && is_array($data['items'])
-            ) {
+            if (! $locked->is_stock_deducted && array_key_exists('items', $data) && is_array($data['items'])) {
                 $resolvedItems = $this->itemResolver->resolveAll($nextType, $customerId, $orderId, $data['items']);
                 $locked->items()->delete();
                 $locked->items()->createMany($resolvedItems);
-
-                if ($orderId === null) {
-                    $distinctOrderIds = collect($resolvedItems)->pluck('order_id')->filter()->unique()->values();
-                    if ($distinctOrderIds->count() === 1) {
-                        $orderId = (int) $distinctOrderIds->first();
-                    }
-                }
+                $orderId ??= $this->resolveSingleOrderIdFromItems($resolvedItems);
             }
 
-            $updatePayload = [
-                'shipment_type'    => $nextType->value,
-                'customer_id'      => $customerId,
-                'order_id'         => $orderId,
-                'shipping_method'  => (string) ($data['shipping_method'] ?? $locked->shipping_method),
-                'carrier_name'     => array_key_exists('carrier_name', $data) ? $this->nullableTrim($data['carrier_name']) : $locked->carrier_name,
-                'tracking_code'    => array_key_exists('tracking_code', $data) ? $this->nullableTrim($data['tracking_code']) : $locked->tracking_code,
-                'recipient_name'   => array_key_exists('recipient_name', $data) ? $this->nullableTrim($data['recipient_name']) : $locked->recipient_name,
-                'recipient_phone'  => array_key_exists('recipient_phone', $data) ? $this->nullableTrim($data['recipient_phone']) : $locked->recipient_phone,
-                'shipping_address' => array_key_exists('shipping_address', $data) ? $this->nullableTrim($data['shipping_address']) : $locked->shipping_address,
-                'shipping_fee'     => array_key_exists('shipping_fee', $data) ? round(max(0, (float) $data['shipping_fee']), 2) : (float) $locked->shipping_fee,
-                'expected_at'      => array_key_exists('expected_at', $data) ? $data['expected_at'] : $locked->expected_at,
-                'note'             => array_key_exists('note', $data) ? $this->nullableTrim($data['note']) : $locked->note,
-                'updated_by'       => $userId,
-            ];
-
-            $locked->update($updatePayload);
-            $this->syncProofs($locked, $data);
+            $locked->update($this->buildUpdatePayload($locked, $nextType, $customerId, $orderId, $data, $userId));
+            $this->guardService->syncProofs($locked, $data);
 
             if (array_key_exists('status', $data) && $data['status'] !== null) {
                 $targetStatus = ShipmentStatus::from((string) $data['status']);
-                $this->applyStatusTransition($locked, $targetStatus, $userId, $locked->note);
+                $this->guardService->applyStatusTransition($locked, $targetStatus, $userId, $locked->note);
             }
 
             return $this->findDetail($locked->id);
@@ -350,18 +269,18 @@ class ShippingService
 
             $metaUpdates = ['updated_by' => $userId];
             if (array_key_exists('carrier_name', $extra) && $extra['carrier_name'] !== null) {
-                $metaUpdates['carrier_name'] = $this->nullableTrim($extra['carrier_name']);
+                $metaUpdates['carrier_name'] = $this->guardService->nullableTrim($extra['carrier_name']);
             }
             if (array_key_exists('tracking_code', $extra) && $extra['tracking_code'] !== null) {
-                $metaUpdates['tracking_code'] = $this->nullableTrim($extra['tracking_code']);
+                $metaUpdates['tracking_code'] = $this->guardService->nullableTrim($extra['tracking_code']);
             }
-            $note = array_key_exists('note', $extra) ? $this->nullableTrim($extra['note']) : null;
+            $note = array_key_exists('note', $extra) ? $this->guardService->nullableTrim($extra['note']) : null;
             if ($note !== null) {
                 $metaUpdates['note'] = $note;
             }
             $locked->update($metaUpdates);
 
-            $this->applyStatusTransition($locked, $targetStatus, $userId, $note ?? $locked->note);
+            $this->guardService->applyStatusTransition($locked, $targetStatus, $userId, $note ?? $locked->note);
 
             return $this->findDetail($locked->id);
         });
@@ -385,7 +304,7 @@ class ShippingService
             $locked = Shipment::query()->with('items')->lockForUpdate()->findOrFail($shipment->id);
 
             if ($locked->typeEnum() === ShipmentType::ConsignmentDispatch && $locked->is_stock_deducted) {
-                $this->restoreStockForShipment(
+                $this->guardService->restoreStockForShipment(
                     $locked,
                     $userId,
                     "Hoàn kho do xóa phiếu giao {$locked->shipment_code}",
@@ -404,314 +323,43 @@ class ShippingService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Điều phối chuyển trạng thái + cờ `is_stock_deducted` chống trừ/hoàn 2 lần.
-     * =====================================================================
-     *
-     * INPUT: Shipment $locked, ShipmentStatus $targetStatus, ?int $userId, ?string $note.
-     * OUTPUT: void.
-     * SIDE EFFECT: Gọi `CustomerStockService::deductForShipment()` hoặc `restoreFromShipment()`
-     * khi đi qua ranh giới `pending` <-> `stock-holding` <-> `returned`/`cancelled`.
+     * CHỨC NĂNG: Suy ra `order_id` đại diện nếu toàn bộ dòng hàng thuộc về 1 đơn duy nhất.
      * =====================================================================
      */
-    private function applyStatusTransition(
+    private function resolveSingleOrderIdFromItems(array $resolvedItems): ?int
+    {
+        $distinctOrderIds = collect($resolvedItems)->pluck('order_id')->filter()->unique()->values();
+
+        return $distinctOrderIds->count() === 1 ? (int) $distinctOrderIds->first() : null;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Chuẩn hóa mảng cột cập nhật thông tin hành chính và vận đơn của phiếu.
+     * =====================================================================
+     */
+    private function buildUpdatePayload(
         Shipment $locked,
-        ShipmentStatus $targetStatus,
+        ShipmentType $nextType,
+        ?int $customerId,
+        ?int $orderId,
+        array $data,
         ?int $userId,
-        ?string $note = null,
-    ): void {
-        $isConsignment = $locked->typeEnum() === ShipmentType::ConsignmentDispatch;
-
-        if ($locked->is_stock_deducted && $targetStatus === ShipmentStatus::Pending) {
-            throw ValidationException::withMessages([
-                'status' => ['Phiếu đã xuất kho không thể đưa về Chờ xuất kho; hãy chọn Hoàn về xưởng hoặc Đã hủy để hoàn kho.'],
-            ]);
-        }
-
-        // 1) Chuyển từ chưa trừ kho sang nhóm giữ/đã xuất kho -> trừ CustomerStock đúng 1 lần.
-        if ($isConsignment && ! $locked->is_stock_deducted && $targetStatus->isStockHolding()) {
-            $this->deductStockForShipment($locked, $userId, $note);
-            $locked->is_stock_deducted = true;
-        }
-
-        // 2) Chuyển từ đã trừ kho sang Hoàn về xưởng hoặc Đã hủy -> hoàn nhập CustomerStock đúng 1 lần.
-        if ($isConsignment && $locked->is_stock_deducted && $targetStatus->isRestorableTerminal()) {
-            $actionLabel = $targetStatus === ShipmentStatus::Returned ? 'hoàn hàng về xưởng' : 'hủy phiếu';
-            $this->restoreStockForShipment(
-                $locked,
-                $userId,
-                $note ?: "Hoàn kho do {$actionLabel} ({$locked->shipment_code})",
-            );
-            $locked->is_stock_deducted = false;
-        }
-
-        $now = now();
-        $locked->status = $targetStatus->value;
-        $locked->updated_by = $userId;
-
-        if ($targetStatus->isStockHolding() && $locked->dispatched_at === null) {
-            $locked->dispatched_at = $now;
-        }
-        if ($targetStatus === ShipmentStatus::Delivered && $locked->delivered_at === null) {
-            $locked->delivered_at = $now;
-        }
-        if ($targetStatus === ShipmentStatus::Returned) {
-            $locked->returned_at = $now;
-        }
-        if ($targetStatus === ShipmentStatus::Cancelled) {
-            $locked->cancelled_at = $now;
-        }
-
-        $locked->save();
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Trừ từng dòng sản phẩm của phiếu khỏi `CustomerStock`.
-     * =====================================================================
-     *
-     * INPUT: Shipment $shipment, ?int $userId, ?string $note.
-     * OUTPUT: void.
-     * SIDE EFFECT: Gọi `CustomerStockService::deductForShipment()` cho từng `ShipmentItem`.
-     * =====================================================================
-     */
-    private function deductStockForShipment(Shipment $shipment, ?int $userId, ?string $note = null): void
-    {
-        $items = $shipment->relationLoaded('items') ? $shipment->items : $shipment->items()->get();
-        foreach ($items as $item) {
-            if (! $item->customer_stock_id) {
-                continue;
-            }
-
-            $this->customerStockService->deductForShipment(
-                (int) $item->customer_stock_id,
-                (int) $item->quantity,
-                'shipment',
-                (int) $shipment->id,
-                $note ?: "Xuất kho theo phiếu {$shipment->shipment_code}",
-                $userId,
-            );
-        }
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Hoàn nhập toàn bộ dòng đã xuất của phiếu về lại `CustomerStock`.
-     * =====================================================================
-     *
-     * INPUT: Shipment $shipment, ?int $userId, ?string $note.
-     * OUTPUT: void.
-     * SIDE EFFECT: Gọi `CustomerStockService::restoreFromShipment()` cho từng `ShipmentItem`.
-     * =====================================================================
-     */
-    private function restoreStockForShipment(Shipment $shipment, ?int $userId, ?string $note = null): void
-    {
-        $items = $shipment->relationLoaded('items') ? $shipment->items : $shipment->items()->get();
-        foreach ($items as $item) {
-            if (! $item->customer_stock_id) {
-                continue;
-            }
-
-            $this->customerStockService->restoreFromShipment(
-                (int) $item->customer_stock_id,
-                (int) $item->quantity,
-                'shipment',
-                (int) $shipment->id,
-                $note ?: "Hoàn nhập kho từ phiếu {$shipment->shipment_code}",
-                $userId,
-            );
-        }
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Gợi ý thông tin người nhận mặc định từ `Customer` nếu chưa nhập.
-     * =====================================================================
-     *
-     * INPUT: array $data, ?int $customerId.
-     * OUTPUT: array{recipient_name: ?string, recipient_phone: ?string, shipping_address: ?string}.
-     * SIDE EFFECT: Không có.
-     * =====================================================================
-     */
-    private function resolveRecipientSnapshot(array $data, ?int $customerId): array
-    {
-        $name = $this->nullableTrim($data['recipient_name'] ?? null);
-        $phone = $this->nullableTrim($data['recipient_phone'] ?? null);
-        $address = $this->nullableTrim($data['shipping_address'] ?? null);
-
-        if ($customerId !== null && ($name === null || $phone === null || $address === null)) {
-            $customer = Customer::query()->find($customerId);
-            if ($customer !== null) {
-                $name ??= $this->nullableTrim($customer->name);
-                $phone ??= $this->nullableTrim($customer->phone);
-                $address ??= $this->nullableTrim($customer->address);
-            }
-        }
-
+    ): array {
         return [
-            'recipient_name'   => $name,
-            'recipient_phone'  => $phone,
-            'shipping_address' => $address,
+            'shipment_type'    => $nextType->value,
+            'customer_id'      => $customerId,
+            'order_id'         => $orderId,
+            'shipping_method'  => (string) ($data['shipping_method'] ?? $locked->shipping_method),
+            'carrier_name'     => array_key_exists('carrier_name', $data) ? $this->guardService->nullableTrim($data['carrier_name']) : $locked->carrier_name,
+            'tracking_code'    => array_key_exists('tracking_code', $data) ? $this->guardService->nullableTrim($data['tracking_code']) : $locked->tracking_code,
+            'recipient_name'   => array_key_exists('recipient_name', $data) ? $this->guardService->nullableTrim($data['recipient_name']) : $locked->recipient_name,
+            'recipient_phone'  => array_key_exists('recipient_phone', $data) ? $this->guardService->nullableTrim($data['recipient_phone']) : $locked->recipient_phone,
+            'shipping_address' => array_key_exists('shipping_address', $data) ? $this->guardService->nullableTrim($data['shipping_address']) : $locked->shipping_address,
+            'shipping_fee'     => array_key_exists('shipping_fee', $data) ? round(max(0, (float) $data['shipping_fee']), 2) : (float) $locked->shipping_fee,
+            'expected_at'      => array_key_exists('expected_at', $data) ? $data['expected_at'] : $locked->expected_at,
+            'note'             => array_key_exists('note', $data) ? $this->guardService->nullableTrim($data['note']) : $locked->note,
+            'updated_by'       => $userId,
         ];
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Sinh mã phiếu giao hàng duy nhất dạng `SHIP-DDMMYY-001` qua bảng `code_sequences`.
-     * =====================================================================
-     *
-     * INPUT: ?string $requestedCode.
-     * OUTPUT: string.
-     * SIDE EFFECT: Cấp phát số thứ tự tăng dần theo ngày (`scope = 'shipment_code'`).
-     * =====================================================================
-     */
-    private function resolveShipmentCode(?string $requestedCode): string
-    {
-        $clean = strtoupper(trim((string) $requestedCode));
-        if ($clean !== '') {
-            return $clean;
-        }
-
-        $prefix = 'SHIP-' . now()->format('dmy') . '-';
-        $sequence = $this->resolveSequenceService();
-
-        if ($sequence !== null) {
-            do {
-                $candidate = $sequence->nextFormatted(
-                    scope: 'shipment_code',
-                    prefix: $prefix,
-                    padLength: 3,
-                    seedResolver: fn (): int => $this->maxDailySuffixForPrefix($prefix),
-                );
-            } while (Shipment::withTrashed()->where('shipment_code', $candidate)->exists());
-
-            return $candidate;
-        }
-
-        $nextSeq = $this->maxDailySuffixForPrefix($prefix) + 1;
-        do {
-            $candidate = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
-            $nextSeq++;
-        } while (Shipment::withTrashed()->where('shipment_code', $candidate)->exists());
-
-        return $candidate;
-    }
-
-    /**
-     * CHỨC NĂNG: Tìm số thứ tự lớn nhất hiện có trong ngày của tiền tố `SHIP-DDMMYY-` để seed sequence lần đầu.
-     */
-    private function maxDailySuffixForPrefix(string $prefix): int
-    {
-        $existingCodes = Shipment::withTrashed()
-            ->where('shipment_code', 'like', $prefix . '%')
-            ->pluck('shipment_code');
-
-        $maxSeq = 0;
-        foreach ($existingCodes as $code) {
-            $suffix = substr((string) $code, strlen($prefix));
-            if (ctype_digit($suffix)) {
-                $maxSeq = max($maxSeq, (int) $suffix);
-            }
-        }
-
-        return $maxSeq;
-    }
-
-    /**
-     * CHỨC NĂNG: Resolve `CodeSequenceServiceContract` từ container hoặc fallback `CodeSequenceService`.
-     */
-    private function resolveSequenceService(): ?CodeSequenceServiceContract
-    {
-        if ($this->sequenceService !== null) {
-            return $this->sequenceService;
-        }
-
-        if (app()->bound(CodeSequenceServiceContract::class)) {
-            return app(CodeSequenceServiceContract::class);
-        }
-
-        return class_exists(CodeSequenceService::class) ? new CodeSequenceService() : null;
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Đồng bộ danh sách ảnh/biên bản đính kèm vào slot `shipping.proofs`.
-     * =====================================================================
-     *
-     * INPUT: Shipment $shipment, array $data.
-     * OUTPUT: void.
-     * SIDE EFFECT: Cập nhật `media_asset_usages` thông qua `HasMediaSlots`.
-     * =====================================================================
-     */
-    private function syncProofs(Shipment $shipment, array $data): void
-    {
-        if (
-            ! array_key_exists('proof_media_ids', $data)
-            || ! is_array($data['proof_media_ids'])
-            || ! interface_exists(MediaUsageServiceContract::class)
-            || ! app()->bound(MediaUsageServiceContract::class)
-        ) {
-            return;
-        }
-
-        $ids = array_values(array_unique(array_filter(
-            array_map('intval', $data['proof_media_ids']),
-            fn (int $id) => $id > 0,
-        )));
-
-        if ($ids === []) {
-            $shipment->detachAllMedia('proofs');
-
-            return;
-        }
-
-        $shipment->syncMedia($ids, 'proofs');
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Trả danh sách quan hệ Eloquent cần eager-load cho danh sách / chi tiết.
-     * =====================================================================
-     *
-     * INPUT: bool $includeMediaAndOrder (`true` cho màn chi tiết, `false` cho bảng danh sách).
-     * OUTPUT: array<int, string>.
-     * SIDE EFFECT: Không có.
-     * =====================================================================
-     */
-    private function detailRelations(bool $includeMediaAndOrder): array
-    {
-        $relations = [
-            'customer:id,name,phone,address',
-            'order:id,order_code,order_type,status',
-            'items.customerStock:id,stock_code,remaining_qty,status',
-            'items.order:id,order_code',
-            'creator:id,name',
-        ];
-
-        if ($includeMediaAndOrder && class_exists(MediaAssetUsage::class)) {
-            $relations[] = 'proofUsages.mediaAsset.media';
-        }
-
-        return $relations;
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Cắt khoảng trắng đầu cuối và trả về `null` nếu chuỗi rỗng.
-     * =====================================================================
-     *
-     * INPUT: mixed $value.
-     * OUTPUT: ?string.
-     * SIDE EFFECT: Không có.
-     * =====================================================================
-     */
-    private function nullableTrim(mixed $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $trimmed = trim((string) $value);
-
-        return $trimmed === '' ? null : $trimmed;
     }
 }

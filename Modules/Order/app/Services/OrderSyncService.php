@@ -6,6 +6,7 @@ use Illuminate\Support\Carbon;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
+use Modules\Order\Contracts\InventoryOrderReservationContract;
 use Modules\Order\Contracts\PaymentLedgerGuardContract;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
@@ -241,6 +242,16 @@ class OrderSyncService
     {
         if (interface_exists(PaymentLedgerGuardContract::class) && app()->bound(PaymentLedgerGuardContract::class)) {
             return app(PaymentLedgerGuardContract::class);
+        }
+
+        return null;
+    }
+
+    /** CHỨC NĂNG: Lấy instance `InventoryOrderReservationContract` nếu module Tồn kho đang bật. */
+    public function resolveInventoryReservation(): ?InventoryOrderReservationContract
+    {
+        if (interface_exists(InventoryOrderReservationContract::class) && app()->bound(InventoryOrderReservationContract::class)) {
+            return app(InventoryOrderReservationContract::class);
         }
 
         return null;

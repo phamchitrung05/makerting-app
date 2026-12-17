@@ -139,11 +139,12 @@ class ShippingApiTest extends TestCase
         ]);
 
         $product = Product::query()->create([
-            'name'   => 'Túi nilon in logo 2 quai',
-            'slug'   => 'tui-nilon-in-logo-' . uniqid(),
-            'sku'    => 'BAG-' . strtoupper(uniqid()),
-            'price'  => 2500,
-            'status' => ProductStatus::Active->value,
+            'name'      => 'Túi nilon in logo 2 quai',
+            'slug'      => 'tui-nilon-in-logo-' . uniqid(),
+            'sku'       => 'BAG-' . strtoupper(uniqid()),
+            'price'     => 2500,
+            'stock_qty' => 50000,
+            'status'    => ProductStatus::Active->value,
         ]);
 
         $response = $this->actingAs($user, 'sanctum')->postJson('/api/v1/admin/order/orders', [

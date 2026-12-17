@@ -3,25 +3,25 @@
  * CHỨC NĂNG FILE: Pinia Store quản lý state tập trung cho module CustomerStock.
  * =====================================================================
  *
- * Giữ danh sách lô ký gửi, KPI tổng hợp, cấu hình enum options và lô đang
- * xem chi tiết (`currentStock`), đảm bảo chuẩn Single Source of Truth cho
- * trang danh sách, trang chi tiết và dialog kiểm kê.
+ * Giữ danh sách hàng ký gửi, KPI tổng hợp và cấu hình enum options
+ * phục vụ trang danh sách Kho hàng ký gửi (`CustomerStockList`).
  *
  * CÁC HÀM TRONG FILE:
  * - fetchOptions(opts): nạp danh mục trạng thái & loại biến động.
  * - fetchStocks(params, opts): nạp danh sách phân trang kèm chống race-condition.
- * - fetchStock(id, opts): nạp chi tiết lô ký gửi và sổ cái biến động.
- * - adjustStock(id, payload): kiểm kê điều chỉnh số lượng và đồng bộ state.
- * - updateStockNote(id, payload): cập nhật ghi chú lô hàng và đồng bộ state.
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
- * - INPUT : Hành động gọi API từ View/Dialog.
+ * - INPUT : Hành động gọi API từ View.
  * - OUTPUT: State reactive Pinia `useCustomerStockStore`.
  * =====================================================================
  */
 /* eslint-disable camelcase */
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import {
+  CUSTOMER_STOCK_MOVEMENT_OPTIONS,
+  CUSTOMER_STOCK_STATUS_OPTIONS,
+} from '../data/customerStockStaticData'
 import { customerStockApi } from '../services/customerStockApi'
 
 export const useCustomerStockStore = defineStore('customerStock', () => {
@@ -40,24 +40,11 @@ export const useCustomerStockStore = defineStore('customerStock', () => {
   })
 
   const options = ref({
-    statuses: [
-      { value: 'in_stock', label: 'Còn nguyên tại xưởng', color: 'success', icon: 'tabler-packages' },
-      { value: 'partially_delivered', label: 'Đang lấy dần', color: 'info', icon: 'tabler-truck-delivery' },
-      { value: 'depleted', label: 'Đã lấy hết', color: 'secondary', icon: 'tabler-circle-check' },
-      { value: 'cancelled', label: 'Đã thu hồi / Hủy', color: 'error', icon: 'tabler-ban' },
-    ],
-    movement_types: [
-      { value: 'stock_in', label: 'Nhập kho ký gửi', color: 'success', icon: 'tabler-arrow-down-left' },
-      { value: 'stock_out', label: 'Xuất giao cho khách', color: 'primary', icon: 'tabler-arrow-up-right' },
-      { value: 'return_in', label: 'Hoàn nhập kho', color: 'info', icon: 'tabler-rotate-clockwise' },
-      { value: 'adjustment', label: 'Kiểm kê / Điều chỉnh', color: 'warning', icon: 'tabler-adjustments' },
-    ],
+    statuses: [...CUSTOMER_STOCK_STATUS_OPTIONS],
+    movement_types: [...CUSTOMER_STOCK_MOVEMENT_OPTIONS],
   })
 
-  const currentStock = ref(null)
   const loading = shallowRef(false)
-  const saving = shallowRef(false)
-
   let listRequestSeq = 0
 
   /**
@@ -84,7 +71,7 @@ export const useCustomerStockStore = defineStore('customerStock', () => {
 
   /**
    * =====================================================================
-   * CHỨC NĂNG: Nạp danh sách lô hàng ký gửi phân trang và cập nhật KPI tổng hợp.
+   * CHỨC NĂNG: Nạp danh sách hàng ký gửi phân trang và cập nhật KPI tổng hợp.
    * =====================================================================
    *
    * INPUT: params (Object), opts ({ signal }).
@@ -124,90 +111,13 @@ export const useCustomerStockStore = defineStore('customerStock', () => {
     }
   }
 
-  /**
-   * =====================================================================
-   * CHỨC NĂNG: Nạp chi tiết một lô ký gửi kèm lịch sử biến động sổ cái.
-   * =====================================================================
-   *
-   * INPUT: id (number|string), opts ({ signal }).
-   * OUTPUT: Promise<Object>.
-   * SIDE EFFECT: Cập nhật `currentStock.value`.
-   * =====================================================================
-   */
-  async function fetchStock(id, opts = {}) {
-    const data = await customerStockApi.show(id, opts)
-
-    currentStock.value = data
-
-    return data
-  }
-
-  /**
-   * =====================================================================
-   * CHỨC NĂNG: Thực hiện kiểm kê điều chỉnh số lượng và đồng bộ state trong store.
-   * =====================================================================
-   *
-   * INPUT: id (number|string), payload ({ qty_delta, note }).
-   * OUTPUT: Promise<Object>.
-   * SIDE EFFECT: Gọi POST `/adjust`, cập nhật `currentStock` và dòng tương ứng trong `items`.
-   * =====================================================================
-   */
-  async function adjustStock(id, payload) {
-    saving.value = true
-    try {
-      const data = await customerStockApi.adjust(id, payload)
-
-      currentStock.value = data
-
-      const idx = items.value.findIndex(item => item.id === Number(id))
-      if (idx !== -1)
-        items.value[idx] = data
-
-      return data
-    } finally {
-      saving.value = false
-    }
-  }
-
-  /**
-   * =====================================================================
-   * CHỨC NĂNG: Cập nhật ghi chú bảo quản lô và đồng bộ state trong store.
-   * =====================================================================
-   *
-   * INPUT: id (number|string), payload ({ note }).
-   * OUTPUT: Promise<Object>.
-   * SIDE EFFECT: Gọi PATCH `/note`, cập nhật `currentStock` và dòng trong `items`.
-   * =====================================================================
-   */
-  async function updateStockNote(id, payload) {
-    saving.value = true
-    try {
-      const data = await customerStockApi.updateNote(id, payload)
-
-      currentStock.value = data
-
-      const idx = items.value.findIndex(item => item.id === Number(id))
-      if (idx !== -1)
-        items.value[idx] = data
-
-      return data
-    } finally {
-      saving.value = false
-    }
-  }
-
   return {
     items,
     total,
     summaryCounts,
     options,
-    currentStock,
     loading,
-    saving,
     fetchOptions,
     fetchStocks,
-    fetchStock,
-    adjustStock,
-    updateStockNote,
   }
 })

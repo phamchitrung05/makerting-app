@@ -67,6 +67,7 @@ function handleConfirm() {
   <VDialog
     v-model="isOpen"
     max-width="480"
+    scrollable
     :persistent="loading"
   >
     <AppDialogLayout
@@ -91,7 +92,7 @@ function handleConfirm() {
         </VAlert>
       </VCardText>
 
-      <template #actions>
+      <template #footer>
         <VBtn
           variant="tonal"
           color="secondary"

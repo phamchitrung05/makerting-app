@@ -16,6 +16,7 @@
 -->
 <script setup>
 import { computed } from 'vue'
+import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { formatPaymentMoney } from '../../data/paymentStaticData'
 
 defineOptions({ name: 'PaymentConfirmDialog' })
@@ -67,6 +68,7 @@ function handleConfirm() {
   <VDialog
     v-model="isOpen"
     max-width="480"
+    scrollable
     :persistent="loading"
   >
     <AppDialogLayout
@@ -91,24 +93,26 @@ function handleConfirm() {
         </VAlert>
       </VCardText>
 
-      <template #actions>
-        <VBtn
-          variant="tonal"
-          color="secondary"
-          :disabled="loading"
-          @click="close"
-        >
-          Đóng
-        </VBtn>
-        <VBtn
-          variant="flat"
-          color="error"
-          prepend-icon="tabler-trash"
-          :loading="loading"
-          @click="handleConfirm"
-        >
-          Xóa giao dịch
-        </VBtn>
+      <template #footer>
+        <VCardActions class="justify-end">
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            :disabled="loading"
+            @click="close"
+          >
+            Đóng
+          </VBtn>
+          <VBtn
+            variant="flat"
+            color="error"
+            prepend-icon="tabler-trash"
+            :loading="loading"
+            @click="handleConfirm"
+          >
+            Xóa giao dịch
+          </VBtn>
+        </VCardActions>
       </template>
     </AppDialogLayout>
   </VDialog>

@@ -15,7 +15,8 @@
   =====================================================================
 -->
 <script setup>
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
+import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import { formatPaymentMoney } from '../../data/paymentStaticData'
@@ -33,7 +34,7 @@ const emit = defineEmits(['update:modelValue', 'updated'])
 const snackbar = useSnackbar()
 const store = usePaymentStore()
 
-const formId = 'payment-status-form'
+const formId = useId()
 const saving = shallowRef(false)
 const nextStatus = shallowRef('confirmed')
 const note = shallowRef('')
@@ -93,6 +94,14 @@ async function handleSubmit() {
   }
 }
 
+function resetAfterLeave() {
+  if (isOpen.value)
+    return
+
+  errors.value = {}
+  note.value = ''
+}
+
 watch(isOpen, open => {
   if (!open || !props.payment)
     return
@@ -107,7 +116,9 @@ watch(isOpen, open => {
   <VDialog
     v-model="isOpen"
     max-width="500"
+    scrollable
     :persistent="saving"
+    @after-leave="resetAfterLeave"
   >
     <AppDialogLayout
       title="Đối soát trạng thái thanh toán"
@@ -156,25 +167,27 @@ watch(isOpen, open => {
         </VForm>
       </VCardText>
 
-      <template #actions>
-        <VBtn
-          variant="tonal"
-          color="secondary"
-          :disabled="saving"
-          @click="requestClose"
-        >
-          Đóng
-        </VBtn>
-        <VBtn
-          type="submit"
-          :form="formId"
-          variant="flat"
-          color="primary"
-          prepend-icon="tabler-check"
-          :loading="saving"
-        >
-          Lưu trạng thái
-        </VBtn>
+      <template #footer>
+        <VCardActions class="justify-end">
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            :disabled="saving"
+            @click="requestClose"
+          >
+            Đóng
+          </VBtn>
+          <VBtn
+            type="submit"
+            :form="formId"
+            variant="flat"
+            color="primary"
+            prepend-icon="tabler-check"
+            :loading="saving"
+          >
+            Lưu trạng thái
+          </VBtn>
+        </VCardActions>
       </template>
     </AppDialogLayout>
   </VDialog>

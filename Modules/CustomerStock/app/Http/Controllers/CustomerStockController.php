@@ -6,11 +6,9 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
-use Modules\Customer\Models\Customer;
-use Modules\CustomerStock\Http\Requests\AdjustCustomerStockRequest;
-use Modules\CustomerStock\Http\Requests\UpdateCustomerStockNoteRequest;
 use Modules\CustomerStock\Http\Resources\CustomerStockResource;
 use Modules\CustomerStock\Models\CustomerStock;
+use Modules\CustomerStock\Services\CustomerStockOrderGroupService;
 use Modules\CustomerStock\Services\CustomerStockService;
 
 /**
@@ -18,15 +16,13 @@ use Modules\CustomerStock\Services\CustomerStockService;
  * CHỨC NĂNG FILE: Controller HTTP điều phối API Kho hàng ký gửi (`/api/v1/admin/customer-stock/stocks`).
  * =====================================================================
  *
- * Giữ vai trò mỏng nhận `FormRequest`/`Request`, gọi `CustomerStockService` và
- * trả JSON envelope qua `BaseResponse`.
+ * Giữ vai trò mỏng nhận `Request`, gọi `CustomerStockService` /
+ * `CustomerStockOrderGroupService` và trả JSON envelope qua `BaseResponse`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - options(): trả tùy chọn trạng thái & loại biến động sổ cái.
- * - index(): danh sách phân trang, lọc theo khách/đơn/trạng thái/chỉ còn tồn và KPI.
- * - show(): chi tiết 1 lô ký gửi kèm lịch sử biến động sổ cái.
- * - adjust(): kiểm kê điều chỉnh tăng/giảm tồn kho.
- * - updateNote(): cập nhật ghi chú bảo quản của lô.
+ * - options(): trả tùy chọn trạng thái & loại biến động.
+ * - index(): danh sách phân trang (lẻ hoặc `group_by=order`), lọc và KPI.
+ * - dispatchContext(): tổng hợp ngữ cảnh xuất hàng theo đơn ký gửi.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : HTTP request từ Admin SPA (`customerStockApi.js`).
@@ -35,31 +31,9 @@ use Modules\CustomerStock\Services\CustomerStockService;
  */
 class CustomerStockController extends Controller
 {
-    private const SORTABLE_COLUMNS = [
-        'id',
-        'stock_code',
-        'customer_name',
-        'initial_qty',
-        'delivered_qty',
-        'remaining_qty',
-        'status',
-        'stocked_at',
-        'last_dispatched_at',
-        'created_at',
-    ];
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Tiêm `CustomerStockService` vào Controller.
-     * =====================================================================
-     *
-     * INPUT: CustomerStockService $stockService.
-     * OUTPUT: Instance controller.
-     * SIDE EFFECT: Không có.
-     * =====================================================================
-     */
     public function __construct(
         private readonly CustomerStockService $stockService,
+        private readonly CustomerStockOrderGroupService $orderGroupService,
     ) {}
 
     /**
@@ -86,7 +60,7 @@ class CustomerStockController extends Controller
      * =====================================================================
      *
      * Hỗ trợ query: `search`, `status`, `customer_id`, `order_id`, `only_available`,
-     * `sortBy`, `sortDesc`, `page`, `itemsPerPage`. Eager-load `customer` & `order`.
+     * `group_by`, `sortBy`, `sortDesc`, `page`, `itemsPerPage`.
      *
      * INPUT: Request $request.
      * OUTPUT: JsonResponse `{ items, itemsLength, summary_counts }` kèm `meta.pagination`.
@@ -95,47 +69,48 @@ class CustomerStockController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $perPage = min(max((int) $request->integer('itemsPerPage', (int) config('customerstock.per_page', 15)), 1), 100);
-        $page = max((int) $request->integer('page', 1), 1);
-
         $customerId = $request->filled('customer_id') ? (int) $request->integer('customer_id') : null;
         $orderId = $request->filled('order_id') ? (int) $request->integer('order_id') : null;
-        $onlyAvailable = filter_var($request->query('only_available', false), FILTER_VALIDATE_BOOLEAN);
 
-        $query = CustomerStock::query()
-            ->with($this->stockService->detailRelations(false))
-            ->search($request->string('search')->toString())
-            ->status($request->query('status'))
-            ->forCustomer($customerId)
-            ->forOrder($orderId)
-            ->onlyAvailable($onlyAvailable);
+        $filters = [
+            'search'         => $request->string('search')->toString(),
+            'status'         => $request->query('status'),
+            'customer_id'    => $customerId,
+            'order_id'       => $orderId,
+            'only_available' => filter_var($request->query('only_available', false), FILTER_VALIDATE_BOOLEAN),
+        ];
 
-        $requestedSort = $request->string('sortBy', 'id')->toString();
-        $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';
-        $sortDir = filter_var($request->query('sortDesc', true), FILTER_VALIDATE_BOOLEAN) ? 'desc' : 'asc';
+        $pagination = [
+            'page'      => (int) $request->integer('page', 1),
+            'per_page'  => (int) $request->integer('itemsPerPage', (int) config('customerstock.per_page', 15)),
+            'sort_by'   => $request->string('sortBy', 'id')->toString(),
+            'sort_desc' => filter_var($request->query('sortDesc', true), FILTER_VALIDATE_BOOLEAN),
+        ];
 
-        if ($sortColumn === 'customer_name') {
-            if (class_exists(Customer::class)) {
-                $query->orderBy(
-                    Customer::query()
-                        ->select('name')
-                        ->whereColumn('customers.id', 'customer_stocks.customer_id')
-                        ->limit(1),
-                    $sortDir,
-                );
-            } else {
-                $query->orderBy('id', $sortDir);
-            }
+        if ($request->query('group_by') === 'order') {
+            $grouped = $this->orderGroupService->paginateGroupedByOrder($filters, $pagination);
+            $paginator = $grouped['paginator'];
+
+            $items = array_map(function (array $group) use ($request): array {
+                $primaryData = (new CustomerStockResource($group['primary']))->resolve($request);
+                $nestedItems = CustomerStockResource::collection($group['lots'])->resolve($request);
+
+                return array_merge($primaryData, $group['totals'], [
+                    'items' => $nestedItems,
+                ]);
+            }, $grouped['groups']);
+
+            $summaryCounts = $this->orderGroupService->summaryCountsGroupedByOrder($customerId, $orderId);
         } else {
-            $query->orderBy($sortColumn, $sortDir);
+            $paginator = $this->stockService->paginate($filters, $pagination);
+            $items = CustomerStockResource::collection($paginator->items())->resolve($request);
+            $summaryCounts = $this->stockService->summaryCounts($customerId, $orderId);
         }
 
-        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
-
         return BaseResponse::success([
-            'items'          => CustomerStockResource::collection($paginator->items())->resolve($request),
+            'items'          => $items,
             'itemsLength'    => $paginator->total(),
-            'summary_counts' => $this->stockService->summaryCounts($customerId, $orderId),
+            'summary_counts' => $summaryCounts,
         ], 'Lấy danh sách kho hàng ký gửi thành công', [
             'pagination' => [
                 'current_page' => $paginator->currentPage(),
@@ -144,26 +119,6 @@ class CustomerStockController extends Controller
                 'last_page'    => $paginator->lastPage(),
             ],
         ]);
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Xem chi tiết 1 lô hàng ký gửi kèm lịch sử sổ cái biến động.
-     * =====================================================================
-     *
-     * INPUT: Request $request, CustomerStock $stock.
-     * OUTPUT: JsonResponse.
-     * SIDE EFFECT: Eager-load `customer`, `order`, `movements.creator`.
-     * =====================================================================
-     */
-    public function show(Request $request, CustomerStock $stock): JsonResponse
-    {
-        $stock->loadMissing($this->stockService->detailRelations(true));
-
-        return BaseResponse::success(
-            (new CustomerStockResource($stock))->resolve($request),
-            'Lấy chi tiết lô hàng ký gửi thành công',
-        );
     }
 
     /**
@@ -181,56 +136,6 @@ class CustomerStockController extends Controller
         return BaseResponse::success(
             $this->stockService->dispatchContext($stock),
             'Lấy thông tin xuất hàng cho khách thành công',
-        );
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Thực hiện kiểm kê điều chỉnh tăng/giảm số lượng tồn của lô.
-     * =====================================================================
-     *
-     * INPUT: AdjustCustomerStockRequest $request, CustomerStock $stock.
-     * OUTPUT: JsonResponse (`CustomerStockResource`).
-     * SIDE EFFECT: Cập nhật `customer_stocks` và thêm dòng `adjustment` vào `customer_stock_movements`.
-     * =====================================================================
-     */
-    public function adjust(AdjustCustomerStockRequest $request, CustomerStock $stock): JsonResponse
-    {
-        $validated = $request->validated();
-        $updated = $this->stockService->adjust(
-            $stock,
-            (int) $validated['qty_delta'],
-            (string) $validated['note'],
-            $request->user()?->id,
-        );
-
-        return BaseResponse::success(
-            (new CustomerStockResource($updated))->resolve($request),
-            'Đã kiểm kê điều chỉnh tồn kho ký gửi',
-        );
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Cập nhật ghi chú bảo quản / vị trí lưu kho cho lô ký gửi.
-     * =====================================================================
-     *
-     * INPUT: UpdateCustomerStockNoteRequest $request, CustomerStock $stock.
-     * OUTPUT: JsonResponse (`CustomerStockResource`).
-     * SIDE EFFECT: Cập nhật `customer_stocks.note`.
-     * =====================================================================
-     */
-    public function updateNote(UpdateCustomerStockNoteRequest $request, CustomerStock $stock): JsonResponse
-    {
-        $updated = $this->stockService->updateNote(
-            $stock,
-            $request->validated()['note'] ?? null,
-            $request->user()?->id,
-        );
-
-        return BaseResponse::success(
-            (new CustomerStockResource($updated))->resolve($request),
-            'Đã cập nhật ghi chú lô ký gửi',
         );
     }
 }

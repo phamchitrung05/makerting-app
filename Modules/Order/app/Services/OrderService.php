@@ -171,6 +171,16 @@ class OrderService
             $attributes = array_merge($attributes, $this->syncService->resolveLifecycleTimestamps(null, $status));
             $order = Order::query()->create($attributes);
             $this->syncService->syncItems($order, $items);
+
+            $inventoryReservation = $this->syncService->resolveInventoryReservation();
+            if ($inventoryReservation !== null) {
+                if ($status === OrderStatus::Completed->value) {
+                    $inventoryReservation->completeReservation((int) $order->id, $userId);
+                } elseif ($status !== OrderStatus::Cancelled->value) {
+                    $inventoryReservation->syncReservation((int) $order->id, $userId);
+                }
+            }
+
             $this->syncService->syncAttachments($order, $data);
             $this->syncService->refreshCustomerLastOrder($order->customer_id ? (int) $order->customer_id : null);
 
@@ -273,6 +283,18 @@ class OrderService
             if ($items !== null && ! $isStockLocked) {
                 $this->syncService->syncItems($locked, $items);
             }
+
+            $inventoryReservation = $this->syncService->resolveInventoryReservation();
+            if ($inventoryReservation !== null) {
+                if ($nextStatus === OrderStatus::Cancelled->value) {
+                    $inventoryReservation->releaseReservation((int) $locked->id, $userId);
+                } elseif ($nextStatus === OrderStatus::Completed->value && $previousStatus !== OrderStatus::Completed->value) {
+                    $inventoryReservation->completeReservation((int) $locked->id, $userId);
+                } elseif ($nextStatus !== OrderStatus::Completed->value && $items !== null && ! $isStockLocked) {
+                    $inventoryReservation->syncReservation((int) $locked->id, $userId);
+                }
+            }
+
             $this->syncService->syncAttachments($locked, $data);
 
             $currentCustomerId = $locked->customer_id ? (int) $locked->customer_id : null;
@@ -327,6 +349,10 @@ class OrderService
                     throw ValidationException::withMessages(['order' => ['Đơn ký gửi đã phát sinh xuất kho cho khách, không thể xóa đơn hàng.']]);
                 }
                 $guard->revokeStockForCancelledOrder((int) $locked->id);
+            }
+
+            if ((string) $locked->status !== OrderStatus::Completed->value) {
+                $this->syncService->resolveInventoryReservation()?->releaseReservation((int) $locked->id);
             }
 
             $customerId = $locked->customer_id ? (int) $locked->customer_id : null;

@@ -96,13 +96,13 @@ export function useOrderItemsCatalog({ form, snackbar }) {
     }
   }
 
-  async function ensureMissingSelectedProducts() {
+  async function ensureMissingSelectedProducts(force = false) {
     const knownIds = new Set(allKnownProducts.value.map(p => Number(p.id)))
 
     const missingIds = Array.from(new Set(
       (form.value?.items || [])
         .map(i => Number(i?.product_id || 0))
-        .filter(id => id > 0 && !knownIds.has(id)),
+        .filter(id => id > 0 && (force || !knownIds.has(id))),
     ))
 
     if (!missingIds.length)
@@ -134,7 +134,7 @@ export function useOrderItemsCatalog({ form, snackbar }) {
   }
 
   function rawSkuOptionsFor(item) {
-    return rawSkuOptionsForProduct(findProductFor(item), item)
+    return rawSkuOptionsForProduct(findProductFor(item), item, form.value?._reserved_by_key)
   }
 
   function skuOptionsFor(item, currentIndex = -1) {
@@ -167,7 +167,7 @@ export function useOrderItemsCatalog({ form, snackbar }) {
         continue
 
       const pid = Number(p.id)
-      if ((currentProductId <= 0 || pid !== currentProductId) && !productHasAvailableSku(p, form.value?.items, idx))
+      if ((currentProductId <= 0 || pid !== currentProductId) && !productHasAvailableSku(p, form.value?.items, idx, form.value?._reserved_by_key))
         continue
 
       byId.set(pid, { ...p, _hiddenInList: false })
@@ -187,7 +187,7 @@ export function useOrderItemsCatalog({ form, snackbar }) {
   }
 
   function maxStockFor(item) {
-    return maxStockForItem(findProductFor(item), item)
+    return maxStockForItem(findProductFor(item), item, form.value?._reserved_by_key)
   }
 
   function applySkuOption(row, opt) {
@@ -382,6 +382,16 @@ export function useOrderItemsCatalog({ form, snackbar }) {
   watch(
     () => (form.value?.items || []).map(i => i?.product_id || 0).join(','),
     () => { ensureMissingSelectedProducts() },
+  )
+
+  watch(
+    () => form.value?._reserved_revision,
+    rev => {
+      if (Number(rev || 0) > 0) {
+        fetchCatalogProducts()
+        ensureMissingSelectedProducts(true)
+      }
+    },
   )
 
   onBeforeUnmount(() => { clearTimeout(debounceTimer) })

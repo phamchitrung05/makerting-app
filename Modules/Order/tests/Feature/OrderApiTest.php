@@ -131,17 +131,19 @@ class OrderApiTest extends TestCase
         ]);
 
         $product = Product::query()->create([
-            'name'   => 'Hộp Giấy Ivory Cao Cấp',
-            'sku'    => 'HG-IVR-100',
-            'price'  => 5000,
-            'unit'   => 'hộp',
-            'status' => ProductStatus::Active->value,
+            'name'      => 'Hộp Giấy Ivory Cao Cấp',
+            'sku'       => 'HG-IVR-100',
+            'price'     => 5000,
+            'unit'      => 'hộp',
+            'stock_qty' => 50000,
+            'status'    => ProductStatus::Active->value,
         ]);
 
         $variant = $product->variants()->create([
             'name'       => 'Size 20x15x8cm - Cán màng mờ',
             'sku'        => 'HG-IVR-100-M',
             'price'      => 6000,
+            'stock_qty'  => 50000,
             'is_default' => true,
             'is_active'  => true,
         ]);
@@ -289,6 +291,7 @@ class OrderApiTest extends TestCase
             'sku'          => 'LY-PP-700-DEF',
             'price'        => 1200,
             'unit'         => 'ly',
+            'stock_qty'    => 50000,
             'has_variants' => false,
             'status'       => ProductStatus::Active->value,
         ]);
@@ -298,6 +301,7 @@ class OrderApiTest extends TestCase
             'sku'          => 'LY-PET-500-DEF',
             'price'        => 1500,
             'unit'         => 'ly',
+            'stock_qty'    => 50000,
             'has_variants' => true,
             'status'       => ProductStatus::Active->value,
         ]);
@@ -306,6 +310,7 @@ class OrderApiTest extends TestCase
             'name'       => 'Nắp cầu + In 1 màu',
             'sku'        => 'LY-PET-500-NC',
             'price'      => 2200,
+            'stock_qty'  => 50000,
             'is_default' => true,
             'is_active'  => true,
         ]);
