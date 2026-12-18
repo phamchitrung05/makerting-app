@@ -68,8 +68,11 @@ class InventoryController extends Controller
     {
         $paginator = $this->inventoryService->paginateProducts(
             [
-                'search' => $request->string('search')->toString(),
-                'status' => $request->query('status'),
+                'search'       => $request->string('search')->toString(),
+                'status'       => $request->query('status'),
+                'category_id'  => $request->query('category_id'),
+                'updated_from' => $request->query('updated_from'),
+                'updated_to'   => $request->query('updated_to'),
             ],
             [
                 'page'      => (int) $request->integer('page', 1),

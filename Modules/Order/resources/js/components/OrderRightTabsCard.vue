@@ -4,12 +4,12 @@
   =====================================================================
 
   Hiển thị mã đơn, selector Loại đơn hàng (`Hàng lấy 1 lần` | `Hàng ký gửi`),
-  ngày dự kiến giao và ghi chú ở Tab 1; Phương thức vận chuyển động + nút `+`,
-  Tài xế / Nhà xe + nút `+`, mã vận đơn và địa chỉ khách ở Tab 2.
+  ngày dự kiến giao và ghi chú ở Tab 1; Phương thức vận chuyển động,
+  Tài xế / Nhà xe, mã vận đơn và địa chỉ khách ở Tab 2.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - resolvedOrderTypeItems / resolvedShippingMethodItems / resolvedDriverItems.
-  - onShippingMethodChange / onDriverChange / handleQuickMethodCreated / handleQuickDriverCreated.
+  - onShippingMethodChange / onDriverChange.
   - focusFirstInvalidTab(invalidIds): chuyển tab chứa trường lỗi đầu tiên.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -23,7 +23,6 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { ORDER_TYPE_ITEMS, SHIPPING_METHOD_ITEMS } from '../data/orderStaticData'
-import OrderQuickShippingDriverDialog from './dialogs/OrderQuickShippingDriverDialog.vue'
 
 const props = defineProps({
   orderTypeItems: { type: Array, default: () => [] },
@@ -40,7 +39,6 @@ defineOptions({ name: 'OrderRightTabsCard' })
 
 const { dateFormat, flatpickrDateFormat, ensureSiteDateFormat } = useSiteDateFormat()
 const activeTab = shallowRef('order')
-const quickDriverDialog = shallowRef(false)
 
 onMounted(() => {
   ensureSiteDateFormat()
@@ -115,6 +113,12 @@ const selectedMethodOption = computed(() => {
 
 const showDriverSelector = computed(() => selectedMethodOption.value?.requires_driver !== false)
 
+const showTrackingCodeField = computed(() => {
+  const groupOrCode = selectedMethodOption.value?.group_type || form.value?.shipping_method || 'pickup'
+
+  return groupOrCode === 'express'
+})
+
 const resolvedDriverItems = computed(() => {
   const methodId = selectedMethodOption.value?.id || null
 
@@ -176,8 +180,11 @@ function filterDriverOption(_itemTitle, queryText, item) {
 function onShippingMethodChange(nextCode) {
   const matched = resolvedShippingMethodItems.value.find(item => item.value === nextCode) || null
 
-  form.value.shipping_method = nextCode || 'express'
+  form.value.shipping_method = nextCode || 'pickup'
   form.value.shipping_method_id = matched?.id ?? null
+
+  if ((matched?.group_type || nextCode) !== 'express')
+    form.value.shipping_tracking_code = ''
 
   if (matched && !matched.requires_driver) {
     form.value.shipping_driver_id = null
@@ -209,26 +216,13 @@ function onDriverChange(driverId) {
   }
 }
 
-/**
- * CHỨC NĂNG: Tự chọn và ghi snapshot tài xế vừa thêm nhanh từ dialog `+`.
- */
-function handleQuickDriverCreated(created) {
-  if (!created)
-    return
-
-  form.value.shipping_driver_id = created.id ? Number(created.id) : null
-  form.value.driver_name = created.name || ''
-  form.value.driver_phone = created.phone || ''
-  form.value.driver_vehicle_plate = ''
-}
-
 watch(
   resolvedShippingMethodItems,
   items => {
     if (!form.value || form.value.shipping_method_id)
       return
 
-    const currentCode = String(form.value.shipping_method || 'express').trim()
+    const currentCode = String(form.value.shipping_method || 'pickup').trim()
     const match = items.find(item => item.value === currentCode && item.id)
     if (match)
       form.value.shipping_method_id = match.id
@@ -420,46 +414,27 @@ defineExpose({ focusFirstInvalidTab })
               <VLabel class="mb-1 text-body-2 font-weight-medium">
                 Tài xế / Nhà xe
               </VLabel>
-              <div class="d-flex align-start gap-2">
-                <AppAutocomplete
-                  id="order-shipping-driver"
-                  :model-value="form.shipping_driver_id"
-                  :items="resolvedDriverItems"
-                  item-title="title"
-                  item-value="id"
-                  placeholder="Tìm theo tên hoặc SĐT..."
-                  :custom-filter="filterDriverOption"
-                  clearable
-                  class="flex-grow-1"
-                  :disabled="disabled"
-                  :error-messages="props.errors.shipping_driver_id"
-                  @update:model-value="onDriverChange"
-                >
-                  <template #item="{ props: itemProps, item }">
-                    <VListItem
-                      v-bind="itemProps"
-                      :title="item.raw.name"
-                      :subtitle="item.raw.phone || ''"
-                    />
-                  </template>
-                </AppAutocomplete>
-                <VTooltip location="top">
-                  <template #activator="{ props: tooltipProps }">
-                    <VBtn
-                      v-bind="tooltipProps"
-                      icon="tabler-plus"
-                      variant="tonal"
-                      color="primary"
-                      size="small"
-                      rounded="md"
-                      class="mt-1"
-                      :disabled="disabled"
-                      @click="quickDriverDialog = true"
-                    />
-                  </template>
-                  <span>Thêm nhanh tài xế / nhà xe</span>
-                </VTooltip>
-              </div>
+              <AppAutocomplete
+                id="order-shipping-driver"
+                :model-value="form.shipping_driver_id"
+                :items="resolvedDriverItems"
+                item-title="title"
+                item-value="id"
+                placeholder="Tìm theo tên hoặc SĐT..."
+                :custom-filter="filterDriverOption"
+                clearable
+                :disabled="disabled"
+                :error-messages="props.errors.shipping_driver_id"
+                @update:model-value="onDriverChange"
+              >
+                <template #item="{ props: itemProps, item }">
+                  <VListItem
+                    v-bind="itemProps"
+                    :title="item.raw.name"
+                    :subtitle="item.raw.phone || ''"
+                  />
+                </template>
+              </AppAutocomplete>
 
               <div
                 v-if="form.driver_name || form.driver_phone"
@@ -475,7 +450,10 @@ defineExpose({ focusFirstInvalidTab })
               </div>
             </VCol>
 
-            <VCol cols="12">
+            <VCol
+              v-if="showTrackingCodeField"
+              cols="12"
+            >
               <VLabel class="mb-1 text-body-2 font-weight-medium">
                 Mã giao hàng nhanh
               </VLabel>
@@ -508,12 +486,5 @@ defineExpose({ focusFirstInvalidTab })
         </VCardText>
       </VWindowItem>
     </VWindow>
-
-    <OrderQuickShippingDriverDialog
-      v-model="quickDriverDialog"
-      :shipping-method-items="resolvedShippingMethodItems.filter(m => Boolean(m.id))"
-      :default-method-id="selectedMethodOption?.id || null"
-      @created="handleQuickDriverCreated"
-    />
   </VCard>
 </template>

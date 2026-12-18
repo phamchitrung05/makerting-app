@@ -25,4 +25,9 @@ export default [
     icon: { icon: 'tabler-package' },
     to: 'admin-product-products-list',
   },
+  {
+    title: 'Dịch vụ',
+    icon: { icon: 'tabler-sparkles' },
+    to: 'admin-product-services-list',
+  },
 ]

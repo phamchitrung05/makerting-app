@@ -21,6 +21,8 @@ import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import ShippingListKpiRow from '../components/ShippingListKpiRow.vue'
 import ShippingDirectoryDialog from '../components/dialogs/ShippingDirectoryDialog.vue'
 import {
@@ -39,10 +41,28 @@ const snackbar = useSnackbar()
 const store = useShippingStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 
-const searchQuery = shallowRef('')
-const statusFilter = shallowRef('all')
-const typeFilter = shallowRef('all')
-const methodFilter = shallowRef('all')
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  resetFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'shipping',
+  defaultHeaders: SHIPMENT_LIST_HEADERS.map(col => ({
+    ...col,
+    locked: col.key === 'shipment_code',
+    default_visible: true,
+  })),
+})
+
 const directoryDialog = shallowRef(false)
 
 const tableOptions = ref({
@@ -73,6 +93,7 @@ async function loadList() {
   listController = controller
 
   const sortItem = tableOptions.value.sortBy?.[0]
+  const { search, ...restFilters } = buildFilterParams()
 
   try {
     await store.fetchShipments({
@@ -80,10 +101,8 @@ async function loadList() {
       itemsPerPage: tableOptions.value.itemsPerPage,
       sortBy: sortItem?.key || 'id',
       sortDesc: sortItem?.order === 'asc' ? 'asc' : 'desc',
-      q: searchQuery.value || undefined,
-      status: statusFilter.value,
-      shipment_type: typeFilter.value,
-      shipping_method: methodFilter.value,
+      q: search || undefined,
+      ...restFilters,
     }, { signal: controller.signal })
   } catch (error) {
     if (!isAbortError(error))
@@ -115,9 +134,9 @@ watch(searchQuery, () => {
   }, 300)
 })
 
-watch([statusFilter, typeFilter, methodFilter], () => {
+watch(filters, () => {
   handleFilterChange()
-})
+}, { deep: true })
 
 onMounted(() => {
   ensureSiteDateFormat()
@@ -161,60 +180,19 @@ onBeforeUnmount(() => {
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
-      <VCardText>
-        <VRow>
-          <VCol
-            cols="12"
-            md="4"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              placeholder="Tìm mã phiếu SHIP, vận đơn, người nhận, SĐT..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="3"
-          >
-            <AppSelect
-              v-model="typeFilter"
-              :items="[{ value: 'all', label: 'Tất cả loại phiếu' }, ...store.options.shipment_types]"
-              item-title="label"
-              item-value="value"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="3"
-          >
-            <AppSelect
-              v-model="methodFilter"
-              :items="[{ value: 'all', label: 'Tất cả hình thức giao' }, ...store.options.shipping_methods]"
-              item-title="label"
-              item-value="value"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="2"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              :items="[{ value: 'all', label: 'Mọi trạng thái' }, ...store.options.statuses]"
-              item-title="label"
-              item-value="value"
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tìm mã phiếu SHIP, vận đơn, người nhận, SĐT..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
 
       <VDivider />
 
@@ -222,7 +200,7 @@ onBeforeUnmount(() => {
         v-model:page="tableOptions.page"
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="SHIPMENT_LIST_HEADERS"
+        :headers="visibleHeaders"
         :items="store.items"
         :items-length="store.total"
         :loading="store.loading"

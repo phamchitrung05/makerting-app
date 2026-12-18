@@ -97,6 +97,9 @@ class ShippingLookupService
         $safeSortBy = in_array($sortBy, self::SORTABLE_COLUMNS, true) ? $sortBy : 'id';
         $dir = strtolower($sortDesc) === 'asc' ? 'asc' : 'desc';
 
+        $createdFrom = isset($filters['created_from']) ? trim((string) $filters['created_from']) : '';
+        $createdTo = isset($filters['created_to']) ? trim((string) $filters['created_to']) : '';
+
         $query = Shipment::query()
             ->with($this->detailRelations(false))
             ->search($filters['q'] ?? null)
@@ -106,6 +109,13 @@ class ShippingLookupService
             ->forCustomer(isset($filters['customer_id']) ? (int) $filters['customer_id'] : null)
             ->forOrder(isset($filters['order_id']) ? (int) $filters['order_id'] : null)
             ->forCustomerStock(isset($filters['customer_stock_id']) ? (int) $filters['customer_stock_id'] : null);
+
+        if ($createdFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $createdFrom) === 1) {
+            $query->whereDate('created_at', '>=', $createdFrom);
+        }
+        if ($createdTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $createdTo) === 1) {
+            $query->whereDate('created_at', '<=', $createdTo);
+        }
 
         if ($safeSortBy === 'customer_name') {
             $query->orderBy(
@@ -143,18 +153,12 @@ class ShippingLookupService
             ->all();
 
         $counts = [
-            'all'        => array_sum(array_map('intval', $rows)),
-            'pending'    => (int) ($rows[ShipmentStatus::Pending->value] ?? 0),
-            'dispatched' => (int) ($rows[ShipmentStatus::Dispatched->value] ?? 0),
-            'shipping'   => (int) ($rows[ShipmentStatus::Shipping->value] ?? 0),
-            'delivered'  => (int) ($rows[ShipmentStatus::Delivered->value] ?? 0),
-            'returned'   => (int) ($rows[ShipmentStatus::Returned->value] ?? 0),
-            'cancelled'  => (int) ($rows[ShipmentStatus::Cancelled->value] ?? 0),
+            'all'       => array_sum(array_map('intval', $rows)),
+            'pending'   => (int) ($rows[ShipmentStatus::Pending->value] ?? 0),
+            'delivered' => (int) ($rows[ShipmentStatus::Delivered->value] ?? 0),
         ];
 
-        $counts['total_shipping_fee'] = (float) (clone $base)
-            ->where('status', '!=', ShipmentStatus::Cancelled->value)
-            ->sum('shipping_fee');
+        $counts['total_shipping_fee'] = (float) (clone $base)->sum('shipping_fee');
 
         return $counts;
     }

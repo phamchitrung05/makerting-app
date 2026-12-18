@@ -331,7 +331,7 @@ class ShippingDirectoryStage2Test extends TestCase
             ->postJson('/api/v1/admin/shipping/shipments', [
                 'shipment_type' => ShipmentType::ConsignmentDispatch->value,
                 'customer_id'   => $customer->id,
-                'status'        => ShipmentStatus::Dispatched->value,
+                'status'        => ShipmentStatus::Delivered->value,
                 'items'         => [
                     ['customer_stock_id' => $stock->id, 'quantity' => 400],
                 ],
@@ -354,7 +354,7 @@ class ShippingDirectoryStage2Test extends TestCase
                 'shipment_type'      => ShipmentType::ConsignmentDispatch->value,
                 'customer_id'        => $customer->id,
                 'shipping_driver_id' => $driverBId,
-                'status'             => ShipmentStatus::Dispatched->value,
+                'status'             => ShipmentStatus::Delivered->value,
                 'items'              => [
                     ['customer_stock_id' => $stock->id, 'quantity' => 300],
                 ],

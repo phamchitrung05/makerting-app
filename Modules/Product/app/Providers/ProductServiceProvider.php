@@ -3,11 +3,14 @@
 namespace Modules\Product\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Product\Register\RegisterAiStudio;
 use Modules\Product\Register\RegisterCore;
 use Modules\Product\Register\RegisterMedia;
 use Modules\Product\Register\RegisterSeo;
 use Modules\Product\Services\ProductService;
+use Modules\Product\Services\ProductServiceDirectoryService;
+use Modules\Product\Services\ProductServiceItemService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -71,6 +74,8 @@ class ProductServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(ProductService::class);
+        $this->app->singleton(ProductServiceItemService::class);
+        $this->app->singleton(ProductServiceDirectoryContract::class, ProductServiceDirectoryService::class);
     }
 
     /**

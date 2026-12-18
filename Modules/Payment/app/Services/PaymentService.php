@@ -6,6 +6,8 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Models\Order;
 use Modules\Payment\Enums\PaymentMethod;
 use Modules\Payment\Enums\PaymentStatus;
@@ -179,6 +181,12 @@ class PaymentService
             /** @var Order $order */
             $order = Order::query()->lockForUpdate()->findOrFail((int) $data['order_id']);
 
+            if ((string) $order->status !== OrderStatus::Completed->value) {
+                throw ValidationException::withMessages([
+                    'order_id' => ['Chỉ được tạo phiếu thanh toán khi đơn hàng đã Hoàn thành.'],
+                ]);
+            }
+
             $type = PaymentTransactionType::from((string) ($data['transaction_type'] ?? PaymentTransactionType::Payment->value));
             $method = PaymentMethod::from((string) ($data['method'] ?? PaymentMethod::BankTransfer->value));
             $status = PaymentStatus::from((string) ($data['status'] ?? PaymentStatus::Confirmed->value));
@@ -303,7 +311,7 @@ class PaymentService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Chuyển nhanh trạng thái đối soát giao dịch (`pending`/`confirmed`/`cancelled`).
+     * CHỨC NĂNG: Chuyển nhanh trạng thái đối soát giao dịch (`pending`/`confirmed`).
      * =====================================================================
      *
      * INPUT: Payment $payment, string $status, ?int $userId, ?string $note.

@@ -49,6 +49,13 @@ interface ConsignmentStockGuardContract
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Kiểm tra đơn ký gửi vẫn còn tồn kho chưa xuất giao (`remaining_qty > 0`).
+     * =====================================================================
+     */
+    public function hasRemainingStockForOrder(int $orderId): bool;
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Thu hồi các lô kho ký gửi của đơn khi đơn bị hủy/xóa trước lúc xuất kho.
      * =====================================================================
      *

@@ -4,7 +4,9 @@ namespace Modules\Shipping\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Shipping\Tables\ShippingTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -44,6 +46,10 @@ class RegisterCore implements ModuleRegistrarContract
                     'shipping.manage' => 'Xóa phiếu giao hàng và xử lý hoàn nhập kho ký gửi',
                 ],
             ]);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $app->make(TableSchemaRegistryContract::class)->register(new ShippingTableSchemaProvider());
         }
     }
 }

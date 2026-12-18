@@ -4,6 +4,8 @@ namespace Modules\CustomerStock\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
+use Modules\CustomerStock\Tables\CustomerStockTableSchemaProvider;
 use Modules\Identity\Registries\PermissionRegistry;
 
 /**
@@ -41,6 +43,10 @@ class RegisterCore implements ModuleRegistrarContract
                     'customer_stock.manage' => 'Kiểm kê điều chỉnh số lượng và cập nhật ghi chú kho ký gửi',
                 ],
             ]);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $app->make(TableSchemaRegistryContract::class)->register(new CustomerStockTableSchemaProvider());
         }
     }
 }

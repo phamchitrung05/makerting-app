@@ -2,6 +2,7 @@
 
 namespace Modules\Payment\Services;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Modules\Order\Contracts\PaymentLedgerGuardContract;
 use Modules\Order\Enums\OrderPaymentStatus;
@@ -121,5 +122,106 @@ class PaymentSyncService implements PaymentLedgerGuardContract
         }
 
         return $this->syncOrderPaymentSummary($order);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nạp batch tóm tắt thực thu/hoàn tiền từ bảng `payments` cho nhiều `order_id`.
+     * =====================================================================
+     *
+     * @param  array<int, int>  $orderIds
+     * @return array<int, array{has_payments: bool, net_paid: float, total_refund: float}>
+     */
+    public function paymentSummariesByOrderIds(array $orderIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0)));
+        if ($cleanIds === []) {
+            return [];
+        }
+
+        $rows = Payment::query()
+            ->whereIn('order_id', $cleanIds)
+            ->groupBy('order_id')
+            ->selectRaw('order_id')
+            ->selectRaw('COUNT(*) as total_rows')
+            ->selectRaw(
+                'SUM(CASE WHEN status = ? AND transaction_type = ? THEN amount ELSE 0 END) as confirmed_in',
+                [PaymentStatus::Confirmed->value, PaymentTransactionType::Payment->value],
+            )
+            ->selectRaw(
+                'SUM(CASE WHEN status = ? AND transaction_type = ? THEN amount ELSE 0 END) as confirmed_refund',
+                [PaymentStatus::Confirmed->value, PaymentTransactionType::Refund->value],
+            )
+            ->get();
+
+        $summaries = [];
+        foreach ($rows as $row) {
+            $totalIn = round((float) ($row->confirmed_in ?? 0), 2);
+            $totalRefund = round((float) ($row->confirmed_refund ?? 0), 2);
+            $summaries[(int) $row->order_id] = [
+                'has_payments' => (int) ($row->total_rows ?? 0) > 0,
+                'net_paid'     => round(max(0.0, $totalIn - $totalRefund), 2),
+                'total_refund' => $totalRefund,
+            ];
+        }
+
+        return $summaries;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Áp bộ lọc `payment_status` lên truy vấn `Order` đọc trực tiếp từ sổ `payments`.
+     * =====================================================================
+     */
+    public function applyPaymentStatusFilter(Builder $query, string $paymentStatus): Builder
+    {
+        $clean = trim($paymentStatus);
+        if ($clean === '' || $clean === 'all') {
+            return $query;
+        }
+
+        if (OrderPaymentStatus::tryFrom($clean) === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        $confirmed = PaymentStatus::Confirmed->value;
+        $typePayment = PaymentTransactionType::Payment->value;
+        $typeRefund = PaymentTransactionType::Refund->value;
+
+        $confirmedInSql = "(SELECT COALESCE(SUM(p_in.amount), 0) FROM payments p_in WHERE p_in.order_id = orders.id AND p_in.deleted_at IS NULL AND p_in.status = '{$confirmed}' AND p_in.transaction_type = '{$typePayment}')";
+        $confirmedRefundSql = "(SELECT COALESCE(SUM(p_ref.amount), 0) FROM payments p_ref WHERE p_ref.order_id = orders.id AND p_ref.deleted_at IS NULL AND p_ref.status = '{$confirmed}' AND p_ref.transaction_type = '{$typeRefund}')";
+        $netPaidSql = "({$confirmedInSql} - {$confirmedRefundSql})";
+
+        $hasPayments = static function ($sub): void {
+            $sub->selectRaw('1')
+                ->from('payments')
+                ->whereColumn('payments.order_id', 'orders.id')
+                ->whereNull('payments.deleted_at');
+        };
+
+        return $query->where(static function (Builder $outer) use ($clean, $hasPayments, $netPaidSql, $confirmedRefundSql): void {
+            $outer->where(static function (Builder $fromPayments) use ($clean, $hasPayments, $netPaidSql, $confirmedRefundSql): void {
+                $fromPayments->whereExists($hasPayments);
+
+                match ($clean) {
+                    OrderPaymentStatus::Paid->value => $fromPayments
+                        ->whereRaw("{$netPaidSql} > 0")
+                        ->whereRaw("{$netPaidSql} >= orders.total_amount"),
+                    OrderPaymentStatus::Partial->value => $fromPayments
+                        ->whereRaw("{$netPaidSql} > 0")
+                        ->whereRaw("{$netPaidSql} < orders.total_amount"),
+                    OrderPaymentStatus::Refunded->value => $fromPayments
+                        ->whereRaw("{$netPaidSql} <= 0")
+                        ->whereRaw("{$confirmedRefundSql} > 0"),
+                    OrderPaymentStatus::Unpaid->value => $fromPayments
+                        ->whereRaw("{$netPaidSql} <= 0")
+                        ->whereRaw("{$confirmedRefundSql} <= 0"),
+                    default => $fromPayments->whereRaw('1 = 0'),
+                };
+            })->orWhere(static function (Builder $fallbackOrder) use ($clean, $hasPayments): void {
+                $fallbackOrder->whereNotExists($hasPayments)
+                    ->where('orders.payment_status', $clean);
+            });
+        });
     }
 }

@@ -4,6 +4,7 @@ namespace Modules\CustomerStock\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Modules\Customer\Models\Customer;
@@ -62,6 +63,8 @@ class CustomerStockOrderGroupService
             : null;
         $onlyAvailable = (bool) ($filters['only_available'] ?? false);
         $statusFilter = isset($filters['status']) ? trim((string) $filters['status']) : '';
+        $stockedFrom = isset($filters['stocked_from']) ? trim((string) $filters['stocked_from']) : '';
+        $stockedTo = isset($filters['stocked_to']) ? trim((string) $filters['stocked_to']) : '';
 
         $baseSub = $this->buildOrderGroupSubquery(
             isset($filters['search']) ? (string) $filters['search'] : null,
@@ -73,6 +76,12 @@ class CustomerStockOrderGroupService
 
         if ($onlyAvailable) {
             $outer->where('agg_remaining_qty', '>', 0);
+        }
+        if ($stockedFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $stockedFrom) === 1) {
+            $outer->where('latest_stocked_at', '>=', Carbon::parse($stockedFrom)->startOfDay()->toDateTimeString());
+        }
+        if ($stockedTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $stockedTo) === 1) {
+            $outer->where('latest_stocked_at', '<=', Carbon::parse($stockedTo)->endOfDay()->toDateTimeString());
         }
         $this->applyGroupedStatusFilter($outer, $statusFilter);
         $this->applyGroupedSort($outer, $requestedSort, $sortDir);

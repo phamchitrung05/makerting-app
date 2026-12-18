@@ -232,7 +232,7 @@ class ShippingApiTest extends TestCase
         $this->assertNotNull($stock);
         $this->assertSame(1000, $stock->remaining_qty);
 
-        // Đợt 1: tạo trực tiếp ở trạng thái `dispatched` xuất 400 cái, cước riêng 55.000
+        // Đợt 1: tạo trực tiếp ở trạng thái `delivered` (Đã giao) xuất 400 cái, cước riêng 55.000
         $res1 = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/shipping/shipments', [
             'shipment_type'   => ShipmentType::ConsignmentDispatch->value,
             'customer_id'     => $customer->id,
@@ -240,7 +240,7 @@ class ShippingApiTest extends TestCase
             'carrier_name'    => 'Ahamove',
             'tracking_code'   => 'AHA-001',
             'shipping_fee'    => 55000,
-            'status'          => ShipmentStatus::Dispatched->value,
+            'status'          => ShipmentStatus::Delivered->value,
             'recipient_name'  => 'Kho Quận 7',
             'items'           => [
                 [
@@ -289,15 +289,15 @@ class ShippingApiTest extends TestCase
         $stock->refresh();
         $this->assertSame(600, $stock->remaining_qty);
 
-        // Chuyển Đợt 2 sang `shipping` -> tự động trừ kho 600 cái -> lô về `depleted`
-        $res2Ship = $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/shipping/shipments/{$shipment2Id}/status", [
-            'status'        => ShipmentStatus::Shipping->value,
+        // Chuyển Đợt 2 sang `delivered` -> tự động trừ kho 600 cái -> lô về `depleted`
+        $res2Delivered = $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/shipping/shipments/{$shipment2Id}/status", [
+            'status'        => ShipmentStatus::Delivered->value,
             'tracking_code' => 'PT-9988',
         ]);
 
-        $res2Ship->assertOk()
+        $res2Delivered->assertOk()
             ->assertJsonPath('data.is_stock_deducted', true)
-            ->assertJsonPath('data.status', ShipmentStatus::Shipping->value);
+            ->assertJsonPath('data.status', ShipmentStatus::Delivered->value);
 
         $stock->refresh();
         $this->assertSame(1000, $stock->delivered_qty);
@@ -305,11 +305,11 @@ class ShippingApiTest extends TestCase
         $this->assertSame(CustomerStockStatus::Depleted->value, $stock->status);
         $this->assertNotNull($stock->depleted_at);
 
-        // Chuyển tiếp sang `delivered` -> tuyệt đối KHÔNG trừ kho lần 2
-        $res2Delivered = $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/shipping/shipments/{$shipment2Id}/status", [
+        // Gọi lại `delivered` -> tuyệt đối KHÔNG trừ kho lần 2
+        $res2Repeat = $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/shipping/shipments/{$shipment2Id}/status", [
             'status' => ShipmentStatus::Delivered->value,
         ]);
-        $res2Delivered->assertOk()->assertJsonPath('data.is_stock_deducted', true);
+        $res2Repeat->assertOk()->assertJsonPath('data.is_stock_deducted', true);
 
         $stock->refresh();
         $this->assertSame(1000, $stock->delivered_qty);
@@ -341,18 +341,35 @@ class ShippingApiTest extends TestCase
             'shipment_type'   => ShipmentType::ConsignmentDispatch->value,
             'customer_id'     => $customer1->id,
             'shipping_method' => ShippingMethod::Express->value,
-            'status'          => ShipmentStatus::Dispatched->value,
+            'status'          => ShipmentStatus::Delivered->value,
             'items'           => [
                 ['customer_stock_id' => $stock->id, 'quantity' => 501],
             ],
         ])->assertStatus(422);
 
-        // Tạo phiếu hợp lệ xuất 200 cái (`dispatched`)
+        // Chặn tạo phiếu giao nếu đơn hàng chưa Hoàn thành -> 422
+        $pendingOrderRes = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/order/orders', [
+            'customer_id' => $customer1->id,
+            'status'      => OrderStatus::Processing->value,
+            'items'       => [['product_name' => 'Sản phẩm chưa xong', 'quantity' => 5, 'unit_price' => 10000]],
+        ])->assertCreated();
+
+        $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/shipping/shipments', [
+            'shipment_type'   => ShipmentType::DirectOrder->value,
+            'order_id'        => (int) $pendingOrderRes->json('data.id'),
+            'shipping_method' => ShippingMethod::Pickup->value,
+            'status'          => ShipmentStatus::Delivered->value,
+            'items'           => [
+                ['order_id' => (int) $pendingOrderRes->json('data.id'), 'product_name' => 'Sản phẩm chưa xong', 'quantity' => 5],
+            ],
+        ])->assertStatus(422);
+
+        // Tạo phiếu hợp lệ xuất 200 cái (`delivered`)
         $created = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/shipping/shipments', [
             'shipment_type'   => ShipmentType::ConsignmentDispatch->value,
             'customer_id'     => $customer1->id,
             'shipping_method' => ShippingMethod::Pickup->value,
-            'status'          => ShipmentStatus::Dispatched->value,
+            'status'          => ShipmentStatus::Delivered->value,
             'items'           => [
                 ['customer_stock_id' => $stock->id, 'quantity' => 200],
             ],
@@ -406,12 +423,12 @@ class ShippingApiTest extends TestCase
         $seeded = $this->seedOrderAndStock($admin, 300, OrderType::Consignment->value);
         $stock = $seeded['stock'];
 
-        // Xuất hết toàn bộ 300 cái -> lô về `depleted`
+        // Xuất hết toàn bộ 300 cái ở trạng thái `delivered` -> lô về `depleted`
         $createRes = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/shipping/shipments', [
             'shipment_type'   => ShipmentType::ConsignmentDispatch->value,
             'customer_id'     => $seeded['customer']->id,
             'shipping_method' => ShippingMethod::Express->value,
-            'status'          => ShipmentStatus::Shipping->value,
+            'status'          => ShipmentStatus::Delivered->value,
             'items'           => [
                 ['customer_stock_id' => $stock->id, 'quantity' => 300],
             ],
@@ -422,11 +439,14 @@ class ShippingApiTest extends TestCase
         $this->assertSame(0, $stock->remaining_qty);
         $this->assertSame(CustomerStockStatus::Depleted->value, $stock->status);
 
-        // Chuyển sang `returned` -> hoàn kho 300 cái (`return_in`), mở lại lô về `in_stock`
+        // Trạng thái cũ `returned`/`cancelled` không còn hợp lệ -> 422
         $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/shipping/shipments/{$shipmentId}/status", [
-            'status' => ShipmentStatus::Returned->value,
-            'note'   => 'Khách hẹn tuần sau giao lại',
-        ])->assertOk()->assertJsonPath('data.is_stock_deducted', false);
+            'status' => 'returned',
+        ])->assertStatus(422);
+
+        // Xóa phiếu giao đã xuất 300 cái -> tự động hoàn kho `return_in`, mở lại lô về `in_stock`
+        $this->actingAs($admin, 'sanctum')->deleteJson("/api/v1/admin/shipping/shipments/{$shipmentId}")
+            ->assertOk();
 
         $stock->refresh();
         $this->assertSame(0, $stock->delivered_qty);
@@ -439,20 +459,12 @@ class ShippingApiTest extends TestCase
             'balance_after'     => 300,
         ]);
 
-        // Chuyển tiếp từ `returned` -> `cancelled` -> KHÔNG được hoàn kho thêm lần 2
-        $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/shipping/shipments/{$shipmentId}/status", [
-            'status' => ShipmentStatus::Cancelled->value,
-        ])->assertOk()->assertJsonPath('data.is_stock_deducted', false);
-
-        $stock->refresh();
-        $this->assertSame(300, $stock->remaining_qty);
-
-        // Tạo phiếu xuất khác 120 cái rồi XÓA MỀM -> tự động hoàn 120 về lại 300
+        // Tạo phiếu xuất khác 120 cái (`delivered`) rồi XÓA MỀM -> tự động hoàn 120 về lại 300
         $resB = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/shipping/shipments', [
             'shipment_type'   => ShipmentType::ConsignmentDispatch->value,
             'customer_id'     => $seeded['customer']->id,
             'shipping_method' => ShippingMethod::LocalCourier->value,
-            'status'          => ShipmentStatus::Dispatched->value,
+            'status'          => ShipmentStatus::Delivered->value,
             'items'           => [
                 ['customer_stock_id' => $stock->id, 'quantity' => 120],
             ],
@@ -582,7 +594,7 @@ class ShippingApiTest extends TestCase
             ->postJson('/api/v1/admin/shipping/shipments', [
                 'shipment_type' => ShipmentType::ConsignmentDispatch->value,
                 'customer_id'   => $customer->id,
-                'status'        => ShipmentStatus::Dispatched->value,
+                'status'        => ShipmentStatus::Delivered->value,
                 'items'         => [['customer_stock_id' => $stock->id, 'quantity' => 250]],
             ])
             ->assertCreated()

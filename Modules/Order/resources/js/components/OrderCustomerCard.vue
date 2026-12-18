@@ -166,81 +166,196 @@ const {
                   cols="12"
                   sm="6"
                 >
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Mã khách hàng
-                  </div>
-                  <div class="text-body-1 font-weight-semibold text-high-emphasis">
-                    #{{ selectedCustomer.id }}
-                  </div>
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  sm="6"
-                >
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Họ và tên
-                  </div>
-                  <div class="text-body-1 font-weight-semibold text-high-emphasis">
-                    {{ selectedCustomer.name }}
-                  </div>
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  sm="6"
-                >
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Số điện thoại
-                  </div>
-                  <div class="text-body-1 font-weight-semibold text-high-emphasis">
-                    {{ selectedCustomer.phone || 'Chưa cập nhật' }}
-                  </div>
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  sm="6"
-                >
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Trạng thái
-                  </div>
-                  <div>
-                    <VChip
-                      size="small"
+                  <div class="customer-info-tile pa-3 rounded d-flex align-center gap-3">
+                    <VAvatar
+                      color="primary"
                       variant="tonal"
-                      :color="selectedCustomer.is_active === false ? 'secondary' : 'success'"
-                      label
+                      rounded
+                      size="34"
                     >
-                      {{ selectedCustomer.is_active === false ? 'Ngưng hoạt động' : 'Đang hoạt động' }}
-                    </VChip>
+                      <VIcon
+                        icon="tabler-hash"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis">
+                        Mã khách hàng
+                      </div>
+                      <div class="text-body-1 font-weight-semibold text-primary">
+                        #{{ selectedCustomer.id }}
+                      </div>
+                    </div>
+                  </div>
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  sm="6"
+                >
+                  <div class="customer-info-tile pa-3 rounded d-flex align-center gap-3">
+                    <VAvatar
+                      color="info"
+                      variant="tonal"
+                      rounded
+                      size="34"
+                    >
+                      <VIcon
+                        icon="tabler-user"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis">
+                        Họ và tên
+                      </div>
+                      <div class="text-body-1 font-weight-semibold text-high-emphasis text-truncate">
+                        {{ selectedCustomer.name }}
+                      </div>
+                    </div>
+                  </div>
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  sm="6"
+                >
+                  <div class="customer-info-tile pa-3 rounded d-flex align-center gap-3">
+                    <VAvatar
+                      color="success"
+                      variant="tonal"
+                      rounded
+                      size="34"
+                    >
+                      <VIcon
+                        icon="tabler-phone"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis">
+                        Số điện thoại
+                      </div>
+                      <div
+                        class="text-body-1 font-weight-semibold"
+                        :class="selectedCustomer.phone ? 'text-success' : 'text-medium-emphasis'"
+                      >
+                        {{ selectedCustomer.phone || 'Chưa cập nhật' }}
+                      </div>
+                    </div>
+                  </div>
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  sm="6"
+                >
+                  <div class="customer-info-tile pa-3 rounded d-flex align-center gap-3">
+                    <VAvatar
+                      :color="selectedCustomer.is_active === false ? 'secondary' : 'success'"
+                      variant="tonal"
+                      rounded
+                      size="34"
+                    >
+                      <VIcon
+                        icon="tabler-shield-check"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis mb-1">
+                        Trạng thái
+                      </div>
+                      <VChip
+                        size="small"
+                        variant="tonal"
+                        :color="selectedCustomer.is_active === false ? 'secondary' : 'success'"
+                        label
+                      >
+                        {{ selectedCustomer.is_active === false ? 'Ngưng hoạt động' : 'Đang hoạt động' }}
+                      </VChip>
+                    </div>
+                  </div>
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  sm="6"
+                >
+                  <div class="customer-info-tile pa-3 rounded d-flex align-center gap-3">
+                    <VAvatar
+                      color="warning"
+                      variant="tonal"
+                      rounded
+                      size="34"
+                    >
+                      <VIcon
+                        icon="tabler-clock"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis">
+                        Đơn hàng gần nhất
+                      </div>
+                      <div
+                        class="text-body-1 font-weight-medium"
+                        :class="selectedCustomer.last_order ? 'text-warning' : 'text-medium-emphasis'"
+                      >
+                        {{ formatLastOrder(selectedCustomer.last_order) }}
+                      </div>
+                    </div>
+                  </div>
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  sm="6"
+                >
+                  <div class="customer-info-tile pa-3 rounded d-flex align-center gap-3">
+                    <VAvatar
+                      color="error"
+                      variant="tonal"
+                      rounded
+                      size="34"
+                    >
+                      <VIcon
+                        icon="tabler-map-pin"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis">
+                        Địa chỉ
+                      </div>
+                      <div class="text-body-1 text-high-emphasis">
+                        {{ selectedCustomer.address || 'Chưa cập nhật' }}
+                      </div>
+                    </div>
                   </div>
                 </VCol>
 
                 <VCol cols="12">
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Đơn hàng gần nhất
-                  </div>
-                  <div class="text-body-1 text-high-emphasis">
-                    {{ formatLastOrder(selectedCustomer.last_order) }}
-                  </div>
-                </VCol>
-
-                <VCol cols="12">
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Địa chỉ
-                  </div>
-                  <div class="text-body-1 text-high-emphasis">
-                    {{ selectedCustomer.address || 'Chưa cập nhật' }}
-                  </div>
-                </VCol>
-
-                <VCol cols="12">
-                  <div class="text-caption text-medium-emphasis mb-1">
-                    Ghi chú
-                  </div>
-                  <div class="text-body-1 text-high-emphasis">
-                    {{ selectedCustomer.note || 'Không có ghi chú' }}
+                  <div class="customer-info-tile pa-3 rounded d-flex align-start gap-3">
+                    <VAvatar
+                      color="secondary"
+                      variant="tonal"
+                      rounded
+                      size="34"
+                    >
+                      <VIcon
+                        icon="tabler-notes"
+                        size="18"
+                      />
+                    </VAvatar>
+                    <div class="min-w-0">
+                      <div class="text-caption text-medium-emphasis">
+                        Ghi chú khách hàng
+                      </div>
+                      <div class="text-body-1 text-high-emphasis">
+                        {{ selectedCustomer.note || 'Không có ghi chú' }}
+                      </div>
+                    </div>
                   </div>
                 </VCol>
               </VRow>
@@ -346,7 +461,13 @@ const {
 }
 
 .customer-detail-box {
-  border: 1px solid rgba(var(--v-border-color), calc(var(--v-border-opacity) * 0.6));
-  background-color: rgba(var(--v-theme-on-surface), 0.03);
+  border: 1px solid rgba(var(--v-theme-primary), 0.22);
+  background-color: rgba(var(--v-theme-primary), 0.04);
+}
+
+.customer-info-tile {
+  border: 1px solid rgba(var(--v-border-color), calc(var(--v-border-opacity) * 0.65));
+  background-color: rgb(var(--v-theme-surface));
+  block-size: 100%;
 }
 </style>

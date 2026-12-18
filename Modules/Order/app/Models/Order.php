@@ -46,6 +46,9 @@ class Order extends Model
     /** Trạng thái các phiếu giao đang hiệu lực được nạp theo batch từ Contract (không lưu DB). */
     public ?array $resolvedShipmentStatuses = null;
 
+    /** Tóm tắt thực thu thanh toán được nạp theo batch từ Payment Contract (không lưu DB). */
+    public ?array $resolvedPaymentSummary = null;
+
     /** Tên phương thức vận chuyển được nạp theo batch từ Contract (không lưu DB). */
     public ?string $resolvedShippingMethodName = null;
 

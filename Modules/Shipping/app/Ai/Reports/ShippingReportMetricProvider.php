@@ -80,10 +80,6 @@ class ShippingReportMetricProvider implements ReportMetricProviderContract
     {
         $activeCounts = Shipment::query()
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_cnt', [ShipmentStatus::Pending->value])
-            ->selectRaw('SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as transit_cnt', [
-                ShipmentStatus::Dispatched->value,
-                ShipmentStatus::Shipping->value,
-            ])
             ->first();
 
         $rangeQuery = Shipment::query();
@@ -96,20 +92,17 @@ class ShippingReportMetricProvider implements ReportMetricProviderContract
             ->map(static fn ($v): int => (int) $v)
             ->all();
 
-        $totalFee = (float) (clone $rangeQuery)
-            ->where('status', '!=', ShipmentStatus::Cancelled->value)
-            ->sum('shipping_fee');
+        $totalFee = (float) (clone $rangeQuery)->sum('shipping_fee');
 
         return [
             'active_snapshot' => [
                 'pending_dispatch_count' => (int) ($activeCounts?->pending_cnt ?? 0),
-                'in_transit_count'       => (int) ($activeCounts?->transit_cnt ?? 0),
+                'in_transit_count'       => 0,
             ],
             'shipments_summary' => [
                 'total_shipments_count' => array_sum($statusRows),
                 'delivered_count'       => (int) ($statusRows[ShipmentStatus::Delivered->value] ?? 0),
-                'returned_count'        => (int) ($statusRows[ShipmentStatus::Returned->value] ?? 0),
-                'cancelled_count'       => (int) ($statusRows[ShipmentStatus::Cancelled->value] ?? 0),
+                'pending_count'         => (int) ($statusRows[ShipmentStatus::Pending->value] ?? 0),
                 'by_status'             => $statusRows,
                 'total_shipping_fee'    => round($totalFee, 2),
             ],

@@ -25,7 +25,7 @@ import {
   usedSkuMapForProduct,
 } from '../utils/orderItemHelpers'
 
-export function useOrderItemsCatalog({ form, snackbar }) {
+export function useOrderItemsCatalog({ form, snackbar, productServices = computed(() => []) }) {
   const catalogProducts = ref([])
   const cachedProducts = ref([])
   const searchResults = ref(null)
@@ -243,7 +243,17 @@ export function useOrderItemsCatalog({ form, snackbar }) {
       return
 
     if (!productId) {
-      Object.assign(row, { product_id: null, product_name: '', product_variant_id: null, variant_name: '', sku: '' })
+      Object.assign(row, {
+        product_id: null,
+        product_name: '',
+        product_variant_id: null,
+        variant_name: '',
+        sku: '',
+        product_service_id: null,
+        service_name: '',
+        service_unit_price: 0,
+        service_total: 0,
+      })
 
       return
     }
@@ -259,6 +269,22 @@ export function useOrderItemsCatalog({ form, snackbar }) {
       product_variant_id: null,
       variant_name: '',
     })
+
+    // Nếu sản phẩm mới đổi sang danh mục khác -> kiểm tra lại dịch vụ đang chọn có còn thuộc danh mục mới không.
+    if (row.product_service_id) {
+      const catIds = Array.isArray(product.category_ids) ? product.category_ids.map(Number) : []
+      const currentSvc = (productServices.value || []).find(s => Number(s.id) === Number(row.product_service_id))
+      const svcCatIds = Array.isArray(currentSvc?.category_ids) ? currentSvc.category_ids.map(Number) : []
+      const compatible = Boolean(currentSvc && catIds.some(cid => svcCatIds.includes(cid)))
+      if (!compatible) {
+        Object.assign(row, {
+          product_service_id: null,
+          service_name: '',
+          service_unit_price: 0,
+          service_total: 0,
+        })
+      }
+    }
 
     const availableOpts = skuOptionsFor(row, index)
     const inStockOpts = availableOpts.filter(o => !o.is_out_of_stock)
@@ -308,6 +334,72 @@ export function useOrderItemsCatalog({ form, snackbar }) {
     applySkuOption(row, matchedOpt)
   }
 
+  function serviceOptionsFor(item) {
+    const options = [{ title: 'Không chọn dịch vụ', value: null, price: 0, name: '' }]
+    const product = findProductFor(item)
+    const productCatIds = Array.isArray(product?.category_ids) ? product.category_ids.map(Number) : []
+
+    if (item?.product_id && productCatIds.length) {
+      for (const svc of (productServices.value || [])) {
+        if (!svc?.id)
+          continue
+
+        const svcCatIds = Array.isArray(svc.category_ids) ? svc.category_ids.map(Number) : []
+        if (!productCatIds.some(cid => svcCatIds.includes(cid)))
+          continue
+
+        options.push({
+          value: Number(svc.id),
+          name: svc.name,
+          price: Number(svc.price || 0),
+          title: `${svc.name} (${formatAmountNumber(svc.price || 0)}đ)`,
+        })
+      }
+    }
+
+    // Giữ lại snapshot dịch vụ cũ khi sửa đơn nếu dịch vụ đó đã tạm ẩn hoặc đổi danh mục.
+    if (item?.product_service_id && !options.some(opt => Number(opt.value) === Number(item.product_service_id))) {
+      options.push({
+        value: Number(item.product_service_id),
+        name: item.service_name || 'Dịch vụ',
+        price: Number(item.service_unit_price || 0),
+        title: `${item.service_name || 'Dịch vụ'} (${formatAmountNumber(item.service_unit_price || 0)}đ)`,
+      })
+    }
+
+    return options
+  }
+
+  function onSelectService(index, serviceId) {
+    const row = form.value.items[index]
+    if (!row)
+      return
+
+    if (!serviceId) {
+      Object.assign(row, {
+        product_service_id: null,
+        service_name: '',
+        service_unit_price: 0,
+        service_total: 0,
+      })
+
+      return
+    }
+
+    const opt = serviceOptionsFor(row).find(o => Number(o.value) === Number(serviceId))
+    if (!opt)
+      return
+
+    const qty = Math.max(1, Number(row.quantity || 1))
+
+    Object.assign(row, {
+      product_service_id: Number(opt.value),
+      service_name: opt.name,
+      service_unit_price: Number(opt.price || 0),
+      service_total: qty * Number(opt.price || 0),
+    })
+  }
+
   function clampQuantityValue(index, rawValue, inputEl = null) {
     const row = form.value.items[index]
     if (!row)
@@ -328,6 +420,7 @@ export function useOrderItemsCatalog({ form, snackbar }) {
       parsed = Math.max(0, maxStock)
 
     row.quantity = parsed
+    row.service_total = parsed * Math.max(0, Number(row.service_unit_price || 0))
     if (inputEl && String(inputEl.value) !== String(parsed))
       inputEl.value = String(parsed)
   }
@@ -412,6 +505,8 @@ export function useOrderItemsCatalog({ form, snackbar }) {
     onProductSearchInput,
     onSelectCatalogProduct,
     onSelectSku,
+    serviceOptionsFor,
+    onSelectService,
     addItem,
     removeItem,
     lineTotal,

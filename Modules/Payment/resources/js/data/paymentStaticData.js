@@ -9,7 +9,7 @@
  * CÁC HÀM/HẰNG SỐ TRONG FILE:
  * - PAYMENT_TRANSACTION_TYPE_META / PAYMENT_TRANSACTION_TYPE_OPTIONS: (`payment`, `refund`).
  * - PAYMENT_METHOD_META / PAYMENT_METHOD_OPTIONS: (`bank_transfer`, `cod`, `cash`, `other`).
- * - PAYMENT_STATUS_META / PAYMENT_STATUS_OPTIONS: (`pending`, `confirmed`, `cancelled`).
+ * - PAYMENT_STATUS_META / PAYMENT_STATUS_OPTIONS: (`pending`, `confirmed`).
  * - PAYMENT_LIST_HEADERS: cột bảng `PaymentList`.
  * - formatPaymentMoney(value): định dạng tiền VND theo chuẩn vi-VN.
  *
@@ -33,9 +33,8 @@ export const PAYMENT_METHOD_META = {
 }
 
 export const PAYMENT_STATUS_META = {
-  pending: { label: 'Chờ xác nhận', color: 'warning', icon: 'tabler-clock' },
-  confirmed: { label: 'Đã xác nhận', color: 'success', icon: 'tabler-circle-check' },
-  cancelled: { label: 'Đã hủy', color: 'error', icon: 'tabler-circle-x' },
+  pending: { label: 'Chưa thu', color: 'warning', icon: 'tabler-clock' },
+  confirmed: { label: 'Đã thu', color: 'success', icon: 'tabler-circle-check' },
 }
 
 export const PAYMENT_TRANSACTION_TYPE_OPTIONS = Object.entries(PAYMENT_TRANSACTION_TYPE_META).map(([value, meta]) => ({

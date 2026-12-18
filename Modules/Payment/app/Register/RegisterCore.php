@@ -4,7 +4,9 @@ namespace Modules\Payment\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Payment\Tables\PaymentTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -44,6 +46,10 @@ class RegisterCore implements ModuleRegistrarContract
                     'payment.manage' => 'Xóa giao dịch thanh toán và đồng bộ lại công nợ đơn hàng',
                 ],
             ]);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $app->make(TableSchemaRegistryContract::class)->register(new PaymentTableSchemaProvider());
         }
     }
 }

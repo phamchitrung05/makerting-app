@@ -5,12 +5,17 @@ namespace Modules\Order\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Contracts\PaymentLedgerGuardContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
 use Modules\Order\Enums\OrderPaymentMethod;
+use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
 use Modules\Order\Models\Order;
@@ -31,13 +36,16 @@ class OrderResource extends JsonResource
     public function toArray(Request $request): array
     {
         $statusEnum = $this->resource->statusEnum();
-        $paymentStatusEnum = $this->resource->paymentStatusEnum();
+        $paymentSnapshot = $this->resolvePaymentSnapshot();
+        $paymentStatusEnum = $paymentSnapshot['enum'];
+        $resolvedPaidAmount = $paymentSnapshot['paid_amount'];
         $sourceEnum = $this->resource->sourceEnum();
         $orderTypeEnum = $this->resource->orderTypeEnum();
         $paymentMethodEnum = $this->payment_method ? OrderPaymentMethod::tryFrom((string) $this->payment_method) : null;
 
         $consignmentLocked = false;
         $consignmentDispatched = false;
+        $consignmentRemaining = false;
         if (
             $orderTypeEnum === OrderType::Consignment
             && interface_exists(ConsignmentStockGuardContract::class)
@@ -46,7 +54,10 @@ class OrderResource extends JsonResource
             /** @var ConsignmentStockGuardContract $stockGuard */
             $stockGuard = app(ConsignmentStockGuardContract::class);
             $consignmentLocked = $stockGuard->hasStockForOrder((int) $this->id);
-            $consignmentDispatched = $consignmentLocked && $stockGuard->hasDispatchedStockForOrder((int) $this->id);
+            if ($consignmentLocked) {
+                $consignmentDispatched = $stockGuard->hasDispatchedStockForOrder((int) $this->id);
+                $consignmentRemaining = $stockGuard->hasRemainingStockForOrder((int) $this->id);
+            }
         }
 
         $items = $this->resource->relationLoaded('items')
@@ -65,12 +76,16 @@ class OrderResource extends JsonResource
             'unit_price'          => (float) $item->unit_price,
             'line_total'          => (float) $item->line_total,
             'specifications_note' => $item->specifications_note,
+            'product_service_id'  => $item->product_service_id ? (int) $item->product_service_id : null,
+            'service_name'        => $item->service_name,
+            'service_unit_price'  => (float) ($item->service_unit_price ?? 0),
+            'service_total'       => (float) ($item->service_total ?? 0),
             'sort_order'          => (int) $item->sort_order,
         ])->values()->all();
 
         $totalQty = array_sum(array_map(static fn (array $r): int => (int) $r['quantity'], $itemRows));
-        $remaining = max(0, round((float) $this->total_amount - (float) $this->paid_amount, 2));
-        $deliverySummary = $this->resolveDeliverySummary($statusEnum, $consignmentLocked, $consignmentDispatched);
+        $remaining = max(0, round((float) $this->total_amount - $resolvedPaidAmount, 2));
+        $deliverySummary = $this->resolveDeliverySummary($consignmentDispatched, $consignmentRemaining);
 
         $attachmentUsages = $this->resource->relationLoaded('attachmentUsages')
             ? $this->attachmentUsages
@@ -103,7 +118,7 @@ class OrderResource extends JsonResource
             ? $this->customer
             : $this->customer()->first();
 
-        $shippingMethodCode = (string) ($this->shipping_method ?: 'express');
+        $shippingMethodCode = (string) ($this->shipping_method ?: 'pickup');
         $shippingMethodName = $this->resource->resolvedShippingMethodName;
         if (
             $shippingMethodName === null
@@ -171,7 +186,7 @@ class OrderResource extends JsonResource
             'shipping_fee'         => (float) $this->shipping_fee,
             'service_fee'          => (float) ($this->service_fee ?? 0),
             'total_amount'         => (float) $this->total_amount,
-            'paid_amount'          => (float) $this->paid_amount,
+            'paid_amount'          => $resolvedPaidAmount,
             'remaining_amount'     => $remaining,
             'items_count'          => count($itemRows),
             'total_quantity'       => $totalQty,
@@ -187,15 +202,23 @@ class OrderResource extends JsonResource
             'internal_note'        => $this->internal_note,
             'created_at'           => $this->created_at?->toIso8601String(),
             'updated_at'           => $this->updated_at?->toIso8601String(),
+            'print_url'            => Route::has('order.orders.print.page')
+                ? URL::temporarySignedRoute(
+                    'order.orders.print.page',
+                    now()->addHours(12),
+                    ['order' => $this->id],
+                    absolute: false,
+                )
+                : null,
         ];
     }
 
     /**
-     * CHỨC NĂNG: Tổng hợp trạng thái giao hàng từ danh sách phiếu xuất/giao (`shipments`) hoặc trạng thái đơn.
-     * INPUT: OrderStatus $statusEnum, bool $consignmentLocked, bool $consignmentDispatched.
+     * CHỨC NĂNG: Tổng hợp trạng thái giao hàng (`OrderDeliveryStatus`: chưa giao / giao 1 phần / đã giao).
+     * INPUT: bool $consignmentDispatched, bool $consignmentRemaining.
      * OUTPUT: array{status: string, label: string, color: string}.
      */
-    private function resolveDeliverySummary(OrderStatus $statusEnum, bool $consignmentLocked, bool $consignmentDispatched): array
+    private function resolveDeliverySummary(bool $consignmentDispatched, bool $consignmentRemaining): array
     {
         /** @var Collection<int, string> $statuses */
         $statuses = collect();
@@ -209,35 +232,64 @@ class OrderResource extends JsonResource
             $statuses = collect($grouped[(int) $this->id] ?? [])->map(static fn ($v): string => (string) $v);
         }
 
-        if ($statuses->isNotEmpty()) {
+        $hasAnyShipment = $statuses->isNotEmpty();
+        $hasDeliveredShipment = $statuses->contains('delivered');
+        $hasNonDeliveredShipment = $statuses->contains(static fn (string $s): bool => $s !== 'delivered');
 
-            if ($statuses->contains('shipping')) {
-                return ['status' => 'shipping', 'label' => 'Đang vận chuyển', 'color' => 'info'];
-            }
-            if ($statuses->every(static fn (string $s): bool => $s === 'delivered')) {
-                return ['status' => 'delivered', 'label' => 'Đã giao hàng', 'color' => 'success'];
-            }
-            if ($statuses->contains('delivered')) {
-                return ['status' => 'partial', 'label' => 'Giao một phần', 'color' => 'info'];
-            }
-            if ($statuses->contains('dispatched')) {
-                return ['status' => 'dispatched', 'label' => 'Đã xuất kho', 'color' => 'primary'];
-            }
-            if ($statuses->every(static fn (string $s): bool => $s === 'returned')) {
-                return ['status' => 'returned', 'label' => 'Hoàn hàng', 'color' => 'secondary'];
-            }
-
-            return ['status' => 'pending', 'label' => 'Chờ xuất kho', 'color' => 'warning'];
+        if (($hasAnyShipment && ! $hasNonDeliveredShipment && ! $consignmentRemaining)
+            || (! $hasAnyShipment && $consignmentDispatched && ! $consignmentRemaining)
+        ) {
+            $enum = OrderDeliveryStatus::Delivered;
+        } elseif ($hasDeliveredShipment || $consignmentDispatched) {
+            $enum = OrderDeliveryStatus::Partial;
+        } else {
+            $enum = OrderDeliveryStatus::NotDelivered;
         }
 
-        return match ($statusEnum) {
-            OrderStatus::Completed => $consignmentLocked
-                ? ($consignmentDispatched
-                    ? ['status' => 'dispatched', 'label' => 'Đã xuất ký gửi', 'color' => 'primary']
-                    : ['status' => 'awaiting_dispatch', 'label' => 'Đã nhập kho ký gửi', 'color' => 'primary'])
-                : ['status' => 'not_delivered', 'label' => 'Chưa giao hàng', 'color' => 'secondary'],
-            OrderStatus::Cancelled => ['status' => 'cancelled', 'label' => 'Đã hủy', 'color' => 'error'],
-            default                => ['status' => 'not_delivered', 'label' => 'Chưa giao hàng', 'color' => 'secondary'],
-        };
+        return [
+            'status' => $enum->value,
+            'label'  => $enum->label(),
+            'color'  => $enum->color(),
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc trạng thái thanh toán & thực thu trực tiếp từ module `Payment` (nếu đã có phiếu thu).
+     * OUTPUT: array{enum: OrderPaymentStatus, paid_amount: float}.
+     */
+    private function resolvePaymentSnapshot(): array
+    {
+        $summary = is_array($this->resource->resolvedPaymentSummary) ? $this->resource->resolvedPaymentSummary : null;
+
+        if ($summary === null && interface_exists(PaymentLedgerGuardContract::class) && app()->bound(PaymentLedgerGuardContract::class)) {
+            /** @var PaymentLedgerGuardContract $paymentLedger */
+            $paymentLedger = app(PaymentLedgerGuardContract::class);
+            $grouped = $paymentLedger->paymentSummariesByOrderIds([(int) $this->id]);
+            $summary = $grouped[(int) $this->id] ?? ['has_payments' => false, 'net_paid' => 0.0, 'total_refund' => 0.0];
+        }
+
+        if ($summary !== null && ! empty($summary['has_payments'])) {
+            $netPaid = round(max(0.0, (float) ($summary['net_paid'] ?? 0)), 2);
+            $totalRefund = round(max(0.0, (float) ($summary['total_refund'] ?? 0)), 2);
+            $orderTotal = round(max(0.0, (float) $this->total_amount), 2);
+
+            if ($netPaid <= 0.0) {
+                $enum = $totalRefund > 0.0 ? OrderPaymentStatus::Refunded : OrderPaymentStatus::Unpaid;
+            } elseif ($netPaid >= $orderTotal) {
+                $enum = OrderPaymentStatus::Paid;
+            } else {
+                $enum = OrderPaymentStatus::Partial;
+            }
+
+            return [
+                'enum'        => $enum,
+                'paid_amount' => $netPaid,
+            ];
+        }
+
+        return [
+            'enum'        => $this->resource->paymentStatusEnum(),
+            'paid_amount' => (float) $this->paid_amount,
+        ];
     }
 }

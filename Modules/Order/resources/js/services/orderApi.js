@@ -35,14 +35,6 @@ export const orderApi = {
     })
   },
 
-  /** CHỨC NĂNG: Thêm nhanh tài xế / nhà xe từ form Order. INPUT: payload. OUTPUT: Promise<Object>. */
-  quickCreateShippingDriver(payload) {
-    return $api('/v1/admin/shipping/drivers', {
-      method: 'POST',
-      body: payload,
-    })
-  },
-
   /** CHỨC NĂNG: Tra cứu khách hàng CRM cho selector. INPUT: params, opts. OUTPUT: Promise<Object>. */
   lookupCustomers(params = {}, opts = {}) {
     return $api(`${BASE}/lookup-customers`, {
@@ -70,6 +62,13 @@ export const orderApi = {
   /** CHỨC NĂNG: Lấy chi tiết một đơn hàng theo ID. INPUT: id, opts. OUTPUT: Promise<Object>. */
   show(id, opts = {}) {
     return $api(`${BASE}/${id}`, {
+      signal: opts.signal,
+    })
+  },
+
+  /** CHỨC NĂNG: Lấy HTML trang in A4 của đơn hàng. INPUT: id, opts. OUTPUT: Promise<Object>. */
+  printOrder(id, opts = {}) {
+    return $api(`${BASE}/${id}/print`, {
       signal: opts.signal,
     })
   },

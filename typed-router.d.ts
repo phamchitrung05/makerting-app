@@ -50,6 +50,7 @@ declare module 'vue-router/auto-routes' {
     'admin-product-products-create': RouteRecordInfo<'admin-product-products-create', '/admin/product/products/create', Record<never, never>, Record<never, never>>,
     'admin-product-products-edit-id': RouteRecordInfo<'admin-product-products-edit-id', '/admin/product/products/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-product-products-list': RouteRecordInfo<'admin-product-products-list', '/admin/product/products/list', Record<never, never>, Record<never, never>>,
+    'admin-product-services-list': RouteRecordInfo<'admin-product-services-list', '/admin/product/services/list', Record<never, never>, Record<never, never>>,
     'admin-settings': RouteRecordInfo<'admin-settings', '/admin/settings', Record<never, never>, Record<never, never>>,
     'admin-settings-ai-providers': RouteRecordInfo<'admin-settings-ai-providers', '/admin/settings/ai-providers', Record<never, never>, Record<never, never>>,
     'admin-settings-general': RouteRecordInfo<'admin-settings-general', '/admin/settings/general', Record<never, never>, Record<never, never>>,

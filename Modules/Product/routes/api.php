@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Product\Http\Controllers\ProductController;
+use Modules\Product\Http\Controllers\ProductServiceController;
 
 /*
  * =====================================================================
@@ -21,6 +22,17 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/product')->name('product.'
     Route::get('products/options', [ProductController::class, 'options'])
         ->middleware('permission:product.view')
         ->name('products.options');
+
+    Route::get('services/options', [ProductServiceController::class, 'options'])
+        ->middleware('permission:product.view')
+        ->name('services.options');
+
+    Route::apiResource('services', ProductServiceController::class)
+        ->middlewareFor('index', 'permission:product.view')
+        ->middlewareFor('show', 'permission:product.view')
+        ->middlewareFor('store', 'permission:product.create')
+        ->middlewareFor('update', 'permission:product.update')
+        ->middlewareFor('destroy', 'permission:product.manage');
 
     Route::apiResource('products', ProductController::class)
         ->middlewareFor('index', 'permission:product.view')

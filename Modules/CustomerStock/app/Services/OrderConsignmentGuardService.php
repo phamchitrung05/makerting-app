@@ -70,6 +70,20 @@ class OrderConsignmentGuardService implements ConsignmentStockGuardContract
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Kiểm tra đơn ký gửi vẫn còn tồn chưa xuất giao (`remaining_qty > 0`).
+     * =====================================================================
+     */
+    public function hasRemainingStockForOrder(int $orderId): bool
+    {
+        return CustomerStock::query()
+            ->where('order_id', $orderId)
+            ->where('status', '!=', CustomerStockStatus::Cancelled->value)
+            ->where('remaining_qty', '>', 0)
+            ->exists();
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Thu hồi các lô kho ký gửi của đơn khi đơn bị hủy/xóa trước lúc xuất kho.
      * =====================================================================
      *

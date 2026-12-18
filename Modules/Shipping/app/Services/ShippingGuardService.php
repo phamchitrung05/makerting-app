@@ -106,25 +106,14 @@ class ShippingGuardService
 
         if ($locked->is_stock_deducted && $targetStatus === ShipmentStatus::Pending) {
             throw ValidationException::withMessages([
-                'status' => ['Phiếu đã xuất kho không thể đưa về Chờ xuất kho; hãy chọn Hoàn về xưởng hoặc Đã hủy để hoàn kho.'],
+                'status' => ['Phiếu đã giao hàng không thể đưa về Chưa giao; hãy xóa phiếu để hoàn kho.'],
             ]);
         }
 
-        // 1) Chuyển từ chưa trừ kho sang nhóm giữ/đã xuất kho -> trừ CustomerStock đúng 1 lần.
+        // Chuyển từ Chưa giao sang Đã giao -> trừ CustomerStock đúng 1 lần.
         if ($isConsignment && ! $locked->is_stock_deducted && $targetStatus->isStockHolding()) {
             $this->deductStockForShipment($locked, $userId, $note);
             $locked->is_stock_deducted = true;
-        }
-
-        // 2) Chuyển từ đã trừ kho sang Hoàn về xưởng hoặc Đã hủy -> hoàn nhập CustomerStock đúng 1 lần.
-        if ($isConsignment && $locked->is_stock_deducted && $targetStatus->isRestorableTerminal()) {
-            $actionLabel = $targetStatus === ShipmentStatus::Returned ? 'hoàn hàng về xưởng' : 'hủy phiếu';
-            $this->restoreStockForShipment(
-                $locked,
-                $userId,
-                $note ?: "Hoàn kho do {$actionLabel} ({$locked->shipment_code})",
-            );
-            $locked->is_stock_deducted = false;
         }
 
         $now = now();
@@ -136,12 +125,6 @@ class ShippingGuardService
         }
         if ($targetStatus === ShipmentStatus::Delivered && $locked->delivered_at === null) {
             $locked->delivered_at = $now;
-        }
-        if ($targetStatus === ShipmentStatus::Returned) {
-            $locked->returned_at = $now;
-        }
-        if ($targetStatus === ShipmentStatus::Cancelled) {
-            $locked->cancelled_at = $now;
         }
 
         $locked->save();

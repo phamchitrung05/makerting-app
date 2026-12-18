@@ -20,6 +20,7 @@
 import { $api } from '@/utils/api'
 
 const BASE = '/v1/admin/product/products'
+const SERVICE_BASE = '/v1/admin/product/services'
 
 export const productApi = {
   /**
@@ -81,6 +82,46 @@ export const productApi = {
    */
   remove(id) {
     return $api(`${BASE}/${id}`, {
+      method: 'DELETE',
+    })
+  },
+}
+
+export const productServiceApi = {
+  /** CHỨC NĂNG: Lấy danh sách danh mục sản phẩm áp dụng cho dịch vụ. */
+  options(opts = {}) {
+    return $api(`${SERVICE_BASE}/options`, {
+      signal: opts.signal,
+    })
+  },
+
+  /** CHỨC NĂNG: Lấy danh sách dịch vụ phân trang kèm bộ lọc & KPI stats. */
+  list(params = {}, opts = {}) {
+    return $api(SERVICE_BASE, {
+      params,
+      signal: opts.signal,
+    })
+  },
+
+  /** CHỨC NĂNG: Tạo mới loại hình dịch vụ. */
+  create(payload) {
+    return $api(SERVICE_BASE, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /** CHỨC NĂNG: Cập nhật loại hình dịch vụ. */
+  update(id, payload) {
+    return $api(`${SERVICE_BASE}/${id}`, {
+      method: 'PUT',
+      body: payload,
+    })
+  },
+
+  /** CHỨC NĂNG: Xóa mềm loại hình dịch vụ. */
+  remove(id) {
+    return $api(`${SERVICE_BASE}/${id}`, {
       method: 'DELETE',
     })
   },

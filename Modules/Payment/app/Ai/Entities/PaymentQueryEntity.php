@@ -101,7 +101,7 @@ class PaymentQueryEntity implements QueryableEntityContract
             'method'                 => 'Phương thức: bank_transfer, cod, cash, other',
             'method_label'           => 'Nhãn phương thức tiếng Việt',
             'amount'                 => 'Số tiền giao dịch (VNĐ)',
-            'status'                 => 'Trạng thái đối soát: pending, confirmed, cancelled',
+            'status'                 => 'Trạng thái đối soát: pending (Chưa thu), confirmed (Đã thu)',
             'status_label'           => 'Nhãn trạng thái tiếng Việt',
             'reference_code'         => 'Mã tham chiếu ngân hàng / Số phiếu thu',
             'paid_at'                => 'Thời điểm thanh toán',

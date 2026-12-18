@@ -33,7 +33,6 @@ export const usePaymentStore = defineStore('payment', () => {
     all: 0,
     pending: 0,
     confirmed: 0,
-    cancelled: 0,
     total_confirmed_payment: 0,
     total_confirmed_refund: 0,
     net_collected: 0,

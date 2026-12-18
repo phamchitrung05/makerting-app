@@ -154,7 +154,7 @@ class PaymentApiTest extends TestCase
         $res = $this->actingAs($user, 'sanctum')->postJson('/api/v1/admin/order/orders', [
             'customer_id'    => $customer->id,
             'order_type'     => OrderType::OneTime->value,
-            'status'         => OrderStatus::Processing->value,
+            'status'         => OrderStatus::Completed->value,
             'payment_method' => 'bank_transfer',
             'payment_status' => 'unpaid',
             'paid_amount'    => 0,
@@ -235,7 +235,7 @@ class PaymentApiTest extends TestCase
             'shipment_type'   => ShipmentType::DirectOrder->value,
             'order_id'        => $order->id,
             'shipping_method' => ShippingMethod::LocalCourier->value,
-            'status'          => ShipmentStatus::Shipping->value,
+            'status'          => ShipmentStatus::Pending->value,
             'items'           => [
                 ['order_id' => $order->id, 'product_name' => 'Hộp giấy Kraft cao cấp', 'quantity' => 100],
             ],
@@ -293,14 +293,24 @@ class PaymentApiTest extends TestCase
         $this->assertEquals(1000000.0, (float) $order->paid_amount);
         $this->assertSame(OrderPaymentStatus::Paid->value, $order->payment_status);
 
-        // Bảo vệ khi gọi PUT Order sửa ghi chú kèm số paid_amount cũ/sai -> PaymentLedgerGuard giữ khớp sổ
+        // Đơn đã Hoàn thành khóa chỉnh sửa PUT -> 422, và dù cột `orders.paid_amount`/`payment_status` có lệch thì Order vẫn đọc đúng từ Payment
         $this->actingAs($admin, 'sanctum')->putJson("/api/v1/admin/order/orders/{$order->id}", [
             'note'           => 'Cập nhật ghi chú sau thu tiền',
             'paid_amount'    => 10000,
             'payment_status' => OrderPaymentStatus::Partial->value,
-        ])->assertOk()
+        ])->assertStatus(422);
+
+        $order->update(['paid_amount' => 10000, 'payment_status' => OrderPaymentStatus::Partial->value]);
+
+        $this->actingAs($admin, 'sanctum')->getJson("/api/v1/admin/order/orders/{$order->id}")
+            ->assertOk()
             ->assertJsonPath('data.paid_amount', 1000000)
             ->assertJsonPath('data.payment_status', OrderPaymentStatus::Paid->value);
+
+        $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/order/orders?payment_status=paid')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $order->id);
 
         $this->assertNotNull($pay1Res->json('data.id'));
     }
@@ -371,21 +381,39 @@ class PaymentApiTest extends TestCase
         $this->assertSame(OrderPaymentStatus::Partial->value, $order->payment_status);
         $this->assertSoftDeleted('payments', ['id' => $p2Id]);
 
-        // Hủy luôn phiếu thu #1 (400.000) -> net_paid = 0 và có refund 250k -> payment_status = refunded
+        // Chặn tạo phiếu thanh toán nếu đơn chưa Hoàn thành -> 422
+        $draftOrderRes = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/order/orders', [
+            'customer_id' => $seeded['customer']->id,
+            'status'      => OrderStatus::Processing->value,
+            'items'       => [['product_name' => 'Sản phẩm test chưa xong', 'quantity' => 1, 'unit_price' => 50000]],
+        ])->assertCreated();
+
+        $this->actingAs($admin, 'sanctum')->postJson('/api/v1/admin/payment/payments', [
+            'order_id'         => (int) $draftOrderRes->json('data.id'),
+            'transaction_type' => PaymentTransactionType::Payment->value,
+            'method'           => PaymentMethod::Cash->value,
+            'amount'           => 50000,
+            'status'           => PaymentStatus::Confirmed->value,
+        ])->assertStatus(422);
+
+        // Chặn trạng thái `cancelled` không còn hợp lệ -> 422
         $p1Id = (int) $p1->json('data.id');
         $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/payment/payments/{$p1Id}/status", [
-            'status' => PaymentStatus::Cancelled->value,
-        ])->assertOk();
+            'status' => 'cancelled',
+        ])->assertStatus(422);
+
+        // Xóa phiếu thu #1 (400.000) -> net_paid = 0 và có refund 250k -> payment_status = refunded
+        $this->actingAs($admin, 'sanctum')->deleteJson("/api/v1/admin/payment/payments/{$p1Id}")
+            ->assertOk();
 
         $order->refresh();
         $this->assertEquals(0.0, (float) $order->paid_amount);
         $this->assertSame(OrderPaymentStatus::Refunded->value, $order->payment_status);
 
-        // Hủy luôn phiếu hoàn tiền -> không còn thu/chi xác nhận nào -> payment_status về lại unpaid
+        // Xóa luôn phiếu hoàn tiền -> không còn thu/chi xác nhận nào -> payment_status về lại unpaid
         $refundId = (int) $refundRes->json('data.id');
-        $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/payment/payments/{$refundId}/status", [
-            'status' => PaymentStatus::Cancelled->value,
-        ])->assertOk();
+        $this->actingAs($admin, 'sanctum')->deleteJson("/api/v1/admin/payment/payments/{$refundId}")
+            ->assertOk();
 
         $order->refresh();
         $this->assertEquals(0.0, (float) $order->paid_amount);

@@ -2,6 +2,7 @@
 
 namespace Modules\Order\Contracts;
 
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Order\Models\Order;
 
 /**
@@ -46,4 +47,14 @@ interface OrderDeliveryWorkflowContract
      * @return array<int, list<string>>
      */
     public function activeShipmentStatusesByOrderIds(array $orderIds): array;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Áp bộ lọc `delivery_status` (trạng thái giao hàng tổng hợp) lên truy vấn `Order`.
+     * =====================================================================
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder;
 }

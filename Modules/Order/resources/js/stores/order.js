@@ -55,38 +55,13 @@ export const useOrderStore = defineStore('order', () => {
         payment_methods: Array.isArray(data.payment_methods) ? data.payment_methods : options.value.payment_methods,
         sources: Array.isArray(data.sources) ? data.sources : options.value.sources,
         order_types: Array.isArray(data.order_types) ? data.order_types : options.value.order_types,
+        product_services: Array.isArray(data.product_services) ? data.product_services : options.value.product_services,
         shipping_methods: Array.isArray(data.shipping_methods) ? data.shipping_methods : options.value.shipping_methods,
         shipping_drivers: Array.isArray(data.shipping_drivers) ? data.shipping_drivers : options.value.shipping_drivers,
       }
     }
 
     return data
-  }
-
-  /**
-   * CHỨC NĂNG: Thêm mới 1 tài xế vào cache `options.shipping_drivers` sau khi thêm nhanh.
-   * INPUT: driver (Object). OUTPUT: void.
-   */
-  function prependOrUpdateShippingDriverOption(driver) {
-    if (!driver?.id)
-      return
-
-    const normalized = {
-      id: Number(driver.id),
-      shipping_method_id: driver.shipping_method_id ? Number(driver.shipping_method_id) : null,
-      name: driver.name,
-      phone: driver.phone,
-      vehicle_plate: driver.vehicle_plate || null,
-      vehicle_type: driver.vehicle_type || null,
-      note: driver.note || null,
-      is_active: driver.is_active !== false,
-    }
-
-    const idx = (options.value.shipping_drivers || []).findIndex(item => Number(item.id) === normalized.id)
-    if (idx === -1)
-      options.value.shipping_drivers = [normalized, ...(options.value.shipping_drivers || [])]
-    else
-      options.value.shipping_drivers.splice(idx, 1, normalized)
   }
 
   /**
@@ -133,6 +108,13 @@ export const useOrderStore = defineStore('order', () => {
     currentOrder.value = data
 
     return data
+  }
+
+  /**
+   * CHỨC NĂNG: Nạp HTML trang in A4 chuẩn Malibu Print cho một đơn hàng.
+   */
+  async function fetchPrintHtml(id, opts = {}) {
+    return await orderApi.printOrder(id, opts)
   }
 
   /**
@@ -258,9 +240,9 @@ export const useOrderStore = defineStore('order', () => {
     loading,
     saving,
     fetchOptions,
-    prependOrUpdateShippingDriverOption,
     fetchOrders,
     fetchOrder,
+    fetchPrintHtml,
     createOrder,
     updateOrder,
     updateOrderStatus,

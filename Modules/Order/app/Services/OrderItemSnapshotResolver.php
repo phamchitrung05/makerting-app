@@ -2,6 +2,9 @@
 
 namespace Modules\Order\Services;
 
+use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
+use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Product\Models\Product;
 use Modules\Product\Models\ProductVariant;
 
@@ -31,12 +34,13 @@ class OrderItemSnapshotResolver
      * @param  array<int, mixed>  $rows
      * @return list<array<string, mixed>>
      */
-    public function resolveAll(array $rows): array
+    public function resolveAll(array $rows, ?Collection $existingItems = null): array
     {
         $catalogLoaded = class_exists(Product::class) && class_exists(ProductVariant::class);
 
         $variantIds = [];
         $productIds = [];
+        $serviceIds = [];
         if ($catalogLoaded) {
             foreach ($rows as $row) {
                 if (! is_array($row)) {
@@ -47,6 +51,15 @@ class OrderItemSnapshotResolver
                 }
                 if (! empty($row['product_id'])) {
                     $productIds[] = (int) $row['product_id'];
+                }
+                if (! empty($row['product_service_id'])) {
+                    $serviceIds[] = (int) $row['product_service_id'];
+                }
+            }
+        } else {
+            foreach ($rows as $row) {
+                if (is_array($row) && ! empty($row['product_service_id'])) {
+                    $serviceIds[] = (int) $row['product_service_id'];
                 }
             }
         }
@@ -67,11 +80,31 @@ class OrderItemSnapshotResolver
 
         $productsById = ($catalogLoaded && $productIds !== [])
             ? Product::query()
-                ->with(['variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order')])
+                ->with([
+                    'variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order'),
+                    'categories:id,name',
+                ])
                 ->whereIn('id', array_values(array_unique($productIds)))
                 ->get()
                 ->keyBy('id')
             : collect();
+
+        $serviceDirectory = (interface_exists(ProductServiceDirectoryContract::class) && app()->bound(ProductServiceDirectoryContract::class))
+            ? app(ProductServiceDirectoryContract::class)
+            : null;
+        $servicesById = ($serviceDirectory !== null && $serviceIds !== [])
+            ? $serviceDirectory->findByIds($serviceIds)
+            : [];
+
+        $existingByKey = collect();
+        if ($existingItems !== null) {
+            foreach ($existingItems as $prevItem) {
+                $key = ((int) ($prevItem->product_id ?? 0)) . ':' . ((int) ($prevItem->product_service_id ?? 0));
+                if (! $existingByKey->has($key)) {
+                    $existingByKey->put($key, $prevItem);
+                }
+            }
+        }
 
         $normalized = [];
         foreach (array_values($rows) as $index => $row) {
@@ -79,7 +112,7 @@ class OrderItemSnapshotResolver
                 continue;
             }
 
-            $normalized[] = $this->resolveRow($row, $index, $variantsById, $productsById);
+            $normalized[] = $this->resolveRow($row, $index, $variantsById, $productsById, $servicesById, $existingByKey);
         }
 
         return $normalized;
@@ -87,11 +120,13 @@ class OrderItemSnapshotResolver
 
     /**
      * @param  array<string, mixed>  $row
-     * @param  \Illuminate\Support\Collection<int, ProductVariant>  $variantsById
-     * @param  \Illuminate\Support\Collection<int, Product>  $productsById
+     * @param  Collection<int, ProductVariant>  $variantsById
+     * @param  Collection<int, Product>  $productsById
+     * @param  array<int, array<string, mixed>>  $servicesById
+     * @param  Collection<string, mixed>  $existingByKey
      * @return array<string, mixed>
      */
-    private function resolveRow(array $row, int $index, $variantsById, $productsById): array
+    private function resolveRow(array $row, int $index, $variantsById, $productsById, array $servicesById = [], $existingByKey = null): array
     {
         $qty = max(1, (int) ($row['quantity'] ?? 1));
         $hasExplicitPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
@@ -159,6 +194,19 @@ class OrderItemSnapshotResolver
             $unitPrice = $submittedPrice ?? 0.0;
         }
 
+        $specNote = $this->nullableTrim($row['specifications_note'] ?? null);
+        $servicePayload = $this->resolveServiceSnapshot(
+            $row,
+            $index,
+            $qty,
+            $productId,
+            $productName,
+            $product,
+            $specNote,
+            $servicesById,
+            $existingByKey,
+        );
+
         return [
             'product_id'          => $productId,
             'product_variant_id'  => $submittedVariantId,
@@ -169,8 +217,104 @@ class OrderItemSnapshotResolver
             'quantity'            => $qty,
             'unit_price'          => $unitPrice,
             'line_total'          => round($qty * $unitPrice, 2),
-            'specifications_note' => $this->nullableTrim($row['specifications_note'] ?? null),
+            'specifications_note' => $specNote,
+            'product_service_id'  => $servicePayload['product_service_id'],
+            'service_name'        => $servicePayload['service_name'],
+            'service_unit_price'  => $servicePayload['service_unit_price'],
+            'service_total'       => $servicePayload['service_total'],
             'sort_order'          => $index,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Validate danh mục áp dụng & tạo snapshot tiền dịch vụ cho 1 dòng đơn hàng.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<int, array<string, mixed>>  $servicesById
+     * @param  Collection<string, mixed>|null  $existingByKey
+     * @return array{product_service_id: ?int, service_name: ?string, service_unit_price: float, service_total: float}
+     */
+    private function resolveServiceSnapshot(
+        array $row,
+        int $index,
+        int $qty,
+        ?int $productId,
+        string $productName,
+        ?Product $product,
+        ?string $specNote,
+        array $servicesById,
+        $existingByKey,
+    ): array {
+        $submittedServiceId = ! empty($row['product_service_id']) ? (int) $row['product_service_id'] : null;
+
+        if ($submittedServiceId === null) {
+            if ($specNote !== null) {
+                $rate = OrderPricingService::SERVICE_FEE_PER_UNIT;
+
+                return [
+                    'product_service_id' => null,
+                    'service_name'       => 'In ly theo yêu cầu',
+                    'service_unit_price' => $rate,
+                    'service_total'      => round($qty * $rate, 2),
+                ];
+            }
+
+            return [
+                'product_service_id' => null,
+                'service_name'       => null,
+                'service_unit_price' => 0.0,
+                'service_total'      => 0.0,
+            ];
+        }
+
+        $prevKey = ((int) ($productId ?? 0)) . ':' . $submittedServiceId;
+        $prevItem = $existingByKey?->get($prevKey);
+
+        $service = $servicesById[$submittedServiceId] ?? null;
+        if ($service === null) {
+            if ($prevItem !== null) {
+                $prevRate = max(0, (float) ($prevItem->service_unit_price ?? 0));
+
+                return [
+                    'product_service_id' => $submittedServiceId,
+                    'service_name'       => (string) ($prevItem->service_name ?: 'Dịch vụ'),
+                    'service_unit_price' => $prevRate,
+                    'service_total'      => round($qty * $prevRate, 2),
+                ];
+            }
+
+            throw ValidationException::withMessages([
+                "items.{$index}.product_service_id" => ['Loại hình dịch vụ được chọn không tồn tại trong hệ thống.'],
+            ]);
+        }
+
+        if (! ($service['is_active'] ?? false) && $prevItem === null) {
+            throw ValidationException::withMessages([
+                "items.{$index}.product_service_id" => ["Dịch vụ \"{$service['name']}\" hiện đang tạm ẩn."],
+            ]);
+        }
+
+        if ($product !== null && $prevItem === null) {
+            $productCatIds = $product->categories->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+            $serviceCatIds = array_map('intval', $service['category_ids'] ?? []);
+            if ($serviceCatIds !== [] && array_intersect($productCatIds, $serviceCatIds) === []) {
+                throw ValidationException::withMessages([
+                    "items.{$index}.product_service_id" => [
+                        "Dịch vụ \"{$service['name']}\" không thuộc danh mục áp dụng của sản phẩm \"{$productName}\".",
+                    ],
+                ]);
+            }
+        }
+
+        $servicePrice = $prevItem !== null && (float) ($prevItem->service_unit_price ?? 0) > 0
+            ? (float) $prevItem->service_unit_price
+            : max(0, (float) ($service['price'] ?? 0));
+
+        return [
+            'product_service_id' => $submittedServiceId,
+            'service_name'       => (string) ($prevItem?->service_name ?: $service['name']),
+            'service_unit_price' => $servicePrice,
+            'service_total'      => round($qty * $servicePrice, 2),
         ];
     }
 

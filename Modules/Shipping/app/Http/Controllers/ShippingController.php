@@ -144,6 +144,8 @@ class ShippingController extends Controller
             'customer_id'       => $request->query('customer_id'),
             'order_id'          => $request->query('order_id'),
             'customer_stock_id' => $request->query('customer_stock_id'),
+            'created_from'      => $request->query('created_from'),
+            'created_to'        => $request->query('created_to'),
         ];
 
         $paginator = $this->shippingService->paginate($filters, $perPage, $sortBy, $sortDesc);

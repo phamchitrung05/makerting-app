@@ -465,7 +465,7 @@ function formatFileSize(bytes) {
                         class="text-body-2 font-weight-medium"
                         :class="isDelivered ? 'text-info font-weight-semibold' : deliveryTextClass"
                       >
-                        {{ activeOrder.delivery_status_label || 'Chưa giao hàng' }}
+                        {{ activeOrder.delivery_status_label || 'Chưa giao' }}
                       </div>
                     </div>
                   </div>
@@ -743,7 +743,7 @@ function formatFileSize(bytes) {
                         size="x-small"
                         label
                       >
-                        {{ activeOrder.delivery_status_label || 'Chưa giao hàng' }}
+                        {{ activeOrder.delivery_status_label || 'Chưa giao' }}
                       </VChip>
                     </div>
                     <div class="order-qv-kv">
@@ -857,6 +857,12 @@ function formatFileSize(bytes) {
                         class="text-caption text-medium-emphasis"
                       >
                         Biến thể: {{ item.variant_name }}
+                      </div>
+                      <div
+                        v-if="item.service_name"
+                        class="text-caption text-info"
+                      >
+                        Dịch vụ: {{ item.service_name }} ({{ formatCompactMoney(item.service_unit_price) }} × {{ item.quantity }})
                       </div>
                       <div
                         v-if="item.specifications_note"

@@ -113,6 +113,9 @@ class PaymentLookupService
         $safeSortBy = in_array($sortBy, self::SORTABLE_COLUMNS, true) ? $sortBy : 'id';
         $dir = strtolower($sortDesc) === 'asc' ? 'asc' : 'desc';
 
+        $paidFrom = isset($filters['paid_from']) ? trim((string) $filters['paid_from']) : '';
+        $paidTo = isset($filters['paid_to']) ? trim((string) $filters['paid_to']) : '';
+
         $query = Payment::query()
             ->with($this->detailRelations(false))
             ->search($filters['q'] ?? null)
@@ -122,6 +125,13 @@ class PaymentLookupService
             ->forOrder(isset($filters['order_id']) && $filters['order_id'] !== '' ? (int) $filters['order_id'] : null)
             ->forCustomer(isset($filters['customer_id']) && $filters['customer_id'] !== '' ? (int) $filters['customer_id'] : null)
             ->forShipment(isset($filters['shipment_id']) && $filters['shipment_id'] !== '' ? (int) $filters['shipment_id'] : null);
+
+        if ($paidFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidFrom) === 1) {
+            $query->whereDate('paid_at', '>=', $paidFrom);
+        }
+        if ($paidTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidTo) === 1) {
+            $query->whereDate('paid_at', '<=', $paidTo);
+        }
 
         if ($safeSortBy === 'customer_name') {
             $query->orderBy(
@@ -154,7 +164,6 @@ class PaymentLookupService
             ->selectRaw('COUNT(*) as total_all')
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_count', [PaymentStatus::Pending->value])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as confirmed_count', [PaymentStatus::Confirmed->value])
-            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled_count', [PaymentStatus::Cancelled->value])
             ->selectRaw(
                 'SUM(CASE WHEN status = ? AND transaction_type = ? THEN amount ELSE 0 END) as confirmed_in',
                 [PaymentStatus::Confirmed->value, PaymentTransactionType::Payment->value],
@@ -176,7 +185,6 @@ class PaymentLookupService
             'all'                     => (int) ($row?->total_all ?? 0),
             'pending'                 => (int) ($row?->pending_count ?? 0),
             'confirmed'               => (int) ($row?->confirmed_count ?? 0),
-            'cancelled'               => (int) ($row?->cancelled_count ?? 0),
             'total_confirmed_payment' => $confirmedIn,
             'total_confirmed_refund'  => $confirmedRefund,
             'net_collected'           => round(max(0.0, $confirmedIn - $confirmedRefund), 2),

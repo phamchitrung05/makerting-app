@@ -4,7 +4,9 @@ namespace Modules\Order\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Order\Tables\OrderTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -25,6 +27,10 @@ class RegisterCore implements ModuleRegistrarContract
                     'order.manage' => 'Xóa đơn hàng',
                 ],
             ]);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $app->make(TableSchemaRegistryContract::class)->register(new OrderTableSchemaProvider());
         }
     }
 }

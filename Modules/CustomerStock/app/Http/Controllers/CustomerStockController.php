@@ -78,6 +78,8 @@ class CustomerStockController extends Controller
             'customer_id'    => $customerId,
             'order_id'       => $orderId,
             'only_available' => filter_var($request->query('only_available', false), FILTER_VALIDATE_BOOLEAN),
+            'stocked_from'   => $request->query('stocked_from'),
+            'stocked_to'     => $request->query('stocked_to'),
         ];
 
         $pagination = [

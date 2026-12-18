@@ -11,6 +11,7 @@ use Modules\Product\Http\Requests\UpdateProductRequest;
 use Modules\Product\Http\Resources\ProductResource;
 use Modules\Product\Models\Product;
 use Modules\Product\Services\ProductService;
+use Modules\Product\Tables\ProductTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -79,17 +80,9 @@ class ProductController extends Controller
 
         $query = Product::query()
             ->with(['slug', 'categories', 'tags', 'variants', 'thumbnailUsage.mediaAsset.media', 'galleryUsages.mediaAsset.media'])
-            ->search($request->string('search')->toString())
-            ->status($request->query('status'))
-            ->category($request->filled('category_id') ? (int) $request->query('category_id') : null);
+            ->search($request->string('search')->toString());
 
-        $featuredParam = $request->query('is_featured');
-        if ($featuredParam !== null && $featuredParam !== '') {
-            $parsedFeatured = filter_var($featuredParam, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-            if ($parsedFeatured !== null) {
-                $query->featured($parsedFeatured);
-            }
-        }
+        (new ProductTableSchemaProvider())->applyFilters($query, $request);
 
         $requestedSort = $request->string('sortBy', 'id')->toString();
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';

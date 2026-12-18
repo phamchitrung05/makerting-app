@@ -2,21 +2,19 @@
   =====================================================================
   CHỨC NĂNG FILE: Dialog quản lý danh mục Phương thức vận chuyển & Tài xế (`ShippingDirectoryDialog`).
   =====================================================================
+  Dùng `AppDialogLayout` chuẩn 3 vùng (`#footer` bọc `VCardActions`), tái sử dụng
+  `ShippingMethodsDirectoryTab` và `ShippingDriversDirectoryTab`.
 
-  Dùng `AppDialogLayout` chuẩn 3 vùng có chiều cao cố định, chứa 2 tab:
-  1) Phương thức vận chuyển (`ShippingMethodsDirectoryTab`)
-  2) Tài xế / Nhà xe (`ShippingDriversDirectoryTab`)
-
-  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  INPUT/OUTPUT CỦA COMPONENT:
   - INPUT : model `isOpen`.
   - OUTPUT: Nạp dữ liệu mới nhất khi mở và đồng bộ cache `useShippingStore`.
   =====================================================================
 -->
 <script setup>
-import { shallowRef, watch } from 'vue'
+import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
-import { firstErrorMessage } from '@/utils/api'
+import { firstErrorMessage, isAbortError } from '@/utils/api'
 import { useShippingStore } from '../../stores/shipping'
 import ShippingDriversDirectoryTab from '../tabs/ShippingDriversDirectoryTab.vue'
 import ShippingMethodsDirectoryTab from '../tabs/ShippingMethodsDirectoryTab.vue'
@@ -28,59 +26,65 @@ const isOpen = defineModel({ type: Boolean, default: false })
 const snackbar = useSnackbar()
 const store = useShippingStore()
 
-const activeTab = shallowRef('methods')
+const activeTab = shallowRef('drivers')
 const loading = shallowRef(false)
+let controller = null
 
 async function loadDirectory() {
+  if (controller)
+    controller.abort()
+
+  const active = new AbortController()
+
+  controller = active
   loading.value = true
+
   try {
     await Promise.all([
-      store.fetchMethods(),
-      store.fetchDrivers(),
+      store.fetchMethods({}, { signal: active.signal }),
+      store.fetchDrivers({}, { signal: active.signal }),
     ])
   } catch (error) {
-    snackbar.error(firstErrorMessage(error))
+    if (!active.signal.aborted && !isAbortError(error))
+      snackbar.error(firstErrorMessage(error))
   } finally {
-    loading.value = false
+    if (controller === active)
+      loading.value = false
   }
 }
 
+function requestClose() {
+  isOpen.value = false
+}
+
 watch(isOpen, open => {
-  if (open) {
-    activeTab.value = 'methods'
+  if (open)
     loadDirectory()
-  }
+})
+
+onBeforeUnmount(() => {
+  if (controller)
+    controller.abort()
 })
 </script>
 
 <template>
   <VDialog
     v-model="isOpen"
-    width="min(1080px, 94vw)"
     max-width="1080"
-    height="min(740px, 88dvh)"
-    max-height="88dvh"
+    scrollable
   >
     <AppDialogLayout
       title="Danh mục Phương thức Vận chuyển & Tài xế"
       subtitle="Quản lý danh sách dùng chung cho Đơn hàng và các đợt Xuất kho / Giao hàng"
-      height="100%"
-      :body-scroll="true"
-      @close="isOpen = false"
+      @close="requestClose"
     >
-      <div class="px-6 pt-3">
+      <VCardText>
         <VTabs
           v-model="activeTab"
           color="primary"
+          class="mb-4"
         >
-          <VTab value="methods">
-            <VIcon
-              icon="tabler-truck"
-              size="18"
-              class="me-2"
-            />
-            Phương thức vận chuyển
-          </VTab>
           <VTab value="drivers">
             <VIcon
               icon="tabler-id-badge-2"
@@ -89,12 +93,16 @@ watch(isOpen, open => {
             />
             Tài xế / Nhà xe
           </VTab>
+          <VTab value="methods">
+            <VIcon
+              icon="tabler-truck"
+              size="18"
+              class="me-2"
+            />
+            Phương thức vận chuyển
+          </VTab>
         </VTabs>
-      </div>
 
-      <VDivider />
-
-      <VCardText>
         <VProgressLinear
           v-if="loading"
           indeterminate
@@ -108,29 +116,31 @@ watch(isOpen, open => {
           :touch="false"
         >
           <VWindowItem
-            value="methods"
-            eager
-          >
-            <ShippingMethodsDirectoryTab />
-          </VWindowItem>
-
-          <VWindowItem
             value="drivers"
             eager
           >
             <ShippingDriversDirectoryTab />
           </VWindowItem>
+
+          <VWindowItem
+            value="methods"
+            eager
+          >
+            <ShippingMethodsDirectoryTab />
+          </VWindowItem>
         </VWindow>
       </VCardText>
 
       <template #footer>
-        <VBtn
-          variant="tonal"
-          color="secondary"
-          @click="isOpen = false"
-        >
-          Đóng
-        </VBtn>
+        <VCardActions class="justify-end">
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            @click="requestClose"
+          >
+            Đóng
+          </VBtn>
+        </VCardActions>
       </template>
     </AppDialogLayout>
   </VDialog>

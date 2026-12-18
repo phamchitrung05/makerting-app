@@ -5,11 +5,14 @@ namespace Modules\Order\Services;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Contracts\PaymentLedgerGuardContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -71,14 +74,19 @@ class OrderService
     public function options(): array
     {
         $shippingDirectory = $this->syncService->resolveShippingDirectory();
+        $productServiceDirectory = (interface_exists(ProductServiceDirectoryContract::class) && app()->bound(ProductServiceDirectoryContract::class))
+            ? app(ProductServiceDirectoryContract::class)
+            : null;
 
         return [
             'statuses'             => OrderStatus::options(),
             'payment_statuses'     => OrderPaymentStatus::options(),
+            'delivery_statuses'    => OrderDeliveryStatus::options(),
             'payment_methods'      => OrderPaymentMethod::options(),
             'sources'              => OrderSource::options(),
             'order_types'          => OrderType::options(),
             'service_fee_per_unit' => self::SERVICE_FEE_PER_UNIT,
+            'product_services'     => $productServiceDirectory?->serviceOptions(true) ?? [],
             'shipping_methods'     => $shippingDirectory?->methodOptions(true) ?? [],
             'shipping_drivers'     => $shippingDirectory?->driverOptions(true) ?? [],
         ];
@@ -147,13 +155,20 @@ class OrderService
             return;
         }
 
+        $orderIds = $list->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
         $statusesByOrderId = [];
         if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
             /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
             $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
-            $statusesByOrderId = $deliveryWorkflow->activeShipmentStatusesByOrderIds(
-                $list->pluck('id')->map(static fn ($id): int => (int) $id)->all(),
-            );
+            $statusesByOrderId = $deliveryWorkflow->activeShipmentStatusesByOrderIds($orderIds);
+        }
+
+        $paymentSummariesByOrderId = [];
+        if (interface_exists(PaymentLedgerGuardContract::class) && app()->bound(PaymentLedgerGuardContract::class)) {
+            /** @var PaymentLedgerGuardContract $paymentLedger */
+            $paymentLedger = app(PaymentLedgerGuardContract::class);
+            $paymentSummariesByOrderId = $paymentLedger->paymentSummariesByOrderIds($orderIds);
         }
 
         $methodLabels = ['by_id' => [], 'by_code' => []];
@@ -164,10 +179,16 @@ class OrderService
         }
 
         foreach ($list as $order) {
-            $order->resolvedShipmentStatuses = $statusesByOrderId[(int) $order->id] ?? [];
+            $orderId = (int) $order->id;
+            $order->resolvedShipmentStatuses = $statusesByOrderId[$orderId] ?? [];
+            $order->resolvedPaymentSummary = $paymentSummariesByOrderId[$orderId] ?? [
+                'has_payments' => false,
+                'net_paid'     => 0.0,
+                'total_refund' => 0.0,
+            ];
 
             $methodId = $order->shipping_method_id ? (int) $order->shipping_method_id : null;
-            $methodCode = (string) ($order->shipping_method ?: 'express');
+            $methodCode = (string) ($order->shipping_method ?: 'pickup');
             $order->resolvedShippingMethodName = ($methodId !== null ? ($methodLabels['by_id'][$methodId] ?? null) : null)
                 ?? ($methodLabels['by_code'][$methodCode] ?? null);
         }
@@ -289,7 +310,7 @@ class OrderService
             }
 
             $hasItems = array_key_exists('items', $data) && is_array($data['items']);
-            $items = $hasItems ? $this->itemResolver->resolveAll($data['items']) : null;
+            $items = $hasItems ? $this->itemResolver->resolveAll($data['items'], $locked->items) : null;
 
             $guard = $this->syncService->resolveConsignmentGuard();
             $isStockLocked = $guard !== null && $guard->hasStockForOrder((int) $locked->id);

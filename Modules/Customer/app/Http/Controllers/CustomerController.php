@@ -11,6 +11,7 @@ use Modules\Customer\Http\Requests\UpdateCustomerRequest;
 use Modules\Customer\Http\Resources\CustomerResource;
 use Modules\Customer\Models\Customer;
 use Modules\Customer\Services\CustomerService;
+use Modules\Customer\Tables\CustomerTableSchemaProvider;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Models\Order;
 
@@ -77,13 +78,7 @@ class CustomerController extends Controller
                 }], 'total_amount');
         }
 
-        $isActiveParam = $request->query('is_active');
-        if ($isActiveParam !== null && $isActiveParam !== '') {
-            $parsed = filter_var($isActiveParam, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-            if ($parsed !== null) {
-                $query->active($parsed);
-            }
-        }
+        (new CustomerTableSchemaProvider())->applyFilters($query, $request);
 
         $requestedSort = $request->string('sortBy', 'id')->toString();
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';

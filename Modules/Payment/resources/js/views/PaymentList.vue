@@ -22,6 +22,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import PaymentListKpiRow from '../components/PaymentListKpiRow.vue'
 import {
   PAYMENT_LIST_HEADERS,
@@ -38,10 +40,27 @@ const snackbar = useSnackbar()
 const store = usePaymentStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 
-const searchQuery = shallowRef('')
-const statusFilter = shallowRef('all')
-const typeFilter = shallowRef('all')
-const methodFilter = shallowRef('all')
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  resetFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'payment',
+  defaultHeaders: PAYMENT_LIST_HEADERS.map(col => ({
+    ...col,
+    locked: col.key === 'payment_code',
+    default_visible: true,
+  })),
+})
 
 const tableOptions = ref({
   page: 1,
@@ -51,8 +70,6 @@ const tableOptions = ref({
 
 let listController = null
 let searchDebounceTimer = null
-
-const headers = PAYMENT_LIST_HEADERS
 
 const kpiCards = computed(() => [
   {
@@ -116,6 +133,7 @@ async function loadList() {
   listController = controller
 
   const sortItem = tableOptions.value.sortBy?.[0]
+  const { search, ...restFilters } = buildFilterParams()
 
   try {
     await store.fetchPayments({
@@ -123,10 +141,8 @@ async function loadList() {
       itemsPerPage: tableOptions.value.itemsPerPage,
       sortBy: sortItem?.key || 'id',
       sortDesc: sortItem?.order === 'asc' ? 'asc' : 'desc',
-      q: searchQuery.value || undefined,
-      status: statusFilter.value,
-      transaction_type: typeFilter.value,
-      method: methodFilter.value,
+      q: search || undefined,
+      ...restFilters,
     }, { signal: controller.signal })
   } catch (error) {
     if (!isAbortError(error))
@@ -151,25 +167,6 @@ function handleFilterChange() {
     loadList()
 }
 
-/**
- * =====================================================================
- * CHỨC NĂNG: Đặt lại toàn bộ bộ lọc danh sách thanh toán về mặc định.
- * =====================================================================
- *
- * INPUT: Không có.
- * OUTPUT: void.
- * SIDE EFFECT: Reset `searchQuery`, `typeFilter`, `methodFilter`, `statusFilter` và nạp lại danh sách.
- * =====================================================================
- */
-function resetFilters() {
-  searchQuery.value = ''
-  typeFilter.value = 'all'
-  methodFilter.value = 'all'
-  statusFilter.value = 'all'
-  tableOptions.value.page = 1
-  loadList()
-}
-
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer)
   searchDebounceTimer = setTimeout(() => {
@@ -177,9 +174,9 @@ watch(searchQuery, () => {
   }, 300)
 })
 
-watch([statusFilter, typeFilter, methodFilter], () => {
+watch(filters, () => {
   handleFilterChange()
-})
+}, { deep: true })
 
 onMounted(() => {
   ensureSiteDateFormat()
@@ -212,74 +209,19 @@ onBeforeUnmount(() => {
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
-      <VCardText>
-        <VRow class="align-center">
-          <VCol
-            cols="12"
-            md="4"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              placeholder="Tìm mã PAY, mã giao dịch NH, mã đơn ORD, khách..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="3"
-          >
-            <AppSelect
-              v-model="typeFilter"
-              :items="[{ value: 'all', label: 'Tất cả loại giao dịch' }, ...store.options.transaction_types]"
-              item-title="label"
-              item-value="value"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="2"
-          >
-            <AppSelect
-              v-model="methodFilter"
-              :items="[{ value: 'all', label: 'Tất cả phương thức' }, ...store.options.methods]"
-              item-title="label"
-              item-value="value"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="2"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              :items="[{ value: 'all', label: 'Mọi trạng thái' }, ...store.options.statuses]"
-              item-title="label"
-              item-value="value"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="1"
-            class="d-flex justify-end"
-          >
-            <VBtn
-              icon="tabler-refresh"
-              variant="tonal"
-              color="secondary"
-              title="Đặt lại bộ lọc"
-              @click="resetFilters"
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tìm mã PAY, mã giao dịch NH, mã đơn ORD, khách..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
 
       <VDivider />
 
@@ -287,7 +229,7 @@ onBeforeUnmount(() => {
         v-model:page="tableOptions.page"
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="headers"
+        :headers="visibleHeaders"
         :items="store.items"
         :items-length="store.total"
         :loading="store.loading"

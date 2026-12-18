@@ -283,11 +283,11 @@ class OrderSyncService
             $reqMethodId = ! empty($data['shipping_method_id']) ? (int) $data['shipping_method_id'] : null;
             $reqMethodCode = $this->nullableTrim($data['shipping_method'] ?? null);
             if ($reqMethodId === null && $reqMethodCode === null) {
-                $reqMethodCode = 'express';
+                $reqMethodCode = 'pickup';
             }
 
             $methodSnapshot = $directory?->resolveMethodSnapshot($reqMethodId, $reqMethodCode);
-            $attributes['shipping_method'] = $methodSnapshot['shipping_method'] ?? ($reqMethodCode ?: 'express');
+            $attributes['shipping_method'] = $methodSnapshot['shipping_method'] ?? ($reqMethodCode ?: 'pickup');
             $attributes['shipping_method_id'] = $methodSnapshot !== null
                 ? $methodSnapshot['shipping_method_id']
                 : $reqMethodId;
@@ -316,7 +316,7 @@ class OrderSyncService
                     $attributes['shipping_method_id'] = null;
                 }
                 if (array_key_exists('shipping_method', $data)) {
-                    $attributes['shipping_method'] = 'express';
+                    $attributes['shipping_method'] = 'pickup';
                 }
             } else {
                 $methodSnapshot = $directory?->resolveMethodSnapshot($reqMethodId, $reqMethodCode);
@@ -324,7 +324,7 @@ class OrderSyncService
                     ? $methodSnapshot['shipping_method_id']
                     : $reqMethodId;
                 $attributes['shipping_method'] = $methodSnapshot['shipping_method']
-                    ?? ($reqMethodCode ?: ($existing->shipping_method ?: 'express'));
+                    ?? ($reqMethodCode ?: ($existing->shipping_method ?: 'pickup'));
             }
         }
 

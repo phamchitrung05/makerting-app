@@ -522,7 +522,7 @@ class CustomerStockApiTest extends TestCase
                 'order_id'        => $orderId,
                 'shipping_method' => 'freight',
                 'shipping_fee'    => 25000,
-                'status'          => 'dispatched',
+                'status'          => 'delivered',
                 'items'           => [
                     ['customer_stock_id' => $stock->id, 'quantity' => 400],
                 ],

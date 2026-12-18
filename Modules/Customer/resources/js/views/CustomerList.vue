@@ -29,6 +29,8 @@ import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import CustomerConfirmDialog from '../components/dialogs/CustomerConfirmDialog.vue'
 import { useCustomerStore } from '../stores/customer'
 
@@ -37,8 +39,36 @@ const snackbar = useSnackbar()
 const store = useCustomerStore()
 const { ensureSiteDateFormat, formatDate, formatDateTime } = useSiteDateFormat()
 
-const searchQuery = shallowRef('')
-const statusFilter = shallowRef('all')
+const defaultHeaders = [
+  { title: 'Khách hàng', key: 'name', locked: true, default_visible: true },
+  { title: 'Số điện thoại', key: 'phone', default_visible: true },
+  { title: 'Địa chỉ', key: 'address', sortable: false, default_visible: true },
+  { title: 'Ghi chú', key: 'note', sortable: false, default_visible: true },
+  { title: 'Trạng thái', key: 'is_active', default_visible: true },
+  { title: 'Số đơn', key: 'orders_count', default_visible: true },
+  { title: 'Đơn gần nhất', key: 'last_order', default_visible: true },
+  { title: 'Ngày tạo', key: 'created_at', default_visible: true },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', locked: true, default_visible: true },
+]
+
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  setFilter,
+  resetFilters: resetCoreFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'customer',
+  defaultHeaders,
+})
 
 const tableOptions = ref({
   page: 1,
@@ -52,18 +82,6 @@ const actionBusy = shallowRef(false)
 
 let listController = null
 let searchDebounceTimer = null
-
-const headers = [
-  { title: 'Khách hàng', key: 'name' },
-  { title: 'Số điện thoại', key: 'phone' },
-  { title: 'Địa chỉ', key: 'address', sortable: false },
-  { title: 'Ghi chú', key: 'note', sortable: false },
-  { title: 'Trạng thái', key: 'is_active' },
-  { title: 'Số đơn', key: 'orders_count' },
-  { title: 'Đơn gần nhất', key: 'last_order' },
-  { title: 'Ngày tạo', key: 'created_at' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
-]
 
 const kpiCards = computed(() => [
   {
@@ -89,16 +107,6 @@ const kpiCards = computed(() => [
   },
 ])
 
-const statusFilterItems = [
-  { title: 'Tất cả trạng thái', value: 'all' },
-  { title: 'Đang hoạt động', value: 'active' },
-  { title: 'Ngưng hoạt động', value: 'inactive' },
-]
-
-/**
- * CHỨC NĂNG: Tải danh sách khách hàng phân trang từ API theo bộ lọc hiện tại.
- * INPUT: không. OUTPUT: Promise<void>.
- */
 async function loadCustomers() {
   if (listController)
     listController.abort()
@@ -108,22 +116,15 @@ async function loadCustomers() {
   listController = controller
 
   const sortItem = tableOptions.value.sortBy?.[0]
-  let isActiveParam
-
-  if (statusFilter.value === 'active')
-    isActiveParam = 1
-  else if (statusFilter.value === 'inactive')
-    isActiveParam = 0
 
   try {
     await store.fetchCustomers(
       {
-        search: searchQuery.value.trim() || undefined,
-        is_active: isActiveParam,
         page: tableOptions.value.page,
         itemsPerPage: tableOptions.value.itemsPerPage,
         sortBy: sortItem?.key || 'id',
         sortDesc: sortItem?.order !== 'asc',
+        ...buildFilterParams(),
       },
       { signal: controller.signal },
     )
@@ -140,9 +141,7 @@ async function loadCustomers() {
  * INPUT: không. OUTPUT: void.
  */
 function resetFilters() {
-  searchQuery.value = ''
-  statusFilter.value = 'all'
-  tableOptions.value.page = 1
+  resetCoreFilters()
 }
 
 /**
@@ -150,7 +149,12 @@ function resetFilters() {
  * INPUT: statusKey (string). OUTPUT: void.
  */
 function selectStatusCard(statusKey) {
-  statusFilter.value = statusKey
+  if (statusKey === 'active')
+    setFilter('is_active', '1')
+  else if (statusKey === 'inactive')
+    setFilter('is_active', '0')
+  else
+    setFilter('is_active', null)
 }
 
 /**
@@ -201,7 +205,7 @@ onMounted(() => {
   ensureSiteDateFormat()
 })
 
-watch(statusFilter, () => {
+watch(filters, () => {
   if (tableOptions.value.page !== 1) {
     tableOptions.value.page = 1
 
@@ -209,7 +213,7 @@ watch(statusFilter, () => {
   }
 
   loadCustomers()
-})
+}, { deep: true })
 
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer)
@@ -294,50 +298,19 @@ onBeforeUnmount(() => {
 
     <!-- Bộ lọc và bảng danh sách khách hàng -->
     <VCard class="mb-6">
-      <VCardText>
-        <VRow align="end">
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              label="Tìm kiếm"
-              placeholder="Tên khách hàng, SĐT, địa chỉ, ghi chú..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              label="Trạng thái"
-              :items="statusFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-            class="d-flex justify-md-end"
-          >
-            <VBtn
-              variant="tonal"
-              color="secondary"
-              prepend-icon="tabler-filter-off"
-              @click="resetFilters"
-            >
-              Đặt lại bộ lọc
-            </VBtn>
-          </VCol>
-        </VRow>
-      </VCardText>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tên khách hàng, SĐT, địa chỉ, ghi chú..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
 
       <VDivider />
 
@@ -345,7 +318,7 @@ onBeforeUnmount(() => {
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:page="tableOptions.page"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="headers"
+        :headers="visibleHeaders"
         :items="store.items"
         :items-length="store.total"
         :loading="store.loading"

@@ -44,15 +44,29 @@ const serviceQuantity = computed(() => {
   const list = Array.isArray(form.value?.items) ? form.value.items : []
 
   return list.reduce((sum, item) => {
-    const hasServiceNote = String(item?.specifications_note || '').trim() !== ''
-    if (!hasServiceNote)
+    const hasSelectedService = Boolean(item?.product_service_id)
+    const hasLegacyNote = String(item?.specifications_note || '').trim() !== ''
+    if (!hasSelectedService && !hasLegacyNote)
       return sum
 
     return sum + Math.max(1, Number(item?.quantity || 1))
   }, 0)
 })
 
-const serviceFee = computed(() => serviceQuantity.value * ORDER_SERVICE_FEE_RATE)
+const serviceFee = computed(() => {
+  const list = Array.isArray(form.value?.items) ? form.value.items : []
+
+  return list.reduce((sum, item) => {
+    const qty = Math.max(1, Number(item?.quantity || 1))
+    if (item?.product_service_id)
+      return sum + (qty * Math.max(0, Number(item?.service_unit_price || 0)))
+
+    if (String(item?.specifications_note || '').trim() !== '')
+      return sum + (qty * ORDER_SERVICE_FEE_RATE)
+
+    return sum
+  }, 0)
+})
 
 const totalAmount = computed(() => Math.max(
   0,
@@ -100,10 +114,10 @@ function markFullPaid() {
             </span>
           </div>
 
-          <!-- Tiền dịch vụ (170đ × số lượng có nhập dịch vụ in ly) -->
+          <!-- Tiền dịch vụ (tổng các dòng có chọn dịch vụ) -->
           <div class="order-summary__row">
             <span class="text-body-2 text-medium-emphasis">
-              Tiền dịch vụ ({{ ORDER_SERVICE_FEE_RATE }}đ × ({{ serviceQuantity }}))
+              {{ serviceQuantity > 0 ? `Tiền dịch vụ (${serviceQuantity} SP)` : 'Tiền dịch vụ' }}
             </span>
             <span class="text-body-2 font-weight-semibold text-high-emphasis">
               {{ formatMoneyNoSpace(serviceFee) }}

@@ -8,7 +8,7 @@ use Modules\Payment\Enums\PaymentStatus;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: FormRequest chuyển nhanh trạng thái đối soát (`pending`/`confirmed`/`cancelled`).
+ * CHỨC NĂNG FILE: FormRequest chuyển nhanh trạng thái đối soát (`pending`/`confirmed`).
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:

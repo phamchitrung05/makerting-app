@@ -2,6 +2,7 @@
 
 namespace Modules\Order\Contracts;
 
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Order\Models\Order;
 
 /**
@@ -48,4 +49,20 @@ interface PaymentLedgerGuardContract
      * =====================================================================
      */
     public function syncOrderPaymentSummary(Order $order): Order;
+
+    /**
+     * CHỨC NĂNG: Nạp batch tóm tắt thanh toán từ sổ `payments` theo danh sách `order_id`.
+     *
+     * @param  array<int, int>  $orderIds
+     * @return array<int, array{has_payments: bool, net_paid: float, total_refund: float}>
+     */
+    public function paymentSummariesByOrderIds(array $orderIds): array;
+
+    /**
+     * CHỨC NĂNG: Áp bộ lọc `payment_status` đọc trực tiếp từ module Payment (fallback `orders` nếu chưa có phiếu thu).
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function applyPaymentStatusFilter(Builder $query, string $paymentStatus): Builder;
 }

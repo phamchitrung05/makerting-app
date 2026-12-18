@@ -520,6 +520,8 @@
     "useShippingForm": true,
     "useInventoryStore": true,
     "buildOrderReservedByKey": true,
-    "reservedQtyForSku": true
+    "reservedQtyForSku": true,
+    "useProductServiceStore": true,
+    "useCoreTable": true
   }
 }

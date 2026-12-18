@@ -1,10 +1,18 @@
 <?php
 
+use Illuminate\Support\Facades\Route;
+use Modules\Order\Http\Controllers\OrderController;
+
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: File route web trống cho module Order.
+ * CHỨC NĂNG FILE: Khai báo Web Route cho trang in đơn hàng của module Order.
  * =====================================================================
- * Giao diện quản trị thuộc Admin SPA (Vue Router `/admin/order/*`).
- * Giữ file trống có chủ đích để `RouteServiceProvider` nạp an toàn.
+ * Giao diện quản trị chính thuộc Admin SPA (`/admin/order/*`); riêng trang in A4
+ * dùng route Blade độc lập `/orders/{order}/print` bảo vệ bằng Signed URL
+ * tạm thời để người dùng có thể F5 tải lại tab in trực tiếp mà không lộ dữ liệu.
  * =====================================================================
  */
+
+Route::get('orders/{order}/print', [OrderController::class, 'showPrintPage'])
+    ->middleware('signed:relative')
+    ->name('order.orders.print.page');

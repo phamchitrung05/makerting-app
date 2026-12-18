@@ -90,12 +90,7 @@ class StoreShipmentRequest extends FormRequest
             'shipping_fee'        => ['nullable', 'numeric', 'min:0'],
             'status'              => [
                 'nullable',
-                Rule::in([
-                    ShipmentStatus::Pending->value,
-                    ShipmentStatus::Dispatched->value,
-                    ShipmentStatus::Shipping->value,
-                    ShipmentStatus::Delivered->value,
-                ]),
+                Rule::in(array_column(ShipmentStatus::cases(), 'value')),
             ],
             'expected_at'         => ['nullable', 'date'],
             'note'                => ['nullable', 'string', 'max:2000'],

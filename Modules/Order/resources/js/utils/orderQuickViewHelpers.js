@@ -202,7 +202,7 @@ export function printOrderSummary(order, formatDateTime) {
   const itemRowsHtml = items.map((item, idx) => `
     <tr>
       <td>${idx + 1}</td>
-      <td>${escapeHtml(item.product_name)}${item.variant_name ? ` (${escapeHtml(item.variant_name)})` : ''}${item.specifications_note ? `<br><small>${escapeHtml(item.specifications_note)}</small>` : ''}</td>
+      <td>${escapeHtml(item.product_name)}${item.variant_name ? ` (${escapeHtml(item.variant_name)})` : ''}${item.service_name ? `<br><small>Dịch vụ: ${escapeHtml(item.service_name)} (${escapeHtml(formatCompactMoney(item.service_unit_price))})</small>` : ''}${item.specifications_note ? `<br><small>${escapeHtml(item.specifications_note)}</small>` : ''}</td>
       <td>${escapeHtml(item.sku || '-')}</td>
       <td style="text-align:right">${Number(item.quantity || 0)} ${escapeHtml(item.unit || 'cái')}</td>
       <td style="text-align:right">${escapeHtml(formatCompactMoney(item.unit_price))}</td>

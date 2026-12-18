@@ -29,13 +29,14 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { taxonomyApi } from '../services/taxonomyApi'
+import TaxonomyQuickCreateCategoryDialog from './TaxonomyQuickCreateCategoryDialog.vue'
 
 const props = defineProps({
   /* 'category' | 'tag'. */
   type: { type: String, default: 'tag' },
 
   /* Phân vùng — truyền '' hoặc bỏ trống = dùng chung + mọi scope (trừ
-     khi strict). 'blog', 'visual_style', 'youtube', 'campaign'. */
+     khi strict). 'product', 'blog', 'visual_style', 'writing_profile', 'youtube', 'campaign', 'omni_inbox'. */
   scope: { type: String, default: '' },
 
   /* Cho phép chọn nhiều. */
@@ -47,8 +48,15 @@ const props = defineProps({
   /* Cho phép tạo tag mới (gõ tên -> Enter) khi type='tag'. */
   allowCreate: { type: Boolean, default: true },
 
+  /* Hiển thị nút `+` tạo nhanh danh mục theo `scope` hiện tại khi type='category'. */
+  allowCreateCategory: { type: Boolean, default: true },
+
+  disabled: { type: Boolean, default: false },
+  rules: { type: Array, default: () => [] },
+  errorMessages: { type: [String, Array], default: () => [] },
+
   /* Mảng id number[] (category/tag có sẵn) hoặc (id|name)[] (tag). */
-  modelValue: { type: Array, default: () => [] },
+  modelValue: { type: [Array, Number, String], default: () => [] },
 })
 
 const emit = defineEmits(['update:modelValue', 'created'])
@@ -56,6 +64,7 @@ const emit = defineEmits(['update:modelValue', 'created'])
 const options = ref([])
 const loading = ref(false)
 const error = ref('')
+const quickCreateOpen = ref(false)
 
 const isCategory = computed(() => props.type === 'category')
 
@@ -128,6 +137,24 @@ async function createTag(name, selectedIds) {
   }
 }
 
+/* Xử lý sau khi tạo nhanh danh mục từ popup `+`: nạp lại danh sách & tự động chọn. */
+async function onQuickCategoryCreated(created) {
+  await loadOptions()
+
+  if (!created?.id)
+    return
+
+  if (props.multiple) {
+    const current = Array.isArray(props.modelValue) ? props.modelValue.map(Number) : []
+    if (!current.includes(Number(created.id)))
+      emit('update:modelValue', [...current, Number(created.id)])
+  } else {
+    emit('update:modelValue', Number(created.id))
+  }
+
+  emit('created', created)
+}
+
 watch(() => [props.type, props.scope], loadOptions)
 onMounted(loadOptions)
 </script>
@@ -144,10 +171,28 @@ onMounted(loadOptions)
       :label="label || 'Danh mục'"
       :multiple="multiple"
       :loading="loading"
+      :disabled="disabled"
+      :rules="rules"
+      :error-messages="errorMessages"
       chips
       closable-chips
       clearable
-    />
+    >
+      <template
+        v-if="allowCreateCategory"
+        #append
+      >
+        <VBtn
+          icon="tabler-plus"
+          size="small"
+          variant="tonal"
+          color="primary"
+          title="Thêm danh mục mới"
+          :disabled="disabled"
+          @click.stop="quickCreateOpen = true"
+        />
+      </template>
+    </AppSelect>
 
     <!-- ===== Tag ===== -->
     <AppCombobox
@@ -159,6 +204,9 @@ onMounted(loadOptions)
       :label="label || 'Thẻ phân loại'"
       :multiple="multiple"
       :loading="loading"
+      :disabled="disabled"
+      :rules="rules"
+      :error-messages="errorMessages"
       chips
       closable-chips
       clearable
@@ -171,5 +219,13 @@ onMounted(loadOptions)
     >
       {{ error }}
     </div>
+
+    <TaxonomyQuickCreateCategoryDialog
+      v-if="isCategory && allowCreateCategory"
+      v-model:open="quickCreateOpen"
+      :scope="scope"
+      :parent-items="items"
+      @created="onQuickCategoryCreated"
+    />
   </div>
 </template>

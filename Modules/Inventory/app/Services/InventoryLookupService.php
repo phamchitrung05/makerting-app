@@ -94,12 +94,24 @@ class InventoryLookupService
         $sortDir = ! empty($pagination['sort_desc']) ? 'desc' : 'asc';
         $statusFilter = trim((string) ($filters['status'] ?? ''));
         $search = trim((string) ($filters['search'] ?? ''));
+        $categoryId = isset($filters['category_id']) && is_numeric($filters['category_id'])
+            ? (int) $filters['category_id']
+            : null;
+        $updatedFrom = isset($filters['updated_from']) ? trim((string) $filters['updated_from']) : '';
+        $updatedTo = isset($filters['updated_to']) ? trim((string) $filters['updated_to']) : '';
 
         $query = InventoryItem::query()
             ->when($search !== '', static function ($q) use ($search): void {
                 $matchingProductIds = InventoryItem::query()
                     ->search($search)
                     ->select('product_id');
+
+                $q->whereIn('product_id', $matchingProductIds);
+            })
+            ->when($categoryId !== null && $categoryId > 0 && class_exists(Product::class), static function ($q) use ($categoryId): void {
+                $matchingProductIds = Product::query()
+                    ->category($categoryId)
+                    ->select('id');
 
                 $q->whereIn('product_id', $matchingProductIds);
             })
@@ -122,6 +134,13 @@ class InventoryLookupService
             $query->havingRaw('COALESCE(SUM(available_qty), 0) > 0 AND SUM(CASE WHEN available_qty <= low_stock_threshold THEN 1 ELSE 0 END) > 0');
         } elseif ($statusFilter === InventoryStockStatus::InStock->value) {
             $query->havingRaw('COALESCE(SUM(available_qty), 0) > 0 AND SUM(CASE WHEN available_qty <= low_stock_threshold THEN 1 ELSE 0 END) = 0');
+        }
+
+        if ($updatedFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $updatedFrom) === 1) {
+            $query->havingRaw('MAX(updated_at) >= ?', [Carbon::parse($updatedFrom)->startOfDay()->toDateTimeString()]);
+        }
+        if ($updatedTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $updatedTo) === 1) {
+            $query->havingRaw('MAX(updated_at) <= ?', [Carbon::parse($updatedTo)->endOfDay()->toDateTimeString()]);
         }
 
         $paginator = $query

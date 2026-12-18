@@ -24,11 +24,14 @@ import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import OrderListKpiRow from '../components/OrderListKpiRow.vue'
 import OrderConfirmDialog from '../components/dialogs/OrderConfirmDialog.vue'
 import OrderQuickViewDialog from '../components/dialogs/OrderQuickViewDialog.vue'
 import OrderWorkflowStatusDialog from '../components/dialogs/OrderWorkflowStatusDialog.vue'
 import {
+  ORDER_DELIVERY_STATUS_META,
   ORDER_LIST_HEADERS,
   ORDER_PAYMENT_STATUS_META,
   ORDER_STATUS_META,
@@ -40,12 +43,26 @@ import { useOrderStore } from '../stores/order'
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useOrderStore()
-const { ensureSiteDateFormat, formatDate } = useSiteDateFormat()
+const { ensureSiteDateFormat, formatDate, formatDateTime } = useSiteDateFormat()
 
-const searchQuery = shallowRef('')
-const statusFilter = shallowRef('all')
-const paymentStatusFilter = shallowRef('all')
-const orderTypeFilter = shallowRef('all')
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  setFilter,
+  resetFilters: resetCoreFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'order',
+  defaultHeaders: ORDER_LIST_HEADERS,
+})
 
 const tableOptions = ref({
   page: 1,
@@ -60,11 +77,12 @@ const targetQuickViewOrder = ref(null)
 const workflowDialog = shallowRef(false)
 const targetWorkflowOrder = ref(null)
 const actionBusy = shallowRef(false)
+const printingOrderId = shallowRef(null)
 
 let listController = null
 let searchDebounceTimer = null
 
-const headers = ORDER_LIST_HEADERS
+const activeStatusKey = computed(() => filters.value.status || 'all')
 
 const kpiCards = computed(() => [
   {
@@ -101,30 +119,6 @@ const kpiCards = computed(() => [
   },
 ])
 
-const statusFilterItems = computed(() => [
-  { title: 'Tất cả trạng thái', value: 'all' },
-  ...(store.options.statuses || []).map(s => ({
-    title: s.label,
-    value: s.value,
-  })),
-])
-
-const paymentFilterItems = computed(() => [
-  { title: 'Tất cả thanh toán', value: 'all' },
-  ...(store.options.payment_statuses || []).map(p => ({
-    title: p.label,
-    value: p.value,
-  })),
-])
-
-const orderTypeFilterItems = computed(() => [
-  { title: 'Tất cả loại đơn', value: 'all' },
-  ...(store.options.order_types || []).map(t => ({
-    title: t.label,
-    value: t.value,
-  })),
-])
-
 /**
  * CHỨC NĂNG: Gọi `store.fetchOrders` với bộ lọc, tìm kiếm, phân trang và sắp xếp hiện tại.
  * INPUT: Không có. OUTPUT: Promise<void>. SIDE EFFECT: Cập nhật danh sách và KPI trong `store`.
@@ -144,19 +138,8 @@ async function loadOrders() {
     itemsPerPage: tableOptions.value.itemsPerPage,
     sortBy: sort?.key || 'id',
     sortDesc: sort ? sort.order === 'desc' : true,
+    ...buildFilterParams(),
   }
-
-  if (searchQuery.value.trim())
-    params.search = searchQuery.value.trim()
-
-  if (statusFilter.value && statusFilter.value !== 'all')
-    params.status = statusFilter.value
-
-  if (paymentStatusFilter.value && paymentStatusFilter.value !== 'all')
-    params.payment_status = paymentStatusFilter.value
-
-  if (orderTypeFilter.value && orderTypeFilter.value !== 'all')
-    params.order_type = orderTypeFilter.value
 
   try {
     await store.fetchOrders(params, { signal: controller.signal })
@@ -169,18 +152,11 @@ async function loadOrders() {
 }
 
 function selectStatusCard(statusKey) {
-  statusFilter.value = statusKey
-  tableOptions.value.page = 1
-  loadOrders()
+  setFilter('status', statusKey === 'all' ? null : statusKey)
 }
 
 function resetFilters() {
-  searchQuery.value = ''
-  statusFilter.value = 'all'
-  paymentStatusFilter.value = 'all'
-  orderTypeFilter.value = 'all'
-  tableOptions.value.page = 1
-  loadOrders()
+  resetCoreFilters()
 }
 
 function goCreate() {
@@ -203,6 +179,42 @@ function openQuickViewDialog(item) {
 function openWorkflowDialog(item) {
   targetWorkflowOrder.value = item
   workflowDialog.value = true
+}
+
+async function handlePrintOrder(item) {
+  if (!item?.id || printingOrderId.value)
+    return
+
+  if (item.print_url) {
+    const directWin = window.open(item.print_url, '_blank', 'noopener')
+    if (!directWin)
+      snackbar.warning('Trình duyệt đang chặn cửa sổ bật lên để mở trang in.')
+
+    return
+  }
+
+  const printWin = window.open('', '_blank')
+  if (!printWin) {
+    snackbar.warning('Trình duyệt đang chặn cửa sổ bật lên để mở trang in.')
+
+    return
+  }
+
+  printingOrderId.value = item.id
+  try {
+    const res = await store.fetchPrintHtml(item.id)
+    if (res?.print_url) {
+      printWin.location.replace(res.print_url)
+      return
+    }
+
+    throw new Error('Không nhận được đường dẫn trang in.')
+  } catch (error) {
+    printWin.close()
+    snackbar.error(firstErrorMessage(error))
+  } finally {
+    printingOrderId.value = null
+  }
 }
 
 async function onWorkflowUpdated() {
@@ -244,10 +256,10 @@ watch(searchQuery, () => {
   }, 350)
 })
 
-watch([statusFilter, paymentStatusFilter, orderTypeFilter], () => {
+watch(filters, () => {
   tableOptions.value.page = 1
   loadOrders()
-})
+}, { deep: true })
 
 onMounted(() => {
   ensureSiteDateFormat()
@@ -287,73 +299,25 @@ onBeforeUnmount(() => {
     <!-- Hàng KPI trạng thái -->
     <OrderListKpiRow
       :cards="kpiCards"
-      :active-key="statusFilter"
+      :active-key="activeStatusKey"
       @select="selectStatusCard"
     />
 
     <!-- Bộ lọc & Bảng danh sách -->
     <VCard>
-      <VCardText>
-        <VRow class="align-center">
-          <VCol
-            cols="12"
-            md="4"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              placeholder="Tìm mã đơn, tên khách, SĐT hoặc sản phẩm..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              :items="statusFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="paymentStatusFilter"
-              :items="paymentFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="orderTypeFilter"
-              :items="orderTypeFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="1"
-            class="d-flex justify-end"
-          >
-            <VBtn
-              icon="tabler-refresh"
-              variant="tonal"
-              color="secondary"
-              @click="resetFilters"
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tìm mã đơn, tên khách, SĐT hoặc sản phẩm..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
 
       <VDivider />
 
@@ -361,7 +325,7 @@ onBeforeUnmount(() => {
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:page="tableOptions.page"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="headers"
+        :headers="visibleHeaders"
         :items="store.items"
         :items-length="store.total"
         :loading="store.loading"
@@ -432,12 +396,24 @@ onBeforeUnmount(() => {
         <template #item.delivery_status="{ item }">
           <VChip
             size="small"
-            :color="item.delivery_status_color || 'secondary'"
+            :color="ORDER_DELIVERY_STATUS_META[item.delivery_status]?.color || item.delivery_status_color || 'warning'"
             variant="tonal"
             label
           >
-            {{ item.delivery_status_label || 'Chưa giao hàng' }}
+            {{ item.delivery_status_label || ORDER_DELIVERY_STATUS_META[item.delivery_status]?.label || 'Chưa giao' }}
           </VChip>
+        </template>
+
+        <template #item.shipping_method_name="{ item }">
+          <span class="text-body-2 text-medium-emphasis">
+            {{ item.shipping_method_name || item.shipping_method || '—' }}
+          </span>
+        </template>
+
+        <template #item.created_at="{ item }">
+          <span class="text-body-2 text-medium-emphasis">
+            {{ formatDateTime(item.created_at, '—') }}
+          </span>
         </template>
 
         <template #item.total_amount="{ item }">
@@ -463,6 +439,27 @@ onBeforeUnmount(() => {
               color="secondary"
               title="Xem nhanh chi tiết đơn hàng"
               @click="openQuickViewDialog(item)"
+            />
+            <VBtn
+              v-if="item.print_url"
+              icon="tabler-printer"
+              size="small"
+              variant="text"
+              color="success"
+              title="In đơn hàng"
+              :href="item.print_url"
+              target="_blank"
+              rel="noopener"
+            />
+            <VBtn
+              v-else
+              icon="tabler-printer"
+              size="small"
+              variant="text"
+              color="success"
+              title="In đơn hàng"
+              :loading="printingOrderId === item.id"
+              @click="handlePrintOrder(item)"
             />
             <VBtn
               icon="tabler-list-check"

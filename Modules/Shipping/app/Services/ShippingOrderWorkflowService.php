@@ -2,8 +2,12 @@
 
 namespace Modules\Shipping\Services;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
+use Modules\CustomerStock\Enums\CustomerStockStatus;
+use Modules\CustomerStock\Models\CustomerStock;
 use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
 use Modules\Order\Models\Order;
 use Modules\Shipping\Enums\ShipmentStatus;
 use Modules\Shipping\Enums\ShipmentType;
@@ -37,7 +41,6 @@ class ShippingOrderWorkflowService implements OrderDeliveryWorkflowContract
     {
         $activeShipments = Shipment::query()
             ->where('order_id', $order->id)
-            ->where('status', '!=', ShipmentStatus::Cancelled->value)
             ->lockForUpdate()
             ->orderByDesc('id')
             ->get();
@@ -110,7 +113,6 @@ class ShippingOrderWorkflowService implements OrderDeliveryWorkflowContract
 
         $rows = Shipment::query()
             ->whereIn('order_id', $cleanIds)
-            ->where('status', '!=', ShipmentStatus::Cancelled->value)
             ->orderByDesc('id')
             ->get(['order_id', 'status']);
 
@@ -120,5 +122,81 @@ class ShippingOrderWorkflowService implements OrderDeliveryWorkflowContract
         }
 
         return $grouped;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Áp bộ lọc trạng thái giao hàng (`OrderDeliveryStatus`: chưa giao / giao 1 phần / đã giao).
+     * =====================================================================
+     */
+    public function applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder
+    {
+        $clean = trim($deliveryStatus);
+        if ($clean === '' || $clean === 'all') {
+            return $query;
+        }
+
+        $hasActiveShipment = static function ($sub, ?string $status = null): void {
+            $sub->selectRaw('1')
+                ->from('shipments')
+                ->whereColumn('shipments.order_id', 'orders.id')
+                ->whereNull('shipments.deleted_at');
+
+            if ($status !== null) {
+                $sub->where('shipments.status', $status);
+            }
+        };
+
+        $hasNonDeliveredShipment = static function ($sub): void {
+            $sub->selectRaw('1')
+                ->from('shipments')
+                ->whereColumn('shipments.order_id', 'orders.id')
+                ->whereNull('shipments.deleted_at')
+                ->where('shipments.status', '!=', ShipmentStatus::Delivered->value);
+        };
+
+        $hasCustomerStockCondition = static function ($sub, string $column): void {
+            if (! class_exists(CustomerStock::class)) {
+                $sub->whereRaw('1 = 0');
+
+                return;
+            }
+
+            $sub->selectRaw('1')
+                ->from('customer_stocks')
+                ->whereColumn('customer_stocks.order_id', 'orders.id')
+                ->where('customer_stocks.status', '!=', CustomerStockStatus::Cancelled->value)
+                ->where("customer_stocks.{$column}", '>', 0);
+        };
+
+        return match ($clean) {
+            OrderDeliveryStatus::Delivered->value => $query->where(static function (Builder $outer) use ($hasActiveShipment, $hasNonDeliveredShipment, $hasCustomerStockCondition): void {
+                $outer->where(static function (Builder $shipQ) use ($hasActiveShipment, $hasNonDeliveredShipment, $hasCustomerStockCondition): void {
+                    $shipQ->whereExists(static fn ($s) => $hasActiveShipment($s))
+                        ->whereNotExists(static fn ($s) => $hasNonDeliveredShipment($s))
+                        ->whereNotExists(static fn ($s) => $hasCustomerStockCondition($s, 'remaining_qty'));
+                })->orWhere(static function (Builder $stockQ) use ($hasActiveShipment, $hasCustomerStockCondition): void {
+                    $stockQ->whereNotExists(static fn ($s) => $hasActiveShipment($s))
+                        ->whereExists(static fn ($s) => $hasCustomerStockCondition($s, 'delivered_qty'))
+                        ->whereNotExists(static fn ($s) => $hasCustomerStockCondition($s, 'remaining_qty'));
+                });
+            }),
+
+            OrderDeliveryStatus::Partial->value => $query->where(static function (Builder $outer) use ($hasActiveShipment, $hasNonDeliveredShipment, $hasCustomerStockCondition): void {
+                $outer->where(static function (Builder $startedQ) use ($hasActiveShipment, $hasCustomerStockCondition): void {
+                    $startedQ->whereExists(static fn ($s) => $hasActiveShipment($s, ShipmentStatus::Delivered->value))
+                        ->orWhereExists(static fn ($s) => $hasCustomerStockCondition($s, 'delivered_qty'));
+                })->where(static function (Builder $incompleteQ) use ($hasNonDeliveredShipment, $hasCustomerStockCondition): void {
+                    $incompleteQ->whereExists(static fn ($s) => $hasNonDeliveredShipment($s))
+                        ->orWhereExists(static fn ($s) => $hasCustomerStockCondition($s, 'remaining_qty'));
+                });
+            }),
+
+            OrderDeliveryStatus::NotDelivered->value => $query
+                ->whereNotExists(static fn ($s) => $hasActiveShipment($s, ShipmentStatus::Delivered->value))
+                ->whereNotExists(static fn ($s) => $hasCustomerStockCondition($s, 'delivered_qty')),
+
+            default => $query->whereRaw('1 = 0'),
+        };
     }
 }

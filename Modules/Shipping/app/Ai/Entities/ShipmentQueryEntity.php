@@ -107,7 +107,7 @@ class ShipmentQueryEntity implements QueryableEntityContract
             'recipient_phone'       => 'SĐT người nhận chuyến này',
             'shipping_address'      => 'Địa chỉ giao hàng chuyến này',
             'shipping_fee'          => 'Cước phí vận chuyển riêng của đợt giao (VNĐ)',
-            'status'                => 'Mã trạng thái: pending, dispatched, shipping, delivered, returned, cancelled',
+            'status'                => 'Mã trạng thái: pending (Chưa giao), delivered (Đã giao)',
             'status_label'          => 'Nhãn trạng thái tiếng Việt',
             'is_stock_deducted'     => 'Đã trừ tồn kho ký gửi hay chưa (bool)',
             'items_count'           => 'Số dòng sản phẩm trong phiếu',
@@ -161,7 +161,7 @@ class ShipmentQueryEntity implements QueryableEntityContract
     public function allowedFilters(): array
     {
         return [
-            'status'            => 'Lọc trạng thái: pending, dispatched, shipping, delivered, returned, cancelled',
+            'status'            => 'Lọc trạng thái: pending (Chưa giao), delivered (Đã giao)',
             'shipment_type'     => 'Lọc loại: consignment_dispatch (xuất kho ký gửi), direct_order (giao đơn 1 lần)',
             'shipping_method'   => 'Lọc hình thức: express, local_courier, freight, pickup',
             'shipment_code'      => 'Lọc chính xác theo mã phiếu SHP-...',

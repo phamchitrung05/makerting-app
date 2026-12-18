@@ -39,6 +39,7 @@ const props = defineProps({
   paymentMethodItems: { type: Array, default: () => [] },
   sourceItems: { type: Array, default: () => [] },
   orderTypeItems: { type: Array, default: () => [] },
+  productServices: { type: Array, default: () => [] },
   shippingMethodItems: { type: Array, default: () => [] },
   shippingDriverItems: { type: Array, default: () => [] },
   paymentManaged: { type: Boolean, default: false },
@@ -92,7 +93,7 @@ function hydrateFromInitial(data) {
   form.source = data.source || 'admin'
   form.order_type = data.order_type || 'one_time'
   form.delivery_type = data.delivery_type || (form.order_type === 'consignment' ? 'multiple' : 'one_time')
-  form.shipping_method = data.shipping_method || 'express'
+  form.shipping_method = data.shipping_method || 'pickup'
   form.shipping_method_id = data.shipping_method_id ?? null
   form.shipping_method_name = data.shipping_method_name || ''
   form.shipping_driver_id = data.shipping_driver_id ?? null
@@ -121,6 +122,10 @@ function hydrateFromInitial(data) {
       quantity: Math.max(1, Number(item?.quantity || 1)),
       unit_price: Math.max(0, Number(item?.unit_price || 0)),
       specifications_note: item?.specifications_note || '',
+      product_service_id: item?.product_service_id ?? null,
+      service_name: item?.service_name || '',
+      service_unit_price: Math.max(0, Number(item?.service_unit_price || 0)),
+      service_total: Math.max(0, Number(item?.service_total || 0)),
     }))
     : [createDefaultOrderItem()]
 
@@ -154,13 +159,18 @@ function buildPayload() {
     quantity: Math.max(1, Number(item?.quantity || 1)),
     unit_price: Math.max(0, Number(item?.unit_price || 0)),
     specifications_note: String(item?.specifications_note || '').trim() || null,
+    product_service_id: item?.product_service_id ? Number(item.product_service_id) : null,
+    service_unit_price: Math.max(0, Number(item?.service_unit_price || 0)),
   }))
 
   const subtotal = items.reduce((sum, item) => sum + (item.quantity * item.unit_price), 0)
 
-  const serviceFee = items.reduce((sum, item) => (
-    item.specifications_note ? sum + (item.quantity * ORDER_SERVICE_FEE_RATE) : sum
-  ), 0)
+  const serviceFee = items.reduce((sum, item) => {
+    if (item.product_service_id)
+      return sum + (item.quantity * item.service_unit_price)
+
+    return item.specifications_note ? sum + (item.quantity * ORDER_SERVICE_FEE_RATE) : sum
+  }, 0)
 
   const discount = Math.max(0, Number(form.discount_amount || 0))
   const shipping = Math.max(0, Number(form.shipping_fee || 0))
@@ -187,7 +197,7 @@ function buildPayload() {
     source: form.source || 'admin',
     order_type: form.order_type || 'one_time',
     delivery_type: form.order_type === 'consignment' ? 'multiple' : (form.delivery_type || 'one_time'),
-    shipping_method: form.shipping_method || 'express',
+    shipping_method: form.shipping_method || 'pickup',
     shipping_method_id: form.shipping_method_id ? Number(form.shipping_method_id) : null,
     shipping_driver_id: form.shipping_driver_id ? Number(form.shipping_driver_id) : null,
     driver_name: String(form.driver_name || '').trim() || null,
@@ -285,6 +295,7 @@ defineExpose({ submit: handleSubmit })
       <VCol cols="12">
         <OrderItemsCard
           v-model:form="form"
+          :product-services="props.productServices"
           :stock-locked="isStockLocked"
           :errors="props.errors"
           :disabled="props.saving"

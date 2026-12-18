@@ -77,11 +77,21 @@ class OrderPricingService
     {
         $sum = 0.0;
         foreach ($items as $item) {
-            if (trim((string) ($item['specifications_note'] ?? '')) === '') {
+            if (array_key_exists('service_total', $item)) {
+                $sum += max(0, (float) $item['service_total']);
                 continue;
             }
 
             $qty = max(1, (int) ($item['quantity'] ?? 1));
+            if (! empty($item['product_service_id']) || array_key_exists('service_unit_price', $item)) {
+                $sum += $qty * max(0, (float) ($item['service_unit_price'] ?? 0));
+                continue;
+            }
+
+            if (trim((string) ($item['specifications_note'] ?? '')) === '') {
+                continue;
+            }
+
             $sum += $qty * self::SERVICE_FEE_PER_UNIT;
         }
 
@@ -236,13 +246,14 @@ class OrderPricingService
 
             $sameProduct = (int) ($prev->product_id ?? 0) === (int) ($next['product_id'] ?? 0);
             $sameVariant = (int) ($prev->product_variant_id ?? 0) === (int) ($next['product_variant_id'] ?? 0);
+            $sameService = (int) ($prev->product_service_id ?? 0) === (int) ($next['product_service_id'] ?? 0);
             $sameName = trim((string) $prev->product_name) === trim((string) ($next['product_name'] ?? ''));
             $sameSku = trim((string) ($prev->sku ?? '')) === trim((string) ($next['sku'] ?? ''));
             $sameUnit = trim((string) ($prev->unit ?: 'cái')) === trim((string) ($next['unit'] ?: 'cái'));
             $sameQty = (int) $prev->quantity === (int) ($next['quantity'] ?? 0);
             $samePrice = round((float) $prev->unit_price, 2) === round((float) ($next['unit_price'] ?? 0), 2);
 
-            if (! ($sameProduct && $sameVariant && $sameName && $sameSku && $sameUnit && $sameQty && $samePrice)) {
+            if (! ($sameProduct && $sameVariant && $sameService && $sameName && $sameSku && $sameUnit && $sameQty && $samePrice)) {
                 return true;
             }
         }

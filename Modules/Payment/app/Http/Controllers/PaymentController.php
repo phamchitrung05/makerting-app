@@ -125,6 +125,8 @@ class PaymentController extends Controller
             'order_id'         => $request->query('order_id'),
             'customer_id'      => $request->query('customer_id'),
             'shipment_id'      => $request->query('shipment_id'),
+            'paid_from'        => $request->query('paid_from'),
+            'paid_to'          => $request->query('paid_to'),
         ];
 
         $paginator = $this->paymentService->paginate($filters, $perPage, $sortBy, $sortDesc);

@@ -103,6 +103,7 @@ onMounted(() => {
       :payment-method-items="store.options.payment_methods"
       :source-items="store.options.sources"
       :order-type-items="store.options.order_types"
+      :product-services="store.options.product_services"
       :shipping-method-items="store.options.shipping_methods"
       :shipping-driver-items="store.options.shipping_drivers"
       :saving="store.saving"

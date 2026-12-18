@@ -32,11 +32,7 @@ export const useShippingStore = defineStore('shipping', () => {
   const summaryCounts = ref({
     all: 0,
     pending: 0,
-    dispatched: 0,
-    shipping: 0,
     delivered: 0,
-    returned: 0,
-    cancelled: 0,
     total_shipping_fee: 0,
   })
 

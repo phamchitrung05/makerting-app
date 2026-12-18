@@ -150,7 +150,7 @@ export function useCustomerStockDispatch({ stock, onDispatched }) {
         driver_vehicle_plate: order.value?.driver_vehicle_plate || undefined,
         carrier_name: null,
         shipping_fee: 0,
-        status: 'dispatched',
+        status: 'delivered',
         note: null,
         items: itemsPayload,
       })

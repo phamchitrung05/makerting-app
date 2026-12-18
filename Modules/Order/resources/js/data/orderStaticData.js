@@ -29,6 +29,12 @@ export const ORDER_PAYMENT_STATUS_META = {
   refunded: { label: 'Hoàn tiền', color: 'secondary' },
 }
 
+export const ORDER_DELIVERY_STATUS_META = {
+  not_delivered: { label: 'Chưa giao', color: 'warning', icon: 'tabler-clock' },
+  partial: { label: 'Giao 1 phần', color: 'info', icon: 'tabler-truck-delivery' },
+  delivered: { label: 'Đã giao', color: 'success', icon: 'tabler-circle-check' },
+}
+
 export const ORDER_TYPE_META = {
   one_time: { label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
   consignment: { label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
@@ -60,6 +66,11 @@ export const ORDER_DEFAULT_OPTIONS = {
     { value: 'paid', label: 'Đã thanh toán', color: 'success' },
     { value: 'refunded', label: 'Hoàn tiền', color: 'secondary' },
   ],
+  delivery_statuses: [
+    { value: 'not_delivered', label: 'Chưa giao', color: 'warning', icon: 'tabler-clock' },
+    { value: 'partial', label: 'Giao 1 phần', color: 'info', icon: 'tabler-truck-delivery' },
+    { value: 'delivered', label: 'Đã giao', color: 'success', icon: 'tabler-circle-check' },
+  ],
   payment_methods: [
     { value: 'bank_transfer', label: 'Chuyển khoản' },
     { value: 'cash', label: 'Tiền mặt' },
@@ -74,6 +85,7 @@ export const ORDER_DEFAULT_OPTIONS = {
     { value: 'one_time', label: 'Hàng lấy 1 lần', color: 'secondary', icon: 'tabler-package-export' },
     { value: 'consignment', label: 'Hàng ký gửi', color: 'primary', icon: 'tabler-packages' },
   ],
+  product_services: [],
   shipping_methods: [],
   shipping_drivers: [],
 }
@@ -126,6 +138,10 @@ export function createDefaultOrderItem() {
     quantity: 1,
     unit_price: 0,
     specifications_note: '',
+    product_service_id: null,
+    service_name: '',
+    service_unit_price: 0,
+    service_total: 0,
   }
 }
 
@@ -155,7 +171,7 @@ export function createDefaultOrderForm() {
     source: 'admin',
     order_type: 'one_time',
     delivery_type: 'one_time',
-    shipping_method: 'express',
+    shipping_method: 'pickup',
     shipping_method_id: null,
     shipping_driver_id: null,
     driver_name: '',

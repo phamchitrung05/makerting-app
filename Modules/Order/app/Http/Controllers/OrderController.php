@@ -5,6 +5,8 @@ namespace Modules\Order\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\URL;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Http\Requests\StoreOrderRequest;
@@ -12,7 +14,9 @@ use Modules\Order\Http\Requests\UpdateOrderRequest;
 use Modules\Order\Http\Requests\UpdateOrderStatusRequest;
 use Modules\Order\Http\Resources\OrderResource;
 use Modules\Order\Models\Order;
+use Modules\Order\Services\OrderPrintDocumentService;
 use Modules\Order\Services\OrderService;
+use Modules\Order\Tables\OrderTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -172,11 +176,9 @@ class OrderController extends Controller
 
         $query = Order::query()
             ->with($relations)
-            ->search($request->string('search')->toString())
-            ->status($request->query('status'))
-            ->paymentStatus($request->query('payment_status'))
-            ->source($request->query('source'))
-            ->orderType($request->query('order_type'));
+            ->search($request->string('search')->toString());
+
+        (new OrderTableSchemaProvider())->applyFilters($query, $request);
 
         $requestedSort = $request->string('sortBy', 'id')->toString();
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';
@@ -259,6 +261,39 @@ class OrderController extends Controller
             (new OrderResource($order))->resolve($request),
             'Lấy chi tiết đơn hàng thành công',
         );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Cấp Signed URL trang in A4 (`/orders/{order}/print`).
+     * =====================================================================
+     */
+    public function printDocument(Order $order): JsonResponse
+    {
+        $printUrl = URL::temporarySignedRoute(
+            'order.orders.print.page',
+            now()->addMinutes(30),
+            ['order' => $order->id],
+            absolute: false,
+        );
+
+        return BaseResponse::success([
+            'order_id'   => (int) $order->id,
+            'order_code' => (string) $order->order_code,
+            'print_url'  => $printUrl,
+        ], 'Tạo trang in đơn hàng thành công');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Render trực tiếp trang in A4 tại URL `/orders/{order}/print` (đã xác thực chữ ký).
+     * =====================================================================
+     */
+    public function showPrintPage(Order $order, OrderPrintDocumentService $printService): Response
+    {
+        return response($printService->renderOrder($order), 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+        ]);
     }
 
     /**

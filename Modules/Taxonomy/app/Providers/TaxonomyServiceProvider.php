@@ -2,11 +2,14 @@
 
 namespace Modules\Taxonomy\Providers;
 
+use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Identity\Registries\PermissionRegistry;
 use Modules\Taxonomy\Models\Category;
 use Modules\Taxonomy\Models\Tag;
 use Modules\Taxonomy\Registries\TaxonomyRegistry;
+use Modules\Taxonomy\Tables\CategoryTableSchemaProvider;
+use Modules\Taxonomy\Tables\TagTableSchemaProvider;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -102,5 +105,11 @@ class TaxonomyServiceProvider extends ModuleServiceProvider
                 'taxonomy.manage' => 'Quản lý danh mục & thẻ',
             ],
         ]);
+
+        if ($this->app->bound(TableSchemaRegistryContract::class)) {
+            $tableRegistry = $this->app->make(TableSchemaRegistryContract::class);
+            $tableRegistry->register(new CategoryTableSchemaProvider());
+            $tableRegistry->register(new TagTableSchemaProvider());
+        }
     }
 }

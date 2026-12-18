@@ -9,6 +9,7 @@ use Modules\Taxonomy\Http\Requests\TagStoreRequest;
 use Modules\Taxonomy\Http\Requests\TagUpdateRequest;
 use Modules\Taxonomy\Http\Resources\TagResource;
 use Modules\Taxonomy\Models\Tag;
+use Modules\Taxonomy\Tables\TagTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -28,16 +29,14 @@ class TagController extends Controller
     public function index(Request $request)
     {
         $perPage = (int) $request->integer('itemsPerPage', $request->integer('per_page', 15));
-        $scope = $request->query('scope');
         $search = (string) $request->query('search', '');
-        $status = (string) $request->query('status', '');
 
         $query = Tag::query()
             ->with('slug')
-            ->scope($scope)
             ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
-            ->when($status !== '', fn ($q) => $q->where('status', $status))
             ->orderBy('name');
+
+        (new TagTableSchemaProvider())->applyFilters($query, $request);
 
         $paginator = $query->paginate($perPage)->appends($request->query());
 

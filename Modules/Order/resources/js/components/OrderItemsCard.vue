@@ -25,6 +25,7 @@ import { useOrderItemsCatalog } from '../composables/useOrderItemsCatalog'
 import { formatOrderMoney } from '../data/orderStaticData'
 
 const props = defineProps({
+  productServices: { type: Array, default: () => [] },
   stockLocked: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
   disabled: { type: Boolean, default: false },
@@ -54,11 +55,17 @@ const {
   onProductSearchInput,
   onSelectCatalogProduct,
   onSelectSku,
+  serviceOptionsFor,
+  onSelectService,
   addItem,
   removeItem,
   lineTotal,
   formatAmountNumber,
-} = useOrderItemsCatalog({ form, snackbar })
+} = useOrderItemsCatalog({
+  form,
+  snackbar,
+  productServices: computed(() => props.productServices),
+})
 </script>
 
 <template>
@@ -110,7 +117,7 @@ const {
               Số lượng<span class="text-error">*</span>
             </div>
             <div class="order-repeater__th text-body-2">
-              Dịch vụ in ly
+              Dịch vụ
             </div>
             <div class="order-repeater__th text-body-2">
               Tiền sản phẩm<span class="text-error">*</span>
@@ -272,14 +279,20 @@ const {
                 />
               </div>
 
-              <!-- Dịch vụ in ly -->
+              <!-- Dịch vụ theo danh mục sản phẩm -->
               <div class="order-repeater__cell">
-                <AppTextField
-                  v-model="item.specifications_note"
-                  placeholder=""
-                  maxlength="1000"
+                <VSelect
+                  :model-value="item.product_service_id ?? null"
+                  :items="serviceOptionsFor(item)"
+                  item-title="title"
+                  item-value="value"
+                  density="compact"
+                  variant="outlined"
                   hide-details="auto"
+                  placeholder="Không chọn dịch vụ"
                   :disabled="itemsDisabled"
+                  :error-messages="props.errors[`items.${idx}.product_service_id`]"
+                  @update:model-value="val => onSelectService(idx, val)"
                 />
               </div>
 

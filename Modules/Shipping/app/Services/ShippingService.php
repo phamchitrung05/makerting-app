@@ -5,6 +5,9 @@ namespace Modules\Shipping\Services;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Models\Order;
 use Modules\Shipping\Enums\ShipmentStatus;
 use Modules\Shipping\Enums\ShipmentType;
 use Modules\Shipping\Models\Shipment;
@@ -174,6 +177,19 @@ class ShippingService
             $resolvedItems = $this->itemResolver->resolveAll($type, $customerId, $orderId, $data['items'] ?? []);
             $orderId ??= $this->resolveSingleOrderIdFromItems($resolvedItems);
 
+            if ($orderId === null) {
+                throw ValidationException::withMessages([
+                    'order_id' => ['Vui lòng chọn đơn hàng đã Hoàn thành trước khi tạo phiếu giao hàng.'],
+                ]);
+            }
+
+            $orderStatus = Order::query()->where('id', $orderId)->value('status');
+            if ($orderStatus === null || (string) $orderStatus !== OrderStatus::Completed->value) {
+                throw ValidationException::withMessages([
+                    'order_id' => ['Chỉ được tạo phiếu giao hàng khi đơn hàng đã Hoàn thành.'],
+                ]);
+            }
+
             $recipient = $this->guardService->resolveRecipientSnapshot($data, $customerId);
             $shippingSnapshot = $this->snapshotResolver->resolveForCreate($data, $orderId);
             $code = $this->guardService->resolveShipmentCode($data['shipment_code'] ?? null);
@@ -315,9 +331,8 @@ class ShippingService
                     "Hoàn kho do xóa phiếu giao {$locked->shipment_code}",
                 );
                 $locked->update([
-                    'status'            => ShipmentStatus::Cancelled->value,
+                    'status'            => ShipmentStatus::Pending->value,
                     'is_stock_deducted' => false,
-                    'cancelled_at'      => $locked->cancelled_at ?? now(),
                     'updated_by'        => $userId,
                 ]);
             }

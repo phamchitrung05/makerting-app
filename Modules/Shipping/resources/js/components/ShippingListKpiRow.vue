@@ -15,10 +15,9 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
 import { computed } from 'vue'
 import { formatShippingMoney, formatShippingQty } from '../data/shippingStaticData'
-
-defineOptions({ name: 'ShippingListKpiRow' })
 
 const props = defineProps({
   summaryCounts: {
@@ -26,13 +25,13 @@ const props = defineProps({
     default: () => ({
       all: 0,
       pending: 0,
-      dispatched: 0,
-      shipping: 0,
       delivered: 0,
       total_shipping_fee: 0,
     }),
   },
 })
+
+defineOptions({ name: 'ShippingListKpiRow' })
 
 const kpiCards = computed(() => [
   {
@@ -45,23 +44,15 @@ const kpiCards = computed(() => [
   },
   {
     key: 'pending',
-    label: 'Chờ xuất kho',
+    label: 'Chưa giao',
     value: props.summaryCounts?.pending || 0,
     icon: 'tabler-clock',
     color: 'warning',
     isMoney: false,
   },
   {
-    key: 'shipping',
-    label: 'Đã xuất / Đang giao',
-    value: Number(props.summaryCounts?.dispatched || 0) + Number(props.summaryCounts?.shipping || 0),
-    icon: 'tabler-box-seam',
-    color: 'info',
-    isMoney: false,
-  },
-  {
     key: 'delivered',
-    label: 'Đã giao khách',
+    label: 'Đã giao',
     value: props.summaryCounts?.delivered || 0,
     icon: 'tabler-circle-check',
     color: 'success',
@@ -85,7 +76,7 @@ const kpiCards = computed(() => [
       :key="card.key"
       cols="12"
       sm="6"
-      md=""
+      md="3"
     >
       <VCard>
         <VCardText class="d-flex align-center justify-space-between">

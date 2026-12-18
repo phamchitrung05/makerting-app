@@ -9,6 +9,7 @@ use Modules\Taxonomy\Http\Requests\CategoryStoreRequest;
 use Modules\Taxonomy\Http\Requests\CategoryUpdateRequest;
 use Modules\Taxonomy\Http\Resources\CategoryResource;
 use Modules\Taxonomy\Models\Category;
+use Modules\Taxonomy\Tables\CategoryTableSchemaProvider;
 
 /**
  * =====================================================================
@@ -29,16 +30,14 @@ class CategoryController extends Controller
     public function index(Request $request)
     {
         $perPage = (int) $request->integer('itemsPerPage', $request->integer('per_page', 15));
-        $scope = $request->query('scope');
         $search = (string) $request->query('search', '');
-        $status = (string) $request->query('status', '');
 
         $query = Category::query()
             ->with(['slug', 'parent', 'parent.slug'])
-            ->scope($scope)
             ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
-            ->when($status !== '', fn ($q) => $q->where('status', $status))
             ->orderBy('sort_order')->orderBy('name');
+
+        (new CategoryTableSchemaProvider())->applyFilters($query, $request);
 
         $paginator = $query->paginate($perPage)->appends($request->query());
 

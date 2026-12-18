@@ -19,6 +19,8 @@ use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductServiceItem;
+use Modules\Taxonomy\Models\Category;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -728,5 +730,317 @@ class OrderApiTest extends TestCase
         $this->assertSame($freightMethod->name, $mgmtJson['items'][0]['shipping_method_name']);
         $this->assertSame('Tài xế Hùng', $mgmtJson['items'][0]['driver_name']);
         $this->assertSame('0907000111', $mgmtJson['items'][0]['driver_phone']);
+
+        // OrderResource trả sẵn print_url để OrderList mở thẳng trang in không cần chờ API thứ 2
+        $detailPrintUrl = (string) $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/{$orderId}")
+            ->assertOk()
+            ->json('data.print_url');
+        $this->assertStringStartsWith("/orders/{$orderId}/print?", $detailPrintUrl);
+        $this->get($detailPrintUrl)->assertOk();
+
+        // Kiểm tra endpoint cấp Signed URL & render trang in A4 Malibu Print dạng tĩnh
+        $printRes = $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/{$orderId}/print")
+            ->assertOk()
+            ->assertJsonPath('data.order_id', $orderId)
+            ->assertJsonPath('data.order_code', $orderCode);
+
+        $printUrl = (string) $printRes->json('data.print_url');
+        $this->assertStringStartsWith("/orders/{$orderId}/print?", $printUrl);
+        $this->assertStringContainsString('signature=', $printUrl);
+
+        // Truy cập URL in hợp lệ -> 200 OK và đổ đúng dữ liệu động của đơn hàng
+        $pageRes = $this->get($printUrl)->assertOk();
+        $printHtml = $pageRes->getContent();
+        $this->assertStringContainsString('ĐƠN ĐẶT HÀNG', $printHtml);
+        $this->assertStringContainsString("#{$orderCode}", $printHtml);
+        $this->assertStringContainsString('Khách Chành Xe', $printHtml);
+        $this->assertStringContainsString('0901999888', $printHtml);
+        $this->assertStringContainsString('Tài xế Hùng', $printHtml);
+        $this->assertStringContainsString('77C-888.99', $printHtml);
+        $this->assertStringContainsString('Ly PP 700ml', $printHtml);
+        $this->assertStringContainsString('200.000 VNĐ', $printHtml);
+        $this->assertStringContainsString('storage/malibu-rainbow.png', $printHtml);
+        $this->assertStringContainsString('storage/malibu-print-logo.png', $printHtml);
+        $this->assertStringContainsString('storage/QR.png', $printHtml);
+        $this->assertStringContainsString('HỘ KINH DOANH MALIBU PRINT', $printHtml);
+
+        // Truy cập URL không có signature hoặc chữ ký bị sửa -> 403 Forbidden
+        $this->get("/orders/{$orderId}/print")->assertForbidden();
+        $this->get($printUrl . 'tampered')->assertForbidden();
+        $this->get("/orders/{$orderId}/print?expires=9999999999&signature=invalid")
+            ->assertForbidden();
+    }
+
+    public function test_order_filters_and_snapshots_product_services_by_category(): void
+    {
+        $admin = $this->admin();
+
+        $cupCategory = Category::query()->create([
+            'name'   => 'In ly',
+            'slug'   => 'in-ly',
+            'scope'  => 'product',
+            'status' => 'active',
+        ]);
+        $paperCategory = Category::query()->create([
+            'name'   => 'In Giấy',
+            'slug'   => 'in-giay',
+            'scope'  => 'product',
+            'status' => 'active',
+        ]);
+
+        $cupProduct = Product::factory()->create([
+            'name'      => 'Ly Nhựa PET 500ml',
+            'sku'       => 'PET-500-SVC',
+            'price'     => 1000,
+            'stock_qty' => 2000,
+            'status'    => ProductStatus::Active->value,
+        ]);
+        $cupProduct->syncTaxonomyWithNew(['categories' => [$cupCategory->id], 'scope' => 'product']);
+
+        $paperProduct = Product::factory()->create([
+            'name'      => 'Túi Giấy Kraft 500g',
+            'sku'       => 'KRAFT-500-SVC',
+            'price'     => 2000,
+            'stock_qty' => 2000,
+            'status'    => ProductStatus::Active->value,
+        ]);
+        $paperProduct->syncTaxonomyWithNew(['categories' => [$paperCategory->id], 'scope' => 'product']);
+
+        $cupService = ProductServiceItem::query()->create([
+            'name'      => 'In ly 2 màu',
+            'price'     => 250,
+            'is_active' => true,
+        ]);
+        $cupService->syncTaxonomyWithNew(['categories' => [$cupCategory->id], 'scope' => 'product']);
+
+        $paperService = ProductServiceItem::query()->create([
+            'name'      => 'Ép kim túi giấy',
+            'price'     => 500,
+            'is_active' => true,
+        ]);
+        $paperService->syncTaxonomyWithNew(['categories' => [$paperCategory->id], 'scope' => 'product']);
+
+        // Lookup products trả kèm category_ids & options trả product_services
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders/options')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.product_services');
+
+        $lookupRes = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders/lookup-products?ids=' . $cupProduct->id)
+            ->assertOk();
+        $this->assertSame([$cupCategory->id], $lookupRes->json('data.items.0.category_ids'));
+
+        // Chọn dịch vụ của "In Giấy" cho sản phẩm "In ly" -> 422
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name' => 'Khách test lệch danh mục',
+                'items'         => [
+                    [
+                        'product_id'         => $cupProduct->id,
+                        'quantity'           => 100,
+                        'product_service_id' => $paperService->id,
+                    ],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.product_service_id']);
+
+        // Chọn dịch vụ đúng danh mục + 1 dòng "Không chọn dịch vụ" (null)
+        $orderRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_name' => 'Khách đặt in chuẩn',
+                'items'         => [
+                    [
+                        'product_id'         => $cupProduct->id,
+                        'quantity'           => 100,
+                        'product_service_id' => $cupService->id,
+                    ],
+                    [
+                        'product_id'         => $paperProduct->id,
+                        'quantity'           => 50,
+                        'product_service_id' => null,
+                    ],
+                ],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.subtotal', 200000)
+            ->assertJsonPath('data.service_fee', 25000)
+            ->assertJsonPath('data.total_amount', 225000)
+            ->assertJsonPath('data.items.0.product_service_id', $cupService->id)
+            ->assertJsonPath('data.items.0.service_name', 'In ly 2 màu')
+            ->assertJsonPath('data.items.0.service_unit_price', 250)
+            ->assertJsonPath('data.items.0.service_total', 25000)
+            ->assertJsonPath('data.items.1.product_service_id', null)
+            ->assertJsonPath('data.items.1.service_total', 0);
+
+        $orderId = (int) $orderRes->json('data.id');
+        $printUrl = (string) $orderRes->json('data.print_url');
+
+        // Tăng giá dịch vụ trong danh mục gốc -> đơn cũ khi xem/in vẫn giữ snapshot 250đ
+        $cupService->update(['price' => 400]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonPath('data.items.0.service_unit_price', 250)
+            ->assertJsonPath('data.service_fee', 25000);
+
+        // Trang in hiển thị đúng tên & tiền dịch vụ từ snapshot
+        $printHtml = $this->get($printUrl)->assertOk()->getContent();
+        $this->assertStringContainsString('Dịch vụ: In ly 2 màu', $printHtml);
+        $this->assertStringContainsString('25.000', $printHtml);
+        $this->assertStringContainsString('225.000 VNĐ', $printHtml);
+    }
+
+    public function test_core_table_schema_and_dynamic_filters_for_order_list(): void
+    {
+        $admin = $this->admin();
+        $noPermUser = $this->admin([]);
+
+        $this->actingAs($noPermUser, 'sanctum')
+            ->getJson('/api/v1/admin/core/tables/order')
+            ->assertStatus(403);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/core/tables/unknown-scope')
+            ->assertStatus(404);
+
+        $schemaRes = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/core/tables/order')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'order');
+
+        $filterKeys = array_column($schemaRes->json('data.filters') ?? [], 'key');
+        $this->assertSame(
+            ['status', 'customer_id', 'delivery_status', 'payment_status', 'order_type', 'created_from', 'created_to'],
+            $filterKeys,
+        );
+
+        $c1 = Customer::factory()->create(['name' => 'Khách Filter A', 'phone' => '0908111222']);
+        $c2 = Customer::factory()->create(['name' => 'Khách Filter B', 'phone' => '0908333444']);
+
+        $o1Res = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id'     => $c1->id,
+                'shipping_method' => 'express',
+                'items'           => [['product_name' => 'Ly PET', 'quantity' => 10, 'unit_price' => 1000]],
+            ])
+            ->assertCreated();
+        $o1Id = (int) $o1Res->json('data.id');
+
+        $c2OrderRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id'     => $c2->id,
+                'shipping_method' => 'pickup',
+                'order_type'      => 'consignment',
+                'items'           => [['product_name' => 'Ly PP', 'quantity' => 10, 'unit_price' => 1000]],
+            ])
+            ->assertCreated();
+        $c2OrderId = (int) $c2OrderRes->json('data.id');
+
+        $today = now()->format('Y-m-d');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders?customer_id={$c1->id}&delivery_status=not_delivered&created_from={$today}&created_to={$today}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $o1Id)
+            ->assertJsonPath('data.items.0.delivery_status', 'not_delivered');
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$o1Id}/status", [
+                'status' => OrderStatus::Processing->value,
+            ])
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$o1Id}/status", [
+                'status' => OrderStatus::Completed->value,
+            ])
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/order/orders/{$o1Id}/workflow/confirm-delivery")
+            ->assertOk();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?delivery_status=delivered')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $o1Id)
+            ->assertJsonPath('data.items.0.delivery_status', 'delivered')
+            ->assertJsonPath('data.items.0.delivery_status_label', 'Đã giao');
+
+        // Đơn ký gửi nhập kho -> vẫn là not_delivered; xuất 1 phần (5/10) -> partial; xuất nốt 5/10 -> delivered.
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$c2OrderId}/status", ['status' => OrderStatus::Processing->value])
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$c2OrderId}/status", ['status' => OrderStatus::Completed->value])
+            ->assertOk()
+            ->assertJsonPath('data.delivery_status', 'not_delivered');
+
+        $stock = \Modules\CustomerStock\Models\CustomerStock::query()->where('order_id', $c2OrderId)->firstOrFail();
+        $shippingService = app(\Modules\Shipping\Services\ShippingService::class);
+        $shippingService->create([
+            'shipment_type'   => \Modules\Shipping\Enums\ShipmentType::ConsignmentDispatch->value,
+            'customer_id'     => $c2->id,
+            'shipping_method' => \Modules\Shipping\Enums\ShippingMethod::Pickup->value,
+            'status'          => \Modules\Shipping\Enums\ShipmentStatus::Delivered->value,
+            'items'           => [['customer_stock_id' => $stock->id, 'quantity' => 5]],
+        ], $admin->id);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?delivery_status=partial')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $c2OrderId)
+            ->assertJsonPath('data.items.0.delivery_status', 'partial')
+            ->assertJsonPath('data.items.0.delivery_status_label', 'Giao 1 phần');
+
+        $shippingService->create([
+            'shipment_type'   => \Modules\Shipping\Enums\ShipmentType::ConsignmentDispatch->value,
+            'customer_id'     => $c2->id,
+            'shipping_method' => \Modules\Shipping\Enums\ShippingMethod::Pickup->value,
+            'status'          => \Modules\Shipping\Enums\ShipmentStatus::Delivered->value,
+            'items'           => [['customer_stock_id' => $stock->id, 'quantity' => 5]],
+        ], $admin->id);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?delivery_status=delivered')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.items');
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?delivery_status=not_delivered')
+            ->assertOk()
+            ->assertJsonCount(0, 'data.items');
+
+        // Kiểm tra Order đọc & lọc `payment_status` trực tiếp từ module Payment (kể cả khi `orders.payment_status` chưa đồng bộ tay)
+        $paymentService = app(\Modules\Payment\Services\PaymentService::class);
+        $payPending = $paymentService->create([
+            'order_id'         => $c2OrderId,
+            'customer_id'      => $c2->id,
+            'transaction_type' => \Modules\Payment\Enums\PaymentTransactionType::Payment->value,
+            'method'           => \Modules\Payment\Enums\PaymentMethod::BankTransfer->value,
+            'amount'           => 4000,
+            'status'           => \Modules\Payment\Enums\PaymentStatus::Pending->value,
+        ], $admin->id);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/order/orders/{$c2OrderId}")
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', 'unpaid')
+            ->assertJsonPath('data.paid_amount', 0);
+
+        $paymentService->updateStatus($payPending, \Modules\Payment\Enums\PaymentStatus::Confirmed->value, $admin->id);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?payment_status=partial')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $c2OrderId)
+            ->assertJsonPath('data.items.0.payment_status', 'partial')
+            ->assertJsonPath('data.items.0.paid_amount', 4000);
     }
 }

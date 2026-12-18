@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Identity\Models\User;
@@ -19,6 +20,8 @@ use Modules\Media\Registries\MediaSlotRegistry;
 use Modules\Media\Tests\Concerns\UsesIsolatedMediaDisks;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductServiceItem;
+use Modules\Taxonomy\Models\Category;
 use Modules\Seo\Contracts\SeoMetadataServiceContract;
 use Modules\Seo\Contracts\SeoModelRegistryContract;
 use Modules\Seo\Registries\SeoModelRegistry;
@@ -553,5 +556,140 @@ class ProductApiTest extends TestCase
         $this->actingAs($viewerOnly, 'sanctum')
             ->deleteJson("/api/v1/admin/product/products/{$product->id}")
             ->assertStatus(403);
+    }
+
+    public function test_admin_can_crud_product_services_with_category_scope_and_contract(): void
+    {
+        $admin = $this->admin();
+        $cupCategory = Category::query()->create([
+            'name'   => 'In ly',
+            'slug'   => 'in-ly',
+            'scope'  => 'product',
+            'status' => 'active',
+        ]);
+        $paperCategory = Category::query()->create([
+            'name'   => 'In Giấy',
+            'slug'   => 'in-giay',
+            'scope'  => 'product',
+            'status' => 'active',
+        ]);
+
+        // Options danh mục sản phẩm cho dịch vụ
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/product/services/options')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.categories');
+
+        // Thiếu category_ids -> 422
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/services', [
+                'name'  => 'Dịch vụ thiếu danh mục',
+                'price' => 200,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['category_ids']);
+
+        // Tạo 2 dịch vụ cho 2 danh mục khác nhau
+        $cupServiceRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/services', [
+                'name'         => 'In ly 1 màu',
+                'price'        => 170,
+                'category_ids' => [$cupCategory->id],
+                'is_active'    => true,
+                'sort_order'   => 1,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.name', 'In ly 1 màu')
+            ->assertJsonPath('data.price', 170)
+            ->assertJsonPath('data.category_ids', [$cupCategory->id]);
+
+        $cupServiceId = (int) $cupServiceRes->json('data.id');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/product/services', [
+                'name'         => 'In lụa túi giấy',
+                'price'        => 350,
+                'category_ids' => [$paperCategory->id],
+                'is_active'    => true,
+                'sort_order'   => 2,
+            ])
+            ->assertCreated();
+
+        // Lọc danh sách theo category_id
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/product/services?category_id=' . $cupCategory->id)
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.name', 'In ly 1 màu')
+            ->assertJsonPath('data.stats.all', 2);
+
+        // Cập nhật giá & gán thêm danh mục
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/product/services/{$cupServiceId}", [
+                'name'         => 'In ly 2 màu',
+                'price'        => 250,
+                'category_ids' => [$cupCategory->id, $paperCategory->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'In ly 2 màu')
+            ->assertJsonPath('data.price', 250);
+
+        // Contract trả danh sách chính xác cho module Order
+        /** @var ProductServiceDirectoryContract $directory */
+        $directory = app(ProductServiceDirectoryContract::class);
+        $options = $directory->serviceOptions(true);
+        $this->assertCount(2, $options);
+        $this->assertInstanceOf(ProductServiceItem::class, ProductServiceItem::find($cupServiceId));
+
+        // Xóa mềm
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/admin/product/services/{$cupServiceId}")
+            ->assertNoContent();
+        $this->assertSoftDeleted('product_services', ['id' => $cupServiceId]);
+    }
+
+    public function test_core_table_schema_and_dynamic_filters_for_product_list(): void
+    {
+        $admin = $this->admin();
+        $noPermUser = $this->admin([]);
+
+        $this->actingAs($noPermUser, 'sanctum')
+            ->getJson('/api/v1/admin/core/tables/product')
+            ->assertStatus(403);
+
+        $cat = Category::query()->create([
+            'name'   => 'In Ly Core Filter',
+            'slug'   => 'in-ly-core-filter',
+            'scope'  => 'product',
+            'status' => 'active',
+        ]);
+
+        $schemaRes = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/core/tables/product')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'product');
+
+        $filterKeys = array_column($schemaRes->json('data.filters') ?? [], 'key');
+        $this->assertSame(['status', 'category_id', 'is_featured', 'created_from', 'created_to'], $filterKeys);
+
+        $featured = Product::factory()->create([
+            'name'        => 'SP Nổi bật Core',
+            'is_featured' => true,
+            'status'      => ProductStatus::Active->value,
+        ]);
+        $featured->syncTaxonomyWithNew(['categories' => [$cat->id], 'scope' => 'product']);
+
+        Product::factory()->create([
+            'name'        => 'SP Thường Core',
+            'is_featured' => false,
+            'status'      => ProductStatus::Active->value,
+        ]);
+
+        $today = now()->format('Y-m-d');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/admin/product/products?category_id={$cat->id}&is_featured=1&created_from={$today}&created_to={$today}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $featured->id);
     }
 }

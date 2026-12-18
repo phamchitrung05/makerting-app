@@ -26,6 +26,10 @@ class OrderItem extends Model
         'unit_price',
         'line_total',
         'specifications_note',
+        'product_service_id',
+        'service_name',
+        'service_unit_price',
+        'service_total',
         'sort_order',
     ];
 
@@ -39,9 +43,12 @@ class OrderItem extends Model
             'order_id'           => 'integer',
             'product_id'         => 'integer',
             'product_variant_id' => 'integer',
+            'product_service_id' => 'integer',
             'quantity'           => 'integer',
             'unit_price'         => 'float',
             'line_total'         => 'float',
+            'service_unit_price' => 'float',
+            'service_total'      => 'float',
             'sort_order'         => 'integer',
         ];
     }

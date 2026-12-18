@@ -35,6 +35,10 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->g
         ->middleware('permission:order.view|order.create|order.update')
         ->name('orders.lookup-products');
 
+    Route::get('orders/{order}/print', [OrderController::class, 'printDocument'])
+        ->middleware('permission:order.view')
+        ->name('orders.print');
+
     Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus'])
         ->middleware('permission:order.update')
         ->name('orders.update-status');

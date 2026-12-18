@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\Core\Http\Controllers\CoreTableController;
 use Modules\Core\Http\Controllers\SlugPreviewController;
 
 /*
@@ -10,4 +11,7 @@ use Modules\Core\Http\Controllers\SlugPreviewController;
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/core')->name('core.')->group(function () {
     Route::get('slug-preview', [SlugPreviewController::class, 'show'])->name('slug-preview');
     Route::post('slug-suggest', [SlugPreviewController::class, 'suggest'])->name('slug-suggest');
+    Route::get('tables/{scope}', [CoreTableController::class, 'show'])
+        ->where('scope', '[a-z0-9_-]+')
+        ->name('tables.show');
 });

@@ -23,12 +23,8 @@ export const SHIPMENT_TYPE_META = {
 }
 
 export const SHIPMENT_STATUS_META = {
-  pending: { label: 'Chờ xuất kho', color: 'warning', icon: 'tabler-clock' },
-  dispatched: { label: 'Đã xuất kho', color: 'primary', icon: 'tabler-box-seam' },
-  shipping: { label: 'Đang vận chuyển', color: 'info', icon: 'tabler-truck-delivery' },
-  delivered: { label: 'Đã giao khách', color: 'success', icon: 'tabler-circle-check' },
-  returned: { label: 'Hoàn về xưởng', color: 'secondary', icon: 'tabler-rotate-clockwise' },
-  cancelled: { label: 'Đã hủy phiếu', color: 'error', icon: 'tabler-circle-x' },
+  pending: { label: 'Chưa giao', color: 'warning', icon: 'tabler-clock' },
+  delivered: { label: 'Đã giao', color: 'success', icon: 'tabler-circle-check' },
 }
 
 export const SHIPPING_METHOD_META = {
@@ -45,11 +41,7 @@ export const SHIPMENT_TYPE_DEFAULT_OPTIONS = [
 
 export const SHIPMENT_STATUS_DEFAULT_OPTIONS = [
   { value: 'pending', ...SHIPMENT_STATUS_META.pending, is_stock_holding: false },
-  { value: 'dispatched', ...SHIPMENT_STATUS_META.dispatched, is_stock_holding: true },
-  { value: 'shipping', ...SHIPMENT_STATUS_META.shipping, is_stock_holding: true },
   { value: 'delivered', ...SHIPMENT_STATUS_META.delivered, is_stock_holding: true },
-  { value: 'returned', ...SHIPMENT_STATUS_META.returned, is_stock_holding: false },
-  { value: 'cancelled', ...SHIPMENT_STATUS_META.cancelled, is_stock_holding: false },
 ]
 
 export const SHIPPING_METHOD_DEFAULT_OPTIONS = [
@@ -66,6 +58,25 @@ export const SHIPMENT_LIST_HEADERS = [
   { title: 'Vận chuyển & Cước', key: 'shipping_fee' },
   { title: 'Trạng thái', key: 'status' },
   { title: 'Ngày tạo', key: 'created_at' },
+]
+
+export const SHIPPING_DRIVER_HEADERS = [
+  { title: 'Tài xế / Nhà xe', key: 'name' },
+  { title: 'Số điện thoại', key: 'phone' },
+  { title: 'Phương tiện / Biển số', key: 'vehicle_plate', sortable: false },
+  { title: 'Phương thức gắn', key: 'shipping_method_name', sortable: false },
+  { title: 'Hiển thị', key: 'is_active', align: 'center', sortable: false },
+  { title: 'Thao tác', key: 'actions', align: 'end', sortable: false },
+]
+
+export const SHIPPING_METHOD_HEADERS = [
+  { title: 'Phương thức vận chuyển', key: 'name' },
+  { title: 'Mã', key: 'code' },
+  { title: 'Nhóm', key: 'group_label', sortable: false },
+  { title: 'Cước gợi ý', key: 'default_fee', align: 'end' },
+  { title: 'Gán tài xế', key: 'requires_driver', align: 'center', sortable: false },
+  { title: 'Hiển thị', key: 'is_active', align: 'center', sortable: false },
+  { title: 'Thao tác', key: 'actions', align: 'end', sortable: false },
 ]
 
 /**

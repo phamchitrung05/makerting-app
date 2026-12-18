@@ -9,6 +9,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import InventoryListKpiRow from '../components/InventoryListKpiRow.vue'
 import InventoryProductSkusDialog from '../components/dialogs/InventoryProductSkusDialog.vue'
 import {
@@ -24,8 +26,28 @@ const snackbar = useSnackbar()
 const store = useInventoryStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 
-const searchQuery = shallowRef('')
-const statusFilter = shallowRef('all')
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  setFilter,
+  resetFilters: resetCoreFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'inventory',
+  defaultHeaders: INVENTORY_PRODUCT_HEADERS.map(col => ({
+    ...col,
+    locked: col.key === 'product_name' || col.key === 'actions',
+    default_visible: true,
+  })),
+})
 
 const tableOptions = ref({
   page: 1,
@@ -70,14 +92,6 @@ const kpiCards = computed(() => [
   },
 ])
 
-const statusFilterItems = computed(() => [
-  { title: 'Tất cả trạng thái', value: 'all' },
-  ...(store.options.statuses || []).map(item => ({
-    title: item.label,
-    value: item.value,
-  })),
-])
-
 async function loadProducts() {
   if (listController)
     listController.abort()
@@ -94,8 +108,7 @@ async function loadProducts() {
       itemsPerPage: tableOptions.value.itemsPerPage,
       sortBy: sort?.key || 'product_id',
       sortDesc: sort ? sort.order === 'desc' : true,
-      search: searchQuery.value.trim() || undefined,
-      status: statusFilter.value !== 'all' ? statusFilter.value : undefined,
+      ...buildFilterParams(),
     }, { signal: controller.signal })
   } catch (error) {
     if (!controller.signal.aborted && !isAbortError(error))
@@ -104,16 +117,11 @@ async function loadProducts() {
 }
 
 function selectStatusCard(statusKey) {
-  statusFilter.value = statusKey
-  tableOptions.value.page = 1
-  loadProducts()
+  setFilter('status', statusKey === 'all' ? null : statusKey)
 }
 
 function resetFilters() {
-  searchQuery.value = ''
-  statusFilter.value = 'all'
-  tableOptions.value.page = 1
-  loadProducts()
+  resetCoreFilters()
 }
 
 function openProductSkus(row) {
@@ -124,15 +132,25 @@ function openProductSkus(row) {
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer)
   searchDebounceTimer = setTimeout(() => {
-    tableOptions.value.page = 1
+    if (tableOptions.value.page !== 1) {
+      tableOptions.value.page = 1
+
+      return
+    }
+
     loadProducts()
   }, 350)
 })
 
-watch(statusFilter, () => {
-  tableOptions.value.page = 1
+watch(filters, () => {
+  if (tableOptions.value.page !== 1) {
+    tableOptions.value.page = 1
+
+    return
+  }
+
   loadProducts()
-})
+}, { deep: true })
 
 onMounted(() => {
   ensureSiteDateFormat()
@@ -176,52 +194,25 @@ onBeforeUnmount(() => {
     <!-- KPI Cards -->
     <InventoryListKpiRow
       :kpi-cards="kpiCards"
-      :active-status="statusFilter"
+      :active-status="filters.status || 'all'"
       @select="selectStatusCard"
     />
 
     <!-- Bộ lọc & Bảng Sản phẩm -->
     <VCard>
-      <VCardText>
-        <VRow class="align-center">
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              placeholder="Tìm tên sản phẩm, tên biến thể hoặc mã SKU..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="8"
-            md="4"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              :items="statusFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="4"
-            md="2"
-            class="d-flex justify-end"
-          >
-            <VBtn
-              icon="tabler-refresh"
-              variant="tonal"
-              color="secondary"
-              @click="resetFilters"
-            />
-          </VCol>
-        </VRow>
-      </VCardText>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tìm tên sản phẩm, tên biến thể hoặc mã SKU..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
 
       <VDivider />
 
@@ -229,7 +220,7 @@ onBeforeUnmount(() => {
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:page="tableOptions.page"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="INVENTORY_PRODUCT_HEADERS"
+        :headers="visibleHeaders"
         :items="store.products"
         :items-length="store.productTotal"
         :loading="store.loading"

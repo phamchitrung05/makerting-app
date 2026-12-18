@@ -29,6 +29,8 @@ import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import ProductConfirmDialog from '../components/dialogs/ProductConfirmDialog.vue'
 import { PRODUCT_STATUS_META, formatPriceVnd } from '../data/productStaticData'
 import { useProductStore } from '../stores/product'
@@ -38,9 +40,34 @@ const snackbar = useSnackbar()
 const store = useProductStore()
 const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 
-const searchQuery = shallowRef('')
-const statusFilter = shallowRef('all')
-const categoryFilter = shallowRef(null)
+const defaultHeaders = [
+  { title: 'Sản phẩm', key: 'name', locked: true, default_visible: true },
+  { title: 'Danh mục', key: 'categories', sortable: false, default_visible: true },
+  { title: 'Giá tham khảo', key: 'price', default_visible: true },
+  { title: 'MOQ / Tồn kho', key: 'min_order_qty', sortable: false, default_visible: true },
+  { title: 'Trạng thái', key: 'status', default_visible: true },
+  { title: 'Cập nhật', key: 'updated_at', default_visible: true },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', locked: true, default_visible: true },
+]
+
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  setFilter,
+  resetFilters: resetCoreFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'product',
+  defaultHeaders,
+})
 
 const tableOptions = ref({
   page: 1,
@@ -54,16 +81,6 @@ const actionBusy = shallowRef(false)
 
 let listController = null
 let searchDebounceTimer = null
-
-const headers = [
-  { title: 'Sản phẩm', key: 'name' },
-  { title: 'Danh mục', key: 'categories', sortable: false },
-  { title: 'Giá tham khảo', key: 'price' },
-  { title: 'MOQ / Tồn kho', key: 'min_order_qty', sortable: false },
-  { title: 'Trạng thái', key: 'status' },
-  { title: 'Cập nhật', key: 'updated_at' },
-  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end' },
-]
 
 const kpiCards = computed(() => [
   {
@@ -96,16 +113,6 @@ const kpiCards = computed(() => [
   },
 ])
 
-const statusFilterItems = computed(() => [
-  { title: 'Tất cả trạng thái', value: 'all' },
-  ...(store.options.statuses || []).map(s => ({ title: s.label, value: s.value })),
-])
-
-const categoryFilterItems = computed(() => [
-  { title: 'Tất cả danh mục', value: null },
-  ...(store.options.categories || []).map(c => ({ title: c.name, value: c.id })),
-])
-
 /**
  * CHỨC NĂNG: Tải danh sách sản phẩm phân trang từ API theo bộ lọc hiện tại.
  * INPUT: không. OUTPUT: Promise<void>.
@@ -123,13 +130,11 @@ async function loadProducts() {
   try {
     await store.fetchProducts(
       {
-        search: searchQuery.value.trim() || undefined,
-        status: statusFilter.value !== 'all' ? statusFilter.value : undefined,
-        category_id: categoryFilter.value || undefined,
         page: tableOptions.value.page,
         itemsPerPage: tableOptions.value.itemsPerPage,
         sortBy: sortItem?.key || 'id',
         sortDesc: sortItem?.order !== 'asc',
+        ...buildFilterParams(),
       },
       { signal: controller.signal },
     )
@@ -146,10 +151,7 @@ async function loadProducts() {
  * INPUT: không. OUTPUT: void.
  */
 function resetFilters() {
-  searchQuery.value = ''
-  statusFilter.value = 'all'
-  categoryFilter.value = null
-  tableOptions.value.page = 1
+  resetCoreFilters()
 }
 
 /**
@@ -157,7 +159,7 @@ function resetFilters() {
  * INPUT: statusKey (string). OUTPUT: void.
  */
 function selectStatusCard(statusKey) {
-  statusFilter.value = statusKey
+  setFilter('status', statusKey === 'all' ? null : statusKey)
 }
 
 /**
@@ -203,7 +205,7 @@ onMounted(() => {
   store.fetchOptions().catch(() => null)
 })
 
-watch([statusFilter, categoryFilter], () => {
+watch(filters, () => {
   if (tableOptions.value.page !== 1) {
     tableOptions.value.page = 1
 
@@ -211,7 +213,7 @@ watch([statusFilter, categoryFilter], () => {
   }
 
   loadProducts()
-})
+}, { deep: true })
 
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer)
@@ -247,6 +249,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="d-flex gap-4 align-center flex-wrap">
+        <VBtn
+          variant="tonal"
+          color="secondary"
+          prepend-icon="tabler-sparkles"
+          @click="router.push({ name: 'admin-product-services-list' })"
+        >
+          Loại hình dịch vụ
+        </VBtn>
         <VBtn
           variant="flat"
           color="primary"
@@ -298,62 +308,19 @@ onBeforeUnmount(() => {
 
     <!-- Bộ lọc và bảng danh sách sản phẩm -->
     <VCard class="mb-6">
-      <VCardText>
-        <VRow align="end">
-          <VCol
-            cols="12"
-            md="5"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              label="Tìm kiếm"
-              placeholder="Tên sản phẩm, mã SKU, mô tả..."
-              prepend-inner-icon="tabler-search"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              label="Trạng thái"
-              :items="statusFilterItems"
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            sm="6"
-            md="2"
-          >
-            <AppSelect
-              v-model="categoryFilter"
-              label="Danh mục"
-              :items="categoryFilterItems"
-              clearable
-            />
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="2"
-            class="d-flex justify-md-end"
-          >
-            <VBtn
-              variant="tonal"
-              color="secondary"
-              prepend-icon="tabler-filter-off"
-              @click="resetFilters"
-            >
-              Đặt lại
-            </VBtn>
-          </VCol>
-        </VRow>
-      </VCardText>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tên sản phẩm, mã SKU, mô tả..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
 
       <VDivider />
 
@@ -361,7 +328,7 @@ onBeforeUnmount(() => {
         v-model:items-per-page="tableOptions.itemsPerPage"
         v-model:page="tableOptions.page"
         v-model:sort-by="tableOptions.sortBy"
-        :headers="headers"
+        :headers="visibleHeaders"
         :items="store.items"
         :items-length="store.total"
         :loading="store.loading"

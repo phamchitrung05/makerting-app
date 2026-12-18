@@ -313,7 +313,6 @@ class CustomerStockDispatchContextService
         return DB::table('payments')
             ->whereIn('shipment_id', $shipmentIds)
             ->whereNull('deleted_at')
-            ->where('status', '!=', 'cancelled')
             ->orderByDesc('id')
             ->get([
                 'id',

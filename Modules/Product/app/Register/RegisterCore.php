@@ -4,9 +4,13 @@ namespace Modules\Product\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Identity\Registries\PermissionRegistry;
 use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductServiceItem;
+use Modules\Product\Tables\ProductServiceTableSchemaProvider;
+use Modules\Product\Tables\ProductTableSchemaProvider;
 use Modules\Taxonomy\Registries\TaxonomyRegistry;
 
 /**
@@ -52,7 +56,15 @@ class RegisterCore implements ModuleRegistrarContract
         }
 
         if (class_exists(TaxonomyRegistry::class) && $app->bound(TaxonomyRegistry::class)) {
-            $app->make(TaxonomyRegistry::class)->register('product', Product::class);
+            $taxonomyRegistry = $app->make(TaxonomyRegistry::class);
+            $taxonomyRegistry->register('product', Product::class);
+            $taxonomyRegistry->register('product_service', ProductServiceItem::class);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $tableRegistry = $app->make(TableSchemaRegistryContract::class);
+            $tableRegistry->register(new ProductTableSchemaProvider());
+            $tableRegistry->register(new ProductServiceTableSchemaProvider());
         }
     }
 }

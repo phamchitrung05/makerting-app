@@ -139,7 +139,10 @@ class OrderLookupService
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
 
         $query = Product::query()
-            ->with(['variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order')]);
+            ->with([
+                'variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order'),
+                'categories:id,name',
+            ]);
 
         if ($cleanIds !== []) {
             $query->whereIn('id', $cleanIds);
@@ -221,6 +224,13 @@ class OrderLookupService
             ];
         }
 
+        $categories = $product->relationLoaded('categories')
+            ? $product->categories->map(static fn ($c): array => [
+                'id'   => (int) $c->id,
+                'name' => (string) $c->name,
+            ])->values()->all()
+            : [];
+
         return [
             'id'           => (int) $product->id,
             'name'         => $product->name,
@@ -230,6 +240,8 @@ class OrderLookupService
             'stock_qty'    => $productStockQty,
             'status'       => $product->status,
             'has_variants' => (bool) $product->has_variants,
+            'category_ids' => array_map(static fn (array $c): int => (int) $c['id'], $categories),
+            'categories'   => $categories,
             'variants'     => $variantItems,
             'sku_options'  => $skuOptions,
         ];

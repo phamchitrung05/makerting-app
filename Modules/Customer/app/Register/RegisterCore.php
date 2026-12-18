@@ -4,6 +4,8 @@ namespace Modules\Customer\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
+use Modules\Customer\Tables\CustomerTableSchemaProvider;
 use Modules\Identity\Registries\PermissionRegistry;
 
 /**
@@ -52,6 +54,10 @@ class RegisterCore implements ModuleRegistrarContract
                     'customer.manage' => 'Xóa khách hàng',
                 ],
             ]);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $app->make(TableSchemaRegistryContract::class)->register(new CustomerTableSchemaProvider());
         }
     }
 }

@@ -4,21 +4,50 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
 import { onMounted, ref, watch } from 'vue'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
+import AppSelect from '@core/components/app-form-elements/AppSelect.vue'
 import AppTextField from '@core/components/app-form-elements/AppTextField.vue'
 import AppTextarea from '@core/components/app-form-elements/AppTextarea.vue'
-import AppSelect from '@core/components/app-form-elements/AppSelect.vue'
-import { taxonomyApi } from '../../services/taxonomyApi'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
+import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
+import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
+import { TAXONOMY_SCOPE_OPTIONS, getTaxonomyScopeLabel } from '../../data/taxonomyStaticData'
+import { taxonomyApi } from '../../services/taxonomyApi'
 
 definePage({ meta: { layout: 'default' } })
+
+const defaultHeaders = [
+  { title: 'Tên danh mục', key: 'name', locked: true, default_visible: true },
+  { title: 'Phân vùng', key: 'scope', sortable: false, default_visible: true },
+  { title: 'Cha', key: 'parent', sortable: false, default_visible: true },
+  { title: 'Thứ tự', key: 'sort_order', sortable: false, default_visible: true },
+  { title: 'Trạng thái', key: 'status', sortable: false, default_visible: true },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', locked: true, default_visible: true },
+]
+
+const {
+  searchQuery,
+  filters,
+  schemaFilters,
+  allColumns,
+  visibleColumnKeys,
+  visibleHeaders,
+  activeFilterCount,
+  applyFilters,
+  resetFilters,
+  buildFilterParams,
+  toggleColumn,
+  resetColumns,
+} = useCoreTable({
+  scope: 'taxonomy_category',
+  defaultHeaders,
+})
 
 const items = ref([])
 const itemsLength = ref(0)
 const loading = ref(false)
-const search = ref('')
-const scope = ref('')
 const options = ref({ page: 1, itemsPerPage: 15 })
 const errors = ref({})
 const snack = ref({ show: false, text: '', color: 'success' })
@@ -28,58 +57,28 @@ const saving = ref(false)
 const editing = ref(null)
 const parentOptions = ref([])
 
-// Bộ lọc danh sách (gồm "Tất cả"=không lọc + "Dùng chung"=scope NULL).
-const filterOptions = [
-  { title: 'Tất cả', value: '' },
-  { title: 'Dùng chung', value: 'shared' },
-  { title: 'Blog', value: 'blog' },
-  { title: 'Visual Style', value: 'visual_style' },
-  { title: 'YouTube', value: 'youtube' },
-  { title: 'Campaign', value: 'campaign' },
-]
-
-// Options trong Dialog — '' = dùng chung (scope NULL); KHÔNG có 'Tất cả'
-// và KHÔNG có 'shared' (hai lựa chọn đó chỉ là sentinel lọc, không phải giá trị).
-const scopeOptions = [
-  { title: 'Dùng chung', value: '' },
-  { title: 'Blog', value: 'blog' },
-  { title: 'Visual Style', value: 'visual_style' },
-  { title: 'YouTube', value: 'youtube' },
-  { title: 'Campaign', value: 'campaign' },
-]
+const scopeOptions = TAXONOMY_SCOPE_OPTIONS
 
 const blank = () => ({
   name: '',
-  'parent_id': null, // eslint-disable-line camelcase
+  parent_id: null,
   scope: '', // '' = dùng chung
   description: '',
   status: 'active',
-  'sort_order': 0, // eslint-disable-line camelcase
-  'show_on_menu': false, // eslint-disable-line camelcase
+  sort_order: 0,
+  show_on_menu: false,
 })
 
 const form = ref(blank())
-
-const headers = [
-  { title: 'Tên danh mục', key: 'name' },
-  { title: 'Phân vùng', key: 'scope', sortable: false },
-  { title: 'Cha', key: 'parent', sortable: false },
-  { title: 'Thứ tự', key: 'sort_order', sortable: false },
-  { title: 'Trạng thái', key: 'status', sortable: false },
-  { title: '', key: 'actions', sortable: false, align: 'end' },
-]
 
 async function load() {
   loading.value = true
   try {
     const params = {
-      search: search.value,
       page: options.value.page,
       itemsPerPage: options.value.itemsPerPage,
+      ...buildFilterParams(),
     }
-
-    if (scope.value)
-      params.scope = scope.value // 'shared' = lọc scope NULL; '' = không lọc
 
     const res = await taxonomyApi.categories(params)
 
@@ -163,10 +162,27 @@ async function remove(item) {
 
 watch(options, load, { deep: true })
 let searchTimer
-watch([search, scope], () => {
+watch(searchQuery, () => {
   clearTimeout(searchTimer)
-  searchTimer = setTimeout(load, 350)
+  searchTimer = setTimeout(() => {
+    if (options.value.page !== 1) {
+      options.value.page = 1
+
+      return
+    }
+
+    load()
+  }, 350)
 })
+watch(filters, () => {
+  if (options.value.page !== 1) {
+    options.value.page = 1
+
+    return
+  }
+
+  load()
+}, { deep: true })
 onMounted(() => {
   load()
   loadParents()
@@ -185,19 +201,6 @@ onMounted(() => {
         </div>
       </div>
       <div class="d-flex gap-4 align-center flex-wrap">
-        <AppSelect
-          v-model="scope"
-          :items="filterOptions"
-          label="Phân vùng"
-          style="min-inline-size: 170px"
-        />
-        <AppTextField
-          v-model="search"
-          placeholder="Tìm theo tên..."
-          prepend-inner-icon="tabler-search"
-          style="min-inline-size: 240px"
-          clearable
-        />
         <VBtn
           variant="flat"
           color="primary"
@@ -210,10 +213,26 @@ onMounted(() => {
     </div>
 
     <VCard>
+      <CoreTableToolbar
+        v-model:search="searchQuery"
+        search-placeholder="Tìm theo tên danh mục..."
+        :filters="filters"
+        :filter-schemas="schemaFilters"
+        :active-filter-count="activeFilterCount"
+        :columns="allColumns"
+        :visible-column-keys="visibleColumnKeys"
+        @apply-filters="applyFilters"
+        @reset-filters="resetFilters"
+        @toggle-column="toggleColumn"
+        @reset-columns="resetColumns"
+      />
+
+      <VDivider />
+
       <VDataTableServer
         v-model:page="options.page"
         v-model:items-per-page="options.itemsPerPage"
-        :headers="headers"
+        :headers="visibleHeaders"
         :items="items"
         :items-length="itemsLength"
         :loading="loading"
@@ -245,7 +264,7 @@ onMounted(() => {
             variant="tonal"
             :color="item.scope ? 'info' : 'secondary'"
           >
-            {{ item.scope || 'dùng chung' }}
+            {{ getTaxonomyScopeLabel(item.scope) }}
           </VChip>
         </template>
 
