@@ -522,6 +522,7 @@
     "buildOrderReservedByKey": true,
     "reservedQtyForSku": true,
     "useProductServiceStore": true,
-    "useCoreTable": true
+    "useCoreTable": true,
+    "getCustomerDetailPanels": true
   }
 }

@@ -4,7 +4,7 @@
   =====================================================================
   Hỗ trợ tìm theo tên / SĐT / biển số, lọc theo phương thức & trạng thái,
   tạo mới / sửa qua `ShippingDriverEditorDialog`, bật tắt hiển thị và xác nhận
-  xóa mềm qua `AppDialogLayout`.
+  xóa mềm qua `ShippingDriverDeleteDialog`.
 
   INPUT/OUTPUT CỦA COMPONENT:
   - INPUT : Danh sách `store.drivers`, `store.methods` và prop `showCreateButton`.
@@ -14,11 +14,11 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, ref, shallowRef } from 'vue'
-import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import { SHIPPING_DRIVER_HEADERS } from '../../data/shippingStaticData'
 import { useShippingStore } from '../../stores/shipping'
+import ShippingDriverDeleteDialog from '../dialogs/ShippingDriverDeleteDialog.vue'
 import ShippingDriverEditorDialog from '../dialogs/ShippingDriverEditorDialog.vue'
 
 defineOptions({ name: 'ShippingDriversDirectoryTab' })
@@ -39,7 +39,6 @@ const targetDriver = ref(null)
 
 const deleteDialog = shallowRef(false)
 const deleteTarget = ref(null)
-const deleting = shallowRef(false)
 
 const methodFilterItems = computed(() => [
   { title: 'Tất cả phương thức', value: 'all' },
@@ -91,11 +90,6 @@ function openDeleteConfirm(item) {
   deleteDialog.value = true
 }
 
-function requestDeleteClose() {
-  if (!deleting.value)
-    deleteDialog.value = false
-}
-
 function resetFilters() {
   searchKeyword.value = ''
   methodFilter.value = 'all'
@@ -108,24 +102,6 @@ async function toggleActive(item) {
     snackbar.success(!item.is_active ? `Đã kích hoạt "${item.name}"` : `Đã tạm ẩn "${item.name}"`)
   } catch (error) {
     snackbar.error(firstErrorMessage(error))
-  }
-}
-
-async function confirmDelete() {
-  if (!deleteTarget.value?.id)
-    return
-
-  deleting.value = true
-  try {
-    const name = deleteTarget.value.name
-
-    await store.deleteDriver(deleteTarget.value.id)
-    snackbar.success(`Đã xóa tài xế "${name}"`)
-    deleteDialog.value = false
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  } finally {
-    deleting.value = false
   }
 }
 
@@ -333,48 +309,10 @@ defineExpose({ openCreate })
       :driver="targetDriver"
     />
 
-    <!-- Dialog xác nhận xóa tài xế -->
-    <VDialog
+    <ShippingDriverDeleteDialog
       v-model="deleteDialog"
-      max-width="460"
-      :persistent="deleting"
-      @after-leave="deleteTarget = null"
-    >
-      <AppDialogLayout
-        title="Xác nhận xóa tài xế"
-        subtitle="Thao tác chỉ xóa khỏi danh bạ chọn mới; snapshot đơn hàng cũ vẫn giữ nguyên"
-        :close-disabled="deleting"
-        @close="requestDeleteClose"
-      >
-        <VCardText>
-          <div class="text-body-1">
-            Bạn có chắc muốn xóa tài xế <strong>{{ deleteTarget?.name }}</strong>
-            <span v-if="deleteTarget?.phone"> ({{ deleteTarget.phone }})</span>?
-          </div>
-        </VCardText>
-
-        <template #footer>
-          <VCardActions class="justify-end">
-            <VBtn
-              variant="tonal"
-              color="secondary"
-              :disabled="deleting"
-              @click="deleteDialog = false"
-            >
-              Hủy
-            </VBtn>
-            <VBtn
-              variant="flat"
-              color="error"
-              prepend-icon="tabler-trash"
-              :loading="deleting"
-              @click="confirmDelete"
-            >
-              Xác nhận xóa
-            </VBtn>
-          </VCardActions>
-        </template>
-      </AppDialogLayout>
-    </VDialog>
+      :driver="deleteTarget"
+      @closed="deleteTarget = null"
+    />
   </div>
 </template>

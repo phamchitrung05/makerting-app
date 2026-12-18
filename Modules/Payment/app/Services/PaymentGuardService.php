@@ -2,10 +2,9 @@
 
 namespace Modules\Payment\Services;
 
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Modules\Core\Contracts\CodeSequenceServiceContract;
+use Modules\Core\Contracts\ShipmentReadContract;
 use Modules\Core\Services\CodeSequenceService;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Order\Models\Order;
@@ -65,18 +64,13 @@ class PaymentGuardService
             return;
         }
 
-        if (! Schema::hasTable('shipments')) {
+        if (! app()->bound(ShipmentReadContract::class)) {
             throw ValidationException::withMessages([
                 'shipment_id' => ['Module Vận chuyển chưa được kích hoạt nên chưa thể liên kết đợt giao.'],
             ]);
         }
 
-        $exists = DB::table('shipments')
-            ->where('id', $shipmentId)
-            ->whereNull('deleted_at')
-            ->exists();
-
-        if (! $exists) {
+        if (! app(ShipmentReadContract::class)->existsActive($shipmentId)) {
             throw ValidationException::withMessages([
                 'shipment_id' => ['Đợt giao hàng được chọn không tồn tại hoặc đã bị xóa.'],
             ]);

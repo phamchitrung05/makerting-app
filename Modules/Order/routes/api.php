@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Order\Http\Controllers\OrderController;
+use Modules\Order\Http\Controllers\OrderLookupController;
+use Modules\Order\Http\Controllers\OrderPrintController;
 use Modules\Order\Http\Controllers\OrderWorkflowController;
 
 /*
@@ -19,23 +21,23 @@ use Modules\Order\Http\Controllers\OrderWorkflowController;
  */
 
 Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->group(function () {
-    Route::get('orders/options', [OrderController::class, 'options'])
+    Route::get('orders/options', [OrderLookupController::class, 'options'])
         ->middleware('permission:order.view|order.create|order.update')
         ->name('orders.options');
 
-    Route::get('orders/lookup-shipping', [OrderController::class, 'lookupShipping'])
+    Route::get('orders/lookup-shipping', [OrderLookupController::class, 'lookupShipping'])
         ->middleware('permission:order.view|order.create|order.update')
         ->name('orders.lookup-shipping');
 
-    Route::get('orders/lookup-customers', [OrderController::class, 'lookupCustomers'])
+    Route::get('orders/lookup-customers', [OrderLookupController::class, 'lookupCustomers'])
         ->middleware('permission:order.view|order.create|order.update')
         ->name('orders.lookup-customers');
 
-    Route::get('orders/lookup-products', [OrderController::class, 'lookupProducts'])
+    Route::get('orders/lookup-products', [OrderLookupController::class, 'lookupProducts'])
         ->middleware('permission:order.view|order.create|order.update')
         ->name('orders.lookup-products');
 
-    Route::get('orders/{order}/print', [OrderController::class, 'printDocument'])
+    Route::get('orders/{order}/print', [OrderPrintController::class, 'printDocument'])
         ->middleware('permission:order.view')
         ->name('orders.print');
 

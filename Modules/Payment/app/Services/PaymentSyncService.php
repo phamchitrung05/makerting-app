@@ -106,6 +106,21 @@ class PaymentSyncService implements PaymentLedgerGuardContract
 
     /**
      * =====================================================================
+     * CHỨC NĂNG: Đồng bộ `paid_amount` và `payment_status` cho `Order` qua `$orderId` (tuân thủ Contract).
+     * =====================================================================
+     *
+     * INPUT: int $orderId.
+     * OUTPUT: void.
+     * SIDE EFFECT: Gọi `syncOrderById()`.
+     * =====================================================================
+     */
+    public function syncOrderPaymentSummaryById(int $orderId): void
+    {
+        $this->syncOrderById($orderId);
+    }
+
+    /**
+     * =====================================================================
      * CHỨC NĂNG: Tìm `Order` theo ID và thực hiện đồng bộ công nợ nếu đơn còn tồn tại.
      * =====================================================================
      *

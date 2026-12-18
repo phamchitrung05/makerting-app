@@ -3,7 +3,6 @@
 namespace Modules\Payment\Services;
 
 use Modules\Order\Contracts\OrderPaymentWorkflowContract;
-use Modules\Order\Models\Order;
 use Modules\Payment\Enums\PaymentStatus;
 use Modules\Payment\Enums\PaymentTransactionType;
 
@@ -16,7 +15,7 @@ use Modules\Payment\Enums\PaymentTransactionType;
  * và ủy quyền tạo phiếu thu `confirmed` cho `PaymentService`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - collectFullPayment(Order $order, string $method, float $amount, ?int $userId = null): void.
+ * - collectFullPayment(int $orderId, ?int $customerId, string $method, float $amount, ?int $userId = null): void.
  * =====================================================================
  */
 class PaymentOrderWorkflowService implements OrderPaymentWorkflowContract
@@ -30,11 +29,11 @@ class PaymentOrderWorkflowService implements OrderPaymentWorkflowContract
      * CHỨC NĂNG: Tạo phiếu thu đã xác nhận cho số tiền còn lại của đơn hàng.
      * =====================================================================
      */
-    public function collectFullPayment(Order $order, string $method, float $amount, ?int $userId = null): void
+    public function collectFullPayment(int $orderId, ?int $customerId, string $method, float $amount, ?int $userId = null): void
     {
         $this->paymentService->create([
-            'order_id'         => (int) $order->id,
-            'customer_id'      => $order->customer_id ? (int) $order->customer_id : null,
+            'order_id'         => $orderId,
+            'customer_id'      => $customerId,
             'transaction_type' => PaymentTransactionType::Payment->value,
             'method'           => $method,
             'amount'           => $amount,

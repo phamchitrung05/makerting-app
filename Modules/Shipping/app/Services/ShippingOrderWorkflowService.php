@@ -22,8 +22,9 @@ use Modules\Shipping\Models\Shipment;
  * hoàn toàn thông qua Contract 1 chiều, không import trực tiếp Model/Service của `Shipping`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - confirmDirectOrderDelivery(Order $order, ?int $userId = null): void.
+ * - confirmDirectOrderDelivery(int $orderId, ?int $userId = null): void.
  * - activeShipmentStatusesByOrderIds(array $orderIds): array<int, list<string>>.
+ * - applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder.
  * =====================================================================
  */
 class ShippingOrderWorkflowService implements OrderDeliveryWorkflowContract
@@ -37,8 +38,11 @@ class ShippingOrderWorkflowService implements OrderDeliveryWorkflowContract
      * CHỨC NĂNG: Chốt giao hàng cho đơn lấy 1 lần (`direct_order`).
      * =====================================================================
      */
-    public function confirmDirectOrderDelivery(Order $order, ?int $userId = null): void
+    public function confirmDirectOrderDelivery(int $orderId, ?int $userId = null): void
     {
+        /** @var Order $order */
+        $order = Order::query()->with('items')->findOrFail($orderId);
+
         $activeShipments = Shipment::query()
             ->where('order_id', $order->id)
             ->lockForUpdate()

@@ -4,8 +4,7 @@ namespace Modules\Payment\Services;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Modules\Core\Contracts\ShipmentReadContract;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Models\Order;
@@ -204,16 +203,11 @@ class PaymentLookupService
      */
     public function lookupShipmentMap(array $shipmentIds): array
     {
-        $ids = array_values(array_unique(array_filter(array_map('intval', $shipmentIds), fn (int $id) => $id > 0)));
-        if ($ids === [] || ! Schema::hasTable('shipments')) {
+        if ($shipmentIds === [] || ! app()->bound(ShipmentReadContract::class)) {
             return [];
         }
 
-        return DB::table('shipments')
-            ->whereIn('id', $ids)
-            ->pluck('shipment_code', 'id')
-            ->mapWithKeys(fn ($code, $id) => [(int) $id => (string) $code])
-            ->all();
+        return app(ShipmentReadContract::class)->codesByIds($shipmentIds);
     }
 
     /**
@@ -275,27 +269,10 @@ class PaymentLookupService
      */
     public function lookupShipments(?int $orderId = null, ?int $customerId = null): Collection
     {
-        if (! Schema::hasTable('shipments')) {
+        if (! app()->bound(ShipmentReadContract::class)) {
             return collect();
         }
 
-        $query = DB::table('shipments')
-            ->select(['id', 'shipment_code', 'order_id', 'customer_id', 'status', 'shipping_fee', 'tracking_code', 'created_at'])
-            ->whereNull('deleted_at');
-
-        if ($orderId !== null) {
-            $query->where(function ($q) use ($orderId): void {
-                $q->where('order_id', $orderId);
-                if (Schema::hasTable('shipment_items')) {
-                    $q->orWhereIn('id', function ($sub) use ($orderId): void {
-                        $sub->select('shipment_id')->from('shipment_items')->where('order_id', $orderId);
-                    });
-                }
-            });
-        } elseif ($customerId !== null) {
-            $query->where('customer_id', $customerId);
-        }
-
-        return $query->orderByDesc('id')->limit(30)->get();
+        return collect(app(ShipmentReadContract::class)->listSummariesForPayment($orderId, $customerId, 30));
     }
 }

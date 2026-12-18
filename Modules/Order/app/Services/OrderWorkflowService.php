@@ -72,7 +72,13 @@ class OrderWorkflowService
             if (interface_exists(OrderPaymentWorkflowContract::class) && app()->bound(OrderPaymentWorkflowContract::class)) {
                 /** @var OrderPaymentWorkflowContract $paymentWorkflow */
                 $paymentWorkflow = app(OrderPaymentWorkflowContract::class);
-                $paymentWorkflow->collectFullPayment($locked, $method, $remaining, $userId);
+                $paymentWorkflow->collectFullPayment(
+                    (int) $locked->id,
+                    $locked->customer_id ? (int) $locked->customer_id : null,
+                    $method,
+                    $remaining,
+                    $userId,
+                );
             } else {
                 $locked->update([
                     'paid_amount'    => (float) $locked->total_amount,
@@ -123,7 +129,7 @@ class OrderWorkflowService
             if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
                 /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
                 $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
-                $deliveryWorkflow->confirmDirectOrderDelivery($locked, $userId);
+                $deliveryWorkflow->confirmDirectOrderDelivery((int) $locked->id, $userId);
             }
 
             $fresh = $locked->fresh($this->orderService->detailRelations());

@@ -3,7 +3,6 @@
 namespace Modules\Order\Contracts;
 
 use Illuminate\Database\Eloquent\Builder;
-use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -11,16 +10,18 @@ use Modules\Order\Models\Order;
  * =====================================================================
  *
  * Giúp `Modules/Order` (Tầng 2) không phụ thuộc ngược vào `Modules/Payment`
- * (Tầng 3). Khi `Order` có giao dịch trong sổ thu chi, `OrderService` có thể
- * kiểm tra & tái đồng bộ `paid_amount` + `payment_status` từ `Payment` sau khi
- * thay đổi tổng tiền đơn hàng (`discount_amount`, `shipping_fee`, `items`).
+ * (Tầng 3) và không truyền Eloquent Model qua ranh giới Contract. Khi `Order`
+ * có giao dịch trong sổ thu chi, `OrderService` kiểm tra & tái đồng bộ
+ * `paid_amount` + `payment_status` từ `Payment` thông qua `$orderId`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - hasPaymentsForOrder(int $orderId): kiểm tra đơn đã phát sinh phiếu thu/chi chưa.
- * - syncOrderPaymentSummary(Order $order): đồng bộ lại `paid_amount` & `payment_status`.
+ * - syncOrderPaymentSummaryById(int $orderId): đồng bộ lại `paid_amount` & `payment_status`.
+ * - paymentSummariesByOrderIds(array $orderIds): nạp batch tóm tắt thanh toán.
+ * - applyPaymentStatusFilter(Builder $query, string $paymentStatus): áp bộ lọc `payment_status`.
  *
  * INPUT/OUTPUT CỦA INTERFACE (tổng thể):
- * - INPUT : ID đơn hàng hoặc instance `Order`.
+ * - INPUT : ID đơn hàng nguyên thủy hoặc danh sách ID.
  * - OUTPUT: Trạng thái sử dụng sổ thanh toán và kết quả đồng bộ công nợ.
  * =====================================================================
  */
@@ -40,15 +41,15 @@ interface PaymentLedgerGuardContract
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Tính lại `paid_amount` và `payment_status` cho `Order` theo sổ thanh toán.
+     * CHỨC NĂNG: Tính lại `paid_amount` và `payment_status` cho `Order` theo sổ thanh toán bằng `$orderId`.
      * =====================================================================
      *
-     * INPUT: Order $order.
-     * OUTPUT: Order (đã cập nhật và làm mới dữ liệu).
+     * INPUT: int $orderId.
+     * OUTPUT: void.
      * SIDE EFFECT: Cập nhật `orders.paid_amount` và `orders.payment_status`.
      * =====================================================================
      */
-    public function syncOrderPaymentSummary(Order $order): Order;
+    public function syncOrderPaymentSummaryById(int $orderId): void;
 
     /**
      * CHỨC NĂNG: Nạp batch tóm tắt thanh toán từ sổ `payments` theo danh sách `order_id`.
@@ -60,9 +61,6 @@ interface PaymentLedgerGuardContract
 
     /**
      * CHỨC NĂNG: Áp bộ lọc `payment_status` đọc trực tiếp từ module Payment (fallback `orders` nếu chưa có phiếu thu).
-     *
-     * @param  Builder<Order>  $query
-     * @return Builder<Order>
      */
     public function applyPaymentStatusFilter(Builder $query, string $paymentStatus): Builder;
 }

@@ -1,7 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Modules\Order\Http\Controllers\OrderController;
+use Modules\Order\Http\Controllers\OrderPrintController;
 
 /*
  * =====================================================================
@@ -13,6 +13,6 @@ use Modules\Order\Http\Controllers\OrderController;
  * =====================================================================
  */
 
-Route::get('orders/{order}/print', [OrderController::class, 'showPrintPage'])
+Route::get('orders/{order}/print', [OrderPrintController::class, 'showPrintPage'])
     ->middleware('signed:relative')
     ->name('order.orders.print.page');

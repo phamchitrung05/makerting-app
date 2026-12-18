@@ -43,6 +43,7 @@ Request HTTP
 | **`Http/Resources/`** | Biến đổi Model/DTO sang JSON cho Frontend | `toArray(Request $request)` định dạng payload ổn định cho Vue/Pinia | Query phụ nặng gây N+1 hoặc mutate DB | `<Domain>Resource.php` *(vd: `VisualStyleResource.php`, `WritingProfileResource.php`)* |
 | **`Http/Middleware/`** | Lọc request theo chiều ngang | Xác thực chữ ký webhook, kiểm tra trạng thái tài khoản/module | Nghiệp vụ đặc thù của 1 endpoint đơn lẻ | `<MụcĐích>Middleware.php` |
 | **`Http/Responses/`** | Khuôn dạng JSON trả về toàn hệ thống | Chỉ đặt ở `Modules/Core` (`BaseResponse::success`, `error`, `dataTable`) | Nhân bản class response ở các module khác | `BaseResponse.php` (duy nhất ở `Core`) |
+| **`Tables/`** | Khai báo schema bộ lọc động cho bảng danh sách (`CoreTableToolbar` / `TableSchemaRegistry`) | Implement `TableSchemaContract`, định nghĩa danh sách filter, toán tử và `applyFilters()` qua `TableFilterApplier` | Chứa logic CRUD hoặc ghi DB | `<Domain>TableSchemaProvider.php` *(vd: `OrderTableSchemaProvider.php`, `ProductTableSchemaProvider.php`)* |
 
 ---
 
@@ -92,6 +93,7 @@ Request HTTP
 | **`Ai/Skills/`** | Kiến thức / hướng dẫn chuyên môn gắn cho Agent | Các module có Agent nghiệp vụ | `<ChuyênMôn>Skill.php` *(vd: `VietnameseVoiceCraftSkill.php`, `SalesConsultationSkill.php`)* |
 | **`Ai/Rules/`** | Quy tắc & chỉ dẫn hành vi động (Policy/Rule Instructions) tiêm vào prompt theo ngữ cảnh | Các module có Agent tương tác (`OmniInbox`...) | `<MụcĐích>Rule.php` *(implement `AgentRuleContract`, vd: `SalesPolicyRule.php`, `GroupChatBehaviorRule.php`, `ReplyQuoteRule.php`)* và `AgentRuleAssembler.php` |
 | **`Ai/Entities/`** | Khai báo nguồn dữ liệu chỉ đọc (whitelist fields, filters, includes, sorts) cho Universal Data Query Tool (`studio.query_data`) | Các module cung cấp dữ liệu tra cứu cho AI (`Product`, `Order`, `Customer`, `Media`, `VisualStyle`, `WritingStyle`...) | `<Domain>QueryEntity.php` *(implement `QueryableEntityContract`, vd: `ProductQueryEntity.php`, `OrderQueryEntity.php`, `CustomerQueryEntity.php`)* |
+| **`Ai/Reports/`** | Khai báo chỉ số tổng hợp điều hành (KPI/metrics) cho `ExecutiveSummaryTool` (`studio.executive_summary`) | Các module nghiệp vụ thương mại & vận hành (`Customer`, `Inventory`, `Order`, `CustomerStock`, `Shipping`, `Payment`...) | `<Domain>ReportMetricProvider.php` *(implement `ReportMetricProviderContract`, vd: `OrderReportMetricProvider.php`, `PaymentReportMetricProvider.php`)* |
 | **`Ai/Tools/`** | Công cụ (Function Calling) để AI Agent thực hiện hành động/ghi dữ liệu hoặc tra cứu chuyên biệt | Các module cung cấp tool cho AI (`AiAgentStudio`, `Media`, `OmniInbox`...) | `<HànhĐộng><ĐốiTượng>Tool.php` *(vd: `QuerySystemDataTool.php`, `GenerateDirectAiImageTool.php`, `ReplyQuoteTool.php`)* |
 | **`Agents/` & `Tools/`** | Bộ máy lõi thực thi Agent động & wrapper phân quyền SDK | Chỉ đặt trong **`Modules/AiAgentStudio`** | `DynamicStudioAgent.php`, `AuthorizedSdkToolWrapper.php` |
 | **`Support/`** | Helper thuần nội bộ cho Service/Model cùng module | Không chứa side effect DB/HTTP chéo module | `<Domain><Loại>Helper.php` *(vd: `MediaMetadataHelper.php`)* |

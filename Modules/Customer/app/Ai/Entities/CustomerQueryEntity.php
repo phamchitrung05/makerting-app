@@ -5,8 +5,8 @@ namespace Modules\Customer\Ai\Entities;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
+use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Models\Customer;
-use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -145,14 +145,12 @@ class CustomerQueryEntity implements QueryableEntityContract
     public function executeQuery(QueryEntityRequestDto $request): array
     {
         $query = Customer::query();
+        $orderSummary = app()->bound(CustomerOrderSummaryContract::class)
+            ? app(CustomerOrderSummaryContract::class)
+            : null;
 
-        if (class_exists(Order::class)) {
-            if ($request->hasInclude('orders')) {
-                $query->with(['orders' => static fn ($q) => $q->latest('id')->limit(20)]);
-            }
-            if (in_array('orders_count', $request->fields, true)) {
-                $query->withCount('orders');
-            }
+        if ($orderSummary !== null && in_array('orders_count', $request->fields, true)) {
+            $orderSummary->applyListMetrics($query);
         }
 
         $activeFilter = $request->filter('is_active', true);
@@ -180,10 +178,16 @@ class CustomerQueryEntity implements QueryableEntityContract
 
         $this->applySort($query, $request->sort);
 
-        return $query
+        $customers = $query
             ->limit(max(1, $request->limit))
-            ->get()
-            ->map(fn (Customer $customer): array => $this->mapRow($customer, $request))
+            ->get();
+
+        $ordersByCustomer = ($orderSummary !== null && $request->hasInclude('orders'))
+            ? $orderSummary->recentOrdersByCustomers($customers->pluck('id')->all(), 20)
+            : [];
+
+        return $customers
+            ->map(fn (Customer $customer): array => $this->mapRow($customer, $request, $ordersByCustomer[(int) $customer->id] ?? []))
             ->values()
             ->all();
     }
@@ -207,11 +211,13 @@ class CustomerQueryEntity implements QueryableEntityContract
 
     /**
      * CHỨC NĂNG: Ánh xạ bản ghi `Customer` sang mảng kết quả chỉ gồm các cột trong `$request->fields`.
-     * INPUT: Customer $customer, QueryEntityRequestDto $request. OUTPUT: array<string, mixed>.
+     * INPUT: Customer $customer, QueryEntityRequestDto $request, list<array<string, mixed>> $recentOrders.
+     * OUTPUT: array<string, mixed>.
      *
+     * @param  list<array<string, mixed>>  $recentOrders
      * @return array<string, mixed>
      */
-    protected function mapRow(Customer $customer, QueryEntityRequestDto $request): array
+    protected function mapRow(Customer $customer, QueryEntityRequestDto $request, array $recentOrders = []): array
     {
         $fields = array_flip($request->fields);
         $all = [
@@ -234,18 +240,7 @@ class CustomerQueryEntity implements QueryableEntityContract
         }
 
         if ($request->hasInclude('orders')) {
-            $orders = $customer->relationLoaded('orders') ? $customer->orders : collect();
-            $row['orders'] = $orders->map(static fn (Order $order): array => [
-                'id'             => (int) $order->id,
-                'order_code'     => $order->order_code,
-                'status'         => $order->statusEnum()->value,
-                'status_label'   => $order->statusEnum()->label(),
-                'payment_status' => $order->paymentStatusEnum()->value,
-                'payment_label'  => $order->paymentStatusEnum()->label(),
-                'total_amount'   => (float) $order->total_amount,
-                'paid_amount'    => (float) $order->paid_amount,
-                'created_at'     => $order->created_at?->toIso8601String(),
-            ])->values()->all();
+            $row['orders'] = $recentOrders;
         }
 
         return $row;

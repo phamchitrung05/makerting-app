@@ -6,14 +6,13 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Http\Requests\StoreCustomerRequest;
 use Modules\Customer\Http\Requests\UpdateCustomerRequest;
 use Modules\Customer\Http\Resources\CustomerResource;
 use Modules\Customer\Models\Customer;
 use Modules\Customer\Services\CustomerService;
 use Modules\Customer\Tables\CustomerTableSchemaProvider;
-use Modules\Order\Enums\OrderStatus;
-use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -71,12 +70,7 @@ class CustomerController extends Controller
             ->with('avatarUsage.mediaAsset.media')
             ->search($request->string('search')->toString());
 
-        if (class_exists(Order::class)) {
-            $query->withCount('orders')
-                ->withSum(['orders as total_spent' => static function ($q): void {
-                    $q->where('status', '!=', OrderStatus::Cancelled->value);
-                }], 'total_amount');
-        }
+        $this->resolveOrderSummary()?->applyListMetrics($query);
 
         (new CustomerTableSchemaProvider())->applyFilters($query, $request);
 
@@ -129,14 +123,12 @@ class CustomerController extends Controller
     {
         $customer->loadMissing('avatarUsage.mediaAsset.media');
 
-        if (class_exists(Order::class)) {
-            $customer->loadCount('orders');
-            $customer->loadSum(['orders as total_spent' => static function ($q): void {
-                $q->where('status', '!=', OrderStatus::Cancelled->value);
-            }], 'total_amount');
-            $customer->load(['orders' => static function ($q): void {
-                $q->with('items')->latest('id')->limit(50);
-            }]);
+        $orderSummary = $this->resolveOrderSummary();
+        if ($orderSummary !== null) {
+            $metrics = $orderSummary->summaryForCustomer((int) $customer->id);
+            $customer->setAttribute('orders_count', $metrics['orders_count']);
+            $customer->setAttribute('total_spent', $metrics['total_spent']);
+            $customer->setAttribute('recent_orders_payload', $orderSummary->recentOrdersForCustomer((int) $customer->id, 50));
         }
 
         return BaseResponse::success(
@@ -180,5 +172,20 @@ class CustomerController extends Controller
         $this->customerService->delete($customer);
 
         return BaseResponse::noContent();
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy contract tổng hợp đơn hàng nếu module Order đã đăng ký.
+     * =====================================================================
+     *
+     * INPUT: không. OUTPUT: ?CustomerOrderSummaryContract.
+     * =====================================================================
+     */
+    private function resolveOrderSummary(): ?CustomerOrderSummaryContract
+    {
+        return app()->bound(CustomerOrderSummaryContract::class)
+            ? app(CustomerOrderSummaryContract::class)
+            : null;
     }
 }

@@ -3,12 +3,14 @@
 namespace Modules\Shipping\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\ShipmentReadContract;
 use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
 use Modules\Shipping\Register\RegisterAiStudio;
 use Modules\Shipping\Register\RegisterCore;
 use Modules\Shipping\Register\RegisterMedia;
 use Modules\Shipping\Services\ShipmentItemResolver;
+use Modules\Shipping\Services\ShipmentReadService;
 use Modules\Shipping\Services\ShipmentSnapshotResolver;
 use Modules\Shipping\Services\ShippingDirectoryService;
 use Modules\Shipping\Services\ShippingGuardService;
@@ -73,6 +75,8 @@ class ShippingServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(ShipmentItemResolver::class);
+        $this->app->singleton(ShipmentReadService::class);
+        $this->app->singleton(ShipmentReadContract::class, ShipmentReadService::class);
         $this->app->singleton(ShippingDirectoryService::class);
         $this->app->singleton(ShipmentSnapshotResolver::class);
         $this->app->singleton(ShippingLookupService::class);

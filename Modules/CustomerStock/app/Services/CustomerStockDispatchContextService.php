@@ -2,12 +2,11 @@
 
 namespace Modules\CustomerStock\Services;
 
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Modules\Core\Contracts\PaymentReadContract;
+use Modules\Core\Contracts\ShipmentReadContract;
 use Modules\CustomerStock\Enums\CustomerStockStatus;
 use Modules\CustomerStock\Models\CustomerStock;
+use Modules\Identity\Models\User;
 use Modules\Order\Services\OrderPricingService;
 
 /**
@@ -15,9 +14,9 @@ use Modules\Order\Services\OrderPricingService;
  * CHỨC NĂNG FILE: Service tổng hợp ngữ cảnh & lịch sử phiếu xuất/thu cho dialog Xuất hàng ký gửi.
  * =====================================================================
  *
- * Tách logic tổng hợp chéo bảng (`shipments`, `shipment_items`, `payments`, `users`)
- * khỏi `CustomerStockService` để đảm bảo mỗi Service < 450 dòng và đọc dữ liệu
- * an toàn qua `DB::table` mà không tạo phụ thuộc import ngược lên Shipping/Payment.
+ * Tách logic tổng hợp ngữ cảnh xuất kho khỏi `CustomerStockService` và đọc
+ * dữ liệu vận chuyển / thanh toán thông qua `ShipmentReadContract`,
+ * `PaymentReadContract` ở `Core` để không truy vấn `DB::table` xuyên module.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - dispatchContext(CustomerStock $stock): tổng hợp khách hàng, đơn nguồn, tồn từng lô, KPI và lịch sử đợt xuất.
@@ -169,7 +168,11 @@ class CustomerStockDispatchContextService
      */
     private function resolveDispatchReceipts(?int $orderId, array $stockItems): array
     {
-        if (! Schema::hasTable('shipments') || ! Schema::hasTable('shipment_items')) {
+        $shipmentReader = app()->bound(ShipmentReadContract::class)
+            ? app(ShipmentReadContract::class)
+            : null;
+
+        if ($shipmentReader === null) {
             return [];
         }
 
@@ -193,93 +196,51 @@ class CustomerStockDispatchContextService
             return [];
         }
 
-        $shipments = DB::table('shipments')
-            ->whereNull('deleted_at')
-            ->where('status', '!=', 'cancelled')
-            ->where(function ($query) use ($orderId, $stockIds): void {
-                if ($orderId !== null) {
-                    $query->where('order_id', $orderId);
-                }
-                if ($stockIds !== []) {
-                    $method = $orderId !== null ? 'orWhereIn' : 'whereIn';
-                    $query->{$method}('id', function ($sub) use ($stockIds): void {
-                        $sub->select('shipment_id')
-                            ->from('shipment_items')
-                            ->whereIn('customer_stock_id', $stockIds);
-                    });
-                }
-            })
-            ->orderBy('id')
-            ->get([
-                'id',
-                'shipment_code',
-                'order_id',
-                'shipping_method',
-                'carrier_name',
-                'tracking_code',
-                'shipping_fee',
-                'status',
-                'dispatched_at',
-                'created_by',
-                'created_at',
-            ]);
-
-        if ($shipments->isEmpty()) {
+        $shipments = $shipmentReader->listDispatchesWithItems($orderId, $stockIds);
+        if ($shipments === []) {
             return [];
         }
 
-        $shipmentIds = $shipments->pluck('id')->map(fn ($id): int => (int) $id)->all();
-
-        $rawItems = DB::table('shipment_items')
-            ->whereIn('shipment_id', $shipmentIds)
-            ->orderBy('id')
-            ->get([
-                'id',
-                'shipment_id',
-                'customer_stock_id',
-                'order_item_id',
-                'product_name',
-                'variant_name',
-                'sku',
-                'unit',
-                'quantity',
-            ])
-            ->groupBy('shipment_id');
-
-        $paymentsByShipment = $this->loadPaymentsByShipment($shipmentIds);
+        $shipmentIds = array_values(array_map(static fn (array $s): int => (int) $s['id'], $shipments));
+        $paymentReader = app()->bound(PaymentReadContract::class)
+            ? app(PaymentReadContract::class)
+            : null;
+        $paymentsByShipment = $paymentReader !== null
+            ? $paymentReader->latestByShipmentIds($shipmentIds)
+            : [];
         $userNames = $this->resolveActorNames($shipments, $paymentsByShipment);
 
         $rows = [];
         foreach ($shipments as $index => $shipment) {
-            $sid = (int) $shipment->id;
-            $shipItems = $rawItems->get($sid, collect());
-            $payment = $paymentsByShipment->get($sid)?->first();
+            $sid = (int) $shipment['id'];
+            $shipItems = is_array($shipment['items'] ?? null) ? $shipment['items'] : [];
+            $payment = $paymentsByShipment[$sid] ?? null;
             $mapped = $this->mapShipmentLineItems($shipItems, $byStockId, $byOrderItemId);
 
-            $shippingFee = round(max(0.0, (float) $shipment->shipping_fee), 2);
+            $shippingFee = round(max(0.0, (float) ($shipment['shipping_fee'] ?? 0)), 2);
             $computedTotal = round($mapped['product_amount'] + $mapped['service_fee'] + $shippingFee, 2);
-            $amount = $payment ? round((float) $payment->amount, 2) : $computedTotal;
+            $amount = $payment !== null ? round((float) ($payment['amount'] ?? 0), 2) : $computedTotal;
 
-            $isConfirmed = $payment !== null && (string) $payment->status === 'confirmed';
-            $collectorId = $isConfirmed ? ($payment->confirmed_by ?? $payment->created_by) : null;
-            $rawCollectedAt = $isConfirmed ? ($payment->paid_at ?? $payment->created_at) : null;
-            $rawDispatchedAt = $shipment->dispatched_at ?? $shipment->created_at;
+            $isConfirmed = $payment !== null && (string) ($payment['status'] ?? '') === 'confirmed';
+            $collectorId = $isConfirmed ? ($payment['confirmed_by'] ?? $payment['created_by'] ?? null) : null;
+            $collectedAt = $isConfirmed ? ($payment['paid_at'] ?? $payment['created_at'] ?? null) : null;
+            $dispatchedAt = $shipment['dispatched_at'] ?? $shipment['created_at'] ?? null;
 
             $rows[] = [
                 'stt'               => $index + 1,
                 'shipment_id'       => $sid,
-                'shipment_code'     => (string) $shipment->shipment_code,
-                'shipment_status'   => (string) $shipment->status,
-                'payment_id'        => $payment ? (int) $payment->id : null,
-                'payment_code'      => $payment ? (string) $payment->payment_code : null,
-                'payment_status'    => $payment ? (string) $payment->status : 'unpaid',
-                'payment_method'    => $payment ? (string) $payment->method : null,
+                'shipment_code'     => (string) ($shipment['shipment_code'] ?? ''),
+                'shipment_status'   => (string) ($shipment['status'] ?? ''),
+                'payment_id'        => $payment !== null ? (int) $payment['id'] : null,
+                'payment_code'      => $payment !== null ? (string) ($payment['payment_code'] ?? '') : null,
+                'payment_status'    => $payment !== null ? (string) ($payment['status'] ?? 'unpaid') : 'unpaid',
+                'payment_method'    => $payment !== null ? ($payment['method'] ?? null) : null,
                 'product_summary'   => $mapped['product_summary'],
                 'sku_summary'       => $mapped['sku_summary'],
                 'total_quantity'    => $mapped['total_quantity'],
-                'dispatched_at'     => $rawDispatchedAt ? Carbon::parse((string) $rawDispatchedAt)->toIso8601String() : null,
-                'dispatcher_name'   => $shipment->created_by ? ($userNames[(int) $shipment->created_by] ?? null) : null,
-                'collected_at'      => $rawCollectedAt ? Carbon::parse((string) $rawCollectedAt)->toIso8601String() : null,
+                'dispatched_at'     => $dispatchedAt,
+                'dispatcher_name'   => ! empty($shipment['created_by']) ? ($userNames[(int) $shipment['created_by']] ?? null) : null,
+                'collected_at'      => $collectedAt,
                 'collector_name'    => $collectorId ? ($userNames[(int) $collectorId] ?? null) : null,
                 'product_amount'    => $mapped['product_amount'],
                 'service_fee'       => $mapped['service_fee'],
@@ -296,65 +257,37 @@ class CustomerStockDispatchContextService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Nạp phiếu thu còn hiệu lực theo danh sách `shipment_id`.
-     * =====================================================================
-     *
-     * INPUT: array<int, int> $shipmentIds.
-     * OUTPUT: Collection<int, Collection<int, object>>.
-     * SIDE EFFECT: Chỉ đọc bảng `payments`.
-     * =====================================================================
-     */
-    private function loadPaymentsByShipment(array $shipmentIds): Collection
-    {
-        if (! Schema::hasTable('payments')) {
-            return collect();
-        }
-
-        return DB::table('payments')
-            ->whereIn('shipment_id', $shipmentIds)
-            ->whereNull('deleted_at')
-            ->orderByDesc('id')
-            ->get([
-                'id',
-                'payment_code',
-                'shipment_id',
-                'method',
-                'amount',
-                'status',
-                'paid_at',
-                'created_by',
-                'confirmed_by',
-                'created_at',
-            ])
-            ->groupBy('shipment_id');
-    }
-
-    /**
-     * =====================================================================
      * CHỨC NĂNG: Tra cứu tên người xuất/người thu một lượt để tránh N+1.
      * =====================================================================
      *
-     * INPUT: Collection $shipments, Collection $paymentsByShipment.
+     * INPUT: list<array<string, mixed>> $shipments, array<int, array<string, mixed>> $paymentsByShipment.
      * OUTPUT: array<int, string>.
-     * SIDE EFFECT: Chỉ đọc bảng `users`.
+     * SIDE EFFECT: Chỉ đọc bảng `users` qua model `Identity\Models\User`.
      * =====================================================================
      */
-    private function resolveActorNames(Collection $shipments, Collection $paymentsByShipment): array
+    private function resolveActorNames(array $shipments, array $paymentsByShipment): array
     {
-        $userIds = $shipments->pluck('created_by')
-            ->merge($paymentsByShipment->flatten(1)->pluck('created_by'))
-            ->merge($paymentsByShipment->flatten(1)->pluck('confirmed_by'))
-            ->filter()
-            ->map(fn ($id): int => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        $userIds = [];
+        foreach ($shipments as $shipment) {
+            if (! empty($shipment['created_by'])) {
+                $userIds[] = (int) $shipment['created_by'];
+            }
+        }
+        foreach ($paymentsByShipment as $payment) {
+            if (! empty($payment['created_by'])) {
+                $userIds[] = (int) $payment['created_by'];
+            }
+            if (! empty($payment['confirmed_by'])) {
+                $userIds[] = (int) $payment['confirmed_by'];
+            }
+        }
 
-        if ($userIds === [] || ! Schema::hasTable('users')) {
+        $userIds = array_values(array_unique(array_filter($userIds, static fn (int $id): bool => $id > 0)));
+        if ($userIds === []) {
             return [];
         }
 
-        return DB::table('users')->whereIn('id', $userIds)->pluck('name', 'id')->all();
+        return User::query()->whereIn('id', $userIds)->pluck('name', 'id')->all();
     }
 
     /**
@@ -362,24 +295,28 @@ class CustomerStockDispatchContextService
      * CHỨC NĂNG: Quy đổi các dòng hàng trong một phiếu giao sang tiền sản phẩm, tiền dịch vụ và mô tả gọn.
      * =====================================================================
      *
-     * INPUT: Collection $shipItems, array $byStockId, array $byOrderItemId.
+     * INPUT: list<array<string, mixed>> $shipItems, array $byStockId, array $byOrderItemId.
      * OUTPUT: array{items: list<array>, total_quantity: int, product_amount: float, service_fee: float, product_summary: string, sku_summary: string}.
      * SIDE EFFECT: Không có.
      * =====================================================================
      */
-    private function mapShipmentLineItems(Collection $shipItems, array $byStockId, array $byOrderItemId): array
+    private function mapShipmentLineItems(array $shipItems, array $byStockId, array $byOrderItemId): array
     {
         $productAmount = 0.0;
         $serviceFee = 0.0;
         $totalQty = 0;
         $lineItems = [];
+        $skus = [];
 
         foreach ($shipItems as $item) {
-            $qty = max(0, (int) $item->quantity);
+            $qty = max(0, (int) ($item['quantity'] ?? 0));
             $totalQty += $qty;
 
-            $meta = ($item->customer_stock_id ? ($byStockId[(int) $item->customer_stock_id] ?? null) : null)
-                ?? ($item->order_item_id ? ($byOrderItemId[(int) $item->order_item_id] ?? null) : null);
+            $stockId = ! empty($item['customer_stock_id']) ? (int) $item['customer_stock_id'] : null;
+            $orderItemId = ! empty($item['order_item_id']) ? (int) $item['order_item_id'] : null;
+
+            $meta = ($stockId ? ($byStockId[$stockId] ?? null) : null)
+                ?? ($orderItemId ? ($byOrderItemId[$orderItemId] ?? null) : null);
 
             $unitPrice = max(0.0, (float) ($meta['unit_price'] ?? 0));
             $feePerUnit = max(0.0, (float) ($meta['service_fee_per_unit'] ?? 0));
@@ -387,11 +324,15 @@ class CustomerStockDispatchContextService
             $productAmount += $qty * $unitPrice;
             $serviceFee += $qty * $feePerUnit;
 
+            if (! empty($item['sku'])) {
+                $skus[] = (string) $item['sku'];
+            }
+
             $lineItems[] = [
-                'product_name' => (string) $item->product_name,
-                'variant_name' => $item->variant_name,
-                'sku'          => $item->sku,
-                'unit'         => (string) ($item->unit ?: 'cái'),
+                'product_name' => (string) ($item['product_name'] ?? ''),
+                'variant_name' => $item['variant_name'] ?? null,
+                'sku'          => $item['sku'] ?? null,
+                'unit'         => (string) (! empty($item['unit']) ? $item['unit'] : 'cái'),
                 'quantity'     => $qty,
                 'unit_price'   => $unitPrice,
             ];
@@ -399,6 +340,7 @@ class CustomerStockDispatchContextService
 
         $firstItem = $lineItems[0] ?? null;
         $extraCount = max(0, count($lineItems) - 1);
+        $uniqueSkus = array_values(array_unique($skus));
 
         return [
             'items'           => $lineItems,
@@ -408,7 +350,7 @@ class CustomerStockDispatchContextService
             'product_summary' => $firstItem
                 ? trim((string) $firstItem['product_name']) . ($extraCount > 0 ? " (+{$extraCount} SP)" : '')
                 : '—',
-            'sku_summary'     => $shipItems->pluck('sku')->filter()->unique()->implode(', ') ?: '—',
+            'sku_summary'     => $uniqueSkus !== [] ? implode(', ', $uniqueSkus) : '—',
         ];
     }
 

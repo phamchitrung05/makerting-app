@@ -3,9 +3,13 @@
 namespace Modules\Order\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Customer\Contracts\CustomerOrderSummaryContract;
+use Modules\Customer\Models\Customer;
+use Modules\Order\Models\Order;
 use Modules\Order\Register\RegisterAiStudio;
 use Modules\Order\Register\RegisterCore;
 use Modules\Order\Register\RegisterMedia;
+use Modules\Order\Services\OrderCustomerSummaryService;
 use Modules\Order\Services\OrderService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -44,11 +48,16 @@ class OrderServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(OrderService::class);
+        $this->app->singleton(CustomerOrderSummaryContract::class, OrderCustomerSummaryService::class);
     }
 
     public function boot(): void
     {
         parent::boot();
+
+        Customer::resolveRelationUsing('orders', static function (Customer $customer) {
+            return $customer->hasMany(Order::class, 'customer_id')->latest('id');
+        });
 
         foreach ($this->registrars as $registrarClass) {
             /** @var ModuleRegistrarContract $registrar */

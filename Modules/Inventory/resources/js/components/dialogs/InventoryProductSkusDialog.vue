@@ -29,6 +29,7 @@ import {
   formatInventoryNumber,
 } from '../../data/inventoryStaticData'
 import { useInventoryStore } from '../../stores/inventory'
+import InventoryProductSummaryHeader from '../InventoryProductSummaryHeader.vue'
 import InventoryActionDialog from './InventoryActionDialog.vue'
 import InventoryMovementsDialog from './InventoryMovementsDialog.vue'
 import InventoryReservationsDialog from './InventoryReservationsDialog.vue'
@@ -244,127 +245,10 @@ onBeforeUnmount(() => {
 
       <VCardText v-else-if="productInfo">
         <!-- Hàng 1: Thông tin sản phẩm + 4 KPI -->
-        <VRow class="mb-6">
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <VCard class="h-100">
-              <VCardItem>
-                <template #prepend>
-                  <VAvatar
-                    color="primary"
-                    variant="tonal"
-                    rounded
-                    size="34"
-                  >
-                    <VIcon
-                      icon="tabler-building-store"
-                      size="18"
-                    />
-                  </VAvatar>
-                </template>
-                <template #title>
-                  Thông tin sản phẩm
-                </template>
-              </VCardItem>
-
-              <VCardText class="d-flex gap-4 align-start pt-0">
-                <VAvatar
-                  rounded
-                  size="92"
-                  color="secondary"
-                  variant="tonal"
-                  class="flex-shrink-0 border"
-                >
-                  <VImg
-                    v-if="productInfo.thumbnail_url"
-                    :src="productInfo.thumbnail_url"
-                    cover
-                  />
-                  <VIcon
-                    v-else
-                    icon="tabler-package"
-                    size="34"
-                  />
-                </VAvatar>
-
-                <div class="flex-grow-1 min-w-0 d-flex flex-column gap-2 text-body-2">
-                  <div class="d-flex justify-space-between gap-2 pb-2 border-b">
-                    <span class="text-medium-emphasis">Sản phẩm:</span>
-                    <span class="font-weight-medium text-high-emphasis text-truncate text-end">
-                      {{ productInfo.product_name }}
-                    </span>
-                  </div>
-
-                  <div class="d-flex justify-space-between gap-2 pb-2 border-b">
-                    <span class="text-medium-emphasis">Mã SP:</span>
-                    <span class="font-weight-medium text-high-emphasis">
-                      #{{ productInfo.product_id }}{{ productInfo.product_sku ? ` • ${productInfo.product_sku}` : '' }}
-                    </span>
-                  </div>
-
-                  <div class="d-flex justify-space-between gap-2 pb-2 border-b">
-                    <span class="text-medium-emphasis">Danh mục:</span>
-                    <span class="font-weight-medium text-high-emphasis text-truncate">
-                      {{ productInfo.category_label || 'Chưa phân loại' }}
-                    </span>
-                  </div>
-
-                  <div class="d-flex justify-space-between align-center gap-2">
-                    <span class="text-medium-emphasis">Trạng thái:</span>
-                    <VChip
-                      size="small"
-                      :color="productInfo.product_status_color || 'success'"
-                      variant="tonal"
-                      label
-                    >
-                      {{ productInfo.product_status_label || 'Đang bán' }}
-                    </VChip>
-                  </div>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
-
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <VRow>
-              <VCol
-                v-for="kpi in kpiItems"
-                :key="kpi.key"
-                cols="6"
-              >
-                <VCard class="h-100">
-                  <VCardText class="d-flex align-center gap-4">
-                    <VAvatar
-                      :color="kpi.color"
-                      variant="tonal"
-                      size="44"
-                      rounded
-                    >
-                      <VIcon
-                        :icon="kpi.icon"
-                        size="22"
-                      />
-                    </VAvatar>
-
-                    <div>
-                      <div class="text-body-2 text-medium-emphasis">
-                        {{ kpi.label }}
-                      </div>
-                      <div class="text-h5 font-weight-medium mt-1">
-                        {{ kpi.value }}
-                      </div>
-                    </div>
-                  </VCardText>
-                </VCard>
-              </VCol>
-            </VRow>
-          </VCol>
-        </VRow>
+        <InventoryProductSummaryHeader
+          :product-info="productInfo"
+          :kpi-items="kpiItems"
+        />
 
         <!-- Hàng 2: Bộ lọc SKU & Khoảng ngày biến động -->
         <VCard class="mb-6">

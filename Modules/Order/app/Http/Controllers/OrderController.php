@@ -5,8 +5,6 @@ namespace Modules\Order\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\URL;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Http\Requests\StoreOrderRequest;
@@ -14,21 +12,21 @@ use Modules\Order\Http\Requests\UpdateOrderRequest;
 use Modules\Order\Http\Requests\UpdateOrderStatusRequest;
 use Modules\Order\Http\Resources\OrderResource;
 use Modules\Order\Models\Order;
-use Modules\Order\Services\OrderPrintDocumentService;
 use Modules\Order\Services\OrderService;
 use Modules\Order\Tables\OrderTableSchemaProvider;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Controller CRUD & Lookup API cho module Order.
+ * CHỨC NĂNG FILE: Controller CRUD & cập nhật trạng thái API cho module Order.
  * =====================================================================
  *
  * Điều phối HTTP mỏng cho prefix `/api/v1/admin/order/orders`:
  * nhận `FormRequest`, ủy quyền sang `OrderService` và trả `BaseResponse`.
+ * Các endpoint tra cứu và in ấn đã tách sang `OrderLookupController` và
+ * `OrderPrintController`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(OrderService $orderService): tiêm `OrderService`.
- * - options() / lookupShipping() / lookupCustomers() / lookupProducts(): metadata & tra cứu cho form.
  * - index() / store() / show() / update() / updateStatus() / destroy(): CRUD & cập nhật trạng thái đơn.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -64,94 +62,6 @@ class OrderController extends Controller
     public function __construct(
         private readonly OrderService $orderService,
     ) {}
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Trả cấu hình tùy chọn dropdown (trạng thái, thanh toán, loại đơn) cho UI.
-     * =====================================================================
-     *
-     * INPUT: Không có.
-     * OUTPUT: JsonResponse.
-     * SIDE EFFECT: Không có.
-     * EXCEPTION/TRANSACTION: Không có.
-     * =====================================================================
-     */
-    public function options(): JsonResponse
-    {
-        return BaseResponse::success(
-            $this->orderService->options(),
-            'Lấy cấu hình tùy chọn đơn hàng thành công',
-        );
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Tra cứu danh mục phương thức vận chuyển & tài xế cho form Order.
-     * =====================================================================
-     */
-    public function lookupShipping(Request $request): JsonResponse
-    {
-        $methodId = $request->integer('shipping_method_id') ?: null;
-
-        return BaseResponse::success(
-            $this->orderService->lookupShipping($methodId),
-            'Tra cứu danh mục vận chuyển thành công',
-        );
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Tra cứu nhanh khách hàng CRM khi tạo/sửa đơn hàng.
-     * =====================================================================
-     *
-     * INPUT: Request $request (`search`, `limit`, `ids`).
-     * OUTPUT: JsonResponse (`data.items`).
-     * SIDE EFFECT: Chỉ đọc bảng `customers`.
-     * EXCEPTION/TRANSACTION: Không có.
-     * =====================================================================
-     */
-    public function lookupCustomers(Request $request): JsonResponse
-    {
-        $rawIds = $request->query('ids');
-        $ids = is_array($rawIds)
-            ? array_map('intval', $rawIds)
-            : array_filter(array_map('intval', explode(',', (string) ($rawIds ?? ''))));
-
-        $items = $this->orderService->lookupCustomers(
-            $request->string('search')->toString(),
-            (int) $request->integer('limit', 15),
-            $ids,
-        );
-
-        return BaseResponse::success(['items' => $items], 'Tra cứu khách hàng thành công');
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Tra cứu nhanh sản phẩm + biến thể kèm tồn kho SKU.
-     * =====================================================================
-     *
-     * INPUT: Request $request (`search`, `limit`, `ids`).
-     * OUTPUT: JsonResponse (`data.items`).
-     * SIDE EFFECT: Chỉ đọc bảng `products` và `product_variants`.
-     * EXCEPTION/TRANSACTION: Không có.
-     * =====================================================================
-     */
-    public function lookupProducts(Request $request): JsonResponse
-    {
-        $rawIds = $request->query('ids');
-        $ids = is_array($rawIds)
-            ? array_map('intval', $rawIds)
-            : array_filter(array_map('intval', explode(',', (string) ($rawIds ?? ''))));
-
-        $items = $this->orderService->lookupProducts(
-            $request->string('search')->toString(),
-            (int) $request->integer('limit', 15),
-            $ids,
-        );
-
-        return BaseResponse::success(['items' => $items], 'Tra cứu sản phẩm thành công');
-    }
 
     /**
      * =====================================================================
@@ -261,39 +171,6 @@ class OrderController extends Controller
             (new OrderResource($order))->resolve($request),
             'Lấy chi tiết đơn hàng thành công',
         );
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Cấp Signed URL trang in A4 (`/orders/{order}/print`).
-     * =====================================================================
-     */
-    public function printDocument(Order $order): JsonResponse
-    {
-        $printUrl = URL::temporarySignedRoute(
-            'order.orders.print.page',
-            now()->addMinutes(30),
-            ['order' => $order->id],
-            absolute: false,
-        );
-
-        return BaseResponse::success([
-            'order_id'   => (int) $order->id,
-            'order_code' => (string) $order->order_code,
-            'print_url'  => $printUrl,
-        ], 'Tạo trang in đơn hàng thành công');
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Render trực tiếp trang in A4 tại URL `/orders/{order}/print` (đã xác thực chữ ký).
-     * =====================================================================
-     */
-    public function showPrintPage(Order $order, OrderPrintDocumentService $printService): Response
-    {
-        return response($printService->renderOrder($order), 200, [
-            'Content-Type' => 'text/html; charset=UTF-8',
-        ]);
     }
 
     /**

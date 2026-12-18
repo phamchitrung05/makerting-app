@@ -175,7 +175,7 @@ class CommerceAiIntegrationTest extends TestCase
             'carrier_name'    => 'GHN',
             'tracking_code'   => 'GHN-STAGE4',
             'shipping_fee'    => 45000,
-            'status'          => ShipmentStatus::Dispatched->value,
+            'status'          => ShipmentStatus::Delivered->value,
             'items'           => [
                 ['customer_stock_id' => $stock->id, 'quantity' => 400],
             ],

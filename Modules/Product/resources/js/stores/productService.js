@@ -8,7 +8,7 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { productServiceApi } from '../services/productApi'
 
-export const useProductServiceStore = defineStore('productServiceCatalog', () => {
+export const useProductServiceStore = defineStore('productService', () => {
   const items = ref([])
   const total = shallowRef(0)
   const categories = ref([])

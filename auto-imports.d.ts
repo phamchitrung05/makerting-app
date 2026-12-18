@@ -127,6 +127,7 @@ declare global {
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
+  const getCustomerDetailPanels: typeof import('./Modules/Customer/resources/js/utils/customerDetailPanels.js')['getCustomerDetailPanels']
   const getCustomerInitials: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['getCustomerInitials']
   const getDispatchCustomerInitials: typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']
   const getTaskCategoryMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']

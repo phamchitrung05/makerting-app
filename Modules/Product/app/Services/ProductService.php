@@ -6,7 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Modules\Core\Contracts\InventoryCatalogSyncContract;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
-use Modules\Product\Models\ProductVariant;
+use Modules\Product\Services\Product\ProductAttributeNormalizer;
+use Modules\Product\Services\Product\ProductVariantSyncService;
 use Modules\Seo\Contracts\SeoMetadataServiceContract;
 use Modules\Seo\Settings\SeoSettings;
 use Modules\Taxonomy\Models\Category;
@@ -37,6 +38,8 @@ class ProductService
 {
     public function __construct(
         private readonly ?InventoryCatalogSyncContract $inventorySync = null,
+        private readonly ProductAttributeNormalizer $attributeNormalizer = new ProductAttributeNormalizer(),
+        private readonly ProductVariantSyncService $variantSyncService = new ProductVariantSyncService(),
     ) {}
     /**
      * =====================================================================
@@ -131,7 +134,7 @@ class ProductService
     public function create(array $data, ?int $userId = null): Product
     {
         return DB::transaction(function () use ($data, $userId): Product {
-            $attributes = $this->prepareAttributes($data, true, $userId);
+            $attributes = $this->attributeNormalizer->prepareAttributes($data, true, $userId);
 
             /** @var Product $product */
             $product = Product::query()->create($attributes);
@@ -165,7 +168,7 @@ class ProductService
             /** @var Product $locked */
             $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
 
-            $attributes = $this->prepareAttributes($data, false, $userId);
+            $attributes = $this->attributeNormalizer->prepareAttributes($data, false, $userId);
             if ($attributes !== []) {
                 $locked->update($attributes);
             }
@@ -284,7 +287,7 @@ class ProductService
             $variantSyncResult['deleted_variant_ids'] = $product->variants()->pluck('id')->map(fn ($id): int => (int) $id)->all();
             $product->variants()->delete();
         } elseif (array_key_exists('variants', $data) && is_array($data['variants'])) {
-            $variantSyncResult = $this->syncVariants($product, $data['variants']);
+            $variantSyncResult = $this->variantSyncService->sync($product, $data['variants']);
 
             // Khi sản phẩm dùng biến thể và giá cha đang = 0 (tab Giá bán bị disable), đồng bộ mức giá tham khảo tối thiểu từ biến thể.
             if ($product->has_variants && (float) $product->price <= 0) {
@@ -301,240 +304,6 @@ class ProductService
         }
 
         return $variantSyncResult;
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Đồng bộ danh sách biến thể (`product_variants`) của sản phẩm.
-     * =====================================================================
-     * INPUT: Product $product, array<int, array<string, mixed>> $rows.
-     * OUTPUT: array{created_variant_ids: array<int, int>, deleted_variant_ids: array<int, int>}.
-     * SIDE EFFECT: xóa biến thể không còn trong mảng, cập nhật hoặc tạo mới theo thứ tự `sort_order`.
-     * =====================================================================
-     */
-    private function syncVariants(Product $product, array $rows): array
-    {
-        $existingIds = $product->variants()->pluck('id')->all();
-
-        $keptIds = [];
-        foreach ($rows as $row) {
-            $id = isset($row['id']) ? (int) $row['id'] : 0;
-            if ($id > 0 && in_array($id, $existingIds, true)) {
-                $keptIds[] = $id;
-            }
-        }
-
-        $deletedVariantIds = array_values(array_map('intval', array_diff($existingIds, $keptIds)));
-
-        // Xóa trước các biến thể bị gỡ bỏ (giải phóng SKU cũ trước khi cập nhật/thêm mới).
-        if ($keptIds === []) {
-            $product->variants()->delete();
-        } else {
-            $product->variants()->whereNotIn('id', $keptIds)->delete();
-        }
-
-        // Bảo đảm có duy nhất 1 biến thể mặc định nếu sản phẩm có biến thể.
-        $hasExplicitDefault = false;
-        foreach ($rows as $row) {
-            if (! empty($row['is_default'])) {
-                $hasExplicitDefault = true;
-                break;
-            }
-        }
-
-        // Tạm xóa SKU trên các dòng giữ lại để tránh đụng UNIQUE khi hoán đổi SKU giữa 2 biến thể cùng sản phẩm.
-        if ($keptIds !== []) {
-            ProductVariant::query()
-                ->where('product_id', $product->id)
-                ->whereIn('id', $keptIds)
-                ->update(['sku' => null]);
-        }
-
-        // Nạp lại map sau khi tạm xóa SKU để Eloquent nhận diện `sku` là dirty và ghi lại đầy đủ vào DB.
-        $existingMap = $product->variants()->get()->keyBy('id');
-
-        $defaultAssigned = false;
-        $createdVariantIds = [];
-        foreach (array_values($rows) as $index => $row) {
-            $isDefault = $hasExplicitDefault
-                ? (! $defaultAssigned && ! empty($row['is_default']))
-                : ($index === 0);
-            if ($isDefault) {
-                $defaultAssigned = true;
-            }
-
-            $variantUnit = trim((string) ($row['unit'] ?? ''));
-
-            $payload = [
-                'name'             => trim((string) ($row['name'] ?? '')),
-                'sku'              => $this->nullableTrim($row['sku'] ?? null),
-                'price'            => max(0, (float) ($row['price'] ?? 0)),
-                'compare_at_price' => (isset($row['compare_at_price']) && $row['compare_at_price'] !== '')
-                    ? max(0, (float) $row['compare_at_price'])
-                    : null,
-                'unit'             => $variantUnit !== '' ? $variantUnit : ($product->unit ?: 'cái'),
-                'min_order_qty'    => max(1, (int) ($row['min_order_qty'] ?? 1)),
-                'is_default'       => $isDefault,
-                'is_active'        => array_key_exists('is_active', $row) ? (bool) $row['is_active'] : true,
-                'sort_order'       => $index,
-            ];
-
-            $variantId = isset($row['id']) ? (int) $row['id'] : 0;
-            if ($variantId > 0 && $existingMap->has($variantId)) {
-                /** @var ProductVariant $variant */
-                $variant = $existingMap->get($variantId);
-                // Biến thể đã tạo không cho sửa `stock_qty` ở Product; chỉ quản lý qua module Tồn kho.
-                $variant->update($payload);
-            } else {
-                $payload['stock_qty'] = (isset($row['stock_qty']) && $row['stock_qty'] !== '')
-                    ? max(0, (int) $row['stock_qty'])
-                    : 0;
-                $createdVariant = $product->variants()->create($payload);
-                $createdVariantIds[] = (int) $createdVariant->id;
-            }
-        }
-
-        return [
-            'created_variant_ids' => $createdVariantIds,
-            'deleted_variant_ids' => $deletedVariantIds,
-        ];
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Chuẩn hóa dữ liệu bảng `products` trước khi INSERT/UPDATE.
-     * =====================================================================
-     * INPUT: array<string, mixed> $data, bool $isCreate, ?int $userId.
-     * OUTPUT: array<string, mixed>.
-     */
-    private function prepareAttributes(array $data, bool $isCreate, ?int $userId): array
-    {
-        $attributes = [];
-
-        if ($isCreate || array_key_exists('name', $data)) {
-            $attributes['name'] = trim((string) ($data['name'] ?? ''));
-        }
-
-        if ($isCreate || array_key_exists('sku', $data)) {
-            $attributes['sku'] = $this->nullableTrim($data['sku'] ?? null);
-        }
-
-        if ($isCreate || array_key_exists('short_description', $data)) {
-            $attributes['short_description'] = $this->nullableTrim($data['short_description'] ?? null);
-        }
-
-        if ($isCreate || array_key_exists('description', $data)) {
-            $attributes['description'] = $this->nullableTrim($data['description'] ?? null);
-        }
-
-        if ($isCreate || array_key_exists('consultation_notes', $data)) {
-            $attributes['consultation_notes'] = $this->nullableTrim($data['consultation_notes'] ?? null);
-        }
-
-        if ($isCreate || array_key_exists('specifications', $data)) {
-            $attributes['specifications_json'] = $this->normalizeSpecifications($data['specifications'] ?? []);
-        }
-
-        if ($isCreate || array_key_exists('price', $data)) {
-            $attributes['price'] = max(0, (float) ($data['price'] ?? 0));
-        }
-
-        if ($isCreate || array_key_exists('compare_at_price', $data)) {
-            $rawCompare = $data['compare_at_price'] ?? null;
-            $attributes['compare_at_price'] = ($rawCompare !== null && $rawCompare !== '')
-                ? max(0, (float) $rawCompare)
-                : null;
-        }
-
-        if ($isCreate || array_key_exists('unit', $data)) {
-            $unit = trim((string) ($data['unit'] ?? ''));
-            $attributes['unit'] = $unit !== '' ? $unit : 'cái';
-        }
-
-        if ($isCreate || array_key_exists('min_order_qty', $data)) {
-            $attributes['min_order_qty'] = max(1, (int) ($data['min_order_qty'] ?? 1));
-        }
-
-        if ($isCreate) {
-            $rawStock = $data['stock_qty'] ?? 0;
-            $attributes['stock_qty'] = ($rawStock !== null && $rawStock !== '')
-                ? max(0, (int) $rawStock)
-                : 0;
-        }
-
-        if ($isCreate || array_key_exists('status', $data)) {
-            $attributes['status'] = (string) ($data['status'] ?? ProductStatus::Active->value);
-        }
-
-        if ($isCreate || array_key_exists('has_variants', $data)) {
-            $hasVariants = array_key_exists('has_variants', $data)
-                ? (bool) $data['has_variants']
-                : (! empty($data['variants']) && is_array($data['variants']));
-            $attributes['has_variants'] = $hasVariants;
-        }
-
-        if ($isCreate || array_key_exists('is_featured', $data)) {
-            $attributes['is_featured'] = (bool) ($data['is_featured'] ?? false);
-        }
-
-        if ($isCreate || array_key_exists('sort_order', $data)) {
-            $attributes['sort_order'] = (int) ($data['sort_order'] ?? 0);
-        }
-
-        if ($userId !== null) {
-            if ($isCreate) {
-                $attributes['created_by'] = $userId;
-            }
-            $attributes['updated_by'] = $userId;
-        }
-
-        return $attributes;
-    }
-
-    /**
-     * CHỨC NĂNG: Chuẩn hóa danh sách cặp thông số `{ label, value }`, loại bỏ dòng trống.
-     * INPUT: mixed $specs. OUTPUT: array<int, array{label: string, value: string}>.
-     */
-    private function normalizeSpecifications(mixed $specs): array
-    {
-        if (! is_array($specs)) {
-            return [];
-        }
-
-        $normalized = [];
-        foreach ($specs as $row) {
-            if (! is_array($row)) {
-                continue;
-            }
-
-            $label = trim((string) ($row['label'] ?? ''));
-            $value = trim((string) ($row['value'] ?? ''));
-            if ($label === '' && $value === '') {
-                continue;
-            }
-
-            $normalized[] = [
-                'label' => $label,
-                'value' => $value,
-            ];
-        }
-
-        return $normalized;
-    }
-
-    /**
-     * CHỨC NĂNG: Cắt khoảng trắng hai đầu và trả `null` nếu chuỗi rỗng.
-     * INPUT: mixed $value. OUTPUT: ?string.
-     */
-    private function nullableTrim(mixed $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $trimmed = trim((string) $value);
-
-        return $trimmed === '' ? null : $trimmed;
     }
 
     /** Resolve `InventoryCatalogSyncContract` từ container khi module Tồn kho đang bật. */

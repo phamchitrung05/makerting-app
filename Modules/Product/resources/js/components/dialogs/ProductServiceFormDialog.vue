@@ -2,14 +2,32 @@
   =====================================================================
   CHỨC NĂNG FILE: Dialog Tạo mới / Chỉnh sửa Loại hình Dịch vụ (`ProductServiceFormDialog`).
   =====================================================================
+
+  Dùng `AppDialogLayout` chuẩn 3 vùng (header / body / footer) để tạo mới
+  hoặc cập nhật loại hình dịch vụ sản phẩm theo danh mục áp dụng.
+
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - isEdit: xác định chế độ chỉnh sửa hay tạo mới theo `props.service`.
+  - resetForm(): đồng bộ form theo bản ghi cần sửa hoặc reset trắng.
+  - requestClose(): đóng dialog an toàn khi không đang lưu.
+  - resetAfterLeave(): xóa lỗi validation sau khi dialog đóng hoàn toàn.
+  - handleSubmit(): kiểm tra form và gọi `store.createService` / `store.updateService`.
+
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT : model `open`, prop `service`.
+  - OUTPUT: Emit `saved`, `categoryCreated` và phản hồi snackbar.
+  =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
+import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import TaxonomyField from '@modules/Taxonomy/resources/js/components/TaxonomyField.vue'
 import { useProductServiceStore } from '../../stores/productService'
+
+defineOptions({ name: 'ProductServiceFormDialog' })
 
 const props = defineProps({
   service: { type: Object, default: null },
@@ -18,11 +36,10 @@ const props = defineProps({
 const emit = defineEmits(['saved', 'categoryCreated'])
 const open = defineModel('open', { type: Boolean, default: false })
 
-defineOptions({ name: 'ProductServiceFormDialog' })
-
 const snackbar = useSnackbar()
 const store = useProductServiceStore()
 const formRef = ref(null)
+const formId = useId()
 const formErrors = ref({})
 
 const form = reactive({
@@ -35,6 +52,10 @@ const form = reactive({
 
 const isEdit = computed(() => Boolean(props.service?.id))
 
+/**
+ * CHỨC NĂNG: Đồng bộ dữ liệu form từ `props.service` hoặc khởi tạo mặc định.
+ * INPUT: không. OUTPUT: void.
+ */
 function resetForm() {
   formErrors.value = {}
   const target = props.service
@@ -53,11 +74,35 @@ function resetForm() {
   }
 }
 
+/**
+ * CHỨC NĂNG: Đóng dialog an toàn khi không ở trạng thái đang lưu.
+ * INPUT: không. OUTPUT: void.
+ */
+function requestClose() {
+  if (!store.saving)
+    open.value = false
+}
+
+/**
+ * CHỨC NĂNG: Reset trạng thái lỗi sau khi dialog đóng hoàn toàn.
+ * INPUT: không. OUTPUT: void.
+ */
+function resetAfterLeave() {
+  if (open.value)
+    return
+
+  formErrors.value = {}
+}
+
 watch(open, isOpen => {
   if (isOpen)
     resetForm()
 })
 
+/**
+ * CHỨC NĂNG: Validate và gọi API tạo mới / cập nhật loại hình dịch vụ.
+ * INPUT: không. OUTPUT: Promise<void>.
+ */
 async function handleSubmit() {
   formErrors.value = {}
   const validation = await formRef.value?.validate()
@@ -94,37 +139,30 @@ async function handleSubmit() {
   <VDialog
     v-model="open"
     max-width="540"
-    persistent
+    scrollable
+    :persistent="store.saving"
+    @after-leave="resetAfterLeave"
   >
-    <VCard>
-      <VCardItem>
-        <VCardTitle>{{ isEdit ? 'Chỉnh sửa dịch vụ' : 'Thêm loại hình dịch vụ' }}</VCardTitle>
-        <VCardSubtitle>
-          Dịch vụ sẽ tự động lọc theo danh mục sản phẩm khi tạo đơn hàng
-        </VCardSubtitle>
-        <template #append>
-          <VBtn
-            icon="tabler-x"
-            size="small"
-            variant="text"
-            @click="open = false"
-          />
-        </template>
-      </VCardItem>
-
-      <VDivider />
-
-      <VForm
-        ref="formRef"
-        @submit.prevent="handleSubmit"
-      >
-        <VCardText class="d-flex flex-column gap-4">
+    <AppDialogLayout
+      :title="isEdit ? 'Chỉnh sửa dịch vụ' : 'Thêm loại hình dịch vụ'"
+      subtitle="Dịch vụ sẽ tự động lọc theo danh mục sản phẩm khi tạo đơn hàng"
+      :close-disabled="store.saving"
+      @close="requestClose"
+    >
+      <VCardText>
+        <VForm
+          :id="formId"
+          ref="formRef"
+          class="d-flex flex-column gap-4"
+          @submit.prevent="handleSubmit"
+        >
           <AppTextField
             v-model="form.name"
             label="Tên dịch vụ *"
             placeholder="Ví dụ: In ly 1 màu, In lụa túi giấy..."
             :rules="[v => Boolean(String(v || '').trim()) || 'Vui lòng nhập tên dịch vụ']"
             :error-messages="formErrors.name"
+            :disabled="store.saving"
           />
 
           <AppTextField
@@ -138,6 +176,7 @@ async function handleSubmit() {
             persistent-hint
             :rules="[v => Number(v) >= 0 || 'Tiền dịch vụ không được âm']"
             :error-messages="formErrors.price"
+            :disabled="store.saving"
           />
 
           <TaxonomyField
@@ -147,6 +186,7 @@ async function handleSubmit() {
             label="Danh mục áp dụng *"
             :rules="[v => (Array.isArray(v) && v.length > 0) || 'Vui lòng chọn ít nhất 1 danh mục áp dụng']"
             :error-messages="formErrors.category_ids"
+            :disabled="store.saving"
             @created="emit('categoryCreated')"
           />
 
@@ -162,6 +202,7 @@ async function handleSubmit() {
                 step="1"
                 label="Thứ tự hiển thị"
                 :error-messages="formErrors.sort_order"
+                :disabled="store.saving"
               />
             </VCol>
             <VCol
@@ -174,34 +215,33 @@ async function handleSubmit() {
                 color="success"
                 label="Đang áp dụng"
                 hide-details
+                :disabled="store.saving"
               />
             </VCol>
           </VRow>
-        </VCardText>
+        </VForm>
+      </VCardText>
 
-        <VDivider />
-
-        <VCardActions class="pa-4">
-          <VSpacer />
-          <VBtn
-            variant="tonal"
-            color="secondary"
-            :disabled="store.saving"
-            @click="open = false"
-          >
-            Hủy bỏ
-          </VBtn>
-          <VBtn
-            type="submit"
-            color="primary"
-            variant="flat"
-            prepend-icon="tabler-device-floppy"
-            :loading="store.saving"
-          >
-            {{ isEdit ? 'Lưu cập nhật' : 'Tạo dịch vụ' }}
-          </VBtn>
-        </VCardActions>
-      </VForm>
-    </VCard>
+      <template #footer>
+        <VBtn
+          variant="tonal"
+          color="secondary"
+          :disabled="store.saving"
+          @click="requestClose"
+        >
+          Hủy bỏ
+        </VBtn>
+        <VBtn
+          type="submit"
+          :form="formId"
+          color="primary"
+          variant="flat"
+          prepend-icon="tabler-device-floppy"
+          :loading="store.saving"
+        >
+          {{ isEdit ? 'Lưu cập nhật' : 'Tạo dịch vụ' }}
+        </VBtn>
+      </template>
+    </AppDialogLayout>
   </VDialog>
 </template>

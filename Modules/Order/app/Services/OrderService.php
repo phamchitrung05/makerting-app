@@ -355,7 +355,8 @@ class OrderService
 
             $paymentGuard = $this->syncService->resolvePaymentLedgerGuard();
             if ($paymentGuard !== null && $paymentGuard->hasPaymentsForOrder((int) $locked->id)) {
-                $locked = $paymentGuard->syncOrderPaymentSummary($locked);
+                $paymentGuard->syncOrderPaymentSummaryById((int) $locked->id);
+                $locked = $locked->fresh();
             }
             if ($items !== null && ! $isStockLocked) {
                 $this->syncService->syncItems($locked, $items);

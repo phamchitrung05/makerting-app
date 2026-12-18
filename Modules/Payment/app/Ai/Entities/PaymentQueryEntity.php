@@ -3,9 +3,8 @@
 namespace Modules\Payment\Ai\Entities;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Modules\Core\Contracts\QueryableEntityContract;
+use Modules\Core\Contracts\ShipmentReadContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
 use Modules\Payment\Models\Payment;
 
@@ -264,13 +263,10 @@ class PaymentQueryEntity implements QueryableEntityContract
         $rows = $query->limit(max(1, $request->limit))->get();
 
         $shipmentMap = [];
-        if (in_array('shipment_code', $request->fields, true) && Schema::hasTable('shipments')) {
+        if (in_array('shipment_code', $request->fields, true) && app()->bound(ShipmentReadContract::class)) {
             $shipIds = $rows->pluck('shipment_id')->filter()->unique()->values()->all();
             if ($shipIds !== []) {
-                $shipmentMap = DB::table('shipments')
-                    ->whereIn('id', $shipIds)
-                    ->pluck('shipment_code', 'id')
-                    ->all();
+                $shipmentMap = app(ShipmentReadContract::class)->codesByIds($shipIds);
             }
         }
 

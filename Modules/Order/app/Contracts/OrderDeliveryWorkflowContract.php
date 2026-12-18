@@ -3,7 +3,6 @@
 namespace Modules\Order\Contracts;
 
 use Illuminate\Database\Eloquent\Builder;
-use Modules\Order\Models\Order;
 
 /**
  * =====================================================================
@@ -11,12 +10,13 @@ use Modules\Order\Models\Order;
  * =====================================================================
  *
  * Giữ kiến trúc 1 chiều: `Order` (Tầng 2) không import trực tiếp Model hay
- * Service của `Shipping` (Tầng 3); mọi thao tác chốt giao đơn 1 lần và tổng hợp
- * trạng thái các phiếu giao hàng đều đi qua Contract này.
+ * Service của `Shipping` (Tầng 3); giao tiếp qua ID nguyên thủy không rò rỉ
+ * Eloquent Model qua ranh giới Contract.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - confirmDirectOrderDelivery(Order $order, ?int $userId = null): void.
+ * - confirmDirectOrderDelivery(int $orderId, ?int $userId = null): void.
  * - activeShipmentStatusesByOrderIds(array $orderIds): array<int, list<string>>.
+ * - applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder.
  * =====================================================================
  */
 interface OrderDeliveryWorkflowContract
@@ -26,12 +26,12 @@ interface OrderDeliveryWorkflowContract
      * CHỨC NĂNG: Xác nhận đã giao hàng cho đơn lấy 1 lần (tạo hoặc chốt phiếu `direct_order`).
      * =====================================================================
      *
-     * INPUT: Order $order, ?int $userId.
+     * INPUT: int $orderId, ?int $userId.
      * OUTPUT: void.
      * SIDE EFFECT: Tạo hoặc cập nhật `shipments` trạng thái `delivered`.
      * =====================================================================
      */
-    public function confirmDirectOrderDelivery(Order $order, ?int $userId = null): void;
+    public function confirmDirectOrderDelivery(int $orderId, ?int $userId = null): void;
 
     /**
      * =====================================================================
@@ -52,9 +52,6 @@ interface OrderDeliveryWorkflowContract
      * =====================================================================
      * CHỨC NĂNG: Áp bộ lọc `delivery_status` (trạng thái giao hàng tổng hợp) lên truy vấn `Order`.
      * =====================================================================
-     *
-     * @param  Builder<Order>  $query
-     * @return Builder<Order>
      */
     public function applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder;
 }
