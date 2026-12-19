@@ -13,10 +13,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import AiSkillDeleteDialog from '../components/dialogs/AiSkillDeleteDialog.vue'
-import AiSkillEditorDialog from '../components/dialogs/AiSkillEditorDialog.vue'
 import { aiAgentApi } from '../services/aiAgentApi'
 import { useAiAgentsStore } from '../stores/aiAgents'
 import { useAiSkillsStore } from '../stores/aiSkills'
+import { countSkillFiles } from '../utils/skillFiles'
 
 const router = useRouter()
 const skillStore = useAiSkillsStore()
@@ -33,8 +33,6 @@ const tableOptions = ref({
   sortBy: [{ key: 'updated_at', order: 'desc' }],
 })
 
-const editorOpen = shallowRef(false)
-const editingSkill = ref(null)
 const deleteOpen = shallowRef(false)
 const deletingSkill = ref(null)
 const agentsList = ref([])
@@ -128,14 +126,12 @@ function reloadFromFirstPage() {
   loadSkills()
 }
 
-function openCreateDialog() {
-  editingSkill.value = null
-  editorOpen.value = true
+function openCreatePage() {
+  router.push({ name: 'admin-ai-agent-studio-skills-create' })
 }
 
-function openEditDialog(item) {
-  editingSkill.value = item
-  editorOpen.value = true
+function openEditPage(item) {
+  router.push({ name: 'admin-ai-agent-studio-skills-edit-id', params: { id: item.id } })
 }
 
 function openDeleteDialog(item) {
@@ -166,11 +162,6 @@ async function handleToggleActive(item) {
   } catch (e) {
     snackbar.error(e?.data?.message ?? e?.message ?? 'Không đổi được trạng thái Skill.')
   }
-}
-
-function onSkillSaved(saved) {
-  snackbar.success(editingSkill.value?.id ? `Đã cập nhật Skill "${saved?.name || ''}"` : `Đã tạo Skill "${saved?.name || ''}"`)
-  loadSkills()
 }
 
 function onSkillDeleted() {
@@ -221,7 +212,7 @@ onBeforeUnmount(() => {
         <VBtn
           color="primary"
           prepend-icon="tabler-plus"
-          @click="openCreateDialog"
+          @click="openCreatePage"
         >
           Tạo Skill
         </VBtn>
@@ -290,7 +281,7 @@ onBeforeUnmount(() => {
             <div class="d-flex align-center gap-2 flex-wrap">
               <span
                 class="text-body-1 font-weight-medium text-high-emphasis cursor-pointer"
-                @click="openEditDialog(item)"
+                @click="openEditPage(item)"
               >
                 {{ item.name }}
               </span>
@@ -323,8 +314,19 @@ onBeforeUnmount(() => {
             <div class="text-body-2 text-high-emphasis line-clamp-2">
               {{ item.description }}
             </div>
-            <div class="text-caption text-medium-emphasis mt-1">
-              Phiên bản v{{ item.version ?? 1 }} · {{ (item.instructions || '').length.toLocaleString('vi-VN') }} ký tự hướng dẫn
+            <div class="d-flex align-center flex-wrap gap-2 text-caption text-medium-emphasis mt-1">
+              <span>
+                Phiên bản v{{ item.version ?? 1 }} · {{ (item.instructions || '').length.toLocaleString('vi-VN') }} ký tự hướng dẫn
+              </span>
+              <VChip
+                v-if="countSkillFiles(item.files_json) > 0"
+                size="x-small"
+                variant="tonal"
+                color="info"
+                prepend-icon="tabler-paperclip"
+              >
+                {{ countSkillFiles(item.files_json) }} file
+              </VChip>
             </div>
           </div>
         </template>
@@ -369,7 +371,7 @@ onBeforeUnmount(() => {
             <IconBtn
               size="small"
               aria-label="Chỉnh sửa Skill"
-              @click="openEditDialog(item)"
+              @click="openEditPage(item)"
             >
               <VIcon icon="tabler-edit" />
               <VTooltip activator="parent">
@@ -399,12 +401,6 @@ onBeforeUnmount(() => {
         </template>
       </VDataTableServer>
     </VCard>
-
-    <AiSkillEditorDialog
-      v-model="editorOpen"
-      :editing-skill="editingSkill"
-      @saved="onSkillSaved"
-    />
 
     <AiSkillDeleteDialog
       v-model="deleteOpen"

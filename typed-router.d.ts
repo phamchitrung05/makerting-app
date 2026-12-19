@@ -25,6 +25,8 @@ declare module 'vue-router/auto-routes' {
     'admin-ai-agent-studio-knowledge': RouteRecordInfo<'admin-ai-agent-studio-knowledge', '/admin/ai-agent-studio/knowledge', Record<never, never>, Record<never, never>>,
     'admin-ai-agent-studio-sandbox': RouteRecordInfo<'admin-ai-agent-studio-sandbox', '/admin/ai-agent-studio/sandbox', Record<never, never>, Record<never, never>>,
     'admin-ai-agent-studio-skills': RouteRecordInfo<'admin-ai-agent-studio-skills', '/admin/ai-agent-studio/skills', Record<never, never>, Record<never, never>>,
+    'admin-ai-agent-studio-skills-create': RouteRecordInfo<'admin-ai-agent-studio-skills-create', '/admin/ai-agent-studio/skills/create', Record<never, never>, Record<never, never>>,
+    'admin-ai-agent-studio-skills-edit-id': RouteRecordInfo<'admin-ai-agent-studio-skills-edit-id', '/admin/ai-agent-studio/skills/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-ai-agent-studio-tools': RouteRecordInfo<'admin-ai-agent-studio-tools', '/admin/ai-agent-studio/tools', Record<never, never>, Record<never, never>>,
     'admin-blog-ai-writer': RouteRecordInfo<'admin-blog-ai-writer', '/admin/blog/ai-writer', Record<never, never>, Record<never, never>>,
     'admin-blog-posts': RouteRecordInfo<'admin-blog-posts', '/admin/blog/posts', Record<never, never>, Record<never, never>>,

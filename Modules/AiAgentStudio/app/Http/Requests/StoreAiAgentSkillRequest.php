@@ -5,6 +5,7 @@ namespace Modules\AiAgentStudio\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Modules\AiAgentStudio\Models\AiAgent;
+use Modules\AiAgentStudio\Rules\ValidSkillFilesRule;
 
 /**
  * =====================================================================
@@ -36,7 +37,7 @@ class StoreAiAgentSkillRequest extends FormRequest
             'module_scope' => ['nullable', 'string', Rule::in(AiAgent::MODULE_SCOPES)],
             'description' => ['required', 'string', 'max:2000'],
             'instructions' => ['required', 'string', 'max:100000'],
-            'files_json' => ['nullable', 'array'],
+            'files_json' => ['nullable', 'array', new ValidSkillFilesRule],
             'files_json.*' => ['string'],
             'is_active' => ['nullable', 'boolean'],
         ];

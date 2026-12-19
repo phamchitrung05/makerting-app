@@ -24,12 +24,22 @@ use Modules\Core\Contracts\StudioSkillContract;
  * - name()         : tên hiển thị tiếng Việt trên Studio UI.
  * - description()  : điều kiện kích hoạt để `LoadSkill` nhận diện đúng lúc.
  * - instructions() : cẩm nang kỹ thuật hành văn tiếng Việt tự nhiên.
- * - files()        : mảng rỗng (không kèm tài liệu đính kèm phụ).
+ * - files()        : nạp 5 tài liệu Markdown phụ trợ (`references/*`, `channels/*`)
+ *                    để Agent tra cứu theo nhu cầu qua `LoadSkill(name, path)`.
  * =====================================================================
  */
 class VietnameseVoiceCraftSkill implements StudioSkillContract
 {
     public const CODE = 'writing_style.vietnamese_voice_craft';
+
+    /** Danh sách tài liệu tham chiếu phụ trợ theo thứ tự cố định. */
+    private const RESOURCE_FILES = [
+        'references/banned-calques.md',
+        'references/locale-formatting.md',
+        'references/register-matrix.md',
+        'references/examples-consultation.md',
+        'channels/long-form.md',
+    ];
 
     /**
      * CHỨC NĂNG: Trả mã Skill duy nhất trong hệ thống.
@@ -79,45 +89,56 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
 Áp dụng cẩm nang này mỗi khi viết hoặc biên tập nội dung tiếng Việt theo một hồ sơ DNA văn phong (`WritingProfile`).
 
 ## 1. Khóa chặt Vai vế & Hệ xưng hô (Persona Lock)
-- Giữ **một hệ xưng hô thống nhất và tương xứng** từ câu đầu tới câu cuối đúng theo DNA (`pronoun_pairing_rules`, `self_pronouns` ↔ `audience_pronouns`).
-- Không vô tình trượt ngôi hoặc ghép lệch vai vế trong tiếng Việt (ví dụ: đã gọi khách là *bạn* thì phải tự xưng *mình / bên mình*, tuyệt đối **không** tự xưng *em* rồi gọi *bạn*; đã tự xưng *em* thì gọi khách là *anh / chị / anh/chị*; không mở bài *mình / bạn* rồi giữa bài trượt thành *chúng tôi / quý khách*).
-- Nếu DNA liệt kê nhiều đại từ hoặc không chỉ định xưng hô cụ thể (`unknown`), chọn một cặp xưng hô tương xứng tự nhiên hợp với `content_type` (`mình ↔ bạn` hoặc `em ↔ anh/chị`) và giữ ổn định xuyên suốt.
+- Giữ **một hệ xưng hô thống nhất và tương xứng** từ đầu tới cuối đúng theo DNA (`pronoun_pairing_rules`, `self_pronouns` ↔ `audience_pronouns`).
+- Không trượt ngôi hoặc ghép lệch vai vế (vd: đã gọi *bạn* thì tự xưng *mình / bên mình*, **không** xưng *em ↔ bạn*; đã xưng *em* thì gọi *anh / chị / anh/chị*).
+- Khi cần tra trục **thuần Việt vs Hán-Việt**, lượng từ và bảng vai vế: gọi `LoadSkill` với `path: "references/register-matrix.md"`.
 
-## 2. Nhịp thở, Độ dài câu & Cấu trúc đoạn (Cadence & Pacing)
-- Đọc thành tiếng trong đầu để kiểm tra "nhịp thở": xen kẽ **câu ngắn tạo điểm nhấn** với **câu trung bình/dài giải thích mạch ý**, bám sát số liệu định lượng trong `metrics` (`avg_words_per_sentence`, tỷ lệ câu ngắn/dài, số câu mỗi đoạn).
-- Tránh lỗi AI viết 5–6 câu liền đều tăm tắp cùng một cấu trúc ngữ pháp (`[Chủ ngữ] không chỉ [A] mà còn [B]`).
-- Giữ khoảng thoáng đoạn văn phù hợp kênh xuất bản (Social ưu tiên đoạn 1–3 câu dễ lướt; Bài viết dài có nhịp chuyển đoạn rõ).
+## 2. Nhịp thở, Độ dài câu & Cấu trúc đoạn
+- Xen kẽ **câu ngắn tạo điểm nhấn** với **câu trung bình/dài giải thích mạch ý**, bám sát `metrics` của DNA.
+- Tránh lặp 5–6 câu liền cùng cấu trúc ngữ pháp (vd: `[Chủ ngữ] không chỉ [A] mà còn [B]`).
+- Giữ đoạn ngắn dễ đọc trên điện thoại; không nhồi chữ thành khối dày đặc.
 
 ## 3. Rải Trợ từ, Hư từ & Dấu câu đúng liều lượng
-- Chỉ dùng các hư từ/trợ từ (*nha, nhé, luôn, á, nè, thật sự, kiểu như...*) khi chúng xuất hiện trong DNA của hồ sơ.
-- **Quy tắc tiết chế:** Rải điểm xuyết ở vị trí tự nhiên (cuối câu thân mật, chỗ chuyển ý, câu nhấn cảm xúc) — tuyệt đối không gắn trợ từ hoặc emoji ở cuối mọi câu khiến giọng bị "gồng" và giả tạo.
-- Tuân thủ thói quen dấu câu của DNA (`—`, `...`, ngoặc đơn nói thầm, dấu `?` / `!`, viết hoa nhấn mạnh) ở mật độ tương đương bài mẫu.
+- Chỉ dùng trợ từ (*nha, nhé, luôn, á, nè, thật sự...*) khi xuất hiện trong DNA; rải điểm xuyết ở vị trí tự nhiên — **không** gắn trợ từ hoặc emoji cuối mọi câu.
+- Tuân thủ thói quen dấu câu của DNA (`—`, `...`, ngoặc đơn, `?` / `!`).
 
-## 4. Triệt tiêu "Văn dịch AI" & Sáo rỗng (Anti-AI-Slop)
-- **Cấm mở bài khuôn mẫu AI:** tránh *"Trong thế giới hiện đại ngày nay..."*, *"Trong bối cảnh công nghệ phát triển không ngừng..."*, *"Không thể phủ nhận rằng..."*, *"Hãy cùng khám phá..."* (trừ khi DNA mẫu thật sự dùng).
-- **Tránh cấu trúc dịch từng chữ từ tiếng Anh:** hạn chế *"mang lại một trải nghiệm tuyệt vời"*, *"đóng một vai trò quan trọng"*, *"tối ưu hóa hành trình của bạn"*, *"mở ra cánh cửa tới..."*; hãy diễn đạt bằng động từ tiếng Việt trực diện, cụ thể.
-- **Cấm kết bài giáo điều:** không tự thêm đoạn *"Tóm lại, hãy nhớ rằng..."* nếu DNA của tác giả thích chốt ngắn, chốt bằng câu hỏi mở hoặc CTA trực tiếp.
+## 4. Triệt tiêu "Văn dịch AI" & Chuẩn Định dạng Việt Nam
+- Tránh mở bài khuôn mẫu AI, cấu trúc dịch từng chữ từ tiếng Anh và từ khẳng định tuyệt đối (*số 1, tốt nhất, 100% đảm bảo*) khi không có căn cứ.
+- Dùng định dạng chuẩn Việt Nam (`695.000đ`, `dd/MM/yyyy`, giờ 24h, SĐT nhóm rõ, địa chỉ từ nhỏ đến lớn).
+- Khi cần đối chiếu chi tiết: gọi `LoadSkill` với `path: "references/banned-calques.md"` hoặc `path: "references/locale-formatting.md"`.
 
 ## 5. Tách tuyệt đối Giọng văn khỏi Dữ kiện Bài mẫu
-- `style_anchors` chỉ dùng để bắt **nhịp điệu, cách ngắt câu, thái độ và cách chuyển ý** — **tuyệt đối không sao chép câu chữ hay ý tưởng nội dung** từ đoạn neo.
-- Kiểm tra chéo toàn bộ bài viết với danh sách `source_specific_items`: không để lọt tên thương hiệu, sản phẩm, mức giá, số điện thoại hay địa chỉ của bài mẫu gốc sang chủ đề mới.
-- Chỉ sử dụng sự kiện, thông số, ưu đãi có trong `provided_facts` của Brief. Nếu Brief không nêu số liệu cụ thể, diễn đạt ở mức nguyên lý/trải nghiệm chung, không tự bịa con số hay cam kết.
+- `style_anchors` chỉ để học **nhịp điệu và cách chuyển ý** — **không sao chép câu chữ hay ý tưởng nội dung**.
+- Không để lọt dữ kiện trong `source_specific_items` (tên shop, giá, SĐT, địa chỉ cũ) sang nội dung mới; chỉ dùng dữ kiện thật trong ngữ cảnh/tool.
 
-## 6. Thích ứng Kênh xuất bản giữ nguyên lõi DNA
-- **Status mạng xã hội (`social_post`):** Vào thẳng hook trong 1–2 dòng đầu, đoạn ngắn, CTA mượt đúng độ mềm/sắc của DNA.
-- **Bài viết (`article`):** Giữ nguyên giọng ở Sapo mở bài, chuyển đoạn và nhận định; dùng tiêu đề phụ H2/H3 rõ ý nếu phù hợp.
-- **Kịch bản video (`video_script`):** Viết cho tai nghe — câu gọn, có nhịp dừng, ít mệnh đề lồng nhau, hạn chế chữ viết tắt khó đọc thành tiếng.
-- **Tư vấn bán hàng (`sales_consultation`):** Khóa chặt cặp xưng hô tương xứng theo ngữ cảnh (`mình ↔ bạn`, `em ↔ anh/chị`; cấm ghép lệch `em ↔ bạn`), giữ kính ngữ đồng nhất, trả lời súc tích 2–4 câu dễ đọc trên điện thoại, xử lý băn khoăn mềm mỏng rồi điều hướng bước tiếp theo rõ ràng.
-- **AI Agent / Trợ lý (`agent`):** Đi thẳng vào ý chính ngay dòng đầu, dùng ngôn ngữ vận hành đời thường không lộ thuật ngữ kỹ thuật, tách bạch nhóm ý bằng icon & highlight `【...】` hoặc chữ IN HOA gọn (cấm Markdown thô `**...**` trên Zalo/Messenger) và giữ đúng cặp xưng hô theo vai trò Agent.
+## 6. Tài liệu Chuyên sâu theo Kênh (Nạp khi cần)
+- **Tư vấn bán hàng (`sales_consultation`):** Ưu tiên thuần Việt gọn 2–4 câu, xử lý băn khoăn mềm mỏng. Xem cặp câu Sai/Đúng thực tế tại `path: "references/examples-consultation.md"`.
+- **AI Agent / Trợ lý (`agent`):** Đi thẳng ý chính, tránh thuật ngữ kỹ thuật, tách nhóm ý bằng icon & highlight `【...】` (cấm Markdown thô `**...**` trên Zalo/Messenger).
+- **Nội dung dài & Kịch bản (`social_post`, `article`, `video_script`):** Gọi `LoadSkill` với `path: "channels/long-form.md"`.
 MARKDOWN;
     }
 
     /**
-     * CHỨC NĂNG: Tài liệu đính kèm phụ (không dùng cho Skill này).
-     * INPUT: không. OUTPUT: array<string, string>. SIDE EFFECT: không.
+     * CHỨC NĂNG: Đọc các tài liệu Markdown phụ trợ của Skill thành map `path => content`.
+     * INPUT: không. OUTPUT: array<string, string>. SIDE EFFECT: đọc file nội bộ module.
      */
     public function files(): array
     {
-        return [];
+        $baseDir = dirname(__DIR__, 3) . '/resources/ai/skills/vietnamese_voice_craft';
+        $files = [];
+
+        foreach (self::RESOURCE_FILES as $relativePath) {
+            $fullPath = $baseDir . '/' . $relativePath;
+            if (! is_file($fullPath)) {
+                continue;
+            }
+
+            $content = file_get_contents($fullPath);
+            if ($content !== false) {
+                $files[$relativePath] = $content;
+            }
+        }
+
+        return $files;
     }
 }

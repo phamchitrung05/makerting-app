@@ -254,4 +254,114 @@ class AiAgentSkillTest extends TestCase
         $this->deleteJson(self::BASE . "/skills/{$customSkillId}", [], $headers)
             ->assertStatus(200);
     }
+
+    public function test_files_json_validation_accepts_valid_map_and_rejects_unsafe_or_oversized_entries(): void
+    {
+        $headers = $this->authHeader($this->admin(['agent.view', 'agent.create', 'agent.manage']));
+
+        $basePayload = [
+            'code' => 'custom.files_validation',
+            'name' => 'Skill có file đính kèm',
+            'module_scope' => AiAgent::SCOPE_GENERAL,
+            'description' => 'Kiểm tra validation files_json.',
+            'instructions' => 'Đọc tài liệu phụ khi cần.',
+        ];
+
+        // 1. Từ chối path traversal, absolute path, backslash, double slash, khoảng trắng thừa, list số, > 256 KB, > 20 file.
+        $invalidCases = [
+            'traversal' => ['../secret.md' => 'nope'],
+            'nested_traversal' => ['references/../secret.md' => 'nope'],
+            'leading_slash' => ['/references/a.md' => 'nope'],
+            'backslash' => ['references\\a.md' => 'nope'],
+            'double_slash' => ['references//a.md' => 'nope'],
+            'whitespace_key' => [' references/a.md' => 'nope'],
+            'numeric_list' => ['just a string'],
+            'oversized' => ['references/big.md' => str_repeat('a', 256 * 1024 + 1)],
+            'too_many_files' => array_combine(
+                array_map(static fn (int $i): string => "references/f{$i}.md", range(1, 21)),
+                array_fill(0, 21, 'ok'),
+            ),
+        ];
+
+        foreach ($invalidCases as $label => $files) {
+            $res = $this->postJson(self::BASE . '/skills', array_merge($basePayload, [
+                'files_json' => $files,
+            ]), $headers);
+
+            $this->assertSame(422, $res->status(), "Case [{$label}] phải trả 422.");
+            $res->assertJsonValidationErrors('files_json');
+        }
+
+        // 2. Chấp nhận map hợp lệ khi tạo mới và trả đúng qua API resource.
+        $validFiles = [
+            'references/banned-calques.md' => "# Tránh văn dịch AI\n- Không dùng 'nhấp vào đây'.",
+            'references/locale-formatting.md' => '# Định dạng VND & ngày dd/MM/yyyy',
+        ];
+
+        $createRes = $this->postJson(self::BASE . '/skills', array_merge($basePayload, [
+            'files_json' => $validFiles,
+        ]), $headers)->assertStatus(201);
+
+        $skillId = (int) $createRes->json('data.id');
+        $createRes->assertJsonPath('data.files_json', $validFiles);
+
+        // 3. Từ chối cập nhật với path traversal và chấp nhận cập nhật về null.
+        $this->putJson(self::BASE . "/skills/{$skillId}", [
+            'files_json' => ['../bad.md' => 'nope'],
+        ], $headers)->assertStatus(422)->assertJsonValidationErrors('files_json');
+
+        $this->putJson(self::BASE . "/skills/{$skillId}", [
+            'files_json' => null,
+        ], $headers)->assertStatus(200)->assertJsonPath('data.files_json', null);
+
+        // 4. Trực tiếp kiểm tra UTF-8 lỗi (không qua JSON vì JSON luôn ép UTF-8).
+        $validator = \Illuminate\Support\Facades\Validator::make(
+            ['files_json' => ['references/bin.md' => "\xB1\x31"]],
+            ['files_json' => ['nullable', 'array', new \Modules\AiAgentStudio\Rules\ValidSkillFilesRule]],
+        );
+        $this->assertTrue($validator->fails());
+        $this->assertTrue($validator->errors()->has('files_json'));
+    }
+
+    public function test_vietnamese_voice_craft_skill_syncs_files_json_and_loads_via_sdk(): void
+    {
+        $skill = new \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill();
+        $files = $skill->files();
+
+        $expectedPaths = [
+            'references/banned-calques.md',
+            'references/locale-formatting.md',
+            'references/register-matrix.md',
+            'references/examples-consultation.md',
+            'channels/long-form.md',
+        ];
+
+        $this->assertSame($expectedPaths, array_keys($files));
+
+        $validator = \Illuminate\Support\Facades\Validator::make(
+            ['files_json' => $files],
+            ['files_json' => ['required', 'array', new \Modules\AiAgentStudio\Rules\ValidSkillFilesRule]],
+        );
+        $this->assertTrue($validator->passes(), $validator->errors()->first());
+
+        $record = app(AgentSkillSyncService::class)->syncOne($skill, true);
+        $this->assertSame($expectedPaths, array_keys($record->fresh()->files_json ?? []));
+
+        $loadTool = new LoadSkill([$record->fresh()->toSdkSkill()]);
+        $instructionsOutput = (string) $loadTool->handle(new ToolRequest([
+            'name' => \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill::CODE,
+        ]));
+
+        $this->assertStringContainsString('<skill_resources>', $instructionsOutput);
+        foreach ($expectedPaths as $path) {
+            $this->assertStringContainsString($path, $instructionsOutput);
+        }
+
+        $resourceOutput = (string) $loadTool->handle(new ToolRequest([
+            'name' => \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill::CODE,
+            'path' => 'references/examples-consultation.md',
+        ]));
+
+        $this->assertStringContainsString('Chat Tư vấn Bán hàng', $resourceOutput);
+    }
 }

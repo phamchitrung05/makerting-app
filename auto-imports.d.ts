@@ -17,6 +17,9 @@ declare global {
   const EffectScope: typeof import('vue')['EffectScope']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
+  const MAX_SKILL_FILES: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILES']
+  const MAX_SKILL_FILE_BYTES: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILE_BYTES']
+  const MAX_SKILL_PATH_LENGTH: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_PATH_LENGTH']
   const MEDIA_KIND_EXTENSIONS: typeof import('./Modules/Media/resources/js/composables/useMediaDirectUpload.js')['MEDIA_KIND_EXTENSIONS']
   const OMNI_OUTCOME_TO_STATUS: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']
   const OMNI_STATUS_TO_OUTCOME: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']
@@ -69,6 +72,7 @@ declare global {
   const contentTypeLabel: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['contentTypeLabel']
   const controlledComputed: typeof import('@vueuse/core')['controlledComputed']
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
+  const countSkillFiles: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['countSkillFiles']
   const createApp: typeof import('vue')['createApp']
   const createEmptyDna: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']
   const createEventHook: typeof import('@vueuse/core')['createEventHook']
@@ -103,6 +107,8 @@ declare global {
   const extOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']
   const extendRef: typeof import('@vueuse/core')['extendRef']
   const fieldErrors: typeof import('./resources/js/utils/api.js')['fieldErrors']
+  const filesListToPayload: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['filesListToPayload']
+  const filesMapToList: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['filesMapToList']
   const firstErrorMessage: typeof import('./resources/js/utils/api.js')['firstErrorMessage']
   const fmtDate: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDate']
   const fmtDateTime: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDateTime']
@@ -114,6 +120,7 @@ declare global {
   const formatDateToMonthShort: typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']
   const formatDispatchDateLines: typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['formatDispatchDateLines']
   const formatFieldDisplay: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']
+  const formatFileSize: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['formatFileSize']
   const formatMetricsCards: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatMetricsCards']
   const formatOmniMediaDate: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaDate']
   const formatOmniMediaSize: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']
@@ -132,6 +139,7 @@ declare global {
   const getDispatchCustomerInitials: typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']
   const getTaskCategoryMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']
   const getTaskStatusMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']
+  const getUtf8ByteLength: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['getUtf8ByteLength']
   const h: typeof import('vue')['h']
   const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
@@ -153,6 +161,7 @@ declare global {
   const isReadonly: typeof import('vue')['isReadonly']
   const isRef: typeof import('vue')['isRef']
   const isToday: typeof import('./resources/js/@core/utils/helpers.js')['isToday']
+  const isValidSkillFilePath: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['isValidSkillFilePath']
   const isValidSlugFormat: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['isValidSlugFormat']
   const isValidationError: typeof import('./resources/js/utils/api.js')['isValidationError']
   const kFormatter: typeof import('./resources/js/@core/utils/formatters.js')['kFormatter']
@@ -174,6 +183,7 @@ declare global {
   const mapWritableState: typeof import('pinia')['mapWritableState']
   const markRaw: typeof import('vue')['markRaw']
   const maxStockForItem: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']
+  const nextSkillFileUid: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['nextSkillFileUid']
   const nextTick: typeof import('vue')['nextTick']
   const normalizeSchemaType: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
@@ -242,6 +252,7 @@ declare global {
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
   const rgbaToHex: typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']
+  const sanitizeImportFileName: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['sanitizeImportFileName']
   const serializeDnaForApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['serializeDnaForApi']
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
@@ -540,6 +551,9 @@ declare module 'vue' {
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
+    readonly MAX_SKILL_FILES: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILES']>
+    readonly MAX_SKILL_FILE_BYTES: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILE_BYTES']>
+    readonly MAX_SKILL_PATH_LENGTH: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_PATH_LENGTH']>
     readonly MEDIA_KIND_EXTENSIONS: UnwrapRef<typeof import('./Modules/Media/resources/js/composables/useMediaDirectUpload.js')['MEDIA_KIND_EXTENSIONS']>
     readonly OMNI_OUTCOME_TO_STATUS: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']>
     readonly OMNI_STATUS_TO_OUTCOME: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']>
@@ -592,6 +606,7 @@ declare module 'vue' {
     readonly contentTypeLabel: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['contentTypeLabel']>
     readonly controlledComputed: UnwrapRef<typeof import('@vueuse/core')['controlledComputed']>
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
+    readonly countSkillFiles: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['countSkillFiles']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
     readonly createEmptyDna: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']>
     readonly createEventHook: UnwrapRef<typeof import('@vueuse/core')['createEventHook']>
@@ -626,6 +641,8 @@ declare module 'vue' {
     readonly extOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly fieldErrors: UnwrapRef<typeof import('./resources/js/utils/api.js')['fieldErrors']>
+    readonly filesListToPayload: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['filesListToPayload']>
+    readonly filesMapToList: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['filesMapToList']>
     readonly firstErrorMessage: UnwrapRef<typeof import('./resources/js/utils/api.js')['firstErrorMessage']>
     readonly fmtDate: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDate']>
     readonly fmtDateTime: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDateTime']>
@@ -637,6 +654,7 @@ declare module 'vue' {
     readonly formatDateToMonthShort: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDateToMonthShort']>
     readonly formatDispatchDateLines: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['formatDispatchDateLines']>
     readonly formatFieldDisplay: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatFieldDisplay']>
+    readonly formatFileSize: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['formatFileSize']>
     readonly formatMetricsCards: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['formatMetricsCards']>
     readonly formatOmniMediaDate: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaDate']>
     readonly formatOmniMediaSize: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['formatOmniMediaSize']>
@@ -655,6 +673,7 @@ declare module 'vue' {
     readonly getDispatchCustomerInitials: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']>
     readonly getTaskCategoryMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']>
     readonly getTaskStatusMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']>
+    readonly getUtf8ByteLength: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['getUtf8ByteLength']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hasCoreDnaValues: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']>
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
@@ -676,6 +695,7 @@ declare module 'vue' {
     readonly isReadonly: UnwrapRef<typeof import('vue')['isReadonly']>
     readonly isRef: UnwrapRef<typeof import('vue')['isRef']>
     readonly isToday: UnwrapRef<typeof import('./resources/js/@core/utils/helpers.js')['isToday']>
+    readonly isValidSkillFilePath: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['isValidSkillFilePath']>
     readonly isValidSlugFormat: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['isValidSlugFormat']>
     readonly isValidationError: UnwrapRef<typeof import('./resources/js/utils/api.js')['isValidationError']>
     readonly kFormatter: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['kFormatter']>
@@ -697,6 +717,7 @@ declare module 'vue' {
     readonly mapWritableState: UnwrapRef<typeof import('pinia')['mapWritableState']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly maxStockForItem: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']>
+    readonly nextSkillFileUid: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['nextSkillFileUid']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
     readonly normalizeSchemaType: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']>
     readonly normalizeSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']>
@@ -765,6 +786,7 @@ declare module 'vue' {
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
     readonly rgbaToHex: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']>
+    readonly sanitizeImportFileName: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['sanitizeImportFileName']>
     readonly serializeDnaForApi: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['serializeDnaForApi']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>

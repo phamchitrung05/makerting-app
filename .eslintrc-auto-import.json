@@ -523,6 +523,17 @@
     "reservedQtyForSku": true,
     "useProductServiceStore": true,
     "useCoreTable": true,
-    "getCustomerDetailPanels": true
+    "getCustomerDetailPanels": true,
+    "MAX_SKILL_FILES": true,
+    "MAX_SKILL_FILE_BYTES": true,
+    "MAX_SKILL_PATH_LENGTH": true,
+    "countSkillFiles": true,
+    "filesListToPayload": true,
+    "filesMapToList": true,
+    "formatFileSize": true,
+    "getUtf8ByteLength": true,
+    "isValidSkillFilePath": true,
+    "nextSkillFileUid": true,
+    "sanitizeImportFileName": true
   }
 }

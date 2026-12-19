@@ -12,6 +12,7 @@ import { useAiAgentsStore } from './aiAgents'
 export const useAiSkillsStore = defineStore('aiSkills', () => {
   const items = ref([])
   const total = shallowRef(0)
+  const currentSkill = ref(null)
 
   const loading = shallowRef(false)
   const saving = shallowRef(false)
@@ -44,6 +45,22 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
   }
 
   /**
+   * CHỨC NĂNG: Tải chi tiết một Skill theo ID.
+   */
+  async function fetchSkill(id, opts = {}) {
+    loading.value = true
+    try {
+      const data = await aiSkillApi.show(id, opts)
+
+      currentSkill.value = data
+
+      return data
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Tạo mới Skill và làm mới metadata Agent Studio.
    */
   async function createSkill(payload) {
@@ -51,6 +68,7 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
     try {
       const created = await aiSkillApi.create(payload)
 
+      currentSkill.value = created
       await useAiAgentsStore().fetchMeta(true)
 
       return created
@@ -67,9 +85,12 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
     mutatingId.value = id
     try {
       const updated = await aiSkillApi.update(id, payload)
-      const idx = items.value.findIndex(item => item.id === id)
+      const idx = items.value.findIndex(item => item.id === Number(id))
       if (idx !== -1 && updated)
         items.value.splice(idx, 1, updated)
+
+      if (updated)
+        currentSkill.value = updated
 
       await useAiAgentsStore().fetchMeta(true)
 
@@ -139,11 +160,13 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
   return {
     items,
     total,
+    currentSkill,
     loading,
     saving,
     syncing,
     mutatingId,
     fetchList,
+    fetchSkill,
     createSkill,
     updateSkill,
     toggleActive,

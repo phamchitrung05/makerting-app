@@ -37,6 +37,7 @@ declare module 'vue' {
     AiSkillDeleteDialog: typeof import('./Modules/AiAgentStudio/resources/js/components/dialogs/AiSkillDeleteDialog.vue')['default']
     AiSkillEdit: typeof import('./Modules/AiAgentStudio/resources/js/views/AiSkillEdit.vue')['default']
     AiSkillEditorDialog: typeof import('./Modules/AiAgentStudio/resources/js/components/dialogs/AiSkillEditorDialog.vue')['default']
+    AiSkillFilesEditor: typeof import('./Modules/AiAgentStudio/resources/js/components/AiSkillFilesEditor.vue')['default']
     AiSkillFormFields: typeof import('./Modules/AiAgentStudio/resources/js/components/AiSkillFormFields.vue')['default']
     AiSkillList: typeof import('./Modules/AiAgentStudio/resources/js/views/AiSkillList.vue')['default']
     AiSkillsPickerDialog: typeof import('./Modules/AiAgentStudio/resources/js/components/dialogs/AiSkillsPickerDialog.vue')['default']
