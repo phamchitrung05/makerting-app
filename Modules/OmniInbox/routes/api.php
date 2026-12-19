@@ -86,6 +86,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('conversations.notes.store');
     Route::delete('conversations/{conversation}/notes/{noteId}', [ConversationChecklistController::class, 'deleteInternalNote'])
         ->name('conversations.notes.destroy');
+    Route::get('conversations/{conversation}/messages', [ConversationMessageController::class, 'index'])
+        ->name('conversations.messages.index');
     Route::post('conversations/{conversation}/messages', [ConversationMessageController::class, 'sendMessage'])
         ->name('conversations.messages.store');
     Route::post('conversations/{conversation}/messages/{message}/retry', [ConversationMessageController::class, 'retryMessage'])

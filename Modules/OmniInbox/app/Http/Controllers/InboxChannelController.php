@@ -331,6 +331,13 @@ class InboxChannelController extends Controller
             $settings['ai_agent_preset_key'] = null;
         }
 
+        if (array_key_exists('debounce_seconds', $settings)) {
+            $rawDebounce = $settings['debounce_seconds'];
+            $settings['debounce_seconds'] = ($rawDebounce !== null && $rawDebounce !== '' && is_numeric($rawDebounce))
+                ? max(1, min(30, (int) $rawDebounce))
+                : null;
+        }
+
         if (array_key_exists('executive_admin_user_id', $settings)) {
             $rawId = $settings['executive_admin_user_id'];
             $settings['executive_admin_user_id'] = is_numeric($rawId) && (int) $rawId > 0 ? (int) $rawId : null;

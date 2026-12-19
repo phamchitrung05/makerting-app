@@ -246,6 +246,14 @@ export const RUNTIME_FLAG_ITEMS = [
     source: 'InboxConversation · ConversationAiOrchestrator',
   },
   {
+    key: 'customer_typing_active',
+    type: 'cache (TTL 6s)',
+    values: 'active | expired',
+    label: 'Khách đang nhập tin (Adaptive Debounce)',
+    description: 'Nhận xung typing từ Zalo Cá nhân (zca-bridge), giữ TTL 6s trong Cache để Job gom tin tự gia hạn +4s liên tục (tối đa 120s) và hiển thị real-time trên Live Chat.',
+    source: 'ConversationTypingStateService · ProcessInboundDebounceJob',
+  },
+  {
     key: 'isCaptionlessImage',
     type: 'boolean',
     values: 'true | false',

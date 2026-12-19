@@ -144,6 +144,32 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     return rawMessages.map(msg => mapOmniMessageToUi(msg, currentAgentName.value))
   })
 
+  const activeHasMoreMessages = computed(() => (
+    store.activeConversation?.id === selectedConv.value?.id
+      ? Boolean(store.activeConversation?.has_more_messages)
+      : false
+  ))
+
+  async function loadOlderMessages() {
+    const convId = selectedConv.value?.id
+    if (!convId || !activeHasMoreMessages.value || store.loadingOlderMessages)
+      return
+
+    try {
+      await store.loadOlderMessages(convId)
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không tải thêm được tin nhắn cũ hơn.')
+    }
+  }
+
+  const activeCustomerTyping = computed(() => {
+    const convId = selectedConv.value?.id
+    if (!convId)
+      return null
+
+    return store.typingByConversation[Number(convId)] || null
+  })
+
   const activeAiSummary = computed(() => (
     selectedConv.value?.aiInsights?.summary
     || selectedConv.value?.pendingAiDraftMeta?.summary
@@ -383,6 +409,9 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   const realtime = useInboxRealtime({
     onEvent: payload => {
       store.applyRealtimeEvent(payload)
+
+      if (payload?.event === 'inbox.conversation.typing')
+        return
 
       const eventConvId = payload?.message?.conversation_id || payload?.conversation?.id
       const eventReason = payload?.meta?.reason || payload?.reason
@@ -1015,6 +1044,8 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     filteredConversations,
     selectedConv,
     activeMessages,
+    activeHasMoreMessages,
+    activeCustomerTyping,
     activeAiSummary,
     activeAiNextActions,
     activeAiInsightsMeta,
@@ -1026,6 +1057,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     activeMetrics,
     selectConversation,
     loadConversations,
+    loadOlderMessages,
     markActiveConversationSeen,
     handleRefreshAiInsights,
     handleRefreshRollingSummary,

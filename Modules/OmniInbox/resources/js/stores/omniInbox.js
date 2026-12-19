@@ -63,9 +63,13 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const conversationsLoading = ref(false)
   const activeConversation = ref(null)
   const activeLoading = ref(false)
+  const loadingOlderMessages = ref(false)
+  let olderMessagesRequestSeq = 0
   const sending = ref(false)
   const analyzingImageKey = ref('')
   const markingSeen = ref(false)
+  const typingByConversation = ref({})
+  const typingTimers = new Map()
   const aiGenerating = ref(false)
   const aiInsightsRefreshing = ref(false)
   const rollingSummaryRefreshing = ref(false)
@@ -306,11 +310,71 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
-   * CHỨC NĂNG: Tải chi tiết một cuộc hội thoại và đồng bộ vào item trong danh sách.
-   * INPUT: id (number), opts ({ silent?: boolean, signal?: AbortSignal }).
+   * CHỨC NĂNG: Hợp nhất danh sách tin nhắn mới tải với các tin cũ hơn đã cuộn đọc trước đó của cùng hội thoại,
+   * tránh bị mất lịch sử tin cũ mỗi khi polling/gửi tin/cập nhật tải lại `showConversation`.
+   * INPUT: existingConv (Object|null), incomingDetail (Object).
+   * OUTPUT: { messages: Array, has_more_messages: boolean }.
+   */
+  function mergeActiveConversationMessages(existingConv, incomingDetail) {
+    const incomingMsgs = Array.isArray(incomingDetail?.messages) ? incomingDetail.messages : []
+    const isSameConversation = existingConv?.id && Number(existingConv.id) === Number(incomingDetail?.id)
+
+    if (!isSameConversation) {
+      return {
+        messages: incomingMsgs,
+        has_more_messages: Boolean(incomingDetail?.has_more_messages),
+      }
+    }
+
+    const existingMsgs = Array.isArray(existingConv.messages) ? existingConv.messages : []
+    if (!existingMsgs.length || !incomingMsgs.length) {
+      return {
+        messages: incomingMsgs.length ? incomingMsgs : existingMsgs,
+        has_more_messages: incomingMsgs.length
+          ? Boolean(incomingDetail?.has_more_messages)
+          : Boolean(existingConv.has_more_messages),
+      }
+    }
+
+    const minIncomingId = Math.min(...incomingMsgs.map(m => Number(m?.id || 0)).filter(id => id > 0))
+
+    const preservedOlder = Number.isFinite(minIncomingId)
+      ? existingMsgs.filter(m => Number(m?.id || 0) > 0 && Number(m.id) < minIncomingId)
+      : []
+
+    if (!preservedOlder.length) {
+      return {
+        messages: incomingMsgs,
+        has_more_messages: Boolean(incomingDetail?.has_more_messages),
+      }
+    }
+
+    const byId = new Map()
+    for (const msg of [...preservedOlder, ...incomingMsgs]) {
+      if (msg?.id !== undefined && msg?.id !== null)
+        byId.set(Number(msg.id), msg)
+    }
+
+    const merged = Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id))
+
+    return {
+      messages: merged,
+      has_more_messages: Boolean(existingConv.has_more_messages),
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Tải chi tiết 1 hội thoại (kèm N tin nhắn mới nhất theo cấu hình) và đồng bộ state.
+   * INPUT: id (number), opts ({ silent?: boolean, signal?: AbortSignal, markSeen?: boolean }).
    * OUTPUT: Promise<Object>. SIDE EFFECT: cập nhật `activeConversation` và `conversations`.
    */
   async function fetchConversation(id, opts = {}) {
+    const isSwitching = activeConversation.value?.id && Number(activeConversation.value.id) !== Number(id)
+    if (isSwitching) {
+      olderMessagesRequestSeq++
+      loadingOlderMessages.value = false
+    }
+
     if (!opts.silent)
       activeLoading.value = true
     try {
@@ -319,7 +383,13 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
         markSeen: opts.markSeen,
       })
 
-      activeConversation.value = detail
+      const mergedMsgState = mergeActiveConversationMessages(activeConversation.value, detail)
+
+      activeConversation.value = {
+        ...detail,
+        messages: mergedMsgState.messages,
+        has_more_messages: mergedMsgState.has_more_messages,
+      }
       if (detail?.id) {
         const idx = findConversationGroupIndex(detail)
         if (idx !== -1) {
@@ -338,10 +408,65 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
         }
       }
 
-      return detail
+      return activeConversation.value
     } finally {
       if (!opts.silent)
         activeLoading.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Tự động tải thêm đợt tin nhắn cũ hơn (cursor `before_id`) và chèn lên đầu `activeConversation.messages`.
+   * INPUT: conversationId (number).
+   * OUTPUT: Promise<Array> danh sách tin nhắn cũ vừa tải thêm.
+   */
+  async function loadOlderMessages(conversationId) {
+    const convId = Number(conversationId || activeConversation.value?.id || 0)
+    if (!convId || loadingOlderMessages.value)
+      return []
+
+    const active = activeConversation.value
+    if (!active || Number(active.id) !== convId || !active.has_more_messages)
+      return []
+
+    const currentMsgs = Array.isArray(active.messages) ? active.messages : []
+    const oldestId = Number(currentMsgs[0]?.id || 0)
+    if (oldestId <= 0)
+      return []
+
+    const seq = ++olderMessagesRequestSeq
+
+    loadingOlderMessages.value = true
+    try {
+      const res = await omniInboxApi.listMessages(convId, { before_id: oldestId })
+
+      if (seq !== olderMessagesRequestSeq || Number(activeConversation.value?.id) !== convId)
+        return []
+
+      const olderItems = Array.isArray(res?.items) ? res.items : []
+
+      const latestCurrent = Array.isArray(activeConversation.value.messages)
+        ? activeConversation.value.messages
+        : []
+
+      const byId = new Map()
+      for (const msg of [...olderItems, ...latestCurrent]) {
+        if (msg?.id !== undefined && msg?.id !== null)
+          byId.set(Number(msg.id), msg)
+      }
+
+      const merged = Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id))
+
+      activeConversation.value = {
+        ...activeConversation.value,
+        messages: merged,
+        has_more_messages: Boolean(res?.has_more),
+      }
+
+      return olderItems
+    } finally {
+      if (seq === olderMessagesRequestSeq)
+        loadingOlderMessages.value = false
     }
   }
 
@@ -368,8 +493,15 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
    */
   async function updateConversation(id, payload) {
     const updated = await omniInboxApi.updateConversation(id, payload)
-    if (activeConversation.value?.id === id)
-      activeConversation.value = updated
+    if (activeConversation.value?.id === id) {
+      const mergedMsgState = mergeActiveConversationMessages(activeConversation.value, updated)
+
+      activeConversation.value = {
+        ...updated,
+        messages: mergedMsgState.messages,
+        has_more_messages: mergedMsgState.has_more_messages,
+      }
+    }
     if (updated?.id) {
       const idx = conversations.value.findIndex(c => c.id === updated.id)
       if (idx !== -1)
@@ -510,10 +642,18 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
       return
 
     if (activeConversation.value?.id === updated.id) {
+      const mergedMsgState = Array.isArray(updated.messages)
+        ? mergeActiveConversationMessages(activeConversation.value, updated)
+        : {
+          messages: activeConversation.value.messages,
+          has_more_messages: Boolean(activeConversation.value.has_more_messages),
+        }
+
       activeConversation.value = {
         ...activeConversation.value,
         ...updated,
-        messages: Array.isArray(updated.messages) ? updated.messages : activeConversation.value.messages,
+        messages: mergedMsgState.messages,
+        has_more_messages: mergedMsgState.has_more_messages,
       }
     } else if (isSamePhoneGroup(activeConversation.value, updated)) {
       activeConversation.value = {
@@ -557,12 +697,84 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Cập nhật trạng thái "khách đang nhập tin" cho 1 hội thoại và tự xóa khi hết TTL.
+   * INPUT: conversationId (number), info ({ senderName, senderUid, ttlMs }). OUTPUT: void.
+   */
+  function setConversationTyping(conversationId, { senderName = 'Khách hàng', senderUid = null, ttlMs = 6000 } = {}) {
+    const convId = Number(conversationId)
+    if (!convId)
+      return
+
+    const existingTimer = typingTimers.get(convId)
+    if (existingTimer)
+      clearTimeout(existingTimer)
+
+    const safeTtl = Math.max(2000, Math.min(15000, Number(ttlMs) || 6000))
+
+    typingByConversation.value = {
+      ...typingByConversation.value,
+      [convId]: {
+        senderName: String(senderName || 'Khách hàng').trim() || 'Khách hàng',
+        senderUid: senderUid || null,
+        expiresAt: Date.now() + safeTtl,
+      },
+    }
+
+    const timer = setTimeout(() => {
+      clearConversationTyping(convId)
+    }, safeTtl + 400)
+
+    typingTimers.set(convId, timer)
+  }
+
+  /**
+   * CHỨC NĂNG: Xóa trạng thái "khách đang nhập tin" của 1 hội thoại (khi hết hạn hoặc khi tin nhắn thật vừa đến).
+   * INPUT: conversationId (number). OUTPUT: void.
+   */
+  function clearConversationTyping(conversationId) {
+    const convId = Number(conversationId)
+    if (!convId)
+      return
+
+    const existingTimer = typingTimers.get(convId)
+    if (existingTimer) {
+      clearTimeout(existingTimer)
+      typingTimers.delete(convId)
+    }
+
+    if (typingByConversation.value[convId]) {
+      const next = { ...typingByConversation.value }
+
+      delete next[convId]
+      typingByConversation.value = next
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Áp dụng gói tin sự kiện WebSocket real-time vào `conversations`, `activeConversation` và `conversationStats`.
    * INPUT: payload ({ event, conversation, message, stats, meta }). OUTPUT: void.
    */
   function applyRealtimeEvent(payload) {
     if (!payload || typeof payload !== 'object')
       return
+
+    if (payload.event === 'inbox.conversation.typing') {
+      const typingConvId = Number(payload.conversation_id || payload.conversation?.id || 0)
+      if (!typingConvId)
+        return
+
+      if (payload.is_typing === false) {
+        clearConversationTyping(typingConvId)
+      } else {
+        setConversationTyping(typingConvId, {
+          senderName: payload.sender_name || 'Khách hàng',
+          senderUid: payload.sender_uid || null,
+          ttlMs: payload.ttl_ms || 6000,
+        })
+      }
+
+      return
+    }
 
     const conv = payload.conversation
     const isChannelFiltered = selectedChannelId.value !== null
@@ -593,6 +805,12 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
 
     const msg = payload.message
+    if (msg?.direction === 'inbound' || payload.event === 'inbox.message.inbound') {
+      const inboundConvId = Number(msg?.conversation_id || conv?.id || 0)
+      if (inboundConvId)
+        clearConversationTyping(inboundConvId)
+    }
+
     if (msg?.id && activeConversation.value?.id === (msg.conversation_id || conv?.id)) {
       const currentMsgs = Array.isArray(activeConversation.value.messages)
         ? [...activeConversation.value.messages]
@@ -1088,9 +1306,11 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     conversationsLoading,
     activeConversation,
     activeLoading,
+    loadingOlderMessages,
     sending,
     analyzingImageKey,
     markingSeen,
+    typingByConversation,
     aiGenerating,
     aiInsightsRefreshing,
     rollingSummaryRefreshing,
@@ -1120,6 +1340,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     disconnectChannelQr,
     fetchConversations,
     fetchConversation,
+    loadOlderMessages,
     markConversationSeen,
     updateConversation,
     sendMessage,
@@ -1151,5 +1372,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     attachConversationMedia,
     saveInboundConversationMedia,
     applyRealtimeEvent,
+    setConversationTyping,
+    clearConversationTyping,
   }
 })

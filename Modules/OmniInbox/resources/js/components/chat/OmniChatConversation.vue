@@ -13,10 +13,11 @@
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : props `conversation`, `messages`, `messageInput`, `sending`, `aiGenerating`,
-  `quickReplies`, `aiSmartReplies`, `agentAvatar`, `agentName`.
+  `customerTyping`, `quickReplies`, `aiSmartReplies`, `agentAvatar`, `agentName`,
+  `hasMoreMessages`, `loadingOlderMessages`.
   - OUTPUT: emit `update:messageInput`, `send`, `retryMessage`, `useSmartReply`,
   `generateAiDraft`, `approveAiDraft`, `discardAiDraft`, `updateStatus`,
-  `updateAiMode`, `connectChannel`, `openComposerMedia`.
+  `updateAiMode`, `connectChannel`, `openComposerMedia`, `loadOlderMessages`.
   =====================================================================
 -->
 <script setup>
@@ -45,11 +46,23 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  customerTyping: {
+    type: Object,
+    default: null,
+  },
   analyzingImageKey: {
     type: String,
     default: '',
   },
   loading: {
+    type: Boolean,
+    default: false,
+  },
+  hasMoreMessages: {
+    type: Boolean,
+    default: false,
+  },
+  loadingOlderMessages: {
     type: Boolean,
     default: false,
   },
@@ -76,6 +89,7 @@ const emit = defineEmits([
   'send',
   'retryMessage',
   'analyzeImage',
+  'loadOlderMessages',
   'useSmartReply',
   'generateAiDraft',
   'approveAiDraft',
@@ -145,11 +159,15 @@ const emit = defineEmits([
           :conversation="conversation"
           :messages="messages"
           :ai-generating="aiGenerating"
+          :customer-typing="customerTyping"
           :analyzing-image-key="analyzingImageKey"
+          :has-more-messages="hasMoreMessages"
+          :loading-older-messages="loadingOlderMessages"
           :agent-avatar="agentAvatar"
           :agent-name="agentName"
           @retry-message="id => emit('retryMessage', id)"
           @analyze-image="payload => emit('analyzeImage', payload)"
+          @load-older-messages="emit('loadOlderMessages')"
         />
       </AppCardLoader>
 

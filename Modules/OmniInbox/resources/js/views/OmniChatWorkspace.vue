@@ -46,6 +46,8 @@ const {
   filteredConversations,
   selectedConv,
   activeMessages,
+  activeHasMoreMessages,
+  activeCustomerTyping,
   activeAiSummary,
   activeAiNextActions,
   activeAiInsightsMeta,
@@ -57,6 +59,7 @@ const {
   activeMetrics,
   selectConversation,
   loadConversations,
+  loadOlderMessages,
   markActiveConversationSeen,
   handleRefreshAiInsights,
   handleRefreshRollingSummary,
@@ -137,8 +140,11 @@ const {
             :message-input="messageInput"
             :sending="store.sending"
             :ai-generating="store.aiGenerating"
+            :customer-typing="activeCustomerTyping"
             :analyzing-image-key="store.analyzingImageKey"
             :loading="store.activeLoading"
+            :has-more-messages="activeHasMoreMessages"
+            :loading-older-messages="store.loadingOlderMessages"
             :quick-replies="CHAT_QUICK_REPLIES"
             :ai-smart-replies="activeAiSmartReplies"
             :agent-avatar="currentAgentAvatar"
@@ -147,6 +153,7 @@ const {
             @send="sendMessage"
             @retry-message="retryMessage"
             @analyze-image="analyzeMessageImage"
+            @load-older-messages="loadOlderMessages"
             @use-smart-reply="useSmartReply"
             @generate-ai-draft="handleGenerateAiDraft"
             @approve-ai-draft="handleApproveAiDraft"

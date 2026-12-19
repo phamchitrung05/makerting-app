@@ -124,6 +124,7 @@ const form = reactive({
   oa_secret_key: '',
   clear_oa_secret_key: false,
   verify_token: '',
+  debounce_seconds: null,
   human_pause_minutes: 30,
   ai_agent_preset_key: null,
   ai_persona_name: '',
@@ -172,6 +173,8 @@ function clampNumber(val, min, max, fallback) {
 
   return Math.max(min, Math.min(max, Math.round(num)))
 }
+
+const globalDebounceSeconds = computed(() => Number(store.options?.defaults?.debounce_seconds || 4))
 
 const writingProfileItems = computed(() => [
   { title: '— Kế thừa cài đặt OmniInbox mặc định —', value: null },
@@ -300,7 +303,7 @@ function tabHasError(tabKey) {
     return keys.some(k => k.startsWith('credentials'))
 
   if (tabKey === 'ai')
-    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_persona_name') || k.includes('human_pause_minutes') || k.includes('executive_'))
+    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_persona_name') || k.includes('debounce_seconds') || k.includes('human_pause_minutes') || k.includes('executive_'))
 
   if (tabKey === 'zalo_group')
     return keys.some(k => k.startsWith('settings_json.group_') || k.includes('owner_zalo_uids') || k.includes('mention_keywords'))
@@ -361,6 +364,9 @@ function hydrateFormFromChannel() {
     form.oa_secret_key = ''
     form.clear_oa_secret_key = false
     form.verify_token = ''
+    form.debounce_seconds = (props.channel.settings_json?.debounce_seconds !== undefined && props.channel.settings_json?.debounce_seconds !== null && props.channel.settings_json?.debounce_seconds !== '')
+      ? Number(props.channel.settings_json.debounce_seconds)
+      : null
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
     form.ai_agent_preset_key = props.channel.settings_json?.ai_agent_preset_key || null
     form.ai_persona_name = props.channel.settings_json?.ai_persona_name || ''
@@ -386,6 +392,7 @@ function hydrateFormFromChannel() {
     form.oa_secret_key = ''
     form.clear_oa_secret_key = false
     form.verify_token = `omni_${Math.random().toString(36).slice(2, 10)}`
+    form.debounce_seconds = null
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
     form.ai_agent_preset_key = null
     form.ai_persona_name = ''
@@ -505,8 +512,15 @@ async function handleSubmit() {
       credentials.verify_token = form.verify_token.trim()
   }
 
+  const rawDebounce = form.debounce_seconds
+
+  const normalizedDebounce = (rawDebounce !== null && rawDebounce !== '' && Number.isFinite(Number(rawDebounce)))
+    ? clampNumber(rawDebounce, 1, 30, null)
+    : null
+
   const nextSettings = {
     ...(activeChannel.value?.settings_json || {}),
+    debounce_seconds: isZaloPersonal.value ? normalizedDebounce : null,
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
     ai_agent_preset_key: form.is_executive_channel ? null : (form.ai_agent_preset_key || null),
     ai_persona_name: String(form.ai_persona_name || '').trim() || null,
@@ -680,6 +694,7 @@ async function handleSubmit() {
                 :form="form"
                 :form-errors="formErrors"
                 :is-zalo-personal="isZaloPersonal"
+                :global-debounce-seconds="globalDebounceSeconds"
                 :ai-agent-items="aiAgentItems"
                 :executive-agent-code="executiveAgentCode"
                 :admin-user-items="adminUserItems"

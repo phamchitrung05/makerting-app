@@ -4,11 +4,12 @@
  * qua `laravel-echo` + `pusher-js`, xác thực bằng Sanctum Bearer token.
  * =====================================================================
  *
- * Lắng nghe Private Channel `omni-inbox.inbox` cho 4 sự kiện chuẩn:
+ * Lắng nghe Private Channel `omni-inbox.inbox` cho 5 sự kiện chuẩn:
  * - `.inbox.message.inbound`
  * - `.inbox.message.outbound`
  * - `.inbox.conversation.escalated`
  * - `.inbox.conversation.updated`
+ * - `.inbox.conversation.typing`
  *
  * Tự động đọc `accessToken` cookie qua `authorizer` tùy biến, theo dõi trạng
  * thái kết nối (`connected` / `disconnected`) và gọi `onReconnect` để đồng bộ
@@ -24,6 +25,7 @@ const REALTIME_EVENTS = [
   '.inbox.message.outbound',
   '.inbox.conversation.escalated',
   '.inbox.conversation.updated',
+  '.inbox.conversation.typing',
 ]
 
 /**
@@ -80,19 +82,26 @@ export function useInboxRealtime({ onEvent, onReconnect } = {}) {
       authorizer: channel => ({
         authorize: (socketId, callback) => {
           const token = useCookie('accessToken').value
-          fetch('/api/broadcasting/auth', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify({
-              socket_id: socketId,
-              channel_name: channel.name,
-            }),
+
+          /* eslint-disable camelcase -- Laravel broadcasting auth payload */
+          const body = JSON.stringify({
+            socket_id: socketId,
+            channel_name: channel.name,
           })
-            .then(async res => {
+          /* eslint-enable camelcase */
+
+          ;(async () => {
+            try {
+              const res = await fetch('/api/broadcasting/auth', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body,
+              })
+
               const data = await res.json().catch(() => ({}))
               if (!res.ok) {
                 callback(new Error(data?.message || `Broadcast auth failed (${res.status})`), null)
@@ -100,10 +109,10 @@ export function useInboxRealtime({ onEvent, onReconnect } = {}) {
                 return
               }
               callback(null, data)
-            })
-            .catch(err => {
+            } catch (err) {
               callback(err instanceof Error ? err : new Error('Broadcast auth network error'), null)
-            })
+            }
+          })()
         },
       }),
     })
@@ -121,6 +130,7 @@ export function useInboxRealtime({ onEvent, onReconnect } = {}) {
     }
 
     const privateChannel = echoInstance.private('omni-inbox.inbox')
+
     REALTIME_EVENTS.forEach(eventName => {
       privateChannel.listen(eventName, payload => {
         onEvent?.(payload)

@@ -11,6 +11,7 @@
  * CÁC HÀM EXPORT TRONG FILE:
  * - signWebhookPayload(rawBody, secret): tạo chữ ký `sha256=<hmac>`.
  * - normalizeMessageEvent(message, meta): chuẩn hóa `UserMessage | GroupMessage`.
+ * - normalizeTypingEvent(typing, meta): chuẩn hóa sự kiện đang nhập (`UserTyping | GroupTyping`).
  * - normalizeUndoEvent(undo): chuẩn hóa sự kiện thu hồi tin nhắn.
  * - normalizeReactionEvent(reaction): chuẩn hóa sự kiện thả cảm xúc.
  * - buildDisconnectedPayload(code, reason): tạo payload báo mất phiên Zalo.
@@ -300,6 +301,31 @@ export function normalizeMessageEvent(message, meta = {}) {
     raw_msg_type: data.msgType || null,
     ...(quoteMeta ? { quote_meta: quoteMeta } : {}),
     ...(inboundQuote && (inboundQuote.msg_id || inboundQuote.text) ? { inbound_quote: inboundQuote } : {}),
+  }
+}
+
+/**
+ * CHỨC NĂNG: Chuẩn hóa sự kiện khách đang nhập tin (`typing`) từ `zca-js` (`UserTyping | GroupTyping`).
+ * INPUT: typing (Object), meta ({ senderName?, ownUid? }). OUTPUT: Object payload JSON.
+ */
+export function normalizeTypingEvent(typing, meta = {}) {
+  const data = typing?.data || {}
+  const isGroup = typing?.type === ThreadType.Group || typing?.type === 1 || Boolean(data.gid)
+  const senderUid = String(data.uid || '').trim()
+  const threadId = String(typing?.threadId || (isGroup ? data.gid : data.uid) || '').trim()
+  const ownUid = String(meta.ownUid || '').trim()
+  const sentAtMs = Number(data.ts) > 0 ? Number(data.ts) : Date.now()
+
+  return {
+    event_id: `zca_typing_${threadId}_${senderUid}_${sentAtMs}`,
+    event_type: 'typing',
+    thread_id: threadId,
+    thread_type: isGroup ? 'group' : 'user',
+    sender_uid: senderUid,
+    sender_name: meta.senderName ? String(meta.senderName).trim() : null,
+    is_self: Boolean(typing?.isSelf) || (ownUid !== '' && senderUid !== '' && senderUid === ownUid),
+    is_pc: Boolean(data.isPC),
+    sent_at_ms: sentAtMs,
   }
 }
 

@@ -6,12 +6,13 @@
   Gom toàn bộ cấu hình hành vi AI áp dụng riêng cho kênh:
   - AI Agent phụ trách riêng cho kênh (`ai_agent_preset_key`, kế thừa Global nếu bỏ trống)
   - Tên xưng hô Trợ lý AI (`ai_persona_name`)
-  - Chế độ AI mặc định (`default_ai_mode`) & Tạm dừng khi nhân viên chat (`human_pause_minutes`)
+  - Chế độ AI mặc định (`default_ai_mode`), Tạm dừng khi nhân viên chat (`human_pause_minutes`)
+  & Thời gian gom tin nhắn riêng kênh Zalo Cá nhân (`debounce_seconds`, chỉ hiển thị khi `isZaloPersonal`)
   - Writing Style & Visual Style ghi đè riêng cho kênh
   - Công tắc Tự tách 2–3 bong bóng chat liên tiếp (`ai_split_bubbles`)
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : props `form`, `formErrors`, `isZaloPersonal`, `aiAgentItems`, `adminUserItems`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
+  - INPUT : props `form`, `formErrors`, `isZaloPersonal`, `globalDebounceSeconds`, `aiAgentItems`, `executiveAgentCode`, `adminUserItems`, `aiModeItems`, `writingProfileItems`, `visualStyleItems`.
   - OUTPUT: Emit `update-field(key, value)`.
   =====================================================================
 -->
@@ -22,6 +23,7 @@ defineProps({
   form: { type: Object, required: true },
   formErrors: { type: Object, default: () => ({}) },
   isZaloPersonal: { type: Boolean, default: false },
+  globalDebounceSeconds: { type: Number, default: 4 },
   aiAgentItems: { type: Array, default: () => [] },
   executiveAgentCode: { type: String, default: 'studio.central_assistant' },
   adminUserItems: { type: Array, default: () => [] },
@@ -77,7 +79,7 @@ function updateField(key, value) {
 
     <VCol
       cols="12"
-      md="6"
+      :md="isZaloPersonal ? 4 : 6"
     >
       <AppSelect
         :model-value="form.default_ai_mode"
@@ -91,14 +93,35 @@ function updateField(key, value) {
     </VCol>
 
     <VCol
+      v-if="isZaloPersonal"
       cols="12"
-      md="6"
+      md="4"
+    >
+      <AppTextField
+        :model-value="form.debounce_seconds"
+        label="Gom tin nhắn riêng kênh (giây)"
+        :placeholder="`Mặc định chung (${globalDebounceSeconds}s)`"
+        type="number"
+        min="1"
+        max="30"
+        clearable
+        :error-messages="formErrors['settings_json.debounce_seconds']"
+        hint="Để trống = dùng mặc định chung. Zalo Cá nhân nên đặt 4–5s vì AI tự gia hạn chờ khi khách còn đang gõ."
+        persistent-hint
+        @update:model-value="val => updateField('debounce_seconds', (val === '' || val === null || val === undefined) ? null : Number(val))"
+      />
+    </VCol>
+
+    <VCol
+      cols="12"
+      :md="isZaloPersonal ? 4 : 6"
     >
       <AppTextField
         :model-value="form.human_pause_minutes"
         label="Tạm dừng AI khi nhân viên chat (phút)"
         type="number"
         min="1"
+        :error-messages="formErrors['settings_json.human_pause_minutes']"
         hint="Mặc định 30 phút. Trong thời gian này AI chỉ chạy ngầm cập nhật CRM/tóm tắt."
         persistent-hint
         @update:model-value="val => updateField('human_pause_minutes', Number(val))"

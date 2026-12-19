@@ -23,6 +23,7 @@ import { ZaloSessionManager } from '../src/sessionManager.js'
 import {
   WebhookClient,
   normalizeMessageEvent,
+  normalizeTypingEvent,
   sanitizePhoneNumber,
   signWebhookPayload,
 } from '../src/webhookClient.js'
@@ -930,6 +931,94 @@ test('normalizeMessageEvent gắn quote_meta + inbound_quote và ZaloSessionMana
     assert.equal(calls.length, 3)
     assert.ok(calls[1].messageContent.quote)
     assert.equal(calls[2].messageContent.quote, undefined)
+  } finally {
+    sessionManager.shutdownAll()
+  }
+})
+
+test('listener typing chuẩn hóa UserTyping/GroupTyping, throttle chống spam và bỏ qua ownUid', async () => {
+  const userPayload = normalizeTypingEvent({
+    type: ThreadType.User,
+    threadId: 'u_cus_88',
+    isSelf: false,
+    data: { uid: 'u_cus_88', ts: '1765600001000', isPC: 1 },
+  }, { senderName: 'Anh Tiến', ownUid: '999000111' })
+
+  assert.equal(userPayload.event_type, 'typing')
+  assert.equal(userPayload.thread_id, 'u_cus_88')
+  assert.equal(userPayload.thread_type, 'user')
+  assert.equal(userPayload.sender_uid, 'u_cus_88')
+  assert.equal(userPayload.sender_name, 'Anh Tiến')
+  assert.equal(userPayload.is_self, false)
+  assert.equal(userPayload.is_pc, true)
+
+  const groupPayload = normalizeTypingEvent({
+    type: ThreadType.Group,
+    threadId: 'g_777',
+    isSelf: false,
+    data: { gid: 'g_777', uid: 'u_cus_88', ts: '1765600002000', isPC: 0 },
+  }, { senderName: 'Anh Tiến', ownUid: '999000111' })
+
+  assert.equal(groupPayload.thread_id, 'g_777')
+  assert.equal(groupPayload.thread_type, 'group')
+  assert.equal(groupPayload.sender_uid, 'u_cus_88')
+
+  const api = createFakeZaloApi({ ownId: '999000111' })
+  const dispatched = []
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: '0',
+    BRIDGE_SECRET: 'secret-123',
+    WEBHOOK_HMAC_SECRET: 'hook-sec',
+    LARAVEL_BASE_URL: 'http://laravel.test',
+    SEND_MIN_DELAY_MS: '0',
+    SEND_MAX_JITTER_MS: '0',
+  })
+
+  const sessionManager = new ZaloSessionManager({
+    config,
+    rateLimiter: new ChannelSendRateLimiter({ minDelayMs: 0, maxJitterMs: 0 }),
+    webhookClient: { dispatch: async (code, payload) => { dispatched.push({ code, payload }) } },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    createZaloClient: () => ({}),
+    inboundTypingThrottleMs: 1800,
+  })
+
+  try {
+    const record = sessionManager.getOrCreateRecord('zalo-typing-in')
+    await sessionManager.activateConnectedApi(record, api)
+
+    // 1. Bỏ qua typing từ chính nick bot.
+    api.listener.emit('typing', {
+      type: ThreadType.User,
+      threadId: '999000111',
+      isSelf: false,
+      data: { uid: '999000111', ts: String(Date.now()), isPC: 0 },
+    })
+
+    // 2. Khách gõ 2 xung liên tiếp trong < 1800ms -> chỉ bắn webhook 1 lần nhờ throttle.
+    api.listener.emit('typing', {
+      type: ThreadType.Group,
+      threadId: 'g_typing_1',
+      isSelf: false,
+      data: { gid: 'g_typing_1', uid: 'u_cus_1', ts: String(Date.now()), isPC: 0 },
+    })
+    api.listener.emit('typing', {
+      type: ThreadType.Group,
+      threadId: 'g_typing_1',
+      isSelf: false,
+      data: { gid: 'g_typing_1', uid: 'u_cus_1', ts: String(Date.now() + 200), isPC: 0 },
+    })
+
+    await new Promise(resolve => setTimeout(resolve, 40))
+
+    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0].code, 'zalo-typing-in')
+    assert.equal(dispatched[0].payload.event_type, 'typing')
+    assert.equal(dispatched[0].payload.thread_id, 'g_typing_1')
+    assert.equal(dispatched[0].payload.thread_type, 'group')
+    assert.equal(dispatched[0].payload.sender_uid, 'u_cus_1')
+    assert.equal(dispatched[0].payload.sender_name, 'Chị Lan')
   } finally {
     sessionManager.shutdownAll()
   }

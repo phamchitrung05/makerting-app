@@ -69,6 +69,8 @@ class StoreInboxChannelRequest extends FormRequest
             'status'                           => ['nullable', 'string', Rule::in(ChannelStatus::values())],
             'settings_json'                           => ['nullable', 'array'],
             'settings_json.*'                         => ['nullable'],
+            'settings_json.debounce_seconds'          => ['nullable', 'integer', 'min:1', 'max:30'],
+            'settings_json.human_pause_minutes'       => ['nullable', 'integer', 'min:1', 'max:1440'],
             'settings_json.ai_persona_name'           => ['nullable', 'string', 'max:60'],
             'settings_json.ai_agent_preset_key'       => [
                 'nullable',

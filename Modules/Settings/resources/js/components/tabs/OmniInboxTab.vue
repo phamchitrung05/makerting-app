@@ -113,6 +113,12 @@ const customAiOverrideCount = computed(() => {
   return count
 })
 
+const chatMessagesPageSizeItems = [
+  { title: '100 tin / đợt (Khuyên dùng)', value: 100 },
+  { title: '150 tin / đợt', value: 150 },
+  { title: '200 tin / đợt', value: 200 },
+]
+
 const writingProfileItems = computed(() => [
   { title: '— Chưa chọn mặc định —', value: null },
   ...(optionsData.value.writing_profiles || []).map(p => ({
@@ -377,7 +383,8 @@ defineExpose({ saveSettings })
               <VRow>
                 <VCol
                   cols="12"
-                  md="3"
+                  sm="6"
+                  md="4"
                 >
                   <AppTextField
                     v-model.number="form.debounce_seconds"
@@ -393,7 +400,8 @@ defineExpose({ saveSettings })
 
                 <VCol
                   cols="12"
-                  md="3"
+                  sm="6"
+                  md="4"
                 >
                   <AppTextField
                     v-model.number="form.human_pause_minutes"
@@ -409,7 +417,8 @@ defineExpose({ saveSettings })
 
                 <VCol
                   cols="12"
-                  md="3"
+                  sm="6"
+                  md="4"
                 >
                   <AppTextField
                     v-model.number="form.max_history_messages"
@@ -418,14 +427,32 @@ defineExpose({ saveSettings })
                     min="5"
                     max="500"
                     :error-messages="errors.max_history_messages"
-                    hint="5–500 tin gần nhất."
+                    hint="5–500 tin gần nhất gửi cho AI."
                     persistent-hint
                   />
                 </VCol>
 
                 <VCol
                   cols="12"
-                  md="3"
+                  sm="6"
+                  md="6"
+                >
+                  <AppSelect
+                    v-model.number="form.chat_messages_page_size"
+                    label="Số tin hiển thị trên ô chat / đợt tải"
+                    :items="chatMessagesPageSizeItems"
+                    item-title="title"
+                    item-value="value"
+                    :error-messages="errors.chat_messages_page_size"
+                    hint="Mở hội thoại tải N tin gần nhất; cuộn lên đỉnh tự động tải thêm từng đợt N tin cũ hơn."
+                    persistent-hint
+                  />
+                </VCol>
+
+                <VCol
+                  cols="12"
+                  sm="6"
+                  md="6"
                 >
                   <AppTextField
                     v-model.number="form.rate_limit_per_min"

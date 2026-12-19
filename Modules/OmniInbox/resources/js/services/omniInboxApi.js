@@ -198,6 +198,18 @@ export const omniInboxApi = {
   },
 
   /**
+   * CHỨC NĂNG: Tải thêm lịch sử tin nhắn cũ hơn theo con trỏ `before_id` (Cursor Pagination).
+   * INPUT: conversationId (number), params ({ before_id?: number, limit?: number }), opts ({ signal?: AbortSignal }).
+   * OUTPUT: Promise<{ items: Array, has_more: boolean, next_before_id: number|null, limit: number }>.
+   */
+  listMessages(conversationId, params = {}, opts = {}) {
+    return $api(`${BASE}/conversations/${conversationId}/messages`, {
+      params,
+      signal: opts.signal,
+    })
+  },
+
+  /**
    * CHỨC NĂNG: Nhân viên gửi tin nhắn text hoặc hình ảnh vào cuộc hội thoại.
    * INPUT: conversationId (number), payload (Object). OUTPUT: Promise<Object> tin nhắn vừa xếp hàng.
    */

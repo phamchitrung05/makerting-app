@@ -9,6 +9,7 @@ use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\OmniInbox\Services\ConversationTypingStateService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
@@ -91,6 +92,12 @@ class ZaloPersonalWebhookParser
             $channel->forceFill([
                 'status' => ChannelStatus::Disconnected->value,
             ])->save();
+
+            return [];
+        }
+
+        if ($eventType === 'typing') {
+            app(ConversationTypingStateService::class)->recordInboundTyping($channel, $payload);
 
             return [];
         }

@@ -184,6 +184,19 @@ class OmniInboxConfigService
     }
 
     /**
+     * CHỨC NĂNG: Lấy số tin nhắn hiển thị mặc định & kích thước mỗi đợt tải thêm trên ô chat Live Chat (100 | 150 | 200).
+     * INPUT: không. OUTPUT: int.
+     */
+    public function chatMessagesPageSize(): int
+    {
+        $raw = (int) ($this->globalDefaults()['chat_messages_page_size'] ?? 100);
+
+        return in_array($raw, OmniInboxSettings::CHAT_MESSAGES_PAGE_SIZE_OPTIONS, true)
+            ? $raw
+            : 100;
+    }
+
+    /**
      * CHỨC NĂNG: Kiểm tra có bật tính năng Tóm tắt cuốn chiếu dài hạn (Rolling Summary) không.
      * INPUT: không. OUTPUT: bool.
      */

@@ -25,6 +25,7 @@ use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationMediaService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 use Modules\OmniInbox\Services\InboundImageVisionService;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -34,6 +35,7 @@ use Modules\OmniInbox\Services\InboundImageVisionService;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - index(): tải phân trang lịch sử tin nhắn cũ hơn theo con trỏ `before_id` & `limit`.
  * - sendMessage(): nhân viên gửi tin nhắn văn bản hoặc hình ảnh từ Live Chat.
  * - retryMessage(): xếp lại hàng đợi gửi tin nhắn chiều đi bị lỗi.
  * - analyzeImage(): gọi AI Vision đọc thủ công 1 ảnh trong tin nhắn và lưu `ai_vision_summary`.
@@ -48,7 +50,61 @@ class ConversationMessageController extends Controller
     public function __construct(
         protected readonly ConversationSeenWatermarkService $seenWatermark,
         protected readonly InboundImageVisionService $visionService,
+        protected readonly OmniInboxConfigService $config,
     ) {}
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tải thêm lịch sử tin nhắn cũ hơn theo con trỏ `before_id`
+     * (Cursor Pagination) phục vụ auto-load khi cuộn lên đỉnh ô chat.
+     * =====================================================================
+     *
+     * INPUT:
+     * - Request $request: `?before_id=<int>` (lấy các tin có `id < before_id`),
+     *   `?limit=<int>` (tùy chọn 10..200; mặc định lấy theo `chat_messages_page_size`).
+     * - InboxConversation $conversation.
+     *
+     * OUTPUT:
+     * - JsonResponse `{ items, has_more, next_before_id, limit }` sắp xếp tăng dần theo `id`.
+     * =====================================================================
+     */
+    public function index(Request $request, InboxConversation $conversation): JsonResponse
+    {
+        $beforeId = $request->filled('before_id') ? (int) $request->query('before_id') : null;
+        $defaultLimit = $this->config->chatMessagesPageSize();
+        $limit = $request->filled('limit')
+            ? max(10, min(200, (int) $request->query('limit')))
+            : $defaultLimit;
+
+        $query = $conversation->messages()
+            ->reorder()
+            ->with(['senderUser', 'replyToMessage']);
+
+        if ($beforeId !== null && $beforeId > 0) {
+            $query->where('id', '<', $beforeId);
+        }
+
+        $fetched = $query
+            ->orderByDesc('id')
+            ->limit($limit + 1)
+            ->get();
+
+        $hasMore = $fetched->count() > $limit;
+        $items = ($hasMore ? $fetched->take($limit) : $fetched)
+            ->reverse()
+            ->values();
+
+        $nextBeforeId = $hasMore && $items->isNotEmpty()
+            ? (int) $items->first()->id
+            : null;
+
+        return BaseResponse::success([
+            'items'          => InboxMessageResource::collection($items)->resolve($request),
+            'has_more'       => $hasMore,
+            'next_before_id' => $nextBeforeId,
+            'limit'          => $limit,
+        ], 'Lấy lịch sử tin nhắn thành công');
+    }
 
     /**
      * CHỨC NĂNG: Nhân viên gửi tin nhắn văn bản hoặc hình ảnh từ Live Chat.

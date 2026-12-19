@@ -113,6 +113,8 @@ class InboxConversationResource extends JsonResource
                 'slug' => $t->slug,
             ])->values()),
             'messages'                 => $this->whenLoaded('messages', fn () => InboxMessageResource::collection($this->messages)->resolve($request)),
+            'has_more_messages'        => $this->whenLoaded('messages', fn () => (bool) ($this->resource->getAttribute('has_more_messages') ?? false)),
+            'messages_page_size'       => $this->whenLoaded('messages', fn () => (int) ($this->resource->getAttribute('messages_page_size') ?? $config->chatMessagesPageSize())),
             'created_at'               => $this->created_at?->toIso8601String(),
             'updated_at'               => $this->updated_at?->toIso8601String(),
         ];

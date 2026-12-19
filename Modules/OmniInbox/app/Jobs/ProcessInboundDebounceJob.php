@@ -7,6 +7,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Log;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Services\ConversationAiOrchestrator;
+use Modules\OmniInbox\Services\ConversationTypingStateService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
@@ -40,8 +42,8 @@ class ProcessInboundDebounceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Cho phép `WithoutOverlapping::releaseAfter(5)` nhả chờ nhiều nhịp khi lượt AI trước chạy 30–60s. */
-    public int $tries = 25;
+    /** Cho phép gia hạn nhiều nhịp khi khách đang gõ (tối đa 120s) và `WithoutOverlapping::releaseAfter(5)`. */
+    public int $tries = 45;
 
     public int $timeout = 180;
 
@@ -71,7 +73,7 @@ class ProcessInboundDebounceJob implements ShouldQueue
      */
     public function retryUntil(): DateTimeInterface
     {
-        return now()->addMinutes(4);
+        return now()->addMinutes(5);
     }
 
     /**
@@ -113,6 +115,18 @@ class ProcessInboundDebounceJob implements ShouldQueue
             return;
         }
 
+        // Adaptive Debounce: khi khách vẫn đang gõ (xung typing Zalo còn sống), tự gia hạn chờ thêm 4s.
+        if (! $this->analysisOnly) {
+            $typingState = app(ConversationTypingStateService::class);
+            $deferSeconds = $typingState->shouldDeferForTyping($this->conversationId);
+            if ($deferSeconds !== null && $this->canReleaseForTyping()) {
+                $this->release($deferSeconds);
+
+                return;
+            }
+            $typingState->clearBurstTracker($this->conversationId);
+        }
+
         try {
             $orchestrator->handleConversation(
                 conversationId: $this->conversationId,
@@ -148,6 +162,14 @@ class ProcessInboundDebounceJob implements ShouldQueue
                 'message'         => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra Job đang chạy trên queue bất đồng bộ thật (không phải `SyncJob`) để gọi `release()` an toàn.
+     */
+    protected function canReleaseForTyping(): bool
+    {
+        return $this->job !== null && ! ($this->job instanceof SyncJob);
     }
 
     /**

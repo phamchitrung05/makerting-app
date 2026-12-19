@@ -312,6 +312,7 @@ class InboundMessageIngestService
                 )->delay(now()->addSeconds(min(10, app(OmniInboxConfigService::class)->debounceSeconds($channel))));
             }
         } else {
+            app(ConversationTypingStateService::class)->clearForConversation((int) $conversation->id);
             InboundMessageReceived::dispatch($conversation, $message);
         }
 

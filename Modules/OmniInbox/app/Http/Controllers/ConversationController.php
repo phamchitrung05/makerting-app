@@ -31,6 +31,7 @@ use Modules\OmniInbox\Services\ConversationMediaService;
 use Modules\OmniInbox\Services\ConversationNoteService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -57,13 +58,14 @@ use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 class ConversationController extends Controller
 {
     /**
-     * CHỨC NĂNG: Inject service gộp hội thoại đa nền tảng và service dấu kẹp đã xem của nhân viên.
-     * INPUT: ConversationGroupingService $grouping, ConversationSeenWatermarkService $seenWatermark.
+     * CHỨC NĂNG: Inject service gộp hội thoại đa nền tảng, dấu kẹp đã xem và cấu hình OmniInbox.
+     * INPUT: ConversationGroupingService $grouping, ConversationSeenWatermarkService $seenWatermark, OmniInboxConfigService $config.
      * OUTPUT: instance controller.
      */
     public function __construct(
         protected readonly ConversationGroupingService $grouping,
         protected readonly ConversationSeenWatermarkService $seenWatermark,
+        protected readonly OmniInboxConfigService $config,
     ) {}
 
     /**
@@ -117,7 +119,8 @@ class ConversationController extends Controller
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Xem chi tiết cuộc hội thoại cùng tối đa 200 tin nhắn theo thứ tự.
+     * CHỨC NĂNG: Xem chi tiết cuộc hội thoại cùng N tin nhắn gần nhất theo cấu hình
+     * `chat_messages_page_size` (mặc định 100) kèm cờ `has_more_messages`.
      * =====================================================================
      *
      * INPUT:
@@ -139,12 +142,8 @@ class ConversationController extends Controller
             $this->seenWatermark->advanceToLatest($conversation, clearUnread: true);
         }
 
-        $conversation->load([
-            'channel',
-            'contact',
-            'tags',
-            'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
-        ]);
+        $conversation->load(['channel', 'contact', 'tags']);
+        $this->loadRecentMessages($conversation);
 
         $this->grouping->attachGroupMetadata($conversation);
 
@@ -184,12 +183,8 @@ class ConversationController extends Controller
             touchTimestamp: true,
         );
 
-        $conversation->load([
-            'channel',
-            'contact',
-            'tags',
-            'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
-        ]);
+        $conversation->load(['channel', 'contact', 'tags']);
+        $this->loadRecentMessages($conversation);
 
         $this->grouping->attachGroupMetadata($conversation);
 
@@ -269,7 +264,9 @@ class ConversationController extends Controller
             }
 
             if (array_key_exists('auto_approve_owner_training', $data)) {
-                $contextJson = is_array($conversation->context_json) ? $conversation->context_json : [];
+                $contextJson = is_array($updates['context_json'] ?? $conversation->context_json)
+                    ? ($updates['context_json'] ?? $conversation->context_json)
+                    : [];
                 $contextJson['auto_approve_owner_training'] = (bool) $data['auto_approve_owner_training'];
                 $updates['context_json'] = $contextJson;
             }
@@ -302,12 +299,10 @@ class ConversationController extends Controller
                 $conversation->syncTaxonomyWithNew($taxonomyPayload);
             }
 
-            return $conversation->fresh([
-                'channel',
-                'contact',
-                'tags',
-                'messages' => static fn ($q) => $q->with(['senderUser', 'replyToMessage'])->orderBy('id')->limit(200),
-            ]);
+            $fresh = $conversation->fresh(['channel', 'contact', 'tags']) ?? $conversation;
+            $this->loadRecentMessages($fresh);
+
+            return $fresh;
         });
 
         $this->grouping->attachGroupMetadata($updated);
@@ -318,5 +313,31 @@ class ConversationController extends Controller
             (new InboxConversationResource($updated))->resolve($request),
             'Cập nhật hội thoại thành công',
         );
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp N tin nhắn mới nhất của hội thoại theo `chat_messages_page_size` (100/150/200),
+     * giữ đúng thứ tự thời gian (tăng dần theo `id`) và gắn cờ `has_more_messages` / `messages_page_size`.
+     * INPUT: InboxConversation $conversation. OUTPUT: void.
+     */
+    protected function loadRecentMessages(InboxConversation $conversation): void
+    {
+        $pageSize = $this->config->chatMessagesPageSize();
+
+        $fetched = $conversation->messages()
+            ->reorder()
+            ->with(['senderUser', 'replyToMessage'])
+            ->orderByDesc('id')
+            ->limit($pageSize + 1)
+            ->get();
+
+        $hasMore = $fetched->count() > $pageSize;
+        $recent = ($hasMore ? $fetched->take($pageSize) : $fetched)
+            ->reverse()
+            ->values();
+
+        $conversation->setRelation('messages', $recent);
+        $conversation->setAttribute('has_more_messages', $hasMore);
+        $conversation->setAttribute('messages_page_size', $pageSize);
     }
 }

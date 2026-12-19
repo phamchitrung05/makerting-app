@@ -33,12 +33,14 @@ import {
   buildDisconnectedPayload,
   normalizeMessageEvent,
   normalizeReactionEvent,
+  normalizeTypingEvent,
   normalizeUndoEvent,
   sanitizePhoneNumber,
 } from './webhookClient.js'
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
 const PROFILE_CACHE_TTL_MS = 30 * 60 * 1000
+const DEFAULT_INBOUND_TYPING_THROTTLE_MS = 1800
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 export class BridgeError extends Error {
@@ -188,6 +190,7 @@ export class ZaloSessionManager {
     createZaloClient = null,
     fetchFn = globalThis.fetch,
     logger = console,
+    inboundTypingThrottleMs = DEFAULT_INBOUND_TYPING_THROTTLE_MS,
   }) {
     this.config = config
     this.webhookClient = webhookClient
@@ -199,9 +202,11 @@ export class ZaloSessionManager {
     }))
     this.fetchFn = fetchFn
     this.logger = logger
+    this.inboundTypingThrottleMs = Math.max(0, Number(inboundTypingThrottleMs) || 0)
     this.sessions = new Map()
     this.stickerDetailCache = new Map()
     this.typingKeepalives = new Map()
+    this.inboundTypingThrottle = new Map()
   }
 
   /**
@@ -338,6 +343,11 @@ export class ZaloSessionManager {
 
     record.api = null
     this.stopTypingKeepalive(record.channelCode)
+    const throttlePrefix = `${record.channelCode}:`
+    for (const key of this.inboundTypingThrottle.keys()) {
+      if (key.startsWith(throttlePrefix))
+        this.inboundTypingThrottle.delete(key)
+    }
     this.rateLimiter.clear(record.channelCode)
   }
 
@@ -677,6 +687,54 @@ export class ZaloSessionManager {
         await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
       } catch (err) {
         this.logger.error?.(`[zca-bridge] Lỗi xử lý message (${record.channelCode}): ${err?.message || err}`)
+      }
+    })
+
+    listener.on('typing', async typing => {
+      try {
+        if (!typing || typing.isSelf)
+          return
+
+        const data = typing.data || {}
+        const isGroup = typing.type === ThreadType.Group || typing.type === 1 || Boolean(data.gid)
+        const threadId = String(typing.threadId || (isGroup ? data.gid : data.uid) || '').trim()
+        const senderUid = String(data.uid || '').trim()
+
+        if (!threadId || (record.ownUid && senderUid && senderUid === record.ownUid))
+          return
+
+        const throttleKey = `${record.channelCode}:${threadId}:${senderUid || 'peer'}`
+        const nowMs = Date.now()
+        const lastSentMs = this.inboundTypingThrottle.get(throttleKey) || 0
+        if (this.inboundTypingThrottleMs > 0 && nowMs - lastSentMs < this.inboundTypingThrottleMs)
+          return
+
+        this.inboundTypingThrottle.set(throttleKey, nowMs)
+        if (this.inboundTypingThrottle.size > 500) {
+          const expireBefore = nowMs - Math.max(this.inboundTypingThrottleMs * 2, 10000)
+          for (const [k, ts] of this.inboundTypingThrottle.entries()) {
+            if (ts < expireBefore)
+              this.inboundTypingThrottle.delete(k)
+          }
+        }
+
+        let senderName = null
+        if (senderUid) {
+          const profile = await this.resolveUserProfile(record, senderUid).catch(() => null)
+          senderName = profile?.name || null
+        }
+
+        const payload = normalizeTypingEvent(typing, {
+          senderName,
+          ownUid: record.ownUid,
+        })
+
+        if (payload.is_self)
+          return
+
+        await this.webhookClient.dispatch(record.channelCode, payload, webhookOpts())
+      } catch (err) {
+        this.logger.error?.(`[zca-bridge] Lỗi xử lý typing (${record.channelCode}): ${err?.message || err}`)
       }
     })
 

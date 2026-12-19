@@ -34,6 +34,9 @@ use Spatie\LaravelSettings\Settings;
  */
 class OmniInboxSettings extends Settings implements ModularSettingsContract
 {
+    /** Các mốc số lượng tin nhắn tải mỗi đợt trên ô chat Live Chat. */
+    public const CHAT_MESSAGES_PAGE_SIZE_OPTIONS = [100, 150, 200];
+
     /** @var int Khóa lạc quan — client gửi expected_version để chống ghi đè. */
     public int $version;
 
@@ -93,6 +96,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
 
     /** @var int Số tin nhắn gần nhất đưa vào ngữ cảnh AI (5–500). */
     public int $max_history_messages;
+
+    /** @var int Số tin nhắn hiển thị ban đầu & mỗi đợt tự động tải thêm khi cuộn lên trên ô chat (100 | 150 | 200). */
+    public int $chat_messages_page_size;
 
     /** @var bool Bật tính năng Tóm tắt cuốn chiếu dài hạn (Rolling Summary) khi hội thoại vượt ngưỡng. */
     public bool $rolling_summary_enabled;
@@ -167,6 +173,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'debounce_seconds'           => 4,
             'human_pause_minutes'        => 30,
             'max_history_messages'            => 15,
+            'chat_messages_page_size'         => 100,
             'rolling_summary_enabled'         => true,
             'rolling_summary_recent_window'   => 25,
             'rolling_summary_batch_size'      => 15,
@@ -214,6 +221,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'debounce_seconds'                    => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],
             'human_pause_minutes'        => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
             'max_history_messages'            => ['sometimes', 'required', 'integer', 'min:5', 'max:500'],
+            'chat_messages_page_size'         => ['sometimes', 'required', 'integer', Rule::in(self::CHAT_MESSAGES_PAGE_SIZE_OPTIONS)],
             'rolling_summary_enabled'         => ['sometimes', 'boolean'],
             'rolling_summary_recent_window'   => ['sometimes', 'required', 'integer', 'min:10', 'max:60'],
             'rolling_summary_batch_size'      => ['sometimes', 'required', 'integer', 'min:5', 'max:50'],
