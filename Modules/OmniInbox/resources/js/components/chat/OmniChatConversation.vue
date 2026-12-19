@@ -45,6 +45,10 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  analyzingImageKey: {
+    type: String,
+    default: '',
+  },
   loading: {
     type: Boolean,
     default: false,
@@ -71,6 +75,7 @@ const emit = defineEmits([
   'update:messageInput',
   'send',
   'retryMessage',
+  'analyzeImage',
   'useSmartReply',
   'generateAiDraft',
   'approveAiDraft',
@@ -140,9 +145,11 @@ const emit = defineEmits([
           :conversation="conversation"
           :messages="messages"
           :ai-generating="aiGenerating"
+          :analyzing-image-key="analyzingImageKey"
           :agent-avatar="agentAvatar"
           :agent-name="agentName"
           @retry-message="id => emit('retryMessage', id)"
+          @analyze-image="payload => emit('analyzeImage', payload)"
         />
       </AppCardLoader>
 

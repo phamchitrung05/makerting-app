@@ -64,6 +64,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const activeConversation = ref(null)
   const activeLoading = ref(false)
   const sending = ref(false)
+  const analyzingImageKey = ref('')
   const markingSeen = ref(false)
   const aiGenerating = ref(false)
   const aiInsightsRefreshing = ref(false)
@@ -423,6 +424,40 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
 
     return msg
+  }
+
+  /**
+   * CHỨC NĂNG: Yêu cầu AI Vision đọc thủ công 1 ảnh đính kèm và cập nhật ngay tin nhắn tương ứng trong `activeConversation`.
+   * INPUT: conversationId (number), messageId (number), attachmentIndex (number), force (boolean).
+   * OUTPUT: Promise<Object> tin nhắn đã cập nhật `ai_vision_*`.
+   */
+  async function analyzeMessageImage(conversationId, messageId, attachmentIndex, force = false) {
+    const key = `${messageId}:${attachmentIndex}`
+
+    analyzingImageKey.value = key
+    try {
+      const msg = await omniInboxApi.analyzeMessageImage(conversationId, messageId, {
+        attachment_index: attachmentIndex,
+        force: Boolean(force),
+      })
+
+      if (msg?.id && activeConversation.value?.id === conversationId && Array.isArray(activeConversation.value.messages)) {
+        const nextMessages = [...activeConversation.value.messages]
+        const idx = nextMessages.findIndex(m => m.id === msg.id)
+        if (idx !== -1) {
+          nextMessages.splice(idx, 1, msg)
+          activeConversation.value = {
+            ...activeConversation.value,
+            messages: nextMessages,
+          }
+        }
+      }
+
+      return msg
+    } finally {
+      if (analyzingImageKey.value === key)
+        analyzingImageKey.value = ''
+    }
   }
 
   /**
@@ -1054,6 +1089,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     activeConversation,
     activeLoading,
     sending,
+    analyzingImageKey,
     markingSeen,
     aiGenerating,
     aiInsightsRefreshing,
@@ -1088,6 +1124,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     updateConversation,
     sendMessage,
     retryMessage,
+    analyzeMessageImage,
     generateAiDraft,
     approveAiDraft,
     discardAiDraft,

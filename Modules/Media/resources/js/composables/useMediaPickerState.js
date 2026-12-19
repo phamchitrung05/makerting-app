@@ -129,6 +129,7 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
     const initialIds = readInitialIds()
 
     selected.value = new Set(initialIds)
+    selectedAssetCache.value = new Map()
     for (const item of store.items) {
       if (selected.value.has(item.id))
         selectedAssetCache.value.set(item.id, item)
@@ -206,6 +207,8 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
     search.value = ''
     kindFilter.value = ''
     folderFilter.value = ''
+    selected.value = new Set()
+    selectedAssetCache.value = new Map()
     inspectedAsset.value = null
     isRightSidebarOpen.value = true
     aiInitialPrompt.value = ''
@@ -313,6 +316,9 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
   }
 
   function confirm() {
+    if (!dialog.value || selected.value.size === 0)
+      return
+
     const ids = [...selected.value]
     const storeById = new Map(store.items.map(i => [i.id, i]))
 
@@ -320,9 +326,13 @@ export function useMediaPickerState({ props, emit, onSyncScrollbars }) {
       .map(id => storeById.get(id) || selectedAssetCache.value.get(id))
       .filter(Boolean)
 
+    // Đóng dialog và dọn selection ngay để chống double-click phát sự kiện `select` 2 lần.
+    close()
+    selected.value = new Set()
+    selectedAssetCache.value = new Map()
+
     emit('update:modelValue', props.multiple ? ids : (ids[0] ?? null))
     emit('select', assets)
-    close()
   }
 
   function applyPickedAssets(assets) {

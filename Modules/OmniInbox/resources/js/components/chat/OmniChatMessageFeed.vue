@@ -16,13 +16,13 @@
   - markStickerFailed() / isStickerFailed(): Dự phòng hiển thị chip Sticker khi URL lỗi.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : `conversation`, `messages`, `aiGenerating`, `agentAvatar`, `agentName`.
-  - OUTPUT: Emit `retryMessage(messageId)`.
+  - INPUT : `conversation`, `messages`, `aiGenerating`, `analyzingImageKey`, `agentAvatar`, `agentName`.
+  - OUTPUT: Emit `retryMessage(messageId)`, `analyzeImage({ messageId, attachmentIndex, force })`.
   =====================================================================
 -->
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import OmniChatImagePreviewDialog from '../dialogs/OmniChatImagePreviewDialog.vue'
 import OmniChatMessageImages from './OmniChatMessageImages.vue'
 import OmniChatMessageStickers from './OmniChatMessageStickers.vue'
 
@@ -39,6 +39,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  analyzingImageKey: {
+    type: String,
+    default: '',
+  },
   agentAvatar: {
     type: String,
     default: '',
@@ -49,7 +53,9 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['retryMessage'])
+const emit = defineEmits(['retryMessage', 'analyzeImage'])
+
+defineOptions({ name: 'OmniChatMessageFeed' })
 
 const NEAR_BOTTOM_THRESHOLD_PX = 120
 
@@ -58,8 +64,33 @@ const feedListRef = ref(null)
 const animateMessages = shallowRef(false)
 const isNearBottom = shallowRef(true)
 const unreadBelowCount = shallowRef(0)
-const previewImageUrl = shallowRef('')
+const previewTarget = ref(null)
 const previewDialogOpen = shallowRef(false)
+
+const activePreviewImage = computed(() => {
+  const target = previewTarget.value
+  if (!target)
+    return null
+
+  const foundMsg = (props.messages || []).find(m => m.id === target.messageId)
+  const pool = foundMsg?.attachments?.allImages || foundMsg?.attachments?.images || []
+
+  const liveImage = pool.find(img => (
+    typeof img === 'object'
+    && img !== null
+    && img.attachmentIndex === target.attachmentIndex
+  ))
+
+  return liveImage || target.fallbackImage || null
+})
+
+const isAnalyzingPreviewImage = computed(() => {
+  const target = previewTarget.value
+  if (!target || !props.analyzingImageKey)
+    return false
+
+  return props.analyzingImageKey === `${target.messageId}:${target.attachmentIndex}`
+})
 
 let hydratedConversationId = null
 let prevMessageCount = 0
@@ -100,15 +131,57 @@ function stopScrollAnimation() {
 }
 
 /**
- * CHỨC NĂNG: Mở dialog phóng to hình ảnh đính kèm trong tin nhắn chat.
- * INPUT: url (string). OUTPUT: void.
+ * CHỨC NĂNG: Mở dialog phóng to hình ảnh đính kèm kèm trạng thái & mô tả AI Vision.
+ * INPUT: payload ({ messageId, image } | string). OUTPUT: void.
  */
-function openImagePreview(url) {
-  if (!url)
+function openImagePreview(payload) {
+  if (!payload)
     return
 
-  previewImageUrl.value = url
+  if (typeof payload === 'string') {
+    previewTarget.value = {
+      messageId: null,
+      attachmentIndex: null,
+      fallbackImage: { url: payload, visionStatus: 'pending' },
+    }
+  } else {
+    const img = payload.image
+    if (!img?.url)
+      return
+
+    previewTarget.value = {
+      messageId: payload.messageId ?? null,
+      attachmentIndex: img.attachmentIndex ?? null,
+      fallbackImage: img,
+    }
+  }
+
   previewDialogOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Chuyển yêu cầu AI Vision đọc ảnh đang mở trong dialog xem trước lên workspace.
+ * INPUT: { force: boolean }. OUTPUT: void.
+ */
+function handleAnalyzePreviewImage({ force = false } = {}) {
+  const target = previewTarget.value
+  if (!target || target.messageId === null || target.attachmentIndex === null)
+    return
+
+  emit('analyzeImage', {
+    messageId: target.messageId,
+    attachmentIndex: target.attachmentIndex,
+    force: Boolean(force),
+  })
+}
+
+/**
+ * CHỨC NĂNG: Dọn state ảnh xem trước sau khi hiệu ứng đóng hộp thoại hoàn tất.
+ * INPUT: không. OUTPUT: void.
+ */
+function handlePreviewClosed() {
+  if (!previewDialogOpen.value)
+    previewTarget.value = null
 }
 
 /**
@@ -552,8 +625,10 @@ onBeforeUnmount(() => {
                 </div>
 
                 <OmniChatMessageImages
+                  :message-id="msg.id"
                   :images="msg.attachments.images || []"
                   :extra-count="msg.attachments.extraImagesCount || 0"
+                  :analyzing-image-key="analyzingImageKey"
                   @preview="openImagePreview"
                 />
               </div>
@@ -671,8 +746,10 @@ onBeforeUnmount(() => {
                   </div>
 
                   <OmniChatMessageImages
+                    :message-id="msg.id"
                     :images="msg.attachments.images || []"
                     :extra-count="msg.attachments.extraImagesCount || 0"
+                    :analyzing-image-key="analyzingImageKey"
                     align-end
                     @preview="openImagePreview"
                   />
@@ -790,48 +867,14 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
 
-    <!-- Hộp thoại xem lớn hình ảnh trong khung chat -->
-    <VDialog
+    <!-- Hộp thoại xem lớn hình ảnh trong khung chat kèm mô tả AI Vision -->
+    <OmniChatImagePreviewDialog
       v-model="previewDialogOpen"
-      max-width="820"
-    >
-      <AppDialogLayout
-        title="Xem trước hình ảnh"
-        close-label="Đóng xem trước"
-        @close="previewDialogOpen = false"
-      >
-        <VCardText class="d-flex justify-center bg-var-theme-background pa-4">
-          <img
-            v-if="previewImageUrl"
-            :src="previewImageUrl"
-            alt="Hình ảnh phóng to"
-            class="omni-lightbox-img rounded border"
-          >
-        </VCardText>
-        <template #footer>
-          <VCardActions class="justify-end gap-2">
-            <VBtn
-              v-if="previewImageUrl"
-              :href="previewImageUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="tonal"
-              color="primary"
-              prepend-icon="tabler-external-link"
-            >
-              Mở ảnh gốc
-            </VBtn>
-            <VBtn
-              variant="flat"
-              color="secondary"
-              @click="previewDialogOpen = false"
-            >
-              Đóng
-            </VBtn>
-          </VCardActions>
-        </template>
-      </AppDialogLayout>
-    </VDialog>
+      :image="activePreviewImage"
+      :analyzing="isAnalyzingPreviewImage"
+      @analyze="handleAnalyzePreviewImage"
+      @closed="handlePreviewClosed"
+    />
   </div>
 </template>
 

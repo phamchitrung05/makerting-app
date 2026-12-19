@@ -16,6 +16,7 @@ use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\ConversationUpdated;
+use Modules\OmniInbox\Http\Requests\AnalyzeMessageImageRequest;
 use Modules\OmniInbox\Http\Requests\SendInboxMessageRequest;
 use Modules\OmniInbox\Http\Resources\InboxMessageResource;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
@@ -23,17 +24,30 @@ use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationMediaService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
+use Modules\OmniInbox\Services\InboundImageVisionService;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Controller xử lý gửi tin nhắn chiều đi của nhân viên
- * và gửi lại tin nhắn lỗi (`ConversationMessageController`).
+ * CHỨC NĂNG FILE: Controller xử lý gửi tin nhắn chiều đi của nhân viên,
+ * gửi lại tin nhắn lỗi và yêu cầu AI Vision đọc 1 ảnh đính kèm
+ * (`ConversationMessageController`).
+ * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - sendMessage(): nhân viên gửi tin nhắn văn bản hoặc hình ảnh từ Live Chat.
+ * - retryMessage(): xếp lại hàng đợi gửi tin nhắn chiều đi bị lỗi.
+ * - analyzeImage(): gọi AI Vision đọc thủ công 1 ảnh trong tin nhắn và lưu `ai_vision_summary`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : HTTP requests trên `/conversations/{conversation}/messages*`.
+ * - OUTPUT: JSON `BaseResponse` bọc `InboxMessageResource`.
  * =====================================================================
  */
 class ConversationMessageController extends Controller
 {
     public function __construct(
         protected readonly ConversationSeenWatermarkService $seenWatermark,
+        protected readonly InboundImageVisionService $visionService,
     ) {}
 
     /**
@@ -146,6 +160,51 @@ class ConversationMessageController extends Controller
         return BaseResponse::accepted(
             (new InboxMessageResource($message->fresh('senderUser')))->resolve($request),
             'Đã đưa tin nhắn vào hàng đợi gửi lại',
+        );
+    }
+
+    /**
+     * CHỨC NĂNG: Yêu cầu AI Vision đọc thủ công (hoặc đọc lại) 1 ảnh đính kèm trong tin nhắn
+     * và lưu mô tả `ai_vision_summary` trực tiếp vào `attachments_json`.
+     * INPUT: AnalyzeMessageImageRequest $request, InboxConversation $conversation, InboxMessage $message.
+     * OUTPUT: JsonResponse chứa `InboxMessageResource` đã cập nhật.
+     */
+    public function analyzeImage(
+        AnalyzeMessageImageRequest $request,
+        InboxConversation $conversation,
+        InboxMessage $message,
+    ): JsonResponse {
+        if ((int) $message->conversation_id !== (int) $conversation->id) {
+            return BaseResponse::error('Tin nhắn không thuộc cuộc hội thoại này.', 404);
+        }
+
+        $data = $request->validated();
+        $result = $this->visionService->analyzeSingleAttachment(
+            message: $message,
+            attachmentIndex: (int) $data['attachment_index'],
+            force: (bool) ($data['force'] ?? false),
+        );
+
+        if (! ($result['ok'] ?? false)) {
+            return BaseResponse::error(
+                (string) ($result['message'] ?? 'Không thể đọc ảnh bằng AI Vision.'),
+                422,
+                ['code' => $result['code'] ?? 'vision_failed'],
+            );
+        }
+
+        /** @var InboxMessage $updatedMessage */
+        $updatedMessage = $result['message_model'] ?? $message->fresh('senderUser');
+
+        if (! ($result['already_analyzed'] ?? false)) {
+            ConversationUpdated::dispatch($conversation, $updatedMessage, 'vision_analyzed');
+        }
+
+        return BaseResponse::success(
+            (new InboxMessageResource($updatedMessage))->resolve($request),
+            ($result['already_analyzed'] ?? false)
+                ? 'Ảnh đã có mô tả AI Vision trước đó'
+                : 'AI Vision đã đọc và ghi mô tả hình ảnh',
         );
     }
 }

@@ -277,11 +277,34 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
     })
   }
 
-  const nonStickerAtts = atts.filter(a => !isStickerAtt(a))
+  const indexedNonStickerAtts = atts
+    .map((att, attachmentIndex) => ({ att, attachmentIndex }))
+    .filter(({ att }) => !isStickerAtt(att))
+
   const isContactCardAtt = a => a.type === 'contact_card' || (a.url === 'https://zaloapp.com' && Boolean(a.title))
-  const contactCardAtt = nonStickerAtts.find(isContactCardAtt) || null
-  const images = nonStickerAtts.filter(a => a.type === 'image' && a.url).map(a => a.url)
-  const firstFile = nonStickerAtts.find(a => a.type !== 'image' && !isContactCardAtt(a) && a.url)
+  const contactCardAtt = indexedNonStickerAtts.find(({ att }) => isContactCardAtt(att))?.att || null
+
+  const images = indexedNonStickerAtts
+    .filter(({ att }) => att && att.type === 'image' && att.url)
+    .map(({ att, attachmentIndex }) => {
+      const aiVisionSummary = String(att.ai_vision_summary || '').trim()
+      const aiVisionSkipped = String(att.ai_vision_skipped || '').trim()
+
+      return {
+        attachmentIndex,
+        url: att.url,
+        name: att.name || '',
+        aiVisionSummary,
+        aiVisionModel: String(att.ai_vision_model || '').trim(),
+        aiVisionAt: att.ai_vision_at || null,
+        aiVisionSkipped,
+        visionStatus: aiVisionSummary
+          ? 'analyzed'
+          : (aiVisionSkipped ? 'skipped' : 'pending'),
+      }
+    })
+
+  const firstFile = indexedNonStickerAtts.find(({ att }) => att && att.type !== 'image' && !isContactCardAtt(att) && att.url)?.att || null
 
   let fallbackText = ''
   if (!msg.content) {
@@ -289,7 +312,7 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
       fallbackText = ''
     else if (msg.message_type === 'sticker')
       fallbackText = '[Sticker]'
-    else if (nonStickerAtts.length > 0)
+    else if (indexedNonStickerAtts.length > 0)
       fallbackText = '[Tệp đính kèm]'
   }
 
@@ -334,6 +357,7 @@ export function mapOmniMessageToUi(msg, defaultAgentName = 'Nhân viên') {
     attachments: (images.length || firstFile || contactCardAtt)
       ? {
         images: images.slice(0, 3),
+        allImages: images,
         extraImagesCount: images.length > 3 ? images.length - 3 : 0,
         contactCard: contactCardAtt
           ? {

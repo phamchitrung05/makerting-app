@@ -219,6 +219,18 @@ export const omniInboxApi = {
   },
 
   /**
+   * CHỨC NĂNG: Yêu cầu AI Vision đọc thủ công (hoặc đọc lại) 1 ảnh đính kèm trong tin nhắn.
+   * INPUT: conversationId (number), messageId (number), payload ({ attachment_index: number, force?: boolean }).
+   * OUTPUT: Promise<Object> tin nhắn đã cập nhật `attachments_json`.
+   */
+  analyzeMessageImage(conversationId, messageId, payload = {}) {
+    return $api(`${BASE}/conversations/${conversationId}/messages/${messageId}/analyze-image`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /**
    * CHỨC NĂNG: Yêu cầu AI Assistant phân tích lại tóm tắt, Bộ sườn 3 chặng & Đề xuất hành động (không gửi tin khách).
    * INPUT: conversationId (number). OUTPUT: Promise<{ conversation: Object, insights: Object|null }>.
    */

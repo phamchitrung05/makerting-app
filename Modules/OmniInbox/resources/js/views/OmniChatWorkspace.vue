@@ -63,6 +63,7 @@ const {
   handleToggleWorkStage,
   sendMessage,
   retryMessage,
+  analyzeMessageImage,
   handleGenerateAiDraft,
   handleApproveAiDraft,
   handleDiscardAiDraft,
@@ -136,6 +137,7 @@ const {
             :message-input="messageInput"
             :sending="store.sending"
             :ai-generating="store.aiGenerating"
+            :analyzing-image-key="store.analyzingImageKey"
             :loading="store.activeLoading"
             :quick-replies="CHAT_QUICK_REPLIES"
             :ai-smart-replies="activeAiSmartReplies"
@@ -144,6 +146,7 @@ const {
             @update:message-input="messageInput = $event"
             @send="sendMessage"
             @retry-message="retryMessage"
+            @analyze-image="analyzeMessageImage"
             @use-smart-reply="useSmartReply"
             @generate-ai-draft="handleGenerateAiDraft"
             @approve-ai-draft="handleApproveAiDraft"

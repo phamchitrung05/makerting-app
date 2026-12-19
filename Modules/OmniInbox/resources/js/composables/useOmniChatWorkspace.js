@@ -434,6 +434,22 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   }
 
   /**
+   * CHỨC NĂNG: Gửi yêu cầu AI Vision đọc (hoặc đọc lại) 1 ảnh đính kèm trong tin nhắn đang mở.
+   * INPUT: { messageId: number, attachmentIndex: number, force?: boolean }. OUTPUT: Promise<void>.
+   */
+  async function analyzeMessageImage({ messageId, attachmentIndex, force = false } = {}) {
+    if (!selectedConv.value || !messageId || attachmentIndex === null || attachmentIndex === undefined)
+      return
+
+    try {
+      await store.analyzeMessageImage(selectedConv.value.id, messageId, attachmentIndex, force)
+      snackbar.success(force ? 'AI Vision đã đọc lại và cập nhật mô tả ảnh.' : 'AI Vision đã đọc và lưu mô tả ảnh.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể yêu cầu AI Vision đọc ảnh này.')
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Yêu cầu AI Agent soạn bản nháp gợi ý theo ngữ cảnh hội thoại.
    */
   async function handleGenerateAiDraft() {
@@ -765,12 +781,24 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     mediaPickerRef?.value?.open()
   }
 
+  let mediaBatchInFlight = false
+
   async function onMediaPickerSelected(assets) {
     const convId = selectedConv.value?.id
-    const picked = (Array.isArray(assets) ? assets : []).filter(a => a?.id)
-    if (!convId || !picked.length)
+    const seenIds = new Set()
+
+    const picked = (Array.isArray(assets) ? assets : []).filter(a => {
+      if (!a?.id || seenIds.has(a.id))
+        return false
+      seenIds.add(a.id)
+
+      return true
+    })
+
+    if (!convId || !picked.length || mediaBatchInFlight)
       return
 
+    mediaBatchInFlight = true
     try {
       if (mediaPickerMode.value === 'send') {
         for (const asset of picked)
@@ -789,6 +817,8 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       }
     } catch (err) {
       snackbar.error(firstErrorMessage(err) || 'Không xử lý được ảnh đã chọn.')
+    } finally {
+      mediaBatchInFlight = false
     }
   }
 
@@ -1002,6 +1032,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     handleToggleWorkStage,
     sendMessage,
     retryMessage,
+    analyzeMessageImage,
     handleGenerateAiDraft,
     handleApproveAiDraft,
     handleDiscardAiDraft,

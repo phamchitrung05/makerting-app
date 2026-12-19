@@ -90,6 +90,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('conversations.messages.store');
     Route::post('conversations/{conversation}/messages/{message}/retry', [ConversationMessageController::class, 'retryMessage'])
         ->name('conversations.messages.retry');
+    Route::post('conversations/{conversation}/messages/{message}/analyze-image', [ConversationMessageController::class, 'analyzeImage'])
+        ->name('conversations.messages.analyze-image');
     Route::get('conversations/{conversation}/media', [ConversationMediaController::class, 'mediaIndex'])
         ->name('conversations.media.index');
     Route::get('conversations/{conversation}/members', [ConversationMediaController::class, 'members'])

@@ -35,6 +35,7 @@ use Throwable;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - enrichMessages(): quét cửa sổ tin nhắn, đọc tối đa N ảnh mới nhất chưa cache.
+ * - analyzeSingleAttachment(): đọc Vision thủ công cho 1 ảnh chỉ định (kể cả ảnh từng bị bỏ qua album hoặc ép đọc lại).
  * - resolveVisionTarget(): chọn model Vision từ cài đặt OmniInbox hoặc CoreAi.
  * - loadImageBinary(): đọc ảnh từ MediaAsset local hoặc tải URL qua SSRF fetcher.
  * - describeImage(): gọi CoreAi Vision và làm sạch đoạn mô tả tiếng Việt.
@@ -151,37 +152,11 @@ class InboundImageVisionService
             /** @var InboxMessage $message */
             $message = $candidate['message'];
             $index = $candidate['index'];
-            $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
-            $att = $attachments[$index] ?? null;
-
-            if (! is_array($att)) {
-                continue;
-            }
 
             try {
-                $binaryInfo = $this->loadImageBinary($att);
-                if ($binaryInfo === null) {
-                    continue;
+                if ($this->analyzeAndPersistAttachment($message, $index, $target) !== null) {
+                    $analyzedCount++;
                 }
-
-                $visionResult = $this->describeImage(
-                    message: $message,
-                    mime: $binaryInfo['mime'],
-                    binary: $binaryInfo['binary'],
-                    providerKey: $target['provider_key'],
-                    modelId: $target['model_id'],
-                );
-
-                if ($visionResult === null || $visionResult['summary'] === '') {
-                    continue;
-                }
-
-                $attachments[$index]['ai_vision_summary'] = $visionResult['summary'];
-                $attachments[$index]['ai_vision_model'] = $visionResult['model_id'];
-                $attachments[$index]['ai_vision_at'] = now()->toIso8601String();
-
-                $message->forceFill(['attachments_json' => $attachments])->save();
-                $analyzedCount++;
             } catch (Throwable $e) {
                 Log::warning('OmniInbox: đọc ảnh Vision thất bại, bỏ qua best-effort', [
                     'message_id'      => $message->id,
@@ -193,6 +168,132 @@ class InboundImageVisionService
         }
 
         return $analyzedCount;
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc AI Vision cho đúng 1 ảnh đính kèm theo chỉ mục `attachments_json[$attachmentIndex]`.
+     * Hỗ trợ đọc bù ảnh chưa đọc, ảnh từng bị bỏ qua (`ai_vision_skipped = bulk_album`), hoặc ép đọc lại khi `$force = true`.
+     * INPUT: InboxMessage $message, int $attachmentIndex, bool $force.
+     * OUTPUT: array{ok: bool, code?: string, message?: string, already_analyzed?: bool, message_model?: InboxMessage, attachment?: array<string, mixed>}.
+     *
+     * @return array<string, mixed>
+     */
+    public function analyzeSingleAttachment(InboxMessage $message, int $attachmentIndex, bool $force = false): array
+    {
+        $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
+        $att = $attachments[$attachmentIndex] ?? null;
+
+        if (! is_array($att) || ! $this->isAnalyzableImageAttachment($message, $att)) {
+            return [
+                'ok'      => false,
+                'code'    => 'invalid_attachment',
+                'message' => 'Đính kèm này không phải hình ảnh hợp lệ để AI Vision đọc.',
+            ];
+        }
+
+        if (! $force && trim((string) ($att['ai_vision_summary'] ?? '')) !== '') {
+            return [
+                'ok'               => true,
+                'already_analyzed' => true,
+                'message_model'    => $message->loadMissing('senderUser'),
+                'attachment'       => $att,
+            ];
+        }
+
+        $target = $this->resolveVisionTarget();
+        if ($target === null) {
+            return [
+                'ok'      => false,
+                'code'    => 'vision_model_unavailable',
+                'message' => 'Chưa có model AI hỗ trợ Vision khả dụng. Vui lòng kiểm tra cài đặt OmniInbox hoặc AI Providers.',
+            ];
+        }
+
+        try {
+            $binaryInfo = $this->loadImageBinary($att);
+            if ($binaryInfo === null) {
+                return [
+                    'ok'      => false,
+                    'code'    => 'image_load_failed',
+                    'message' => 'Không tải được dữ liệu hình ảnh để gửi AI đọc (URL hết hạn hoặc không hợp lệ).',
+                ];
+            }
+
+            $updatedAtt = $this->analyzeAndPersistAttachment($message, $attachmentIndex, $target, $binaryInfo);
+            if ($updatedAtt === null) {
+                return [
+                    'ok'      => false,
+                    'code'    => 'vision_empty_response',
+                    'message' => 'Model AI Vision không trả về mô tả hợp lệ cho hình ảnh này.',
+                ];
+            }
+
+            return [
+                'ok'               => true,
+                'already_analyzed' => false,
+                'message_model'    => $message->fresh('senderUser') ?? $message,
+                'attachment'       => $updatedAtt,
+            ];
+        } catch (Throwable $e) {
+            Log::warning('OmniInbox: đọc ảnh Vision thủ công thất bại', [
+                'message_id'      => $message->id,
+                'conversation_id' => $message->conversation_id,
+                'attachment_idx'  => $attachmentIndex,
+                'error'           => $e->getMessage(),
+            ]);
+
+            return [
+                'ok'      => false,
+                'code'    => 'vision_execution_failed',
+                'message' => 'Gọi AI Vision thất bại: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Tải binary (nếu chưa có), gọi `describeImage()`, xóa cờ `ai_vision_skipped` và lưu `ai_vision_*` vào `attachments_json`.
+     *
+     * @param  array{provider_key: string, model_id: string}  $target
+     * @param  array{mime: string, binary: string}|null  $prefetchedBinary
+     * @return array<string, mixed>|null
+     */
+    protected function analyzeAndPersistAttachment(
+        InboxMessage $message,
+        int $index,
+        array $target,
+        ?array $prefetchedBinary = null,
+    ): ?array {
+        $attachments = is_array($message->attachments_json) ? $message->attachments_json : [];
+        $att = $attachments[$index] ?? null;
+        if (! is_array($att)) {
+            return null;
+        }
+
+        $binaryInfo = $prefetchedBinary ?? $this->loadImageBinary($att);
+        if ($binaryInfo === null) {
+            return null;
+        }
+
+        $visionResult = $this->describeImage(
+            message: $message,
+            mime: $binaryInfo['mime'],
+            binary: $binaryInfo['binary'],
+            providerKey: $target['provider_key'],
+            modelId: $target['model_id'],
+        );
+
+        if ($visionResult === null || $visionResult['summary'] === '') {
+            return null;
+        }
+
+        unset($attachments[$index]['ai_vision_skipped']);
+        $attachments[$index]['ai_vision_summary'] = $visionResult['summary'];
+        $attachments[$index]['ai_vision_model'] = $visionResult['model_id'];
+        $attachments[$index]['ai_vision_at'] = now()->toIso8601String();
+
+        $message->forceFill(['attachments_json' => $attachments])->save();
+
+        return $attachments[$index];
     }
 
     /**
