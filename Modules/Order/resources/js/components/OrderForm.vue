@@ -26,6 +26,7 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import MediaAttachmentListField from '@modules/Media/resources/js/components/MediaAttachmentListField.vue'
 import { ORDER_SERVICE_FEE_RATE, createDefaultOrderForm, createDefaultOrderItem } from '../data/orderStaticData'
 import { buildOrderReservedByKey } from '../utils/orderItemHelpers'
+import OrderAttachmentsPanel from './OrderAttachmentsPanel.vue'
 import OrderCustomerCard from './OrderCustomerCard.vue'
 import OrderItemsCard from './OrderItemsCard.vue'
 import OrderRightTabsCard from './OrderRightTabsCard.vue'
@@ -44,10 +45,12 @@ const props = defineProps({
   shippingDriverItems: { type: Array, default: () => [] },
   paymentManaged: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
+  locked: { type: Boolean, default: false },
+  attachmentsSaving: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
 })
 
-const emit = defineEmits(['submit'])
+const emit = defineEmits(['submit', 'updateAttachments'])
 
 defineOptions({ name: 'OrderForm' })
 
@@ -244,6 +247,15 @@ async function handleSubmit() {
   emit('submit', buildPayload())
 }
 
+/**
+ * CHỨC NĂNG: Thông báo lên trang cha để lưu ngay tệp đính kèm khi đơn đã khóa chỉnh sửa nội dung.
+ * INPUT: mediaIds (Array<number>). OUTPUT: void.
+ */
+function handleAttachmentsChange(mediaIds) {
+  if (props.mode === 'edit' && props.locked)
+    emit('updateAttachments', Array.isArray(mediaIds) ? mediaIds : [])
+}
+
 defineExpose({ submit: handleSubmit })
 </script>
 
@@ -261,7 +273,7 @@ defineExpose({ submit: handleSubmit })
           v-model:form="form"
           :mode="props.mode"
           :errors="props.errors"
-          :disabled="props.saving"
+          :disabled="props.saving || props.locked"
         />
 
         <MediaAttachmentListField
@@ -271,8 +283,9 @@ defineExpose({ submit: handleSubmit })
           subtitle="Tệp thiết kế, ảnh mẫu hoặc chứng từ đơn hàng"
           :allowed-kinds="['image', 'document', 'archive', 'video']"
           :max-items="20"
-          :disabled="props.saving"
+          :disabled="props.saving || props.attachmentsSaving"
           :error-messages="props.errors.attachment_media_ids"
+          @update:model-value="handleAttachmentsChange"
         />
       </VCol>
 
@@ -288,7 +301,12 @@ defineExpose({ submit: handleSubmit })
           :shipping-driver-items="props.shippingDriverItems"
           :stock-locked="isStockLocked"
           :errors="props.errors"
-          :disabled="props.saving"
+          :disabled="props.saving || props.locked"
+        />
+
+        <OrderAttachmentsPanel
+          v-if="props.mode === 'edit'"
+          :attachments="props.initialData?.attachments || []"
         />
       </VCol>
 
@@ -298,7 +316,7 @@ defineExpose({ submit: handleSubmit })
           :product-services="props.productServices"
           :stock-locked="isStockLocked"
           :errors="props.errors"
-          :disabled="props.saving"
+          :disabled="props.saving || props.locked"
         />
       </VCol>
 
@@ -310,7 +328,7 @@ defineExpose({ submit: handleSubmit })
           v-model:form="form"
           :payment-managed="props.paymentManaged"
           :errors="props.errors"
-          :disabled="props.saving"
+          :disabled="props.saving || props.locked"
         />
       </VCol>
     </VRow>

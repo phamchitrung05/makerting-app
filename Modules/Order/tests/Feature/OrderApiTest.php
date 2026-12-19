@@ -12,6 +12,7 @@ use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Identity\Models\User;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Media\Models\MediaAsset;
 use Modules\Order\Enums\OrderPaymentMethod;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -1042,5 +1043,74 @@ class OrderApiTest extends TestCase
             ->assertJsonPath('data.items.0.id', $c2OrderId)
             ->assertJsonPath('data.items.0.payment_status', 'partial')
             ->assertJsonPath('data.items.0.paid_amount', 4000);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra endpoint `PATCH /orders/{order}/attachments` vẫn cho phép
+     * bổ sung tệp đính kèm ngay cả khi đơn hàng đã `Hoàn thành` (khóa sửa nội dung).
+     */
+    public function test_completed_order_still_allows_updating_attachments(): void
+    {
+        $admin = $this->admin([
+            'order.view',
+            'order.create',
+            'order.update',
+        ]);
+
+        $customer = Customer::factory()->create([
+            'name'      => 'Khách Đính Kèm',
+            'phone'     => '0909888777',
+            'is_active' => true,
+        ]);
+
+        $asset1 = MediaAsset::create([
+            'title'           => 'File thiet ke 1',
+            'kind'            => 'document',
+            'folder'          => 'orders',
+            'checksum_sha256' => hash('sha256', 'order-attachment-1'),
+            'uploaded_by'     => $admin->id,
+        ]);
+        $asset2 = MediaAsset::create([
+            'title'           => 'File mau in 2',
+            'kind'            => 'image',
+            'folder'          => 'orders',
+            'checksum_sha256' => hash('sha256', 'order-attachment-2'),
+            'uploaded_by'     => $admin->id,
+        ]);
+
+        $createRes = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/order/orders', [
+                'customer_id'          => $customer->id,
+                'status'               => OrderStatus::Completed->value,
+                'shipping_method'      => 'pickup',
+                'attachment_media_ids' => [$asset1->id],
+                'items'                => [
+                    ['product_name' => 'Ly in logo', 'quantity' => 100, 'unit_price' => 1200],
+                ],
+            ])
+            ->assertCreated();
+
+        $orderId = (int) $createRes->json('data.id');
+
+        // Sửa nội dung chính bị chặn 422, nhưng bổ sung tệp đính kèm qua PATCH /attachments vẫn thành công.
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/order/orders/{$orderId}", ['note' => 'Sửa nội dung'])
+            ->assertStatus(422);
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/attachments", [
+                'attachment_media_ids' => [$asset1->id, $asset2->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.attachment_media_ids', [$asset1->id, $asset2->id])
+            ->assertJsonCount(2, 'data.attachments');
+
+        // Thiếu quyền `order.update` sẽ bị chặn 403.
+        $viewer = $this->admin(['order.view']);
+        $this->actingAs($viewer, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$orderId}/attachments", [
+                'attachment_media_ids' => [$asset1->id],
+            ])
+            ->assertForbidden();
     }
 }

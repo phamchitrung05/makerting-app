@@ -42,6 +42,7 @@ const order = ref(null)
 const loading = shallowRef(true)
 const formErrors = ref({})
 const workflowDialog = shallowRef(false)
+const savingAttachments = shallowRef(false)
 
 const isCompletedLocked = computed(() => ['completed', 'cancelled'].includes(order.value?.status))
 
@@ -93,6 +94,25 @@ function goBack() {
 function onWorkflowUpdated(updated) {
   if (updated)
     order.value = { ...order.value, ...updated }
+}
+
+/**
+ * CHỨC NĂNG: Lưu ngay danh sách tệp đính kèm khi đơn hàng đã khóa sửa nội dung chính.
+ * INPUT: mediaIds (Array<number>). OUTPUT: Promise<void>.
+ */
+async function handleUpdateAttachments(mediaIds) {
+  savingAttachments.value = true
+  try {
+    const updated = await store.updateOrderAttachments(props.orderId, mediaIds)
+
+    order.value = { ...order.value, ...updated }
+    snackbar.success('Đã cập nhật tệp đính kèm đơn hàng')
+  } catch (error) {
+    formErrors.value = fieldErrors(error)
+    snackbar.error(firstErrorMessage(error))
+  } finally {
+    savingAttachments.value = false
+  }
 }
 
 onMounted(() => {
@@ -200,7 +220,7 @@ onBeforeUnmount(() => {
         variant="tonal"
         class="mb-6"
       >
-        Đơn hàng đã ở trạng thái <strong>{{ order.status_label }}</strong> nên chỉ cho phép xem thông tin, không thể chỉnh sửa nội dung đơn hàng.
+        Đơn hàng đã ở trạng thái <strong>{{ order.status_label }}</strong> nên chỉ cho phép xem thông tin, vẫn có thể bổ sung thêm tệp đính kèm.
       </VAlert>
 
       <OrderForm
@@ -215,9 +235,12 @@ onBeforeUnmount(() => {
         :product-services="store.options.product_services"
         :shipping-method-items="store.options.shipping_methods"
         :shipping-driver-items="store.options.shipping_drivers"
-        :saving="store.saving || isCompletedLocked"
+        :saving="store.saving"
+        :locked="isCompletedLocked"
+        :attachments-saving="savingAttachments"
         :errors="formErrors"
         @submit="handleSubmit"
+        @update-attachments="handleUpdateAttachments"
       />
     </template>
 

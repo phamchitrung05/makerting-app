@@ -415,6 +415,40 @@ class OrderService
     }
 
     /**
+     * =====================================================================
+     * CHỨC NĂNG: Đồng bộ riêng danh sách tệp đính kèm đơn hàng (cho phép thêm cả khi đơn đã hoàn thành).
+     * =====================================================================
+     *
+     * INPUT: Order $order, array<string, mixed> $data, ?int $userId.
+     * OUTPUT: Order đã làm mới quan hệ `attachments`.
+     * SIDE EFFECT: Cập nhật `updated_by` và đồng bộ `media_asset_usages` ở slot `order.attachments`.
+     * EXCEPTION/TRANSACTION: Chạy trong `DB::transaction` với khóa `lockForUpdate()`.
+     * =====================================================================
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateAttachments(Order $order, array $data, ?int $userId = null): Order
+    {
+        return DB::transaction(function () use ($order, $data, $userId): Order {
+            /** @var Order $locked */
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+
+            $locked->update([
+                'updated_by' => $userId,
+            ]);
+
+            $this->syncService->syncAttachments($locked, [
+                'attachment_media_ids' => $data['attachment_media_ids'] ?? [],
+            ]);
+
+            $fresh = $locked->fresh($this->detailRelations());
+            $this->hydrateDeliveryContext([$fresh]);
+
+            return $fresh;
+        });
+    }
+
+    /**
      * CHỨC NĂNG: Xóa mềm đơn hàng (chặn nếu đơn ký gửi đã có đợt xuất kho).
      * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`; ném `ValidationException` (422) nếu đã xuất kho.
      */

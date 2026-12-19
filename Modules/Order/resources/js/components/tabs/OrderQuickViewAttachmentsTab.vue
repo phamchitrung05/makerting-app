@@ -3,22 +3,24 @@
   CHỨC NĂNG FILE: Tab Tệp đính kèm trong hộp thoại Xem nhanh đơn hàng (`OrderQuickViewAttachmentsTab`).
   =====================================================================
 
-  Hiển thị danh sách ảnh/tệp đính kèm của đơn hàng kèm dung lượng và liên kết mở tệp.
+  Hiển thị danh sách ảnh/tệp đính kèm của đơn hàng theo từng hàng ngang
+  (mỗi tệp một hàng) kèm dung lượng, nút mở xem và nút tải xuống.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - formatFileSize(bytes): chuyển dung lượng byte sang B / KB / MB.
+  - resolveFileIcon(file): trả icon Tabler phù hợp theo loại tệp.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : prop `attachments` (Array<Object>).
-  - OUTPUT: Render lưới tệp đính kèm hoặc trạng thái rỗng.
+  - OUTPUT: Render danh sách hàng tệp đính kèm hoặc trạng thái rỗng.
   =====================================================================
 -->
 <script setup>
-defineOptions({ name: 'OrderQuickViewAttachmentsTab' })
-
 const props = defineProps({
   attachments: { type: Array, default: () => [] },
 })
+
+defineOptions({ name: 'OrderQuickViewAttachmentsTab' })
 
 /**
  * CHỨC NĂNG: Định dạng dung lượng tệp dễ đọc (B / KB / MB).
@@ -35,57 +37,108 @@ function formatFileSize(bytes) {
 
   return `${(num / (1024 * 1024)).toFixed(1)} MB`
 }
+
+/**
+ * CHỨC NĂNG: Chọn icon Tabler tương ứng với loại tệp đính kèm.
+ * INPUT: file (Object). OUTPUT: string.
+ */
+function resolveFileIcon(file) {
+  const kind = String(file?.kind || '').toLowerCase()
+  if (kind === 'image')
+    return 'tabler-photo'
+  if (kind === 'video')
+    return 'tabler-video'
+  if (kind === 'archive')
+    return 'tabler-file-zip'
+  if (kind === 'document')
+    return 'tabler-file-text'
+
+  return 'tabler-file'
+}
 </script>
 
 <template>
   <div>
-    <VRow v-if="props.attachments.length">
-      <VCol
-        v-for="file in props.attachments"
+    <div
+      v-if="props.attachments.length"
+      class="d-flex flex-column gap-3"
+    >
+      <div
+        v-for="(file, idx) in props.attachments"
         :key="file.id"
-        cols="12"
-        sm="6"
-        md="4"
+        class="order-qv-box px-4 py-3 rounded-lg d-flex align-center gap-3"
       >
-        <div class="order-qv-box pa-3 rounded-lg d-flex align-center gap-3">
-          <VAvatar
-            color="primary"
-            variant="tonal"
-            size="48"
-            rounded="md"
-          >
-            <VImg
-              v-if="file.thumb_url && file.kind === 'image'"
-              :src="file.thumb_url"
-              cover
-            />
-            <VIcon
-              v-else
-              icon="tabler-file"
-              size="22"
-            />
-          </VAvatar>
-          <div class="flex-grow-1 overflow-hidden">
-            <div class="text-body-2 font-weight-medium text-truncate text-high-emphasis">
-              {{ file.title || `Tệp #${file.id}` }}
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              {{ formatFileSize(file.size) || file.mime || '-' }}
-            </div>
+        <span class="text-caption text-disabled font-weight-medium flex-shrink-0">
+          #{{ idx + 1 }}
+        </span>
+
+        <VAvatar
+          color="primary"
+          variant="tonal"
+          size="44"
+          rounded="md"
+          class="flex-shrink-0"
+        >
+          <VImg
+            v-if="file.thumb_url && file.kind === 'image'"
+            :src="file.thumb_url"
+            cover
+          />
+          <VIcon
+            v-else
+            :icon="resolveFileIcon(file)"
+            size="20"
+          />
+        </VAvatar>
+
+        <div class="flex-grow-1 min-w-0">
+          <div class="text-body-2 font-weight-medium text-truncate text-high-emphasis">
+            {{ file.title || `Tệp #${file.id}` }}
           </div>
+          <div class="text-caption text-medium-emphasis text-truncate">
+            {{ [formatFileSize(file.size), file.mime].filter(Boolean).join(' • ') || '-' }}
+          </div>
+        </div>
+
+        <div
+          v-if="file.url"
+          class="d-flex align-center gap-2 flex-shrink-0"
+        >
           <VBtn
-            v-if="file.url"
             :href="file.url"
             target="_blank"
             rel="noopener noreferrer"
             icon="tabler-external-link"
             size="small"
             variant="text"
+            color="secondary"
+          >
+            <VIcon
+              icon="tabler-external-link"
+              size="18"
+            />
+            <VTooltip
+              activator="parent"
+              location="top"
+            >
+              Mở xem tệp
+            </VTooltip>
+          </VBtn>
+
+          <VBtn
+            :href="file.url"
+            download
+            variant="tonal"
             color="primary"
-          />
+            size="small"
+            prepend-icon="tabler-download"
+          >
+            Tải xuống
+          </VBtn>
         </div>
-      </VCol>
-    </VRow>
+      </div>
+    </div>
+
     <div
       v-else
       class="order-qv-box text-center py-8 text-medium-emphasis rounded-lg"

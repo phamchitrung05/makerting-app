@@ -45,6 +45,10 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->g
         ->middleware('permission:order.update')
         ->name('orders.update-status');
 
+    Route::patch('orders/{order}/attachments', [OrderController::class, 'updateAttachments'])
+        ->middleware('permission:order.update')
+        ->name('orders.update-attachments');
+
     Route::post('orders/{order}/workflow/collect-payment', [OrderWorkflowController::class, 'collectPayment'])
         ->middleware('permission:order.update')
         ->name('orders.workflow.collect-payment');

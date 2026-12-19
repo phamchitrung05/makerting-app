@@ -97,6 +97,14 @@ export const orderApi = {
     })
   },
 
+  /** CHỨC NĂNG: Cập nhật riêng danh sách tệp đính kèm đơn hàng. INPUT: id, attachmentMediaIds. OUTPUT: Promise<Object>. */
+  updateAttachments(id, attachmentMediaIds = []) {
+    return $api(`${BASE}/${id}/attachments`, {
+      method: 'PATCH',
+      body: { attachment_media_ids: attachmentMediaIds },
+    })
+  },
+
   /** CHỨC NĂNG: Xác nhận thu toàn bộ phần tiền còn lại của đơn đã hoàn thành. INPUT: id, payload. OUTPUT: Promise<Object>. */
   collectWorkflowPayment(id, payload = {}) {
     return $api(`${BASE}/${id}/workflow/collect-payment`, {

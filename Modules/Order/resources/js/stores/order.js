@@ -178,6 +178,23 @@ export const useOrderStore = defineStore('order', () => {
   }
 
   /**
+   * CHỨC NĂNG: Cập nhật riêng danh sách tệp đính kèm đơn hàng qua PATCH API.
+   * INPUT: id (number|string), attachmentMediaIds (Array<number>). OUTPUT: Promise<Object>.
+   */
+  async function updateOrderAttachments(id, attachmentMediaIds = []) {
+    const data = await orderApi.updateAttachments(id, attachmentMediaIds)
+
+    const idx = items.value.findIndex(item => item.id === Number(id))
+    if (idx !== -1)
+      items.value[idx] = data
+
+    if (currentOrder.value?.id === Number(id))
+      currentOrder.value = data
+
+    return data
+  }
+
+  /**
    * CHỨC NĂNG: Xác nhận thu toàn bộ tiền còn lại cho đơn hàng đã hoàn thành.
    * INPUT: id (number|string), payload (Object). OUTPUT: Promise<Object>. SIDE EFFECT: Đồng bộ `items` & `currentOrder`.
    */
@@ -246,6 +263,7 @@ export const useOrderStore = defineStore('order', () => {
     createOrder,
     updateOrder,
     updateOrderStatus,
+    updateOrderAttachments,
     collectWorkflowPayment,
     confirmWorkflowDelivery,
     deleteOrder,

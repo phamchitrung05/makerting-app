@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Http\Requests\StoreOrderRequest;
+use Modules\Order\Http\Requests\UpdateOrderAttachmentsRequest;
 use Modules\Order\Http\Requests\UpdateOrderRequest;
 use Modules\Order\Http\Requests\UpdateOrderStatusRequest;
 use Modules\Order\Http\Resources\OrderResource;
@@ -220,6 +221,31 @@ class OrderController extends Controller
         return BaseResponse::success(
             (new OrderResource($updated))->resolve($request),
             'Cập nhật trạng thái đơn hàng thành công',
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Cập nhật riêng danh sách tệp đính kèm của đơn hàng.
+     * =====================================================================
+     *
+     * INPUT: UpdateOrderAttachmentsRequest $request, Order $order.
+     * OUTPUT: JsonResponse (`OrderResource`).
+     * SIDE EFFECT: Đồng bộ slot `order.attachments` qua `OrderService::updateAttachments()`.
+     * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`.
+     * =====================================================================
+     */
+    public function updateAttachments(UpdateOrderAttachmentsRequest $request, Order $order): JsonResponse
+    {
+        $updated = $this->orderService->updateAttachments(
+            $order,
+            $request->validated(),
+            $request->user()?->id,
+        );
+
+        return BaseResponse::success(
+            (new OrderResource($updated))->resolve($request),
+            'Cập nhật tệp đính kèm đơn hàng thành công',
         );
     }
 
