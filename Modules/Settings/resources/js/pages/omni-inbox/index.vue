@@ -8,7 +8,12 @@
 import { ref } from 'vue'
 import OmniInboxTab from '../../components/tabs/OmniInboxTab.vue'
 
-definePage({ meta: { layout: 'default' } })
+definePage({
+  meta: {
+    layout: 'default',
+    contentWidth: 'fluid',
+  },
+})
 
 const tabRef = ref(null)
 const isSaving = ref(false)

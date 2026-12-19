@@ -8,6 +8,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { coreTableApi } from '../services/tableApi'
 
+const schemaCache = new Map()
+
 function readSavedColumns(storageKey) {
   if (typeof window === 'undefined' || !storageKey)
     return null
@@ -46,11 +48,12 @@ export function useCoreTable({
   storageKey = null,
 }) {
   const lsKey = storageKey || `core_table_columns:${scope}`
+  const cachedSchema = scope ? schemaCache.get(scope) : null
 
   const searchQuery = shallowRef('')
   const filters = ref({ ...initialFilters })
-  const schemaFilters = ref([])
-  const schemaColumns = ref([])
+  const schemaFilters = ref(Array.isArray(cachedSchema?.filters) ? cachedSchema.filters : [])
+  const schemaColumns = ref(Array.isArray(cachedSchema?.columns) ? cachedSchema.columns : [])
   const schemaLoading = shallowRef(false)
 
   const savedKeys = readSavedColumns(lsKey)
@@ -121,6 +124,11 @@ export function useCoreTable({
     try {
       const data = await coreTableApi.getSchema(scope, { signal: controller.signal })
       if (data && typeof data === 'object') {
+        schemaCache.set(scope, {
+          filters: Array.isArray(data.filters) ? data.filters : [],
+          columns: Array.isArray(data.columns) ? data.columns : [],
+        })
+
         if (Array.isArray(data.filters))
           schemaFilters.value = data.filters
 

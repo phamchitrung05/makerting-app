@@ -650,6 +650,7 @@ declare module 'vue' {
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
+    readonly getCustomerDetailPanels: UnwrapRef<typeof import('./Modules/Customer/resources/js/utils/customerDetailPanels.js')['getCustomerDetailPanels']>
     readonly getCustomerInitials: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['getCustomerInitials']>
     readonly getDispatchCustomerInitials: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']>
     readonly getTaskCategoryMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']>

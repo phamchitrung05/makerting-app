@@ -92,13 +92,11 @@ function onRemoteSearch(schema, keyword) {
 
 function handleApplyFilters() {
   emit('applyFilters', { ...draftFilters.value })
-  filterMenuOpen.value = false
 }
 
 function handleResetFilters() {
   draftFilters.value = {}
   emit('resetFilters')
-  filterMenuOpen.value = false
 }
 
 function isColumnChecked(col) {
@@ -126,7 +124,6 @@ function isColumnChecked(col) {
 
     <!-- Nút Bộ lọc + Popover Context Menu -->
     <VMenu
-      v-if="filterSchemas.length"
       v-model="filterMenuOpen"
       :close-on-content-click="false"
       location="bottom end"
@@ -177,71 +174,86 @@ function isColumnChecked(col) {
           class="d-flex flex-column gap-3 pa-4"
           style="max-block-size: 68vh; overflow-y: auto;"
         >
-          <template
-            v-for="field in filterSchemas"
-            :key="field.key"
-          >
-            <AppSelect
-              v-if="field.type === 'select' || field.type === 'boolean'"
-              v-model="draftFilters[field.key]"
-              :label="field.label"
-              :placeholder="field.placeholder || 'Tất cả'"
-              :items="field.options || []"
-              item-title="title"
-              item-value="value"
-              clearable
-              density="compact"
-              hide-details="auto"
-            />
+          <template v-if="filterSchemas.length">
+            <template
+              v-for="field in filterSchemas"
+              :key="field.key"
+            >
+              <AppSelect
+                v-if="field.type === 'select' || field.type === 'boolean'"
+                v-model="draftFilters[field.key]"
+                :label="field.label"
+                :placeholder="field.placeholder || 'Tất cả'"
+                :items="field.options || []"
+                item-title="title"
+                item-value="value"
+                clearable
+                density="compact"
+                hide-details="auto"
+              />
 
-            <AppAutocomplete
-              v-else-if="field.type === 'remote_select'"
-              v-model="draftFilters[field.key]"
-              :label="field.label"
-              :placeholder="field.placeholder || 'Tất cả'"
-              :items="remoteOptionsFor(field)"
-              :item-title="field.item_title || 'name'"
-              :item-value="field.item_value || 'id'"
-              :loading="Boolean(remoteLoading[field.key])"
-              clearable
-              density="compact"
-              hide-details="auto"
-              no-filter
-              @update:menu="isOpen => onRemoteMenuToggle(field, isOpen)"
-              @update:search="q => onRemoteSearch(field, q)"
-            />
+              <AppAutocomplete
+                v-else-if="field.type === 'remote_select'"
+                v-model="draftFilters[field.key]"
+                :label="field.label"
+                :placeholder="field.placeholder || 'Tất cả'"
+                :items="remoteOptionsFor(field)"
+                :item-title="field.item_title || 'name'"
+                :item-value="field.item_value || 'id'"
+                :loading="Boolean(remoteLoading[field.key])"
+                clearable
+                density="compact"
+                hide-details="auto"
+                no-filter
+                @update:menu="isOpen => onRemoteMenuToggle(field, isOpen)"
+                @update:search="q => onRemoteSearch(field, q)"
+              />
 
-            <AppTextField
-              v-else-if="field.type === 'date'"
-              v-model="draftFilters[field.key]"
-              :label="field.label"
-              type="date"
-              clearable
-              density="compact"
-              hide-details="auto"
-            />
+              <AppTextField
+                v-else-if="field.type === 'date'"
+                v-model="draftFilters[field.key]"
+                :label="field.label"
+                type="date"
+                clearable
+                density="compact"
+                hide-details="auto"
+              />
 
-            <AppTextField
-              v-else
-              v-model="draftFilters[field.key]"
-              :label="field.label"
-              :type="field.type === 'number' ? 'number' : 'text'"
-              :placeholder="field.placeholder || ''"
-              clearable
-              density="compact"
-              hide-details="auto"
-            />
+              <AppTextField
+                v-else
+                v-model="draftFilters[field.key]"
+                :label="field.label"
+                :type="field.type === 'number' ? 'number' : 'text'"
+                :placeholder="field.placeholder || ''"
+                clearable
+                density="compact"
+                hide-details="auto"
+              />
+            </template>
+
+            <VBtn
+              color="primary"
+              variant="flat"
+              block
+              class="mt-1"
+              @click="handleApplyFilters"
+            >
+              Áp dụng bộ lọc
+            </VBtn>
           </template>
 
-          <VBtn
-            color="primary"
-            variant="flat"
-            block
-            class="mt-1"
-            @click="handleApplyFilters"
+          <div
+            v-else
+            class="d-flex align-center justify-center gap-2 py-6 text-body-2 text-medium-emphasis"
           >
-            Áp dụng bộ lọc
-          </VBtn>
+            <VProgressCircular
+              indeterminate
+              size="18"
+              width="2"
+              color="primary"
+            />
+            <span>Đang tải bộ lọc...</span>
+          </div>
         </VCardText>
       </VCard>
     </VMenu>

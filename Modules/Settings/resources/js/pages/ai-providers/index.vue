@@ -8,7 +8,12 @@
   =====================================================================
 -->
 <script setup>
-definePage({ meta: { layout: 'default' } })
+definePage({
+  meta: {
+    layout: 'default',
+    contentWidth: 'fluid',
+  },
+})
 </script>
 
 <template>

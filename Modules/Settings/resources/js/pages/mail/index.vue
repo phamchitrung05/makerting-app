@@ -14,7 +14,12 @@
 import { ref } from 'vue'
 import { useSettingsGroup } from '../../composables/useSettingsGroup'
 
-definePage({ meta: { layout: 'default' } })
+definePage({
+  meta: {
+    layout: 'default',
+    contentWidth: 'fluid',
+  },
+})
 
 const {
   form, loading, saving, conflict, errors, snack, secretConfigured,

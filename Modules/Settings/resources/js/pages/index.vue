@@ -11,7 +11,12 @@
 <script setup>
 import { onMounted } from 'vue'
 
-definePage({ meta: { layout: 'default' } })
+definePage({
+  meta: {
+    layout: 'default',
+    contentWidth: 'fluid',
+  },
+})
 
 const router = useRouter()
 

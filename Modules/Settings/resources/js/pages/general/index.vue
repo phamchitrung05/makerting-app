@@ -27,7 +27,12 @@ import BackupTab from '../../components/tabs/BackupTab.vue'
 import OtherTab from '../../components/tabs/OtherTab.vue'
 import SettingsShell from '../../components/SettingsShell.vue'
 
-definePage({ meta: { layout: 'default' } })
+definePage({
+  meta: {
+    layout: 'default',
+    contentWidth: 'fluid',
+  },
+})
 
 const activeTab = ref('general')
 
