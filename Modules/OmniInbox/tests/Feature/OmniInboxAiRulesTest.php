@@ -505,4 +505,103 @@ class OmniInboxAiRulesTest extends TestCase
             $freshConv->ai_insights_json['summary'] ?? null
         );
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `ConversationAiOrchestrator` luôn ép `overrideOutputSchema`
+     * chuẩn cho mọi bản sao Agent (kể cả khi `output_schema_json = null`) và tôn trọng
+     * công tắc `allow_ai_silence = false`.
+     */
+    public function test_orchestrator_enforces_canonical_schema_on_cloned_agent_and_respects_allow_ai_silence(): void
+    {
+        $this->artisan('migrate', ['--path' => 'Modules/OmniInbox/database/settings', '--realpath' => true]);
+
+        ['channel' => $channel, 'conversation' => $conversation] = $this->seedConversation(['thread_type' => 'user']);
+
+        // Tạo bản sao Agent không có output_schema_json trong DB.
+        $clonedCode = 'omni_inbox.sales_consultant_clone_test';
+        $clonedAgent = AiAgent::query()->create([
+            'code'               => $clonedCode,
+            'name'               => 'Nhân viên Tư vấn Bản sao Test',
+            'module_scope'       => AiAgent::SCOPE_OMNI_INBOX,
+            'system_prompt'      => 'Bạn là nhân viên tư vấn bán hàng thân thiện.',
+            'temperature'        => 0.5,
+            'max_steps'          => 6,
+            'max_tokens'         => 1024,
+            'enabled_tools_json' => [],
+            'output_schema_json' => null,
+            'is_system'          => false,
+            'is_active'          => true,
+        ]);
+
+        $channel->forceFill([
+            'settings_json' => array_merge((array) $channel->settings_json, [
+                'ai_agent_preset_key' => $clonedCode,
+            ]),
+        ])->save();
+
+        /** @var OmniInboxSettings $settings */
+        $settings = app(OmniInboxSettings::class);
+        $settings->allow_ai_silence = false;
+        $settings->save();
+
+        $closureRule = app(ConversationClosureRule::class);
+        $autoCtx = $this->makeContext($channel, $conversation, analysisOnly: false, isFirstOutboundReply: false, latestSenderRole: 'customer');
+        $this->assertFalse($closureRule->appliesTo($autoCtx));
+
+        InboxMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Ok shop',
+            'delivery_status' => MessageDeliveryStatus::Sent->value,
+            'sent_at'         => now(),
+        ]);
+
+        $capturedSchema = null;
+        $runner = $this->mock(AgentStudioRunner::class);
+        $runner->shouldReceive('runSync')->once()->andReturnUsing(function ($input) use (&$capturedSchema, $clonedAgent, $clonedCode) {
+            $capturedSchema = $input->overrideOutputSchema;
+
+            return new AgentRunResultDto(
+                executionId: 'exec-clone-schema',
+                agentId: $clonedAgent->id,
+                agentCode: $clonedCode,
+                conversationId: null,
+                text: json_encode([
+                    'should_reply'   => false,
+                    'silence_reason' => 'Khách chỉ xác nhận ngắn',
+                    'reply_text'     => 'Dạ cảm ơn anh/chị đã phản hồi ạ!',
+                    'summary'        => 'Khách xác nhận ngắn.',
+                    'stage_updates'  => [
+                        'collect_customer_info' => false,
+                        'consult_and_close'     => false,
+                        'after_sales_care'      => false,
+                    ],
+                    'next_actions'   => [
+                        ['title' => 'Theo dõi phản hồi tiếp theo', 'stage_key' => 'consult_and_close', 'category' => 'sales', 'priority' => 'normal'],
+                    ],
+                ], JSON_UNESCAPED_UNICODE),
+                structuredData: [],
+                aiRunId: 'run-clone-schema',
+            );
+        });
+
+        $result = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        // 1. Bản sao dù output_schema_json = null vẫn được ép schema chuẩn ở runtime.
+        $this->assertSame(SalesConsultantPreset::structuredOutputSchema(), $capturedSchema);
+        $this->assertNull($clonedAgent->fresh()->output_schema_json);
+
+        // 2. Khi allow_ai_silence = false, hệ thống bỏ qua should_reply = false và vẫn gửi phản hồi tự động.
+        $this->assertNotSame('ai_decided_no_reply', $result['reason'] ?? null);
+        $this->assertSame('auto_sent', $result['status']);
+        $this->assertSame(
+            'Dạ cảm ơn anh/chị đã phản hồi ạ!',
+            InboxMessage::query()
+                ->where('conversation_id', $conversation->id)
+                ->where('direction', MessageDirection::Outbound->value)
+                ->value('content')
+        );
+    }
 }

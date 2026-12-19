@@ -6,8 +6,19 @@ use Modules\OmniInbox\Models\InboxChannel;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Phân giải cấu hình lời chào mở đầu, tình huống đặc biệt
- * và quy tắc Reply Quote của OmniInbox (`PromptPolicyConfigResolver`).
+ * CHỨC NĂNG FILE: Phân giải cấu hình lời chào mở đầu, tình huống đặc biệt,
+ * chính sách im lặng (`allow_ai_silence`) và quy tắc Reply Quote của OmniInbox.
+ * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - firstReplyGreeting(): dựng lời chào mở đầu đã thay biến kênh/tên AI.
+ * - specialCaseScenarios(): chuẩn hóa danh sách tình huống đặc biệt đang bật.
+ * - allowAiSilence(): kiểm tra công tắc cho phép AI chủ động im lặng (Kênh -> Global).
+ * - replyQuoteEnabled() / replyQuoteMode() / replyQuoteInstructions(): cấu hình Reply Quote.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Mảng `$defaults` từ `OmniInboxConfigService` và `?InboxChannel`.
+ * - OUTPUT: Giá trị cấu hình chính sách đã chuẩn hóa để nạp vào Rule/Orchestrator.
  * =====================================================================
  */
 class PromptPolicyConfigResolver
@@ -75,6 +86,22 @@ class PromptPolicyConfigResolver
         }
 
         return $items;
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra chính sách cho phép AI chủ động im lặng (`should_reply = false`).
+     * Ưu tiên cấu hình ghi đè trên kênh (`settings_json.allow_ai_silence`) trước giá trị toàn cục.
+     *
+     * @param  array<string, mixed>  $defaults
+     */
+    public function allowAiSilence(array $defaults, ?InboxChannel $channel = null): bool
+    {
+        $channelVal = $channel?->setting('allow_ai_silence');
+        if ($channelVal !== null) {
+            return (bool) $channelVal;
+        }
+
+        return (bool) ($defaults['allow_ai_silence'] ?? true);
     }
 
     /**

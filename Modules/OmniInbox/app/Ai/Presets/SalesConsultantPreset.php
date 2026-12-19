@@ -27,7 +27,10 @@ use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
  * CÁC HÀM/METHOD TRONG FILE:
  * - code(): trả mã định danh preset 'omni_inbox.sales_consultant'.
  * - moduleScope(): trả phạm vi module `AiAgent::SCOPE_OMNI_INBOX`.
- * - definition(): trả cấu hình đầy đủ (tên, prompt, tham số, tools, skills).
+ * - definition(): trả cấu hình đầy đủ (tên, prompt, tham số, tools, skills, output schema).
+ * - chatEnvelopeProperties(): trả 4 cờ đầu ra lõi thuộc lớp Khung chat chung (`should_reply`, `silence_reason`, `reply_text`, `summary`).
+ * - salesBusinessProperties(): trả các cờ nghiệp vụ bán hàng riêng (`stage_updates`, `next_actions`).
+ * - structuredOutputSchema(): ghép 2 lớp thành JSON Schema chuẩn duy nhất dùng ép ở runtime.
  * - defaultSystemPrompt(): cung cấp chỉ thị hệ thống mặc định cho Agent.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -115,87 +118,119 @@ class SalesConsultantPreset implements AgentPresetContract
     }
 
     /**
-     * CHỨC NĂNG: Trả về JSON Schema đầu ra cấu trúc chuẩn (tương thích `DynamicJsonSchemaBuilder`).
+     * CHỨC NĂNG: Trả về 4 cờ đầu ra lõi thuộc lớp Khung chat chung (mọi phòng chat
+     * khách hàng OmniInbox — Tư vấn, Thiết kế sau này... đều dùng chung bộ key này
+     * để điều phối trả lời/im lặng và ghi nhớ tóm tắt diễn biến).
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public static function chatEnvelopeProperties(): array
+    {
+        return [
+            'should_reply'  => [
+                'type'        => 'boolean',
+                'description' => 'true nếu cần gửi câu trả lời cho khách hàng; false nếu nên chủ động im lặng (khách chỉ nhắn xác nhận/cảm ơn/sticker kết thúc không có yêu cầu mới, hoặc nội dung sắp nói lặp lại ý vừa nhắn trước đó).',
+            ],
+            'silence_reason' => [
+                'type'        => 'string',
+                'description' => 'Lý do ngắn gọn bằng tiếng Việt khi đặt should_reply = false (để ghi log/trace). Để chuỗi rỗng "" khi should_reply = true.',
+            ],
+            'reply_text'    => [
+                'type'        => 'string',
+                'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA; câu ngắn/1 ý giữ gọn 1 đoạn, chỉ tách bằng dòng trống \\n\\n thành tối đa 2–3 đoạn 1–2 câu khi có nhiều ý tách biệt rõ rệt). Bắt buộc để chuỗi rỗng "" khi should_reply = false hoặc ở chế độ chỉ phân tích (analysis_only).',
+            ],
+            'summary'       => [
+                'type'        => 'string',
+                'description' => 'Tóm tắt cô đọng (2-4 câu tiếng Việt) diễn biến mới phát sinh trong phần [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]; nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại của hội thoại.',
+            ],
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về các trường nghiệp vụ bán hàng riêng của Agent Tư vấn
+     * (`stage_updates`, `next_actions`) tách biệt khỏi lớp Khung chat chung.
+     * INPUT: không. OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public static function salesBusinessProperties(): array
+    {
+        return [
+            'stage_updates' => [
+                'type'                 => 'object',
+                'additionalProperties' => false,
+                'description'          => 'Đánh giá trạng thái hoàn thành của Bộ sườn Công việc 3 chặng.',
+                'properties'           => [
+                    ConversationWorkChecklistService::STAGE_COLLECT_INFO => [
+                        'type'        => 'boolean',
+                        'description' => 'true nếu đã có SĐT/thông tin liên hệ chính của khách trong CRM và nắm rõ nhu cầu cơ bản.',
+                    ],
+                    ConversationWorkChecklistService::STAGE_CONSULT_CLOSE => [
+                        'type'        => 'boolean',
+                        'description' => 'true nếu đã tư vấn/báo giá đầy đủ và khách đã xác nhận chốt đơn.',
+                    ],
+                    ConversationWorkChecklistService::STAGE_AFTER_SALES => [
+                        'type'        => 'boolean',
+                        'description' => 'true nếu đã hỗ trợ hậu mãi, tiến độ giao nhận hoặc chăm sóc đơn tiếp theo sau khi chốt đơn.',
+                    ],
+                ],
+                'required'             => ConversationWorkChecklistService::stageKeys(),
+            ],
+            'next_actions'  => [
+                'type'        => 'array',
+                'description' => '2-3 đề xuất hành động cụ thể cho nhân viên bám sát chặng đang mở trong Bộ sườn Công việc 3 chặng.',
+                'minItems'    => 1,
+                'maxItems'    => 3,
+                'items'       => [
+                    'type'                 => 'object',
+                    'additionalProperties' => false,
+                    'properties'           => [
+                        'title'     => [
+                            'type'        => 'string',
+                            'description' => 'Hành động cụ thể, ngắn gọn, có dữ kiện thật từ cuộc chat (tiếng Việt).',
+                        ],
+                        'stage_key' => [
+                            'type'        => 'string',
+                            'enum'        => ConversationWorkChecklistService::stageKeys(),
+                            'description' => 'Chặng bộ sườn mà hành động này phục vụ.',
+                        ],
+                        'category'  => [
+                            'type'        => 'string',
+                            'enum'        => ['sales', 'crm', 'ops'],
+                            'description' => 'sales: tư vấn/chốt đơn, crm: thu thập/lưu thông tin khách, ops: mockup/SLA/chuyển giao.',
+                        ],
+                        'priority'  => [
+                            'type'        => 'string',
+                            'enum'        => ['high', 'normal'],
+                            'description' => 'Mức ưu tiên xử lý ngay.',
+                        ],
+                    ],
+                    'required'             => ['title', 'stage_key', 'category', 'priority'],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về JSON Schema đầu ra chuẩn duy nhất (Single Source of Truth)
+     * cho mọi Agent Tư vấn OmniInbox (tự động ép ở `ConversationAiOrchestrator` qua `overrideOutputSchema`).
      * INPUT: không. OUTPUT: array<string, mixed>.
      *
      * @return array<string, mixed>
      */
     public static function structuredOutputSchema(): array
     {
+        $properties = array_merge(
+            self::chatEnvelopeProperties(),
+            self::salesBusinessProperties(),
+        );
+
         return [
             'type'                 => 'object',
             'additionalProperties' => false,
-            'properties'           => [
-                'should_reply'  => [
-                    'type'        => 'boolean',
-                    'description' => 'true nếu cần gửi câu trả lời cho khách hàng; false nếu nên chủ động im lặng (khách chỉ nhắn xác nhận/cảm ơn/sticker kết thúc không có yêu cầu mới, hoặc nội dung sắp nói lặp lại ý vừa nhắn trước đó).',
-                ],
-                'silence_reason' => [
-                    'type'        => 'string',
-                    'description' => 'Lý do ngắn gọn bằng tiếng Việt khi đặt should_reply = false (để ghi log/trace). Để chuỗi rỗng "" khi should_reply = true.',
-                ],
-                'reply_text'    => [
-                    'type'        => 'string',
-                    'description' => 'Câu trả lời chính gửi trực tiếp cho khách hàng (tiếng Việt tự nhiên, đúng xưng hô và WritingProfile DNA; câu ngắn/1 ý giữ gọn 1 đoạn, chỉ tách bằng dòng trống \\n\\n thành tối đa 2–3 đoạn 1–2 câu khi có nhiều ý tách biệt rõ rệt). Bắt buộc để chuỗi rỗng "" khi should_reply = false hoặc ở chế độ chỉ phân tích (analysis_only).',
-                ],
-                'summary'       => [
-                    'type'        => 'string',
-                    'description' => 'Tóm tắt cô đọng (2-4 câu tiếng Việt) diễn biến mới phát sinh trong phần [PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]; nếu không có tin mới thì tóm tắt ngắn trạng thái hiện tại của hội thoại.',
-                ],
-                'stage_updates' => [
-                    'type'                 => 'object',
-                    'additionalProperties' => false,
-                    'description'          => 'Đánh giá trạng thái hoàn thành của Bộ sườn Công việc 3 chặng.',
-                    'properties'           => [
-                        ConversationWorkChecklistService::STAGE_COLLECT_INFO => [
-                            'type'        => 'boolean',
-                            'description' => 'true nếu đã có SĐT/thông tin liên hệ chính của khách trong CRM và nắm rõ nhu cầu cơ bản.',
-                        ],
-                        ConversationWorkChecklistService::STAGE_CONSULT_CLOSE => [
-                            'type'        => 'boolean',
-                            'description' => 'true nếu đã tư vấn/báo giá đầy đủ và khách đã xác nhận chốt đơn.',
-                        ],
-                        ConversationWorkChecklistService::STAGE_AFTER_SALES => [
-                            'type'        => 'boolean',
-                            'description' => 'true nếu đã hỗ trợ hậu mãi, tiến độ giao nhận hoặc chăm sóc đơn tiếp theo sau khi chốt đơn.',
-                        ],
-                    ],
-                    'required'             => ConversationWorkChecklistService::stageKeys(),
-                ],
-                'next_actions'  => [
-                    'type'        => 'array',
-                    'description' => '2-3 đề xuất hành động cụ thể cho nhân viên bám sát chặng đang mở trong Bộ sườn Công việc 3 chặng.',
-                    'minItems'    => 1,
-                    'maxItems'    => 3,
-                    'items'       => [
-                        'type'                 => 'object',
-                        'additionalProperties' => false,
-                        'properties'           => [
-                            'title'     => [
-                                'type'        => 'string',
-                                'description' => 'Hành động cụ thể, ngắn gọn, có dữ kiện thật từ cuộc chat (tiếng Việt).',
-                            ],
-                            'stage_key' => [
-                                'type'        => 'string',
-                                'enum'        => ConversationWorkChecklistService::stageKeys(),
-                                'description' => 'Chặng bộ sườn mà hành động này phục vụ.',
-                            ],
-                            'category'  => [
-                                'type'        => 'string',
-                                'enum'        => ['sales', 'crm', 'ops'],
-                                'description' => 'sales: tư vấn/chốt đơn, crm: thu thập/lưu thông tin khách, ops: mockup/SLA/chuyển giao.',
-                            ],
-                            'priority'  => [
-                                'type'        => 'string',
-                                'enum'        => ['high', 'normal'],
-                                'description' => 'Mức ưu tiên xử lý ngay.',
-                            ],
-                        ],
-                        'required'             => ['title', 'stage_key', 'category', 'priority'],
-                    ],
-                ],
-            ],
-            'required'             => ['should_reply', 'silence_reason', 'reply_text', 'summary', 'stage_updates', 'next_actions'],
+            'properties'           => $properties,
+            'required'             => array_keys($properties),
         ];
     }
 

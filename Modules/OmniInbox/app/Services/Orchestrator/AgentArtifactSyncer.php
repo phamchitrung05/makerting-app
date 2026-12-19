@@ -70,37 +70,25 @@ class AgentArtifactSyncer
             }
         }
 
+        // Giữ bản seed hệ thống trong Studio luôn khớp schema chuẩn (trong khi runtime
+        // `ConversationAiOrchestrator` đã luôn ép `overrideOutputSchema` cho mọi Agent Tư vấn).
         $currentSchema = is_array($agent->output_schema_json) ? $agent->output_schema_json : [];
-        if (! isset($currentSchema['properties']['stage_updates'])) {
+        $currentProps = is_array($currentSchema['properties'] ?? null) ? $currentSchema['properties'] : [];
+        $canonicalSchema = SalesConsultantPreset::structuredOutputSchema();
+        $requiredSchemaKeys = array_keys($canonicalSchema['properties']);
+        $missingSchemaKey = array_diff($requiredSchemaKeys, array_keys($currentProps)) !== [];
+
+        if ($missingSchemaKey) {
             $def = $preset->definition();
-            $agent->output_schema_json = $def['output_schema_json'] ?? SalesConsultantPreset::structuredOutputSchema();
+            $agent->output_schema_json = $canonicalSchema;
             if ((int) ($agent->max_tokens ?? 0) < 2048) {
                 $agent->max_tokens = 2048;
             }
-            if (is_string($agent->system_prompt)
+            if (! isset($currentProps['stage_updates'])
+                && is_string($agent->system_prompt)
                 && str_contains($agent->system_prompt, 'Chỉ trả về **đúng nội dung tin nhắn gửi tới khách hàng**')) {
                 $agent->system_prompt = (string) ($def['system_prompt'] ?? $agent->system_prompt);
             }
-            $dirty = true;
-        } elseif (! isset($currentSchema['properties']['should_reply']) || ! isset($currentSchema['properties']['silence_reason'])) {
-            $latestSchema = SalesConsultantPreset::structuredOutputSchema();
-            $currentProps = is_array($currentSchema['properties'] ?? null) ? $currentSchema['properties'] : [];
-            $currentRequired = is_array($currentSchema['required'] ?? null) ? $currentSchema['required'] : [];
-
-            foreach (['should_reply', 'silence_reason', 'reply_text'] as $propKey) {
-                if (isset($latestSchema['properties'][$propKey])) {
-                    $currentProps[$propKey] = $latestSchema['properties'][$propKey];
-                }
-            }
-            foreach (['should_reply', 'silence_reason'] as $reqKey) {
-                if (! in_array($reqKey, $currentRequired, true)) {
-                    $currentRequired[] = $reqKey;
-                }
-            }
-
-            $currentSchema['properties'] = $currentProps;
-            $currentSchema['required'] = array_values($currentRequired);
-            $agent->output_schema_json = $currentSchema;
             $dirty = true;
         }
 

@@ -345,6 +345,15 @@ class OmniInboxConfigService
         return $this->promptPolicy->specialCaseScenarios($this->globalDefaults());
     }
 
+    /**
+     * CHỨC NĂNG: Kiểm tra công tắc cho phép AI chủ động chọn im lặng (`should_reply = false`).
+     * INPUT: ?InboxChannel $channel. OUTPUT: bool.
+     */
+    public function allowAiSilence(?InboxChannel $channel = null): bool
+    {
+        return $this->promptPolicy->allowAiSilence($this->globalDefaults(), $channel);
+    }
+
     public function replyQuoteEnabled(): bool
     {
         return $this->promptPolicy->replyQuoteEnabled($this->globalDefaults());

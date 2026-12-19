@@ -21,9 +21,14 @@ use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 class AiReplyPostProcessor
 {
     /**
+     * CHỨC NĂNG: Phân giải đầu ra JSON/text của AI Agent thành cấu trúc chuẩn cho Orchestrator.
+     * Khi `$allowAiSilence = false`, vẫn giữ `reply_text` kể cả khi LLM tự trả `should_reply = false`.
+     * INPUT: AgentRunResultDto $result, bool $analysisOnly, bool $allowAiSilence.
+     * OUTPUT: array{should_reply: bool, silence_reason: string, reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}.
+     *
      * @return array{should_reply: bool, silence_reason: string, reply_text: string, summary: string, stage_updates: array<string, bool>, next_actions: list<array{title: string, stage_key: string, category: string, priority: string}>, structured: bool, malformed_json_blocked: bool}
      */
-    public function parseAgentOutput(AgentRunResultDto $result, bool $analysisOnly): array
+    public function parseAgentOutput(AgentRunResultDto $result, bool $analysisOnly, bool $allowAiSilence = true): array
     {
         $data = is_array($result->structuredData) && $result->structuredData !== []
             ? $result->structuredData
@@ -50,7 +55,7 @@ class AiReplyPostProcessor
 
         $shouldReply = $analysisOnly
             ? false
-            : (! array_key_exists('should_reply', $data) || (bool) $data['should_reply']);
+            : (! $allowAiSilence || ! array_key_exists('should_reply', $data) || (bool) $data['should_reply']);
         $silenceReason = trim((string) ($data['silence_reason'] ?? ''));
 
         $replyText = $shouldReply ? trim((string) ($data['reply_text'] ?? '')) : '';
@@ -73,7 +78,7 @@ class AiReplyPostProcessor
             }
         }
 
-        if ($replyText === '' && $shouldReply && array_key_exists('should_reply', $data) && $silenceReason !== '') {
+        if ($allowAiSilence && $replyText === '' && $shouldReply && array_key_exists('should_reply', $data) && $silenceReason !== '') {
             $shouldReply = false;
         }
 

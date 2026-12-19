@@ -13,6 +13,7 @@ use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
 use Modules\OmniInbox\Ai\Memory\ConversationRollingSummaryService;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
+use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelStatus;
@@ -177,6 +178,7 @@ class ConversationAiOrchestrator
         }
         $visualStyle = $this->artifactSyncer->resolveVisualStyle($channel, $conversation);
         $autoImageAllowed = ! $analysisOnly && $this->config->autoGenerateImageEnabled($channel);
+        $allowAiSilence = $this->config->allowAiSilence($channel);
         $presetCode = $this->config->agentPresetKey($channel);
 
         $windowBundle = $this->resolveOfflineWindow($conversation);
@@ -281,6 +283,7 @@ class ConversationAiOrchestrator
                 overrideModelId: $textModelTarget['model_id'],
                 timeout: $aiTimeoutSeconds,
                 operation: $operation,
+                overrideOutputSchema: SalesConsultantPreset::structuredOutputSchema(),
             ));
         } catch (Throwable $e) {
             $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: true);
@@ -318,7 +321,7 @@ class ConversationAiOrchestrator
             }
         }
 
-        $parsed = $this->postProcessor->parseAgentOutput($result, $analysisOnly);
+        $parsed = $this->postProcessor->parseAgentOutput($result, $analysisOnly, $allowAiSilence);
         $replyText = $parsed['reply_text'];
         $insightsUpdates = $this->insightMemory->buildPersistenceAttributes(
             conversation: $conversation,
@@ -357,7 +360,7 @@ class ConversationAiOrchestrator
         $shouldAutoSend = ! $forceDraftOnly
             && $conversation->ai_mode === ConversationAiMode::AiAuto->value
             && $replyWindowOpen
-            && ($parsed['should_reply'] ?? true) !== false
+            && (! $allowAiSilence || ($parsed['should_reply'] ?? true) !== false)
             && ($replyText !== '' || $attachments !== []);
 
         if ($shouldAutoSend) {
@@ -401,7 +404,10 @@ class ConversationAiOrchestrator
         // thì dừng sạch sẽ: không gửi tin và không lưu bản nháp rỗng, nhưng vẫn lưu cập nhật phân tích/checklist.
         $shouldSilence = ! $forceDraftOnly
             && ! $analysisOnly
-            && (($parsed['should_reply'] ?? true) === false || ($replyText === '' && $attachments === []));
+            && (
+                ($allowAiSilence && ($parsed['should_reply'] ?? true) === false)
+                || ($replyText === '' && $attachments === [])
+            );
 
         if ($shouldSilence) {
             if ($insightsUpdates !== []) {

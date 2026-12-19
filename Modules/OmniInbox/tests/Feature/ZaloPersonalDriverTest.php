@@ -2094,7 +2094,8 @@ class ZaloPersonalDriverTest extends TestCase
         $this->app->instance(AgentStudioRunner::class, $runnerEmpty);
 
         $resZalo = app(ConversationAiOrchestrator::class)->handleConversation($zaloConv->id);
-        $this->assertSame('draft_saved', $resZalo['status']);
+        $this->assertSame('skipped', $resZalo['status']);
+        $this->assertSame('ai_decided_no_reply', $resZalo['reason'] ?? null);
         $this->assertCount(2, $typingCalls);
         $this->assertTrue((bool) ($typingCalls[0]['keepalive'] ?? false));
         $this->assertSame('typing_on', $typingCalls[0]['action'] ?? null);

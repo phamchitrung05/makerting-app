@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Ai\Rules;
 
 use Modules\OmniInbox\Contracts\AgentRuleContract;
 use Modules\OmniInbox\DTOs\AgentRuleContextDto;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
  * =====================================================================
@@ -18,7 +19,7 @@ use Modules\OmniInbox\DTOs\AgentRuleContextDto;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - key() / priority(): định danh `'conversation_closure'` (ưu tiên 35).
- * - appliesTo(): bật khi ở chế độ trả lời khách (`!$context->analysisOnly`).
+ * - appliesTo(): bật khi ở chế độ trả lời khách (`!$analysisOnly && !$forceDraftOnly`) và công tắc `allow_ai_silence` đang bật.
  * - render(): xuất khối Markdown `### Quy tắc Kết thúc hội thoại & Chống lặp`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -28,6 +29,10 @@ use Modules\OmniInbox\DTOs\AgentRuleContextDto;
  */
 class ConversationClosureRule implements AgentRuleContract
 {
+    public function __construct(
+        protected readonly ?OmniInboxConfigService $config = null,
+    ) {}
+
     /**
      * CHỨC NĂNG: Trả về mã định danh duy nhất của quy tắc kết thúc hội thoại.
      * INPUT: không. OUTPUT: string.
@@ -47,12 +52,19 @@ class ConversationClosureRule implements AgentRuleContract
     }
 
     /**
-     * CHỨC NĂNG: Chỉ kích hoạt khi AI được phép phản hồi khách (bỏ qua trong chế độ `analysisOnly`).
+     * CHỨC NĂNG: Chỉ kích hoạt khi AI được phép phản hồi khách, không ở `analysisOnly`/`forceDraftOnly`,
+     * và công tắc `allow_ai_silence` đang bật ở kênh hoặc cài đặt OmniInbox.
      * INPUT: AgentRuleContextDto $context. OUTPUT: bool.
      */
     public function appliesTo(AgentRuleContextDto $context): bool
     {
-        return ! $context->analysisOnly && ! $context->forceDraftOnly;
+        if ($context->analysisOnly || $context->forceDraftOnly) {
+            return false;
+        }
+
+        $config = $this->config ?? (app()->bound(OmniInboxConfigService::class) ? app(OmniInboxConfigService::class) : null);
+
+        return $config === null || $config->allowAiSilence($context->channel);
     }
 
     /**

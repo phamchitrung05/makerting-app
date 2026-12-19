@@ -13,10 +13,13 @@
   =====================================================================
 -->
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import { useAiConfigStore } from '@modules/CoreAi/resources/js/stores/aiConfig'
 import { getKnowledgeDomainMeta } from '../data/aiKnowledgeStaticData'
 import { useAiAgentsStore } from '../stores/aiAgents'
+import AiQueryEntitiesPickerDialog from './dialogs/AiQueryEntitiesPickerDialog.vue'
+import AiSkillsPickerDialog from './dialogs/AiSkillsPickerDialog.vue'
+import AiToolsPickerDialog from './dialogs/AiToolsPickerDialog.vue'
 
 const props = defineProps({
   modelValue: {
@@ -34,6 +37,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue'])
+
+defineOptions({ name: 'AiAgentFormFields' })
 
 const agentStore = useAiAgentsStore()
 const aiConfig = useAiConfigStore()
@@ -66,19 +71,35 @@ const modelOptions = computed(() => {
   )
 })
 
-const toolOptions = computed(() =>
-  agentStore.tools.map(t => ({
-    value: t.key,
-    title: `${t.label} (${t.key})`,
-  })),
-)
+const toolsDialogOpen = shallowRef(false)
+const skillsDialogOpen = shallowRef(false)
 
-const skillOptions = computed(() =>
-  agentStore.skills.map(s => ({
-    value: s.code,
-    title: `${s.name} (${s.code})`,
-  })),
-)
+const toolItems = computed(() => agentStore.tools || [])
+const skillItems = computed(() => agentStore.skills || [])
+
+const selectedTools = computed(() => (
+  Array.isArray(form.value.enabled_tools_json)
+    ? form.value.enabled_tools_json
+    : []
+))
+
+const selectedToolObjects = computed(() => {
+  const map = new Map(toolItems.value.map(item => [item.key, item]))
+
+  return selectedTools.value.map(key => map.get(key) || { key, label: key })
+})
+
+const selectedSkills = computed(() => (
+  Array.isArray(form.value.enabled_skills_json)
+    ? form.value.enabled_skills_json
+    : []
+))
+
+const selectedSkillObjects = computed(() => {
+  const map = new Map(skillItems.value.map(item => [item.code, item]))
+
+  return selectedSkills.value.map(code => map.get(code) || { code, name: code })
+})
 
 const writingProfileOptions = computed(() =>
   (agentStore.writingProfiles || []).map(p => ({
@@ -97,17 +118,27 @@ const domainItems = computed(() =>
 /**
  * CHỨC NĂNG: Bật/tắt 1 nhóm domain trong `allowed_knowledge_domains_json`.
  */
+const queryEntitiesDialogOpen = shallowRef(false)
 const queryEntityItems = computed(() => agentStore.queryEntities || [])
+
+const selectedQueryEntities = computed(() => (
+  Array.isArray(form.value.allowed_query_entities_json)
+    ? form.value.allowed_query_entities_json
+    : []
+))
+
+const selectedQueryEntityObjects = computed(() => {
+  const map = new Map(queryEntityItems.value.map(item => [item.entity, item]))
+
+  return selectedQueryEntities.value.map(key => map.get(key) || { entity: key, label: key })
+})
 
 const hasQueryDataTool = computed(() => (
   Array.isArray(form.value.enabled_tools_json)
   && form.value.enabled_tools_json.includes('studio.query_data')
 ))
 
-const hasSelectedQueryEntities = computed(() => (
-  Array.isArray(form.value.allowed_query_entities_json)
-  && form.value.allowed_query_entities_json.length > 0
-))
+const hasSelectedQueryEntities = computed(() => selectedQueryEntities.value.length > 0)
 
 function toggleDomain(domainValue) {
   const current = Array.isArray(form.value.allowed_knowledge_domains_json)
@@ -134,30 +165,62 @@ function hasDomain(domainValue) {
 }
 
 /**
- * CHỨC NĂNG: Bật/tắt 1 nguồn dữ liệu trong `allowed_query_entities_json`.
+ * CHỨC NĂNG: Cập nhật danh sách nguồn dữ liệu từ dialog chọn.
  */
-function toggleQueryEntity(entityKey) {
-  const current = Array.isArray(form.value.allowed_query_entities_json)
-    ? [...form.value.allowed_query_entities_json]
-    : []
-
-  const idx = current.indexOf(entityKey)
-  if (idx === -1)
-    current.push(entityKey)
-  else
-    current.splice(idx, 1)
-
+function applyQueryEntities(nextEntities) {
   /* eslint-disable camelcase -- field API allowed_query_entities_json */
   form.value = {
     ...form.value,
-    allowed_query_entities_json: current,
+    allowed_query_entities_json: Array.isArray(nextEntities) ? [...nextEntities] : [],
   }
   /* eslint-enable camelcase */
 }
 
-function hasQueryEntity(entityKey) {
-  return Array.isArray(form.value.allowed_query_entities_json)
-    && form.value.allowed_query_entities_json.includes(entityKey)
+/**
+ * CHỨC NĂNG: Gỡ nhanh 1 nguồn dữ liệu khỏi `allowed_query_entities_json`.
+ */
+function removeQueryEntity(entityKey) {
+  const next = selectedQueryEntities.value.filter(key => key !== entityKey)
+
+  applyQueryEntities(next)
+}
+
+/**
+ * CHỨC NĂNG: Cập nhật danh sách Tools được phép gọi từ dialog chọn.
+ */
+function applyTools(nextTools) {
+  /* eslint-disable camelcase -- field API enabled_tools_json */
+  form.value = {
+    ...form.value,
+    enabled_tools_json: Array.isArray(nextTools) ? [...nextTools] : [],
+  }
+  /* eslint-enable camelcase */
+}
+
+/**
+ * CHỨC NĂNG: Gỡ nhanh 1 tool khỏi `enabled_tools_json`.
+ */
+function removeTool(toolKey) {
+  applyTools(selectedTools.value.filter(key => key !== toolKey))
+}
+
+/**
+ * CHỨC NĂNG: Cập nhật danh sách Skills đính kèm từ dialog chọn.
+ */
+function applySkills(nextSkills) {
+  /* eslint-disable camelcase -- field API enabled_skills_json */
+  form.value = {
+    ...form.value,
+    enabled_skills_json: Array.isArray(nextSkills) ? [...nextSkills] : [],
+  }
+  /* eslint-enable camelcase */
+}
+
+/**
+ * CHỨC NĂNG: Gỡ nhanh 1 skill khỏi `enabled_skills_json`.
+ */
+function removeSkill(skillCode) {
+  applySkills(selectedSkills.value.filter(code => code !== skillCode))
 }
 
 /**
@@ -301,40 +364,139 @@ onMounted(() => {
         </VCardText>
       </VCard>
 
-      <VCard>
-        <VCardTitle class="pt-5 px-5">
-          Công cụ (Tools) & Kỹ năng (Skills)
-        </VCardTitle>
-        <VCardText>
-          <VRow>
-            <VCol cols="12">
-              <AppSelect
-                v-model="form.enabled_tools_json"
-                :items="toolOptions"
-                item-title="title"
-                item-value="value"
-                label="Danh sách Tools được phép gọi"
-                multiple
-                chips
-                closable-chips
-              />
-            </VCol>
+      <VCard class="mb-5">
+        <VCardTitle class="pt-5 px-5 d-flex align-center justify-space-between flex-wrap gap-2">
+          <div class="d-flex align-center gap-2">
+            <VIcon
+              icon="tabler-tool"
+              color="primary"
+              size="20"
+            />
+            <span>Danh sách Tools được phép gọi</span>
+            <VChip
+              size="x-small"
+              color="primary"
+              variant="tonal"
+            >
+              {{ selectedTools.length }} / {{ toolItems.length }}
+            </VChip>
+          </div>
 
-            <VCol cols="12">
-              <AppSelect
-                v-model="form.enabled_skills_json"
-                :items="skillOptions"
-                item-title="title"
-                item-value="value"
-                label="Danh sách Skills đính kèm"
-                multiple
-                chips
-                closable-chips
-              />
-            </VCol>
-          </VRow>
+          <VBtn
+            size="small"
+            variant="tonal"
+            color="primary"
+            prepend-icon="tabler-list-check"
+            @click="toolsDialogOpen = true"
+          >
+            Chọn Tools
+          </VBtn>
+        </VCardTitle>
+        <VCardSubtitle class="px-5">
+          Chỉ cho phép Agent thực thi các công cụ đã được cấp quyền trong danh sách này.
+        </VCardSubtitle>
+
+        <VCardText class="d-flex flex-column gap-3">
+          <div
+            v-if="selectedToolObjects.length"
+            class="d-flex flex-wrap gap-2"
+          >
+            <VChip
+              v-for="tool in selectedToolObjects"
+              :key="tool.key"
+              size="small"
+              color="primary"
+              variant="tonal"
+              closable
+              @click:close="removeTool(tool.key)"
+            >
+              {{ tool.label }}
+              <span class="text-caption text-medium-emphasis ms-1">({{ tool.key }})</span>
+            </VChip>
+          </div>
+
+          <div
+            v-else
+            class="text-caption text-medium-emphasis"
+          >
+            {{ toolItems.length ? 'Chưa chọn tool nào. Bấm "Chọn Tools" để cấu hình.' : 'Chưa có tool nào đăng ký.' }}
+          </div>
         </VCardText>
       </VCard>
+
+      <VCard>
+        <VCardTitle class="pt-5 px-5 d-flex align-center justify-space-between flex-wrap gap-2">
+          <div class="d-flex align-center gap-2">
+            <VIcon
+              icon="tabler-book-2"
+              color="info"
+              size="20"
+            />
+            <span>Danh sách Skills đính kèm</span>
+            <VChip
+              size="x-small"
+              color="info"
+              variant="tonal"
+            >
+              {{ selectedSkills.length }} / {{ skillItems.length }}
+            </VChip>
+          </div>
+
+          <VBtn
+            size="small"
+            variant="tonal"
+            color="info"
+            prepend-icon="tabler-list-check"
+            @click="skillsDialogOpen = true"
+          >
+            Chọn Skills
+          </VBtn>
+        </VCardTitle>
+        <VCardSubtitle class="px-5">
+          Đính kèm các bộ hướng dẫn chuyên môn từ <code>ai_agent_skills</code> để Agent nạp khi xử lý tác vụ.
+        </VCardSubtitle>
+
+        <VCardText class="d-flex flex-column gap-3">
+          <div
+            v-if="selectedSkillObjects.length"
+            class="d-flex flex-wrap gap-2"
+          >
+            <VChip
+              v-for="skill in selectedSkillObjects"
+              :key="skill.code"
+              size="small"
+              color="info"
+              variant="tonal"
+              closable
+              @click:close="removeSkill(skill.code)"
+            >
+              {{ skill.name }}
+              <span class="text-caption text-medium-emphasis ms-1">({{ skill.code }})</span>
+            </VChip>
+          </div>
+
+          <div
+            v-else
+            class="text-caption text-medium-emphasis"
+          >
+            {{ skillItems.length ? 'Chưa chọn skill nào. Bấm "Chọn Skills" để cấu hình.' : 'Chưa có skill nào đang kích hoạt.' }}
+          </div>
+        </VCardText>
+      </VCard>
+
+      <AiToolsPickerDialog
+        v-model="toolsDialogOpen"
+        :tools="toolItems"
+        :selected="selectedTools"
+        @confirm="applyTools"
+      />
+
+      <AiSkillsPickerDialog
+        v-model="skillsDialogOpen"
+        :skills="skillItems"
+        :selected="selectedSkills"
+        @confirm="applySkills"
+      />
     </VCol>
 
     <!-- Cột phải: Phân quyền Nhóm Tri thức (Domain) & Model AI -->
@@ -410,13 +572,32 @@ onMounted(() => {
       </VCard>
 
       <VCard class="mb-5">
-        <VCardTitle class="pt-5 px-5 d-flex align-center gap-2">
-          <VIcon
-            icon="tabler-database-search"
+        <VCardTitle class="pt-5 px-5 d-flex align-center justify-space-between flex-wrap gap-2">
+          <div class="d-flex align-center gap-2">
+            <VIcon
+              icon="tabler-database-search"
+              color="primary"
+              size="20"
+            />
+            <span>Nguồn dữ liệu tra cứu</span>
+            <VChip
+              size="x-small"
+              color="primary"
+              variant="tonal"
+            >
+              {{ selectedQueryEntities.length }} / {{ queryEntityItems.length }}
+            </VChip>
+          </div>
+
+          <VBtn
+            size="small"
+            variant="tonal"
             color="primary"
-            size="20"
-          />
-          <span>Nguồn dữ liệu tra cứu</span>
+            prepend-icon="tabler-list-check"
+            @click="queryEntitiesDialogOpen = true"
+          >
+            Chọn nguồn dữ liệu
+          </VBtn>
         </VCardTitle>
         <VCardSubtitle class="px-5">
           Phân quyền entity cho Meta-Tool <code>studio.query_data</code> — Agent chỉ đọc được bảng &amp; trường nằm trong whitelist.
@@ -424,61 +605,28 @@ onMounted(() => {
 
         <VCardText class="d-flex flex-column gap-3">
           <div
-            v-for="entity in queryEntityItems"
-            :key="entity.entity"
-            class="pa-3 rounded border cursor-pointer domain-select-card"
-            :class="hasQueryEntity(entity.entity) ? 'border-primary bg-var-theme-surface' : 'border-opacity-50'"
-            @click="toggleQueryEntity(entity.entity)"
+            v-if="selectedQueryEntityObjects.length"
+            class="d-flex flex-wrap gap-2"
           >
-            <div class="d-flex align-start gap-2">
-              <VCheckboxBtn
-                :model-value="hasQueryEntity(entity.entity)"
-                color="primary"
-                density="compact"
-                @click.stop="toggleQueryEntity(entity.entity)"
-              />
-
-              <div class="flex-grow-1">
-                <div class="d-flex align-center gap-2 flex-wrap">
-                  <span class="text-body-2 font-weight-semibold">
-                    {{ entity.label }}
-                  </span>
-                  <VChip
-                    size="x-small"
-                    color="primary"
-                    variant="tonal"
-                  >
-                    {{ entity.entity }}
-                  </VChip>
-                  <VChip
-                    v-if="entity.required_permission"
-                    size="x-small"
-                    color="warning"
-                    variant="tonal"
-                  >
-                    {{ entity.required_permission }}
-                  </VChip>
-                </div>
-
-                <div class="text-caption text-medium-emphasis mt-1">
-                  {{ entity.description }}
-                </div>
-
-                <div class="text-caption text-disabled mt-1">
-                  {{ Object.keys(entity.fields || {}).length }} trường đọc
-                  <template v-if="Object.keys(entity.includes || {}).length">
-                    · {{ Object.keys(entity.includes || {}).length }} quan hệ
-                  </template>
-                </div>
-              </div>
-            </div>
+            <VChip
+              v-for="entity in selectedQueryEntityObjects"
+              :key="entity.entity"
+              size="small"
+              color="primary"
+              variant="tonal"
+              closable
+              @click:close="removeQueryEntity(entity.entity)"
+            >
+              {{ entity.label }}
+              <span class="text-caption text-medium-emphasis ms-1">({{ entity.entity }})</span>
+            </VChip>
           </div>
 
           <div
-            v-if="!queryEntityItems.length"
+            v-else
             class="text-caption text-medium-emphasis"
           >
-            Chưa có nguồn dữ liệu nào đăng ký.
+            {{ queryEntityItems.length ? 'Chưa chọn nguồn dữ liệu nào. Bấm "Chọn nguồn dữ liệu" để cấu hình.' : 'Chưa có nguồn dữ liệu nào đăng ký.' }}
           </div>
 
           <VAlert
@@ -503,6 +651,13 @@ onMounted(() => {
           </VAlert>
         </VCardText>
       </VCard>
+
+      <AiQueryEntitiesPickerDialog
+        v-model="queryEntitiesDialogOpen"
+        :entities="queryEntityItems"
+        :selected="selectedQueryEntities"
+        @confirm="applyQueryEntities"
+      />
 
       <VCard>
         <VCardTitle class="pt-5 px-5">

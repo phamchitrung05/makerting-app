@@ -199,16 +199,26 @@ export function printOrderSummary(order, formatDateTime) {
 
   const items = Array.isArray(order.items) ? order.items : []
 
-  const itemRowsHtml = items.map((item, idx) => `
+  const itemRowsHtml = items.map(item => {
+    const qty = Number(item.quantity || 0)
+    const serviceUnitPrice = Number(item.service_unit_price || 0)
+    const serviceTotal = Number(item.service_total ?? (serviceUnitPrice * qty))
+    const hasService = Boolean(item.service_name) || serviceUnitPrice > 0 || serviceTotal > 0
+
+    const serviceHtml = hasService
+      ? `${escapeHtml(item.service_name || 'Dịch vụ kèm theo')}<br><small>${escapeHtml(formatCompactMoney(serviceUnitPrice))} × ${qty} = ${escapeHtml(formatCompactMoney(serviceTotal))}</small>`
+      : '-'
+
+    return `
     <tr>
-      <td>${idx + 1}</td>
-      <td>${escapeHtml(item.product_name)}${item.variant_name ? ` (${escapeHtml(item.variant_name)})` : ''}${item.service_name ? `<br><small>Dịch vụ: ${escapeHtml(item.service_name)} (${escapeHtml(formatCompactMoney(item.service_unit_price))})</small>` : ''}${item.specifications_note ? `<br><small>${escapeHtml(item.specifications_note)}</small>` : ''}</td>
+      <td>${escapeHtml(item.product_name)}${item.variant_name ? `<br><small>Biến thể: ${escapeHtml(item.variant_name)}</small>` : ''}${item.specifications_note ? `<br><small>Quy cách: ${escapeHtml(item.specifications_note)}</small>` : ''}</td>
       <td>${escapeHtml(item.sku || '-')}</td>
-      <td style="text-align:right">${Number(item.quantity || 0)} ${escapeHtml(item.unit || 'cái')}</td>
+      <td style="text-align:right">${qty} ${escapeHtml(item.unit || 'cái')}</td>
       <td style="text-align:right">${escapeHtml(formatCompactMoney(item.unit_price))}</td>
+      <td>${serviceHtml}</td>
       <td style="text-align:right">${escapeHtml(formatCompactMoney(item.line_total))}</td>
-    </tr>
-  `).join('')
+    </tr>`
+  }).join('')
 
   const html = `<!DOCTYPE html>
 <html lang="vi">
@@ -250,11 +260,11 @@ export function printOrderSummary(order, formatDateTime) {
   <table>
     <thead>
       <tr>
-        <th>#</th>
         <th>Sản phẩm</th>
         <th>SKU</th>
-        <th style="text-align:right">Số lượng</th>
+        <th style="text-align:right">SL</th>
         <th style="text-align:right">Đơn giá</th>
+        <th>Dịch vụ</th>
         <th style="text-align:right">Thành tiền</th>
       </tr>
     </thead>

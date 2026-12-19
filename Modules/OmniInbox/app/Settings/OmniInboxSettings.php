@@ -76,6 +76,9 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var bool Bật/tắt chỉ dẫn Reply Quote (trích dẫn tin nhắn khi trả lời). */
     public bool $reply_quote_enabled;
 
+    /** @var bool Cho phép AI chủ động chọn im lặng (`should_reply = false`) khi hội thoại đã khép lại hoặc chống lặp ý. */
+    public bool $allow_ai_silence;
+
     /** @var string Phạm vi áp dụng Reply Quote (multi_topic | group_only | all). */
     public string $reply_quote_mode;
 
@@ -158,6 +161,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'first_reply_greeting'       => null,
             'special_case_scenarios'     => [],
             'reply_quote_enabled'        => false,
+            'allow_ai_silence'           => true,
             'reply_quote_mode'           => 'multi_topic',
             'reply_quote_instructions'   => null,
             'debounce_seconds'           => 4,
@@ -204,6 +208,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'special_case_scenarios.*.guidance'   => ['required', 'string', 'max:1000'],
             'special_case_scenarios.*.is_active'  => ['sometimes', 'boolean'],
             'reply_quote_enabled'                 => ['sometimes', 'boolean'],
+            'allow_ai_silence'                    => ['sometimes', 'boolean'],
             'reply_quote_mode'                    => ['sometimes', 'required', 'string', Rule::in(['multi_topic', 'group_only', 'all'])],
             'reply_quote_instructions'            => ['nullable', 'string', 'max:2000'],
             'debounce_seconds'                    => ['sometimes', 'required', 'integer', 'min:1', 'max:30'],

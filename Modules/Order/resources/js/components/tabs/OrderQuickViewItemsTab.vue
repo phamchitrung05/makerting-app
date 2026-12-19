@@ -3,8 +3,8 @@
   CHỨC NĂNG FILE: Tab danh sách Sản phẩm trong hộp thoại Xem nhanh đơn hàng (`OrderQuickViewItemsTab`).
   =====================================================================
 
-  Hiển thị bảng chi tiết các dòng sản phẩm đã snapshot trong đơn hàng gồm
-  tên sản phẩm, biến thể, dịch vụ kèm theo, quy cách, SKU, số lượng và thành tiền.
+  Hiển thị bảng chi tiết các dòng sản phẩm đã snapshot trong đơn hàng theo
+  6 cột chuẩn: Sản phẩm, SKU, SL, Đơn giá, Dịch vụ và Thành tiền.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : prop `items` (Array).
@@ -12,13 +12,38 @@
   =====================================================================
 -->
 <script setup>
+import { computed } from 'vue'
 import { formatCompactMoney } from '../../utils/orderQuickViewHelpers'
-
-defineOptions({ name: 'OrderQuickViewItemsTab' })
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
 })
+
+defineOptions({ name: 'OrderQuickViewItemsTab' })
+
+const rows = computed(() =>
+  props.items.map((item, idx) => {
+    const qty = Number(item.quantity || 0)
+    const serviceUnitPrice = Number(item.service_unit_price || 0)
+    const serviceTotal = Number(item.service_total ?? (serviceUnitPrice * qty))
+    const hasService = Boolean(item.service_name) || serviceUnitPrice > 0 || serviceTotal > 0
+
+    return {
+      key: item.id || idx,
+      productName: item.product_name,
+      variantName: item.variant_name || '',
+      specificationsNote: item.specifications_note || '',
+      sku: item.sku || '-',
+      quantityLabel: `${qty} ${item.unit || 'cái'}`,
+      unitPriceLabel: formatCompactMoney(item.unit_price),
+      hasService,
+      serviceName: item.service_name || 'Dịch vụ kèm theo',
+      serviceMeta: `${formatCompactMoney(serviceUnitPrice)} × ${qty}`,
+      serviceTotalLabel: formatCompactMoney(serviceTotal),
+      lineTotalLabel: formatCompactMoney(item.line_total),
+    }
+  }),
+)
 </script>
 
 <template>
@@ -26,63 +51,78 @@ const props = defineProps({
     <VTable density="comfortable">
       <thead>
         <tr>
-          <th>#</th>
-          <th>Sản phẩm / Quy cách</th>
-          <th>SKU</th>
-          <th class="text-end">
-            Số lượng
+          <th class="order-qv-items-col-product">
+            Sản phẩm
           </th>
-          <th class="text-end">
+          <th class="text-no-wrap">
+            SKU
+          </th>
+          <th class="text-end text-no-wrap">
+            SL
+          </th>
+          <th class="text-end text-no-wrap">
             Đơn giá
           </th>
-          <th class="text-end">
+          <th class="order-qv-items-col-service text-no-wrap">
+            Dịch vụ
+          </th>
+          <th class="text-end text-no-wrap">
             Thành tiền
           </th>
         </tr>
       </thead>
       <tbody>
         <tr
-          v-for="(item, idx) in props.items"
-          :key="item.id || idx"
+          v-for="row in rows"
+          :key="row.key"
         >
-          <td>{{ idx + 1 }}</td>
-          <td>
+          <td class="order-qv-items-col-product">
             <div class="font-weight-medium text-high-emphasis">
-              {{ item.product_name }}
+              {{ row.productName }}
             </div>
             <div
-              v-if="item.variant_name"
+              v-if="row.variantName"
               class="text-caption text-medium-emphasis"
             >
-              Biến thể: {{ item.variant_name }}
+              Biến thể: {{ row.variantName }}
             </div>
             <div
-              v-if="item.service_name"
-              class="text-caption text-info"
-            >
-              Dịch vụ: {{ item.service_name }} ({{ formatCompactMoney(item.service_unit_price) }} × {{ item.quantity }})
-            </div>
-            <div
-              v-if="item.specifications_note"
+              v-if="row.specificationsNote"
               class="text-caption text-primary"
             >
-              Quy cách: {{ item.specifications_note }}
+              Quy cách: {{ row.specificationsNote }}
             </div>
           </td>
-          <td class="text-caption">
-            {{ item.sku || '-' }}
+          <td class="text-body-2 text-high-emphasis text-no-wrap">
+            {{ row.sku }}
           </td>
-          <td class="text-end">
-            {{ item.quantity }} {{ item.unit || 'cái' }}
+          <td class="text-end text-no-wrap">
+            {{ row.quantityLabel }}
           </td>
-          <td class="text-end">
-            {{ formatCompactMoney(item.unit_price) }}
+          <td class="text-end text-no-wrap">
+            {{ row.unitPriceLabel }}
           </td>
-          <td class="text-end font-weight-semibold">
-            {{ formatCompactMoney(item.line_total) }}
+          <td class="order-qv-items-col-service">
+            <template v-if="row.hasService">
+              <div class="text-body-2 font-weight-medium text-info">
+                {{ row.serviceName }}
+              </div>
+              <div class="text-caption text-medium-emphasis text-no-wrap">
+                {{ row.serviceMeta }} = {{ row.serviceTotalLabel }}
+              </div>
+            </template>
+            <span
+              v-else
+              class="text-medium-emphasis"
+            >
+              -
+            </span>
+          </td>
+          <td class="text-end font-weight-semibold text-no-wrap">
+            {{ row.lineTotalLabel }}
           </td>
         </tr>
-        <tr v-if="!props.items.length">
+        <tr v-if="!rows.length">
           <td
             colspan="6"
             class="text-center py-6 text-medium-emphasis"
@@ -94,3 +134,13 @@ const props = defineProps({
     </VTable>
   </div>
 </template>
+
+<style scoped lang="scss">
+.order-qv-items-col-product {
+  min-inline-size: 220px;
+}
+
+.order-qv-items-col-service {
+  min-inline-size: 180px;
+}
+</style>

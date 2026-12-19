@@ -15,7 +15,10 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { omniInboxApi } from '@modules/OmniInbox/resources/js/services/omniInboxApi'
 import { useSettingsGroup } from '../../composables/useSettingsGroup'
+import { REPLY_QUOTE_MODE_LABELS } from '../../data/omniInboxFlagsStaticData'
+import OmniInboxFlagConfigDialog from '../dialogs/OmniInboxFlagConfigDialog.vue'
 import OmniInboxAiConfigTab from './OmniInboxAiConfigTab.vue'
+import OmniInboxFlagsTab from './OmniInboxFlagsTab.vue'
 import OmniInboxScenariosTab from './OmniInboxScenariosTab.vue'
 
 defineProps({
@@ -38,6 +41,8 @@ const {
 
 const activeSubTab = shallowRef('general')
 const optionsLoading = shallowRef(false)
+const flagConfigDialogOpen = shallowRef(false)
+const activeConfigFlagKey = shallowRef('')
 
 const optionsData = ref({
   writing_profiles: [],
@@ -49,6 +54,50 @@ const optionsData = ref({
 const activeScenarioCount = computed(() =>
   (form.value.special_case_scenarios || []).filter(s => s && s.is_active !== false).length,
 )
+
+const policyFlagsPayload = computed(() => ({
+  allow_ai_silence: form.value.allow_ai_silence !== false,
+  reply_quote_enabled: Boolean(form.value.reply_quote_enabled),
+  ai_auto_generate_image: Boolean(form.value.ai_auto_generate_image),
+  rolling_summary_enabled: Boolean(form.value.rolling_summary_enabled),
+  escalate_notify_enabled: Boolean(form.value.escalate_notify_enabled),
+  double_check_after_llm: Boolean(form.value.double_check_after_llm),
+  single_worker_per_conversation: Boolean(form.value.single_worker_per_conversation),
+}))
+
+const enabledPolicyFlagsCount = computed(() =>
+  Object.values(policyFlagsPayload.value).filter(Boolean).length,
+)
+
+/**
+ * CHỨC NĂNG: Cập nhật giá trị công tắc của 1 cờ chính sách từ tab Danh mục Cờ.
+ * INPUT: { key: string, value: boolean }. OUTPUT: void.
+ */
+function handleUpdatePolicyFlag({ key, value }) {
+  form.value[key] = Boolean(value)
+}
+
+const flagConfigSummaries = computed(() => ({
+  rolling_summary_enabled: `Cửa sổ tươi: ${Number(form.value.rolling_summary_recent_window ?? 25)} tin · Lô nén: ${Number(form.value.rolling_summary_batch_size ?? 15)} tin`,
+  reply_quote_enabled: `Phạm vi: ${REPLY_QUOTE_MODE_LABELS[form.value.reply_quote_mode] || 'Thông minh'}${form.value.reply_quote_instructions ? ' · Có chỉ dẫn riêng' : ''}`,
+}))
+
+/**
+ * CHỨC NĂNG: Mở hộp thoại cấu hình tham số phụ cho cờ chính sách được chọn.
+ * INPUT: string key. OUTPUT: void.
+ */
+function handleOpenFlagConfig(key) {
+  activeConfigFlagKey.value = key
+  flagConfigDialogOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Áp dụng các tham số cấu hình từ hộp thoại cờ vào `form` cài đặt chung.
+ * INPUT: Object patch. OUTPUT: void.
+ */
+function handleApplyFlagConfig(patch) {
+  Object.assign(form.value, patch)
+}
 
 const customAiOverrideCount = computed(() => {
   let count = 0
@@ -204,12 +253,30 @@ defineExpose({ saveSettings })
           size="x-small"
           :color="activeSubTab === 'scenarios'
             ? 'white'
-            : ((activeScenarioCount > 0 || form.first_reply_greeting || form.reply_quote_enabled) ? 'primary' : 'secondary')"
+            : ((activeScenarioCount > 0 || form.first_reply_greeting) ? 'primary' : 'secondary')"
           variant="tonal"
           class="ms-2 font-weight-medium"
           :class="{ 'text-white': activeSubTab === 'scenarios' }"
         >
-          {{ activeScenarioCount + (form.first_reply_greeting ? 1 : 0) + (form.reply_quote_enabled ? 1 : 0) }}
+          {{ activeScenarioCount + (form.first_reply_greeting ? 1 : 0) }}
+        </VChip>
+      </VTab>
+
+      <VTab value="flags">
+        <VIcon
+          icon="tabler-flag"
+          size="18"
+          class="me-2"
+        />
+        Danh mục Cờ
+        <VChip
+          size="x-small"
+          :color="activeSubTab === 'flags' ? 'white' : 'info'"
+          variant="tonal"
+          class="ms-2 font-weight-medium"
+          :class="{ 'text-white': activeSubTab === 'flags' }"
+        >
+          {{ enabledPolicyFlagsCount }}/7 bật
         </VChip>
       </VTab>
     </VTabs>
@@ -371,65 +438,17 @@ defineExpose({ saveSettings })
                     persistent-hint
                   />
                 </VCol>
-
-                <VCol
-                  cols="12"
-                  md="6"
-                >
-                  <VSwitch
-                    v-model="form.ai_auto_generate_image"
-                    label="Cho phép AI tự sinh ảnh mockup từ Visual Style"
-                    hint="Bật để Agent có thể gọi media.generate_image kèm Visual Style khi khách hỏi mẫu thiết kế."
-                    persistent-hint
-                  />
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  md="6"
-                >
-                  <VSwitch
-                    v-model="form.escalate_notify_enabled"
-                    label="Gửi cảnh báo TaskCenter khi AI chuyển giao nhân viên"
-                    hint="Ghi sự kiện cảnh báo lên TaskCenter khi khách yêu cầu gặp người thật."
-                    persistent-hint
-                  />
-                </VCol>
               </VRow>
             </VCardText>
           </VCard>
 
           <VCard
-            title="Chống bắn trùng tin & Tối ưu đọc ảnh (Vision)"
-            subtitle="Điều chỉnh khóa 1 worker/ô chat, kiểm tra lại A2 trước khi gửi tin và ngưỡng lọc album ảnh mẫu."
+            title="Tham số đọc ảnh (Vision)"
+            subtitle="Điều chỉnh độ trễ ảnh trống chữ, số ảnh đọc mỗi lượt và ngưỡng lọc album mẫu."
             :loading="loading"
           >
             <VCardText>
               <VRow>
-                <VCol
-                  cols="12"
-                  md="6"
-                >
-                  <VSwitch
-                    v-model="form.single_worker_per_conversation"
-                    label="Khóa 1 worker cho mỗi ô chat (WithoutOverlapping)"
-                    hint="Bật để mỗi ô chat chỉ chạy tối đa 1 lượt AI tại một thời điểm (an toàn tool, tiết kiệm token). Tắt nếu muốn worker mới chạy song song ngay khi khách nhắn chen."
-                    persistent-hint
-                  />
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  md="6"
-                >
-                  <VSwitch
-                    v-model="form.double_check_after_llm"
-                    label="Kiểm tra lại A2 sau Vision & sau khi AI trả lời"
-                    hint="Hủy không gửi câu trả lời cũ nếu khách vừa nhắn thêm tin mới hoặc chủ shop vừa vào chat trong lúc AI đang suy nghĩ."
-                    persistent-hint
-                  />
-                </VCol>
-
                 <VCol
                   cols="12"
                   md="3"
@@ -497,58 +516,14 @@ defineExpose({ saveSettings })
             </VCardText>
           </VCard>
 
-          <VCard
-            title="Trí nhớ dài hạn (Tóm tắt cuốn chiếu — Rolling Summary)"
-            subtitle="Tự động nén các tin nhắn cũ chạy nền bằng Model Phân tích (không gọi lại Vision, không làm chậm phản hồi realtime) để AI nhớ giá báo & quy cách xuyên suốt hội thoại dài."
-            :loading="loading"
+          <VAlert
+            type="info"
+            variant="tonal"
+            density="compact"
+            icon="tabler-flag"
           >
-            <VCardText>
-              <VRow>
-                <VCol cols="12">
-                  <VSwitch
-                    v-model="form.rolling_summary_enabled"
-                    label="Bật Tóm tắt cuốn chiếu dài hạn (Rolling Summary)"
-                    hint="Áp dụng cho cả hội thoại Khách hàng và Phòng Điều hành Center Agent (loại trừ Phòng Train AI). Hội thoại ngắn dưới ngưỡng sẽ không tốn thêm token."
-                    persistent-hint
-                  />
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  md="6"
-                >
-                  <AppTextField
-                    v-model.number="form.rolling_summary_recent_window"
-                    label="Cửa sổ tin nhắn tươi giữ nguyên văn"
-                    type="number"
-                    min="10"
-                    max="60"
-                    :disabled="!form.rolling_summary_enabled"
-                    :error-messages="errors.rolling_summary_recent_window"
-                    hint="10–60 tin gần nhất luôn giữ nguyên văn (mặc định 25 tin)."
-                    persistent-hint
-                  />
-                </VCol>
-
-                <VCol
-                  cols="12"
-                  md="6"
-                >
-                  <AppTextField
-                    v-model.number="form.rolling_summary_batch_size"
-                    label="Kích thước mỗi lô nén (tin)"
-                    type="number"
-                    min="5"
-                    max="50"
-                    :disabled="!form.rolling_summary_enabled"
-                    :error-messages="errors.rolling_summary_batch_size"
-                    hint="5–50 tin trôi ra ngoài cửa sổ mới kích hoạt nén 1 lần (mặc định 15 tin)."
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-            </VCardText>
-          </VCard>
+            Toàn bộ công tắc bật/tắt (AI im lặng, Reply Quote, Tóm tắt cuốn chiếu, tự sinh ảnh, chốt chặn A2, khóa worker, cảnh báo TaskCenter) và tham số đi kèm đã được gom tại tab <strong>Danh mục Cờ</strong>.
+          </VAlert>
         </div>
       </VWindowItem>
 
@@ -572,20 +547,32 @@ defineExpose({ saveSettings })
       <VWindowItem value="scenarios">
         <OmniInboxScenariosTab
           :first-reply-greeting="form.first_reply_greeting || ''"
-          :reply-quote-enabled="Boolean(form.reply_quote_enabled)"
-          :reply-quote-mode="form.reply_quote_mode || 'multi_topic'"
-          :reply-quote-instructions="form.reply_quote_instructions || ''"
           :special-case-scenarios="Array.isArray(form.special_case_scenarios) ? form.special_case_scenarios : []"
           :errors="errors"
           :loading="loading"
           @update:first-reply-greeting="val => { form.first_reply_greeting = val || null }"
-          @update:reply-quote-enabled="val => { form.reply_quote_enabled = Boolean(val) }"
-          @update:reply-quote-mode="val => { form.reply_quote_mode = val || 'multi_topic' }"
-          @update:reply-quote-instructions="val => { form.reply_quote_instructions = val || null }"
           @update:special-case-scenarios="val => { form.special_case_scenarios = val }"
         />
       </VWindowItem>
+
+      <VWindowItem value="flags">
+        <OmniInboxFlagsTab
+          :policy-flags="policyFlagsPayload"
+          :config-summaries="flagConfigSummaries"
+          :loading="loading"
+          @update-policy-flag="handleUpdatePolicyFlag"
+          @open-flag-config="handleOpenFlagConfig"
+        />
+      </VWindowItem>
     </VWindow>
+
+    <OmniInboxFlagConfigDialog
+      v-model="flagConfigDialogOpen"
+      :flag-key="activeConfigFlagKey"
+      :values="form"
+      :errors="errors"
+      @apply="handleApplyFlagConfig"
+    />
 
     <div
       v-if="showSaveButton"
