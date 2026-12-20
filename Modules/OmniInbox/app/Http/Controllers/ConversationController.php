@@ -96,24 +96,15 @@ class ConversationController extends Controller
             'unread_only'    => $request->boolean('unread_only'),
             'attention_only' => $request->boolean('attention_only'),
             'search'         => $request->query('search', ''),
+            'room_scope'     => $request->query('room_scope', ''),
         ], $perPage, $page);
 
         $this->seenWatermark->attachUnseenCounts($grouped['items']);
 
-        $statsBase = InboxConversation::query()->nonTraining();
-        if ($channelId !== null && $channelId > 0) {
-            $statsBase->where('inbox_channel_id', $channelId);
-        }
-        $unreadTotal = (int) (clone $statsBase)->sum('unread_count');
-        $attentionTotal = (int) (clone $statsBase)->where('needs_human_attention', true)->count();
-
         return BaseResponse::success([
             'items' => InboxConversationResource::collection($grouped['items'])->resolve($request),
             'meta'  => $grouped['meta'],
-            'stats' => [
-                'unread_total'    => $unreadTotal,
-                'attention_total' => $attentionTotal,
-            ],
+            'stats' => $this->grouping->computeRoomStats($channelId),
         ], 'Lấy danh sách hội thoại thành công');
     }
 

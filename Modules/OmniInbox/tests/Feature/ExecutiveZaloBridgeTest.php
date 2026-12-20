@@ -28,6 +28,7 @@ use Modules\OmniInbox\Jobs\ProcessExecutiveZaloJob;
 use Modules\OmniInbox\Jobs\ProcessInboundDebounceJob;
 use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxChannel;
+use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\Executive\ExecutiveZaloBridgeService;
@@ -608,5 +609,69 @@ class ExecutiveZaloBridgeTest extends TestCase
         // Sau khi executed -> xóa last_delegation_pending.
         $conv->refresh();
         $this->assertNull(data_get($conv->context_json, 'last_delegation_pending'));
+    }
+
+    public function test_conversations_index_separates_customer_and_special_room_scopes_with_stats(): void
+    {
+        $owner = $this->makeOwnerAdmin();
+
+        $shopChannel = InboxChannel::query()->create([
+            'code'                => 'ch-shop-scope',
+            'name'                => 'Kênh Bán Hàng',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => 'qr_session',
+            'external_channel_id' => 'ext_shop_scope',
+            'status'              => ChannelStatus::Active->value,
+            'created_by'          => $owner->id,
+        ]);
+
+        $execChannel = InboxChannel::query()->create([
+            'code'                => 'ch-exec-scope',
+            'name'                => 'Mai - Phòng Điều Hành',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => 'qr_session',
+            'external_channel_id' => 'ext_exec_scope',
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'is_executive_channel'    => true,
+                'executive_admin_user_id' => $owner->id,
+            ],
+            'created_by'          => $owner->id,
+        ]);
+
+        $makeConv = static function (InboxChannel $ch, string $name, bool $isTraining, bool $isExec, int $unread = 0): InboxConversation {
+            $contact = InboxContact::query()->create([
+                'inbox_channel_id' => $ch->id,
+                'platform'         => InboxPlatform::ZaloPersonal->value,
+                'external_user_id' => 'u_' . uniqid(),
+                'display_name'     => $name,
+            ]);
+
+            return InboxConversation::query()->create([
+                'inbox_channel_id'  => $ch->id,
+                'inbox_contact_id'  => $contact->id,
+                'ai_mode'           => ConversationAiMode::AiAuto->value,
+                'is_training'       => $isTraining,
+                'is_executive_room' => $isExec,
+                'unread_count'      => $unread,
+                'last_message_at'   => now(),
+            ]);
+        };
+
+        $custConv = $makeConv($shopChannel, 'Khách A', false, false, 3);
+        $trainConv = $makeConv($shopChannel, 'Phòng Train AI', true, false, 1);
+        $execWayA = $makeConv($shopChannel, 'Phòng Điều Hành Cách A', false, true, 2);
+        $execWayB = $makeConv($execChannel, 'Sếp Trên Kênh Mai', false, false, 4);
+
+        $custRes = $this->getJson('/api/v1/admin/omni-inbox/conversations?room_scope=customer')->assertOk();
+        $custIds = collect($custRes->json('data.items'))->pluck('id')->all();
+        $this->assertSame([$custConv->id], $custIds);
+        $this->assertSame(1, $custRes->json('data.stats.customer_total'));
+        $this->assertSame(3, $custRes->json('data.stats.unread_total'));
+        $this->assertSame(3, $custRes->json('data.stats.special_total'));
+
+        $specialRes = $this->getJson('/api/v1/admin/omni-inbox/conversations?room_scope=special')->assertOk();
+        $specialIds = collect($specialRes->json('data.items'))->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$trainConv->id, $execWayA->id, $execWayB->id], $specialIds);
     }
 }

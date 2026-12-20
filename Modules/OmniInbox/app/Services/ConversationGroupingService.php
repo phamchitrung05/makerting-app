@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Services;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Modules\OmniInbox\Enums\InboxPlatform;
+use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 
 /**
@@ -211,7 +212,87 @@ class ConversationGroupingService
             $query->search($search);
         }
 
+        $roomScope = strtolower(trim((string) ($filters['room_scope'] ?? '')));
+        if (in_array($roomScope, ['customer', 'special'], true)) {
+            $this->applyRoomScopeFilter($query, $roomScope, $this->executiveChannelIds());
+        }
+
         return $query;
+    }
+
+    /**
+     * CHỨC NĂNG: Thống kê tổng số hội thoại khách hàng, chưa đọc, cần hỗ trợ,
+     * đã gán và số phòng chat đặc biệt (Phòng Train AI + Phòng Điều hành).
+     *
+     * @return array{customer_total: int, unread_total: int, attention_total: int, assigned_total: int, special_total: int}
+     */
+    public function computeRoomStats(?int $channelId = null): array
+    {
+        $execChannelIds = $this->executiveChannelIds();
+
+        $customerBase = InboxConversation::query();
+        $this->applyRoomScopeFilter($customerBase, 'customer', $execChannelIds);
+        if ($channelId !== null && $channelId > 0) {
+            $customerBase->where('inbox_conversations.inbox_channel_id', $channelId);
+        }
+
+        $specialBase = InboxConversation::query();
+        $this->applyRoomScopeFilter($specialBase, 'special', $execChannelIds);
+        if ($channelId !== null && $channelId > 0) {
+            $specialBase->where('inbox_conversations.inbox_channel_id', $channelId);
+        }
+
+        return [
+            'customer_total'  => (int) (clone $customerBase)->count(),
+            'unread_total'    => (int) (clone $customerBase)->sum('unread_count'),
+            'attention_total' => (int) (clone $customerBase)->where('needs_human_attention', true)->count(),
+            'assigned_total'  => (int) (clone $customerBase)->whereNotNull('assigned_user_id')->count(),
+            'special_total'   => (int) $specialBase->count(),
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc tập hội thoại theo nhóm khách hàng thường (`customer`) hoặc
+     * phòng đặc biệt (`special` = Phòng Train AI + Phòng Điều hành Center Agent).
+     *
+     * @param  list<int>  $executiveChannelIds
+     */
+    protected function applyRoomScopeFilter(Builder $query, string $scope, array $executiveChannelIds): void
+    {
+        if ($scope === 'special') {
+            $query->where(static function (Builder $sub) use ($executiveChannelIds): void {
+                $sub->where('inbox_conversations.is_training', true)
+                    ->orWhere('inbox_conversations.is_executive_room', true);
+                if ($executiveChannelIds !== []) {
+                    $sub->orWhereIn('inbox_conversations.inbox_channel_id', $executiveChannelIds);
+                }
+            });
+
+            return;
+        }
+
+        $query->where('inbox_conversations.is_training', false)
+            ->where('inbox_conversations.is_executive_room', false);
+
+        if ($executiveChannelIds !== []) {
+            $query->whereNotIn('inbox_conversations.inbox_channel_id', $executiveChannelIds);
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy danh sách ID các kênh cấu hình làm Kênh Điều hành (`is_executive_channel = true`).
+     *
+     * @return list<int>
+     */
+    protected function executiveChannelIds(): array
+    {
+        return InboxChannel::query()
+            ->get(['id', 'settings_json'])
+            ->filter(static fn (InboxChannel $channel): bool => (bool) $channel->setting('is_executive_channel', false))
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->values()
+            ->all();
     }
 
     /**

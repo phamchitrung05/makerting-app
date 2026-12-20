@@ -75,22 +75,31 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
 
   const uiConversations = computed(() => store.conversations.map(mapOmniConversationToUi))
 
+  const isSpecialRoom = conv => Boolean(conv?.isTraining || conv?.isExecutiveRoom)
+
   const filterItems = computed(() => {
-    const allCount = store.conversationsMeta?.total || uiConversations.value.length
+    const regularConvs = uiConversations.value.filter(c => !isSpecialRoom(c))
+    const specialConvs = uiConversations.value.filter(isSpecialRoom)
+
+    const allCount = store.conversationStats?.customer_total ?? regularConvs.length
 
     const unreadCount = store.conversationStats?.unread_total
-      ?? uiConversations.value.filter(c => c.unread > 0).length
+      ?? regularConvs.filter(c => c.unread > 0).length
 
     const priorityCount = store.conversationStats?.attention_total
-      ?? uiConversations.value.filter(c => c.isPriority).length
+      ?? regularConvs.filter(c => c.isPriority).length
 
-    const assignedCount = uiConversations.value.filter(c => c.isAssigned).length
+    const assignedCount = store.conversationStats?.assigned_total
+      ?? regularConvs.filter(c => c.isAssigned).length
+
+    const specialCount = store.conversationStats?.special_total ?? specialConvs.length
 
     return [
       { key: 'all', label: 'Tất cả', color: 'primary', count: allCount },
       { key: 'unread', label: 'Chưa đọc', color: 'error', count: unreadCount },
       { key: 'priority', label: 'Ưu tiên', color: 'warning', count: priorityCount },
       { key: 'assigned', label: 'Đã gán', color: 'info', count: assignedCount },
+      { key: 'special', label: 'Chat đặc biệt', color: 'secondary', count: specialCount },
     ]
   })
 
@@ -102,6 +111,12 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
         || conv.name.toLowerCase().includes(keyword)
         || conv.lastMessage.toLowerCase().includes(keyword)
         || (conv.rawPhone && conv.rawPhone.toLowerCase().includes(keyword))
+
+      if (activeListFilter.value === 'special')
+        return matchSearch && isSpecialRoom(conv)
+
+      if (isSpecialRoom(conv))
+        return false
 
       if (activeListFilter.value === 'unread')
         return matchSearch && conv.unread > 0
@@ -351,7 +366,11 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
    */
   async function loadConversations(silent = false) {
     try {
-      const params = { per_page: 50 }
+      const params = {
+        per_page: 50,
+        room_scope: activeListFilter.value === 'special' ? 'special' : 'customer',
+      }
+
       if (store.selectedChannelId)
         params.channel_id = store.selectedChannelId
 
@@ -359,6 +378,29 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
         silent,
         signal: activePollAbort?.signal,
       })
+
+      if (
+        !silent
+        && items.length === 0
+        && activeListFilter.value !== 'special'
+        && Number(store.conversationStats?.special_total || 0) > 0
+      ) {
+        activeListFilter.value = 'special'
+
+        return
+      }
+
+      if (
+        !silent
+        && items.length === 0
+        && activeListFilter.value === 'special'
+        && Number(store.conversationStats?.customer_total || 0) > 0
+        && store.selectedChannelId
+      ) {
+        activeListFilter.value = 'all'
+
+        return
+      }
 
       const queryId = Number(route.query.conversation_id || 0)
 
@@ -983,6 +1025,23 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       const id = Number(newId || 0)
       if (id && id !== selectedConversationId.value)
         await selectConversation(id)
+    },
+  )
+
+  watch(
+    activeListFilter,
+    async (next, prev) => {
+      if (!isChannelWatcherReady)
+        return
+
+      const nextIsSpecial = next === 'special'
+      const prevIsSpecial = prev === 'special'
+      if (nextIsSpecial === prevIsSpecial)
+        return
+
+      activePollAbort?.abort()
+      activePollAbort = new AbortController()
+      await loadConversations(false)
     },
   )
 

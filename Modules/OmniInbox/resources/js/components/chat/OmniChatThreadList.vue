@@ -193,7 +193,7 @@ function updateSearch(value) {
  * =====================================================================
  *
  * INPUT:
- * - key (string): mã bộ lọc ('all' | 'unread' | 'priority' | 'assigned').
+ * - key (string): mã bộ lọc ('all' | 'unread' | 'priority' | 'assigned' | 'special').
  *
  * OUTPUT:
  * - void: emit sự kiện `update:activeFilter`.
