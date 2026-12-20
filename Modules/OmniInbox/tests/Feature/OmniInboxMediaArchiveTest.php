@@ -175,6 +175,8 @@ class OmniInboxMediaArchiveTest extends TestCase
         $this->assertSame('public', $rules[1]['visibility']);
 
         $this->assertSame('omni-inbox/customer', PromptPolicyConfigResolver::sanitizeMediaFolder('../../..'));
+        $this->assertSame('Ảnh Bill', PromptPolicyConfigResolver::sanitizeMediaFolder(' /Ảnh Bill/ '));
+        $this->assertSame('Ảnh Thiết Kế/Khách VIP', PromptPolicyConfigResolver::sanitizeMediaFolder('../Ảnh Thiết Kế//Khách VIP/'));
     }
 
     public function test_vision_appends_rules_strips_save_tag_and_dispatches_archive_job_only_when_matched(): void

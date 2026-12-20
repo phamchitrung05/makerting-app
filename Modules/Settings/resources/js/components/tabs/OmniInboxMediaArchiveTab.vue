@@ -16,7 +16,8 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { mediaApi } from '@modules/Media/resources/js/services/mediaApi'
 
 const props = defineProps({
   mediaArchiveEnabled: {
@@ -48,6 +49,27 @@ const visibilityItems = [
   { title: 'Riêng tư (Private — nội bộ, vd: bill CK)', value: 'private' },
   { title: 'Công khai (Public — logo, mẫu sản phẩm)', value: 'public' },
 ]
+
+const mediaFolders = ref([])
+
+async function fetchMediaFolders() {
+  try {
+    const res = await mediaApi.folders()
+    const list = Array.isArray(res) ? res : (res?.folders || [])
+
+    const names = list
+      .map(item => (typeof item === 'string' ? item : item?.name))
+      .filter(name => Boolean(name && name !== 'root'))
+
+    mediaFolders.value = Array.from(new Set(names))
+  } catch {
+    // Bỏ qua nếu chưa có quyền xem Media hoặc ngoại tuyến.
+  }
+}
+
+onMounted(() => {
+  fetchMediaFolders()
+})
 
 const activeNumbers = computed(() => {
   let seq = 0
@@ -98,11 +120,13 @@ function updateRuleField(index, field, value) {
 }
 
 function seedSampleRules() {
+  const billFolder = mediaFolders.value.includes('Ảnh Bill') ? 'Ảnh Bill' : 'omni-inbox/bills'
+
   const next = [
     ...(props.mediaArchiveRules || []),
     {
       description: 'Ảnh bill / biên lai chuyển khoản ngân hàng báo giao dịch thành công',
-      folder: 'omni-inbox/bills',
+      folder: billFolder,
       visibility: 'private',
       is_active: true,
     },
@@ -256,14 +280,15 @@ function ruleError(index, field) {
                 cols="12"
                 md="7"
               >
-                <AppTextField
+                <AppCombobox
                   :model-value="item.folder || ''"
+                  :items="mediaFolders"
                   label="Thư mục lưu trong Media *"
-                  placeholder="VD: omni-inbox/bills"
+                  placeholder="Chọn thư mục có sẵn (vd: Ảnh Bill) hoặc gõ tên mới..."
                   :error-messages="ruleError(index, 'folder')"
-                  hint="Chỉ dùng chữ không dấu, số, gạch ngang (-), gạch dưới (_) và dấu / (tối đa 120 ký tự)."
+                  hint="Chọn đúng thư mục đang có trong Media (như Ảnh Bill) hoặc tự gõ tên mới (hỗ trợ cả tiếng Việt có dấu và thư mục con `/` — tối đa 120 ký tự)."
                   persistent-hint
-                  @update:model-value="val => updateRuleField(index, 'folder', val || '')"
+                  @update:model-value="val => updateRuleField(index, 'folder', typeof val === 'string' ? val : (val?.name || ''))"
                 />
               </VCol>
 

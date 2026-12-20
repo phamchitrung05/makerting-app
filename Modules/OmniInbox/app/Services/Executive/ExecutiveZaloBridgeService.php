@@ -227,6 +227,7 @@ class ExecutiveZaloBridgeService
             $replyText = 'Em đã tiếp nhận yêu cầu nhưng chưa nhận được nội dung phản hồi từ model AI. Anh/chị thử hỏi lại giúp em nhé.';
         }
 
+        $this->syncDelegationPendingContext($conversation, $result->toolTraces);
         $this->dispatchReply($conversation, $replyText, $replyToId, $result->executionId);
         $this->scheduleRollingSummaryIfNeeded($conversation);
 
@@ -338,6 +339,18 @@ class ExecutiveZaloBridgeService
             if ($body !== '') {
                 $lines[] = "- [{$time}] {$role}: {$body}";
             }
+        }
+
+        $pendingDelegation = $this->activePendingDelegation($conversation);
+        if ($pendingDelegation !== null) {
+            $lines[] = '';
+            $lines[] = '[TÁC VỤ ỦY QUYỀN ĐANG CHỜ SẾP DUYỆT GỬI]:';
+            $lines[] = "- Hội thoại khách hàng mục tiêu: `target_id = {$pendingDelegation['target_id']}` (Khách: {$pendingDelegation['customer_name']}, Kênh: {$pendingDelegation['channel_name']}, Agent: {$pendingDelegation['agent_code']}" . (! empty($pendingDelegation['ai_persona_name']) ? ", Nhân vật: {$pendingDelegation['ai_persona_name']}" : '') . ').';
+            if (! empty($pendingDelegation['draft_text'])) {
+                $lines[] = "- Bản nháp đã soạn chờ gửi: \"{$pendingDelegation['draft_text']}\"";
+            }
+            $lines[] = "- Nếu tin nhắn mới nhất của Chủ shop là đồng ý/duyệt (vd: \"ok\", \"oke\", \"gửi đi\", \"duyệt\") → BẮT BUỘC gọi `studio.delegate_agent(action=\"dispatch\", agent_code=\"{$pendingDelegation['agent_code']}\", target_id={$pendingDelegation['target_id']}, mode=\"send\", confirmed=true)` (tuyệt đối KHÔNG dùng ID phòng Điều hành #{$conversation->id}).";
+            $lines[] = "- Nếu bản nháp trên ô chat bị thay đổi hoặc Chủ shop yêu cầu sửa vài chữ → truyền thêm `edited_content` đúng câu cần gửi với cùng `target_id={$pendingDelegation['target_id']}`.";
         }
 
         $lines[] = '';
@@ -487,6 +500,85 @@ class ExecutiveZaloBridgeService
         SendOutboundMessageJob::dispatch($outbound->id);
 
         return $outbound;
+    }
+
+    /**
+     * CHỨC NĂNG: Lưu hoặc xóa ngữ cảnh bản nháp đang chờ Chủ shop duyệt từ trace `studio.delegate_agent`,
+     * giúp lượt kế tiếp Chủ shop chỉ cần nhắn ngắn ("ok"/"oke"/"gửi đi") mà không nhầm ID phòng Điều hành.
+     *
+     * @param  list<array<string, mixed>>  $toolTraces
+     */
+    protected function syncDelegationPendingContext(InboxConversation $conversation, array $toolTraces): void
+    {
+        if ($toolTraces === []) {
+            return;
+        }
+
+        $ctx = is_array($conversation->context_json) ? $conversation->context_json : [];
+        $changed = false;
+
+        foreach ($toolTraces as $trace) {
+            if (($trace['tool_key'] ?? '') !== 'studio.delegate_agent' || ($trace['status'] ?? '') !== 'ok') {
+                continue;
+            }
+
+            $res = is_array($trace['result_data'] ?? null) ? $trace['result_data'] : [];
+            if (! ($res['ok'] ?? false)) {
+                continue;
+            }
+
+            $status = (string) ($res['status'] ?? '');
+            $data = is_array($res['data'] ?? null) ? $res['data'] : [];
+
+            if (in_array($status, ['draft_ready', 'confirmation_required'], true) && ! empty($data['conversation_id'])) {
+                $ctx['last_delegation_pending'] = [
+                    'target_id'       => (int) $data['conversation_id'],
+                    'agent_code'      => (string) ($res['agent_code'] ?? ''),
+                    'customer_name'   => (string) ($data['customer_name'] ?? 'Khách hàng'),
+                    'channel_name'    => (string) ($data['channel_name'] ?? ''),
+                    'ai_persona_name' => $data['ai_persona_name'] ?? null,
+                    'draft_text'      => (string) ($data['draft_text'] ?? ''),
+                    'saved_at'        => now()->toIso8601String(),
+                ];
+                $changed = true;
+            } elseif ($status === 'executed') {
+                if (array_key_exists('last_delegation_pending', $ctx)) {
+                    unset($ctx['last_delegation_pending']);
+                    $changed = true;
+                }
+            }
+        }
+
+        if ($changed) {
+            $conversation->forceFill(['context_json' => $ctx])->save();
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc tác vụ ủy quyền đang chờ duyệt còn hiệu lực (trong 60 phút) trên phòng Điều hành.
+     *
+     * @return array{target_id: int, agent_code: string, customer_name: string, channel_name: string, ai_persona_name: ?string, draft_text: string}|null
+     */
+    protected function activePendingDelegation(InboxConversation $conversation): ?array
+    {
+        $pending = data_get($conversation->context_json, 'last_delegation_pending');
+        if (! is_array($pending) || empty($pending['target_id'])) {
+            return null;
+        }
+
+        $savedAt = isset($pending['saved_at']) ? strtotime((string) $pending['saved_at']) : false;
+        if ($savedAt !== false && (time() - $savedAt) > 3600) {
+            return null;
+        }
+
+        return [
+            'target_id'       => (int) $pending['target_id'],
+            'agent_code'      => (string) ($pending['agent_code'] ?? ''),
+            'customer_name'   => (string) ($pending['customer_name'] ?? 'Khách hàng'),
+            'channel_name'    => (string) ($pending['channel_name'] ?? ''),
+            'ai_persona_name' => isset($pending['ai_persona_name']) ? (string) $pending['ai_persona_name'] : null,
+            'draft_text'      => (string) ($pending['draft_text'] ?? ''),
+        ];
     }
 
     /** CHỨC NĂNG: Kiểm tra và đẩy job nén cuốn chiếu dài hạn chạy nền cho phòng Điều hành (không làm chậm luồng trả lời). */

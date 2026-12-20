@@ -163,8 +163,13 @@ class SalesConsultantDispatchHandler implements AgentDispatchHandlerContract
                 ok: false,
                 status: 'blocked',
                 agentCode: $request->agentCode,
-                message: 'Không được điều phối Agent Tư vấn vào Phòng Train AI hoặc Phòng Điều hành nội bộ.',
+                message: "Bạn vừa truyền nhầm `target_id = {$conversation->id}` là ID của chính Phòng Điều hành hoặc Phòng Train AI nội bộ. Phải truyền `target_id` = `conversation_id` của cuộc hội thoại KHÁCH HÀNG (lấy từ `omni_inbox.search_messages`, `studio.query_data`, hoặc `[TÁC VỤ ỦY QUYỀN ĐANG CHỜ SẾP DUYỆT GỬI]`).",
                 errorCode: 'internal_room_blocked',
+                data: [
+                    'invalid_target_id' => $conversation->id,
+                    'is_executive_room' => (bool) $conversation->is_executive_room,
+                    'is_training'       => (bool) $conversation->is_training,
+                ],
             );
         }
 

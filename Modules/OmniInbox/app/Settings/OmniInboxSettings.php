@@ -245,7 +245,7 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'media_archive_enabled'               => ['sometimes', 'boolean'],
             'media_archive_rules'                 => ['sometimes', 'array', 'max:15'],
             'media_archive_rules.*.description'   => ['required', 'string', 'max:300'],
-            'media_archive_rules.*.folder'        => ['required', 'string', 'max:120', 'regex:/^[a-zA-Z0-9_\-\/]+$/', 'not_regex:/\.\./'],
+            'media_archive_rules.*.folder'        => ['required', 'string', 'max:120', 'not_regex:#(^|[/\\\\])\.\.?([/\\\\]|$)#', 'not_regex:/[\x00-\x1f<>:"|?*]/'],
             'media_archive_rules.*.visibility'    => ['required', 'string', Rule::in(['public', 'private'])],
             'media_archive_rules.*.is_active'     => ['sometimes', 'boolean'],
         ];

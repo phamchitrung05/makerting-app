@@ -485,4 +485,128 @@ class ExecutiveZaloBridgeTest extends TestCase
         $this->assertSame('exec-test-provider', $captured[1]->overrideProviderKey);
         $this->assertSame('gpt-4o-mini', $captured[1]->overrideModelId);
     }
+
+    public function test_executive_bridge_persists_and_clears_pending_delegation_context_across_turns(): void
+    {
+        Queue::fake();
+        $owner = $this->makeOwnerAdmin();
+
+        $execChannel = InboxChannel::query()->create([
+            'code'                => 'zalo-exec-pending-del',
+            'name'                => 'Mai - Báo Cáo Malibu',
+            'platform'            => InboxPlatform::ZaloPersonal->value,
+            'auth_type'           => 'qr_session',
+            'external_channel_id' => 'exec_pending_uid',
+            'status'              => ChannelStatus::Active->value,
+            'settings_json'       => [
+                'is_executive_channel'    => true,
+                'executive_admin_user_id' => $owner->id,
+                'ai_persona_name'         => 'Mai',
+                'owner_zalo_uids'         => ['boss_uid_del'],
+            ],
+            'created_by'          => $owner->id,
+        ]);
+
+        $msg1 = app(InboundMessageIngestService::class)->ingest($execChannel, new InboundMessageDto(
+            externalUserId: 'boss_uid_del',
+            externalMessageId: 'ext_del_1',
+            messageType: MessageType::Text->value,
+            content: 'Khách Vui Coffe chị nhận tiền rồi, kêu Hoa trả lời đi',
+            rawPayload: ['sender_uid' => 'boss_uid_del', 'sender_role' => 'owner'],
+            isEcho: true,
+            threadType: 'group',
+            senderRole: 'owner',
+            senderUid: 'boss_uid_del',
+        ));
+        $this->assertNotNull($msg1);
+
+        $captured = [];
+        $runner = $this->mock(AgentStudioRunner::class);
+        $runner->shouldReceive('runSync')
+            ->twice()
+            ->andReturnUsing(function (AgentRunInputDto $input) use (&$captured): AgentRunResultDto {
+                $captured[] = $input;
+                $turn = count($captured);
+
+                if ($turn === 1) {
+                    return new AgentRunResultDto(
+                        executionId: 'exec-del-1',
+                        agentId: 99,
+                        agentCode: CentralAssistantPreset::CODE,
+                        conversationId: null,
+                        text: 'Hoa đã soạn nháp xong, anh duyệt giúp em nhé.',
+                        structuredData: [],
+                        toolTraces: [[
+                            'tool_key'    => 'studio.delegate_agent',
+                            'status'      => 'ok',
+                            'result_data' => [
+                                'ok'         => true,
+                                'status'     => 'draft_ready',
+                                'agent_code' => 'omni_inbox.sales_consultant',
+                                'data'       => [
+                                    'conversation_id' => 18,
+                                    'customer_name'   => 'KHÁCH VUI COFFE',
+                                    'channel_name'    => 'In Ấn Malibu Print',
+                                    'ai_persona_name' => 'Hoa',
+                                    'draft_text'      => 'Dạ em cảm ơn chị nhiều ạ!',
+                                ],
+                            ],
+                        ]],
+                        aiRunId: 'run-del-1',
+                    );
+                }
+
+                return new AgentRunResultDto(
+                    executionId: 'exec-del-2',
+                    agentId: 99,
+                    agentCode: CentralAssistantPreset::CODE,
+                    conversationId: null,
+                    text: 'Em đã nhờ Hoa gửi xác nhận cho khách rồi ạ.',
+                    structuredData: [],
+                    toolTraces: [[
+                        'tool_key'    => 'studio.delegate_agent',
+                        'status'      => 'ok',
+                        'result_data' => [
+                            'ok'         => true,
+                            'status'     => 'executed',
+                            'agent_code' => 'omni_inbox.sales_consultant',
+                            'data'       => ['conversation_id' => 18],
+                        ],
+                    ]],
+                    aiRunId: 'run-del-2',
+                );
+            });
+
+        $bridge = app(ExecutiveZaloBridgeService::class);
+        $conv = $msg1->conversation->fresh();
+        $bridge->handleMessage($conv, $msg1);
+
+        $conv->refresh();
+        $pending = data_get($conv->context_json, 'last_delegation_pending');
+        $this->assertIsArray($pending);
+        $this->assertSame(18, $pending['target_id']);
+        $this->assertSame('KHÁCH VUI COFFE', $pending['customer_name']);
+
+        // Lượt 2: Chủ shop chỉ nhắn ngắn "oke" -> prompt phải mang sẵn target_id=18 + draft_text!
+        $msg2 = app(InboundMessageIngestService::class)->ingest($execChannel, new InboundMessageDto(
+            externalUserId: 'boss_uid_del',
+            externalMessageId: 'ext_del_2',
+            messageType: MessageType::Text->value,
+            content: 'oke',
+            rawPayload: ['sender_uid' => 'boss_uid_del', 'sender_role' => 'owner'],
+            isEcho: true,
+            threadType: 'group',
+            senderRole: 'owner',
+            senderUid: 'boss_uid_del',
+        ));
+        $bridge->handleMessage($conv->fresh(), $msg2);
+
+        $this->assertStringContainsString('[TÁC VỤ ỦY QUYỀN ĐANG CHỜ SẾP DUYỆT GỬI]:', $captured[1]->prompt);
+        $this->assertStringContainsString('target_id = 18', $captured[1]->prompt);
+        $this->assertStringContainsString('Dạ em cảm ơn chị nhiều ạ!', $captured[1]->prompt);
+
+        // Sau khi executed -> xóa last_delegation_pending.
+        $conv->refresh();
+        $this->assertNull(data_get($conv->context_json, 'last_delegation_pending'));
+    }
 }

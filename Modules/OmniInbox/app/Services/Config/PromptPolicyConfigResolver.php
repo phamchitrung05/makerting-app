@@ -2,6 +2,7 @@
 
 namespace Modules\OmniInbox\Services\Config;
 
+use Modules\Media\Support\MediaMetadataHelper;
 use Modules\OmniInbox\Models\InboxChannel;
 
 /**
@@ -192,16 +193,27 @@ class PromptPolicyConfigResolver
     }
 
     /**
-     * CHỨC NĂNG: Chuẩn hóa đường dẫn thư mục Media an toàn (chặn path traversal `..` & ký tự lạ).
+     * CHỨC NĂNG: Chuẩn hóa đường dẫn thư mục Media an toàn (hỗ trợ cả tiếng Việt có dấu
+     * như "Ảnh Bill", chặn path traversal `..` & ký tự hệ thống tệp không hợp lệ).
      */
     public static function sanitizeMediaFolder(string $folder, string $fallback = 'omni-inbox/customer'): string
     {
         $clean = str_replace('\\', '/', trim($folder));
-        $clean = preg_replace('/\.\.+/', '', $clean) ?? '';
-        $clean = preg_replace('/[^a-zA-Z0-9_\-\/]/', '', $clean) ?? '';
-        $clean = preg_replace('/\/+/', '/', $clean) ?? '';
-        $clean = trim($clean, '/');
+        $clean = preg_replace('/[\x00-\x1f<>:"|?*]/', '', $clean) ?? '';
+        $clean = preg_replace('#(^|/)(\.\.?)(?=/|$)#', '/', $clean) ?? '';
+        $clean = str_replace('..', '', $clean);
 
-        return $clean !== '' ? mb_substr($clean, 0, 120) : $fallback;
+        if (class_exists(MediaMetadataHelper::class)) {
+            $normalized = MediaMetadataHelper::normalizeFolder($clean);
+
+            return ($normalized === 'root' || $normalized === '')
+                ? $fallback
+                : mb_substr($normalized, 0, 120, 'UTF-8');
+        }
+
+        $clean = preg_replace('#/+#', '/', $clean) ?? '';
+        $clean = trim($clean, '/ ');
+
+        return $clean !== '' ? mb_substr($clean, 0, 120, 'UTF-8') : $fallback;
     }
 }
