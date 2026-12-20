@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
+use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\Identity\Models\User;
@@ -230,5 +231,52 @@ class OrchestratorMalformedJsonGuardTest extends TestCase
             ->where('direction', MessageDirection::Outbound->value)
             ->first();
         $this->assertSame('Dạ em chào anh Tiến, bên em nhận đủ thông tin rồi nha!', $outbound?->content);
+    }
+
+    /**
+     * CHỨC NĂNG: Khi bấm "AI soạn gợi ý" (`forceDraftOnly = true`), prompt ép `should_reply: true`,
+     * và nếu model vẫn trả `reply_text` rỗng thì trả `skipped` thay vì lưu nháp rỗng rồi báo thành công.
+     */
+    public function test_manual_draft_mandates_reply_in_prompt_and_skips_instead_of_saving_empty_draft(): void
+    {
+        Queue::fake();
+        $conv = $this->makeConversationFixture(ConversationAiMode::AiDraft->value);
+        $conv->forceFill(['pending_ai_draft_text' => 'Nháp cũ cần giữ nguyên'])->save();
+
+        $capturedPrompt = null;
+        $runner = $this->mock(AgentStudioRunner::class);
+        $runner->shouldReceive('runSync')->once()->andReturnUsing(function (AgentRunInputDto $input) use (&$capturedPrompt): AgentRunResultDto {
+            $capturedPrompt = $input->prompt;
+
+            return new AgentRunResultDto(
+                executionId: 'exec-empty-draft',
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: null,
+                text: json_encode([
+                    'should_reply'   => false,
+                    'silence_reason' => 'Khách chỉ xác nhận',
+                    'reply_text'     => '',
+                    'summary'        => 'Tóm tắt mới',
+                ], JSON_UNESCAPED_UNICODE),
+                structuredData: [
+                    'should_reply'   => false,
+                    'silence_reason' => 'Khách chỉ xác nhận',
+                    'reply_text'     => '',
+                    'summary'        => 'Tóm tắt mới',
+                ],
+                aiRunId: 'run-empty-draft',
+            );
+        });
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation(
+            conversationId: $conv->id,
+            forceDraftOnly: true,
+        );
+
+        $this->assertStringContainsString('BẮT BUỘC đặt `should_reply: true`', (string) $capturedPrompt);
+        $this->assertSame('skipped', $res['status']);
+        $this->assertSame('empty_draft_returned', $res['reason']);
+        $this->assertSame('Nháp cũ cần giữ nguyên', $conv->fresh()->pending_ai_draft_text);
     }
 }

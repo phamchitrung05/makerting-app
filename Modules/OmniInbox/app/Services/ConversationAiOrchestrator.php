@@ -182,7 +182,7 @@ class ConversationAiOrchestrator
         $cleanDirective = trim((string) ($bossDirective ?? ''));
         $hasBossDirective = $cleanDirective !== '';
         $autoImageAllowed = ! $analysisOnly && $this->config->autoGenerateImageEnabled($channel);
-        $allowAiSilence = $hasBossDirective ? false : $this->config->allowAiSilence($channel);
+        $allowAiSilence = ($hasBossDirective || $forceDraftOnly) ? false : $this->config->allowAiSilence($channel);
         $presetCode = trim((string) ($overrideAgentCode ?? '')) !== ''
             ? trim((string) $overrideAgentCode)
             : $this->config->agentPresetKey($channel);
@@ -428,6 +428,23 @@ class ConversationAiOrchestrator
             return [
                 'status'         => 'skipped',
                 'reason'         => 'ai_decided_no_reply',
+                'silence_reason' => (string) ($parsed['silence_reason'] ?? ''),
+                'execution_id'   => $result->executionId,
+                'ai_run_id'      => $result->aiRunId,
+                'insights'       => $insightsUpdates['ai_insights_json'] ?? $conversation->ai_insights_json,
+            ];
+        }
+
+        if (trim($replyText) === '' && $attachments === []) {
+            if ($insightsUpdates !== []) {
+                $conversation->forceFill($insightsUpdates)->save();
+                ConversationUpdated::dispatch($conversation, null, 'ai_insights_updated');
+            }
+            $this->scheduleRollingSummaryIfNeeded($conversation);
+
+            return [
+                'status'         => 'skipped',
+                'reason'         => 'empty_draft_returned',
                 'silence_reason' => (string) ($parsed['silence_reason'] ?? ''),
                 'execution_id'   => $result->executionId,
                 'ai_run_id'      => $result->aiRunId,

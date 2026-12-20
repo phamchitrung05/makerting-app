@@ -92,7 +92,7 @@ class AgentMemoryAssembler
         $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
         $sections[] = $this->insightMemory->formatChecklistSection($conversation);
         $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: $includeMessageIds);
-        $sections[] = $this->buildTaskRequirementSection($analysisOnly);
+        $sections[] = $this->buildTaskRequirementSection($analysisOnly, $forceDraftOnly, $bossDirective);
 
         return implode("\n\n", $sections);
     }
@@ -193,11 +193,14 @@ class AgentMemoryAssembler
     }
 
     /**
-     * CHỨC NĂNG: Dựng khối `## YÊU CẦU` định dạng đầu ra JSON cho chế độ `analysis_only` hoặc trả lời khách.
-     * INPUT: bool $analysisOnly. OUTPUT: string.
+     * CHỨC NĂNG: Dựng khối `## YÊU CẦU` định dạng đầu ra JSON cho chế độ `analysis_only`,
+     * soạn gợi ý/chỉ thị chủ shop (`forceDraftOnly` / `bossDirective`) hoặc trả lời tự động.
      */
-    protected function buildTaskRequirementSection(bool $analysisOnly): string
-    {
+    protected function buildTaskRequirementSection(
+        bool $analysisOnly,
+        bool $forceDraftOnly = false,
+        ?string $bossDirective = null,
+    ): string {
         if ($analysisOnly) {
             return "## YÊU CẦU (CHẾ ĐỘ CHỈ PHÂN TÍCH — analysis_only)\n"
                 . "Chỉ phân tích hội thoại cho AI Assistant và tuân thủ các quy tắc ở mục 2, KHÔNG soạn tin gửi khách (`should_reply` đặt là `false`, `silence_reason` đặt là `\"analysis_only\"`, `reply_text` đặt là chuỗi rỗng `\"\"`) và KHÔNG gọi `media.generate_image` hay `omni_inbox.escalate_to_staff`.\n"
@@ -206,12 +209,18 @@ class AgentMemoryAssembler
                 . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng đang cần hoàn thành tiếp theo.";
         }
 
+        $hasDirective = trim((string) ($bossDirective ?? '')) !== '';
+        $silenceLine = ($forceDraftOnly || $hasDirective)
+            ? '- `should_reply` & `silence_reason`: ' . ($hasDirective ? 'Chủ shop đang trực tiếp ra chỉ thị' : 'Nhân viên đang chủ động bấm yêu cầu AI soạn gợi ý phản hồi')
+                . ' → **BẮT BUỘC đặt `should_reply: true`**, `silence_reason: ""` và viết `reply_text` tự nhiên, hữu ích để nhân viên tham khảo/sửa và gửi cho khách (KHÔNG được trả `reply_text: ""`).'
+            : '- `should_reply` & `silence_reason`: kiểm tra kỹ `Quy tắc Kết thúc hội thoại & Chống lặp`. Nếu khách chỉ xác nhận/cảm ơn/gửi sticker kết thúc không có yêu cầu mới hoặc câu định nói bị lặp lại ý vừa nhắn → đặt `should_reply: false`, ghi lý do ngắn vào `silence_reason` và đặt `reply_text: ""`. Ngược lại đặt `should_reply: true` và `silence_reason: ""`.';
+
         return "## YÊU CẦU\n"
             . "Hãy tuân thủ toàn bộ quy tắc hành vi ở mục 2 và trả về JSON chuẩn theo schema gồm `should_reply`, `silence_reason`, `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
-            . "- `should_reply` & `silence_reason`: kiểm tra kỹ `Quy tắc Kết thúc hội thoại & Chống lặp`. Nếu khách chỉ xác nhận/cảm ơn/gửi sticker kết thúc không có yêu cầu mới hoặc câu định nói bị lặp lại ý vừa nhắn → đặt `should_reply: false`, ghi lý do ngắn vào `silence_reason` và đặt `reply_text: \"\"`. Ngược lại đặt `should_reply: true` và `silence_reason: \"\"`.\n"
+            . $silenceLine . "\n"
             . "- `reply_text`: khi `should_reply = true`, soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
             . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
             . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
-            . "- `next_actions`: đề xuất 2-3 hành động cụ thể bám sát chặng còn thiếu trong Bộ sườn 3 chặng.";
+            . "- `next_actions`: đề xuất 2-3 hành động cụ thể tiếp theo cho nhân viên hoặc AI.";
     }
 }
