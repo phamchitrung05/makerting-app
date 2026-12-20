@@ -123,13 +123,16 @@ class QuerySystemDataTool implements StudioToolContract
                         ->required()
                         ->description('Tên nguồn dữ liệu được phép tra cứu (xem phần "Danh mục dữ liệu có thể tra cứu" trong hướng dẫn hệ thống, vd: product, order, customer).'),
                     'id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID số nguyên của bản ghi nếu muốn lấy chi tiết 1 đối tượng cụ thể.'),
+                        ->min(0)
+                        ->nullable()
+                        ->description('ID số nguyên dương CHỈ truyền khi muốn lấy chi tiết đúng 1 bản ghi cụ thể. BẮT BUỘC để null hoặc 0 khi đang tìm danh sách theo keyword hoặc filters_json (tuyệt đối không tự điền 1 hay ID của phòng đang chat).'),
                     'code' => $schema->string()
                         ->description('Mã định danh/SKU/order_code/slug nếu muốn tra cứu chính xác theo mã.'),
                     'keyword' => $schema->string()
-                        ->description('Từ khóa tìm kiếm (tên, mô tả, mã đơn, SĐT...).'),
+                        ->nullable()
+                        ->description('Từ khóa tìm kiếm (tên, mô tả, mã đơn, SĐT...). Để null hoặc chuỗi rỗng nếu không lọc theo từ khóa.'),
                     'filters_json' => $schema->string()
+                        ->nullable()
                         ->description('Chuỗi JSON key-value bộ lọc tùy chọn theo danh sách filters của entity (vd: {"status":"active"}).'),
                     'fields' => $schema->array()
                         ->items($schema->string())

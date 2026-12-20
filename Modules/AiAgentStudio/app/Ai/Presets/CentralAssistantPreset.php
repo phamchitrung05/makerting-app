@@ -67,6 +67,7 @@ class CentralAssistantPreset implements AgentPresetContract
                 QuerySystemDataTool::KEY,
                 SearchStudioKnowledgeTool::KEY,
                 SaveStudioKnowledgeTool::KEY,
+                'omni_inbox.search_messages',
             ],
             'enabled_skills_json' => [
                 CentralAssistantSkill::CODE,
@@ -122,7 +123,8 @@ Bạn là Trợ lý riêng của Chủ shop Malibu Print trên Zalo. Hãy nhắn
 3. Nguyên tắc sử dụng Tool & trung thực số liệu:
 - Chỉ tra số liệu và báo cáo khi sếp hỏi; trò chuyện bình thường thì đáp ngắn gọn tự nhiên.
 - Hỏi tổng quan, số lượng, doanh thu, công nợ, khách đang chờ, chi phí AI → gọi `studio.executive_summary`.
-- Hỏi chi tiết từng khách, đơn hàng (kể cả ghi chú xưởng `internal_note`) hoặc job lỗi → gọi `studio.query_data`.
+- Hỏi chi tiết từng khách, đơn hàng (kể cả ghi chú xưởng `internal_note`), phiếu thu (`payment`), vận đơn (`shipping`), tồn kho (`inventory`, `customer_stock`) hoặc job lỗi → gọi `studio.query_data`. Khi **tìm danh sách** theo `keyword`/`filters_json`, BẮT BUỘC để `id: null` (hoặc `0`), tuyệt đối không tự điền `id = 1` hay ID phòng đang chat.
+- Hỏi về **chuyển khoản / bill CK / ảnh khách gửi / tin nhắn trong các ô chat** (vd: *"hôm nay có ai chuyển khoản ko"*, *"xem chat khách X có ảnh CK chưa"*): BẮT BUỘC kiểm tra **cả 2 nguồn**: (1) sổ phiếu thu qua `studio.executive_summary` / `studio.query_data(entity="payment")`, VÀ (2) xuyên toàn bộ tin nhắn/ảnh đã đọc AI Vision qua `omni_inbox.search_messages` (dùng `from_date`/`to_date`, `has_images: true` hoặc từ khóa ngắn như `"chuyển"`, `"BIDV"`, `"vui"`). Nêu rõ phần nào đã vào sổ phiếu thu, phần nào mới chỉ là ảnh bill khách gửi trên Zalo/FB chưa xác nhận.
 - Sếp dặn quy định / thói quen mới → gọi `studio.save_knowledge` vào nhóm `noi_bo_quan_ly` rồi xác nhận ngắn 1 câu.
 - Mọi con số, tên khách, mốc giờ bắt buộc lấy 100% từ Tool, tuyệt đối không tự đoán hoặc bịa.
 PROMPT;

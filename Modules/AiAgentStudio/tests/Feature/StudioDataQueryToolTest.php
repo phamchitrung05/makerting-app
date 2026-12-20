@@ -310,4 +310,71 @@ class StudioDataQueryToolTest extends TestCase
         );
         $this->assertSame(['demo_item'], $enriched->variable('allowed_query_entities'));
     }
+
+    public function test_query_system_data_tool_allows_nullable_or_zero_id_for_list_search(): void
+    {
+        $user = $this->makeUser(['demo.view']);
+        $demoEntity = $this->makeDemoEntity('demo_item', 'demo.view');
+
+        /** @var QueryableEntityRegistryContract $registry */
+        $registry = app(QueryableEntityRegistryContract::class);
+        $registry->register($demoEntity);
+
+        $context = new AgentExecutionContext(
+            userId: $user->id,
+            variables: ['allowed_query_entities' => ['demo_item']],
+        );
+
+        $tool = new QuerySystemDataTool();
+        $sdkTool = $tool->toSdkTool($context);
+        $schemaFactory = new \Illuminate\JsonSchema\JsonSchemaTypeFactory();
+        $idSpec = $sdkTool->schema($schemaFactory)['id']->toArray();
+
+        $this->assertSame(0, $idSpec['minimum'] ?? null);
+        $this->assertTrue(
+            ($idSpec['type'] ?? null) === 'integer' && isset($idSpec['nullable'])
+                || (is_array($idSpec['type'] ?? null) && in_array('null', $idSpec['type'], true)),
+            'Tham số id phải hỗ trợ nullable để LLM không bị ép điền id >= 1 khi tìm danh sách.',
+        );
+
+        // id = 0 -> coi là tìm kiếm danh sách, giữ nguyên keyword, filters và limit.
+        $resZero = json_decode($tool->execute([
+            'entity'       => 'demo_item',
+            'id'           => 0,
+            'keyword'      => 'ly nhựa',
+            'filters_json' => json_encode(['status' => 'active']),
+            'limit'        => 10,
+        ], $context), true);
+
+        $this->assertTrue($resZero['ok'] ?? false);
+        $this->assertNull($demoEntity->lastRequest?->id);
+        $this->assertFalse($demoEntity->lastRequest?->isSingleLookup());
+        $this->assertSame('ly nhựa', $demoEntity->lastRequest?->keyword);
+        $this->assertSame(['status' => 'active'], $demoEntity->lastRequest?->filters);
+        $this->assertSame(10, $demoEntity->lastRequest?->limit);
+
+        // id = null -> vẫn tìm danh sách bình thường.
+        $tool->execute([
+            'entity'  => 'demo_item',
+            'id'      => null,
+            'keyword' => 'cốc',
+            'limit'   => 5,
+        ], $context);
+
+        $this->assertNull($demoEntity->lastRequest?->id);
+        $this->assertFalse($demoEntity->lastRequest?->isSingleLookup());
+        $this->assertSame('cốc', $demoEntity->lastRequest?->keyword);
+        $this->assertSame(5, $demoEntity->lastRequest?->limit);
+
+        // id >= 1 -> vẫn là tra cứu chi tiết 1 bản ghi.
+        $tool->execute([
+            'entity' => 'demo_item',
+            'id'     => 18,
+            'limit'  => 10,
+        ], $context);
+
+        $this->assertSame(18, $demoEntity->lastRequest?->id);
+        $this->assertTrue($demoEntity->lastRequest?->isSingleLookup());
+        $this->assertSame(1, $demoEntity->lastRequest?->limit);
+    }
 }

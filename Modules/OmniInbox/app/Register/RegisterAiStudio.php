@@ -17,6 +17,7 @@ use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
 use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
+use Modules\OmniInbox\Ai\Tools\SearchInboxMessagesTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 
 /**
@@ -62,6 +63,7 @@ class RegisterAiStudio implements ModuleRegistrarContract
             $toolRegistry = $app->make(AgentToolRegistryContract::class);
             $toolRegistry->register(new GetConversationContextTool());
             $toolRegistry->register(new SearchApprovedQaTool());
+            $toolRegistry->register(new SearchInboxMessagesTool());
             $toolRegistry->register(new EscalateToStaffTool());
             $toolRegistry->register(new UpdateContactInfoTool());
             $toolRegistry->register(new ReplyQuoteTool());

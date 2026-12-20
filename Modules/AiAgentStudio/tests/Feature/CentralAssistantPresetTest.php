@@ -132,6 +132,7 @@ class CentralAssistantPresetTest extends TestCase
             QuerySystemDataTool::KEY,
             SearchStudioKnowledgeTool::KEY,
             SaveStudioKnowledgeTool::KEY,
+            'omni_inbox.search_messages',
         ], $agent->enabledTools());
         $this->assertSame([CentralAssistantSkill::CODE], $agent->enabledSkills());
 
