@@ -134,7 +134,14 @@ class CentralAssistantPresetTest extends TestCase
             SaveStudioKnowledgeTool::KEY,
             'omni_inbox.search_messages',
         ], $agent->enabledTools());
-        $this->assertSame([CentralAssistantSkill::CODE], $agent->enabledSkills());
+        $this->assertSame([
+            CentralAssistantSkill::CODE,
+            'writing_style.vietnamese_voice_craft',
+        ], $agent->enabledSkills());
+        $this->assertSame(
+            ['references/zalo-report-examples.md'],
+            array_keys($skill->files_json ?? [])
+        );
 
         // Không lọt sang dropdown chọn nhân viên tư vấn của OmniInbox (`scope = omni_inbox`).
         $owner = $this->makeOwner();

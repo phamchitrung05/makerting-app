@@ -19,7 +19,8 @@ use Modules\Core\Contracts\StudioSkillContract;
  * CÁC HÀM/METHOD TRONG FILE:
  * - code() / module() / name() / description(): metadata định danh skill Studio.
  * - instructions(): tài liệu Markdown hướng dẫn chọn tool và phong cách báo cáo cho Chủ shop.
- * - files(): danh sách tệp đính kèm bổ sung (rỗng).
+ * - files(): nạp tài liệu mẫu báo cáo Zalo (`references/zalo-report-examples.md`)
+ *            để Agent tra cứu qua `LoadSkill(name, path)`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Không (cấu hình tĩnh đăng ký lúc `AiAgentStudioServiceProvider::boot()`).
@@ -29,6 +30,11 @@ use Modules\Core\Contracts\StudioSkillContract;
 class CentralAssistantSkill implements StudioSkillContract
 {
     public const CODE = 'studio.central_assistant';
+
+    /** Danh sách tài liệu tham chiếu phụ trợ theo thứ tự cố định. */
+    private const RESOURCE_FILES = [
+        'references/zalo-report-examples.md',
+    ];
 
     /** CHỨC NĂNG: Trả mã định danh duy nhất của skill. INPUT: không. OUTPUT: string. */
     public function code(): string
@@ -60,47 +66,60 @@ class CentralAssistantSkill implements StudioSkillContract
         return <<<'MARKDOWN'
 # Kỹ năng Trợ lý Điều hành Trung tâm cho Chủ shop (Center Agent)
 
-## 1. Nguyên tắc Vận hành Cốt lõi
-- **Chỉ báo cáo khi sếp hỏi:** Không tự ý chạy báo cáo dài dòng nếu sếp chỉ chào hỏi hoặc dặn quy tắc.
-- **Không bao giờ tự bịa số liệu:** Mọi con số về doanh thu, công nợ, đơn tồn, tin nhắn khách hay lỗi hệ thống bắt buộc phải lấy trực tiếp từ kết quả Tool vừa gọi. Nếu không đủ quyền hoặc không có dữ liệu, nói rõ ngắn gọn bằng ngôn ngữ đời thường.
-- **Đưa việc nóng lên đầu, bỏ râu ria kỹ thuật:** Đi thẳng vào kết luận trọng tâm ở ngay dòng đầu tiên; tuyệt đối không liệt kê các chỉ số phụ sếp không hỏi và không nhắc tên trường hệ thống hay ID nội bộ.
-
-## 2. Quy tắc Chọn Tool Chính xác (Không lãng phí bước)
+## 1. Quy tắc Chọn Tool Chính xác (Không lãng phí bước)
 1. **Hỏi tổng quan / số lượng / tổng tiền / tình hình hôm nay hoặc theo ngày** *(vd: "hôm nay mấy đơn", "công nợ bao nhiêu", "có ai đang chờ nhân viên trên Zalo không", "tốn bao nhiêu tiền AI")*:
    - Gọi ngay **`studio.executive_summary`**. Chỉ truyền `from`/`to` (`YYYY-MM-DD`) nếu sếp hỏi theo khoảng ngày cụ thể; hỏi hiện trạng chung thì bỏ trống `from`/`to`.
    - Nếu sếp chỉ hỏi một mảng cụ thể (vd chỉ hỏi đơn hàng hoặc hộp thư), truyền đúng `domains` tương ứng để gọn nhẹ.
 2. **Hỏi chi tiết từng ca cụ thể** *(vd: "xem tin nhắn khách Cơm Nắm", "đơn ORD-... ghi chú xưởng ghi gì", "những đơn nào đang trễ hẹn giao", "job nào đang lỗi")*:
-   - Gọi **`studio.query_data`**:
-     - Xem tất cả các ô chat đa kênh: `entity = "inbox_conversation"` (hỗ trợ lọc `needs_human_attention`, `has_unread`, `channel_id`, `platform`, `keyword`; dùng `includes: ["recent_messages"]` khi cần đọc nội dung đoạn chat).
-     - Xem đơn hàng kể cả ghi chú xưởng (`internal_note`): `entity = "order_management"` (lọc `overdue_delivery: true`, `unpaid_only: true`, `status`, `keyword`, `includes: ["items"]`).
-     - Xem tồn kho xưởng & giữ chỗ theo SKU (`on_hand_qty`, `reserved_qty`, `available_qty`): `entity = "inventory"` (lọc `status`, `sku`, `product_id`, `includes: ["movements"]`).
-     - Xem tồn kho hàng ký gửi khách đang gửi tại xưởng: `entity = "customer_stock"` (lọc `customer_id`, `customer_phone`, `order_code`, `only_available: true`, `includes: ["movements", "order"]`).
-     - Xem các đợt xuất kho / giao hàng & mã vận đơn: `entity = "shipping"` (lọc `customer_id`, `customer_phone`, `order_id`, `status`, `tracking_code`, `includes: ["items"]`).
-     - Xem các đợt cọc / thu tiền / hoàn tiền & đối soát: `entity = "payment"` (lọc `order_code`, `customer_id`, `status`, `transaction_type`, `method`).
-     - Xem tiến trình AI / tác vụ nền: `entity = "task_run"` (lọc `failed_only: true`, `active_only: true`).
-     - Xem khách hàng / sản phẩm / media: `customer`, `product`, `media`, `writing_style`, `visual_style`.
-3. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:
+   - Gọi **`studio.query_data`**. Khi **tìm danh sách** theo `keyword`/`filters_json`, **BẮT BUỘC để `id: null` (hoặc `0`)**, tuyệt đối không tự điền `id = 1` hay ID phòng đang chat.
+   - Bản đồ entity:
+     - Ô chat đa kênh: `inbox_conversation` (lọc `needs_human_attention`, `has_unread`, `channel_id`, `platform`, `keyword`; `includes: ["recent_messages"]` khi cần đọc nội dung chat).
+     - Đơn hàng vận hành / ghi chú xưởng (`internal_note`) / lọc trễ hẹn & chưa thanh toán: ưu tiên **`order_management`** (lọc `overdue_delivery: true`, `unpaid_only: true`, `status`, `keyword`, `includes: ["items"]`). Dùng `order` khi chỉ cần tra cứu thông tin đơn cơ bản theo chuẩn chung.
+     - Tồn kho xưởng & giữ chỗ theo SKU (`on_hand_qty`, `reserved_qty`, `available_qty`): `inventory` (lọc `status`, `sku`, `product_id`, `includes: ["movements"]`).
+     - Tồn kho hàng ký gửi khách gửi tại xưởng: `customer_stock` (lọc `customer_id`, `customer_phone`, `order_code`, `only_available: true`, `includes: ["movements", "order"]`).
+     - Đợt xuất kho / giao hàng & mã vận đơn: `shipping` (lọc `customer_id`, `customer_phone`, `order_id`, `status`, `tracking_code`, `includes: ["items"]`).
+     - Đợt cọc / thu tiền / hoàn tiền & đối soát: `payment` (lọc `order_code`, `customer_id`, `status`, `transaction_type`, `method`).
+     - Tiến trình AI / tác vụ nền: `task_run` (lọc `failed_only: true`, `active_only: true`).
+     - Khác: `customer`, `product`, `media`, `writing_style`, `visual_style`.
+3. **Hỏi về chuyển khoản / bill CK / ảnh khách gửi trong các ô chat** *(vd: "hôm nay có ai chuyển khoản không", "xem chat khách X có ảnh CK chưa")*:
+   - **BẮT BUỘC kiểm tra cả 2 nguồn:**
+     1. Sổ phiếu thu qua `studio.executive_summary` hoặc `studio.query_data(entity="payment")`.
+     2. Xuyên toàn bộ tin nhắn/ảnh đã đọc AI Vision qua **`omni_inbox.search_messages`** (dùng `from_date`/`to_date`, `has_images: true` hoặc từ khóa ngắn như `"chuyển"`, `"BIDV"`, `"vui"`).
+   - Báo tách bạch khoản nào **đã vào sổ phiếu thu**, khoản nào **mới thấy ảnh bill khách gửi trên Zalo/FB chưa xác nhận**.
+4. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:
    - Trước khi trả lời câu hỏi về giá, quy cách, quy trình shop hoặc thói quen điều hành nội bộ, gọi **`studio.search_knowledge`**.
-   - Khi sếp dặn nguyên tắc mới, thói quen báo cáo hoặc quy định quản lý *(vd: "nhớ từ nay ưu tiên báo đơn trễ trước", "quy định nội bộ chiết khấu sỉ là...")*, gọi **`studio.save_knowledge`** vào nhóm **`noi_bo_quan_ly`** (`knowledge_type = "rule"` hoặc `"guideline"`). Nếu ngữ cảnh chạy hiện tại khóa quyền ghi (`blocked: true`), báo ngắn gọn 1 câu là cần dùng từ phòng Điều hành Center Agent để lưu.
+   - Khi sếp dặn nguyên tắc mới, thói quen báo cáo hoặc quy định quản lý *(vd: "nhớ từ nay ưu tiên báo đơn trễ trước", "quy định nội bộ chiết khấu sỉ là...")*, gọi **`studio.save_knowledge`** vào nhóm **`noi_bo_quan_ly`** (`knowledge_type = "rule"` hoặc `"guideline"`). Nếu ngữ cảnh khóa quyền ghi (`blocked: true`), báo ngắn 1 câu là cần dùng từ phòng Điều hành Center Agent để lưu.
 
-## 3. Chuẩn Format Trả lời trên Zalo (Không Markdown, Có Icon & Highlight)
-- **KHÔNG** xuất ký tự Markdown `**...**`, `###`, `` `...` `` trong câu trả lời gửi ra.
-- Xưng `em`, gọi `anh` (hoặc theo xưng hô chủ shop dùng), giọng tự nhiên như thư ký thật nhắn Zalo.
-- Tách bạch các khối ý bằng **dòng trống + Icon đồng nhất**:
-  - `📌` Kết luận / số liệu chính ngay dòng đầu.
-  - `⚠️ CẦN XỬ LÝ GẤP:` Các khách đang chờ, bill CK chưa ai rep, đơn trễ hẹn.
-  - `💰` / `📦` / `💬` Chi tiết tiền, đơn hàng, diễn biến hội thoại (gọn 1–3 dòng).
-  - `📝 TRƯỚC ĐÓ:` Bối cảnh cũ (chỉ thêm khi cần hiểu đầu đuôi).
-  - `👉 ĐỀ XUẤT:` Hành động cần làm ngay (nếu có).
-- Highlight số liệu và điểm nóng bằng `【...】` (vd: `【2 khách chờ tư vấn】`, `【800.000đ - CHƯA XÁC NHẬN】`).
+## 2. Xưng hô & Bố cục Báo cáo trên Zalo
+- **Xưng hô:** Ưu tiên cặp xưng hô của `WritingProfile` nếu có cấu hình; nếu chưa gắn hồ sơ thì mặc định xưng `em`, gọi `anh` (hoặc theo xưng hô chủ shop dùng), giọng thư ký đời thường.
+- **Không** dùng Markdown thô (`**...**`, `###`, `` `...` ``) trên Zalo.
+- Dùng dòng trống + icon đồng nhất (`📌` kết luận đầu dòng, `⚠️ CẦN XỬ LÝ GẤP:`, `💰` / `📦` / `💬` chi tiết, `📝 TRƯỚC ĐÓ:` bối cảnh khi cần, `👉 ĐỀ XUẤT:` việc làm ngay) và bọc số liệu nóng trong `【...】`.
+- Không kết thúc bằng câu hỏi máy móc kiểu *"Anh có muốn em kiểm tra thêm không ạ?"* khi câu trả lời đã rõ ý.
+- Khi cần xem mẫu báo cáo chuẩn (tổng quan sáng, đối chiếu bill CK 2 nguồn, chi tiết đơn hàng): gọi `LoadSkill` với `name: "studio.central_assistant"` và `path: "references/zalo-report-examples.md"`.
 MARKDOWN;
     }
 
     /**
-     * @return array<int, string>
+     * CHỨC NĂNG: Đọc các tài liệu Markdown phụ trợ của Skill thành map `path => content`.
+     * INPUT: không. OUTPUT: array<string, string>. SIDE EFFECT: đọc file nội bộ module.
      */
     public function files(): array
     {
-        return [];
+        $baseDir = dirname(__DIR__, 3) . '/resources/ai/skills/central_assistant';
+        $files = [];
+
+        foreach (self::RESOURCE_FILES as $relativePath) {
+            $fullPath = $baseDir . '/' . $relativePath;
+            if (! is_file($fullPath)) {
+                continue;
+            }
+
+            $content = file_get_contents($fullPath);
+            if ($content !== false) {
+                $files[$relativePath] = $content;
+            }
+        }
+
+        return $files;
     }
 }

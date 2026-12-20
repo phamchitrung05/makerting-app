@@ -20,7 +20,8 @@ use Modules\Core\Contracts\StudioSkillContract;
  * - name(): trả tên hiển thị skill.
  * - description(): trả mô tả ngắn chức năng skill.
  * - instructions(): trả nội dung Markdown hướng dẫn tư vấn cho AI Agent.
- * - files(): trả danh sách tệp đính kèm bổ sung (mặc định rỗng).
+ * - files(): nạp tài liệu Markdown mẫu câu tư vấn bán hàng để Agent tra cứu
+ *            qua `LoadSkill(name, path)`.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Không.
@@ -30,6 +31,11 @@ use Modules\Core\Contracts\StudioSkillContract;
 class SalesConsultationSkill implements StudioSkillContract
 {
     public const CODE = 'omni_inbox.sales_consultation';
+
+    /** Danh sách tài liệu tham chiếu phụ trợ theo thứ tự cố định. */
+    private const RESOURCE_FILES = [
+        'references/examples-consultation.md',
+    ];
 
     /**
      * CHỨC NĂNG: Trả về mã định danh duy nhất của skill tư vấn.
@@ -84,7 +90,6 @@ class SalesConsultationSkill implements StudioSkillContract
 
 ## 2. Xưng hô trong hội thoại (Ưu tiên `WritingProfile`)
 - Tuân thủ tuyệt đối cặp xưng hô của `WritingProfile` (`pronoun_pairing_rules`) và nguyên tắc khóa vai vế trong `writing_style.vietnamese_voice_craft`; không lặp lại lỗi ghép lệch nếu lịch sử tin nhắn cũ sai vai (vd: `em ↔ bạn`).
-- Chỉ tự chọn cặp tương xứng (`mình ↔ bạn` với khách mới/chưa rõ tuổi, hoặc `em ↔ anh/chị` khi khách xưng `anh/chị`) khi `WritingProfile` chưa chỉ định.
 
 ## 3. Khai thác Nhu cầu & Chốt bước tiếp theo
 - **Phân biệt Sticker vs Ảnh mẫu sản phẩm:** Khi lịch sử ghi `[Khách gửi Sticker biểu cảm — KHÔNG phải ảnh mẫu sản phẩm]`, chỉ xem đó là lời chào, icon thả cảm xúc hoặc xác nhận thân thiện để đáp lại tự nhiên theo ngữ cảnh; tuyệt đối **KHÔNG** nhận nhầm Sticker là ảnh mẫu cần in/thiết kế hay trả lời kiểu *"mình đã nhận được mẫu ảnh bạn gửi"*.
@@ -103,17 +108,33 @@ class SalesConsultationSkill implements StudioSkillContract
 - Khi khách hỏi **số lượng hàng đặt in sẵn gửi tại xưởng còn bao nhiêu**, **tình trạng các đợt giao hàng / mã vận đơn**, hoặc **tiền đặt cọc / thanh toán từng đợt**: gọi tool `studio.query_data` với `entity` tương ứng (`customer_stock`, `shipping`, `payment`, `order`) lọc theo ID/SĐT khách hàng hoặc mã đơn để báo đúng số liệu thực tế.
 - **Không tự bịa** giá cố định, tồn kho hoặc cam kết giao hàng nếu thông tin chưa có trong ngữ cảnh hoặc tool Q&A (`omni_inbox.search_approved_qa`).
 - Khi gặp khách **khiếu nại**, **yêu cầu gặp nhân viên**, hỏi **báo giá chiết khấu lớn đặc biệt** hoặc câu hỏi ngoài phạm vi được cung cấp: gọi ngay tool `omni_inbox.escalate_to_staff` và nhắn khách chờ nhân viên hỗ trợ trong giây lát.
+
+## 6. Ví dụ đối chiếu Sai / Đúng (Nạp khi cần)
+- Khi cần tham khảo cặp câu cứng/máy móc vs tự nhiên cho các tình huống hỏi giá, báo giá + ship, xác nhận SĐT/địa chỉ, khách chê đắt và chuyển nhân viên: gọi `LoadSkill` với `name: "omni_inbox.sales_consultation"` và `path: "references/examples-consultation.md"`.
 MARKDOWN;
     }
 
     /**
-     * CHỨC NĂNG: Trả về danh sách đường dẫn file đính kèm tham chiếu thêm của skill.
-     * INPUT: không. OUTPUT: array<int, string> (hiện tại rỗng).
-     *
-     * @return array<int, string>
+     * CHỨC NĂNG: Đọc các tài liệu Markdown phụ trợ của Skill thành map `path => content`.
+     * INPUT: không. OUTPUT: array<string, string>. SIDE EFFECT: đọc file nội bộ module.
      */
     public function files(): array
     {
-        return [];
+        $baseDir = dirname(__DIR__, 3) . '/resources/ai/skills/sales_consultation';
+        $files = [];
+
+        foreach (self::RESOURCE_FILES as $relativePath) {
+            $fullPath = $baseDir . '/' . $relativePath;
+            if (! is_file($fullPath)) {
+                continue;
+            }
+
+            $content = file_get_contents($fullPath);
+            if ($content !== false) {
+                $files[$relativePath] = $content;
+            }
+        }
+
+        return $files;
     }
 }

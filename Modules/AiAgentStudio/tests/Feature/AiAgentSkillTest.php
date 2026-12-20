@@ -325,43 +325,64 @@ class AiAgentSkillTest extends TestCase
 
     public function test_vietnamese_voice_craft_skill_syncs_files_json_and_loads_via_sdk(): void
     {
-        $skill = new \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill();
-        $files = $skill->files();
+        $voiceSkill = new \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill();
+        $voiceFiles = $voiceSkill->files();
 
-        $expectedPaths = [
+        $expectedVoicePaths = [
             'references/banned-calques.md',
             'references/locale-formatting.md',
             'references/register-matrix.md',
-            'references/examples-consultation.md',
             'channels/long-form.md',
         ];
 
-        $this->assertSame($expectedPaths, array_keys($files));
+        $this->assertSame($expectedVoicePaths, array_keys($voiceFiles));
 
         $validator = \Illuminate\Support\Facades\Validator::make(
-            ['files_json' => $files],
+            ['files_json' => $voiceFiles],
             ['files_json' => ['required', 'array', new \Modules\AiAgentStudio\Rules\ValidSkillFilesRule]],
         );
         $this->assertTrue($validator->passes(), $validator->errors()->first());
 
-        $record = app(AgentSkillSyncService::class)->syncOne($skill, true);
-        $this->assertSame($expectedPaths, array_keys($record->fresh()->files_json ?? []));
+        $voiceRecord = app(AgentSkillSyncService::class)->syncOne($voiceSkill, true);
+        $this->assertSame($expectedVoicePaths, array_keys($voiceRecord->fresh()->files_json ?? []));
 
-        $loadTool = new LoadSkill([$record->fresh()->toSdkSkill()]);
-        $instructionsOutput = (string) $loadTool->handle(new ToolRequest([
+        $salesSkill = new \Modules\OmniInbox\Ai\Skills\SalesConsultationSkill();
+        $expectedSalesPaths = ['references/examples-consultation.md'];
+        $salesFiles = $salesSkill->files();
+        $this->assertSame($expectedSalesPaths, array_keys($salesFiles));
+
+        $salesValidator = \Illuminate\Support\Facades\Validator::make(
+            ['files_json' => $salesFiles],
+            ['files_json' => ['required', 'array', new \Modules\AiAgentStudio\Rules\ValidSkillFilesRule]],
+        );
+        $this->assertTrue($salesValidator->passes(), $salesValidator->errors()->first());
+
+        $salesRecord = app(AgentSkillSyncService::class)->syncOne($salesSkill, true);
+        $this->assertSame($expectedSalesPaths, array_keys($salesRecord->fresh()->files_json ?? []));
+
+        $loadTool = new LoadSkill([
+            $voiceRecord->fresh()->toSdkSkill(),
+            $salesRecord->fresh()->toSdkSkill(),
+        ]);
+
+        $voiceInstructionsOutput = (string) $loadTool->handle(new ToolRequest([
             'name' => \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill::CODE,
         ]));
-
-        $this->assertStringContainsString('<skill_resources>', $instructionsOutput);
-        foreach ($expectedPaths as $path) {
-            $this->assertStringContainsString($path, $instructionsOutput);
+        $this->assertStringContainsString('<skill_resources>', $voiceInstructionsOutput);
+        foreach ($expectedVoicePaths as $path) {
+            $this->assertStringContainsString($path, $voiceInstructionsOutput);
         }
+        $this->assertStringNotContainsString('references/examples-consultation.md', $voiceInstructionsOutput);
+
+        $salesInstructionsOutput = (string) $loadTool->handle(new ToolRequest([
+            'name' => \Modules\OmniInbox\Ai\Skills\SalesConsultationSkill::CODE,
+        ]));
+        $this->assertStringContainsString('references/examples-consultation.md', $salesInstructionsOutput);
 
         $resourceOutput = (string) $loadTool->handle(new ToolRequest([
-            'name' => \Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill::CODE,
+            'name' => \Modules\OmniInbox\Ai\Skills\SalesConsultationSkill::CODE,
             'path' => 'references/examples-consultation.md',
         ]));
-
         $this->assertStringContainsString('Chat Tư vấn Bán hàng', $resourceOutput);
     }
 }

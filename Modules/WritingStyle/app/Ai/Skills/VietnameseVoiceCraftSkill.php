@@ -24,7 +24,7 @@ use Modules\Core\Contracts\StudioSkillContract;
  * - name()         : tên hiển thị tiếng Việt trên Studio UI.
  * - description()  : điều kiện kích hoạt để `LoadSkill` nhận diện đúng lúc.
  * - instructions() : cẩm nang kỹ thuật hành văn tiếng Việt tự nhiên.
- * - files()        : nạp 5 tài liệu Markdown phụ trợ (`references/*`, `channels/*`)
+ * - files()        : nạp 4 tài liệu Markdown phụ trợ (`references/*`, `channels/*`)
  *                    để Agent tra cứu theo nhu cầu qua `LoadSkill(name, path)`.
  * =====================================================================
  */
@@ -37,7 +37,6 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
         'references/banned-calques.md',
         'references/locale-formatting.md',
         'references/register-matrix.md',
-        'references/examples-consultation.md',
         'channels/long-form.md',
     ];
 
@@ -112,7 +111,7 @@ class VietnameseVoiceCraftSkill implements StudioSkillContract
 - Không để lọt dữ kiện trong `source_specific_items` (tên shop, giá, SĐT, địa chỉ cũ) sang nội dung mới; chỉ dùng dữ kiện thật trong ngữ cảnh/tool.
 
 ## 6. Tài liệu Chuyên sâu theo Kênh (Nạp khi cần)
-- **Tư vấn bán hàng (`sales_consultation`):** Ưu tiên thuần Việt gọn 2–4 câu, xử lý băn khoăn mềm mỏng. Xem cặp câu Sai/Đúng thực tế tại `path: "references/examples-consultation.md"`.
+- **Tư vấn bán hàng (`sales_consultation`):** Ưu tiên thuần Việt gọn 2–4 câu, xử lý băn khoăn mềm mỏng (cặp câu Sai/Đúng nằm ở skill `omni_inbox.sales_consultation`).
 - **AI Agent / Trợ lý (`agent`):** Đi thẳng ý chính, tránh thuật ngữ kỹ thuật, tách nhóm ý bằng icon & highlight `【...】` (cấm Markdown thô `**...**` trên Zalo/Messenger).
 - **Nội dung dài & Kịch bản (`social_post`, `article`, `video_script`):** Gọi `LoadSkill` với `path: "channels/long-form.md"`.
 MARKDOWN;
