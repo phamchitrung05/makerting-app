@@ -131,4 +131,77 @@ class PromptPolicyConfigResolver
 
         return $text !== '' ? $text : null;
     }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra công tắc tự động phân loại & tải ảnh khách gửi về thư viện Media.
+     *
+     * @param  array<string, mixed>  $defaults
+     */
+    public function mediaArchiveEnabled(array $defaults): bool
+    {
+        return (bool) ($defaults['media_archive_enabled'] ?? false);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy danh sách danh mục tự lưu ảnh đang bật, đánh số thứ tự 1..N cho Vision prompt.
+     *
+     * @param  array<string, mixed>  $defaults
+     * @return list<array{index: int, description: string, folder: string, visibility: string}>
+     */
+    public function mediaArchiveRules(array $defaults): array
+    {
+        $raw = $defaults['media_archive_rules'] ?? [];
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $items = [];
+        $index = 1;
+        foreach ($raw as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            if (array_key_exists('is_active', $entry) && ! (bool) $entry['is_active']) {
+                continue;
+            }
+
+            $description = trim((string) ($entry['description'] ?? ''));
+            if ($description === '') {
+                continue;
+            }
+
+            $folder = self::sanitizeMediaFolder((string) ($entry['folder'] ?? 'omni-inbox/customer'));
+            $visibility = strtolower(trim((string) ($entry['visibility'] ?? 'public')));
+            if (! in_array($visibility, ['public', 'private'], true)) {
+                $visibility = 'public';
+            }
+
+            $items[] = [
+                'index'       => $index++,
+                'description' => $description,
+                'folder'      => $folder,
+                'visibility'  => $visibility,
+            ];
+
+            if (count($items) >= 15) {
+                break;
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa đường dẫn thư mục Media an toàn (chặn path traversal `..` & ký tự lạ).
+     */
+    public static function sanitizeMediaFolder(string $folder, string $fallback = 'omni-inbox/customer'): string
+    {
+        $clean = str_replace('\\', '/', trim($folder));
+        $clean = preg_replace('/\.\.+/', '', $clean) ?? '';
+        $clean = preg_replace('/[^a-zA-Z0-9_\-\/]/', '', $clean) ?? '';
+        $clean = preg_replace('/\/+/', '/', $clean) ?? '';
+        $clean = trim($clean, '/');
+
+        return $clean !== '' ? mb_substr($clean, 0, 120) : $fallback;
+    }
 }

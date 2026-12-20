@@ -135,6 +135,8 @@ class ConversationAiOrchestrator
         bool $forceDraftOnly = false,
         ?int $initiatorUserId = null,
         bool $analysisOnly = false,
+        ?string $bossDirective = null,
+        ?string $overrideAgentCode = null,
     ): array {
         $conversation = InboxConversation::query()
             ->with(['channel', 'contact', 'tags'])
@@ -177,9 +179,13 @@ class ConversationAiOrchestrator
             }
         }
         $visualStyle = $this->artifactSyncer->resolveVisualStyle($channel, $conversation);
+        $cleanDirective = trim((string) ($bossDirective ?? ''));
+        $hasBossDirective = $cleanDirective !== '';
         $autoImageAllowed = ! $analysisOnly && $this->config->autoGenerateImageEnabled($channel);
-        $allowAiSilence = $this->config->allowAiSilence($channel);
-        $presetCode = $this->config->agentPresetKey($channel);
+        $allowAiSilence = $hasBossDirective ? false : $this->config->allowAiSilence($channel);
+        $presetCode = trim((string) ($overrideAgentCode ?? '')) !== ''
+            ? trim((string) $overrideAgentCode)
+            : $this->config->agentPresetKey($channel);
 
         $windowBundle = $this->resolveOfflineWindow($conversation);
         // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích (bao gồm cả ảnh gốc được Reply/Quote ngoài cửa sổ) và cache vào `attachments_json`.
@@ -218,6 +224,7 @@ class ConversationAiOrchestrator
             analysisOnly: $analysisOnly,
             writingSnapshot: $writingSnapshot,
             forceDraftOnly: $forceDraftOnly,
+            bossDirective: $hasBossDirective ? $cleanDirective : null,
         );
 
         $actingUserId = $initiatorUserId ?? $conversation->assigned_user_id ?? $channel->created_by;
@@ -241,6 +248,7 @@ class ConversationAiOrchestrator
                 'preferred_image_model'    => $imageModelTarget['model_id'],
                 'analysis_only'            => $analysisOnly,
                 'is_training_room'         => (bool) ($conversation->is_training ?? false),
+                'boss_directive'           => $hasBossDirective ? $cleanDirective : null,
             ], static fn ($v): bool => $v !== null),
         );
 
@@ -269,9 +277,10 @@ class ConversationAiOrchestrator
             : ['active' => false, 'token' => null];
 
         $operation = match (true) {
-            $analysisOnly   => 'inbox_ai_insights',
-            $forceDraftOnly => 'inbox_manual_draft',
-            default         => 'inbox_auto_consult',
+            $analysisOnly     => 'inbox_ai_insights',
+            $hasBossDirective => 'inbox_boss_delegation',
+            $forceDraftOnly   => 'inbox_manual_draft',
+            default           => 'inbox_auto_consult',
         };
 
         try {

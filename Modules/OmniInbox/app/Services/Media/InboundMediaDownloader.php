@@ -13,6 +13,7 @@ use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Config\PromptPolicyConfigResolver;
 use RuntimeException;
 
 /**
@@ -26,6 +27,7 @@ class InboundMediaDownloader
     /**
      * CHỨC NĂNG: Tải ảnh từ URL trong tin nhắn inbound (đã kiểm tra SSRF), lưu thành `MediaAsset` và cập nhật `attachments_json`.
      *
+     * @param  array<string, mixed>  $extraMeta
      * @return array{asset: MediaAsset, message: InboxMessage}
      */
     public function downloadAndStore(
@@ -33,6 +35,10 @@ class InboundMediaDownloader
         int $messageId,
         string $url,
         ?int $userId = null,
+        ?string $folder = null,
+        ?string $visibility = null,
+        ?string $source = null,
+        array $extraMeta = [],
     ): array {
         $cleanUrl = trim($url);
         $this->assertSafeExternalUrl($cleanUrl);
@@ -89,9 +95,22 @@ class InboundMediaDownloader
             default      => 'png',
         };
 
+        $targetFolder = PromptPolicyConfigResolver::sanitizeMediaFolder((string) ($folder ?? ''), 'omni-inbox/customer');
+        $targetVisibility = strtolower(trim((string) ($visibility ?? MediaAsset::VISIBILITY_PUBLIC)));
+        if (! in_array($targetVisibility, MediaAsset::VISIBILITIES, true)) {
+            $targetVisibility = MediaAsset::VISIBILITY_PUBLIC;
+        }
+        $targetSource = trim((string) ($source ?? 'inbox_inbound')) ?: 'inbox_inbound';
+
         $customerName = trim((string) ($conversation->contact?->display_name ?? 'Khách'));
         $title = "Ảnh khách gửi - {$customerName} #{$message->id}";
         $fileName = Str::slug("khach-{$conversation->id}-{$message->id}", '-') . '.' . $ext;
+
+        $meta = array_merge([
+            'conversation_id' => $conversation->id,
+            'message_id'      => $message->id,
+            'source_url'      => $cleanUrl,
+        ], $extraMeta);
 
         /** @var StoreGeneratedMediaAction $storeAction */
         $storeAction = app(StoreGeneratedMediaAction::class);
@@ -99,30 +118,28 @@ class InboundMediaDownloader
             tmpPath: '',
             kind: MediaAsset::KIND_IMAGE,
             title: Str::limit($title, 180, ''),
-            folder: 'omni-inbox/customer',
-            visibility: MediaAsset::VISIBILITY_PUBLIC,
+            folder: $targetFolder,
+            visibility: $targetVisibility,
             channelGroupId: $conversation->channel?->channel_group_id,
             createdBy: $userId,
-            source: 'inbox_inbound',
-            meta: [
-                'conversation_id' => $conversation->id,
-                'message_id'      => $message->id,
-                'source_url'      => $cleanUrl,
-            ],
+            source: $targetSource,
+            meta: $meta,
             altText: $title,
             fileName: $fileName,
             mime: str_starts_with($headerMime, 'image/') ? $headerMime : 'image/png',
             dedupe: true,
         ));
 
-        $dto = MediaItemDto::fromModel($asset->fresh());
-        $attachments[$matchedIndex]['media_asset_id'] = $asset->id;
-        if ($dto->url) {
-            $attachments[$matchedIndex]['saved_url'] = $dto->url;
-        }
+        $freshAsset = $asset->fresh();
+        $dto = MediaItemDto::fromModel($freshAsset);
+        $attachments[$matchedIndex]['media_asset_id'] = $freshAsset->id;
+        $attachments[$matchedIndex]['saved_visibility'] = $freshAsset->visibility;
+        $attachments[$matchedIndex]['saved_folder'] = $freshAsset->folder;
+        $attachments[$matchedIndex]['saved_url'] = $dto->url
+            ?: "/api/v1/admin/media/assets/{$freshAsset->id}/stream";
         $message->forceFill(['attachments_json' => $attachments])->save();
 
-        return ['asset' => $asset->fresh(), 'message' => $message];
+        return ['asset' => $freshAsset, 'message' => $message];
     }
 
     /**

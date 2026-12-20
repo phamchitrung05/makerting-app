@@ -4,20 +4,24 @@ namespace Modules\OmniInbox\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
+use Modules\Core\Contracts\AgentDispatchRegistryContract;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Core\Contracts\ReportMetricRegistryContract;
+use Modules\OmniInbox\Ai\Dispatch\SalesConsultantDispatchHandler;
 use Modules\OmniInbox\Ai\Entities\InboxConversationQueryEntity;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Reports\OmniInboxReportMetricProvider;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
+use Modules\OmniInbox\Ai\Tools\ArchiveMessageMediaTool;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
 use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\SearchInboxMessagesTool;
+use Modules\OmniInbox\Ai\Tools\SendInboxMessageTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 
 /**
@@ -64,6 +68,8 @@ class RegisterAiStudio implements ModuleRegistrarContract
             $toolRegistry->register(new GetConversationContextTool());
             $toolRegistry->register(new SearchApprovedQaTool());
             $toolRegistry->register(new SearchInboxMessagesTool());
+            $toolRegistry->register(new ArchiveMessageMediaTool());
+            $toolRegistry->register(new SendInboxMessageTool());
             $toolRegistry->register(new EscalateToStaffTool());
             $toolRegistry->register(new UpdateContactInfoTool());
             $toolRegistry->register(new ReplyQuoteTool());
@@ -90,6 +96,11 @@ class RegisterAiStudio implements ModuleRegistrarContract
         if ($app->bound(ReportMetricRegistryContract::class)) {
             $app->make(ReportMetricRegistryContract::class)
                 ->register(new OmniInboxReportMetricProvider());
+        }
+
+        if ($app->bound(AgentDispatchRegistryContract::class)) {
+            $app->make(AgentDispatchRegistryContract::class)
+                ->register(new SalesConsultantDispatchHandler());
         }
     }
 }

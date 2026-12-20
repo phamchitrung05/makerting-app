@@ -136,6 +136,12 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
     /** @var int Khoảng cách thời gian tối đa (giây) giữa các ảnh trong cùng 1 album mẫu (5–120s). */
     public int $vision_bulk_album_gap_seconds;
 
+    /** @var bool Bật/tắt tự động phân loại & tải ảnh khách gửi về thư viện Media theo quy tắc. */
+    public bool $media_archive_enabled;
+
+    /** Danh sách danh mục ảnh tự lưu (mô tả Vision, folder đích, visibility). */
+    public array $media_archive_rules;
+
     /**
      * CHỨC NĂNG: Trả về tên nhóm cài đặt Spatie Settings của module OmniInbox.
      * INPUT: không. OUTPUT: string ('omni_inbox').
@@ -186,6 +192,8 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'vision_max_images_per_turn'      => 2,
             'vision_bulk_album_min_images'    => 5,
             'vision_bulk_album_gap_seconds'   => 30,
+            'media_archive_enabled'           => false,
+            'media_archive_rules'             => [],
         ];
     }
 
@@ -232,8 +240,14 @@ class OmniInboxSettings extends Settings implements ModularSettingsContract
             'double_check_after_llm'          => ['sometimes', 'required', 'boolean'],
             'image_only_min_debounce_seconds' => ['sometimes', 'required', 'integer', 'min:0', 'max:60'],
             'vision_max_images_per_turn'      => ['sometimes', 'required', 'integer', 'min:1', 'max:10'],
-            'vision_bulk_album_min_images'    => ['sometimes', 'required', 'integer', 'min:0', 'max:50'],
-            'vision_bulk_album_gap_seconds'   => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
+            'vision_bulk_album_min_images'        => ['sometimes', 'required', 'integer', 'min:0', 'max:50'],
+            'vision_bulk_album_gap_seconds'       => ['sometimes', 'required', 'integer', 'min:5', 'max:120'],
+            'media_archive_enabled'               => ['sometimes', 'boolean'],
+            'media_archive_rules'                 => ['sometimes', 'array', 'max:15'],
+            'media_archive_rules.*.description'   => ['required', 'string', 'max:300'],
+            'media_archive_rules.*.folder'        => ['required', 'string', 'max:120', 'regex:/^[a-zA-Z0-9_\-\/]+$/', 'not_regex:/\.\./'],
+            'media_archive_rules.*.visibility'    => ['required', 'string', Rule::in(['public', 'private'])],
+            'media_archive_rules.*.is_active'     => ['sometimes', 'boolean'],
         ];
     }
 

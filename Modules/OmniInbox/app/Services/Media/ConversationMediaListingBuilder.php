@@ -2,6 +2,8 @@
 
 namespace Modules\OmniInbox\Services\Media;
 
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Models\MediaAssetUsage;
@@ -351,7 +353,17 @@ class ConversationMediaListingBuilder
 
         $isPrivate = $dto->visibility === MediaAsset::VISIBILITY_PRIVATE;
         $fallbackStreamUrl = "/api/v1/admin/media/assets/{$dto->id}/stream";
-        $resolvedUrl = $dto->url ?: ($isPrivate ? $fallbackStreamUrl : null);
+        if ($isPrivate && ! $dto->url && Route::has('api.media.assets.share-stream')) {
+            $privateUrl = URL::temporarySignedRoute(
+                'api.media.assets.share-stream',
+                now()->addMinutes(60),
+                ['asset' => $dto->id],
+                absolute: false,
+            );
+        } else {
+            $privateUrl = $fallbackStreamUrl;
+        }
+        $resolvedUrl = $dto->url ?: ($isPrivate ? $privateUrl : null);
         $thumbUrl = $dto->conversions['thumb'] ?? $resolvedUrl;
 
         return [

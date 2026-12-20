@@ -71,12 +71,13 @@ class AgentMemoryAssembler
         bool $analysisOnly = false,
         ?WritingProfileSnapshotDto $writingSnapshot = null,
         bool $forceDraftOnly = false,
+        ?string $bossDirective = null,
     ): string {
         $sections = [
             $this->customerProfileMemory->formatSection($channel, $conversation),
         ];
 
-        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly, $forceDraftOnly);
+        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly, $forceDraftOnly, $bossDirective);
         $ruleAssembler = $this->ruleAssembler ?? app(AgentRuleAssembler::class);
         $rulesSection = $ruleAssembler->formatSection($ruleContext);
         $includeMessageIds = in_array('reply_quote', $ruleAssembler->activeRuleKeys($ruleContext), true);
@@ -107,6 +108,7 @@ class AgentMemoryAssembler
         array $windowBundle,
         bool $analysisOnly,
         bool $forceDraftOnly = false,
+        ?string $bossDirective = null,
     ): AgentRuleContextDto {
         $isGroup = $conversation->thread_type === 'group';
         $isFirstOutboundReply = ! $analysisOnly && ! $conversation->messages()
@@ -130,6 +132,7 @@ class AgentMemoryAssembler
             isFirstOutboundReply: $isFirstOutboundReply,
             latestSenderRole: $latestSenderRole,
             forceDraftOnly: $forceDraftOnly,
+            bossDirective: $bossDirective,
         );
     }
 

@@ -12,6 +12,7 @@ use Modules\CoreAi\Services\ModelResolver;
 use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageType;
+use Modules\OmniInbox\Jobs\ArchiveInboundImageJob;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\Vision\VisionBulkAlbumFilter;
 use Throwable;
@@ -274,12 +275,19 @@ class InboundImageVisionService
             return null;
         }
 
+        $isInbound = $message->direction === MessageDirection::Inbound->value;
+        $alreadySaved = ! empty($att['media_asset_id']) && is_numeric($att['media_asset_id']);
+        $archiveRules = ($isInbound && ! $alreadySaved && $this->config->mediaArchiveEnabled())
+            ? $this->config->mediaArchiveRules()
+            : [];
+
         $visionResult = $this->describeImage(
             message: $message,
             mime: $binaryInfo['mime'],
             binary: $binaryInfo['binary'],
             providerKey: $target['provider_key'],
             modelId: $target['model_id'],
+            archiveRules: $archiveRules,
         );
 
         if ($visionResult === null || $visionResult['summary'] === '') {
@@ -291,7 +299,36 @@ class InboundImageVisionService
         $attachments[$index]['ai_vision_model'] = $visionResult['model_id'];
         $attachments[$index]['ai_vision_at'] = now()->toIso8601String();
 
+        $matchedRule = null;
+        $ruleIndex = $visionResult['save_rule_index'] ?? null;
+        if ($ruleIndex !== null && $ruleIndex >= 1 && $archiveRules !== []) {
+            foreach ($archiveRules as $rule) {
+                if ((int) $rule['index'] === $ruleIndex) {
+                    $matchedRule = $rule;
+                    break;
+                }
+            }
+        }
+
+        if ($matchedRule !== null) {
+            $attachments[$index]['ai_vision_archive_rule'] = $matchedRule['index'];
+        }
+
         $message->forceFill(['attachments_json' => $attachments])->save();
+
+        if ($matchedRule !== null) {
+            $remoteUrl = $this->extractRemoteImageUrl($att);
+            if ($remoteUrl !== null) {
+                ArchiveInboundImageJob::dispatch(
+                    conversationId: (int) $message->conversation_id,
+                    messageId: (int) $message->id,
+                    url: $remoteUrl,
+                    folder: $matchedRule['folder'],
+                    visibility: $matchedRule['visibility'],
+                    ruleIndex: $matchedRule['index'],
+                )->afterCommit();
+            }
+        }
 
         return $attachments[$index];
     }
@@ -442,9 +479,11 @@ class InboundImageVisionService
     }
 
     /**
-     * CHỨC NĂNG: Gọi `CoreAiGatewayContract::executeStructured()` với attachment base64 để mô tả ảnh.
+     * CHỨC NĂNG: Gọi `CoreAiGatewayContract::executeStructured()` với attachment base64 để mô tả ảnh
+     * (và phân loại `[SAVE_RULE: N]` nếu có danh mục tự lưu đang bật).
      *
-     * @return array{summary: string, model_id: string}|null
+     * @param  list<array{index: int, description: string, folder: string, visibility: string}>  $archiveRules
+     * @return array{summary: string, model_id: string, save_rule_index: ?int}|null
      */
     protected function describeImage(
         InboxMessage $message,
@@ -452,6 +491,7 @@ class InboundImageVisionService
         string $binary,
         string $providerKey,
         string $modelId,
+        array $archiveRules = [],
     ): ?array {
         $isInbound = $message->direction === MessageDirection::Inbound->value;
         $senderContext = $isInbound
@@ -465,14 +505,27 @@ class InboundImageVisionService
         }
         $userPrompt .= "\nHãy mô tả ngắn gọn, chính xác nội dung hình ảnh để nhân viên tư vấn bán hàng/in ấn nắm đúng thông tin.";
 
-        $systemPrompt = implode("\n", [
+        $systemLines = [
             'Bạn là trợ lý thị giác (Vision) hỗ trợ nhân viên tư vấn bán hàng và in ấn.',
             'Mô tả ngắn gọn, khách quan bằng tiếng Việt (tối đa 2–4 câu, không dùng markdown hay gạch đầu dòng dài):',
             '- Loại ảnh/sản phẩm thấy trong ảnh (vd: logo, danh thiếp/namecard, tem nhãn decal, túi giấy, hộp giấy, menu, tờ rơi, bảng hiệu, ảnh chụp sản phẩm mẫu, hóa đơn/chuyển khoản, ảnh chụp màn hình...).',
             '- Chữ/tên thương hiệu/thông số/kích thước/số lượng/giá hiển thị rõ trong ảnh (nếu có).',
             '- Màu sắc chủ đạo, bố cục, chất liệu hoặc ghi chú chỉnh sửa dễ nhận thấy (nếu có).',
             '- Tuyệt đối KHÔNG bịa chi tiết không xuất hiện trong ảnh.',
-        ]);
+        ];
+
+        $hasRules = $archiveRules !== [];
+        if ($hasRules) {
+            $systemLines[] = '';
+            $systemLines[] = 'PHÂN LOẠI LƯU TRỮ TỰ ĐỘNG (BẮT BUỘC):';
+            $systemLines[] = 'Kiểm tra ảnh có khớp danh mục nào dưới đây không (chỉ chọn 1 số phù hợp nhất, nếu không khớp chọn 0):';
+            foreach ($archiveRules as $rule) {
+                $systemLines[] = $rule['index'] . '. ' . $rule['description'];
+            }
+            $systemLines[] = 'Ở dòng cuối cùng của câu trả lời, BẮT BUỘC ghi đúng định dạng: [SAVE_RULE: <số>] (ví dụ [SAVE_RULE: 1] hoặc [SAVE_RULE: 0]).';
+        }
+
+        $systemPrompt = implode("\n", $systemLines);
 
         $response = $this->gateway->executeStructured(new AiStructuredRequest(
             messages: [
@@ -488,7 +541,7 @@ class InboundImageVisionService
             ],
             options: [
                 'temperature' => 0.2,
-                'max_tokens'  => 350,
+                'max_tokens'  => $hasRules ? 420 : 350,
                 'timeout'     => 25,
             ],
             providerKey: $providerKey,
@@ -497,15 +550,35 @@ class InboundImageVisionService
             operation: 'inbox_image_vision',
         ));
 
-        $summary = $this->cleanSummary($response->text);
+        [$rawSummary, $saveRuleIndex] = $this->extractSaveRuleTag($response->text);
+        $summary = $this->cleanSummary($rawSummary);
         if ($summary === '') {
             return null;
         }
 
         return [
-            'summary'  => $summary,
-            'model_id' => ! empty($response->remoteModelId) ? (string) $response->remoteModelId : $modelId,
+            'summary'         => $summary,
+            'model_id'        => ! empty($response->remoteModelId) ? (string) $response->remoteModelId : $modelId,
+            'save_rule_index' => $saveRuleIndex,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Tách thẻ `[SAVE_RULE: N]` khỏi phản hồi Vision và loại bỏ toàn bộ thẻ kỹ thuật khỏi mô tả.
+     *
+     * @return array{0: string, 1: ?int}
+     */
+    protected function extractSaveRuleTag(string $raw): array
+    {
+        $ruleIndex = null;
+        if (preg_match_all('/\[\s*SAVE_RULE\s*:\s*(\d+)\s*\]/i', $raw, $matches) && ! empty($matches[1])) {
+            $last = end($matches[1]);
+            $ruleIndex = is_numeric($last) ? (int) $last : null;
+        }
+
+        $cleaned = preg_replace('/\[\s*SAVE_RULE\s*:\s*\d+\s*\]/i', '', $raw) ?? $raw;
+
+        return [$cleaned, $ruleIndex];
     }
 
     /**

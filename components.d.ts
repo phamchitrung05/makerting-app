@@ -164,6 +164,7 @@ declare module 'vue' {
     OmniInboxAiConfigTab: typeof import('./Modules/Settings/resources/js/components/tabs/OmniInboxAiConfigTab.vue')['default']
     OmniInboxFlagConfigDialog: typeof import('./Modules/Settings/resources/js/components/dialogs/OmniInboxFlagConfigDialog.vue')['default']
     OmniInboxFlagsTab: typeof import('./Modules/Settings/resources/js/components/tabs/OmniInboxFlagsTab.vue')['default']
+    OmniInboxMediaArchiveTab: typeof import('./Modules/Settings/resources/js/components/tabs/OmniInboxMediaArchiveTab.vue')['default']
     OmniInboxScenariosTab: typeof import('./Modules/Settings/resources/js/components/tabs/OmniInboxScenariosTab.vue')['default']
     OmniInboxTab: typeof import('./Modules/Settings/resources/js/components/tabs/OmniInboxTab.vue')['default']
     OrderAttachmentsPanel: typeof import('./Modules/Order/resources/js/components/OrderAttachmentsPanel.vue')['default']

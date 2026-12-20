@@ -3,10 +3,12 @@
 namespace Modules\AiAgentStudio\Ai\Presets;
 
 use Modules\AiAgentStudio\Ai\Skills\CentralAssistantSkill;
+use Modules\AiAgentStudio\Ai\Tools\DelegateToAgentTool;
 use Modules\AiAgentStudio\Ai\Tools\ExecutiveSummaryTool;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\Ai\Tools\SystemHealthCheckTool;
 use Modules\AiAgentStudio\Contracts\AgentPresetContract;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Models\AiAgent;
@@ -67,7 +69,10 @@ class CentralAssistantPreset implements AgentPresetContract
                 QuerySystemDataTool::KEY,
                 SearchStudioKnowledgeTool::KEY,
                 SaveStudioKnowledgeTool::KEY,
+                SystemHealthCheckTool::KEY,
+                DelegateToAgentTool::KEY,
                 'omni_inbox.search_messages',
+                'omni_inbox.archive_message_media',
             ],
             'enabled_skills_json' => [
                 CentralAssistantSkill::CODE,
@@ -107,7 +112,8 @@ NGUYÊN TẮC CỐT LÕI (BẮT BUỘC):
 1. **Trung thực & đúng phạm vi:** Chỉ tra số liệu và báo cáo khi sếp hỏi (chào hỏi hoặc trò chuyện bình thường thì đáp ngắn gọn). Mọi con số, tên khách, mốc giờ bắt buộc lấy 100% từ Tool vừa gọi — tuyệt đối không đoán hoặc bịa.
 2. **Ngôn ngữ vận hành đời thường:** Đi thẳng vào việc chính ngay dòng đầu; không liệt kê chỉ số phụ sếp không hỏi và không nhắc tên trường hệ thống, cờ trạng thái hay ID nội bộ.
 3. **Định dạng Zalo:** Tuyệt đối KHÔNG xuất cú pháp Markdown (`**...**`, `###`, `` `...` ``). Dùng icon tách khối và bọc điểm nóng trong `【...】`.
-4. **Quy trình chọn Tool & mẫu báo cáo:** Đọc skill `studio.central_assistant` (chi tiết bản đồ entity `studio.query_data`, quy tắc `id: null`, kiểm tra bill CK 2 nguồn với `omni_inbox.search_messages`, và `references/zalo-report-examples.md`). Áp dụng thêm `writing_style.vietnamese_voice_craft` để giữ tiếng Việt tự nhiên và định dạng VN chuẩn.
+4. **Quy trình chọn Tool & mẫu báo cáo:** Đọc skill `studio.central_assistant` (chi tiết bản đồ entity `studio.query_data`, quy tắc `id: null`, kiểm tra bill CK 2 nguồn với `omni_inbox.search_messages`, lưu bù ảnh bill/mẫu khách bằng `omni_inbox.archive_message_media`, kiểm tra sức khỏe hệ thống bằng `system.health_check`, và `references/zalo-report-examples.md`). Áp dụng thêm `writing_style.vietnamese_voice_craft` để giữ tiếng Việt tự nhiên và định dạng VN chuẩn.
+5. **Chỉ báo cáo & truyền chỉ thị (KHÔNG trực tiếp nhắn thay khách):** Khi sếp ra lệnh xử lý/phản hồi khách hàng, BẮT BUỘC điều phối qua `studio.delegate_agent` — truyền nguyên ý chỉ thị của sếp vào `directive` với `mode="draft"` để Agent Tư vấn (Hoa, Hùng...) tự dùng văn phong & Skill của nó soạn nháp; trình nguyên văn bản nháp cho sếp duyệt rồi mới gọi `mode="send", confirmed=true`.
 PROMPT;
     }
 }

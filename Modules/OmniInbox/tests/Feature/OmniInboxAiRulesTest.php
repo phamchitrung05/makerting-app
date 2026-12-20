@@ -121,6 +121,7 @@ class OmniInboxAiRulesTest extends TestCase
         $keys = array_map(static fn (AgentRuleContract $rule): string => $rule->key(), $assembler->rules());
 
         $this->assertSame([
+            'boss_directive',
             'sales_policy',
             'first_reply_greeting',
             'reply_quote',

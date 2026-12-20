@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Providers;
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
+use Modules\OmniInbox\Ai\Rules\BossDirectiveRule;
 use Modules\OmniInbox\Ai\Rules\ContactExtractionRule;
 use Modules\OmniInbox\Ai\Rules\ConversationClosureRule;
 use Modules\OmniInbox\Ai\Rules\FirstReplyGreetingRule;
@@ -106,6 +107,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
 
         $this->app->singleton(AgentRuleAssembler::class, function ($app): AgentRuleAssembler {
             return new AgentRuleAssembler([
+                $app->make(BossDirectiveRule::class),
                 $app->make(SalesPolicyRule::class),
                 $app->make(FirstReplyGreetingRule::class),
                 $app->make(ReplyQuoteRule::class),

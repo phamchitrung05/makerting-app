@@ -7,10 +7,12 @@ use Illuminate\Support\Facades\Hash;
 use Modules\AiAgentStudio\Agents\DynamicStudioAgent;
 use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Ai\Skills\CentralAssistantSkill;
+use Modules\AiAgentStudio\Ai\Tools\DelegateToAgentTool;
 use Modules\AiAgentStudio\Ai\Tools\ExecutiveSummaryTool;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\Ai\Tools\SystemHealthCheckTool;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
@@ -132,7 +134,10 @@ class CentralAssistantPresetTest extends TestCase
             QuerySystemDataTool::KEY,
             SearchStudioKnowledgeTool::KEY,
             SaveStudioKnowledgeTool::KEY,
+            SystemHealthCheckTool::KEY,
+            DelegateToAgentTool::KEY,
             'omni_inbox.search_messages',
+            'omni_inbox.archive_message_media',
         ], $agent->enabledTools());
         $this->assertSame([
             CentralAssistantSkill::CODE,

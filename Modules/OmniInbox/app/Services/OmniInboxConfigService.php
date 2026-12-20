@@ -515,6 +515,22 @@ class OmniInboxConfigService
         return max(5, min(120, (int) ($this->globalDefaults()['vision_bulk_album_gap_seconds'] ?? 30)));
     }
 
+    /** Kiểm tra có bật tự động phân loại & tải ảnh khách gửi về thư viện Media không. */
+    public function mediaArchiveEnabled(): bool
+    {
+        return $this->promptPolicy->mediaArchiveEnabled($this->globalDefaults());
+    }
+
+    /**
+     * Lấy danh sách danh mục tự lưu ảnh đang bật (đánh số 1..N).
+     *
+     * @return list<array{index: int, description: string, folder: string, visibility: string}>
+     */
+    public function mediaArchiveRules(): array
+    {
+        return $this->promptPolicy->mediaArchiveRules($this->globalDefaults());
+    }
+
     /**
      * CHỨC NĂNG: Đọc danh sách UID Zalo của Chủ shop / Quản trị viên được phân quyền trên kênh.
      *

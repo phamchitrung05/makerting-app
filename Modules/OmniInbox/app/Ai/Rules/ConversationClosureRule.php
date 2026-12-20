@@ -58,7 +58,7 @@ class ConversationClosureRule implements AgentRuleContract
      */
     public function appliesTo(AgentRuleContextDto $context): bool
     {
-        if ($context->analysisOnly || $context->forceDraftOnly) {
+        if ($context->analysisOnly || $context->forceDraftOnly || trim((string) ($context->bossDirective ?? '')) !== '') {
             return false;
         }
 

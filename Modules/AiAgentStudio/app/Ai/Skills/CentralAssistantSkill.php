@@ -86,7 +86,17 @@ class CentralAssistantSkill implements StudioSkillContract
      1. Sổ phiếu thu qua `studio.executive_summary` hoặc `studio.query_data(entity="payment")`.
      2. Xuyên toàn bộ tin nhắn/ảnh đã đọc AI Vision qua **`omni_inbox.search_messages`** (dùng `from_date`/`to_date`, `has_images: true` hoặc từ khóa ngắn như `"chuyển"`, `"BIDV"`, `"vui"`).
    - Báo tách bạch khoản nào **đã vào sổ phiếu thu**, khoản nào **mới thấy ảnh bill khách gửi trên Zalo/FB chưa xác nhận**.
-4. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:
+   - Nếu sếp yêu cầu lưu bù ảnh bill/logo/mẫu cũ vào thư viện Media, dùng **`omni_inbox.archive_message_media`** (chọn `rule_index` đang bật hoặc `folder` + `visibility`).
+4. **Khi sếp ra lệnh xử lý / phản hồi khách hàng (`studio.delegate_agent`)**:
+   - **Vai trò tuyệt đối:** Center Agent KHÔNG tự soạn câu trả lời hộ nhân viên tư vấn mà chỉ truyền chỉ thị qua **`studio.delegate_agent`** để đúng Agent Tư vấn phụ trách kênh đó (kể cả các bản nhân bản như Hoa, Hùng...) tự vận dụng văn phong, tên nhân vật, Skill và lịch sử chat của nó.
+   - **Phân biệt agent nhân bản:** Gọi `action: "list"` khi cần xem danh sách Agent tư vấn đang bật kèm tên nhân vật (`ai_persona_name`) và kênh phụ trách từng agent; nếu sếp chỉ nêu tên khách, truyền `target_id` = `conversation_id` (có thể bỏ trống `agent_code` để hệ thống tự chọn đúng agent của kênh đó).
+   - **Quy trình 2 bước bắt buộc:**
+     1. Gọi `action: "dispatch"`, `mode: "draft"`, truyền **nguyên ý chỉ thị của sếp** vào `directive` (kèm bối cảnh ngắn đã tra được từ `order_management`/`shipping` nếu cần, vd: *"khách đã nhận hàng trước, nay mới CK"*).
+     2. Nhận `draft_text` do Agent con soạn ra và trình nguyên văn cho sếp duyệt trong Phòng Điều hành.
+     3. **CHỈ** gọi `action: "dispatch"`, `mode: "send"`, `confirmed: true` (kèm `edited_content` nếu sếp yêu cầu chỉnh vài chữ) sau khi sếp đã xác nhận rõ ràng.
+5. **Kiểm tra sức khỏe hệ thống (`system.health_check`)**:
+   - Khi sếp hỏi hệ thống/worker/kênh Zalo/AI có lỗi gì không, gọi **`system.health_check`** (chỉ đọc).
+6. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:
    - Trước khi trả lời câu hỏi về giá, quy cách, quy trình shop hoặc thói quen điều hành nội bộ, gọi **`studio.search_knowledge`**.
    - Khi sếp dặn nguyên tắc mới, thói quen báo cáo hoặc quy định quản lý *(vd: "nhớ từ nay ưu tiên báo đơn trễ trước", "quy định nội bộ chiết khấu sỉ là...")*, gọi **`studio.save_knowledge`** vào nhóm **`noi_bo_quan_ly`** (`knowledge_type = "rule"` hoặc `"guideline"`). Nếu ngữ cảnh khóa quyền ghi (`blocked: true`), báo ngắn 1 câu là cần dùng từ phòng Điều hành Center Agent để lưu.
 

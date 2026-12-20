@@ -4,10 +4,12 @@ namespace Modules\AiAgentStudio\Providers;
 
 use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Ai\Skills\CentralAssistantSkill;
+use Modules\AiAgentStudio\Ai\Tools\DelegateToAgentTool;
 use Modules\AiAgentStudio\Ai\Tools\ExecutiveSummaryTool;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\Ai\Tools\SystemHealthCheckTool;
 use Modules\AiAgentStudio\Ai\Train\StudioKnowledgeExtractor;
 use Modules\AiAgentStudio\Ai\Train\StudioNaturalTrainer;
 use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandExecutor;
@@ -17,6 +19,7 @@ use Modules\AiAgentStudio\Contracts\StudioTrainerContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\AiAgentStudio\Register\RegisterCore;
 use Modules\AiAgentStudio\Register\RegisterTaskCenter;
+use Modules\AiAgentStudio\Registries\AgentDispatchRegistry;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Registries\AgentSkillRegistry;
 use Modules\AiAgentStudio\Registries\AgentToolRegistry;
@@ -26,12 +29,15 @@ use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\AiAgentStudio\Services\AiAgentLifecycleService;
+use Modules\AiAgentStudio\Services\Delegation\AgentDelegationExecutor;
+use Modules\AiAgentStudio\Services\Delegation\AgentDelegationPolicy;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgePayloadHydrator;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
 use Modules\AiAgentStudio\Services\Query\StudioDataQueryExecutor;
 use Modules\AiAgentStudio\Services\Report\ExecutiveSummaryExecutor;
 use Modules\AiAgentStudio\Services\StudioKnowledgeRepository;
 use Modules\AiAgentStudio\Services\StudioPiiAnonymizer;
+use Modules\Core\Contracts\AgentDispatchRegistryContract;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
@@ -103,6 +109,22 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         parent::register();
+
+        $delegatableConfigPath = module_path($this->name, 'config/delegatable_agents.php');
+        if (is_file($delegatableConfigPath)) {
+            $this->mergeConfigFrom($delegatableConfigPath, 'aiagentstudio.delegatable_agents');
+        }
+
+        $this->app->singleton(AgentDispatchRegistry::class, fn () => new AgentDispatchRegistry());
+        $this->app->alias(AgentDispatchRegistry::class, AgentDispatchRegistryContract::class);
+        $this->app->singleton(AgentDelegationPolicy::class, fn () => new AgentDelegationPolicy());
+        $this->app->singleton(
+            AgentDelegationExecutor::class,
+            fn ($app) => new AgentDelegationExecutor(
+                $app->make(AgentDispatchRegistryContract::class),
+                $app->make(AgentDelegationPolicy::class),
+            )
+        );
 
         $this->app->singleton(AgentToolRegistry::class, fn () => new AgentToolRegistry());
         $this->app->alias(AgentToolRegistry::class, AgentToolRegistryContract::class);
@@ -226,6 +248,12 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             ));
             $toolRegistry->register(new SearchStudioKnowledgeTool());
             $toolRegistry->register(new SaveStudioKnowledgeTool());
+            $toolRegistry->register(new SystemHealthCheckTool());
+            $toolRegistry->register(new DelegateToAgentTool(
+                $this->app->bound(AgentDelegationExecutor::class)
+                    ? $this->app->make(AgentDelegationExecutor::class)
+                    : null
+            ));
         }
 
         if ($this->app->bound(AgentSkillRegistryContract::class)) {

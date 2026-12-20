@@ -19,6 +19,7 @@ import { REPLY_QUOTE_MODE_LABELS } from '../../data/omniInboxFlagsStaticData'
 import OmniInboxFlagConfigDialog from '../dialogs/OmniInboxFlagConfigDialog.vue'
 import OmniInboxAiConfigTab from './OmniInboxAiConfigTab.vue'
 import OmniInboxFlagsTab from './OmniInboxFlagsTab.vue'
+import OmniInboxMediaArchiveTab from './OmniInboxMediaArchiveTab.vue'
 import OmniInboxScenariosTab from './OmniInboxScenariosTab.vue'
 
 defineProps({
@@ -53,6 +54,10 @@ const optionsData = ref({
 
 const activeScenarioCount = computed(() =>
   (form.value.special_case_scenarios || []).filter(s => s && s.is_active !== false).length,
+)
+
+const activeMediaArchiveRuleCount = computed(() =>
+  (form.value.media_archive_rules || []).filter(r => r && r.is_active !== false && String(r.description || '').trim() !== '').length,
 )
 
 const policyFlagsPayload = computed(() => ({
@@ -183,6 +188,8 @@ async function fetchOptions() {
 async function saveSettings() {
   if (!Array.isArray(form.value.special_case_scenarios))
     form.value.special_case_scenarios = []
+  if (!Array.isArray(form.value.media_archive_rules))
+    form.value.media_archive_rules = []
 
   return save()
 }
@@ -283,6 +290,26 @@ defineExpose({ saveSettings })
           :class="{ 'text-white': activeSubTab === 'flags' }"
         >
           {{ enabledPolicyFlagsCount }}/7 bật
+        </VChip>
+      </VTab>
+
+      <VTab value="media_archive">
+        <VIcon
+          icon="tabler-photo-down"
+          size="18"
+          class="me-2"
+        />
+        Tự lưu ảnh
+        <VChip
+          size="x-small"
+          :color="activeSubTab === 'media_archive'
+            ? 'white'
+            : (form.media_archive_enabled && activeMediaArchiveRuleCount > 0 ? 'success' : 'secondary')"
+          variant="tonal"
+          class="ms-2 font-weight-medium"
+          :class="{ 'text-white': activeSubTab === 'media_archive' }"
+        >
+          {{ form.media_archive_enabled ? `${activeMediaArchiveRuleCount} mục` : 'Tắt' }}
         </VChip>
       </VTab>
     </VTabs>
@@ -589,6 +616,17 @@ defineExpose({ saveSettings })
           :loading="loading"
           @update-policy-flag="handleUpdatePolicyFlag"
           @open-flag-config="handleOpenFlagConfig"
+        />
+      </VWindowItem>
+
+      <VWindowItem value="media_archive">
+        <OmniInboxMediaArchiveTab
+          :media-archive-enabled="Boolean(form.media_archive_enabled)"
+          :media-archive-rules="Array.isArray(form.media_archive_rules) ? form.media_archive_rules : []"
+          :errors="errors"
+          :loading="loading"
+          @update:media-archive-enabled="val => { form.media_archive_enabled = Boolean(val) }"
+          @update:media-archive-rules="val => { form.media_archive_rules = val }"
         />
       </VWindowItem>
     </VWindow>
