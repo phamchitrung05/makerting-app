@@ -22,4 +22,15 @@ enum MessageDirection: string
 {
     case Inbound = 'inbound';
     case Outbound = 'outbound';
+
+    /**
+     * CHỨC NĂNG: Danh sách giá trị string hợp lệ của `MessageDirection`.
+     * INPUT: không. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    public static function values(): array
+    {
+        return array_map(static fn (self $c): string => $c->value, self::cases());
+    }
 }

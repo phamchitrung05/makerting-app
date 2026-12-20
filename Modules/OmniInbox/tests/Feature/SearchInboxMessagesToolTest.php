@@ -190,12 +190,14 @@ class SearchInboxMessagesToolTest extends TestCase
             'sent_at'         => Carbon::parse('2026-12-20 12:36:00', 'UTC'),
         ]);
 
-        // 1. Tìm tiếng Việt có dấu bên trong `ai_vision_summary` + lọc ngày hôm nay (giờ VN) + `has_images: true`.
+        // 1. Tìm tiếng Việt có dấu bên trong `ai_vision_summary` + lọc ngày hôm nay (giờ VN) + `has_images: true` + `direction: inbound` + `message_type: image`.
         $res1 = json_decode($tool->execute([
-            'keyword'    => 'chuyển tiền',
-            'from_date'  => '2026-12-20',
-            'to_date'    => '2026-12-20',
-            'has_images' => true,
+            'keyword'      => 'chuyển tiền',
+            'from_date'    => '2026-12-20',
+            'to_date'      => '2026-12-20',
+            'has_images'   => true,
+            'direction'    => 'inbound',
+            'message_type' => 'image',
         ], $context), true);
 
         $this->assertTrue($res1['ok']);
