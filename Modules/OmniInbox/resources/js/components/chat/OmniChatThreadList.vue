@@ -11,12 +11,13 @@
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - channelSelectItems / selectedChannelMeta: danh sách tùy chọn kênh kết nối từ `useOmniInboxStore`.
   - onChannelChange(channelId): cập nhật `store.setSelectedChannelId()` để lọc hội thoại theo kênh.
-  - totalPages / paginatedConversations / rangeLabel: phân trang 5 hội thoại mỗi trang.
+  - totalPages / paginatedConversations / rangeLabel: phân trang động theo số hội thoại/trang (5, 10, 15, 20, 50 — lưu `localStorage`).
+  - onPageSizeChange(size): đổi số ô chat mỗi trang, lưu lựa chọn và đưa về trang 1.
   - goToPage(page): chuyển trang và đưa thanh cuộn danh sách lên đầu.
   - onSelect(conv): phát sự kiện `select` để đổi hội thoại đang xem.
   - updateSearch(val): phát sự kiện `update:search` khi người dùng nhập tìm kiếm.
   - setFilter(key): phát sự kiện `update:activeFilter` khi bấm chip lọc nhanh.
-  - watcher [props.conversations.length, props.search, props.activeFilter, store.selectedChannelId]: đưa về trang 1 và cập nhật scrollbar.
+  - watcher [props.conversations.length, props.search, props.activeFilter, store.selectedChannelId, pageSize]: đưa về trang 1 và cập nhật scrollbar.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : props `conversations`, `totalRawCount`, `selectedId`, `search`, `activeFilter`, `filterItems`, state `useOmniInboxStore`.
@@ -24,7 +25,7 @@
   =====================================================================
 -->
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import { PLATFORM_BRANDS } from '../../data/omniChatStaticData'
 import { useOmniInboxStore } from '../../stores/omniInbox'
@@ -58,11 +59,26 @@ const props = defineProps({
 
 const emit = defineEmits(['update:search', 'update:activeFilter', 'select', 'refresh', 'connectChannel'])
 
-const PAGE_SIZE = 5
+const PAGE_SIZE_STORAGE_KEY = 'omni_inbox_thread_page_size'
+const PAGE_SIZE_OPTIONS = [5, 10, 15, 20, 50]
+const DEFAULT_PAGE_SIZE = 5
+
+function loadSavedPageSize() {
+  try {
+    const saved = Number(window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY))
+    if (PAGE_SIZE_OPTIONS.includes(saved))
+      return saved
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage.
+  }
+
+  return DEFAULT_PAGE_SIZE
+}
 
 const store = useOmniInboxStore()
 const listScrollRef = ref(null)
-const currentPage = ref(1)
+const currentPage = shallowRef(1)
+const pageSize = shallowRef(loadSavedPageSize())
 
 const channelSelectItems = computed(() => {
   const allOption = {
@@ -115,13 +131,13 @@ function onChannelChange(channelId) {
   store.setSelectedChannelId(channelId)
 }
 
-const totalPages = computed(() => Math.max(1, Math.ceil(props.conversations.length / PAGE_SIZE)))
+const totalPages = computed(() => Math.max(1, Math.ceil(props.conversations.length / pageSize.value)))
 
 const paginatedConversations = computed(() => {
   const safePage = Math.min(currentPage.value, totalPages.value)
-  const start = (safePage - 1) * PAGE_SIZE
+  const start = (safePage - 1) * pageSize.value
 
-  return props.conversations.slice(start, start + PAGE_SIZE)
+  return props.conversations.slice(start, start + pageSize.value)
 })
 
 const rangeLabel = computed(() => {
@@ -130,14 +146,39 @@ const rangeLabel = computed(() => {
     return '0 / 0'
 
   const safePage = Math.min(currentPage.value, totalPages.value)
-  const start = (safePage - 1) * PAGE_SIZE + 1
-  const end = Math.min(safePage * PAGE_SIZE, total)
+  const start = (safePage - 1) * pageSize.value + 1
+  const end = Math.min(safePage * pageSize.value, total)
 
   return `${start}–${end} / ${total}`
 })
 
+/**
+ * CHỨC NĂNG: Đổi số ô chat hiển thị mỗi trang, lưu vào localStorage và cuộn danh sách về đầu.
+ */
+async function onPageSizeChange(value) {
+  const nextSize = Number(value)
+  if (!PAGE_SIZE_OPTIONS.includes(nextSize) || nextSize === pageSize.value)
+    return
+
+  pageSize.value = nextSize
+  currentPage.value = 1
+
+  try {
+    window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(nextSize))
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage.
+  }
+
+  await nextTick()
+
+  const el = listScrollRef.value?.$el || listScrollRef.value
+  if (el)
+    el.scrollTop = 0
+  listScrollRef.value?.ps?.update()
+}
+
 watch(
-  () => [props.conversations.length, props.search, props.activeFilter, store.selectedChannelId],
+  () => [props.conversations.length, props.search, props.activeFilter, store.selectedChannelId, pageSize.value],
   async () => {
     currentPage.value = 1
     await nextTick()
@@ -637,9 +678,21 @@ function isConversationActive(conv) {
 
     <!-- Phân trang ghim đáy cột trái -->
     <div class="px-3 py-2 d-flex justify-space-between align-center flex-wrap gap-2 flex-shrink-0">
-      <span class="text-caption text-medium-emphasis">
-        Hiển thị {{ rangeLabel }} hội thoại
-      </span>
+      <div class="d-flex align-center gap-2">
+        <span class="text-caption text-medium-emphasis text-no-wrap">
+          Hiển thị {{ rangeLabel }}
+        </span>
+        <VSelect
+          :model-value="pageSize"
+          :items="PAGE_SIZE_OPTIONS"
+          density="compact"
+          variant="outlined"
+          hide-details
+          aria-label="Số ô chat mỗi trang"
+          class="omni-page-size-select"
+          @update:model-value="onPageSizeChange"
+        />
+      </div>
 
       <div class="d-flex align-center gap-1">
         <IconBtn
@@ -735,5 +788,21 @@ function isConversationActive(conv) {
   border-radius: 50%;
   block-size: 7px;
   inline-size: 7px;
+}
+
+.omni-page-size-select {
+  inline-size: 74px;
+}
+
+.omni-page-size-select :deep(.v-field__input) {
+  min-block-size: 26px;
+  padding-block: 2px;
+  padding-inline: 8px 2px;
+  font-size: 0.75rem;
+}
+
+.omni-page-size-select :deep(.v-field__append-inner) {
+  padding-block-start: 0;
+  padding-inline-start: 0;
 }
 </style>
