@@ -71,6 +71,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  customerSyncing: {
+    type: Boolean,
+    default: false,
+  },
   aiInsightsRefreshing: {
     type: Boolean,
     default: false,
@@ -90,6 +94,7 @@ const emit = defineEmits([
   'openRoomSettings',
   'addTag',
   'saveContact',
+  'syncCustomer',
   'markSeen',
   'refreshAiInsights',
   'toggleWorkStage',
@@ -222,15 +227,37 @@ defineExpose({
             </span>
           </div>
 
-          <VBtn
-            variant="text"
-            color="primary"
-            size="small"
-            :prepend-icon="editingContact ? 'tabler-x' : 'tabler-edit'"
-            @click="toggleContactEdit"
-          >
-            {{ editingContact ? 'Đóng' : 'Chỉnh sửa' }}
-          </VBtn>
+          <div class="d-flex align-center gap-1">
+            <VTooltip
+              v-if="!conversation.isTraining && !conversation.isExecutiveRoom"
+              location="top"
+              text="Đồng bộ khách hàng CRM"
+            >
+              <template #activator="{ props: tooltipProps }">
+                <VBtn
+                  v-bind="tooltipProps"
+                  variant="text"
+                  :color="conversation.customerId ? 'success' : 'primary'"
+                  size="small"
+                  :loading="customerSyncing"
+                  :prepend-icon="conversation.customerId ? 'tabler-user-check' : 'tabler-refresh'"
+                  @click="emit('syncCustomer')"
+                >
+                  Đồng bộ
+                </VBtn>
+              </template>
+            </VTooltip>
+
+            <VBtn
+              variant="text"
+              color="primary"
+              size="small"
+              :prepend-icon="editingContact ? 'tabler-x' : 'tabler-edit'"
+              @click="toggleContactEdit"
+            >
+              {{ editingContact ? 'Đóng' : 'Chỉnh sửa' }}
+            </VBtn>
+          </div>
         </div>
 
         <!-- Hồ sơ cơ bản -->
@@ -282,6 +309,25 @@ defineExpose({
                   {{ conversation.platformName }}
                   <strong class="text-high-emphasis">{{ conversation.channelHandle }}</strong>
                 </span>
+              </div>
+              <div
+                v-if="conversation.crmCustomer && !conversation.isTraining && !conversation.isExecutiveRoom"
+                class="mt-1"
+              >
+                <VChip
+                  size="x-small"
+                  color="success"
+                  variant="tonal"
+                  label
+                  prepend-icon="tabler-database"
+                  class="cursor-pointer"
+                  @click="emit('syncCustomer')"
+                >
+                  CRM #{{ conversation.crmCustomer.id }}
+                  <template v-if="conversation.crmCustomer.orders_count !== null">
+                    • {{ conversation.crmCustomer.orders_count }} đơn
+                  </template>
+                </VChip>
               </div>
             </div>
           </div>

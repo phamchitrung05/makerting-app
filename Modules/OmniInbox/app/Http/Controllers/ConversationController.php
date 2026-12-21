@@ -31,6 +31,7 @@ use Modules\OmniInbox\Services\ConversationMediaService;
 use Modules\OmniInbox\Services\ConversationNoteService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
+use Modules\OmniInbox\Services\InboxCustomerLinkService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
 
 /**
@@ -66,6 +67,7 @@ class ConversationController extends Controller
         protected readonly ConversationGroupingService $grouping,
         protected readonly ConversationSeenWatermarkService $seenWatermark,
         protected readonly OmniInboxConfigService $config,
+        protected readonly InboxCustomerLinkService $customerLinks,
     ) {}
 
     /**
@@ -133,7 +135,8 @@ class ConversationController extends Controller
             $this->seenWatermark->advanceToLatest($conversation, clearUnread: true);
         }
 
-        $conversation->load(['channel', 'contact', 'tags']);
+        $conversation->load(['channel', 'contact.customer', 'tags']);
+        $conversation->contact?->setAttribute('include_customer_order_summary', true);
         $this->loadRecentMessages($conversation);
 
         $this->grouping->attachGroupMetadata($conversation);
@@ -174,7 +177,8 @@ class ConversationController extends Controller
             touchTimestamp: true,
         );
 
-        $conversation->load(['channel', 'contact', 'tags']);
+        $conversation->load(['channel', 'contact.customer', 'tags']);
+        $conversation->contact?->setAttribute('include_customer_order_summary', true);
         $this->loadRecentMessages($conversation);
 
         $this->grouping->attachGroupMetadata($conversation);
@@ -276,7 +280,13 @@ class ConversationController extends Controller
             }
 
             if (! empty($data['contact']) && is_array($data['contact']) && $conversation->contact !== null) {
+                $previousNormalizedPhone = $conversation->contact->phone_normalized;
                 $conversation->contact->fill($data['contact'])->save();
+
+                $phoneChanged = $conversation->contact->phone_normalized !== $previousNormalizedPhone;
+                if ($conversation->contact->customer_id === null && ($phoneChanged || $conversation->contact->phone_normalized !== null)) {
+                    $this->customerLinks->autoLinkIfUnique($conversation->contact, $conversation);
+                }
             }
 
             $taxonomyPayload = [];
@@ -290,7 +300,8 @@ class ConversationController extends Controller
                 $conversation->syncTaxonomyWithNew($taxonomyPayload);
             }
 
-            $fresh = $conversation->fresh(['channel', 'contact', 'tags']) ?? $conversation;
+            $fresh = $conversation->fresh(['channel', 'contact.customer', 'tags']) ?? $conversation;
+            $fresh->contact?->setAttribute('include_customer_order_summary', true);
             $this->loadRecentMessages($fresh);
 
             return $fresh;

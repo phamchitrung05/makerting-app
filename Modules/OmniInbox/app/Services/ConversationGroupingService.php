@@ -94,7 +94,7 @@ class ConversationGroupingService
         }
 
         $conversationsById = InboxConversation::query()
-            ->with(['channel', 'contact', 'tags'])
+            ->with(['channel', 'contact.customer', 'tags'])
             ->whereIn('id', $pageIds)
             ->get()
             ->keyBy('id');

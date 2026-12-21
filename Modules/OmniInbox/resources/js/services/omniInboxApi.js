@@ -198,6 +198,72 @@ export const omniInboxApi = {
   },
 
   /**
+   * CHỨC NĂNG: Chạy nút `Đồng bộ` liên kết hội thoại với bảng khách hàng CRM (`customers`).
+   * INPUT: id (number). OUTPUT: Promise<{ status, filled_fields, diffs, candidates, customer, conversation }>.
+   */
+  syncConversationCustomer(id) {
+    return $api(`${BASE}/conversations/${id}/customer/sync`, {
+      method: 'POST',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Tìm kiếm danh sách khách hàng CRM ứng viên để gắn thủ công vào hội thoại.
+   * INPUT: id (number), params ({ search?: string, limit?: number }), opts ({ signal?: AbortSignal }).
+   * OUTPUT: Promise<{ items: Array }>.
+   */
+  listCustomerCandidates(id, params = {}, opts = {}) {
+    return $api(`${BASE}/conversations/${id}/customer/candidates`, {
+      params,
+      signal: opts.signal,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Gắn thủ công một khách hàng CRM có sẵn vào hội thoại.
+   * INPUT: id (number), customerId (number). OUTPUT: Promise<{ conversation: Object }>.
+   */
+  linkConversationCustomer(id, customerId) {
+    return $api(`${BASE}/conversations/${id}/customer/link`, {
+      method: 'POST',
+      body: { customer_id: customerId },
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Tạo khách hàng CRM mới từ thông tin box chat và liên kết ngay vào hội thoại.
+   * INPUT: id (number), payload (Object). OUTPUT: Promise<{ customer: Object, conversation: Object }>.
+   */
+  createAndLinkConversationCustomer(id, payload) {
+    return $api(`${BASE}/conversations/${id}/customer/create-and-link`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Gỡ liên kết khách hàng CRM khỏi hội thoại.
+   * INPUT: id (number). OUTPUT: Promise<{ conversation: Object }>.
+   */
+  unlinkConversationCustomer(id) {
+    return $api(`${BASE}/conversations/${id}/customer/link`, {
+      method: 'DELETE',
+    })
+  },
+
+  /**
+   * CHỨC NĂNG: Đồng bộ ghi đè có chủ đích các trường `phone`/`address` từ box chat sang khách CRM.
+   * INPUT: id (number), fields (Array<string>), overwrite (boolean).
+   * OUTPUT: Promise<{ updated_fields: Array, customer: Object, conversation: Object }>.
+   */
+  pushConversationCustomerFields(id, fields, overwrite = true) {
+    return $api(`${BASE}/conversations/${id}/customer/push-fields`, {
+      method: 'POST',
+      body: { fields, overwrite },
+    })
+  },
+
+  /**
    * CHỨC NĂNG: Tải thêm lịch sử tin nhắn cũ hơn theo con trỏ `before_id` (Cursor Pagination).
    * INPUT: conversationId (number), params ({ before_id?: number, limit?: number }), opts ({ signal?: AbortSignal }).
    * OUTPUT: Promise<{ items: Array, has_more: boolean, next_before_id: number|null, limit: number }>.

@@ -12,6 +12,7 @@ use Modules\OmniInbox\Ai\Rules\FirstReplyGreetingRule;
 use Modules\OmniInbox\Ai\Rules\GroupChatBehaviorRule;
 use Modules\OmniInbox\Ai\Rules\ReplyQuoteRule;
 use Modules\OmniInbox\Ai\Rules\SalesPolicyRule;
+use Modules\OmniInbox\Console\LinkCustomersCommand;
 use Modules\OmniInbox\Console\RestoreZcaSessionsCommand;
 use Modules\OmniInbox\Drivers\FacebookMessengerDriver;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
@@ -62,6 +63,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
     /** @var list<class-string> */
     protected array $commands = [
         RestoreZcaSessionsCommand::class,
+        LinkCustomersCommand::class,
     ];
 
     /** @var array<int, class-string<ModuleRegistrarContract>> */

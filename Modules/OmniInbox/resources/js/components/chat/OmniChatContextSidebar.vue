@@ -135,6 +135,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  customerSyncing: {
+    type: Boolean,
+    default: false,
+  },
   aiInsightsRefreshing: {
     type: Boolean,
     default: false,
@@ -158,6 +162,7 @@ const emit = defineEmits([
   'openRoomSettings',
   'addTag',
   'saveContact',
+  'syncCustomer',
   'markSeen',
   'refreshAiInsights',
   'refreshRollingSummary',
@@ -352,6 +357,7 @@ watch(
             :interaction-history="interactionHistory"
             :metrics="metrics"
             :marking-seen="markingSeen"
+            :customer-syncing="customerSyncing"
             :ai-insights-refreshing="aiInsightsRefreshing"
             :work-checklist-saving="workChecklistSaving"
             :note-saving="noteSaving"
@@ -359,6 +365,7 @@ watch(
             @open-room-settings="emit('openRoomSettings')"
             @add-tag="val => emit('addTag', val)"
             @save-contact="val => emit('saveContact', val)"
+            @sync-customer="emit('syncCustomer')"
             @mark-seen="emit('markSeen')"
             @refresh-ai-insights="emit('refreshAiInsights')"
             @toggle-work-stage="val => emit('toggleWorkStage', val)"

@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 
 /**
  * =====================================================================
@@ -42,8 +43,36 @@ class InboxContactResource extends JsonResource
             'phone_normalized'  => $this->phone_normalized,
             'email'             => $this->email,
             'address'           => $this->address,
-            'notes'             => $this->notes,
-            'last_seen_at'      => $this->last_seen_at?->toIso8601String(),
+            'notes'                => $this->notes,
+            'customer_id'          => $this->customer_id !== null ? (int) $this->customer_id : null,
+            'customer_linked_at'   => $this->customer_linked_at?->toIso8601String(),
+            'customer_link_source' => $this->customer_link_source,
+            'customer'             => $this->whenLoaded('customer', function () {
+                $customer = $this->customer;
+                if ($customer === null) {
+                    return null;
+                }
+
+                $metrics = $this->resource->getAttribute('customer_order_summary');
+                if (! is_array($metrics) && (bool) $this->resource->getAttribute('include_customer_order_summary')) {
+                    if (app()->bound(CustomerOrderSummaryContract::class)) {
+                        $metrics = app(CustomerOrderSummaryContract::class)->summaryForCustomer((int) $customer->id);
+                    }
+                }
+
+                return [
+                    'id'           => (int) $customer->id,
+                    'name'         => (string) $customer->name,
+                    'phone'        => (string) ($customer->phone ?? ''),
+                    'address'      => $customer->address,
+                    'note'         => $customer->note,
+                    'is_active'    => (bool) $customer->is_active,
+                    'last_order'   => $customer->last_order?->toIso8601String(),
+                    'orders_count' => is_array($metrics) ? (int) ($metrics['orders_count'] ?? 0) : null,
+                    'total_spent'  => is_array($metrics) ? (float) ($metrics['total_spent'] ?? 0) : null,
+                ];
+            }),
+            'last_seen_at'         => $this->last_seen_at?->toIso8601String(),
         ];
     }
 }

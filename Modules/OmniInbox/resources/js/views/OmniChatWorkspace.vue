@@ -24,6 +24,7 @@ import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/Me
 import OmniChatContextSidebar from '../components/chat/OmniChatContextSidebar.vue'
 import OmniChatConversation from '../components/chat/OmniChatConversation.vue'
 import OmniChatThreadList from '../components/chat/OmniChatThreadList.vue'
+import OmniChatLinkCustomerDialog from '../components/dialogs/OmniChatLinkCustomerDialog.vue'
 import OmniChatRoomSettingsDialog from '../components/dialogs/OmniChatRoomSettingsDialog.vue'
 import { useOmniChatWorkspace } from '../composables/useOmniChatWorkspace'
 import {
@@ -77,6 +78,12 @@ const {
   updateConversationAiMode,
   updateTrainingSettings,
   saveCustomerContact,
+  customerLinkDialog,
+  handleSyncCustomer,
+  handleLinkCustomer,
+  handleCreateAndLinkCustomer,
+  handleUnlinkCustomer,
+  handlePushCustomerFields,
   addInternalTask,
   toggleInternalTask,
   deleteInternalTask,
@@ -191,6 +198,7 @@ const {
             :saving-media-key="store.savingInboundMediaKey"
             :sending="store.sending"
             :marking-seen="store.markingSeen"
+            :customer-syncing="store.customerSyncing"
             :ai-insights-refreshing="store.aiInsightsRefreshing"
             :rolling-summary-refreshing="store.rollingSummaryRefreshing"
             :work-checklist-saving="store.workChecklistSaving"
@@ -199,6 +207,7 @@ const {
             @open-room-settings="roomSettingsOpen = true"
             @add-tag="addCustomerTag"
             @save-contact="saveCustomerContact"
+            @sync-customer="handleSyncCustomer"
             @mark-seen="markActiveConversationSeen"
             @refresh-ai-insights="handleRefreshAiInsights"
             @refresh-rolling-summary="handleRefreshRollingSummary"
@@ -237,6 +246,19 @@ const {
       v-model="roomSettingsOpen"
       :conversation="selectedConv"
       @update-training="updateTrainingSettings"
+    />
+
+    <OmniChatLinkCustomerDialog
+      v-model="customerLinkDialog.open"
+      :conversation="selectedConv"
+      :mode="customerLinkDialog.mode"
+      :candidates="customerLinkDialog.candidates"
+      :diffs="customerLinkDialog.diffs"
+      :busy="store.customerSyncing"
+      @link="handleLinkCustomer"
+      @create-and-link="handleCreateAndLinkCustomer"
+      @unlink="handleUnlinkCustomer"
+      @push-fields="handlePushCustomerFields"
     />
   </VLayout>
 </template>

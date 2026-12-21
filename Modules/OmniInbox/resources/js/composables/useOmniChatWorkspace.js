@@ -682,6 +682,13 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   }
 
+  const customerLinkDialog = ref({
+    open: false,
+    mode: 'search',
+    candidates: [],
+    diffs: [],
+  })
+
   /**
    * CHỨC NĂNG: Lưu thông tin CRM liên hệ khách hàng lên backend.
    */
@@ -695,6 +702,122 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       snackbar.success('Đã lưu thông tin khách hàng.')
     } catch (err) {
       snackbar.error(firstErrorMessage(err) || 'Không lưu được thông tin khách hàng.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Xử lý nút `Đồng bộ` khách hàng CRM trên cột thông tin.
+   */
+  async function handleSyncCustomer() {
+    if (!selectedConv.value || store.customerSyncing)
+      return
+
+    try {
+      const res = await store.syncConversationCustomer(selectedConv.value.id)
+      const status = res?.status
+
+      if (status === 'linked') {
+        const customerName = res?.customer?.name || 'khách hàng CRM'
+
+        snackbar.success(`Đã đồng bộ với ${customerName}.`)
+        if (Array.isArray(res?.diffs) && res.diffs.length > 0) {
+          customerLinkDialog.value = {
+            open: true,
+            mode: 'linked',
+            candidates: [],
+            diffs: res.diffs,
+          }
+        }
+
+        return
+      }
+
+      if (status === 'already_linked') {
+        if (Array.isArray(res?.filled_fields) && res.filled_fields.length > 0)
+          snackbar.success('Đã tự bổ sung thông tin còn trống sang khách hàng CRM.')
+
+        customerLinkDialog.value = {
+          open: true,
+          mode: 'linked',
+          candidates: [],
+          diffs: Array.isArray(res?.diffs) ? res.diffs : [],
+        }
+
+        return
+      }
+
+      customerLinkDialog.value = {
+        open: true,
+        mode: status || 'search',
+        candidates: Array.isArray(res?.candidates) ? res.candidates : [],
+        diffs: [],
+      }
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể đồng bộ khách hàng CRM.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Gắn thủ công một khách hàng CRM từ hộp thoại vào hội thoại đang mở.
+   */
+  async function handleLinkCustomer(customerId) {
+    if (!selectedConv.value || !customerId)
+      return
+
+    try {
+      await store.linkConversationCustomer(selectedConv.value.id, customerId)
+      customerLinkDialog.value.open = false
+      snackbar.success('Đã đồng bộ hội thoại với khách hàng CRM.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể liên kết khách hàng CRM.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Tạo khách hàng CRM mới từ hộp thoại và liên kết ngay vào hội thoại.
+   */
+  async function handleCreateAndLinkCustomer(payload) {
+    if (!selectedConv.value)
+      return
+
+    try {
+      await store.createAndLinkConversationCustomer(selectedConv.value.id, payload)
+      customerLinkDialog.value.open = false
+      snackbar.success('Đã tạo khách hàng CRM và liên kết với hội thoại.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể tạo khách hàng CRM mới.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Gỡ liên kết khách hàng CRM khỏi hội thoại đang mở.
+   */
+  async function handleUnlinkCustomer() {
+    if (!selectedConv.value)
+      return
+
+    try {
+      await store.unlinkConversationCustomer(selectedConv.value.id)
+      customerLinkDialog.value.open = false
+      snackbar.success('Đã gỡ liên kết khách hàng CRM.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể gỡ liên kết khách hàng CRM.')
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Cập nhật các trường `phone`/`address` lệch từ box chat sang khách hàng CRM.
+   */
+  async function handlePushCustomerFields(fields) {
+    if (!selectedConv.value || !Array.isArray(fields) || fields.length === 0)
+      return
+
+    try {
+      await store.pushConversationCustomerFields(selectedConv.value.id, fields, true)
+      customerLinkDialog.value.diffs = []
+      snackbar.success('Đã cập nhật thông tin sang khách hàng CRM.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không thể cập nhật thông tin sang CRM.')
     }
   }
 
@@ -1134,6 +1257,12 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     updateConversationAiMode,
     updateTrainingSettings,
     saveCustomerContact,
+    customerLinkDialog,
+    handleSyncCustomer,
+    handleLinkCustomer,
+    handleCreateAndLinkCustomer,
+    handleUnlinkCustomer,
+    handlePushCustomerFields,
     addInternalTask,
     toggleInternalTask,
     deleteInternalTask,

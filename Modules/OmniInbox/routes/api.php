@@ -6,6 +6,7 @@ use Modules\OmniInbox\Http\Controllers\ChannelOAuthController;
 use Modules\OmniInbox\Http\Controllers\ChannelQrSessionController;
 use Modules\OmniInbox\Http\Controllers\ConversationChecklistController;
 use Modules\OmniInbox\Http\Controllers\ConversationController;
+use Modules\OmniInbox\Http\Controllers\ConversationCustomerController;
 use Modules\OmniInbox\Http\Controllers\ConversationMediaController;
 use Modules\OmniInbox\Http\Controllers\ConversationMessageController;
 use Modules\OmniInbox\Http\Controllers\InboxChannelController;
@@ -74,6 +75,18 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
     Route::post('conversations/{conversation}/mark-seen', [ConversationController::class, 'markSeen'])
         ->name('conversations.mark-seen');
     Route::patch('conversations/{conversation}', [ConversationController::class, 'update'])->name('conversations.update');
+    Route::post('conversations/{conversation}/customer/sync', [ConversationCustomerController::class, 'sync'])
+        ->name('conversations.customer.sync');
+    Route::get('conversations/{conversation}/customer/candidates', [ConversationCustomerController::class, 'candidates'])
+        ->name('conversations.customer.candidates');
+    Route::post('conversations/{conversation}/customer/link', [ConversationCustomerController::class, 'link'])
+        ->name('conversations.customer.link');
+    Route::post('conversations/{conversation}/customer/create-and-link', [ConversationCustomerController::class, 'createAndLink'])
+        ->name('conversations.customer.create-and-link');
+    Route::delete('conversations/{conversation}/customer/link', [ConversationCustomerController::class, 'unlink'])
+        ->name('conversations.customer.unlink');
+    Route::post('conversations/{conversation}/customer/push-fields', [ConversationCustomerController::class, 'pushFields'])
+        ->name('conversations.customer.push-fields');
     Route::patch('conversations/{conversation}/work-checklist/stages/{stageKey}', [ConversationChecklistController::class, 'updateWorkStage'])
         ->name('conversations.work-checklist.stages.update');
     Route::post('conversations/{conversation}/work-checklist/tasks', [ConversationChecklistController::class, 'addWorkTask'])

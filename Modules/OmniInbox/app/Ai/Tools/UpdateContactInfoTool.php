@@ -13,6 +13,7 @@ use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Services\ContactPhoneNormalizerService;
+use Modules\OmniInbox\Services\InboxCustomerLinkService;
 use Stringable;
 
 /**
@@ -218,7 +219,11 @@ class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContra
         $freshConversation = DB::transaction(static function () use ($contact, $updates, $conversation): InboxConversation {
             $contact->update($updates);
 
-            return $conversation->fresh(['channel', 'contact', 'tags']) ?? $conversation;
+            if (array_key_exists('phone', $updates) && $contact->customer_id === null) {
+                app(InboxCustomerLinkService::class)->autoLinkIfUnique($contact, $conversation);
+            }
+
+            return $conversation->fresh(['channel', 'contact.customer', 'tags']) ?? $conversation;
         });
 
         ConversationUpdated::dispatch($freshConversation, null, 'ai_updated_contact');

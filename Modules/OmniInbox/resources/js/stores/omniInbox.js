@@ -68,6 +68,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const sending = ref(false)
   const analyzingImageKey = ref('')
   const markingSeen = ref(false)
+  const customerSyncing = ref(false)
   const typingByConversation = ref({})
   const typingTimers = new Map()
   const aiGenerating = ref(false)
@@ -1013,6 +1014,91 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   /**
+   * CHỨC NĂNG: Chạy đồng bộ khách hàng CRM cho hội thoại và đồng bộ state local.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object>.
+   */
+  async function syncConversationCustomer(conversationId) {
+    customerSyncing.value = true
+    try {
+      const res = await omniInboxApi.syncConversationCustomer(conversationId)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      customerSyncing.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Gắn thủ công khách hàng CRM có sẵn vào hội thoại.
+   * INPUT: conversationId (number), customerId (number). OUTPUT: Promise<Object>.
+   */
+  async function linkConversationCustomer(conversationId, customerId) {
+    customerSyncing.value = true
+    try {
+      const res = await omniInboxApi.linkConversationCustomer(conversationId, customerId)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      customerSyncing.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Tạo khách hàng CRM mới từ box chat rồi liên kết ngay vào hội thoại.
+   * INPUT: conversationId (number), payload (Object). OUTPUT: Promise<Object>.
+   */
+  async function createAndLinkConversationCustomer(conversationId, payload) {
+    customerSyncing.value = true
+    try {
+      const res = await omniInboxApi.createAndLinkConversationCustomer(conversationId, payload)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      customerSyncing.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Gỡ liên kết khách hàng CRM khỏi hội thoại.
+   * INPUT: conversationId (number). OUTPUT: Promise<Object>.
+   */
+  async function unlinkConversationCustomer(conversationId) {
+    customerSyncing.value = true
+    try {
+      const res = await omniInboxApi.unlinkConversationCustomer(conversationId)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      customerSyncing.value = false
+    }
+  }
+
+  /**
+   * CHỨC NĂNG: Cập nhật các trường `phone`/`address` lệch từ box chat sang khách CRM đã liên kết.
+   * INPUT: conversationId (number), fields (Array<string>), overwrite (boolean). OUTPUT: Promise<Object>.
+   */
+  async function pushConversationCustomerFields(conversationId, fields, overwrite = true) {
+    customerSyncing.value = true
+    try {
+      const res = await omniInboxApi.pushConversationCustomerFields(conversationId, fields, overwrite)
+      if (res?.conversation)
+        syncUpdatedConversation(res.conversation)
+
+      return res
+    } finally {
+      customerSyncing.value = false
+    }
+  }
+
+  /**
    * CHỨC NĂNG: Tải danh sách toàn bộ thành viên nhóm chat (chống race condition khi chuyển hội thoại).
    * INPUT: conversationId (number), opts ({ silent?: boolean, signal?: AbortSignal }).
    * OUTPUT: Promise<{ group: Object|null, members: Array, total: number, source: string }>.
@@ -1310,6 +1396,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     sending,
     analyzingImageKey,
     markingSeen,
+    customerSyncing,
     typingByConversation,
     aiGenerating,
     aiInsightsRefreshing,
@@ -1343,6 +1430,11 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     loadOlderMessages,
     markConversationSeen,
     updateConversation,
+    syncConversationCustomer,
+    linkConversationCustomer,
+    createAndLinkConversationCustomer,
+    unlinkConversationCustomer,
+    pushConversationCustomerFields,
     sendMessage,
     retryMessage,
     analyzeMessageImage,

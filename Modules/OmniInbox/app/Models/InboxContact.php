@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Customer\Models\Customer;
 use Modules\OmniInbox\Services\ContactPhoneNormalizerService;
 
 /**
@@ -41,6 +42,9 @@ class InboxContact extends Model
         'address',
         'profile_meta_json',
         'notes',
+        'customer_id',
+        'customer_linked_at',
+        'customer_link_source',
         'last_seen_at',
     ];
 
@@ -67,8 +71,10 @@ class InboxContact extends Model
     protected function casts(): array
     {
         return [
-            'profile_meta_json' => 'array',
-            'last_seen_at'      => 'datetime',
+            'profile_meta_json'  => 'array',
+            'customer_id'        => 'integer',
+            'customer_linked_at' => 'datetime',
+            'last_seen_at'       => 'datetime',
         ];
     }
 
@@ -79,6 +85,15 @@ class InboxContact extends Model
     public function channel(): BelongsTo
     {
         return $this->belongsTo(InboxChannel::class, 'inbox_channel_id');
+    }
+
+    /**
+     * CHỨC NĂNG: Quan hệ tới hồ sơ khách hàng CRM (`customers`) đã liên kết.
+     * INPUT: không. OUTPUT: BelongsTo.
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
     }
 
     /**
