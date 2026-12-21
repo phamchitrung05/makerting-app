@@ -3,8 +3,8 @@
   CHỨC NĂNG FILE: Trang chỉnh sửa hồ sơ Visual Style (Composition Surface).
   =====================================================================
 
-  Đóng vai trò bề mặt ghép nối route `/admin/visual-style/visual-styles/edit/:id`
-  (tên route tự động: `admin-visual-style-visual-styles-edit-id`). Giữ highlight
+  Đóng vai trò bề mặt ghép nối route `/admin/visual-style/edit/:id`
+  (tên route tự động: `admin-visual-style-edit-id`). Giữ highlight
   menu cha `Visual Styles` trên sidebar qua `meta.navActiveLink` và tách phần
   giao diện chỉnh sửa chi tiết sang `views/VisualStyleEdit.vue`.
 
@@ -12,17 +12,17 @@
   - Không có (chỉ khai báo definePage và render VisualStyleEdit).
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route param `id` từ `/admin/visual-style/visual-styles/edit/:id`.
+  - INPUT : Route param `id` từ `/admin/visual-style/edit/:id`.
   - OUTPUT: Render view `VisualStyleEdit` trong layout mặc định `default`.
   =====================================================================
 -->
 <script setup>
-import VisualStyleEdit from '../../../views/VisualStyleEdit.vue'
+import VisualStyleEdit from '../../views/VisualStyleEdit.vue'
 
 definePage({
   meta: {
     layout: 'default',
-    navActiveLink: 'admin-visual-style-visual-styles-list',
+    navActiveLink: 'admin-visual-style-list',
   },
 })
 </script>

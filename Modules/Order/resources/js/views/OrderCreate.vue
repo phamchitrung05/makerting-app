@@ -13,7 +13,7 @@
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Pinia `useOrderStore` (`options`, `saving`).
-  - OUTPUT: Tạo đơn hàng mới qua API và chuyển về route `admin-order-orders-list`.
+  - OUTPUT: Tạo đơn hàng mới qua API và chuyển về route `admin-order-list`.
   =====================================================================
 -->
 <script setup>
@@ -41,7 +41,7 @@ async function handleSubmit(payload) {
     const created = await store.createOrder(payload)
 
     snackbar.success(`Đã tạo đơn hàng ${created.order_code}`)
-    router.push({ name: 'admin-order-orders-list' })
+    router.push({ name: 'admin-order-list' })
   } catch (error) {
     formErrors.value = fieldErrors(error)
     snackbar.error(firstErrorMessage(error))
@@ -53,7 +53,7 @@ function triggerSave() {
 }
 
 function goBack() {
-  router.push({ name: 'admin-order-orders-list' })
+  router.push({ name: 'admin-order-list' })
 }
 
 onMounted(() => {

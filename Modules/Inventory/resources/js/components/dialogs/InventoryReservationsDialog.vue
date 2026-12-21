@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
             >
               <td>
                 <RouterLink
-                  :to="{ name: 'admin-order-orders-edit-id', params: { id: row.order_id } }"
+                  :to="{ name: 'admin-order-edit-id', params: { id: row.order_id } }"
                   class="font-weight-medium text-primary text-decoration-none"
                 >
                   #{{ row.order_code }}
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
                 <IconBtn
                   size="small"
                   color="primary"
-                  :to="{ name: 'admin-order-orders-edit-id', params: { id: row.order_id } }"
+                  :to="{ name: 'admin-order-edit-id', params: { id: row.order_id } }"
                 >
                   <VIcon icon="tabler-external-link" />
                   <VTooltip

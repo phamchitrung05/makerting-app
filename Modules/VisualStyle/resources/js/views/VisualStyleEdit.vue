@@ -11,7 +11,7 @@
   - handleUpdateStyle(): validate và gửi `PUT /styles/:id`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route param `id` (`/admin/visual-style/visual-styles/edit/:id`).
+  - INPUT : Route param `id` (`/admin/visual-style/edit/:id`).
   - OUTPUT: Cập nhật bản ghi `VisualStyle` và quay về danh sách.
   =====================================================================
 -->

@@ -1,30 +1,30 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Trang route chỉnh sửa hồ sơ khách hàng CRM.
+  CHỨC NĂNG FILE: Trang route chỉnh sửa sản phẩm.
   =====================================================================
 
-  Đọc `route.params.id` và truyền sang `CustomerEdit` tại route
-  `/admin/customer/customers/edit/:id` (`admin-customer-customers-edit-id`).
+  Đọc `route.params.id` và truyền sang `ProductEdit` tại route
+  `/admin/product/edit/:id` (`admin-product-edit-id`).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - customerId: computed từ `route.params.id`.
+  - productId: computed từ `route.params.id`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Route param `id`.
-  - OUTPUT: Render `CustomerEdit`.
+  - OUTPUT: Render `ProductEdit`.
   =====================================================================
 -->
 <script setup>
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import CustomerEdit from '../../../views/CustomerEdit.vue'
+import ProductEdit from '../../views/ProductEdit.vue'
 
 definePage({ meta: { layout: 'default' } })
 
 const route = useRoute()
-const customerId = computed(() => route.params.id)
+const productId = computed(() => route.params.id)
 </script>
 
 <template>
-  <CustomerEdit :customer-id="customerId" />
+  <ProductEdit :product-id="productId" />
 </template>

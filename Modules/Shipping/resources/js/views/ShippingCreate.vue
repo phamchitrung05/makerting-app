@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
             variant="tonal"
             color="secondary"
             prepend-icon="tabler-shopping-cart"
-            @click="router.push({ name: 'admin-order-orders-list' })"
+            @click="router.push({ name: 'admin-order-list' })"
           >
             Mở Đơn hàng
           </VBtn>

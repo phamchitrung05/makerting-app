@@ -24,6 +24,6 @@ export default [
   {
     title: 'Khách hàng',
     icon: { icon: 'tabler-users' },
-    to: 'admin-customer-customers-list',
+    to: 'admin-customer-list',
   },
 ]

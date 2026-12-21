@@ -19,6 +19,6 @@ export default [
   {
     title: 'Thanh toán',
     icon: { icon: 'tabler-cash-register' },
-    to: 'admin-payment-payments-list',
+    to: 'admin-payment-list',
   },
 ]

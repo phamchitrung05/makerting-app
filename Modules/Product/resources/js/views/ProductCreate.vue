@@ -41,7 +41,7 @@ async function handleSubmit(payload) {
     const created = await store.createProduct(payload)
 
     snackbar.success('Đã tạo sản phẩm mới')
-    router.push({ name: 'admin-product-products-edit-id', params: { id: created.id } })
+    router.push({ name: 'admin-product-edit-id', params: { id: created.id } })
   } catch (error) {
     formErrors.value = fieldErrors(error)
     snackbar.error(firstErrorMessage(error))
@@ -61,7 +61,7 @@ function triggerSave() {
  * INPUT: không. OUTPUT: void.
  */
 function goBack() {
-  router.push({ name: 'admin-product-products-list' })
+  router.push({ name: 'admin-product-list' })
 }
 
 onMounted(() => {

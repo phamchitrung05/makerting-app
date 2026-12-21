@@ -21,6 +21,6 @@ export default [
   {
     title: 'Visual Styles',
     icon: { icon: 'tabler-photo-spark' },
-    to: 'admin-visual-style-visual-styles-list',
+    to: 'admin-visual-style-list',
   },
 ]

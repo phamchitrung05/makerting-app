@@ -99,7 +99,7 @@ async function submitCreateCustomer() {
     const created = await store.createCustomer(buildApiPayload(avatarMediaId))
 
     snackbar.success('Đã tạo khách hàng mới')
-    router.push({ name: 'admin-customer-customers-edit-id', params: { id: created.id } })
+    router.push({ name: 'admin-customer-edit-id', params: { id: created.id } })
   } catch (error) {
     formErrors.value = fieldErrors(error)
     snackbar.error(firstErrorMessage(error))
@@ -113,7 +113,7 @@ async function submitCreateCustomer() {
  * INPUT: không. OUTPUT: void.
  */
 function goBack() {
-  router.push({ name: 'admin-customer-customers-list' })
+  router.push({ name: 'admin-customer-list' })
 }
 </script>
 

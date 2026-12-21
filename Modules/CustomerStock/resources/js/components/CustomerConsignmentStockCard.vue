@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
           <td>
             <RouterLink
               v-if="stock.order_id"
-              :to="{ name: 'admin-order-orders-edit-id', params: { id: stock.order_id } }"
+              :to="{ name: 'admin-order-edit-id', params: { id: stock.order_id } }"
               class="text-body-2 font-weight-medium text-primary text-decoration-none"
             >
               {{ stock.order_code || `#${stock.order_id}` }}

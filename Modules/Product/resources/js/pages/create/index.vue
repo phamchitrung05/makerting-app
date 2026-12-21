@@ -4,18 +4,18 @@
   =====================================================================
 
   Trang shell ghép nối `ProductCreate` tại route
-  `/admin/product/products/create` (`admin-product-products-create`).
+  `/admin/product/create` (`admin-product-create`).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - Không có (ủy quyền toàn bộ logic cho `ProductCreate`).
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route `/admin/product/products/create`.
+  - INPUT : Route `/admin/product/create`.
   - OUTPUT: Render `ProductCreate`.
   =====================================================================
 -->
 <script setup>
-import ProductCreate from '../../../views/ProductCreate.vue'
+import ProductCreate from '../../views/ProductCreate.vue'
 
 definePage({ meta: { layout: 'default' } })
 </script>

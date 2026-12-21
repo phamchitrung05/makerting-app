@@ -239,7 +239,7 @@ export function useVisualStyleEditor({
    * INPUT: không. OUTPUT: Promise điều hướng router.
    */
   function goBackToList() {
-    return router.push({ name: 'admin-visual-style-visual-styles-list' })
+    return router.push({ name: 'admin-visual-style-list' })
   }
 
   /**

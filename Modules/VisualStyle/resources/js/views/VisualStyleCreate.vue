@@ -10,7 +10,7 @@
   - handleSaveStyle(): validate qua `VisualStyleFormContent`, gửi `store.createStyle`.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route `/admin/visual-style/visual-styles/create`.
+  - INPUT : Route `/admin/visual-style/create`.
   - OUTPUT: Tạo bản ghi `VisualStyle` và quay về danh sách.
   =====================================================================
 -->

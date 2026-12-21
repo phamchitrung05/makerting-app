@@ -23,7 +23,7 @@ export default [
   {
     title: 'Sản phẩm',
     icon: { icon: 'tabler-package' },
-    to: 'admin-product-products-list',
+    to: 'admin-product-list',
   },
   {
     title: 'Dịch vụ',

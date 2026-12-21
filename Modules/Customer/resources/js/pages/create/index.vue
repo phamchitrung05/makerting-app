@@ -4,18 +4,18 @@
   =====================================================================
 
   Trang shell ghép nối `CustomerCreate` tại route
-  `/admin/customer/customers/create` (`admin-customer-customers-create`).
+  `/admin/customer/create` (`admin-customer-create`).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - Không có (ủy quyền toàn bộ logic cho `CustomerCreate`).
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route `/admin/customer/customers/create`.
+  - INPUT : Route `/admin/customer/create`.
   - OUTPUT: Render `CustomerCreate`.
   =====================================================================
 -->
 <script setup>
-import CustomerCreate from '../../../views/CustomerCreate.vue'
+import CustomerCreate from '../../views/CustomerCreate.vue'
 
 definePage({ meta: { layout: 'default' } })
 </script>

@@ -24,6 +24,6 @@ export default [
   {
     title: 'Order',
     icon: { icon: 'tabler-shopping-cart' },
-    to: 'admin-order-orders-list',
+    to: 'admin-order-list',
   },
 ]

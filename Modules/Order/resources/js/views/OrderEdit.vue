@@ -88,7 +88,7 @@ function triggerSave() {
 }
 
 function goBack() {
-  router.push({ name: 'admin-order-orders-list' })
+  router.push({ name: 'admin-order-list' })
 }
 
 function onWorkflowUpdated(updated) {

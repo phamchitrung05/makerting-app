@@ -1,10 +1,10 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Trang route danh sách đơn hàng (`/admin/order/orders/list`).
+  CHỨC NĂNG FILE: Trang route danh sách đơn hàng (`/admin/order/list`).
   =====================================================================
 -->
 <script setup>
-import OrderList from '../../../views/OrderList.vue'
+import OrderList from '../../views/OrderList.vue'
 
 definePage({ meta: { layout: 'default' } })
 </script>

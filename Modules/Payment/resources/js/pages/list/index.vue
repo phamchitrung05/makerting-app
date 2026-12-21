@@ -1,10 +1,10 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Trang route danh sách thanh toán (`/admin/payment/payments/list`).
+  CHỨC NĂNG FILE: Trang route danh sách thanh toán (`/admin/payment/list`).
   =====================================================================
 -->
 <script setup>
-import PaymentList from '../../../views/PaymentList.vue'
+import PaymentList from '../../views/PaymentList.vue'
 
 definePage({ meta: { layout: 'default' } })
 </script>

@@ -332,7 +332,7 @@ function submitPushFields() {
                   variant="tonal"
                   color="primary"
                   prepend-icon="tabler-external-link"
-                  :to="`/customers/edit/${linkedCustomer.id}`"
+                  :to="{ name: 'admin-customer-edit-id', params: { id: linkedCustomer.id } }"
                 >
                   Mở hồ sơ khách
                 </VBtn>

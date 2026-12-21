@@ -160,11 +160,11 @@ function resetFilters() {
 }
 
 function goCreate() {
-  router.push({ name: 'admin-order-orders-create' })
+  router.push({ name: 'admin-order-create' })
 }
 
 function goEdit(item) {
-  router.push({ name: 'admin-order-orders-edit-id', params: { id: item.id } })
+  router.push({ name: 'admin-order-edit-id', params: { id: item.id } })
 }
 
 function isOrderLocked(item) {

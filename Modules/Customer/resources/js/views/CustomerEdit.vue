@@ -99,7 +99,7 @@ function triggerSave() {
  * INPUT: không. OUTPUT: void.
  */
 function goBack() {
-  router.push({ name: 'admin-customer-customers-list' })
+  router.push({ name: 'admin-customer-list' })
 }
 
 watch(

@@ -103,7 +103,7 @@ function triggerSave() {
  * INPUT: không. OUTPUT: void.
  */
 function goBack() {
-  router.push({ name: 'admin-product-products-list' })
+  router.push({ name: 'admin-product-list' })
 }
 
 onMounted(() => {

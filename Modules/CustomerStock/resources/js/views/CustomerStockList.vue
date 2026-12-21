@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
         variant="tonal"
         color="primary"
         prepend-icon="tabler-shopping-cart"
-        :to="{ name: 'admin-order-orders-list' }"
+        :to="{ name: 'admin-order-list' }"
       >
         Quản lý Đơn hàng
       </VBtn>
@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
           <div class="py-2">
             <RouterLink
               v-if="item.order_id"
-              :to="{ name: 'admin-order-orders-edit-id', params: { id: item.order_id } }"
+              :to="{ name: 'admin-order-edit-id', params: { id: item.order_id } }"
               class="text-body-1 font-weight-medium text-primary text-decoration-none"
             >
               {{ item.order_code || `#${item.order_id}` }}
@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
         <template #item.customer_name="{ item }">
           <RouterLink
             v-if="item.customer_id"
-            :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.customer_id } }"
+            :to="{ name: 'admin-customer-edit-id', params: { id: item.customer_id } }"
             class="text-body-1 font-weight-medium text-high-emphasis text-decoration-none"
           >
             {{ item.customer_name || 'Khách lẻ' }}

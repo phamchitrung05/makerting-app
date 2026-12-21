@@ -121,7 +121,7 @@ class VisualStyleDnaLabTaskCenterAdapter extends BaseTaskRunAdapter
      */
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
-        return 'admin-visual-style-visual-styles-list';
+        return 'admin-visual-style-list';
     }
 
     /**

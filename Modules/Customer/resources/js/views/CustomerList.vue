@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
           variant="flat"
           color="primary"
           prepend-icon="tabler-plus"
-          @click="router.push({ name: 'admin-customer-customers-create' })"
+          @click="router.push({ name: 'admin-customer-create' })"
         >
           Thêm khách hàng
         </VBtn>
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
 
             <div class="d-flex flex-column">
               <RouterLink
-                :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.id } }"
+                :to="{ name: 'admin-customer-edit-id', params: { id: item.id } }"
                 class="text-body-1 font-weight-medium text-high-emphasis text-decoration-none"
               >
                 {{ item.name }}
@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
           <div class="d-flex justify-end gap-1">
             <IconBtn
               size="small"
-              :to="{ name: 'admin-customer-customers-edit-id', params: { id: item.id } }"
+              :to="{ name: 'admin-customer-edit-id', params: { id: item.id } }"
               aria-label="Chỉnh sửa khách hàng"
             >
               <VIcon icon="tabler-edit" />

@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
           variant="flat"
           color="primary"
           prepend-icon="tabler-plus"
-          @click="router.push({ name: 'admin-product-products-create' })"
+          @click="router.push({ name: 'admin-product-create' })"
         >
           Thêm sản phẩm
         </VBtn>
@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
             <div class="d-flex flex-column">
               <div class="d-flex align-center gap-2">
                 <RouterLink
-                  :to="{ name: 'admin-product-products-edit-id', params: { id: item.id } }"
+                  :to="{ name: 'admin-product-edit-id', params: { id: item.id } }"
                   class="text-body-1 font-weight-medium text-high-emphasis text-decoration-none"
                 >
                   {{ item.name }}
@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
           <div class="d-flex justify-end gap-1">
             <IconBtn
               size="small"
-              :to="{ name: 'admin-product-products-edit-id', params: { id: item.id } }"
+              :to="{ name: 'admin-product-edit-id', params: { id: item.id } }"
               aria-label="Chỉnh sửa sản phẩm"
             >
               <VIcon icon="tabler-edit" />

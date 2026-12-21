@@ -21,7 +21,7 @@
   resetDeleteAfterLeave(), confirmDelete(), goToCreate(), handleEditStyle().
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
-  - INPUT : Route `/admin/visual-style/visual-styles/list`, state `useVisualStyleStore`.
+  - INPUT : Route `/admin/visual-style/list`, state `useVisualStyleStore`.
   - OUTPUT: Render hoàn chỉnh trang quản lý Visual Styles nối API thật.
   =====================================================================
 -->
@@ -344,7 +344,7 @@ async function confirmDelete() {
  * CHỨC NĂNG: Điều hướng tới trang tạo mới Visual Style.
  */
 function goToCreate() {
-  router.push({ name: 'admin-visual-style-visual-styles-create' })
+  router.push({ name: 'admin-visual-style-create' })
 }
 
 /**
@@ -357,7 +357,7 @@ function handleEditStyle(item) {
 
   previewDialog.value = false
   router.push({
-    name: 'admin-visual-style-visual-styles-edit-id',
+    name: 'admin-visual-style-edit-id',
     params: { id: String(id) },
   })
 }

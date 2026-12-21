@@ -184,7 +184,7 @@ onBeforeUnmount(() => {
           variant="tonal"
           color="primary"
           prepend-icon="tabler-package"
-          :to="{ name: 'admin-product-products-list' }"
+          :to="{ name: 'admin-product-list' }"
         >
           Danh mục Sản phẩm
         </VBtn>
@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
 
             <div class="min-w-0">
               <RouterLink
-                :to="{ name: 'admin-product-products-edit-id', params: { id: item.product_id } }"
+                :to="{ name: 'admin-product-edit-id', params: { id: item.product_id } }"
                 class="text-body-1 font-weight-medium text-high-emphasis text-decoration-none d-block text-truncate inventory-product-title"
               >
                 {{ item.product_name }}

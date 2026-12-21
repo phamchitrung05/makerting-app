@@ -46,7 +46,7 @@ function formatMoney(value) {
           color="primary"
           variant="tonal"
           prepend-icon="tabler-plus"
-          :to="{ name: 'admin-order-orders-create', query: { customer_id: customerId } }"
+          :to="{ name: 'admin-order-create', query: { customer_id: customerId } }"
         >
           Tạo đơn mới
         </VBtn>
@@ -88,7 +88,7 @@ function formatMoney(value) {
         >
           <td>
             <RouterLink
-              :to="{ name: 'admin-order-orders-edit-id', params: { id: order.id } }"
+              :to="{ name: 'admin-order-edit-id', params: { id: order.id } }"
               class="font-weight-semibold text-primary text-decoration-none"
             >
               {{ order.order_code }}
@@ -123,7 +123,7 @@ function formatMoney(value) {
           <td class="text-end">
             <IconBtn
               size="small"
-              :to="{ name: 'admin-order-orders-edit-id', params: { id: order.id } }"
+              :to="{ name: 'admin-order-edit-id', params: { id: order.id } }"
               aria-label="Xem chi tiết đơn hàng"
             >
               <VIcon icon="tabler-eye" />
