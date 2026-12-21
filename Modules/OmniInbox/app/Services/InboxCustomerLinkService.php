@@ -368,11 +368,12 @@ class InboxCustomerLinkService
 
         return DB::transaction(function () use ($contact, $payload, $name, $phoneToSave): array {
             $customer = $this->customerService->create([
-                'name'      => $name,
-                'phone'     => $phoneToSave,
-                'address'   => $payload['address'] ?? $contact->address,
-                'note'      => $payload['note'] ?? $contact->notes,
-                'is_active' => true,
+                'name'       => $name,
+                'brand_name' => $payload['brand_name'] ?? null,
+                'phone'      => $phoneToSave,
+                'address'    => $payload['address'] ?? $contact->address,
+                'note'       => $payload['note'] ?? $contact->notes,
+                'is_active'  => true,
             ]);
 
             $this->attachCustomer($contact, $customer, self::SOURCE_CREATED_FROM_CHAT);
@@ -505,6 +506,7 @@ class InboxCustomerLinkService
         $summary = [
             'id'           => (int) $customer->id,
             'name'         => (string) $customer->name,
+            'brand_name'   => $customer->brand_name,
             'phone'        => (string) ($customer->phone ?? ''),
             'address'      => $customer->address,
             'note'         => $customer->note,

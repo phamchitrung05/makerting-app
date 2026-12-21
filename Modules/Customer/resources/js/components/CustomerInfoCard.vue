@@ -32,12 +32,12 @@ const form = defineModel('form', { type: Object, required: true })
       <VRow>
         <VCol
           cols="12"
-          md="7"
+          md="6"
         >
           <AppTextField
             v-model="form.name"
             label="Tên khách hàng *"
-            placeholder="Nhập tên khách hàng (VD: ZL. Chị Lan - Bình Dương)"
+            placeholder="Nhập tên người liên hệ (VD: Chị Thùy)"
             prepend-inner-icon="tabler-user"
             maxlength="191"
             :rules="[v => !!(v && v.trim()) || 'Vui lòng nhập tên khách hàng']"
@@ -47,7 +47,21 @@ const form = defineModel('form', { type: Object, required: true })
 
         <VCol
           cols="12"
-          md="5"
+          md="6"
+        >
+          <AppTextField
+            v-model="form.brand_name"
+            label="Thương hiệu / Tên quán"
+            placeholder="VD: Ship Coffee"
+            prepend-inner-icon="tabler-building-store"
+            maxlength="191"
+            :error-messages="props.errors.brand_name"
+          />
+        </VCol>
+
+        <VCol
+          cols="12"
+          md="6"
         >
           <AppTextField
             v-model="form.phone"

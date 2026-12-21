@@ -54,6 +54,7 @@ class CustomerTableSchemaProvider implements TableSchemaContract
     {
         return [
             ['key' => 'name', 'title' => 'Khách hàng', 'sortable' => true, 'default_visible' => true, 'locked' => true],
+            ['key' => 'brand_name', 'title' => 'Thương hiệu', 'sortable' => true, 'default_visible' => true, 'locked' => false],
             ['key' => 'phone', 'title' => 'Số điện thoại', 'sortable' => true, 'default_visible' => true, 'locked' => false],
             ['key' => 'address', 'title' => 'Địa chỉ', 'sortable' => false, 'default_visible' => true, 'locked' => false],
             ['key' => 'note', 'title' => 'Ghi chú', 'sortable' => false, 'default_visible' => true, 'locked' => false],

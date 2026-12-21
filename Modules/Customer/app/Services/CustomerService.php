@@ -169,6 +169,10 @@ class CustomerService
             $attributes['name'] = trim((string) ($data['name'] ?? ''));
         }
 
+        if ($isCreate || array_key_exists('brand_name', $data)) {
+            $attributes['brand_name'] = $this->nullableTrim($data['brand_name'] ?? null);
+        }
+
         if ($isCreate || array_key_exists('phone', $data)) {
             $attributes['phone'] = trim((string) ($data['phone'] ?? ''));
         }

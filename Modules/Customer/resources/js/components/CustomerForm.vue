@@ -44,6 +44,7 @@ const { dateFormat, flatpickrDateFormat, ensureSiteDateFormat, formatDate, toIso
 
 const form = reactive({
   name: '',
+  brand_name: '',
   phone: '',
   address: '',
   note: '',
@@ -58,6 +59,7 @@ function hydrateFromInitial(data) {
     return
 
   form.name = data.name || ''
+  form.brand_name = data.brand_name || ''
   form.phone = data.phone || ''
   form.address = data.address || ''
   form.note = data.note || ''
@@ -90,6 +92,7 @@ onMounted(() => {
 function buildPayload(avatarMediaId) {
   return {
     name: form.name.trim(),
+    brand_name: form.brand_name.trim() || null,
     phone: form.phone.trim(),
     address: form.address.trim() || null,
     note: form.note.trim() || null,
@@ -151,12 +154,12 @@ defineExpose({ submit: handleSubmit })
             <VRow>
               <VCol
                 cols="12"
-                md="7"
+                md="6"
               >
                 <AppTextField
                   v-model="form.name"
                   label="Tên khách hàng *"
-                  placeholder="Nhập tên khách hàng (VD: ZL. Chị Lan - Bình Dương)"
+                  placeholder="Nhập tên người liên hệ (VD: Chị Thùy)"
                   maxlength="191"
                   :rules="[v => !!(v && v.trim()) || 'Vui lòng nhập tên khách hàng']"
                   :error-messages="props.errors.name"
@@ -165,7 +168,20 @@ defineExpose({ submit: handleSubmit })
 
               <VCol
                 cols="12"
-                md="5"
+                md="6"
+              >
+                <AppTextField
+                  v-model="form.brand_name"
+                  label="Thương hiệu / Tên quán"
+                  placeholder="VD: Ship Coffee"
+                  maxlength="191"
+                  :error-messages="props.errors.brand_name"
+                />
+              </VCol>
+
+              <VCol
+                cols="12"
+                md="6"
               >
                 <AppTextField
                   v-model="form.phone"

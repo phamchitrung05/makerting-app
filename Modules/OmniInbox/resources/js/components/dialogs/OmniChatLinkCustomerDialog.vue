@@ -64,6 +64,7 @@ const selectedDiffFields = ref([])
 
 const createForm = reactive({
   name: '',
+  brand_name: '',
   phone: '',
   address: '',
   note: '',
@@ -114,6 +115,7 @@ const linkSourceLabel = computed(() => {
 
 function prefillCreateForm() {
   createForm.name = props.conversation?.name || ''
+  createForm.brand_name = ''
   createForm.phone = props.conversation?.rawPhone || ''
   createForm.address = props.conversation?.rawAddress || ''
   createForm.note = props.conversation?.rawNotes || ''
@@ -200,6 +202,7 @@ function submitCreate() {
 
   emit('createAndLink', {
     name: createForm.name.trim(),
+    brand_name: createForm.brand_name.trim() || null,
     phone: createForm.phone.trim() || null,
     address: createForm.address.trim() || null,
     note: createForm.note.trim() || null,
@@ -259,6 +262,15 @@ function submitPushFields() {
                   <span class="text-subtitle-1 font-weight-medium text-high-emphasis">
                     {{ linkedCustomer.name }}
                   </span>
+                  <VChip
+                    v-if="linkedCustomer.brand_name"
+                    size="x-small"
+                    color="info"
+                    variant="tonal"
+                    prepend-icon="tabler-building-store"
+                  >
+                    {{ linkedCustomer.brand_name }}
+                  </VChip>
                 </div>
                 <VChip
                   v-if="linkSourceLabel"
@@ -462,8 +474,13 @@ function submitPushFields() {
                 <AppTextField
                   v-model="createForm.name"
                   label="Tên khách hàng"
-                  placeholder="Nhập tên khách..."
+                  placeholder="Nhập tên người liên hệ (VD: Chị Thùy)..."
                   required
+                />
+                <AppTextField
+                  v-model="createForm.brand_name"
+                  label="Thương hiệu / Tên quán"
+                  placeholder="VD: Ship Coffee"
                 />
                 <AppTextField
                   v-model="createForm.phone"
@@ -545,6 +562,15 @@ function submitPushFields() {
                     <span class="text-subtitle-2 font-weight-medium text-high-emphasis">
                       {{ item.name }}
                     </span>
+                    <VChip
+                      v-if="item.brand_name"
+                      size="x-small"
+                      color="info"
+                      variant="tonal"
+                      prepend-icon="tabler-building-store"
+                    >
+                      {{ item.brand_name }}
+                    </VChip>
                     <VChip
                       v-if="!item.is_active"
                       size="x-small"

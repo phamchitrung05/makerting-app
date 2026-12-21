@@ -50,6 +50,7 @@ class CustomerResource extends JsonResource
         return [
             'id'              => (int) $this->id,
             'name'            => $this->name,
+            'brand_name'      => $this->brand_name,
             'phone'           => (string) ($this->phone ?? ''),
             'address'         => $this->address,
             'note'            => $this->note,

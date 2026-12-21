@@ -280,12 +280,29 @@ class ConversationController extends Controller
             }
 
             if (! empty($data['contact']) && is_array($data['contact']) && $conversation->contact !== null) {
+                $contactData = $data['contact'];
+                $hasBrandName = array_key_exists('brand_name', $contactData);
+                $brandNameValue = $hasBrandName ? $contactData['brand_name'] : null;
+                unset($contactData['brand_name']);
+
                 $previousNormalizedPhone = $conversation->contact->phone_normalized;
-                $conversation->contact->fill($data['contact'])->save();
+                if ($contactData !== []) {
+                    $conversation->contact->fill($contactData)->save();
+                }
 
                 $phoneChanged = $conversation->contact->phone_normalized !== $previousNormalizedPhone;
                 if ($conversation->contact->customer_id === null && ($phoneChanged || $conversation->contact->phone_normalized !== null)) {
                     $this->customerLinks->autoLinkIfUnique($conversation->contact, $conversation);
+                }
+
+                if ($hasBrandName) {
+                    $conversation->contact->loadMissing('customer');
+                    if ($conversation->contact->customer !== null) {
+                        $trimmedBrand = is_string($brandNameValue) ? trim($brandNameValue) : '';
+                        $conversation->contact->customer->update([
+                            'brand_name' => $trimmedBrand === '' ? null : $trimmedBrand,
+                        ]);
+                    }
                 }
             }
 

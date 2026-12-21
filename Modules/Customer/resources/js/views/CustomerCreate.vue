@@ -56,6 +56,7 @@ const isBusy = computed(() => uploadingAvatar.value || store.saving)
 function buildApiPayload(avatarMediaId) {
   return {
     name: String(customerForm.name || '').trim(),
+    brand_name: String(customerForm.brand_name || '').trim() || null,
     phone: String(customerForm.phone || '').trim() || null,
     address: String(customerForm.address || '').trim() || null,
     note: String(customerForm.note || '').trim() || null,

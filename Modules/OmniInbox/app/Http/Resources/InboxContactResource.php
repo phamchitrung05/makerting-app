@@ -63,6 +63,7 @@ class InboxContactResource extends JsonResource
                 return [
                     'id'           => (int) $customer->id,
                     'name'         => (string) $customer->name,
+                    'brand_name'   => $customer->brand_name,
                     'phone'        => (string) ($customer->phone ?? ''),
                     'address'      => $customer->address,
                     'note'         => $customer->note,

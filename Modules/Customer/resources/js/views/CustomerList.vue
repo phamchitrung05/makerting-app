@@ -41,6 +41,7 @@ const { ensureSiteDateFormat, formatDate, formatDateTime } = useSiteDateFormat()
 
 const defaultHeaders = [
   { title: 'Khách hàng', key: 'name', locked: true, default_visible: true },
+  { title: 'Thương hiệu', key: 'brand_name', default_visible: true },
   { title: 'Số điện thoại', key: 'phone', default_visible: true },
   { title: 'Địa chỉ', key: 'address', sortable: false, default_visible: true },
   { title: 'Ghi chú', key: 'note', sortable: false, default_visible: true },
@@ -358,6 +359,21 @@ onBeforeUnmount(() => {
               </span>
             </div>
           </div>
+        </template>
+
+        <template #item.brand_name="{ item }">
+          <span
+            v-if="item.brand_name"
+            class="text-body-2 font-weight-medium text-high-emphasis"
+          >
+            {{ item.brand_name }}
+          </span>
+          <span
+            v-else
+            class="text-body-2 text-disabled"
+          >
+            —
+          </span>
         </template>
 
         <template #item.phone="{ item }">

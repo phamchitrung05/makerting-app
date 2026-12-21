@@ -107,6 +107,7 @@ class CustomerApiTest extends TestCase
 
         $expected = [
             'address',
+            'brand_name',
             'created_at',
             'id',
             'is_active',
@@ -126,12 +127,21 @@ class CustomerApiTest extends TestCase
 
         $res = $this->postJson('/api/v1/admin/customer/customers', [
             'name'       => 'ZL. Chị Lan - Bình Dương',
+            'brand_name' => 'Ship Coffee',
             'phone'      => '036.803.4219',
             'address'    => 'Thủ Dầu Một, Bình Dương',
             'note'       => 'Khách mua sỉ thường xuyên',
             'is_active'  => true,
             'last_order' => '2026-12-01 14:30:00',
         ], $this->token($admin));
+
+        $res->assertCreated()
+            ->assertJsonPath('data.brand_name', 'Ship Coffee');
+
+        $this->getJson('/api/v1/admin/customer/customers?search=Ship+Coffee', $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.itemsLength', 1)
+            ->assertJsonPath('data.items.0.brand_name', 'Ship Coffee');
 
         $res->assertCreated()
             ->assertJsonPath('success', true)

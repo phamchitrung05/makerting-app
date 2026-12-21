@@ -29,6 +29,7 @@ export const CUSTOMER_STATUS_OPTIONS = [
 export function createDefaultCustomerForm() {
   return {
     name: '',
+    brand_name: '',
     phone: '',
     address: '',
     note: '',

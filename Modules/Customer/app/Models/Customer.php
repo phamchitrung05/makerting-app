@@ -52,6 +52,7 @@ class Customer extends Model
 
     protected $fillable = [
         'name',
+        'brand_name',
         'phone',
         'address',
         'note',
@@ -110,6 +111,7 @@ class Customer extends Model
         return $query->where(function (Builder $sub) use ($keyword) {
             $like = '%' . $keyword . '%';
             $sub->where('name', 'like', $like)
+                ->orWhere('brand_name', 'like', $like)
                 ->orWhere('phone', 'like', $like)
                 ->orWhere('address', 'like', $like)
                 ->orWhere('note', 'like', $like);

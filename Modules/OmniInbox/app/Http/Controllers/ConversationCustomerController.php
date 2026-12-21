@@ -126,6 +126,7 @@ class ConversationCustomerController extends Controller
 
         $validated = $request->validate([
             'name'                  => ['required', 'string', 'max:255'],
+            'brand_name'            => ['nullable', 'string', 'max:191'],
             'phone'                 => ['nullable', 'string', 'max:32'],
             'address'               => ['nullable', 'string', 'max:1000'],
             'note'                  => ['nullable', 'string', 'max:2000'],

@@ -61,6 +61,7 @@ class UpdateConversationRequest extends FormRequest
             'mark_read'             => ['sometimes', 'boolean'],
             'contact'               => ['sometimes', 'array'],
             'contact.display_name'  => ['sometimes', 'nullable', 'string', 'max:160'],
+            'contact.brand_name'    => ['sometimes', 'nullable', 'string', 'max:191'],
             'contact.phone'         => ['sometimes', 'nullable', 'string', 'max:32'],
             'contact.email'         => ['sometimes', 'nullable', 'email', 'max:160'],
             'contact.address'       => ['sometimes', 'nullable', 'string', 'max:500'],

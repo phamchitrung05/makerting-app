@@ -39,6 +39,7 @@ class CustomerController extends Controller
     private const SORTABLE_COLUMNS = [
         'id',
         'name',
+        'brand_name',
         'phone',
         'is_active',
         'orders_count',

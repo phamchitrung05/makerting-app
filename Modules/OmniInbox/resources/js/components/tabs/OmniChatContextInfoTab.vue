@@ -121,8 +121,8 @@ const addingTag = ref(false)
 const newTagText = ref('')
 
 const contactDraft = reactive({
+  brand_name: '',
   phone: '',
-  email: '',
   address: '',
   notes: '',
 })
@@ -132,8 +132,8 @@ const contactDraft = reactive({
  */
 function toggleContactEdit() {
   if (!editingContact.value && props.conversation) {
+    contactDraft.brand_name = props.conversation.crmCustomer?.brand_name || ''
     contactDraft.phone = props.conversation.rawPhone || ''
-    contactDraft.email = props.conversation.rawEmail || ''
     contactDraft.address = props.conversation.rawAddress || ''
     contactDraft.notes = props.conversation.rawNotes || ''
   }
@@ -144,12 +144,16 @@ function toggleContactEdit() {
  * CHỨC NĂNG: Gửi thông tin liên hệ đã chỉnh sửa lên cha để lưu API.
  */
 function submitContactEdit() {
-  emit('saveContact', {
+  const payload = {
     phone: contactDraft.phone.trim() || null,
-    email: contactDraft.email.trim() || null,
     address: contactDraft.address.trim() || null,
     notes: contactDraft.notes.trim() || null,
-  })
+  }
+
+  if (props.conversation?.crmCustomer)
+    payload.brand_name = contactDraft.brand_name.trim() || null
+
+  emit('saveContact', payload)
   editingContact.value = false
 }
 
@@ -351,14 +355,16 @@ defineExpose({
           @submit.prevent="submitContactEdit"
         >
           <AppTextField
+            v-model="contactDraft.brand_name"
+            label="Thương hiệu / Tên quán"
+            :placeholder="conversation.crmCustomer ? 'VD: Ship Coffee' : 'Đồng bộ CRM để sửa thương hiệu'"
+            :disabled="!conversation.crmCustomer"
+            maxlength="191"
+          />
+          <AppTextField
             v-model="contactDraft.phone"
             label="Số điện thoại"
             placeholder="09xx..."
-          />
-          <AppTextField
-            v-model="contactDraft.email"
-            label="Email"
-            placeholder="khachhang@..."
           />
           <AppTextField
             v-model="contactDraft.address"
@@ -395,17 +401,19 @@ defineExpose({
         >
           <div class="d-flex align-center gap-2">
             <VIcon
+              icon="tabler-building-store"
+              size="16"
+            />
+            <span class="text-high-emphasis">
+              {{ conversation.crmCustomer?.brand_name || 'Chưa cập nhật' }}
+            </span>
+          </div>
+          <div class="d-flex align-center gap-2">
+            <VIcon
               icon="tabler-phone"
               size="16"
             />
             <span class="text-high-emphasis">{{ conversation.phone }}</span>
-          </div>
-          <div class="d-flex align-center gap-2">
-            <VIcon
-              icon="tabler-mail"
-              size="16"
-            />
-            <span class="text-high-emphasis">{{ conversation.email }}</span>
           </div>
           <div class="d-flex align-center gap-2">
             <VIcon

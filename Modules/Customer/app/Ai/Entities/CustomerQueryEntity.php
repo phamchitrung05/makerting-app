@@ -56,7 +56,7 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
     /** CHỨC NĂNG: Trả mô tả ngắn phạm vi tra cứu hồ sơ khách hàng. INPUT: không. OUTPUT: string. */
     public function description(): string
     {
-        return 'Tra cứu hồ sơ khách hàng theo tên, số điện thoại, địa chỉ, ghi chú và thời điểm đặt đơn gần nhất.';
+        return 'Tra cứu hồ sơ khách hàng theo tên, thương hiệu/tên quán, số điện thoại, địa chỉ, ghi chú và thời điểm đặt đơn gần nhất.';
     }
 
     /** CHỨC NĂNG: Trả quyền Spatie bắt buộc (`customer.view`). INPUT: không. OUTPUT: ?string. */
@@ -75,7 +75,8 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
     {
         return [
             'id'         => 'ID khách hàng',
-            'name'       => 'Tên khách hàng / Công ty',
+            'name'       => 'Tên khách hàng / Người liên hệ',
+            'brand_name' => 'Thương hiệu / Tên quán',
             'phone'      => 'Số điện thoại liên hệ',
             'address'    => 'Địa chỉ giao nhận mặc định',
             'note'       => 'Ghi chú hồ sơ khách hàng',
@@ -97,6 +98,7 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
         return [
             'id',
             'name',
+            'brand_name',
             'phone',
             'address',
             'is_active',
@@ -139,7 +141,7 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
      */
     public function allowedSorts(): array
     {
-        return ['id', 'name', 'last_order', 'created_at'];
+        return ['id', 'name', 'brand_name', 'last_order', 'created_at'];
     }
 
     /** @return list<string> */
@@ -167,6 +169,7 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
 
         $defs['id']           = array_merge($defs['id'], ['type' => 'integer', 'filter_ops' => ['eq', 'in'], 'sortable' => true]);
         $defs['name']         = array_merge($defs['name'], ['sortable' => true]);
+        $defs['brand_name']   = array_merge($defs['brand_name'], ['nullable' => true, 'sortable' => true]);
         $defs['phone']        = array_merge($defs['phone'], ['filter_ops' => ['eq']]);
         $defs['is_active']    = array_merge($defs['is_active'], ['type' => 'boolean', 'filter_ops' => ['eq'], 'groupable' => true]);
         $defs['orders_count'] = array_merge($defs['orders_count'], ['type' => 'integer']);
@@ -375,6 +378,7 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
         $all = [
             'id'           => (int) $customer->id,
             'name'         => $customer->name,
+            'brand_name'   => $customer->brand_name,
             'phone'        => $customer->phone,
             'address'      => $customer->address,
             'note'         => $customer->note,
