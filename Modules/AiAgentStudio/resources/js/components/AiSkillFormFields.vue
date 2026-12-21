@@ -21,6 +21,8 @@
 <script setup>
 import { computed, shallowRef, watch } from 'vue'
 import { useAiAgentsStore } from '../stores/aiAgents'
+import { summarizeDependencies } from '../utils/aiSkillMeta'
+import AiSkillDependenciesEditor from './AiSkillDependenciesEditor.vue'
 import AiSkillFilesEditor from './AiSkillFilesEditor.vue'
 
 const props = defineProps({
@@ -36,6 +38,9 @@ defineOptions({ name: 'AiSkillFormFields' })
 
 const agentStore = useAiAgentsStore()
 const codeManuallyEdited = shallowRef(props.isEdit)
+const activeContentTab = shallowRef('instructions')
+
+const dependencyCount = computed(() => summarizeDependencies(form.value?.dependencies_json).total)
 
 const scopeItems = computed(() => {
   if (agentStore.moduleScopes.length)
@@ -151,33 +156,63 @@ function handleCodeInput(val) {
       </VCard>
 
       <VCard>
-        <VCardItem>
-          <VCardTitle>Nội dung hướng dẫn (Markdown Instructions)</VCardTitle>
-          <VCardSubtitle>
-            Quy trình, quy tắc và ví dụ chuẩn để AI Agent nạp động khi suy luận
-          </VCardSubtitle>
-          <template #append>
+        <VTabs v-model="activeContentTab">
+          <VTab
+            value="instructions"
+            prepend-icon="tabler-file-text"
+          >
+            Nội dung hướng dẫn
             <VChip
-              size="small"
+              size="x-small"
               color="primary"
               variant="tonal"
-              label
+              class="ms-2"
             >
-              {{ instructionLength.toLocaleString('vi-VN') }} ký tự
+              {{ instructionLength.toLocaleString('vi-VN') }}
             </VChip>
-          </template>
-        </VCardItem>
+          </VTab>
+          <VTab
+            value="dependencies"
+            prepend-icon="tabler-tool"
+          >
+            Công cụ &amp; Dữ liệu cần dùng
+            <VChip
+              v-if="dependencyCount > 0"
+              size="x-small"
+              color="primary"
+              variant="tonal"
+              class="ms-2"
+            >
+              {{ dependencyCount }}
+            </VChip>
+          </VTab>
+        </VTabs>
 
         <VDivider />
 
         <VCardText>
-          <AppTextarea
-            v-model="form.instructions"
-            placeholder="# Quy trình thực hiện&#10;- Bước 1: ...&#10;- Bước 2: ..."
-            rows="14"
-            auto-grow
-            :disabled="props.disabled"
-          />
+          <VWindow v-model="activeContentTab">
+            <VWindowItem value="instructions">
+              <div class="text-body-2 text-medium-emphasis mb-3">
+                Viết quy trình, quy tắc và ví dụ chuẩn (Markdown) để AI Agent nạp động khi suy luận.
+              </div>
+              <AppTextarea
+                v-model="form.instructions"
+                placeholder="# Quy trình thực hiện&#10;- Bước 1: ...&#10;- Bước 2: ..."
+                rows="14"
+                auto-grow
+                :disabled="props.disabled"
+              />
+            </VWindowItem>
+
+            <VWindowItem value="dependencies">
+              <AiSkillDependenciesEditor
+                v-model="form.dependencies_json"
+                :skill-code="String(form.code || '')"
+                :disabled="props.disabled"
+              />
+            </VWindowItem>
+          </VWindow>
         </VCardText>
       </VCard>
 

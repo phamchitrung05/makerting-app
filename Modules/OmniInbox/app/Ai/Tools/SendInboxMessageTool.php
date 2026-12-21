@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
@@ -38,7 +39,7 @@ use Throwable;
  * - Chặn gửi trên kênh không ở trạng thái `active`.
  * - Chống gửi trùng cùng 1 nội dung trong vòng 60 giây.
  */
-class SendInboxMessageTool implements StudioToolContract
+class SendInboxMessageTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'omni_inbox.send_message';
 
@@ -69,6 +70,18 @@ class SendInboxMessageTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'omni_inbox.manage';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool tích hợp kênh ngoài (`integration`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_INTEGRATION;
+    }
+
+    /** CHỨC NĂNG: Mức tác động gửi ra bên ngoài (`external`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_EXTERNAL;
     }
 
     public function toSdkTool(AgentExecutionContextContract $context): Tool

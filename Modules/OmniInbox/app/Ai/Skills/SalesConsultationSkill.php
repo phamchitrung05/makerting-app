@@ -2,7 +2,9 @@
 
 namespace Modules\OmniInbox\Ai\Skills;
 
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\StudioSkillContract;
+use Modules\Core\DTOs\SkillDependencySetDto;
 
 /**
  * =====================================================================
@@ -28,7 +30,7 @@ use Modules\Core\Contracts\StudioSkillContract;
  * - OUTPUT: Metadata và hướng dẫn Markdown chuẩn `StudioSkillContract`.
  * =====================================================================
  */
-class SalesConsultationSkill implements StudioSkillContract
+class SalesConsultationSkill implements StudioSkillContract, HasSkillDependenciesContract
 {
     public const CODE = 'omni_inbox.sales_consultation';
 
@@ -106,7 +108,7 @@ class SalesConsultationSkill implements StudioSkillContract
 
 ## 5. Trung thực, Tra cứu Tồn Ký gửi / Vận đơn & Chuyển giao đúng lúc
 - Khi khách hỏi **số lượng hàng đặt in sẵn gửi tại xưởng còn bao nhiêu**, **tình trạng các đợt giao hàng / mã vận đơn**, hoặc **tiền đặt cọc / thanh toán từng đợt**: gọi tool `studio.query_data` với `entity` tương ứng (`customer_stock`, `shipping`, `payment`, `order`) lọc theo ID/SĐT khách hàng hoặc mã đơn để báo đúng số liệu thực tế.
-- **Không tự bịa** giá cố định, tồn kho hoặc cam kết giao hàng nếu thông tin chưa có trong ngữ cảnh hoặc tool Q&A (`omni_inbox.search_approved_qa`).
+- **Không tự bịa** giá cố định, tồn kho hoặc cam kết giao hàng nếu thông tin chưa có trong ngữ cảnh hoặc kho tri thức đã duyệt (`studio.search_knowledge`).
 - Khi gặp khách **khiếu nại**, **yêu cầu gặp nhân viên**, hỏi **báo giá chiết khấu lớn đặc biệt** hoặc câu hỏi ngoài phạm vi được cung cấp: gọi ngay tool `omni_inbox.escalate_to_staff` và nhắn khách chờ nhân viên hỗ trợ trong giây lát.
 
 ## 6. Ví dụ đối chiếu Sai / Đúng (Nạp khi cần)
@@ -136,5 +138,31 @@ MARKDOWN;
         }
 
         return $files;
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo phụ thuộc Tool bắt buộc, tùy chọn, nhánh điều kiện và Resource (`SK04–SK06`).
+     * INPUT: không. OUTPUT: SkillDependencySetDto.
+     */
+    public function dependencies(): SkillDependencySetDto
+    {
+        return new SkillDependencySetDto(
+            requiredTools: [
+                'omni_inbox.update_contact_info',
+                'omni_inbox.escalate_to_staff',
+            ],
+            optionalTools: [
+                'studio.query_data',
+                'studio.search_knowledge',
+                'omni_inbox.reply_quote',
+            ],
+            conditionalTools: [
+                ['tool' => 'media.generate_image', 'when' => 'auto_generate_image_enabled'],
+            ],
+            resources: [
+                ['resource' => 'product', 'operation' => 'query', 'required' => false],
+                ['resource' => 'order', 'operation' => 'query', 'required' => false],
+            ],
+        );
     }
 }

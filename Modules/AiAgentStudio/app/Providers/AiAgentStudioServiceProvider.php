@@ -4,8 +4,11 @@ namespace Modules\AiAgentStudio\Providers;
 
 use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Ai\Skills\CentralAssistantSkill;
+use Modules\AiAgentStudio\Ai\Tools\AggregateDataTool;
 use Modules\AiAgentStudio\Ai\Tools\DelegateToAgentTool;
+use Modules\AiAgentStudio\Ai\Tools\DescribeResourceTool;
 use Modules\AiAgentStudio\Ai\Tools\ExecutiveSummaryTool;
+use Modules\AiAgentStudio\Ai\Tools\ListResourcesTool;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
@@ -31,10 +34,22 @@ use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\AiAgentStudio\Services\AiAgentLifecycleService;
 use Modules\AiAgentStudio\Services\Delegation\AgentDelegationExecutor;
 use Modules\AiAgentStudio\Services\Delegation\AgentDelegationPolicy;
+use Modules\AiAgentStudio\Services\GenericTools\AggregateExecutor;
+use Modules\AiAgentStudio\Services\GenericTools\CursorCodec;
+use Modules\AiAgentStudio\Services\GenericTools\DateRangeResolver;
+use Modules\AiAgentStudio\Services\GenericTools\FilterValidator;
+use Modules\AiAgentStudio\Services\GenericTools\GenericToolConfig;
+use Modules\AiAgentStudio\Services\GenericTools\ResourceCatalogService;
+use Modules\AiAgentStudio\Services\GenericTools\TypedQueryExecutor;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgePayloadHydrator;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
 use Modules\AiAgentStudio\Services\Query\StudioDataQueryExecutor;
 use Modules\AiAgentStudio\Services\Report\ExecutiveSummaryExecutor;
+use Modules\AiAgentStudio\Services\Skills\SkillDependencyValidator;
+use Modules\AiAgentStudio\Services\Skills\SkillImpactAnalyzer;
+use Modules\AiAgentStudio\Services\Skills\SkillReadinessResolver;
+use Modules\AiAgentStudio\Services\Skills\SkillRuntimeLoader;
+use Modules\AiAgentStudio\Services\Skills\SkillVersionService;
 use Modules\AiAgentStudio\Services\StudioKnowledgeRepository;
 use Modules\AiAgentStudio\Services\StudioPiiAnonymizer;
 use Modules\Core\Contracts\AgentDispatchRegistryContract;
@@ -115,6 +130,16 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             $this->mergeConfigFrom($delegatableConfigPath, 'aiagentstudio.delegatable_agents');
         }
 
+        $genericToolsConfigPath = module_path($this->name, 'config/generic_tools.php');
+        if (is_file($genericToolsConfigPath)) {
+            $this->mergeConfigFrom($genericToolsConfigPath, 'aiagentstudio.generic_tools');
+        }
+
+        $skillsConfigPath = module_path($this->name, 'config/skills.php');
+        if (is_file($skillsConfigPath)) {
+            $this->mergeConfigFrom($skillsConfigPath, 'aiagentstudio.skills');
+        }
+
         $this->app->singleton(AgentDispatchRegistry::class, fn () => new AgentDispatchRegistry());
         $this->app->alias(AgentDispatchRegistry::class, AgentDispatchRegistryContract::class);
         $this->app->singleton(AgentDelegationPolicy::class, fn () => new AgentDelegationPolicy());
@@ -132,10 +157,45 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
         $this->app->singleton(QueryableEntityRegistry::class, fn () => new QueryableEntityRegistry());
         $this->app->alias(QueryableEntityRegistry::class, QueryableEntityRegistryContract::class);
 
+        $this->app->singleton(GenericToolConfig::class, fn () => new GenericToolConfig());
+        $this->app->singleton(DateRangeResolver::class, fn () => new DateRangeResolver());
+        $this->app->singleton(CursorCodec::class, fn () => new CursorCodec());
+        $this->app->singleton(
+            FilterValidator::class,
+            fn ($app) => new FilterValidator(
+                $app->make(GenericToolConfig::class),
+                $app->make(DateRangeResolver::class),
+            )
+        );
+        $this->app->singleton(
+            ResourceCatalogService::class,
+            fn ($app) => new ResourceCatalogService(
+                $app->make(QueryableEntityRegistryContract::class),
+                $app->make(GenericToolConfig::class),
+            )
+        );
+        $this->app->singleton(
+            TypedQueryExecutor::class,
+            fn ($app) => new TypedQueryExecutor(
+                $app->make(FilterValidator::class),
+                $app->make(CursorCodec::class),
+                $app->make(GenericToolConfig::class),
+            )
+        );
+        $this->app->singleton(
+            AggregateExecutor::class,
+            fn ($app) => new AggregateExecutor(
+                $app->make(QueryableEntityRegistryContract::class),
+                $app->make(FilterValidator::class),
+                $app->make(GenericToolConfig::class),
+            )
+        );
+
         $this->app->singleton(
             StudioDataQueryExecutor::class,
             fn ($app) => new StudioDataQueryExecutor(
                 $app->make(QueryableEntityRegistryContract::class),
+                $app->make(TypedQueryExecutor::class),
             )
         );
 
@@ -157,9 +217,43 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             AgentPresetSyncService::class,
             fn ($app) => new AgentPresetSyncService($app->make(AgentPresetRegistry::class))
         );
+        $this->app->singleton(SkillVersionService::class, fn () => new SkillVersionService());
         $this->app->singleton(
             AgentSkillSyncService::class,
-            fn ($app) => new AgentSkillSyncService($app->make(AgentSkillRegistryContract::class))
+            fn ($app) => new AgentSkillSyncService(
+                $app->make(AgentSkillRegistryContract::class),
+                $app->make(SkillVersionService::class),
+            )
+        );
+        $this->app->singleton(
+            SkillDependencyValidator::class,
+            fn ($app) => new SkillDependencyValidator(
+                $app->make(AgentToolRegistryContract::class),
+                $app->make(QueryableEntityRegistryContract::class),
+                $app->make(AgentSkillRegistryContract::class),
+            )
+        );
+        $this->app->singleton(
+            SkillReadinessResolver::class,
+            fn ($app) => new SkillReadinessResolver(
+                $app->make(AgentToolRegistryContract::class),
+                $app->make(QueryableEntityRegistryContract::class),
+                $app->make(SkillDependencyValidator::class),
+                $app->make(AgentSkillRegistryContract::class),
+            )
+        );
+        $this->app->singleton(
+            SkillImpactAnalyzer::class,
+            fn ($app) => new SkillImpactAnalyzer(
+                $app->make(SkillReadinessResolver::class),
+            )
+        );
+        $this->app->singleton(
+            SkillRuntimeLoader::class,
+            fn ($app) => new SkillRuntimeLoader(
+                $app->make(SkillReadinessResolver::class),
+                $app->make(AgentSkillRegistryContract::class),
+            )
         );
 
         $this->app->singleton(StudioPiiAnonymizer::class, fn () => new StudioPiiAnonymizer());
@@ -191,6 +285,7 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
                 $app->make(AgentSkillRegistryContract::class),
                 $app->make(StudioKnowledgeRepositoryContract::class),
                 $app->make(QueryableEntityRegistryContract::class),
+                $app->make(SkillRuntimeLoader::class),
             )
         );
 
@@ -239,6 +334,21 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             $toolRegistry->register(new QuerySystemDataTool(
                 $this->app->bound(StudioDataQueryExecutor::class)
                     ? $this->app->make(StudioDataQueryExecutor::class)
+                    : null
+            ));
+            $toolRegistry->register(new ListResourcesTool(
+                $this->app->bound(ResourceCatalogService::class)
+                    ? $this->app->make(ResourceCatalogService::class)
+                    : null
+            ));
+            $toolRegistry->register(new DescribeResourceTool(
+                $this->app->bound(ResourceCatalogService::class)
+                    ? $this->app->make(ResourceCatalogService::class)
+                    : null
+            ));
+            $toolRegistry->register(new AggregateDataTool(
+                $this->app->bound(AggregateExecutor::class)
+                    ? $this->app->make(AggregateExecutor::class)
                     : null
             ));
             $toolRegistry->register(new ExecutiveSummaryTool(

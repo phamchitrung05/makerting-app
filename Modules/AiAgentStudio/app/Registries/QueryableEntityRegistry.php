@@ -2,8 +2,11 @@
 
 namespace Modules\AiAgentStudio\Registries;
 
+use InvalidArgumentException;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
+use Modules\Core\Contracts\SupportsAggregationContract;
+use Modules\Core\Contracts\SupportsTypedFiltersContract;
 
 /**
  * =====================================================================
@@ -33,14 +36,28 @@ class QueryableEntityRegistry implements QueryableEntityRegistryContract
     protected array $entities = [];
 
     /**
-     * CHỨC NĂNG: Đăng ký (hoặc cập nhật nếu trùng khóa) 1 nguồn dữ liệu đọc vào Registry.
+     * CHỨC NĂNG: Đăng ký 1 nguồn dữ liệu đọc vào Registry (an toàn idempotent khi cùng class; báo lỗi nếu khác class tranh cùng key).
      * INPUT: QueryableEntityContract $entity. OUTPUT: void.
+     * EXCEPTION: InvalidArgumentException nếu 2 class khác nhau cùng đăng ký 1 khóa entity.
      */
     public function register(QueryableEntityContract $entity): void
     {
         $key = $this->normalizeKey($entity->entity());
         if ($key === '') {
             return;
+        }
+
+        if (isset($this->entities[$key])) {
+            $existingClass = $this->entities[$key]::class;
+            $incomingClass = $entity::class;
+
+            if ($existingClass === $incomingClass) {
+                return;
+            }
+
+            throw new InvalidArgumentException(
+                "Xung đột khóa QueryableEntity '{$key}': đã đăng ký bởi '{$existingClass}', không thể ghi đè bằng '{$incomingClass}'."
+            );
         }
 
         $this->entities[$key] = $entity;
@@ -114,18 +131,39 @@ class QueryableEntityRegistry implements QueryableEntityRegistryContract
             return $modCmp !== 0 ? $modCmp : strcmp($a->entity(), $b->entity());
         });
 
-        return array_map(static fn (QueryableEntityContract $entity): array => [
-            'entity'              => strtolower(trim($entity->entity())),
-            'module'              => $entity->module(),
-            'label'               => $entity->label(),
-            'description'         => $entity->description(),
-            'required_permission' => $entity->requiredPermission(),
-            'fields'              => $entity->allowedFields(),
-            'default_fields'      => $entity->defaultFields(),
-            'filters'             => $entity->allowedFilters(),
-            'includes'            => $entity->allowedIncludes(),
-            'sorts'               => $entity->allowedSorts(),
-        ], $targets);
+        return array_map(static function (QueryableEntityContract $entity): array {
+            $supportsTyped = $entity instanceof SupportsTypedFiltersContract;
+            $supportsAggregate = $entity instanceof SupportsAggregationContract;
+            $fieldDefs = $supportsTyped ? $entity->fieldDefinitions() : [];
+            $groupBy = [];
+
+            foreach ($fieldDefs as $fieldKey => $def) {
+                if (! empty($def['groupable'])) {
+                    $groupBy[] = $fieldKey;
+                }
+            }
+
+            return [
+                'entity'              => strtolower(trim($entity->entity())),
+                'module'              => $entity->module(),
+                'label'               => $entity->label(),
+                'description'         => $entity->description(),
+                'required_permission' => $entity->requiredPermission(),
+                'fields'              => $entity->allowedFields(),
+                'default_fields'      => $entity->defaultFields(),
+                'filters'             => $entity->allowedFilters(),
+                'includes'            => $entity->allowedIncludes(),
+                'sorts'               => $entity->allowedSorts(),
+                'supports_typed'      => $supportsTyped,
+                'supports_aggregate'  => $supportsAggregate,
+                'operations'          => $supportsTyped ? array_values(array_unique($entity->supportedOperations())) : ['query'],
+                'field_definitions'   => $fieldDefs,
+                'group_by'            => $groupBy,
+                'max_page_size'       => $supportsTyped
+                    ? min((int) config('aiagentstudio.generic_tools.max_limit', 100), $entity->maxPageSize() ?: (int) config('aiagentstudio.generic_tools.max_limit', 100))
+                    : (int) config('aiagentstudio.generic_tools.legacy_max_limit', 20),
+            ];
+        }, $targets);
     }
 
     /**

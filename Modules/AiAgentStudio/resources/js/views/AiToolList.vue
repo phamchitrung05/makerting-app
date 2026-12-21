@@ -15,6 +15,12 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import AiToolDetailDialog from '../components/dialogs/AiToolDetailDialog.vue'
 import { aiAgentApi } from '../services/aiAgentApi'
 import { useAiAgentsStore } from '../stores/aiAgents'
+import {
+  IMPACT_LEVEL_FILTER_OPTIONS,
+  TOOL_TYPE_FILTER_OPTIONS,
+  getImpactLevelMeta,
+  getToolTypeMeta,
+} from '../utils/aiToolMeta'
 
 const router = useRouter()
 const agentStore = useAiAgentsStore()
@@ -22,6 +28,8 @@ const snackbar = useSnackbar()
 
 const searchQuery = shallowRef('')
 const moduleFilter = shallowRef('')
+const typeFilter = shallowRef('')
+const impactFilter = shallowRef('')
 const permissionFilter = shallowRef('')
 const detailOpen = shallowRef(false)
 const selectedTool = ref(null)
@@ -30,11 +38,12 @@ const loadingBindings = shallowRef(false)
 
 const headers = [
   { title: 'Tên & Mã Tool', key: 'label', sortable: true },
-  { title: 'Module', key: 'module', sortable: true, width: '140px' },
+  { title: 'Loại / Tác động', key: 'tool_type', sortable: true, width: '165px' },
+  { title: 'Module', key: 'module', sortable: true, width: '130px' },
   { title: 'Mô tả chức năng (LLM Schema)', key: 'description', sortable: false },
-  { title: 'Quyền Spatie', key: 'required_permission', sortable: true, width: '170px' },
-  { title: 'Agent đang bật', key: 'used_by', sortable: false, width: '210px' },
-  { title: 'Chi tiết', key: 'actions', sortable: false, align: 'end', width: '90px' },
+  { title: 'Quyền Spatie', key: 'required_permission', sortable: true, width: '160px' },
+  { title: 'Agent đang bật', key: 'used_by', sortable: false, width: '200px' },
+  { title: 'Chi tiết', key: 'actions', sortable: false, align: 'end', width: '80px' },
 ]
 
 const permissionFilterOptions = [
@@ -75,6 +84,12 @@ const filteredTools = computed(() => {
     if (moduleFilter.value && tool.module !== moduleFilter.value)
       return false
 
+    if (typeFilter.value && (tool.tool_type || 'unclassified') !== typeFilter.value)
+      return false
+
+    if (impactFilter.value && (tool.impact_level || 'unknown') !== impactFilter.value)
+      return false
+
     if (permissionFilter.value === 'protected' && !tool.required_permission)
       return false
 
@@ -96,11 +111,18 @@ const kpiSummary = computed(() => {
   const protectedCount = agentStore.tools.filter(t => Boolean(t.required_permission)).length
   const usedCount = agentStore.tools.filter(t => (agentsByToolKey.value[t.key] || []).length > 0).length
 
+  const genericCount = agentStore.tools.filter(t => t.tool_type === 'generic').length
+  const specificCount = agentStore.tools.filter(t => t.tool_type === 'specific').length
+  const integrationCount = agentStore.tools.filter(t => t.tool_type === 'integration').length
+
   return {
     total,
     modulesCount,
     protectedCount,
     usedCount,
+    genericCount,
+    specificCount,
+    integrationCount,
   }
 })
 
@@ -175,6 +197,9 @@ onMounted(() => {
               </div>
               <div class="text-h4 font-weight-semibold mt-1">
                 {{ kpiSummary.total }}
+              </div>
+              <div class="text-caption text-medium-emphasis mt-1">
+                {{ kpiSummary.genericCount }} Generic · {{ kpiSummary.specificCount }} Specific · {{ kpiSummary.integrationCount }} Integration
               </div>
             </div>
             <VAvatar
@@ -276,7 +301,7 @@ onMounted(() => {
         <VRow align="center">
           <VCol
             cols="12"
-            md="5"
+            md="4"
           >
             <AppTextField
               v-model="searchQuery"
@@ -289,7 +314,35 @@ onMounted(() => {
           <VCol
             cols="12"
             sm="6"
-            md="4"
+            md="2"
+          >
+            <AppSelect
+              v-model="typeFilter"
+              :items="TOOL_TYPE_FILTER_OPTIONS"
+              item-title="label"
+              item-value="value"
+              placeholder="Loại Tool"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            sm="6"
+            md="2"
+          >
+            <AppSelect
+              v-model="impactFilter"
+              :items="IMPACT_LEVEL_FILTER_OPTIONS"
+              item-title="label"
+              item-value="value"
+              placeholder="Tác động"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            sm="6"
+            md="2"
           >
             <AppSelect
               v-model="moduleFilter"
@@ -303,7 +356,7 @@ onMounted(() => {
           <VCol
             cols="12"
             sm="6"
-            md="3"
+            md="2"
           >
             <AppSelect
               v-model="permissionFilter"
@@ -336,6 +389,29 @@ onMounted(() => {
             <div class="text-caption text-medium-emphasis">
               <code>{{ item.key }}</code>
             </div>
+          </div>
+        </template>
+
+        <template #item.tool_type="{ item }">
+          <div class="d-flex flex-column gap-1 py-2">
+            <VChip
+              size="x-small"
+              variant="tonal"
+              :color="getToolTypeMeta(item.tool_type).color"
+              :prepend-icon="getToolTypeMeta(item.tool_type).icon"
+              class="align-self-start"
+            >
+              {{ getToolTypeMeta(item.tool_type).label }}
+            </VChip>
+            <VChip
+              size="x-small"
+              variant="outlined"
+              :color="getImpactLevelMeta(item.impact_level).color"
+              :prepend-icon="getImpactLevelMeta(item.impact_level).icon"
+              class="align-self-start"
+            >
+              {{ getImpactLevelMeta(item.impact_level).label }}
+            </VChip>
           </div>
         </template>
 

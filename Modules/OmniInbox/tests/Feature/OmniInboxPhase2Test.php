@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
+use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\AiAgentStudio\Models\AiAgent;
@@ -26,7 +27,6 @@ use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
-use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
 use Modules\OmniInbox\Enums\ChannelAuthType;
@@ -247,7 +247,8 @@ class OmniInboxPhase2Test extends TestCase
         $taskRegistry = app(TaskRunAdapterRegistry::class);
 
         $this->assertNotNull($toolRegistry->get(GetConversationContextTool::KEY));
-        $this->assertNotNull($toolRegistry->get(SearchApprovedQaTool::KEY));
+        $this->assertNotNull($toolRegistry->get(SearchStudioKnowledgeTool::KEY));
+        $this->assertNull($toolRegistry->get('omni_inbox.search_approved_qa'));
         $this->assertNotNull($toolRegistry->get(EscalateToStaffTool::KEY));
         $this->assertNotNull($toolRegistry->get(UpdateContactInfoTool::KEY));
         $this->assertNotNull($skillRegistry->get(SalesConsultationSkill::CODE));
@@ -267,6 +268,8 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertNotNull($agent);
         $this->assertSame(AiAgent::SCOPE_OMNI_INBOX, $agent->module_scope);
         $this->assertContains('studio.query_data', $agent->enabled_tools_json);
+        $this->assertContains(SearchStudioKnowledgeTool::KEY, $agent->enabled_tools_json);
+        $this->assertNotContains('omni_inbox.search_approved_qa', $agent->enabled_tools_json);
         $this->assertContains(GetConversationContextTool::KEY, $agent->enabled_tools_json);
         $this->assertContains(UpdateContactInfoTool::KEY, $agent->enabled_tools_json);
         $this->assertContains('media.generate_image', $agent->enabled_tools_json);
@@ -278,7 +281,7 @@ class OmniInboxPhase2Test extends TestCase
     }
 
     /**
-     * CHỨC NĂNG: Kiểm chứng 3 tools (`GetConversationContextTool`, `SearchApprovedQaTool`, `EscalateToStaffTool`).
+     * CHỨC NĂNG: Kiểm chứng 3 tools (`GetConversationContextTool`, `SearchStudioKnowledgeTool`, `EscalateToStaffTool`).
      * INPUT: không. OUTPUT: void (assertions).
      */
     public function test_tools_read_context_search_won_qa_and_escalate_to_staff(): void
@@ -291,7 +294,7 @@ class OmniInboxPhase2Test extends TestCase
             'name'     => 'Malibu Print FB',
         ]);
 
-        // Won conversation for SearchApprovedQaTool fallback
+        // Hội thoại đã chốt KHÔNG được rò rỉ trực tiếp qua SearchStudioKnowledgeTool khi chưa duyệt vào Kho Tri thức.
         $wonContact = $channel->contacts()->create([
             'platform'         => InboxPlatform::FacebookMessenger->value,
             'external_user_id' => 'PSID_WON',
@@ -344,10 +347,10 @@ class OmniInboxPhase2Test extends TestCase
         $this->assertSame('Anh Minh', $contextJson['conversation']['contact']['display_name']);
         $this->assertCount(1, $contextJson['conversation']['messages']);
 
-        $qaJson = json_decode(app(SearchApprovedQaTool::class)->execute(['query' => 'tem decal'], $ctx), true);
+        $qaJson = json_decode(app(SearchStudioKnowledgeTool::class)->execute(['query' => 'tem decal'], $ctx), true);
         $this->assertTrue($qaJson['ok']);
-        $this->assertCount(1, $qaJson['examples']);
-        $this->assertStringContainsString('250k', $qaJson['examples'][0]['answer']);
+        $this->assertSame(0, $qaJson['count']);
+        $this->assertSame([], $qaJson['items']);
 
         $escJson = json_decode(app(EscalateToStaffTool::class)->execute([
             'reason'   => 'Khách yêu cầu gặp nhân viên chốt đơn sỉ',

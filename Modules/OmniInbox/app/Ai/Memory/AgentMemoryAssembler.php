@@ -218,7 +218,7 @@ class AgentMemoryAssembler
         return "## YÊU CẦU\n"
             . "Hãy tuân thủ toàn bộ quy tắc hành vi ở mục 2 và trả về JSON chuẩn theo schema gồm `should_reply`, `silence_reason`, `reply_text`, `summary`, `stage_updates` và `next_actions`:\n"
             . $silenceLine . "\n"
-            . "- `reply_text`: khi `should_reply = true`, soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời cũ hãy gọi `omni_inbox.search_approved_qa`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
+            . "- `reply_text`: khi `should_reply = true`, soạn **1 câu trả lời trực tiếp, tự nhiên nhất gửi cho khách hàng** ngay sau tin nhắn mới nhất ở trên. Nếu cần kiểm tra thêm mẫu câu trả lời/hướng dẫn đã duyệt hãy gọi `studio.search_knowledge`; nếu ngoài khả năng xử lý hãy gọi `omni_inbox.escalate_to_staff`.\n"
             . "- `summary`: tóm tắt cô đọng 2-4 câu diễn biến mới trong phần `[PHÁT SINH KHI NHÂN VIÊN CHƯA XEM]`.\n"
             . "- `stage_updates`: cập nhật trạng thái hoàn thành 3 chặng bộ sườn.\n"
             . "- `next_actions`: đề xuất 2-3 hành động cụ thể tiếp theo cho nhân viên hoặc AI.";

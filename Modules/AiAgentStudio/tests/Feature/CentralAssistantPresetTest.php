@@ -132,6 +132,9 @@ class CentralAssistantPresetTest extends TestCase
         $this->assertSame([
             ExecutiveSummaryTool::KEY,
             QuerySystemDataTool::KEY,
+            \Modules\AiAgentStudio\Ai\Tools\AggregateDataTool::KEY,
+            \Modules\AiAgentStudio\Ai\Tools\ListResourcesTool::KEY,
+            \Modules\AiAgentStudio\Ai\Tools\DescribeResourceTool::KEY,
             SearchStudioKnowledgeTool::KEY,
             SaveStudioKnowledgeTool::KEY,
             SystemHealthCheckTool::KEY,

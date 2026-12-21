@@ -4,6 +4,7 @@ namespace Modules\AiAgentStudio\Registries;
 
 use InvalidArgumentException;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 
 /**
@@ -35,15 +36,28 @@ class AgentToolRegistry implements AgentToolRegistryContract
     protected array $tools = [];
 
     /**
-     * CHỨC NĂNG: Đăng ký 1 Tool vào kho tổng hợp.
+     * CHỨC NĂNG: Đăng ký 1 Tool vào kho tổng hợp (an toàn idempotent khi cùng class; báo lỗi nếu khác class tranh cùng key).
      * INPUT: StudioToolContract $tool. OUTPUT: void.
-     * EXCEPTION: InvalidArgumentException nếu key rỗng.
+     * EXCEPTION: InvalidArgumentException nếu key rỗng hoặc xung đột giữa 2 class khác nhau.
      */
     public function register(StudioToolContract $tool): void
     {
         $key = trim($tool->key());
         if ($key === '') {
             throw new InvalidArgumentException('Key của StudioTool không được để trống.');
+        }
+
+        if (isset($this->tools[$key])) {
+            $existingClass = $this->tools[$key]::class;
+            $incomingClass = $tool::class;
+
+            if ($existingClass === $incomingClass) {
+                return;
+            }
+
+            throw new InvalidArgumentException(
+                "Xung đột khóa StudioTool '{$key}': đã đăng ký bởi '{$existingClass}', không thể ghi đè bằng '{$incomingClass}'."
+            );
         }
 
         $this->tools[$key] = $tool;
@@ -116,12 +130,22 @@ class AgentToolRegistry implements AgentToolRegistryContract
     {
         $items = [];
         foreach ($this->tools as $tool) {
+            $toolType = 'unclassified';
+            $impactLevel = 'unknown';
+
+            if ($tool instanceof HasToolMetadataContract) {
+                $toolType = $tool->toolType();
+                $impactLevel = $tool->impactLevel();
+            }
+
             $items[] = [
-                'key' => $tool->key(),
-                'module' => $tool->module(),
-                'label' => $tool->label(),
-                'description' => $tool->description(),
+                'key'                 => $tool->key(),
+                'module'              => $tool->module(),
+                'label'               => $tool->label(),
+                'description'         => $tool->description(),
                 'required_permission' => $tool->requiredPermission(),
+                'tool_type'           => $toolType,
+                'impact_level'        => $impactLevel,
             ];
         }
 

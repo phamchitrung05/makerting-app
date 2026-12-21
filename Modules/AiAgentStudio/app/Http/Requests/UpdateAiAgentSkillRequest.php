@@ -7,6 +7,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentSkill;
+use Modules\AiAgentStudio\Rules\ValidSkillDependenciesRule;
 use Modules\AiAgentStudio\Rules\ValidSkillFilesRule;
 
 /**
@@ -46,6 +47,7 @@ class UpdateAiAgentSkillRequest extends FormRequest
             'instructions' => ['sometimes', 'required', 'string', 'max:100000'],
             'files_json' => ['sometimes', 'nullable', 'array', new ValidSkillFilesRule],
             'files_json.*' => ['string'],
+            'dependencies_json' => ['sometimes', 'nullable', 'array', new ValidSkillDependenciesRule],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

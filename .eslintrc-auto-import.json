@@ -534,6 +534,24 @@
     "getUtf8ByteLength": true,
     "isValidSkillFilePath": true,
     "nextSkillFileUid": true,
-    "sanitizeImportFileName": true
+    "sanitizeImportFileName": true,
+    "IMPACT_LEVEL_FILTER_OPTIONS": true,
+    "IMPACT_LEVEL_META": true,
+    "TOOL_TYPE_FILTER_OPTIONS": true,
+    "TOOL_TYPE_META": true,
+    "getImpactLevelMeta": true,
+    "getToolTypeMeta": true,
+    "DEFAULT_ALLOWED_CONDITIONS": true,
+    "MAPPING_MODE_META": true,
+    "READINESS_STATUS_META": true,
+    "RESOURCE_OPERATION_OPTIONS": true,
+    "detectMappingMode": true,
+    "emptyDependencies": true,
+    "evaluateSkillReadinessClient": true,
+    "getDeclaredToolKeys": true,
+    "getMappingModeMeta": true,
+    "getReadinessMeta": true,
+    "normalizeDependencies": true,
+    "summarizeDependencies": true
   }
 }

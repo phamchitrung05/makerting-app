@@ -4,7 +4,9 @@ namespace Modules\AiAgentStudio\Registries;
 
 use InvalidArgumentException;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\StudioSkillContract;
+use Modules\Core\DTOs\SkillReadinessResultDto;
 
 /**
  * =====================================================================
@@ -28,15 +30,28 @@ class AgentSkillRegistry implements AgentSkillRegistryContract
     protected array $skills = [];
 
     /**
-     * CHỨC NĂNG: Đăng ký 1 Skill vào Registry.
+     * CHỨC NĂNG: Đăng ký 1 Skill vào Registry (idempotent nếu cùng class; báo lỗi nếu khác class tranh cùng code).
      * INPUT: StudioSkillContract $skill. OUTPUT: void.
-     * EXCEPTION: InvalidArgumentException nếu code rỗng.
+     * EXCEPTION: InvalidArgumentException nếu code rỗng hoặc xung đột giữa 2 class khác nhau.
      */
     public function register(StudioSkillContract $skill): void
     {
         $code = trim($skill->code());
         if ($code === '') {
             throw new InvalidArgumentException('Code của StudioSkill không được để trống.');
+        }
+
+        if (isset($this->skills[$code])) {
+            $existingClass = $this->skills[$code]::class;
+            $incomingClass = $skill::class;
+
+            if ($existingClass === $incomingClass) {
+                return;
+            }
+
+            throw new InvalidArgumentException(
+                "Xung đột mã StudioSkill '{$code}': đã đăng ký bởi '{$existingClass}', không thể ghi đè bằng '{$incomingClass}'."
+            );
         }
 
         $this->skills[$code] = $skill;
@@ -109,13 +124,26 @@ class AgentSkillRegistry implements AgentSkillRegistryContract
     {
         $list = [];
         foreach ($this->skills as $skill) {
+            $dependencies = null;
+            $mappingMode = SkillReadinessResultDto::MAPPING_LEGACY_UNMAPPED;
+
+            if ($skill instanceof HasSkillDependenciesContract) {
+                $depSet = $skill->dependencies();
+                $dependencies = $depSet->toArray();
+                $mappingMode = $depSet->isEmpty()
+                    ? SkillReadinessResultDto::MAPPING_PURE_INSTRUCTION
+                    : SkillReadinessResultDto::MAPPING_DECLARED;
+            }
+
             $list[] = [
-                'code' => $skill->code(),
-                'module' => $skill->module(),
-                'name' => $skill->name(),
-                'description' => $skill->description(),
+                'code'         => $skill->code(),
+                'module'       => $skill->module(),
+                'name'         => $skill->name(),
+                'description'  => $skill->description(),
                 'instructions' => $skill->instructions(),
-                'files' => $skill->files(),
+                'files'        => $skill->files(),
+                'dependencies' => $dependencies,
+                'mapping_mode' => $mappingMode,
             ];
         }
 

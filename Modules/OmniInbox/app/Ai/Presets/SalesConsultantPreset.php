@@ -3,13 +3,13 @@
 namespace Modules\OmniInbox\Ai\Presets;
 
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
+use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
 use Modules\AiAgentStudio\Contracts\AgentPresetContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\OmniInbox\Ai\Skills\SalesConsultationSkill;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
-use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 use Modules\WritingStyle\Ai\Skills\VietnameseVoiceCraftSkill;
@@ -87,7 +87,7 @@ class SalesConsultantPreset implements AgentPresetContract
             'enabled_tools_json'  => [
                 QuerySystemDataTool::KEY,
                 GetConversationContextTool::KEY,
-                SearchApprovedQaTool::KEY,
+                SearchStudioKnowledgeTool::KEY,
                 EscalateToStaffTool::KEY,
                 UpdateContactInfoTool::KEY,
                 ReplyQuoteTool::KEY,
@@ -248,7 +248,7 @@ NGUYÊN TẮC THỰC THI:
    - Sử dụng thông tin hội thoại được cung cấp (hoặc gọi `omni_inbox.get_conversation_context` nếu cần đọc sâu hơn lịch sử/CRM).
    - Nếu trong prompt đã có DNA văn phong (`WritingProfile`) hoặc chỉ định `writing_profile_id`, hãy tuân thủ đúng cách xưng hô, nhịp điệu và giọng điệu thương hiệu; nếu chỉ có `writing_profile_id` mà chưa có DNA chi tiết thì gọi `studio.query_data` với `entity="writing_style"`, `id=writing_profile_id` và `fields=["compiled_system_prompt","style_anchors","dna"]`.
    - BẮT BUỘC giữ cặp xưng hô tiếng Việt tương xứng (`mình` ↔ `bạn`, hoặc `em` ↔ `anh/chị`), tuyệt đối không ghép lệch kiểu tự xưng `em` mà gọi khách `bạn`.
-   - Khi cần tham khảo cách trả lời đã được duyệt của shop, gọi `omni_inbox.search_approved_qa`.
+   - Khi cần tham khảo cách trả lời đã được duyệt của shop, gọi `studio.search_knowledge`.
    - Khi khách hàng cung cấp hoặc chỉnh sửa **SĐT, địa chỉ giao hàng/liên hệ, email, tên thật**, hoặc gửi **Danh thiếp Zalo của chính khách có kèm `(SĐT: ...)`**, hãy gọi NGAY `omni_inbox.update_contact_info` để lưu vào hồ sơ khách hàng (`inbox_contacts`), tuyệt đối không tự suy diễn thông tin khách chưa nhắn. Trong nhóm chat nhiều người, KHÔNG lấy SĐT từ danh thiếp hay tin nhắn của `Chủ shop (Zalo)` / Nhân viên để ghi đè vào SĐT khách hàng.
 
 2. TƯ VẤN HÌNH ẢNH / MOCKUP THEO VISUAL STYLE (KHI PHÙ HỢP):

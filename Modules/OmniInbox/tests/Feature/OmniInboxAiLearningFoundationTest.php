@@ -5,10 +5,12 @@ namespace Modules\OmniInbox\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
+use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Ai\Learning\ApprovedQaRepository;
 use Modules\OmniInbox\Ai\Learning\PiiAnonymizer;
-use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
@@ -28,7 +30,7 @@ use Tests\TestCase;
  * =====================================================================
  * CHỨC NĂNG FILE: Kiểm thử Bước 1 của tầng `Modules\OmniInbox\Ai\Learning\*`
  * (bảng `inbox_qa_examples`, `PiiAnonymizer`, `ApprovedQaRepository`,
- * và tích hợp `SearchApprovedQaTool`).
+ * và tích hợp `SearchStudioKnowledgeTool`).
  * =====================================================================
  */
 class OmniInboxAiLearningFoundationTest extends TestCase
@@ -153,7 +155,7 @@ class OmniInboxAiLearningFoundationTest extends TestCase
         $this->assertSame([], $repo->searchApproved('bao gia hop giay ivory', 5, $channelA->id));
     }
 
-    public function test_search_approved_qa_tool_prefers_qa_table_and_falls_back_with_pii_masked(): void
+    public function test_search_studio_knowledge_tool_returns_only_approved_items_and_skips_unapproved_conversations(): void
     {
         $channel = $this->createChannel('tool');
         $contact = InboxContact::query()->create([
@@ -192,18 +194,22 @@ class OmniInboxAiLearningFoundationTest extends TestCase
             'sent_at'         => now()->subMinutes(4),
         ]);
 
-        $tool = new SearchApprovedQaTool();
+        $ctx = new AgentExecutionContext(variables: [
+            'inbox_channel_id' => $channel->id,
+            'allowed_knowledge_domains' => [
+                KnowledgeDomain::ChungToanShop->value,
+                KnowledgeDomain::ChuyenMonTuVan->value,
+            ],
+        ]);
+        $tool = new SearchStudioKnowledgeTool();
 
-        // Chưa có mẫu trong inbox_qa_examples -> fallback sang won_resolved_conversations và đã ẩn danh PII.
-        $fallbackJson = json_decode($tool->execute(['query' => 'tem nhãn decal'], $channel->id), true);
-        $this->assertTrue($fallbackJson['ok']);
-        $this->assertSame('won_resolved_conversations', $fallbackJson['source']);
-        $this->assertCount(1, $fallbackJson['examples']);
-        $this->assertStringNotContainsString('0933444555', $fallbackJson['examples'][0]['question']);
-        $this->assertStringNotContainsString('Chị Hằng', $fallbackJson['examples'][0]['answer']);
-        $this->assertStringContainsString('350.000đ', $fallbackJson['examples'][0]['answer']);
+        // Chưa có tri thức đã duyệt -> KHÔNG fallback đọc hội thoại won/resolved chưa duyệt.
+        $emptyJson = json_decode($tool->execute(['query' => 'tem nhãn decal'], $ctx), true);
+        $this->assertTrue($emptyJson['ok']);
+        $this->assertSame(0, $emptyJson['count']);
+        $this->assertSame([], $emptyJson['items']);
 
-        // Khi đã có mẫu được duyệt trong inbox_qa_examples -> ưu tiên trả source = inbox_qa_examples.
+        // Khi đã có mẫu được duyệt trong ai_agent_knowledge_items -> trả về đúng mẫu đã duyệt.
         /** @var ApprovedQaRepository $repo */
         $repo = app(ApprovedQaRepository::class);
         $repo->createExample([
@@ -216,10 +222,10 @@ class OmniInboxAiLearningFoundationTest extends TestCase
             'is_approved'       => true,
         ]);
 
-        $approvedJson = json_decode($tool->execute(['query' => 'tem nhãn decal'], $channel->id), true);
+        $approvedJson = json_decode($tool->execute(['query' => 'tem nhãn decal'], $ctx), true);
         $this->assertTrue($approvedJson['ok']);
-        $this->assertSame('inbox_qa_examples', $approvedJson['source']);
-        $this->assertCount(1, $approvedJson['examples']);
-        $this->assertSame('owner_shadow', $approvedJson['examples'][0]['source_type']);
+        $this->assertSame(1, $approvedJson['count']);
+        $this->assertCount(1, $approvedJson['items']);
+        $this->assertSame('owner_shadow', $approvedJson['items'][0]['source_type']);
     }
 }

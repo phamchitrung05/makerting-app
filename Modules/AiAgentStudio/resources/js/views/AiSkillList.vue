@@ -13,9 +13,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import AiSkillDeleteDialog from '../components/dialogs/AiSkillDeleteDialog.vue'
+import AiSkillImpactDialog from '../components/dialogs/AiSkillImpactDialog.vue'
 import { aiAgentApi } from '../services/aiAgentApi'
+import { aiSkillApi } from '../services/aiSkillApi'
 import { useAiAgentsStore } from '../stores/aiAgents'
 import { useAiSkillsStore } from '../stores/aiSkills'
+import { getMappingModeMeta, summarizeDependencies } from '../utils/aiSkillMeta'
 import { countSkillFiles } from '../utils/skillFiles'
 
 const router = useRouter()
@@ -35,6 +38,9 @@ const tableOptions = ref({
 
 const deleteOpen = shallowRef(false)
 const deletingSkill = ref(null)
+const impactOpen = shallowRef(false)
+const impactData = ref(null)
+const pendingDisableSkill = ref(null)
 const agentsList = ref([])
 
 let searchTimer = null
@@ -42,9 +48,10 @@ let activeController = null
 
 const headers = [
   { title: 'Tên & Mã Skill', key: 'name', sortable: false },
-  { title: 'Phạm vi', key: 'module_scope', sortable: false, width: '150px' },
+  { title: 'Phạm vi', key: 'module_scope', sortable: false, width: '140px' },
+  { title: 'Phụ thuộc', key: 'dependencies', sortable: false, width: '185px' },
   { title: 'Mô tả & Phiên bản', key: 'description', sortable: false },
-  { title: 'Agent đang dùng', key: 'used_by', sortable: false, width: '210px' },
+  { title: 'Agent đang dùng', key: 'used_by', sortable: false, width: '200px' },
   { title: 'Trạng thái', key: 'is_active', sortable: false, width: '140px' },
   { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', width: '120px' },
 ]
@@ -154,7 +161,7 @@ async function handleSyncSkills() {
   }
 }
 
-async function handleToggleActive(item) {
+async function executeToggleActive(item) {
   try {
     const updated = await skillStore.toggleActive(item)
 
@@ -162,6 +169,56 @@ async function handleToggleActive(item) {
   } catch (e) {
     snackbar.error(e?.data?.message ?? e?.message ?? 'Không đổi được trạng thái Skill.')
   }
+}
+
+async function handleToggleActive(item) {
+  if (item.is_active) {
+    try {
+      /* eslint-disable camelcase -- payload backend AiSkillReadinessController */
+      const impact = await aiSkillApi.previewImpact({ skill_code: item.code })
+      /* eslint-enable camelcase */
+
+      if (impact?.impacts?.length) {
+        impactData.value = impact
+        pendingDisableSkill.value = item
+        impactOpen.value = true
+
+        return
+      }
+    } catch {
+      // Nếu API impact lỗi mạng tạm thời, vẫn cho phép fallback đổi trạng thái.
+    }
+  }
+
+  await executeToggleActive(item)
+}
+
+async function confirmDisableSkill() {
+  const target = pendingDisableSkill.value
+
+  pendingDisableSkill.value = null
+  if (target)
+    await executeToggleActive(target)
+}
+
+function formatDependencyHint(item) {
+  const stats = summarizeDependencies(item?.dependencies_json)
+  if (stats.total === 0)
+    return ''
+
+  const parts = []
+  if (stats.required)
+    parts.push(`${stats.required} bắt buộc`)
+  if (stats.optional)
+    parts.push(`${stats.optional} phụ`)
+  if (stats.conditional)
+    parts.push(`${stats.conditional} điều kiện`)
+  if (stats.resources)
+    parts.push(`${stats.resources} bảng`)
+  if (stats.skills)
+    parts.push(`${stats.skills} skill`)
+
+  return parts.join(' · ')
 }
 
 function onSkillDeleted() {
@@ -309,6 +366,26 @@ onBeforeUnmount(() => {
           </VChip>
         </template>
 
+        <template #item.dependencies="{ item }">
+          <div class="py-1 d-flex flex-column gap-1">
+            <VChip
+              size="x-small"
+              variant="tonal"
+              :color="getMappingModeMeta(item.mapping_mode).color"
+              :prepend-icon="getMappingModeMeta(item.mapping_mode).icon"
+              class="align-self-start"
+            >
+              {{ getMappingModeMeta(item.mapping_mode).label }}
+            </VChip>
+            <div
+              v-if="formatDependencyHint(item)"
+              class="text-caption text-medium-emphasis"
+            >
+              {{ formatDependencyHint(item) }}
+            </div>
+          </div>
+        </template>
+
         <template #item.description="{ item }">
           <div class="py-2">
             <div class="text-body-2 text-high-emphasis line-clamp-2">
@@ -406,6 +483,16 @@ onBeforeUnmount(() => {
       v-model="deleteOpen"
       :skill="deletingSkill"
       @deleted="onSkillDeleted"
+    />
+
+    <AiSkillImpactDialog
+      v-model="impactOpen"
+      :impact="impactData"
+      :title="`Tạm tắt Skill &quot;${pendingDisableSkill?.name || ''}&quot;?`"
+      confirm-label="Vẫn tạm tắt"
+      confirm-color="error"
+      @confirm="confirmDisableSkill"
+      @cancel="pendingDisableSkill = null"
     />
   </div>
 </template>

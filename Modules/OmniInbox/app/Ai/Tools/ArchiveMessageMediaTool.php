@@ -6,6 +6,7 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\Identity\Models\User;
 use Modules\Media\Models\MediaAsset;
@@ -26,7 +27,7 @@ use Throwable;
  * quyền hiển thị (`public` / `private`).
  * =====================================================================
  */
-class ArchiveMessageMediaTool implements StudioToolContract
+class ArchiveMessageMediaTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'omni_inbox.archive_message_media';
 
@@ -53,6 +54,18 @@ class ArchiveMessageMediaTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'omni_inbox.view';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool nghiệp vụ riêng module (`specific`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động ghi dữ liệu nội bộ (`write`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
     }
 
     public function toSdkTool(AgentExecutionContextContract $context): Tool

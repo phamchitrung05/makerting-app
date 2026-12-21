@@ -3,6 +3,8 @@
 namespace Modules\AiAgentStudio\Services\Query;
 
 use Illuminate\Support\Str;
+use Modules\AiAgentStudio\Services\GenericTools\GenericToolResponse;
+use Modules\AiAgentStudio\Services\GenericTools\TypedQueryExecutor;
 use Modules\AiAgentStudio\Services\StudioUserPermissionChecker;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\QueryableEntityContract;
@@ -50,6 +52,7 @@ class StudioDataQueryExecutor
      */
     public function __construct(
         protected readonly QueryableEntityRegistryContract $registry,
+        protected readonly ?TypedQueryExecutor $typedQueryExecutor = null,
     ) {}
 
     /**
@@ -60,12 +63,14 @@ class StudioDataQueryExecutor
      */
     public function execute(array $rawArgs, AgentExecutionContextContract $context): array
     {
-        $entityKey = strtolower(trim((string) ($rawArgs['entity'] ?? '')));
+        $traceId = GenericToolResponse::resolveTraceId($context);
+        $entityKey = strtolower(trim((string) ($rawArgs['entity'] ?? ($rawArgs['resource'] ?? ''))));
         if ($entityKey === '') {
             return [
-                'ok'      => false,
-                'error'   => 'missing_entity',
-                'message' => 'Thiếu tham số bắt buộc "entity" (tên nguồn dữ liệu cần tra cứu).',
+                'ok'       => false,
+                'error'    => 'missing_entity',
+                'message'  => 'Thiếu tham số bắt buộc "entity" (tên nguồn dữ liệu cần tra cứu).',
+                'trace_id' => $traceId,
             ];
         }
 
@@ -79,16 +84,18 @@ class StudioDataQueryExecutor
                 'entity'           => $entityKey,
                 'allowed_entities' => $allowedEntities,
                 'message'          => "Agent hiện tại không được cấp quyền tra cứu nguồn dữ liệu '{$entityKey}'.",
+                'trace_id'         => $traceId,
             ];
         }
 
         $entity = $this->registry->get($entityKey);
         if ($entity === null) {
             return [
-                'ok'      => false,
-                'error'   => 'entity_not_found',
-                'entity'  => $entityKey,
-                'message' => "Nguồn dữ liệu '{$entityKey}' chưa được đăng ký trong hệ thống.",
+                'ok'       => false,
+                'error'    => 'entity_not_found',
+                'entity'   => $entityKey,
+                'message'  => "Nguồn dữ liệu '{$entityKey}' chưa được đăng ký trong hệ thống.",
+                'trace_id' => $traceId,
             ];
         }
 
@@ -100,7 +107,17 @@ class StudioDataQueryExecutor
                 'entity'              => $entityKey,
                 'required_permission' => $requiredPermission,
                 'message'             => "Người dùng hiện tại không có quyền '{$requiredPermission}' để đọc dữ liệu '{$entityKey}'.",
+                'trace_id'            => $traceId,
             ];
+        }
+
+        if ($this->shouldUseTypedMode($rawArgs, $entity)) {
+            $typedExecutor = $this->typedQueryExecutor
+                ?? (app()->bound(TypedQueryExecutor::class) ? app(TypedQueryExecutor::class) : null);
+
+            if ($typedExecutor !== null) {
+                return $typedExecutor->execute($entity, $entityKey, $rawArgs, $context, $traceId);
+            }
         }
 
         $selectedFields = $this->sanitizeFields($rawArgs['fields'] ?? null, $entity);
@@ -144,7 +161,37 @@ class StudioDataQueryExecutor
             'fields'   => $selectedFields,
             'includes' => $selectedIncludes,
             'items'    => $projectedRows,
+            'has_more' => count($rawRows) > $limit,
+            'trace_id' => $traceId,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Phát hiện caller đang dùng chế độ truy vấn có kiểu (`filters` dạng list [{field,op,value}],
+     * `sorts` mảng hoặc `cursor`). Giữ nguyên chế độ cũ khi `filters` là map key-value phẳng (`['status' => 'active']`).
+     *
+     * @param  array<string, mixed>  $rawArgs
+     */
+    protected function shouldUseTypedMode(array $rawArgs, QueryableEntityContract $entity): bool
+    {
+        if (array_key_exists('sorts', $rawArgs)) {
+            return true;
+        }
+
+        if (isset($rawArgs['cursor']) && is_string($rawArgs['cursor']) && trim($rawArgs['cursor']) !== '') {
+            return true;
+        }
+
+        if (array_key_exists('filters', $rawArgs)) {
+            $filters = $rawArgs['filters'];
+            if (! is_array($filters) || ! array_is_list($filters)) {
+                return false;
+            }
+
+            return $filters !== [] || $entity instanceof \Modules\Core\Contracts\SupportsTypedFiltersContract;
+        }
+
+        return false;
     }
 
     /**

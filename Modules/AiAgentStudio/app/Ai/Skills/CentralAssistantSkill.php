@@ -2,7 +2,9 @@
 
 namespace Modules\AiAgentStudio\Ai\Skills;
 
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\StudioSkillContract;
+use Modules\Core\DTOs\SkillDependencySetDto;
 
 /**
  * =====================================================================
@@ -27,7 +29,7 @@ use Modules\Core\Contracts\StudioSkillContract;
  * - OUTPUT: Tài liệu kỹ năng chuẩn `StudioSkillContract`.
  * =====================================================================
  */
-class CentralAssistantSkill implements StudioSkillContract
+class CentralAssistantSkill implements StudioSkillContract, HasSkillDependenciesContract
 {
     public const CODE = 'studio.central_assistant';
 
@@ -131,5 +133,34 @@ MARKDOWN;
         }
 
         return $files;
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo phụ thuộc Tool & Resource cho Center Agent (`SK07`).
+     * INPUT: không. OUTPUT: SkillDependencySetDto.
+     */
+    public function dependencies(): SkillDependencySetDto
+    {
+        return new SkillDependencySetDto(
+            requiredTools: [
+                'studio.executive_summary',
+                'studio.query_data',
+                'studio.aggregate_data',
+            ],
+            optionalTools: [
+                'studio.list_resources',
+                'studio.describe_resource',
+                'studio.search_knowledge',
+                'studio.save_knowledge',
+                'system.health_check',
+                'studio.delegate_agent',
+                'omni_inbox.search_messages',
+                'omni_inbox.archive_message_media',
+            ],
+            resources: [
+                ['resource' => 'order', 'operation' => 'count', 'required' => true],
+                ['resource' => 'order_item', 'operation' => 'sum', 'required' => false],
+            ],
+        );
     }
 }

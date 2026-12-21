@@ -10,6 +10,7 @@ use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Enums\KnowledgeSourceType;
 use Modules\AiAgentStudio\Enums\KnowledgeType;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Stringable;
 
@@ -38,7 +39,7 @@ use Stringable;
  * - OUTPUT: JSON `{ok: true, item: {...}}` hoặc `{ok: false, blocked: true, error: ...}`.
  * =====================================================================
  */
-class SaveStudioKnowledgeTool implements StudioToolContract
+class SaveStudioKnowledgeTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'studio.save_knowledge';
 
@@ -89,6 +90,18 @@ class SaveStudioKnowledgeTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'agent.manage';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool dùng chung (`generic`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_GENERIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động ghi dữ liệu nội bộ (`write`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
     }
 
     /**

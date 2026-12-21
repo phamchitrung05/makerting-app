@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Models\InboxContact;
@@ -34,7 +35,7 @@ use Stringable;
  * - OUTPUT: JSON kết quả cập nhật; side effect: UPDATE `inbox_contacts` & dispatch `ConversationUpdated`.
  * =====================================================================
  */
-class UpdateContactInfoTool implements StudioToolContract
+class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'omni_inbox.update_contact_info';
 
@@ -81,6 +82,18 @@ class UpdateContactInfoTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return null;
+    }
+
+    /** CHỨC NĂNG: Phân loại tool nghiệp vụ riêng module (`specific`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động ghi dữ liệu nội bộ (`write`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
     }
 
     /**

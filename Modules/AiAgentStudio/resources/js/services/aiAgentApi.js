@@ -29,6 +29,19 @@ export const aiAgentApi = {
     return $api(`${BASE}/query-entities`, opts)
   },
 
+  /** Chi tiết schema 1 nguồn dữ liệu theo khóa `key`. */
+  queryEntityDetail(key, opts = {}) {
+    return $api(`${BASE}/query-entities/${encodeURIComponent(key)}`, opts)
+  },
+
+  /** Chạy thử chỉ đọc (`query` hoặc `aggregate`) trên 1 nguồn dữ liệu. */
+  previewQueryEntity(key, payload = {}) {
+    return $api(`${BASE}/query-entities/${encodeURIComponent(key)}/preview`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
   /** Danh sách Skills active để gắn cho Agent. */
   skillOptions(params = {}, opts = {}) {
     return $api(`${BASE}/skills/options`, { params, ...opts })

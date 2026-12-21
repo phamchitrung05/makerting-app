@@ -7,6 +7,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\AiAgentStudio\Services\Delegation\AgentDelegationExecutor;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Stringable;
 
@@ -32,7 +33,7 @@ use Stringable;
  * - OUTPUT: JSON kết quả danh sách agent khả dụng hoặc bản nháp/trạng thái gửi.
  * =====================================================================
  */
-class DelegateToAgentTool implements StudioToolContract
+class DelegateToAgentTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'studio.delegate_agent';
 
@@ -68,6 +69,18 @@ class DelegateToAgentTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'agent.execute';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool dùng chung (`generic`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_GENERIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động ghi/điều phối nội bộ (`write`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
     }
 
     /**

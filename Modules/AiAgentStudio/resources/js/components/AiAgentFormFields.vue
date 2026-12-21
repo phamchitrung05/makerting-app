@@ -17,6 +17,7 @@ import { computed, onMounted, shallowRef } from 'vue'
 import { useAiConfigStore } from '@modules/CoreAi/resources/js/stores/aiConfig'
 import { getKnowledgeDomainMeta } from '../data/aiKnowledgeStaticData'
 import { useAiAgentsStore } from '../stores/aiAgents'
+import { evaluateSkillReadinessClient, getReadinessMeta } from '../utils/aiSkillMeta'
 import AiQueryEntitiesPickerDialog from './dialogs/AiQueryEntitiesPickerDialog.vue'
 import AiSkillsPickerDialog from './dialogs/AiSkillsPickerDialog.vue'
 import AiToolsPickerDialog from './dialogs/AiToolsPickerDialog.vue'
@@ -33,6 +34,10 @@ const props = defineProps({
   isEdit: {
     type: Boolean,
     default: false,
+  },
+  skillReadinessMap: {
+    type: Object,
+    default: () => ({}),
   },
 })
 
@@ -98,7 +103,18 @@ const selectedSkills = computed(() => (
 const selectedSkillObjects = computed(() => {
   const map = new Map(skillItems.value.map(item => [item.code, item]))
 
-  return selectedSkills.value.map(code => map.get(code) || { code, name: code })
+  return selectedSkills.value.map(code => {
+    const skill = map.get(code) || { code, name: code }
+    const client = evaluateSkillReadinessClient(skill, selectedTools.value, selectedQueryEntities.value)
+    const server = props.skillReadinessMap?.[code]
+    const status = client.status !== 'ready' ? client.status : (server?.status || client.status)
+
+    return {
+      ...skill,
+      readinessStatus: status,
+      readinessMeta: getReadinessMeta(status),
+    }
+  })
 })
 
 const writingProfileOptions = computed(() =>
@@ -465,7 +481,8 @@ onMounted(() => {
               v-for="skill in selectedSkillObjects"
               :key="skill.code"
               size="small"
-              color="info"
+              :color="skill.readinessStatus === 'ready' ? 'info' : skill.readinessMeta.color"
+              :prepend-icon="skill.readinessStatus === 'ready' ? undefined : skill.readinessMeta.icon"
               variant="tonal"
               closable
               @click:close="removeSkill(skill.code)"
@@ -495,6 +512,9 @@ onMounted(() => {
         v-model="skillsDialogOpen"
         :skills="skillItems"
         :selected="selectedSkills"
+        :agent-tools="selectedTools"
+        :agent-entities="selectedQueryEntities"
+        :readiness-map="props.skillReadinessMap"
         @confirm="applySkills"
       />
     </VCol>

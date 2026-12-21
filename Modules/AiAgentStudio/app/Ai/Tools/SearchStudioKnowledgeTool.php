@@ -9,6 +9,7 @@ use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Enums\KnowledgeType;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Stringable;
 
@@ -37,7 +38,7 @@ use Stringable;
  * - OUTPUT: JSON `{ok, domains, count, items}` các mục tri thức phù hợp đã duyệt.
  * =====================================================================
  */
-class SearchStudioKnowledgeTool implements StudioToolContract
+class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'studio.search_knowledge';
 
@@ -88,6 +89,18 @@ class SearchStudioKnowledgeTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return null;
+    }
+
+    /** CHỨC NĂNG: Phân loại tool dùng chung (`generic`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_GENERIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động chỉ đọc (`read`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_READ;
     }
 
     /**

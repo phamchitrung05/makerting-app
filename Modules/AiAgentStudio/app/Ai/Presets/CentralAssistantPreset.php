@@ -3,8 +3,11 @@
 namespace Modules\AiAgentStudio\Ai\Presets;
 
 use Modules\AiAgentStudio\Ai\Skills\CentralAssistantSkill;
+use Modules\AiAgentStudio\Ai\Tools\AggregateDataTool;
 use Modules\AiAgentStudio\Ai\Tools\DelegateToAgentTool;
+use Modules\AiAgentStudio\Ai\Tools\DescribeResourceTool;
 use Modules\AiAgentStudio\Ai\Tools\ExecutiveSummaryTool;
+use Modules\AiAgentStudio\Ai\Tools\ListResourcesTool;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
@@ -67,6 +70,9 @@ class CentralAssistantPreset implements AgentPresetContract
             'enabled_tools_json'  => [
                 ExecutiveSummaryTool::KEY,
                 QuerySystemDataTool::KEY,
+                AggregateDataTool::KEY,
+                ListResourcesTool::KEY,
+                DescribeResourceTool::KEY,
                 SearchStudioKnowledgeTool::KEY,
                 SaveStudioKnowledgeTool::KEY,
                 SystemHealthCheckTool::KEY,
@@ -82,6 +88,7 @@ class CentralAssistantPreset implements AgentPresetContract
             'allowed_query_entities_json'    => [
                 'order_management',
                 'order',
+                'order_item',
                 'inventory',
                 'customer_stock',
                 'shipping',

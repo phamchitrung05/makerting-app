@@ -41,6 +41,11 @@ export default [
     to: 'admin-ai-agent-studio-tools',
   },
   {
+    title: 'Nguồn dữ liệu',
+    icon: { icon: 'tabler-database-search' },
+    to: 'admin-ai-agent-studio-resources',
+  },
+  {
     title: 'Sandbox Test',
     icon: { icon: 'tabler-flask' },
     to: 'admin-ai-agent-studio-sandbox',

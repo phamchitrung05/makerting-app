@@ -7,6 +7,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\OmniInbox\Adapters\InboxEscalationTaskCenterAdapter;
 use Modules\OmniInbox\Events\ConversationEscalated;
@@ -42,7 +43,7 @@ use Throwable;
  *   và dispatch `ConversationEscalated`.
  * =====================================================================
  */
-class EscalateToStaffTool implements StudioToolContract
+class EscalateToStaffTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'omni_inbox.escalate_to_staff';
 
@@ -89,6 +90,18 @@ class EscalateToStaffTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return null;
+    }
+
+    /** CHỨC NĂNG: Phân loại tool nghiệp vụ riêng module (`specific`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động ghi dữ liệu nội bộ (`write`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
     }
 
     /**

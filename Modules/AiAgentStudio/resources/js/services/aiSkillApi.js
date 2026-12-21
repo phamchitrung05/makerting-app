@@ -46,4 +46,41 @@ export const aiSkillApi = {
       body: { overwrite },
     })
   },
+
+  /** Kiểm tra hợp lệ ngữ nghĩa của `dependencies_json` (Tool/Resource/Condition/Cycle). */
+  validateDependencies(payload) {
+    return $api(`${BASE}/validate`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /** Phân tích tác động trước khi gỡ Tool/Resource hoặc tắt Skill dùng chung. */
+  previewImpact(payload) {
+    return $api(`${BASE}/impact`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  /** Tính trạng thái sẵn sàng (Readiness) toàn bộ Skill đang gắn trên 1 Agent. */
+  agentSkillReadiness(agentId, checkUserPermissions = false) {
+    return $api(`/v1/admin/ai-agent-studio/agents/${agentId}/skills/readiness`, {
+      params: checkUserPermissions ? { check_user_permissions: 1 } : undefined, // eslint-disable-line camelcase
+    })
+  },
+
+  /** Danh sách các bản snapshot phiên bản của 1 Skill. */
+  listVersions(skillId, limit = 50) {
+    return $api(`${BASE}/${skillId}/versions`, {
+      params: { limit },
+    })
+  },
+
+  /** Khôi phục Skill về phiên bản đã chọn (không đổi quyền Tool của Agent). */
+  rollback(skillId, version) {
+    return $api(`${BASE}/${skillId}/rollback/${version}`, {
+      method: 'POST',
+    })
+  },
 }

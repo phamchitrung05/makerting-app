@@ -11,12 +11,16 @@ declare global {
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']
   const CORE_SLUG_PREFIX_MAP: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_PREFIX_MAP']
   const CORE_SLUG_REGEX: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_REGEX']
+  const DEFAULT_ALLOWED_CONDITIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['DEFAULT_ALLOWED_CONDITIONS']
   const DEFAULT_TASK_POLL_MS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']
   const DNA_SCOPE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']
   const DNA_STATE_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']
   const EffectScope: typeof import('vue')['EffectScope']
+  const IMPACT_LEVEL_FILTER_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_FILTER_OPTIONS']
+  const IMPACT_LEVEL_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_META']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
+  const MAPPING_MODE_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['MAPPING_MODE_META']
   const MAX_SKILL_FILES: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILES']
   const MAX_SKILL_FILE_BYTES: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILE_BYTES']
   const MAX_SKILL_PATH_LENGTH: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_PATH_LENGTH']
@@ -24,6 +28,8 @@ declare global {
   const OMNI_OUTCOME_TO_STATUS: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']
   const OMNI_STATUS_TO_OUTCOME: typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']
   const PROFILE_STATUS_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']
+  const READINESS_STATUS_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['READINESS_STATUS_META']
+  const RESOURCE_OPERATION_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['RESOURCE_OPERATION_OPTIONS']
   const SEO_DESC_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MAX']
   const SEO_DESC_MIN: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MIN']
   const SEO_OG_DESC_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_DESC_MAX']
@@ -37,6 +43,8 @@ declare global {
   const TASK_STATUS_OPTIONS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STATUS_OPTIONS']
   const TASK_STEP_STATUS_META: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STEP_STATUS_META']
   const TASK_TAB_ITEMS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_TAB_ITEMS']
+  const TOOL_TYPE_FILTER_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_FILTER_OPTIONS']
+  const TOOL_TYPE_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_META']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const alphaDashValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']
   const alphaValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']
@@ -96,6 +104,7 @@ declare global {
   const definePage: typeof import('unplugin-vue-router/runtime')['definePage']
   const defineStore: typeof import('pinia')['defineStore']
   const deriveAspectRatio: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['deriveAspectRatio']
+  const detectMappingMode: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['detectMappingMode']
   const dnaFieldLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldLabel']
   const dnaFieldOptions: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldOptions']
   const dnaSectionLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']
@@ -103,7 +112,9 @@ declare global {
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const emailValidator: typeof import('./resources/js/@core/utils/validators.js')['emailValidator']
+  const emptyDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']
   const ensureSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']
+  const evaluateSkillReadinessClient: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['evaluateSkillReadinessClient']
   const extOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']
   const extendRef: typeof import('@vueuse/core')['extendRef']
   const fieldErrors: typeof import('./resources/js/utils/api.js')['fieldErrors']
@@ -136,9 +147,14 @@ declare global {
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const getCustomerDetailPanels: typeof import('./Modules/Customer/resources/js/utils/customerDetailPanels.js')['getCustomerDetailPanels']
   const getCustomerInitials: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['getCustomerInitials']
+  const getDeclaredToolKeys: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getDeclaredToolKeys']
   const getDispatchCustomerInitials: typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']
+  const getImpactLevelMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getImpactLevelMeta']
+  const getMappingModeMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getMappingModeMeta']
+  const getReadinessMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getReadinessMeta']
   const getTaskCategoryMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']
   const getTaskStatusMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']
+  const getToolTypeMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getToolTypeMeta']
   const getUtf8ByteLength: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['getUtf8ByteLength']
   const h: typeof import('vue')['h']
   const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
@@ -185,6 +201,7 @@ declare global {
   const maxStockForItem: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']
   const nextSkillFileUid: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['nextSkillFileUid']
   const nextTick: typeof import('vue')['nextTick']
+  const normalizeDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['normalizeDependencies']
   const normalizeSchemaType: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
   const omniMediaOriginColor: typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']
@@ -261,6 +278,7 @@ declare global {
   const shallowRef: typeof import('vue')['shallowRef']
   const slugifyFallback: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['slugifyFallback']
   const storeToRefs: typeof import('pinia')['storeToRefs']
+  const summarizeDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['summarizeDependencies']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
   const syncSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']
@@ -545,12 +563,16 @@ declare module 'vue' {
     readonly COOKIE_MAX_AGE_1_YEAR: UnwrapRef<typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']>
     readonly CORE_SLUG_PREFIX_MAP: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_PREFIX_MAP']>
     readonly CORE_SLUG_REGEX: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_REGEX']>
+    readonly DEFAULT_ALLOWED_CONDITIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['DEFAULT_ALLOWED_CONDITIONS']>
     readonly DEFAULT_TASK_POLL_MS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['DEFAULT_TASK_POLL_MS']>
     readonly DNA_SCOPE_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_SCOPE_META']>
     readonly DNA_STATE_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['DNA_STATE_META']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
+    readonly IMPACT_LEVEL_FILTER_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_FILTER_OPTIONS']>
+    readonly IMPACT_LEVEL_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_META']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
+    readonly MAPPING_MODE_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['MAPPING_MODE_META']>
     readonly MAX_SKILL_FILES: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILES']>
     readonly MAX_SKILL_FILE_BYTES: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_FILE_BYTES']>
     readonly MAX_SKILL_PATH_LENGTH: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['MAX_SKILL_PATH_LENGTH']>
@@ -558,6 +580,8 @@ declare module 'vue' {
     readonly OMNI_OUTCOME_TO_STATUS: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_OUTCOME_TO_STATUS']>
     readonly OMNI_STATUS_TO_OUTCOME: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniChatMapper.js')['OMNI_STATUS_TO_OUTCOME']>
     readonly PROFILE_STATUS_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']>
+    readonly READINESS_STATUS_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['READINESS_STATUS_META']>
+    readonly RESOURCE_OPERATION_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['RESOURCE_OPERATION_OPTIONS']>
     readonly SEO_DESC_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MAX']>
     readonly SEO_DESC_MIN: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MIN']>
     readonly SEO_OG_DESC_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_DESC_MAX']>
@@ -571,6 +595,8 @@ declare module 'vue' {
     readonly TASK_STATUS_OPTIONS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STATUS_OPTIONS']>
     readonly TASK_STEP_STATUS_META: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_STEP_STATUS_META']>
     readonly TASK_TAB_ITEMS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_TAB_ITEMS']>
+    readonly TOOL_TYPE_FILTER_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_FILTER_OPTIONS']>
+    readonly TOOL_TYPE_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_META']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly alphaDashValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']>
     readonly alphaValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']>
@@ -630,6 +656,7 @@ declare module 'vue' {
     readonly definePage: UnwrapRef<typeof import('unplugin-vue-router/runtime')['definePage']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
     readonly deriveAspectRatio: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['deriveAspectRatio']>
+    readonly detectMappingMode: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['detectMappingMode']>
     readonly dnaFieldLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldLabel']>
     readonly dnaFieldOptions: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldOptions']>
     readonly dnaSectionLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']>
@@ -637,7 +664,9 @@ declare module 'vue' {
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly emailValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['emailValidator']>
+    readonly emptyDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']>
     readonly ensureSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']>
+    readonly evaluateSkillReadinessClient: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['evaluateSkillReadinessClient']>
     readonly extOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly fieldErrors: UnwrapRef<typeof import('./resources/js/utils/api.js')['fieldErrors']>
@@ -670,9 +699,14 @@ declare module 'vue' {
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getCustomerDetailPanels: UnwrapRef<typeof import('./Modules/Customer/resources/js/utils/customerDetailPanels.js')['getCustomerDetailPanels']>
     readonly getCustomerInitials: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['getCustomerInitials']>
+    readonly getDeclaredToolKeys: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getDeclaredToolKeys']>
     readonly getDispatchCustomerInitials: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']>
+    readonly getImpactLevelMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getImpactLevelMeta']>
+    readonly getMappingModeMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getMappingModeMeta']>
+    readonly getReadinessMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getReadinessMeta']>
     readonly getTaskCategoryMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']>
     readonly getTaskStatusMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']>
+    readonly getToolTypeMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getToolTypeMeta']>
     readonly getUtf8ByteLength: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['getUtf8ByteLength']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hasCoreDnaValues: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']>
@@ -719,6 +753,7 @@ declare module 'vue' {
     readonly maxStockForItem: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']>
     readonly nextSkillFileUid: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['nextSkillFileUid']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
+    readonly normalizeDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['normalizeDependencies']>
     readonly normalizeSchemaType: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']>
     readonly normalizeSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']>
     readonly omniMediaOriginColor: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/utils/omniMediaUi.js')['omniMediaOriginColor']>
@@ -795,6 +830,7 @@ declare module 'vue' {
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
     readonly slugifyFallback: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['slugifyFallback']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
+    readonly summarizeDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['summarizeDependencies']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
     readonly syncSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']>

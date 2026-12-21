@@ -38,6 +38,7 @@ const form = ref({
   description: '',
   instructions: '',
   files_list: [],
+  dependencies_json: null,
   is_active: true,
 })
 /* eslint-enable camelcase */
@@ -86,6 +87,7 @@ async function handleSave() {
       description,
       instructions,
       files_json: filesPayload,
+      dependencies_json: form.value.dependencies_json ?? null,
       is_active: Boolean(form.value.is_active),
     })
     /* eslint-enable camelcase */

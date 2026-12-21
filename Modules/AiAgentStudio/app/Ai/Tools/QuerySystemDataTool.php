@@ -7,6 +7,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\AiAgentStudio\Services\Query\StudioDataQueryExecutor;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Stringable;
@@ -34,7 +35,7 @@ use Stringable;
  * - OUTPUT: Chuỗi JSON `{ok, entity, count, fields, includes, items}` hoặc `{ok: false, error, message}`.
  * =====================================================================
  */
-class QuerySystemDataTool implements StudioToolContract
+class QuerySystemDataTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'studio.query_data';
 
@@ -91,6 +92,18 @@ class QuerySystemDataTool implements StudioToolContract
         return null;
     }
 
+    /** CHỨC NĂNG: Phân loại tool dùng chung (`generic`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_GENERIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động chỉ đọc (`read`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_READ;
+    }
+
     /**
      * CHỨC NĂNG: Bọc Tool tương thích Laravel AI SDK kèm JSON Schema tham số đầu vào.
      * INPUT: AgentExecutionContextContract $context. OUTPUT: Tool.
@@ -134,6 +147,8 @@ class QuerySystemDataTool implements StudioToolContract
                     'filters_json' => $schema->string()
                         ->nullable()
                         ->description('Chuỗi JSON key-value bộ lọc tùy chọn theo danh sách filters của entity (vd: {"status":"active"}).'),
+                    'filters' => $schema->array()
+                        ->description('Bộ lọc có kiểu [{field, op, value}] với op thuộc eq, gt, gte, lt, in (dành cho entity hỗ trợ SupportsTypedFiltersContract).'),
                     'fields' => $schema->array()
                         ->items($schema->string())
                         ->description('Danh sách các trường muốn lấy (bỏ trống để lấy bộ trường mặc định; thêm trường chi tiết khi cần đọc sâu).'),
@@ -142,10 +157,13 @@ class QuerySystemDataTool implements StudioToolContract
                         ->description('Danh sách quan hệ đính kèm muốn nạp thêm nếu entity hỗ trợ (vd: ["variants"], ["items"]).'),
                     'sort' => $schema->string()
                         ->description('Tên cột sắp xếp trong danh sách sorts hợp lệ; thêm tiền tố "-" để sắp xếp giảm dần.'),
+                    'cursor' => $schema->string()
+                        ->nullable()
+                        ->description('Cursor phân trang trả về từ next_cursor của lượt trước (nếu entity hỗ trợ).'),
                     'limit' => $schema->integer()
                         ->min(1)
-                        ->max(StudioDataQueryExecutor::MAX_LIMIT)
-                        ->description('Số bản ghi tối đa trả về khi tìm danh sách (1..20, mặc định 8).'),
+                        ->max((int) config('aiagentstudio.generic_tools.max_limit', 100))
+                        ->description('Số bản ghi tối đa trả về khi tìm danh sách (chế độ cũ tối đa 20; chế độ filters có kiểu theo trần entity/config).'),
                 ];
             }
         };

@@ -4,7 +4,10 @@ namespace Modules\AiAgentStudio\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Ai\Skills\Skill as SdkSkill;
+use Modules\Core\DTOs\SkillDependencySetDto;
+use Modules\Core\DTOs\SkillReadinessResultDto;
 
 /**
  * =====================================================================
@@ -34,6 +37,7 @@ class AiAgentSkill extends Model
         'description',
         'instructions',
         'files_json',
+        'dependencies_json',
         'is_system',
         'is_active',
         'version',
@@ -49,6 +53,7 @@ class AiAgentSkill extends Model
     {
         return [
             'files_json' => 'array',
+            'dependencies_json' => 'array',
             'is_system' => 'boolean',
             'is_active' => 'boolean',
             'version' => 'integer',
@@ -71,6 +76,43 @@ class AiAgentSkill extends Model
     public function scopeForModule(Builder $query, string $scope): Builder
     {
         return $query->where('module_scope', $scope);
+    }
+
+    /**
+     * CHỨC NĂNG: Lịch sử các bản snapshot phiên bản của Skill (`SK15`).
+     */
+    public function versions(): HasMany
+    {
+        return $this->hasMany(AiAgentSkillVersion::class, 'skill_id')->orderByDesc('version');
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về DTO tập phụ thuộc nếu Skill đã khai báo tường minh (`null` = legacy chưa khai báo).
+     * INPUT: không. OUTPUT: ?SkillDependencySetDto.
+     */
+    public function dependencySet(): ?SkillDependencySetDto
+    {
+        if ($this->dependencies_json === null) {
+            return null;
+        }
+
+        return SkillDependencySetDto::fromArray(is_array($this->dependencies_json) ? $this->dependencies_json : []);
+    }
+
+    /**
+     * CHỨC NĂNG: Phân biệt chế độ khai báo phụ thuộc (`legacy_unmapped` | `pure_instruction` | `declared`).
+     * INPUT: không. OUTPUT: string.
+     */
+    public function mappingMode(): string
+    {
+        $set = $this->dependencySet();
+        if ($set === null) {
+            return SkillReadinessResultDto::MAPPING_LEGACY_UNMAPPED;
+        }
+
+        return $set->isEmpty()
+            ? SkillReadinessResultDto::MAPPING_PURE_INSTRUCTION
+            : SkillReadinessResultDto::MAPPING_DECLARED;
     }
 
     /**

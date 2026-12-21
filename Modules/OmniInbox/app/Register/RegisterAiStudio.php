@@ -19,7 +19,6 @@ use Modules\OmniInbox\Ai\Tools\ArchiveMessageMediaTool;
 use Modules\OmniInbox\Ai\Tools\EscalateToStaffTool;
 use Modules\OmniInbox\Ai\Tools\GetConversationContextTool;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
-use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\Ai\Tools\SearchInboxMessagesTool;
 use Modules\OmniInbox\Ai\Tools\SendInboxMessageTool;
 use Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool;
@@ -56,7 +55,8 @@ class RegisterAiStudio implements ModuleRegistrarContract
      * - void.
      *
      * SIDE EFFECT:
-     * - Đăng ký `GetConversationContextTool`, `SearchApprovedQaTool`, `EscalateToStaffTool`,
+     * - Đăng ký `GetConversationContextTool`, `SearchInboxMessagesTool`, `ArchiveMessageMediaTool`,
+     *   `SendInboxMessageTool`, `EscalateToStaffTool`, `UpdateContactInfoTool`, `ReplyQuoteTool`,
      *   `SalesConsultationSkill` và `SalesConsultantPreset`.
      * =====================================================================
      */
@@ -66,7 +66,6 @@ class RegisterAiStudio implements ModuleRegistrarContract
             /** @var AgentToolRegistryContract $toolRegistry */
             $toolRegistry = $app->make(AgentToolRegistryContract::class);
             $toolRegistry->register(new GetConversationContextTool());
-            $toolRegistry->register(new SearchApprovedQaTool());
             $toolRegistry->register(new SearchInboxMessagesTool());
             $toolRegistry->register(new ArchiveMessageMediaTool());
             $toolRegistry->register(new SendInboxMessageTool());

@@ -150,16 +150,29 @@ class AiAgentCatalogController extends Controller
     {
         $items = $this->toolRegistry->toMetadataList();
         $grouped = [];
+        $groupedByType = [];
+        $typeCounts = [
+            'generic'     => 0,
+            'specific'    => 0,
+            'integration' => 0,
+        ];
 
         foreach ($items as $item) {
             $module = (string) ($item['module'] ?? 'general');
             $grouped[$module][] = $item;
+
+            $type = (string) ($item['tool_type'] ?? 'unclassified');
+            $groupedByType[$type][] = $item;
+            $typeCounts[$type] = ($typeCounts[$type] ?? 0) + 1;
         }
         ksort($grouped);
+        ksort($groupedByType);
 
         return BaseResponse::success([
-            'items'   => $items,
-            'grouped' => $grouped,
+            'items'           => $items,
+            'grouped'         => $grouped,
+            'grouped_by_type' => $groupedByType,
+            'type_counts'     => $typeCounts,
         ]);
     }
 

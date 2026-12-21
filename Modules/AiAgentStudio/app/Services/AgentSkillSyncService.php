@@ -4,7 +4,9 @@ namespace Modules\AiAgentStudio\Services;
 
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentSkill;
+use Modules\AiAgentStudio\Services\Skills\SkillVersionService;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\StudioSkillContract;
 
 /**
@@ -25,6 +27,7 @@ class AgentSkillSyncService
 {
     public function __construct(
         protected AgentSkillRegistryContract $registry,
+        protected ?SkillVersionService $versionService = null,
     ) {}
 
     /**
@@ -69,6 +72,10 @@ class AgentSkillSyncService
         $code = trim($skill->code());
         $existing = AiAgentSkill::query()->where('code', $code)->first();
 
+        $dependencies = $skill instanceof HasSkillDependenciesContract
+            ? $skill->dependencies()->toArray()
+            : null;
+
         $defaults = [
             'code' => $code,
             'name' => trim($skill->name()) ?: $code,
@@ -76,18 +83,24 @@ class AgentSkillSyncService
             'description' => trim($skill->description()),
             'instructions' => trim($skill->instructions()),
             'files_json' => $skill->files() !== [] ? $skill->files() : null,
+            'dependencies_json' => $dependencies,
             'is_system' => true,
             'is_active' => true,
         ];
 
         if ($existing === null) {
-            return AiAgentSkill::create(array_merge($defaults, ['version' => 1]));
+            $created = AiAgentSkill::create(array_merge($defaults, ['version' => 1]));
+            $this->versionService?->snapshot($created, null, 'Đồng bộ lần đầu từ Registry');
+
+            return $created;
         }
 
         if ($overwriteCustomized) {
+            $this->versionService?->ensureSnapshotExists($existing, null, 'Bản lưu tự động trước khi khôi phục mặc định');
             $existing->fill($defaults);
             $existing->version = ((int) $existing->version) + 1;
             $existing->save();
+            $this->versionService?->snapshot($existing, null, 'Khôi phục mặc định từ Registry');
 
             return $existing;
         }

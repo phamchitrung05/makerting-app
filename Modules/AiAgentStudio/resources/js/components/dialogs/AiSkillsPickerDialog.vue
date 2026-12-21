@@ -25,6 +25,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
+import { evaluateSkillReadinessClient, getMappingModeMeta, getReadinessMeta } from '../../utils/aiSkillMeta'
 
 const props = defineProps({
   skills: {
@@ -34,6 +35,18 @@ const props = defineProps({
   selected: {
     type: Array,
     default: () => [],
+  },
+  agentTools: {
+    type: Array,
+    default: () => [],
+  },
+  agentEntities: {
+    type: Array,
+    default: () => [],
+  },
+  readinessMap: {
+    type: Object,
+    default: () => ({}),
   },
 })
 
@@ -81,6 +94,47 @@ const unselectedCount = computed(() => {
 
   return (props.skills || []).filter(item => !selectedSet.has(item.code)).length
 })
+
+const skillReadinessByCode = computed(() => {
+  const map = {}
+
+  for (const item of (props.skills || [])) {
+    const client = evaluateSkillReadinessClient(item, props.agentTools, props.agentEntities)
+    const server = props.readinessMap?.[item.code]
+
+    const status = client.status !== 'ready'
+      ? client.status
+      : (server?.status || client.status)
+
+    map[item.code] = {
+      status,
+      mappingMode: item.mapping_mode || client.mappingMode,
+      missingRequiredTools: client.missingRequiredTools,
+      missingOptionalTools: client.missingOptionalTools,
+      missingResources: client.missingResources,
+      blockedBranches: client.blockedBranches,
+    }
+  }
+
+  return map
+})
+
+function formatMissingLine(readiness) {
+  if (!readiness)
+    return ''
+
+  const parts = []
+  if (readiness.missingRequiredTools?.length)
+    parts.push(`Thiếu bắt buộc: ${readiness.missingRequiredTools.join(', ')}`)
+  if (readiness.missingOptionalTools?.length)
+    parts.push(`Thiếu tùy chọn: ${readiness.missingOptionalTools.join(', ')}`)
+  if (readiness.missingResources?.length)
+    parts.push(`Thiếu data: ${readiness.missingResources.map(r => `${r.resource}:${r.operation}`).join(', ')}`)
+  if (readiness.blockedBranches?.length)
+    parts.push(`Nhánh ĐK thiếu: ${readiness.blockedBranches.map(b => b.tool).join(', ')}`)
+
+  return parts.join(' · ')
+}
 
 const allVisibleSelected = computed(() => (
   filteredSkills.value.length > 0
@@ -340,6 +394,23 @@ watch([searchQuery, filterMode, filteredSkills], () => {
                         >
                           {{ skill.is_system ? 'Hệ thống' : 'Tùy chỉnh' }}
                         </VChip>
+                        <VChip
+                          size="x-small"
+                          :color="getReadinessMeta(skillReadinessByCode[skill.code]?.status).color"
+                          :prepend-icon="getReadinessMeta(skillReadinessByCode[skill.code]?.status).icon"
+                          variant="tonal"
+                          label
+                        >
+                          {{ getReadinessMeta(skillReadinessByCode[skill.code]?.status).label }}
+                        </VChip>
+                        <VChip
+                          size="x-small"
+                          :color="getMappingModeMeta(skillReadinessByCode[skill.code]?.mappingMode).color"
+                          variant="outlined"
+                          label
+                        >
+                          {{ getMappingModeMeta(skillReadinessByCode[skill.code]?.mappingMode).shortLabel }}
+                        </VChip>
                       </div>
 
                       <div
@@ -347,6 +418,14 @@ watch([searchQuery, filterMode, filteredSkills], () => {
                         class="text-body-2 text-medium-emphasis mt-1"
                       >
                         {{ skill.description }}
+                      </div>
+
+                      <div
+                        v-if="formatMissingLine(skillReadinessByCode[skill.code])"
+                        class="text-caption mt-2"
+                        :class="skillReadinessByCode[skill.code]?.status === 'blocked' ? 'text-error' : 'text-warning'"
+                      >
+                        {{ formatMissingLine(skillReadinessByCode[skill.code]) }}
                       </div>
                     </div>
                   </div>

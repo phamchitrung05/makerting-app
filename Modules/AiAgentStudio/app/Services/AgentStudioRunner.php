@@ -16,6 +16,7 @@ use Modules\AiAgentStudio\Models\AiAgentSkill;
 use Modules\AiAgentStudio\Adapters\StudioAgentTaskCenterAdapter;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
+use Modules\AiAgentStudio\Services\Skills\SkillRuntimeLoader;
 use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentExecutionContextContract;
@@ -67,6 +68,7 @@ class AgentStudioRunner
         protected ?AgentSkillRegistryContract $skillRegistry = null,
         protected ?StudioKnowledgeRepositoryContract $knowledgeRepository = null,
         protected ?QueryableEntityRegistryContract $queryEntityRegistry = null,
+        protected ?SkillRuntimeLoader $skillRuntimeLoader = null,
     ) {}
 
     /**
@@ -201,7 +203,7 @@ class AgentStudioRunner
 
         $traces = new ToolTraceCollector();
         $wrappedTools = $this->wrapEnabledTools($agent, $effectiveContext, $traces);
-        $sdkSkills = $this->resolveEnabledSkills($agent);
+        $sdkSkills = $this->resolveEnabledSkills($agent, $effectiveContext);
 
         $effectiveSchema = is_array($input->overrideOutputSchema) && $input->overrideOutputSchema !== []
             ? $input->overrideOutputSchema
@@ -363,7 +365,7 @@ class AgentStudioRunner
      * INPUT: AiAgent $agent.
      * OUTPUT: list<SdkSkill>.
      */
-    protected function resolveEnabledSkills(AiAgent $agent): array
+    protected function resolveEnabledSkills(AiAgent $agent, ?AgentExecutionContextContract $context = null): array
     {
         $codes = $agent->enabledSkills();
         if ($codes === []) {
@@ -374,6 +376,10 @@ class AgentStudioRunner
             ->whereIn('code', $codes)
             ->get()
             ->keyBy('code');
+
+        if ($this->skillRuntimeLoader !== null) {
+            return $this->skillRuntimeLoader->loadForRun($agent, $codes, $dbSkills, $context);
+        }
 
         $resolved = [];
         foreach ($codes as $code) {

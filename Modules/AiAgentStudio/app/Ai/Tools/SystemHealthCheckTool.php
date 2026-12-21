@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\CoreAi\Models\AiProvider;
 use Modules\CoreAi\Models\AiRun;
@@ -30,7 +31,7 @@ use Throwable;
  * lượng ổ đĩa lưu trữ.
  * =====================================================================
  */
-class SystemHealthCheckTool implements StudioToolContract
+class SystemHealthCheckTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'system.health_check';
 
@@ -65,6 +66,18 @@ class SystemHealthCheckTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'task-center.view';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool dùng chung (`generic`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_GENERIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động chỉ đọc (`read`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_READ;
     }
 
     public function toSdkTool(AgentExecutionContextContract $context): Tool

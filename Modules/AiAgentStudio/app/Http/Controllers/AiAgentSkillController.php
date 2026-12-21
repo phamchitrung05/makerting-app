@@ -11,6 +11,7 @@ use Modules\AiAgentStudio\Http\Resources\AiAgentSkillResource;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentSkill;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
+use Modules\AiAgentStudio\Services\Skills\SkillVersionService;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Http\Responses\BaseResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -25,6 +26,7 @@ class AiAgentSkillController extends Controller
     public function __construct(
         protected AgentSkillRegistryContract $skillRegistry,
         protected AgentSkillSyncService $skillSync,
+        protected ?SkillVersionService $versionService = null,
     ) {}
 
     /**
@@ -86,9 +88,16 @@ class AiAgentSkillController extends Controller
                 'name' => $skill->name,
                 'module_scope' => $skill->module_scope,
                 'description' => $skill->description,
+                'dependencies_json' => $skill->dependencies_json,
+                'mapping_mode' => $skill->mappingMode(),
                 'is_system' => (bool) $skill->is_system,
                 'source' => 'database',
             ];
+        }
+
+        $metaByCode = [];
+        foreach ($this->skillRegistry->toMetadataList() as $meta) {
+            $metaByCode[$meta['code']] = $meta;
         }
 
         foreach ($this->skillRegistry->all() as $registered) {
@@ -96,12 +105,15 @@ class AiAgentSkillController extends Controller
             if (array_key_exists($code, $byCode)) {
                 continue;
             }
+            $meta = $metaByCode[$code] ?? [];
             $byCode[$code] = [
                 'id' => null,
                 'code' => $code,
                 'name' => $registered->name(),
                 'module_scope' => $registered->module(),
                 'description' => $registered->description(),
+                'dependencies_json' => $meta['dependencies'] ?? null,
+                'mapping_mode' => $meta['mapping_mode'] ?? 'legacy_unmapped',
                 'is_system' => true,
                 'source' => 'registry',
             ];
@@ -109,7 +121,10 @@ class AiAgentSkillController extends Controller
 
         $items = array_values(array_filter($byCode));
 
-        return BaseResponse::success(['items' => $items]);
+        return BaseResponse::success([
+            'items' => $items,
+            'allowed_conditions' => config('aiagentstudio.skills.allowed_conditions', []),
+        ]);
     }
 
     /**
@@ -148,12 +163,15 @@ class AiAgentSkillController extends Controller
             'description' => $data['description'],
             'instructions' => $data['instructions'],
             'files_json' => $data['files_json'] ?? null,
+            'dependencies_json' => array_key_exists('dependencies_json', $data) ? $data['dependencies_json'] : null,
             'is_system' => false,
             'is_active' => $data['is_active'] ?? true,
             'version' => 1,
             'created_by' => $userId,
             'updated_by' => $userId,
         ]);
+
+        $this->versionService?->snapshot($skill, $userId !== null ? (int) $userId : null, 'Tạo mới Skill');
 
         return BaseResponse::created(new AiAgentSkillResource($skill), 'Tạo Skill thành công');
     }
@@ -163,10 +181,15 @@ class AiAgentSkillController extends Controller
      */
     public function update(UpdateAiAgentSkillRequest $request, AiAgentSkill $aiAgentSkill): JsonResponse
     {
+        $userId = auth()->id() !== null ? (int) auth()->id() : null;
+        $this->versionService?->ensureSnapshotExists($aiAgentSkill, $userId, 'Bản lưu tự động trước khi chỉnh sửa');
+
         $aiAgentSkill->fill($request->validated());
         $aiAgentSkill->version = ((int) $aiAgentSkill->version) + 1;
-        $aiAgentSkill->updated_by = auth()->id();
+        $aiAgentSkill->updated_by = $userId;
         $aiAgentSkill->save();
+
+        $this->versionService?->snapshot($aiAgentSkill, $userId, 'Cập nhật nội dung Skill');
 
         return BaseResponse::success(new AiAgentSkillResource($aiAgentSkill), 'Cập nhật Skill thành công');
     }

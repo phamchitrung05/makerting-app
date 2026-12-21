@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiImageRequest;
@@ -49,7 +50,7 @@ use Throwable;
  * - executeGenerate()    : thực thi sinh ảnh + lưu vào `media_assets`.
  * =====================================================================
  */
-class GenerateDirectAiImageTool implements StudioToolContract
+class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataContract
 {
     private const MAX_REFERENCE_BYTES = 8 * 1024 * 1024;
 
@@ -88,6 +89,18 @@ class GenerateDirectAiImageTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'media.manage';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool tích hợp ngoài (`integration`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_INTEGRATION;
+    }
+
+    /** CHỨC NĂNG: Mức tác động gọi dịch vụ ngoài (`external`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_EXTERNAL;
     }
 
     /**

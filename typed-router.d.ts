@@ -23,6 +23,7 @@ declare module 'vue-router/auto-routes' {
     'admin-ai-agent-studio-agents-edit-id': RouteRecordInfo<'admin-ai-agent-studio-agents-edit-id', '/admin/ai-agent-studio/agents/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-ai-agent-studio-agents-list': RouteRecordInfo<'admin-ai-agent-studio-agents-list', '/admin/ai-agent-studio/agents/list', Record<never, never>, Record<never, never>>,
     'admin-ai-agent-studio-knowledge': RouteRecordInfo<'admin-ai-agent-studio-knowledge', '/admin/ai-agent-studio/knowledge', Record<never, never>, Record<never, never>>,
+    'admin-ai-agent-studio-resources': RouteRecordInfo<'admin-ai-agent-studio-resources', '/admin/ai-agent-studio/resources', Record<never, never>, Record<never, never>>,
     'admin-ai-agent-studio-sandbox': RouteRecordInfo<'admin-ai-agent-studio-sandbox', '/admin/ai-agent-studio/sandbox', Record<never, never>, Record<never, never>>,
     'admin-ai-agent-studio-skills': RouteRecordInfo<'admin-ai-agent-studio-skills', '/admin/ai-agent-studio/skills', Record<never, never>, Record<never, never>>,
     'admin-ai-agent-studio-skills-create': RouteRecordInfo<'admin-ai-agent-studio-skills-create', '/admin/ai-agent-studio/skills/create', Record<never, never>, Record<never, never>>,

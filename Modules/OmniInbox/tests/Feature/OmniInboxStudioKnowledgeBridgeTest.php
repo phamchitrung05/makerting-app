@@ -4,7 +4,9 @@ namespace Modules\OmniInbox\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
+use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Enums\KnowledgeType;
 use Modules\AiAgentStudio\Models\AiAgent;
@@ -13,7 +15,6 @@ use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\OmniInbox\Ai\Rules\SalesPolicyRule;
-use Modules\OmniInbox\Ai\Tools\SearchApprovedQaTool;
 use Modules\OmniInbox\DTOs\AgentRuleContextDto;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
@@ -31,7 +32,7 @@ use Tests\TestCase;
  * =====================================================================
  *
  * Xác minh:
- * - `SearchApprovedQaTool` đọc trực tiếp từ `StudioKnowledgeRepositoryContract`
+ * - `SearchStudioKnowledgeTool` đọc trực tiếp từ `StudioKnowledgeRepositoryContract`
  *   theo phạm vi domain hợp lệ (`chung_toan_shop`, `chuyen_mon_tu_van`) và không
  *   bao giờ lộ `noi_bo_quan_ly`.
  * - `QaExampleController` đọc/ghi/duyệt/bỏ duyệt/xóa trực tiếp bản ghi
@@ -46,10 +47,10 @@ class OmniInboxStudioKnowledgeBridgeTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * CHỨC NĂNG: `SearchApprovedQaTool` tìm thấy tri thức mới trong `ai_agent_knowledge_items`
+     * CHỨC NĂNG: `SearchStudioKnowledgeTool` tìm thấy tri thức mới trong `ai_agent_knowledge_items`
      * kể cả khi không tồn tại bản ghi trong `inbox_qa_examples`, và chặn domain nội bộ.
      */
-    public function test_search_approved_qa_tool_reads_studio_knowledge_and_blocks_internal_domain(): void
+    public function test_search_studio_knowledge_tool_reads_studio_knowledge_and_blocks_internal_domain(): void
     {
         /** @var StudioKnowledgeRepositoryContract $studioRepo */
         $studioRepo = app(StudioKnowledgeRepositoryContract::class);
@@ -71,14 +72,20 @@ class OmniInboxStudioKnowledgeBridgeTest extends TestCase
             'is_approved'       => true,
         ], anonymize: false);
 
-        $tool = new SearchApprovedQaTool();
-        $res = json_decode($tool->execute(['query' => 'hộp cứng nam châm', 'limit' => 5]), true);
+        $ctx = new AgentExecutionContext(variables: [
+            'allowed_knowledge_domains' => [
+                KnowledgeDomain::ChungToanShop->value,
+                KnowledgeDomain::ChuyenMonTuVan->value,
+            ],
+        ]);
+        $tool = new SearchStudioKnowledgeTool();
+        $res = json_decode($tool->execute(['query' => 'hộp cứng nam châm', 'limit' => 5], $ctx), true);
 
         $this->assertTrue($res['ok']);
-        $this->assertSame('inbox_qa_examples', $res['source']);
-        $this->assertCount(1, $res['examples']);
-        $this->assertSame($consultItem->id, $res['examples'][0]['id']);
-        $this->assertSame('Hộp cứng nam châm nhận từ 100 hộp, hỗ trợ làm mẫu thử.', $res['examples'][0]['answer']);
+        $this->assertSame(1, $res['count']);
+        $this->assertCount(1, $res['items']);
+        $this->assertSame($consultItem->id, $res['items'][0]['id']);
+        $this->assertSame('Hộp cứng nam châm nhận từ 100 hộp, hỗ trợ làm mẫu thử.', $res['items'][0]['content_or_answer']);
     }
 
     /**

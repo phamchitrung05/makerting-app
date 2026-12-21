@@ -20,7 +20,9 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
   const queryEntities = ref([])
   const writingProfiles = ref([])
   const tools = ref([])
+  const toolTypeCounts = ref({ generic: 0, specific: 0, integration: 0 })
   const skills = ref([])
+  const skillConditions = ref([])
 
   const loading = shallowRef(false)
   const loadingMeta = shallowRef(false)
@@ -67,8 +69,19 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
         if (Array.isArray(toolRes?.items))
           tools.value = toolRes.items
 
+        if (toolRes?.type_counts && typeof toolRes.type_counts === 'object') {
+          toolTypeCounts.value = {
+            generic: Number(toolRes.type_counts.generic || 0),
+            specific: Number(toolRes.type_counts.specific || 0),
+            integration: Number(toolRes.type_counts.integration || 0),
+          }
+        }
+
         if (Array.isArray(skillRes?.items))
           skills.value = skillRes.items
+
+        if (Array.isArray(skillRes?.allowed_conditions))
+          skillConditions.value = skillRes.allowed_conditions
 
         return optRes
       })
@@ -228,7 +241,9 @@ export const useAiAgentsStore = defineStore('aiAgents', () => {
     queryEntities,
     writingProfiles,
     tools,
+    toolTypeCounts,
     skills,
+    skillConditions,
     loading,
     loadingMeta,
     saving,

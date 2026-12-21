@@ -2,9 +2,17 @@
 
 namespace Modules\Order\Ai\Entities;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Core\Contracts\QueryableEntityContract;
+use Modules\Core\Contracts\SupportsAggregationContract;
+use Modules\Core\Contracts\SupportsTypedFiltersContract;
+use Modules\Core\DTOs\AggregatePlanDto;
 use Modules\Core\DTOs\QueryEntityRequestDto;
+use Modules\Core\DTOs\QueryFilterDto;
+use Modules\Core\DTOs\TypedQueryPlanDto;
+use Modules\Order\Enums\OrderPaymentStatus;
+use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderItem;
 
@@ -28,7 +36,7 @@ use Modules\Order\Models\OrderItem;
  * - OUTPUT: Danh sách đơn hàng sạch (kèm `items` nếu yêu cầu) `list<array<string, mixed>>`.
  * =====================================================================
  */
-class OrderQueryEntity implements QueryableEntityContract
+class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersContract, SupportsAggregationContract
 {
     public const ENTITY_KEY = 'order';
 
@@ -165,6 +173,199 @@ class OrderQueryEntity implements QueryableEntityContract
     public function allowedSorts(): array
     {
         return ['id', 'total_amount', 'expected_delivery_at', 'created_at'];
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo phép toán hỗ trợ cho Generic Tools (`query`, `count`, `sum`).
+     *
+     * @return list<string>
+     */
+    public function supportedOperations(): array
+    {
+        return ['query', 'count', 'sum'];
+    }
+
+    /** CHỨC NĂNG: Giới hạn số dòng mỗi trang riêng của entity (tối đa 100). */
+    public function maxPageSize(): ?int
+    {
+        return 100;
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo schema chi tiết từng trường cho `SupportsTypedFiltersContract`.
+     * Tuyệt đối KHÔNG chứa `internal_note` ở `OrderQueryEntity` (chỉ có ở `OrderManagementQueryEntity`).
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function fieldDefinitions(): array
+    {
+        $defs = [];
+        foreach ($this->allowedFields() as $key => $desc) {
+            $defs[$key] = ['type' => 'string', 'selectable' => true, 'filter_ops' => [], 'sortable' => false, 'groupable' => false, 'aggregate_ops' => [], 'description' => $desc];
+        }
+
+        $defs['id']                   = array_merge($defs['id'], ['type' => 'integer', 'filter_ops' => ['eq', 'in'], 'sortable' => true]);
+        $defs['order_code']           = array_merge($defs['order_code'], ['filter_ops' => ['eq', 'in']]);
+        $defs['customer_id']          = array_merge($defs['customer_id'], ['type' => 'integer', 'filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['status']               = array_merge($defs['status'], ['enum' => array_column(OrderStatus::cases(), 'value'), 'filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['payment_status']       = array_merge($defs['payment_status'], ['enum' => array_column(OrderPaymentStatus::cases(), 'value'), 'filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['source']               = array_merge($defs['source'], ['filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['order_type']           = array_merge($defs['order_type'], ['filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['subtotal']             = array_merge($defs['subtotal'], ['type' => 'float', 'unit' => 'VND']);
+        $defs['discount_amount']      = array_merge($defs['discount_amount'], ['type' => 'float', 'unit' => 'VND']);
+        $defs['shipping_fee']         = array_merge($defs['shipping_fee'], ['type' => 'float', 'unit' => 'VND']);
+        $defs['service_fee']          = array_merge($defs['service_fee'], ['type' => 'float', 'unit' => 'VND']);
+        $defs['paid_amount']          = array_merge($defs['paid_amount'], ['type' => 'float', 'unit' => 'VND', 'aggregate_ops' => ['sum']]);
+        $defs['remaining_amount']     = array_merge($defs['remaining_amount'], ['type' => 'float', 'unit' => 'VND']);
+        $defs['total_amount']         = array_merge($defs['total_amount'], ['type' => 'float', 'unit' => 'VND', 'filter_ops' => ['gt', 'gte', 'lt'], 'sortable' => true, 'aggregate_ops' => ['sum']]);
+        $defs['expected_delivery_at'] = array_merge($defs['expected_delivery_at'], ['type' => 'datetime', 'filter_ops' => ['gte', 'lt'], 'sortable' => true]);
+        $defs['confirmed_at']         = array_merge($defs['confirmed_at'], ['type' => 'datetime']);
+        $defs['completed_at']         = array_merge($defs['completed_at'], ['type' => 'datetime']);
+        $defs['created_at']           = array_merge($defs['created_at'], ['type' => 'datetime', 'filter_ops' => ['gte', 'lt'], 'sortable' => true]);
+
+        return $defs;
+    }
+
+    /**
+     * CHỨC NĂNG: Thực thi truy vấn có kiểu (`op`, `sorts`, `cursor`) trả tối đa `$plan->limit + 1` dòng.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function executeTypedQuery(TypedQueryPlanDto $plan): array
+    {
+        $request = new QueryEntityRequestDto(
+            entity: $plan->entity,
+            fields: $plan->fields,
+            includes: $plan->includes,
+            limit: $plan->limit + 1,
+            context: $plan->context,
+        );
+
+        $eager = $this->extraEagerRelations($request);
+        if ($request->hasInclude('items')) {
+            $eager[] = 'items';
+        }
+        if ($request->hasInclude('customer') || array_intersect($plan->fields, ['customer_name', 'customer_phone', 'customer_address']) !== []) {
+            $eager[] = 'customer';
+        }
+
+        $query = Order::query()->with($eager);
+        if ($plan->keyword !== null && trim($plan->keyword) !== '') {
+            $query->search($plan->keyword);
+        }
+        $this->applyTypedFilters($query, $plan->filters);
+
+        $sorts = $plan->sorts !== [] ? $plan->sorts : [['field' => 'id', 'direction' => 'desc']];
+        $this->applyCursor($query, $plan->cursorValues, $sorts);
+
+        foreach ($sorts as $sort) {
+            $query->orderBy($sort['field'], $sort['direction']);
+        }
+        if (! in_array('id', array_column($sorts, 'field'), true)) {
+            $query->orderBy('id', $sorts[count($sorts) - 1]['direction']);
+        }
+
+        return $query->limit($plan->limit + 1)->get()
+            ->map(fn (Order $order): array => $this->mapRow($order, $request))
+            ->values()->all();
+    }
+
+    /**
+     * CHỨC NĂNG: Thực thi tổng hợp SQL (`count`, `sum`, `group_by`) không đếm trùng khi nối items.
+     *
+     * @return array<string, mixed>
+     */
+    public function executeAggregate(AggregatePlanDto $plan): array
+    {
+        $baseQuery = Order::query();
+        $this->applyTypedFilters($baseQuery, $plan->filters);
+        $matched = (int) (clone $baseQuery)->count();
+
+        if ($plan->groupBy !== []) {
+            $col = $plan->groupBy[0];
+            $aggExpr = $plan->operation === AggregatePlanDto::OP_SUM
+                ? 'COALESCE(SUM(' . (string) $plan->field . '), 0) as agg_value'
+                : 'COUNT(*) as agg_value';
+
+            $rows = (clone $baseQuery)
+                ->selectRaw("{$col}, {$aggExpr}")
+                ->groupBy($col)
+                ->limit($plan->maxGroups + 1)
+                ->get();
+
+            $groups = $rows->map(static fn ($row): array => [
+                $col    => $row->{$col},
+                'value' => $plan->operation === AggregatePlanDto::OP_SUM ? round((float) $row->agg_value, 2) : (int) $row->agg_value,
+            ])->values()->all();
+
+            return ['groups' => $groups, 'matched' => $matched];
+        }
+
+        $value = $plan->operation === AggregatePlanDto::OP_SUM
+            ? round((float) (clone $baseQuery)->sum((string) $plan->field), 2)
+            : $matched;
+
+        return ['value' => $value, 'matched' => $matched];
+    }
+
+    /**
+     * CHỨC NĂNG: Áp danh sách `QueryFilterDto` (đã validate) vào Query Builder `Order`.
+     *
+     * @param  list<QueryFilterDto>  $filters
+     */
+    protected function applyTypedFilters(Builder $query, array $filters): void
+    {
+        $appTz = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
+        foreach ($filters as $filter) {
+            $col = $filter->field;
+            $val = $filter->value;
+            if (in_array($col, ['created_at', 'expected_delivery_at', 'confirmed_at', 'completed_at'], true) && is_string($val)) {
+                $val = CarbonImmutable::parse($val)->setTimezone($appTz)->format('Y-m-d H:i:s');
+            }
+            match ($filter->op) {
+                QueryFilterDto::OP_EQ  => $query->where($col, '=', $val),
+                QueryFilterDto::OP_GT  => $query->where($col, '>', $val),
+                QueryFilterDto::OP_GTE => $query->where($col, '>=', $val),
+                QueryFilterDto::OP_LT  => $query->where($col, '<', $val),
+                QueryFilterDto::OP_IN  => $query->whereIn($col, is_array($val) ? $val : []),
+                default                => null,
+            };
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Áp điều kiện keyset cursor ổn định theo khóa sort + `id`.
+     *
+     * @param  array<string, mixed>|null  $cursorValues
+     * @param  list<array{field: string, direction: string}>  $sorts
+     */
+    protected function applyCursor(Builder $query, ?array $cursorValues, array $sorts): void
+    {
+        if ($cursorValues === null || ! isset($cursorValues['id'])) {
+            return;
+        }
+        $primary = $sorts[0];
+        $field = $primary['field'];
+        $op = $primary['direction'] === 'desc' ? '<' : '>';
+        $cursorId = (int) $cursorValues['id'];
+        if ($field === 'id') {
+            $query->where('id', $op, $cursorId);
+
+            return;
+        }
+        if (! array_key_exists($field, $cursorValues)) {
+            return;
+        }
+        $val = $cursorValues[$field];
+        if (in_array($field, ['created_at', 'expected_delivery_at', 'confirmed_at', 'completed_at'], true) && is_string($val)) {
+            $val = CarbonImmutable::parse($val)->setTimezone((string) config('app.timezone', 'Asia/Ho_Chi_Minh'))->format('Y-m-d H:i:s');
+        }
+        $query->where(static function (Builder $sub) use ($field, $op, $val, $cursorId): void {
+            $sub->where($field, $op, $val)
+                ->orWhere(static function (Builder $tie) use ($field, $op, $val, $cursorId): void {
+                    $tie->where($field, '=', $val)->where('id', $op, $cursorId);
+                });
+        });
     }
 
     /**

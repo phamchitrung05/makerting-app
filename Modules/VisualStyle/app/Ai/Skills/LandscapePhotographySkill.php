@@ -2,7 +2,9 @@
 
 namespace Modules\VisualStyle\Ai\Skills;
 
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\StudioSkillContract;
+use Modules\Core\DTOs\SkillDependencySetDto;
 
 /**
  * =====================================================================
@@ -25,7 +27,7 @@ use Modules\Core\Contracts\StudioSkillContract;
  * - files()        : mảng rỗng (không kèm file phụ).
  * =====================================================================
  */
-class LandscapePhotographySkill implements StudioSkillContract
+class LandscapePhotographySkill implements StudioSkillContract, HasSkillDependenciesContract
 {
     public const CODE = 'visual_style.landscape_photography';
 
@@ -103,5 +105,14 @@ MARKDOWN;
     public function files(): array
     {
         return [];
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo Skill thuần hướng dẫn (`pure_instruction`, `SK03`).
+     * INPUT: không. OUTPUT: SkillDependencySetDto.
+     */
+    public function dependencies(): SkillDependencySetDto
+    {
+        return SkillDependencySetDto::empty();
     }
 }

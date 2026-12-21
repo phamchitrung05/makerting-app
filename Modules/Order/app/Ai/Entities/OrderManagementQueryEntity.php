@@ -88,7 +88,28 @@ class OrderManagementQueryEntity extends OrderQueryEntity
     }
 
     /**
-     * CHỨC NĂNG: Bộ trường mặc định kèm `internal_note` và `shipping_tracking_code`.
+     * CHỨC NĂNG: Mở rộng schema trường có kiểu từ `OrderQueryEntity` kèm các cột quản trị nội bộ.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function fieldDefinitions(): array
+    {
+        $defs = parent::fieldDefinitions();
+        foreach ($this->allowedFields() as $key => $desc) {
+            if (! isset($defs[$key])) {
+                $defs[$key] = ['type' => 'string', 'selectable' => true, 'filter_ops' => [], 'sortable' => false, 'groupable' => false, 'aggregate_ops' => [], 'description' => $desc];
+            }
+        }
+
+        $defs['cancelled_at'] = array_merge($defs['cancelled_at'], ['type' => 'datetime', 'filter_ops' => ['gte', 'lt']]);
+        $defs['shipping_method'] = array_merge($defs['shipping_method'], ['filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['created_by'] = array_merge($defs['created_by'], ['type' => 'integer', 'filter_ops' => ['eq', 'in'], 'groupable' => true]);
+
+        return $defs;
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo các trường quản trị nội bộ cho `order_management`.
      *
      * @return list<string>
      */

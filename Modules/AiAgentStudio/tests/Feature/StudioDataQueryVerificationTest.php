@@ -580,6 +580,7 @@ class StudioDataQueryVerificationTest extends TestCase
             'visual_style.get_dna',
             'writing_style.list_profiles',
             'writing_style.get_dna',
+            'omni_inbox.search_approved_qa',
         ] as $legacyKey) {
             $this->assertFalse($toolRegistry->has($legacyKey), "Legacy read tool {$legacyKey} must be removed");
         }
@@ -591,7 +592,6 @@ class StudioDataQueryVerificationTest extends TestCase
             'studio.save_knowledge',
             'media.generate_image',
             'omni_inbox.get_conversation_context',
-            'omni_inbox.search_approved_qa',
             'omni_inbox.escalate_to_staff',
             'omni_inbox.update_contact_info',
             'omni_inbox.reply_quote',

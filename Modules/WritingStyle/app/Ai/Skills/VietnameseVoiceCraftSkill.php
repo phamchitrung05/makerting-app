@@ -2,7 +2,9 @@
 
 namespace Modules\WritingStyle\Ai\Skills;
 
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\StudioSkillContract;
+use Modules\Core\DTOs\SkillDependencySetDto;
 
 /**
  * =====================================================================
@@ -28,7 +30,7 @@ use Modules\Core\Contracts\StudioSkillContract;
  *                    để Agent tra cứu theo nhu cầu qua `LoadSkill(name, path)`.
  * =====================================================================
  */
-class VietnameseVoiceCraftSkill implements StudioSkillContract
+class VietnameseVoiceCraftSkill implements StudioSkillContract, HasSkillDependenciesContract
 {
     public const CODE = 'writing_style.vietnamese_voice_craft';
 
@@ -139,5 +141,14 @@ MARKDOWN;
         }
 
         return $files;
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo Skill thuần hướng dẫn (`pure_instruction`, `SK03`).
+     * INPUT: không. OUTPUT: SkillDependencySetDto.
+     */
+    public function dependencies(): SkillDependencySetDto
+    {
+        return SkillDependencySetDto::empty();
     }
 }

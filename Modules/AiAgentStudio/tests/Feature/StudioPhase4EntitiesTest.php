@@ -234,7 +234,7 @@ class StudioPhase4EntitiesTest extends TestCase
         $this->assertContains(QuerySystemDataTool::KEY, $agent->enabledTools());
         $this->assertContains('media.generate_image', $agent->enabledTools());
         $this->assertSame(
-            ['product', 'order', 'customer', 'media', 'visual_style', 'writing_style'],
+            ['product', 'order', 'customer_stock', 'shipping', 'payment', 'customer', 'media', 'visual_style', 'writing_style'],
             $agent->allowedQueryEntities(),
         );
     }

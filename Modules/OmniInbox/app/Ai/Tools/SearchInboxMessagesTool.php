@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageType;
@@ -42,7 +43,7 @@ use Throwable;
  * - OUTPUT: JSON `{ ok, count, total_scanned, truncated, timezone, filters, items[] }`.
  * =====================================================================
  */
-class SearchInboxMessagesTool implements StudioToolContract
+class SearchInboxMessagesTool implements StudioToolContract, HasToolMetadataContract
 {
     public const KEY = 'omni_inbox.search_messages';
 
@@ -97,6 +98,18 @@ class SearchInboxMessagesTool implements StudioToolContract
     public function requiredPermission(): ?string
     {
         return 'omni_inbox.view';
+    }
+
+    /** CHỨC NĂNG: Phân loại tool nghiệp vụ riêng module (`specific`). INPUT: không. OUTPUT: string. */
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    /** CHỨC NĂNG: Mức tác động chỉ đọc (`read`). INPUT: không. OUTPUT: string. */
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_READ;
     }
 
     /**

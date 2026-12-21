@@ -2,9 +2,15 @@
 
 namespace Modules\Customer\Ai\Entities;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Core\Contracts\QueryableEntityContract;
+use Modules\Core\Contracts\SupportsAggregationContract;
+use Modules\Core\Contracts\SupportsTypedFiltersContract;
+use Modules\Core\DTOs\AggregatePlanDto;
 use Modules\Core\DTOs\QueryEntityRequestDto;
+use Modules\Core\DTOs\QueryFilterDto;
+use Modules\Core\DTOs\TypedQueryPlanDto;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Models\Customer;
 
@@ -25,7 +31,7 @@ use Modules\Customer\Models\Customer;
  * - OUTPUT: Danh sách hồ sơ khách hàng sạch `list<array<string, mixed>>`.
  * =====================================================================
  */
-class CustomerQueryEntity implements QueryableEntityContract
+class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFiltersContract, SupportsAggregationContract
 {
     public const ENTITY_KEY = 'customer';
 
@@ -134,6 +140,152 @@ class CustomerQueryEntity implements QueryableEntityContract
     public function allowedSorts(): array
     {
         return ['id', 'name', 'last_order', 'created_at'];
+    }
+
+    /** @return list<string> */
+    public function supportedOperations(): array
+    {
+        return ['query', 'count'];
+    }
+
+    public function maxPageSize(): ?int
+    {
+        return 100;
+    }
+
+    /**
+     * CHỨC NĂNG: Khai báo schema chi tiết từng trường hỗ trợ lọc `created_at` (`gte/lt`) & `last_order` (`gte/lt`).
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function fieldDefinitions(): array
+    {
+        $defs = [];
+        foreach ($this->allowedFields() as $key => $desc) {
+            $defs[$key] = ['type' => 'string', 'selectable' => true, 'filter_ops' => [], 'sortable' => false, 'groupable' => false, 'aggregate_ops' => [], 'description' => $desc];
+        }
+
+        $defs['id']           = array_merge($defs['id'], ['type' => 'integer', 'filter_ops' => ['eq', 'in'], 'sortable' => true]);
+        $defs['name']         = array_merge($defs['name'], ['sortable' => true]);
+        $defs['phone']        = array_merge($defs['phone'], ['filter_ops' => ['eq']]);
+        $defs['is_active']    = array_merge($defs['is_active'], ['type' => 'boolean', 'filter_ops' => ['eq'], 'groupable' => true]);
+        $defs['orders_count'] = array_merge($defs['orders_count'], ['type' => 'integer']);
+        $defs['last_order']   = array_merge($defs['last_order'], ['type' => 'datetime', 'nullable' => true, 'filter_ops' => ['gte', 'lt'], 'sortable' => true]);
+        $defs['created_at']   = array_merge($defs['created_at'], ['type' => 'datetime', 'filter_ops' => ['gte', 'lt'], 'sortable' => true]);
+
+        return $defs;
+    }
+
+    /**
+     * CHỨC NĂNG: Thực thi truy vấn khách hàng có kiểu (`created_at`, `last_order`, `is_active`, cursor).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function executeTypedQuery(TypedQueryPlanDto $plan): array
+    {
+        $query = Customer::query();
+        $orderSummary = app()->bound(CustomerOrderSummaryContract::class)
+            ? app(CustomerOrderSummaryContract::class)
+            : null;
+        if ($orderSummary !== null && in_array('orders_count', $plan->fields, true)) {
+            $orderSummary->applyListMetrics($query);
+        }
+
+        if ($plan->keyword !== null && trim($plan->keyword) !== '') {
+            $query->search($plan->keyword);
+        }
+        $this->applyTypedFilters($query, $plan->filters);
+
+        $sorts = $plan->sorts !== [] ? $plan->sorts : [['field' => 'id', 'direction' => 'desc']];
+        if ($plan->cursorValues !== null && isset($plan->cursorValues['id'])) {
+            $primary = $sorts[0];
+            $op = $primary['direction'] === 'desc' ? '<' : '>';
+            $cursorId = (int) $plan->cursorValues['id'];
+            if ($primary['field'] === 'id') {
+                $query->where('id', $op, $cursorId);
+            } elseif (array_key_exists($primary['field'], $plan->cursorValues)) {
+                $val = $plan->cursorValues[$primary['field']];
+                if (in_array($primary['field'], ['created_at', 'last_order'], true) && is_string($val)) {
+                    $val = CarbonImmutable::parse($val)->setTimezone((string) config('app.timezone', 'Asia/Ho_Chi_Minh'))->format('Y-m-d H:i:s');
+                }
+                $field = $primary['field'];
+                $query->where(static function (Builder $sub) use ($field, $op, $val, $cursorId): void {
+                    $sub->where($field, $op, $val)
+                        ->orWhere(static fn (Builder $tie) => $tie->where($field, '=', $val)->where('id', $op, $cursorId));
+                });
+            }
+        }
+
+        foreach ($sorts as $sort) {
+            $query->orderBy($sort['field'], $sort['direction']);
+        }
+        if (! in_array('id', array_column($sorts, 'field'), true)) {
+            $query->orderBy('id', $sorts[count($sorts) - 1]['direction']);
+        }
+
+        $customers = $query->limit($plan->limit + 1)->get();
+        $request = new QueryEntityRequestDto(
+            entity: $plan->entity,
+            fields: $plan->fields,
+            includes: $plan->includes,
+            limit: $plan->limit + 1,
+            context: $plan->context,
+        );
+        $ordersByCustomer = ($orderSummary !== null && $request->hasInclude('orders'))
+            ? $orderSummary->recentOrdersByCustomers($customers->pluck('id')->all(), 20)
+            : [];
+
+        return $customers
+            ->map(fn (Customer $customer): array => $this->mapRow($customer, $request, $ordersByCustomer[(int) $customer->id] ?? []))
+            ->values()->all();
+    }
+
+    /**
+     * CHỨC NĂNG: Thực thi đếm khách hàng (`count`, hỗ trợ `group_by is_active`).
+     *
+     * @return array<string, mixed>
+     */
+    public function executeAggregate(AggregatePlanDto $plan): array
+    {
+        $baseQuery = Customer::query();
+        $this->applyTypedFilters($baseQuery, $plan->filters);
+        $matched = (int) (clone $baseQuery)->count();
+
+        if ($plan->groupBy !== []) {
+            $col = $plan->groupBy[0];
+            $rows = (clone $baseQuery)->selectRaw("{$col}, COUNT(*) as agg_value")->groupBy($col)->limit($plan->maxGroups + 1)->get();
+            $groups = $rows->map(static fn ($row): array => [
+                $col    => $col === 'is_active' ? (bool) $row->{$col} : $row->{$col},
+                'value' => (int) $row->agg_value,
+            ])->values()->all();
+
+            return ['groups' => $groups, 'matched' => $matched];
+        }
+
+        return ['value' => $matched, 'matched' => $matched];
+    }
+
+    /**
+     * @param  list<QueryFilterDto>  $filters
+     */
+    protected function applyTypedFilters(Builder $query, array $filters): void
+    {
+        $appTz = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
+        foreach ($filters as $filter) {
+            $col = $filter->field;
+            $val = $filter->value;
+            if (in_array($col, ['created_at', 'last_order'], true) && is_string($val)) {
+                $val = CarbonImmutable::parse($val)->setTimezone($appTz)->format('Y-m-d H:i:s');
+            }
+            match ($filter->op) {
+                QueryFilterDto::OP_EQ  => $query->where($col, '=', $val),
+                QueryFilterDto::OP_GT  => $query->where($col, '>', $val),
+                QueryFilterDto::OP_GTE => $query->where($col, '>=', $val),
+                QueryFilterDto::OP_LT  => $query->where($col, '<', $val),
+                QueryFilterDto::OP_IN  => $query->whereIn($col, is_array($val) ? $val : []),
+                default                => null,
+            };
+        }
     }
 
     /**

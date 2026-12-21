@@ -6,6 +6,9 @@ use Modules\AiAgentStudio\Http\Controllers\AiAgentController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentExecutionController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentKnowledgeController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentSkillController;
+use Modules\AiAgentStudio\Http\Controllers\AiResourcePreviewController;
+use Modules\AiAgentStudio\Http\Controllers\AiSkillReadinessController;
+use Modules\AiAgentStudio\Http\Controllers\AiSkillVersionController;
 
 /*
  * =====================================================================
@@ -23,10 +26,18 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('a
         ->middleware('permission:agent.view')->name('tools.index');
     Route::get('query-entities', [AiAgentCatalogController::class, 'queryEntities'])
         ->middleware('permission:agent.view')->name('query-entities.index');
+    Route::get('query-entities/{key}', [AiResourcePreviewController::class, 'show'])
+        ->middleware('permission:agent.view')->name('query-entities.show');
+    Route::post('query-entities/{key}/preview', [AiResourcePreviewController::class, 'preview'])
+        ->middleware('permission:agent.view')->name('query-entities.preview');
     Route::get('skills/options', [AiAgentSkillController::class, 'options'])
         ->middleware('permission:agent.view')->name('skills.options');
     Route::post('skills/sync', [AiAgentSkillController::class, 'sync'])
         ->middleware('permission:agent.manage')->name('skills.sync');
+    Route::post('skills/validate', [AiSkillReadinessController::class, 'validateDependencies'])
+        ->middleware('permission:agent.view')->name('skills.validate');
+    Route::post('skills/impact', [AiSkillReadinessController::class, 'previewImpact'])
+        ->middleware('permission:agent.view')->name('skills.impact');
     Route::apiResource('skills', AiAgentSkillController::class)
         ->parameters(['skills' => 'ai_agent_skill'])
         ->middlewareFor('index', 'permission:agent.view')
@@ -34,6 +45,11 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('a
         ->middlewareFor('store', 'permission:agent.create')
         ->middlewareFor('update', 'permission:agent.manage')
         ->middlewareFor('destroy', 'permission:agent.manage');
+    Route::get('skills/{ai_agent_skill}/versions', [AiSkillVersionController::class, 'index'])
+        ->middleware('permission:agent.view')->name('skills.versions.index');
+    Route::post('skills/{ai_agent_skill}/rollback/{version}', [AiSkillVersionController::class, 'rollback'])
+        ->whereNumber('version')
+        ->middleware('permission:agent.manage')->name('skills.versions.rollback');
     Route::get('agents/options', [AiAgentCatalogController::class, 'options'])
         ->middleware('permission:agent.view')->name('agents.options');
     Route::post('agents/sync-presets', [AiAgentCatalogController::class, 'syncPresets'])
@@ -46,6 +62,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('a
         ->middleware('permission:agent.execute')->name('agents.run');
     Route::get('agents/{ai_agent}/executions', [AiAgentExecutionController::class, 'indexForAgent'])
         ->middleware('permission:agent.view')->name('agents.executions');
+    Route::get('agents/{ai_agent}/skills/readiness', [AiSkillReadinessController::class, 'readinessForAgent'])
+        ->middleware('permission:agent.view')->name('agents.skills.readiness');
 
     // CRUD chính cho bảng ai_agents.
     Route::apiResource('agents', AiAgentController::class)

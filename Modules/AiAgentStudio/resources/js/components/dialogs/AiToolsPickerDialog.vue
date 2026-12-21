@@ -25,6 +25,11 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
+import {
+  TOOL_TYPE_FILTER_OPTIONS,
+  getImpactLevelMeta,
+  getToolTypeMeta,
+} from '../../utils/aiToolMeta'
 
 const props = defineProps({
   tools: {
@@ -45,6 +50,7 @@ defineOptions({ name: 'AiToolsPickerDialog' })
 
 const searchQuery = shallowRef('')
 const filterMode = shallowRef('all')
+const typeFilter = shallowRef('')
 const draftSelected = ref([])
 const scrollbarRef = ref(null)
 
@@ -57,6 +63,9 @@ const filteredTools = computed(() => {
       return false
 
     if (filterMode.value === 'unselected' && selectedSet.has(item.key))
+      return false
+
+    if (typeFilter.value && (item.tool_type || 'unclassified') !== typeFilter.value)
       return false
 
     if (!kw)
@@ -149,6 +158,7 @@ function resetAfterLeave() {
 
   searchQuery.value = ''
   filterMode.value = 'all'
+  typeFilter.value = ''
   draftSelected.value = []
 }
 
@@ -167,7 +177,7 @@ watch(isOpen, open => {
   }
 })
 
-watch([searchQuery, filterMode, filteredTools], () => {
+watch([searchQuery, filterMode, typeFilter, filteredTools], () => {
   if (isOpen.value)
     refreshScrollbar()
 })
@@ -224,7 +234,17 @@ watch([searchQuery, filterMode, filteredTools], () => {
               density="compact"
               hide-details
               class="flex-grow-1"
-              style="min-inline-size: 240px;"
+              style="min-inline-size: 220px;"
+            />
+
+            <AppSelect
+              v-model="typeFilter"
+              :items="TOOL_TYPE_FILTER_OPTIONS"
+              item-title="label"
+              item-value="value"
+              density="compact"
+              hide-details
+              style="inline-size: 210px;"
             />
 
             <div class="d-flex align-center gap-2 flex-wrap">
@@ -323,6 +343,24 @@ watch([searchQuery, filterMode, filteredTools], () => {
                           label
                         >
                           {{ tool.key }}
+                        </VChip>
+                        <VChip
+                          v-if="tool.tool_type"
+                          size="x-small"
+                          :color="getToolTypeMeta(tool.tool_type).color"
+                          variant="tonal"
+                          label
+                        >
+                          {{ getToolTypeMeta(tool.tool_type).label }}
+                        </VChip>
+                        <VChip
+                          v-if="tool.impact_level"
+                          size="x-small"
+                          :color="getImpactLevelMeta(tool.impact_level).color"
+                          variant="outlined"
+                          label
+                        >
+                          {{ getImpactLevelMeta(tool.impact_level).label }}
                         </VChip>
                         <VChip
                           v-if="tool.module"

@@ -19,9 +19,12 @@
   =====================================================================
 -->
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import AiSkillFormFields from '../components/AiSkillFormFields.vue'
+import AiSkillImpactDialog from '../components/dialogs/AiSkillImpactDialog.vue'
+import AiSkillVersionsDialog from '../components/dialogs/AiSkillVersionsDialog.vue'
+import { aiSkillApi } from '../services/aiSkillApi'
 import { useAiAgentsStore } from '../stores/aiAgents'
 import { useAiSkillsStore } from '../stores/aiSkills'
 import { filesListToPayload, filesMapToList } from '../utils/skillFiles'
@@ -45,11 +48,24 @@ const blankForm = () => ({
   description: '',
   instructions: '',
   files_list: [],
+  dependencies_json: null,
   is_active: true,
 })
 /* eslint-enable camelcase */
 
 const form = ref(blankForm())
+const versionsOpen = shallowRef(false)
+const impactOpen = shallowRef(false)
+const impactData = ref(null)
+const pendingPayload = ref(null)
+
+function onRolledBack(restored) {
+  if (!restored)
+    return
+
+  skillStore.currentSkill = restored
+  hydrateForm(restored)
+}
 
 /**
  * CHỨC NĂNG: Nạp thông tin Skill từ API vào state `form`.
@@ -67,6 +83,7 @@ function hydrateForm(skill) {
     description: skill.description || '',
     instructions: skill.instructions || '',
     files_list: filesMapToList(skill.files_json),
+    dependencies_json: skill.dependencies_json ?? null,
     is_active: skill.is_active !== false,
   }
   /* eslint-enable camelcase */
@@ -93,6 +110,31 @@ async function loadSkill() {
  */
 function goBackToList() {
   router.push({ name: 'admin-ai-agent-studio-skills' })
+}
+
+async function executeUpdate(payload) {
+  try {
+    const updated = await skillStore.updateSkill(skillId.value, payload)
+
+    hydrateForm(updated)
+    snackbar.success(`Đã cập nhật Skill "${updated?.name || ''}".`)
+  } catch (e) {
+    const errs = e?.data?.errors ?? e?.errors
+
+    const msg = errs
+      ? Object.values(errs).flat()[0]
+      : (e?.data?.message ?? e?.message ?? 'Không thể cập nhật Skill.')
+
+    snackbar.error(msg)
+  }
+}
+
+async function confirmDisableAndSave() {
+  const payload = pendingPayload.value
+
+  pendingPayload.value = null
+  if (payload)
+    await executeUpdate(payload)
 }
 
 /**
@@ -130,6 +172,7 @@ async function handleUpdate() {
     description,
     instructions,
     files_json: filesPayload,
+    dependencies_json: form.value.dependencies_json ?? null,
     is_active: Boolean(form.value.is_active),
   }
 
@@ -137,20 +180,26 @@ async function handleUpdate() {
     payload.code = code
   /* eslint-enable camelcase */
 
-  try {
-    const updated = await skillStore.updateSkill(skillId.value, payload)
+  const wasActive = Boolean(skillStore.currentSkill?.is_active)
+  if (wasActive && !payload.is_active && skillStore.currentSkill?.code) {
+    try {
+      /* eslint-disable camelcase -- payload backend AiSkillReadinessController */
+      const impact = await aiSkillApi.previewImpact({ skill_code: skillStore.currentSkill.code })
+      /* eslint-enable camelcase */
 
-    hydrateForm(updated)
-    snackbar.success(`Đã cập nhật Skill "${updated?.name || ''}".`)
-  } catch (e) {
-    const errs = e?.data?.errors ?? e?.errors
+      if (impact?.impacts?.length) {
+        impactData.value = impact
+        pendingPayload.value = payload
+        impactOpen.value = true
 
-    const msg = errs
-      ? Object.values(errs).flat()[0]
-      : (e?.data?.message ?? e?.message ?? 'Không thể cập nhật Skill.')
-
-    snackbar.error(msg)
+        return
+      }
+    } catch {
+      // Fallback: không chặn lưu nếu endpoint preview impact tạm lỗi mạng.
+    }
   }
+
+  await executeUpdate(payload)
 }
 
 onMounted(() => {
@@ -194,6 +243,16 @@ watch(skillId, loadSkill, { immediate: true })
           Quay lại danh sách
         </VBtn>
         <VBtn
+          v-if="skillStore.currentSkill"
+          variant="tonal"
+          color="info"
+          prepend-icon="tabler-history"
+          :disabled="skillStore.saving"
+          @click="versionsOpen = true"
+        >
+          Lịch sử phiên bản (v{{ skillStore.currentSkill.version }})
+        </VBtn>
+        <VBtn
           color="primary"
           prepend-icon="tabler-device-floppy"
           :loading="skillStore.saving"
@@ -232,5 +291,23 @@ watch(skillId, loadSkill, { immediate: true })
     >
       Không tìm thấy Skill được yêu cầu.
     </VAlert>
+
+    <AiSkillVersionsDialog
+      v-model="versionsOpen"
+      :skill-id="skillStore.currentSkill?.id"
+      :skill-name="skillStore.currentSkill?.name || ''"
+      :current-version="skillStore.currentSkill?.version || 1"
+      @rolled-back="onRolledBack"
+    />
+
+    <AiSkillImpactDialog
+      v-model="impactOpen"
+      :impact="impactData"
+      :title="`Tạm tắt Skill &quot;${skillStore.currentSkill?.name || ''}&quot;?`"
+      confirm-label="Vẫn tạm tắt & lưu"
+      confirm-color="error"
+      @confirm="confirmDisableAndSave"
+      @cancel="pendingPayload = null"
+    />
   </div>
 </template>
