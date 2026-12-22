@@ -82,7 +82,7 @@ class ProductQueryEntity implements QueryableEntityContract
             'specifications'     => 'Bảng thông số kỹ thuật / quy cách',
             'price'              => 'Giá bán tham khảo (VNĐ)',
             'compare_at_price'   => 'Giá niêm yết so sánh (VNĐ)',
-            'price_tiers'        => 'Bảng giá theo mốc số lượng (min_qty -> đơn giá VNĐ)',
+            'price_tiers'        => 'Bảng giá theo khoảng số lượng (min_qty - max_qty -> đơn giá VNĐ; max_qty = null nghĩa là từ min_qty trở lên)',
             'unit'               => 'Đơn vị tính (cái, hộp...)',
             'min_order_qty'      => 'Số lượng đặt tối thiểu (MOQ)',
             'stock_qty'          => 'Số lượng tồn kho (null = sản xuất theo đơn)',
@@ -313,6 +313,7 @@ class ProductQueryEntity implements QueryableEntityContract
         if (isset($fields['price_tiers'])) {
             $row['price_tiers'] = $product->priceTiers->map(static fn ($t): array => [
                 'min_qty' => (int) $t->min_qty,
+                'max_qty' => $t->max_qty !== null ? (int) $t->max_qty : null,
                 'price'   => (float) $t->price,
                 'note'    => $t->note,
             ])->values()->all();
@@ -337,6 +338,7 @@ class ProductQueryEntity implements QueryableEntityContract
                 'price_tiers'      => ($v->relationLoaded('priceTiers') ? $v->priceTiers : collect())
                     ->map(static fn ($t): array => [
                         'min_qty' => (int) $t->min_qty,
+                        'max_qty' => $t->max_qty !== null ? (int) $t->max_qty : null,
                         'price'   => (float) $t->price,
                         'note'    => $t->note,
                     ])->values()->all(),

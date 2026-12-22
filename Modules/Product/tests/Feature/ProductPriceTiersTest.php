@@ -60,12 +60,13 @@ class ProductPriceTiersTest extends TestCase
                 [
                     'name'        => 'Size 12oz',
                     'sku'         => 'LG-12OZ',
-                    'price'       => 1200,
-                    'stock_qty'   => 500,
-                    'is_default'  => true,
-                    'price_tiers' => [
-                        ['min_qty' => 300, 'price' => 850, 'note' => 'Sỉ lớn'],
-                        ['min_qty' => 100, 'price' => 1000, 'note' => 'Sỉ nhỏ'],
+                    'price'         => 1200,
+                    'min_order_qty' => 10,
+                    'stock_qty'     => 500,
+                    'is_default'    => true,
+                    'price_tiers'   => [
+                        ['min_qty' => 300, 'max_qty' => null, 'price' => 850, 'note' => 'Sỉ lớn'],
+                        ['min_qty' => 100, 'max_qty' => 299, 'price' => 1000, 'note' => 'Sỉ nhỏ'],
                     ],
                 ],
                 [
@@ -93,6 +94,9 @@ class ProductPriceTiersTest extends TestCase
         $this->assertSame(850.0, (float) $variants[0]['price_tiers'][1]['price']);
         $this->assertSame(100, $variants[1]['price_tiers'][0]['min_qty']);
         $this->assertSame(1300.0, (float) $variants[1]['price_tiers'][0]['price']);
+        // MOQ của SKU tự đồng bộ theo mốc số lượng nhỏ nhất khi có price_tiers
+        $this->assertSame(100, $variants[0]['min_order_qty']);
+        $this->assertSame(100, $variants[1]['min_order_qty']);
 
         // Chặn trùng min_qty trong CÙNG 1 SKU
         $dupPayload = $payload;
@@ -145,15 +149,16 @@ class ProductPriceTiersTest extends TestCase
         Sanctum::actingAs($this->adminUser());
 
         $createRes = $this->postJson('/api/v1/admin/product/products', [
-            'name'         => 'Túi zip kraft',
-            'sku'          => 'TZ-KRAFT',
-            'price'        => 2500,
-            'unit'         => 'cái',
-            'status'       => 'active',
-            'has_variants' => false,
-            'price_tiers'  => [
-                ['min_qty' => 200, 'price' => 2000],
-                ['min_qty' => 100, 'price' => 2200],
+            'name'          => 'Túi zip kraft',
+            'sku'           => 'TZ-KRAFT',
+            'price'         => 2500,
+            'min_order_qty' => 5,
+            'unit'          => 'cái',
+            'status'        => 'active',
+            'has_variants'  => false,
+            'price_tiers'   => [
+                ['min_qty' => 200, 'max_qty' => null, 'price' => 2000],
+                ['min_qty' => 100, 'max_qty' => 199, 'price' => 2200],
             ],
         ])->assertCreated();
 
@@ -162,6 +167,8 @@ class ProductPriceTiersTest extends TestCase
         $this->assertCount(2, $tiers);
         $this->assertSame(100, $tiers[0]['min_qty']);
         $this->assertSame(200, $tiers[1]['min_qty']);
+        // MOQ của SP đơn lẻ tự đồng bộ theo mốc số lượng nhỏ nhất
+        $this->assertSame(100, (int) $createRes->json('data.min_order_qty'));
 
         $product = Product::query()->with('priceTiers')->findOrFail($productId);
         $this->assertSame(2500.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 50, 2500));
@@ -172,5 +179,92 @@ class ProductPriceTiersTest extends TestCase
         $this->putJson("/api/v1/admin/product/products/{$productId}", [
             'price_tiers' => [],
         ])->assertOk()->assertJsonCount(0, 'data.price_tiers');
+    }
+
+    public function test_price_tier_ranges_validation_and_resolution(): void
+    {
+        Sanctum::actingAs($this->adminUser());
+
+        // Chặn max_qty < min_qty
+        $this->postJson('/api/v1/admin/product/products', [
+            'name'         => 'Hộp giấy invalid',
+            'sku'          => 'HG-INV-1',
+            'price'        => 5000,
+            'unit'         => 'cái',
+            'status'       => 'active',
+            'has_variants' => false,
+            'price_tiers'  => [
+                ['min_qty' => 20, 'max_qty' => 10, 'price' => 4500],
+            ],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['price_tiers.0.max_qty']);
+
+        // Chặn chồng khoảng giữa 2 khoảng đóng [10-30] và [20-50]
+        $this->postJson('/api/v1/admin/product/products', [
+            'name'         => 'Hộp giấy overlap',
+            'sku'          => 'HG-OVL-1',
+            'price'        => 5000,
+            'unit'         => 'cái',
+            'status'       => 'active',
+            'has_variants' => false,
+            'price_tiers'  => [
+                ['min_qty' => 10, 'max_qty' => 30, 'price' => 4500],
+                ['min_qty' => 20, 'max_qty' => 50, 'price' => 4000],
+            ],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['price_tiers.1.min_qty']);
+
+        // Chặn chồng khoảng khi có khoảng mở [100, +∞) và [150-200]
+        $this->postJson('/api/v1/admin/product/products', [
+            'name'         => 'Hộp giấy overlap open',
+            'sku'          => 'HG-OVL-2',
+            'price'        => 5000,
+            'unit'         => 'cái',
+            'status'       => 'active',
+            'has_variants' => false,
+            'price_tiers'  => [
+                ['min_qty' => 100, 'max_qty' => null, 'price' => 3500],
+                ['min_qty' => 150, 'max_qty' => 200, 'price' => 3000],
+            ],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['price_tiers.1.min_qty']);
+
+        // Tạo hợp lệ với khoảng [10-20], [50-100], [101-null]
+        $createRes = $this->postJson('/api/v1/admin/product/products', [
+            'name'         => 'Hộp giấy range',
+            'sku'          => 'HG-RANGE',
+            'price'        => 5000,
+            'unit'         => 'cái',
+            'status'       => 'active',
+            'has_variants' => false,
+            'price_tiers'  => [
+                ['min_qty' => 50, 'max_qty' => 100, 'price' => 4000],
+                ['min_qty' => 10, 'max_qty' => 20, 'price' => 4500],
+                ['min_qty' => 101, 'max_qty' => null, 'price' => 3500],
+            ],
+        ])->assertCreated();
+
+        $productId = (int) $createRes->json('data.id');
+        $tiers = $createRes->json('data.price_tiers');
+        $this->assertSame(10, $tiers[0]['min_qty']);
+        $this->assertSame(20, $tiers[0]['max_qty']);
+        $this->assertSame(50, $tiers[1]['min_qty']);
+        $this->assertSame(100, $tiers[1]['max_qty']);
+        $this->assertSame(101, $tiers[2]['min_qty']);
+        $this->assertNull($tiers[2]['max_qty']);
+        $this->assertSame(10, (int) $createRes->json('data.min_order_qty'));
+
+        $product = Product::query()->with('priceTiers')->findOrFail($productId);
+        // Trong [10-20]
+        $this->assertSame(4500.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 10, 5000));
+        $this->assertSame(4500.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 20, 5000));
+        // Lọt khe [21-49] -> fallback giá bán mặc định
+        $this->assertSame(5000.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 30, 5000));
+        // Trong [50-100]
+        $this->assertSame(4000.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 50, 5000));
+        $this->assertSame(4000.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 100, 5000));
+        // Trên mức mở [101, +∞)
+        $this->assertSame(3500.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 101, 5000));
+        $this->assertSame(3500.0, ProductPriceTier::resolvePriceForQuantity($product->priceTiers, 500, 5000));
     }
 }

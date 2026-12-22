@@ -23,6 +23,7 @@ import { computed } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useOrderItemsCatalog } from '../composables/useOrderItemsCatalog'
 import { formatOrderMoney } from '../data/orderStaticData'
+import { formatTierRangeLabel } from '../utils/orderItemHelpers'
 
 const props = defineProps({
   productServices: { type: Array, default: () => [] },
@@ -277,7 +278,7 @@ const {
                           size="13"
                         />
                         <template v-if="tierInfoFor(item).matchedTier">
-                          Mốc ≥ {{ tierInfoFor(item).matchedTier.min_qty }}: {{ formatOrderMoney(tierInfoFor(item).matchedTier.price) }}
+                          Mốc {{ formatTierRangeLabel(tierInfoFor(item).matchedTier) }}: {{ formatOrderMoney(tierInfoFor(item).matchedTier.price) }}
                         </template>
                         <template v-else>
                           {{ tierInfoFor(item).allTiers.length }} mốc giá sỉ
@@ -293,10 +294,10 @@ const {
                       </div>
                       <div
                         v-for="tier in tierInfoFor(item).allTiers"
-                        :key="tier.min_qty"
+                        :key="`${tier.min_qty}-${tier.max_qty ?? 'inf'}`"
                         class="text-caption"
                       >
-                        Từ {{ tier.min_qty }}: {{ formatOrderMoney(tier.price) }}{{ tier.note ? ` (${tier.note})` : '' }}
+                        {{ tier.max_qty !== null ? `${tier.min_qty}–${tier.max_qty}` : `Từ ${tier.min_qty}` }}: {{ formatOrderMoney(tier.price) }}{{ tier.note ? ` (${tier.note})` : '' }}
                       </div>
                     </div>
                   </VTooltip>
@@ -325,6 +326,24 @@ const {
                   @update:model-value="val => clampQuantityValue(idx, val)"
                   @blur="e => onQuantityBlur(idx, e)"
                 />
+
+                <div
+                  v-if="!itemsDisabled && tierInfoFor(item).allTiers.length && Number(item.quantity || 0) > 0 && Number(item.quantity) < tierInfoFor(item).allTiers[0].min_qty"
+                  class="text-caption text-warning mt-1 d-flex align-center gap-1"
+                >
+                  <VIcon
+                    icon="tabler-alert-triangle"
+                    size="13"
+                  />
+                  <span>
+                    <template v-if="maxStockFor(item) !== null && maxStockFor(item) < tierInfoFor(item).allTiers[0].min_qty">
+                      Tồn kho &lt; mốc tối thiểu {{ tierInfoFor(item).allTiers[0].min_qty }}
+                    </template>
+                    <template v-else>
+                      Mốc tối thiểu: {{ tierInfoFor(item).allTiers[0].min_qty }}
+                    </template>
+                  </span>
+                </div>
               </div>
 
               <!-- Dịch vụ theo danh mục sản phẩm -->

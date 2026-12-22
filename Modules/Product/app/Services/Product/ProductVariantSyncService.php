@@ -123,11 +123,16 @@ class ProductVariantSyncService
             }
 
             if (array_key_exists('price_tiers', $row)) {
-                $this->syncPriceTiers(
+                $minTierQty = $this->syncPriceTiers(
                     productId: (int) $product->id,
                     variantId: (int) $syncedVariant->id,
                     rows: is_array($row['price_tiers']) ? $row['price_tiers'] : [],
                 );
+
+                // Khi SKU đã cấu hình mốc giá, đồng bộ MOQ = mốc số lượng nhỏ nhất.
+                if ($minTierQty !== null && (int) $syncedVariant->min_order_qty !== $minTierQty) {
+                    $syncedVariant->update(['min_order_qty' => $minTierQty]);
+                }
             }
         }
 
@@ -139,19 +144,26 @@ class ProductVariantSyncService
 
     /**
      * CHỨC NĂNG: Đồng bộ các mốc giá theo số lượng cho sản phẩm đơn lẻ (`product_variant_id IS NULL`).
-     * INPUT: Product $product, array<int, array<string, mixed>> $rows. OUTPUT: void.
+     * INPUT: Product $product, array<int, array<string, mixed>> $rows. OUTPUT: ?int (`min_qty` nhỏ nhất nếu có).
      */
-    public function syncProductPriceTiers(Product $product, array $rows): void
+    public function syncProductPriceTiers(Product $product, array $rows): ?int
     {
-        $this->syncPriceTiers((int) $product->id, null, $rows);
+        $minTierQty = $this->syncPriceTiers((int) $product->id, null, $rows);
+
+        if (! $product->has_variants && $minTierQty !== null && (int) $product->min_order_qty !== $minTierQty) {
+            $product->update(['min_order_qty' => $minTierQty]);
+        }
+
+        return $minTierQty;
     }
 
     /**
      * CHỨC NĂNG: Thay thế danh sách mốc giá theo số lượng cho 1 sản phẩm đơn lẻ hoặc 1 SKU biến thể.
      *
      * @param  array<int, mixed>  $rows
+     * @return ?int Mốc `min_qty` nhỏ nhất sau khi đồng bộ (`null` nếu danh sách rỗng).
      */
-    private function syncPriceTiers(int $productId, ?int $variantId, array $rows): void
+    private function syncPriceTiers(int $productId, ?int $variantId, array $rows): ?int
     {
         $deleteQuery = ProductPriceTier::query()->where('product_id', $productId);
         if ($variantId === null) {
@@ -173,6 +185,11 @@ class ProductVariantSyncService
                 continue;
             }
 
+            $rawMax = $tierRow['max_qty'] ?? null;
+            $maxQty = ($rawMax !== null && $rawMax !== '' && is_numeric($rawMax))
+                ? max($minQty, (int) $rawMax)
+                : null;
+
             $rawPrice = $tierRow['price'] ?? 0;
             $price = is_numeric($rawPrice) ? max(0, (float) $rawPrice) : 0.0;
             $note = $this->normalizer->nullableTrim($tierRow['note'] ?? null);
@@ -181,13 +198,14 @@ class ProductVariantSyncService
                 'product_id'         => $productId,
                 'product_variant_id' => $variantId,
                 'min_qty'            => $minQty,
+                'max_qty'            => $maxQty,
                 'price'              => $price,
                 'note'               => $note,
             ];
         }
 
         if ($byMinQty === []) {
-            return;
+            return null;
         }
 
         ksort($byMinQty);
@@ -201,5 +219,7 @@ class ProductVariantSyncService
         }
 
         ProductPriceTier::query()->insert($insertRows);
+
+        return (int) array_key_first($byMinQty);
     }
 }

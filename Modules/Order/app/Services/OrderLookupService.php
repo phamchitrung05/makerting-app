@@ -180,6 +180,7 @@ class OrderLookupService
             ->map(static fn ($t): array => [
                 'id'      => (int) $t->id,
                 'min_qty' => (int) $t->min_qty,
+                'max_qty' => $t->max_qty !== null ? (int) $t->max_qty : null,
                 'price'   => (float) $t->price,
                 'note'    => $t->note,
             ])->values()->all();
@@ -196,6 +197,7 @@ class OrderLookupService
                 ->map(static fn ($t): array => [
                     'id'      => (int) $t->id,
                     'min_qty' => (int) $t->min_qty,
+                    'max_qty' => $t->max_qty !== null ? (int) $t->max_qty : null,
                     'price'   => (float) $t->price,
                     'note'    => $t->note,
                 ])->values()->all(),

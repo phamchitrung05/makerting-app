@@ -61,6 +61,22 @@ const hasPricingError = computed(() => Boolean(
   || Object.keys(props.errors || {}).some(k => k.startsWith('price_tiers')),
 ))
 
+const productMinTierQty = computed(() => {
+  const tiers = Array.isArray(form.value?.price_tiers) ? form.value.price_tiers : []
+  const valid = tiers.map(t => Number(t?.min_qty || 0)).filter(n => Number.isFinite(n) && n >= 1)
+
+  return valid.length ? Math.min(...valid) : null
+})
+
+watch(
+  productMinTierQty,
+  minQty => {
+    if (!form.value?.has_variants && minQty !== null)
+      form.value.min_order_qty = minQty
+  },
+  { immediate: true },
+)
+
 watch(
   () => form.value.has_variants,
   hasVariants => {
@@ -310,7 +326,9 @@ watch(
                 step="1"
                 label="MOQ (Số lượng tối thiểu)"
                 placeholder="1"
-                :disabled="disabled"
+                :hint="productMinTierQty !== null ? 'Tự lấy theo mốc số lượng nhỏ nhất' : undefined"
+                :persistent-hint="productMinTierQty !== null"
+                :disabled="disabled || productMinTierQty !== null"
                 :rules="[v => v === '' || v === null || v === undefined || Number(v) >= 1 || 'MOQ tối thiểu là 1']"
                 :error-messages="errors.min_order_qty"
               />

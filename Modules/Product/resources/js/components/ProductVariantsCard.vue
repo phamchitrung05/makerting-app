@@ -19,6 +19,7 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
+import { watch } from 'vue'
 import { createDefaultProductVariant } from '../data/productStaticData'
 import ProductPriceTiersEditor from './ProductPriceTiersEditor.vue'
 
@@ -53,6 +54,28 @@ function onToggleHasVariants(enabled) {
   if (enabled && (!Array.isArray(form.value.variants) || !form.value.variants.length))
     form.value.variants = [createEmptyVariant()]
 }
+
+/**
+ * CHỨC NĂNG: Trả mốc số lượng nhỏ nhất trong bảng giá của 1 biến thể (`null` nếu chưa có mốc giá).
+ */
+function minTierQtyOf(variant) {
+  const tiers = Array.isArray(variant?.price_tiers) ? variant.price_tiers : []
+  const valid = tiers.map(t => Number(t?.min_qty || 0)).filter(n => Number.isFinite(n) && n >= 1)
+
+  return valid.length ? Math.min(...valid) : null
+}
+
+watch(
+  () => (form.value?.variants || []).map(v => minTierQtyOf(v)).join(','),
+  () => {
+    for (const variant of (form.value?.variants || [])) {
+      const minQty = minTierQtyOf(variant)
+      if (minQty !== null)
+        variant.min_order_qty = minQty
+    }
+  },
+  { immediate: true },
+)
 
 /**
  * CHỨC NĂNG: Lấy thông báo lỗi validation backend của 1 trường trong biến thể theo `index`.
@@ -160,7 +183,9 @@ function variantError(index, field) {
                 min="1"
                 label="MOQ"
                 placeholder="1"
-                :disabled="disabled"
+                :hint="minTierQtyOf(item) !== null ? 'Tự lấy theo mốc số lượng nhỏ nhất' : undefined"
+                :persistent-hint="minTierQtyOf(item) !== null"
+                :disabled="disabled || minTierQtyOf(item) !== null"
                 :error-messages="variantError(index, 'min_order_qty')"
               />
             </VCol>

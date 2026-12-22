@@ -195,6 +195,57 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
     return resolveTierPriceForItem(findProductFor(item), item)
   }
 
+  function applyTierDefaultsOnSelect(row, opt = null) {
+    if (!row)
+      return
+
+    const product = findProductFor(row)
+
+    const rawStock = opt
+      ? opt.stock_qty
+      : (product?.stock_qty ?? null)
+
+    const maxStock = rawStock !== null && rawStock !== undefined
+      ? Math.max(0, Number(rawStock))
+      : maxStockFor(row)
+
+    const tierInfo = resolveTierPriceForItem(product, row, row.quantity || 1)
+    const fallbackPrice = opt ? opt.price : product?.price
+
+    if (tierInfo.allTiers.length > 0) {
+      const minTier = tierInfo.allTiers[0]
+      const minTierQty = minTier.min_qty
+
+      if (maxStock !== null && maxStock < minTierQty) {
+        const nextQty = maxStock <= 0
+          ? 0
+          : Math.min(Math.max(1, Math.floor(Number(row.quantity || 1))), maxStock)
+
+        row.quantity = nextQty
+
+        const stockTierInfo = resolveTierPriceForItem(product, row, Math.max(1, nextQty))
+
+        row.unit_price = Number(stockTierInfo.suggestedPrice ?? fallbackPrice ?? row.unit_price ?? 0)
+        row.service_total = nextQty * Math.max(0, Number(row.service_unit_price || 0))
+        snackbar.warning(`Tồn kho hiện có (${maxStock}) thấp hơn mốc tối thiểu (${minTierQty}) của SKU này.`)
+
+        return
+      }
+
+      row.quantity = minTierQty
+      row.unit_price = Number(minTier.price)
+      row.service_total = minTierQty * Math.max(0, Number(row.service_unit_price || 0))
+
+      return
+    }
+
+    if (maxStock !== null && Number(row.quantity || 1) > maxStock)
+      row.quantity = maxStock
+
+    row.unit_price = Number(tierInfo.suggestedPrice ?? fallbackPrice ?? row.unit_price ?? 0)
+    row.service_total = Math.max(0, Number(row.quantity || 0)) * Math.max(0, Number(row.service_unit_price || 0))
+  }
+
   function applySkuOption(row, opt) {
     if (!row || !opt)
       return
@@ -205,15 +256,7 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
     if (opt.unit)
       row.unit = opt.unit
 
-    if (opt.stock_qty !== null && opt.stock_qty !== undefined) {
-      const maxStock = Math.max(0, Number(opt.stock_qty))
-      if (Number(row.quantity || 1) > maxStock)
-        row.quantity = maxStock
-    }
-
-    const tierInfo = resolveTierPriceForItem(findProductFor(row), row, row.quantity || 1)
-
-    row.unit_price = Number(tierInfo.suggestedPrice ?? opt.price ?? row.unit_price ?? 0)
+    applyTierDefaultsOnSelect(row, opt)
   }
 
   function onProductMenuToggle(idx, isOpen) {
@@ -302,12 +345,7 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
       applySkuOption(row, defaultOpt)
     } else {
       row.sku = ''
-      if (product.stock_qty !== null && product.stock_qty !== undefined && Number(row.quantity || 1) > Number(product.stock_qty))
-        row.quantity = Math.max(0, Number(product.stock_qty))
-
-      const tierInfo = resolveTierPriceForItem(product, row, row.quantity || 1)
-
-      row.unit_price = Number(tierInfo.suggestedPrice ?? product.price ?? 0)
+      applyTierDefaultsOnSelect(row, null)
 
       if (availableOpts.length === 0 && rawSkuOptionsFor(row).length > 0)
         snackbar.warning('Tất cả SKU của sản phẩm này đã được chọn ở các dòng trên.')
@@ -462,11 +500,49 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
       return
 
     const inputEl = event?.target || null
-    if (row.quantity === '' || row.quantity === null || row.quantity === undefined || Number(row.quantity) < 1) {
-      const maxStock = maxStockFor(row)
+    const maxStock = maxStockFor(row)
+    const product = findProductFor(row)
+    const tierInfo = resolveTierPriceForItem(product, row, row.quantity || 1)
+    const hasEmptyQty = row.quantity === '' || row.quantity === null || row.quantity === undefined
+    const parsedQty = hasEmptyQty ? 0 : Math.floor(Number(row.quantity))
+
+    if (tierInfo.allTiers.length > 0) {
+      const minTier = tierInfo.allTiers[0]
+      const minTierQty = minTier.min_qty
+
+      if (!Number.isFinite(parsedQty) || parsedQty < minTierQty) {
+        if (maxStock !== null && maxStock < minTierQty) {
+          const adjusted = maxStock <= 0
+            ? 0
+            : Math.min(Math.max(1, Number.isFinite(parsedQty) && parsedQty >= 1 ? parsedQty : 1), maxStock)
+
+          row.quantity = adjusted
+          row.service_total = adjusted * Math.max(0, Number(row.service_unit_price || 0))
+          if (inputEl)
+            inputEl.value = String(adjusted)
+
+          snackbar.warning(`Tồn kho hiện có (${maxStock}) thấp hơn mốc tối thiểu (${minTierQty}) của SKU này.`)
+
+          return
+        }
+
+        row.quantity = minTierQty
+        row.unit_price = Number(minTier.price)
+        row.service_total = minTierQty * Math.max(0, Number(row.service_unit_price || 0))
+        if (inputEl)
+          inputEl.value = String(minTierQty)
+
+        snackbar.warning(`Số lượng tối thiểu của SKU là ${minTierQty} — đã tự điều chỉnh.`)
+
+        return
+      }
+    }
+
+    if (hasEmptyQty || !Number.isFinite(parsedQty) || parsedQty < 1) {
       const fallback = maxStock !== null && maxStock === 0 ? 0 : 1
 
       row.quantity = fallback
+      row.service_total = fallback * Math.max(0, Number(row.service_unit_price || 0))
       if (inputEl)
         inputEl.value = String(fallback)
     } else {

@@ -9,7 +9,7 @@
   bấm tiêu đề hoặc `+ Thêm mốc giá`.
 
   INPUT/OUTPUT CỦA COMPONENT:
-  - INPUT : model `tiers` (Array<{min_qty, price, note}>), props `errorPrefix`, `errors`, `disabled`, `compact`.
+  - INPUT : model `tiers` (Array<{min_qty, max_qty, price, note}>), props `errorPrefix`, `errors`, `disabled`, `compact`.
   - OUTPUT: Cập nhật mảng `tiers` hai chiều.
   =====================================================================
 -->
@@ -39,15 +39,107 @@ function tierError(index, field) {
   return props.errors?.[`${props.errorPrefix}.${index}.${field}`] || ''
 }
 
+function parseOptionalQty(raw) {
+  if (raw === null || raw === undefined || raw === '')
+    return null
+
+  const num = Math.floor(Number(raw))
+
+  return Number.isFinite(num) ? num : null
+}
+
+function tierOverlapError(index) {
+  const list = Array.isArray(tiers.value) ? tiers.value : []
+  const row = list[index]
+  if (!row)
+    return ''
+
+  const minQty = parseOptionalQty(row.min_qty)
+  if (minQty === null || minQty < 1)
+    return ''
+
+  const maxQty = parseOptionalQty(row.max_qty)
+  if (maxQty !== null && maxQty < minQty)
+    return ''
+
+  const end = maxQty ?? Number.POSITIVE_INFINITY
+
+  for (let i = 0; i < list.length; i++) {
+    if (i === index)
+      continue
+
+    const other = list[i]
+    const otherMin = parseOptionalQty(other?.min_qty)
+    if (otherMin === null || otherMin < 1)
+      continue
+
+    const otherMax = parseOptionalQty(other?.max_qty)
+    if (otherMax !== null && otherMax < otherMin)
+      continue
+
+    const otherEnd = otherMax ?? Number.POSITIVE_INFINITY
+    if (minQty <= otherEnd && otherMin <= end) {
+      const otherLabel = otherMax === null ? `${otherMin}+` : `${otherMin}–${otherMax}`
+
+      return `Trùng/chồng khoảng với ${otherLabel}`
+    }
+  }
+
+  return ''
+}
+
+function tierMaxError(index) {
+  const serverErr = tierError(index, 'max_qty')
+  if (serverErr)
+    return serverErr
+
+  const row = Array.isArray(tiers.value) ? tiers.value[index] : null
+  const minQty = parseOptionalQty(row?.min_qty)
+  const maxQty = parseOptionalQty(row?.max_qty)
+
+  if (maxQty !== null && maxQty < 1)
+    return 'Tối thiểu 1'
+
+  if (minQty !== null && maxQty !== null && maxQty < minQty)
+    return `Phải ≥ ${minQty}`
+
+  return ''
+}
+
+function tierMinError(index) {
+  return tierError(index, 'min_qty') || tierOverlapError(index)
+}
+
+function normalizeMaxInput(tier, val) {
+  tier.max_qty = val === '' || val === null || val === undefined ? null : Number(val)
+}
+
 function addTier() {
   if (props.disabled)
     return
 
   const current = Array.isArray(tiers.value) ? [...tiers.value] : []
-  const maxMinQty = current.reduce((acc, row) => Math.max(acc, Number(row?.min_qty || 0)), 0)
-  const nextMinQty = maxMinQty > 0 ? maxMinQty + 100 : 100
+  let nextMinQty = 100
 
-  current.push(createDefaultProductPriceTier(nextMinQty))
+  if (current.length > 0) {
+    let highestEnd = 0
+    for (const row of current) {
+      const rowMin = parseOptionalQty(row?.min_qty) || 0
+      const rowMax = parseOptionalQty(row?.max_qty)
+
+      if (rowMax !== null && rowMax >= rowMin)
+        highestEnd = Math.max(highestEnd, rowMax)
+      else
+        highestEnd = Math.max(highestEnd, rowMin)
+    }
+
+    const lastRow = current[current.length - 1]
+    const lastMax = parseOptionalQty(lastRow?.max_qty)
+
+    nextMinQty = lastMax !== null ? highestEnd + 1 : highestEnd + 100
+  }
+
+  current.push(createDefaultProductPriceTier(nextMinQty, null))
   tiers.value = current
   expanded.value = true
 }
@@ -135,8 +227,8 @@ function togglePanel() {
           align="start"
         >
           <VCol
-            cols="12"
-            sm="3"
+            cols="6"
+            sm="2"
           >
             <AppTextField
               v-model.number="tier.min_qty"
@@ -144,18 +236,43 @@ function togglePanel() {
               min="1"
               step="1"
               density="compact"
-              label="Từ số lượng *"
-              placeholder="100"
-              prepend-inner-icon="tabler-math-equal-greater"
+              label="Từ SL *"
+              placeholder="10"
               :disabled="disabled"
-              :rules="[v => Number(v) >= 1 || 'Tối thiểu 1']"
-              :error-messages="tierError(tIdx, 'min_qty')"
+              :rules="[
+                v => Number(v) >= 1 || 'Tối thiểu 1',
+                () => !tierOverlapError(tIdx) || tierOverlapError(tIdx),
+              ]"
+              :error-messages="tierMinError(tIdx)"
+            />
+          </VCol>
+
+          <VCol
+            cols="6"
+            sm="2"
+          >
+            <AppTextField
+              :model-value="tier.max_qty"
+              type="number"
+              min="1"
+              step="1"
+              density="compact"
+              label="Đến SL"
+              placeholder="Trở lên"
+              clearable
+              :disabled="disabled"
+              :rules="[
+                v => v === null || v === undefined || v === '' || Number(v) >= 1 || 'Tối thiểu 1',
+                v => v === null || v === undefined || v === '' || Number(v) >= Number(tier.min_qty || 1) || `Phải ≥ ${Number(tier.min_qty || 1)}`,
+              ]"
+              :error-messages="tierMaxError(tIdx)"
+              @update:model-value="val => normalizeMaxInput(tier, val)"
             />
           </VCol>
 
           <VCol
             cols="12"
-            sm="4"
+            sm="3"
           >
             <AppTextField
               v-model.number="tier.price"

@@ -243,8 +243,21 @@ export function maxStockForItem(product, item, reservedByKey = null) {
 }
 
 /**
- * CHỨC NĂNG: Trả bảng giá theo mốc số lượng và mốc khớp cao nhất (`min_qty <= quantity`)
- * cho 1 dòng đơn hàng (ưu tiên SKU biến thể đang chọn, fallback sang SP đơn lẻ).
+ * CHỨC NĂNG: Định dạng nhãn khoảng số lượng ngắn gọn cho 1 mốc giá (`10–20` hoặc `≥ 100`).
+ */
+export function formatTierRangeLabel(tier) {
+  if (!tier)
+    return ''
+
+  const minQty = Number(tier.min_qty || 0)
+  const hasMax = tier.max_qty !== null && tier.max_qty !== undefined && tier.max_qty !== ''
+
+  return hasMax ? `${minQty}–${Number(tier.max_qty)}` : `≥ ${minQty}`
+}
+
+/**
+ * CHỨC NĂNG: Trả bảng giá theo khoảng số lượng và khoảng khớp (`min_qty <= qty <= max_qty`,
+ * `max_qty === null` nghĩa là từ `min_qty` trở lên) cho 1 dòng đơn hàng.
  */
 export function resolveTierPriceForItem(product, item, quantityOverride = null) {
   const qty = Math.max(1, Number(quantityOverride ?? item?.quantity ?? 1))
@@ -274,6 +287,7 @@ export function resolveTierPriceForItem(product, item, quantityOverride = null) 
     .filter(t => t && Number(t.min_qty) >= 1)
     .map(t => ({
       min_qty: Number(t.min_qty),
+      max_qty: t.max_qty !== null && t.max_qty !== undefined && t.max_qty !== '' ? Number(t.max_qty) : null,
       price: Math.max(0, Number(t.price ?? 0)),
       note: t.note ? String(t.note) : '',
     }))
@@ -281,7 +295,7 @@ export function resolveTierPriceForItem(product, item, quantityOverride = null) 
 
   let matchedTier = null
   for (const tier of allTiers) {
-    if (tier.min_qty <= qty)
+    if (tier.min_qty <= qty && (tier.max_qty === null || qty <= tier.max_qty))
       matchedTier = tier
   }
 

@@ -31,10 +31,11 @@ export const PRODUCT_UNIT_SUGGESTIONS = [
   'thùng',
 ]
 
-export function createDefaultProductPriceTier(minQty = 100) {
+export function createDefaultProductPriceTier(minQty = 100, maxQty = null) {
   return {
     id: null,
     min_qty: minQty,
+    max_qty: maxQty,
     price: 0,
     note: '',
   }

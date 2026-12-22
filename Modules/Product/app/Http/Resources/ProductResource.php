@@ -86,6 +86,7 @@ class ProductResource extends JsonResource
             ->map(static fn ($tier): array => [
                 'id'      => (int) $tier->id,
                 'min_qty' => (int) $tier->min_qty,
+                'max_qty' => $tier->max_qty !== null ? (int) $tier->max_qty : null,
                 'price'   => (float) $tier->price,
                 'note'    => $tier->note,
             ])->values()->all();
@@ -95,6 +96,7 @@ class ProductResource extends JsonResource
                 ->map(static fn ($tier): array => [
                     'id'      => (int) $tier->id,
                     'min_qty' => (int) $tier->min_qty,
+                    'max_qty' => $tier->max_qty !== null ? (int) $tier->max_qty : null,
                     'price'   => (float) $tier->price,
                     'note'    => $tier->note,
                 ])->values()->all();

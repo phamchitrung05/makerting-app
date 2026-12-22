@@ -141,6 +141,7 @@ declare global {
   const formatTaskDuration: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']
   const formatTaskJson: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']
   const formatTaskTime: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']
+  const formatTierRangeLabel: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatTierRangeLabel']
   const formatUpdatedAt: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['formatUpdatedAt']
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
@@ -694,6 +695,7 @@ declare module 'vue' {
     readonly formatTaskDuration: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskDuration']>
     readonly formatTaskJson: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskJson']>
     readonly formatTaskTime: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['formatTaskTime']>
+    readonly formatTierRangeLabel: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatTierRangeLabel']>
     readonly formatUpdatedAt: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['formatUpdatedAt']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>

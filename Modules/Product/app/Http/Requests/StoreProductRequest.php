@@ -5,6 +5,7 @@ namespace Modules\Product\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Modules\Media\Models\MediaAsset;
+use Modules\Product\Models\ProductPriceTier;
 use Modules\Product\Enums\ProductStatus;
 
 /**
@@ -120,10 +121,12 @@ class StoreProductRequest extends FormRequest
             'variants.*.is_active'        => ['sometimes', 'boolean'],
             'variants.*.price_tiers'      => ['nullable', 'array', 'max:20'],
             'variants.*.price_tiers.*.min_qty' => ['required', 'integer', 'min:1'],
+            'variants.*.price_tiers.*.max_qty' => ['nullable', 'integer', 'min:1'],
             'variants.*.price_tiers.*.price'   => ['required', 'numeric', 'min:0'],
             'variants.*.price_tiers.*.note'    => ['nullable', 'string', 'max:191'],
             'price_tiers'                 => ['nullable', 'array', 'max:20'],
-            'price_tiers.*.min_qty'       => ['required', 'integer', 'min:1', 'distinct'],
+            'price_tiers.*.min_qty'       => ['required', 'integer', 'min:1'],
+            'price_tiers.*.max_qty'       => ['nullable', 'integer', 'min:1'],
             'price_tiers.*.price'         => ['required', 'numeric', 'min:0'],
             'price_tiers.*.note'          => ['nullable', 'string', 'max:191'],
             'categories'          => ['sometimes', 'array'],
@@ -192,15 +195,18 @@ class StoreProductRequest extends FormRequest
             'variants.*.sku.distinct'    => 'Mã SKU giữa các biến thể không được trùng nhau.',
             'variants.*.sku.unique'      => 'Mã SKU biến thể đã tồn tại trong hệ thống.',
             'variants.*.price.required'  => 'Vui lòng nhập giá bán cho từng biến thể.',
-            'price_tiers.*.min_qty.required' => 'Vui lòng nhập mốc số lượng tối thiểu.',
-            'price_tiers.*.min_qty.min'      => 'Mốc số lượng tối thiểu phải từ 1 trở lên.',
-            'price_tiers.*.min_qty.distinct' => 'Mốc số lượng trong cùng bảng giá không được trùng nhau.',
-            'price_tiers.*.price.required'   => 'Vui lòng nhập đơn giá cho từng mốc số lượng.',
-            'price_tiers.*.price.min'        => 'Đơn giá mốc số lượng không được âm.',
-            'variants.*.price_tiers.*.min_qty.required' => 'Vui lòng nhập mốc số lượng tối thiểu cho SKU.',
-            'variants.*.price_tiers.*.min_qty.min'      => 'Mốc số lượng tối thiểu cho SKU phải từ 1 trở lên.',
-            'variants.*.price_tiers.*.price.required'   => 'Vui lòng nhập đơn giá cho từng mốc số lượng của SKU.',
-            'variants.*.price_tiers.*.price.min'        => 'Đơn giá mốc số lượng không được âm.',
+            'price_tiers.*.min_qty.required' => 'Vui lòng nhập số lượng bắt đầu.',
+            'price_tiers.*.min_qty.min'      => 'Số lượng bắt đầu phải từ 1 trở lên.',
+            'price_tiers.*.max_qty.integer'  => 'Số lượng kết thúc phải là số nguyên.',
+            'price_tiers.*.max_qty.min'      => 'Số lượng kết thúc phải từ 1 trở lên.',
+            'price_tiers.*.price.required'   => 'Vui lòng nhập đơn giá cho từng khoảng số lượng.',
+            'price_tiers.*.price.min'        => 'Đơn giá không được âm.',
+            'variants.*.price_tiers.*.min_qty.required' => 'Vui lòng nhập số lượng bắt đầu cho SKU.',
+            'variants.*.price_tiers.*.min_qty.min'      => 'Số lượng bắt đầu cho SKU phải từ 1 trở lên.',
+            'variants.*.price_tiers.*.max_qty.integer'  => 'Số lượng kết thúc cho SKU phải là số nguyên.',
+            'variants.*.price_tiers.*.max_qty.min'      => 'Số lượng kết thúc cho SKU phải từ 1 trở lên.',
+            'variants.*.price_tiers.*.price.required'   => 'Vui lòng nhập đơn giá cho từng khoảng số lượng của SKU.',
+            'variants.*.price_tiers.*.price.min'        => 'Đơn giá không được âm.',
             'thumbnail_media_id.exists'  => 'Ảnh đại diện không tồn tại hoặc không phải ảnh công khai.',
             'gallery_media_ids.max'      => 'Thư viện ảnh sản phẩm tối đa 12 tệp.',
             'gallery_media_ids.*.exists' => 'Tệp thư viện không tồn tại hoặc không phải media công khai.',
@@ -213,6 +219,14 @@ class StoreProductRequest extends FormRequest
     public function withValidator(\Illuminate\Validation\Validator $validator): void
     {
         $validator->after(function (\Illuminate\Validation\Validator $v): void {
+            // Kiểm tra `max_qty >= min_qty` và chặn chồng khoảng cho sản phẩm đơn lẻ.
+            $productTiers = $this->input('price_tiers');
+            if (is_array($productTiers)) {
+                foreach (ProductPriceTier::findRangeOverlapErrors($productTiers) as $err) {
+                    $v->errors()->add("price_tiers.{$err['index']}.{$err['field']}", $err['message']);
+                }
+            }
+
             $defaultSku = trim((string) $this->input('sku', ''));
             $variants = $this->input('variants');
             if (! is_array($variants)) {
@@ -225,19 +239,11 @@ class StoreProductRequest extends FormRequest
                     $v->errors()->add("variants.{$idx}.sku", 'Mã SKU biến thể không được trùng với mã SKU mặc định của sản phẩm.');
                 }
 
-                // Kiểm tra trùng `min_qty` trong phạm vi riêng của từng biến thể SKU.
+                // Kiểm tra `max_qty >= min_qty` và chặn chồng khoảng riêng trong từng biến thể SKU.
                 $tiers = $row['price_tiers'] ?? null;
                 if (is_array($tiers)) {
-                    $seenMinQtys = [];
-                    foreach ($tiers as $tIdx => $tier) {
-                        $minQty = isset($tier['min_qty']) && is_numeric($tier['min_qty']) ? (int) $tier['min_qty'] : 0;
-                        if ($minQty < 1) {
-                            continue;
-                        }
-                        if (isset($seenMinQtys[$minQty])) {
-                            $v->errors()->add("variants.{$idx}.price_tiers.{$tIdx}.min_qty", "Mốc số lượng {$minQty} bị trùng trong cùng SKU.");
-                        }
-                        $seenMinQtys[$minQty] = true;
+                    foreach (ProductPriceTier::findRangeOverlapErrors($tiers) as $err) {
+                        $v->errors()->add("variants.{$idx}.price_tiers.{$err['index']}.{$err['field']}", $err['message']);
                     }
                 }
             }

@@ -553,6 +553,7 @@
     "getReadinessMeta": true,
     "normalizeDependencies": true,
     "summarizeDependencies": true,
-    "resolveTierPriceForItem": true
+    "resolveTierPriceForItem": true,
+    "formatTierRangeLabel": true
   }
 }

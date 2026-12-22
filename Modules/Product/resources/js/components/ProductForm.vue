@@ -120,6 +120,7 @@ function hydrateFromInitial(data) {
     ? data.price_tiers.map(t => ({
       id: t?.id ?? null,
       min_qty: Number(t?.min_qty ?? 1),
+      max_qty: t?.max_qty !== null && t?.max_qty !== undefined && t?.max_qty !== '' ? Number(t.max_qty) : null,
       price: Number(t?.price ?? 0),
       note: t?.note || '',
     }))
@@ -145,6 +146,7 @@ function hydrateFromInitial(data) {
         ? v.price_tiers.map(t => ({
           id: t?.id ?? null,
           min_qty: Number(t?.min_qty ?? 1),
+          max_qty: t?.max_qty !== null && t?.max_qty !== undefined && t?.max_qty !== '' ? Number(t.max_qty) : null,
           price: Number(t?.price ?? 0),
           note: t?.note || '',
         }))
@@ -202,24 +204,37 @@ function buildPayload() {
     .filter(t => t && Number(t.min_qty) >= 1)
     .map(t => ({
       min_qty: Math.max(1, Math.floor(Number(t.min_qty))),
+      max_qty: t.max_qty !== null && t.max_qty !== undefined && t.max_qty !== ''
+        ? Math.max(1, Math.floor(Number(t.max_qty)))
+        : null,
       price: Math.max(0, Number(t.price || 0)),
       note: String(t.note || '').trim() || null,
     }))
 
+  const minTierQtyFrom = tiers => (tiers.length ? Math.min(...tiers.map(t => t.min_qty)) : null)
+
+  const productTiers = form.has_variants ? [] : normalizeTiers(form.price_tiers)
+  const productMinTierQty = minTierQtyFrom(productTiers)
+
   const normalizedVariants = form.has_variants && Array.isArray(form.variants)
-    ? form.variants.map(v => ({
-      id: v?.id ? Number(v.id) : null,
-      name: String(v?.name || '').trim(),
-      sku: String(v?.sku || '').trim() || null,
-      price: Number(v?.price || 0),
-      compare_at_price: v?.compare_at_price !== null && v?.compare_at_price !== '' ? Number(v.compare_at_price) : null,
-      unit: String(form.unit || '').trim() || 'cái',
-      min_order_qty: Math.max(1, Number(v?.min_order_qty || 1)),
-      stock_qty: v?.stock_qty !== null && v?.stock_qty !== '' ? Math.max(0, Number(v.stock_qty)) : 0,
-      is_default: Boolean(v?.is_default),
-      is_active: v?.is_active === undefined ? true : Boolean(v.is_active),
-      price_tiers: normalizeTiers(v?.price_tiers),
-    }))
+    ? form.variants.map(v => {
+      const tiers = normalizeTiers(v?.price_tiers)
+      const minTierQty = minTierQtyFrom(tiers)
+
+      return {
+        id: v?.id ? Number(v.id) : null,
+        name: String(v?.name || '').trim(),
+        sku: String(v?.sku || '').trim() || null,
+        price: Number(v?.price || 0),
+        compare_at_price: v?.compare_at_price !== null && v?.compare_at_price !== '' ? Number(v.compare_at_price) : null,
+        unit: String(form.unit || '').trim() || 'cái',
+        min_order_qty: minTierQty !== null ? minTierQty : Math.max(1, Number(v?.min_order_qty || 1)),
+        stock_qty: v?.stock_qty !== null && v?.stock_qty !== '' ? Math.max(0, Number(v.stock_qty)) : 0,
+        is_default: Boolean(v?.is_default),
+        is_active: v?.is_active === undefined ? true : Boolean(v.is_active),
+        price_tiers: tiers,
+      }
+    })
     : []
 
   return {
@@ -231,9 +246,9 @@ function buildPayload() {
     consultation_notes: String(form.consultation_notes || '').trim() || null,
     price: Number(form.price || 0),
     compare_at_price: rawCompare !== null && rawCompare !== '' ? Number(rawCompare) : null,
-    price_tiers: form.has_variants ? [] : normalizeTiers(form.price_tiers),
+    price_tiers: productTiers,
     unit: String(form.unit || '').trim() || 'cái',
-    min_order_qty: Math.max(1, Number(form.min_order_qty || 1)),
+    min_order_qty: productMinTierQty !== null ? productMinTierQty : Math.max(1, Number(form.min_order_qty || 1)),
     stock_qty: rawStock !== null && rawStock !== '' ? Math.max(0, Number(rawStock)) : 0,
     status: form.status || 'active',
     has_variants: Boolean(form.has_variants),
