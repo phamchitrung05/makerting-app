@@ -225,7 +225,8 @@ class ProductService
             'slug',
             'categories',
             'tags',
-            'variants',
+            'priceTiers',
+            'variants.priceTiers',
             'thumbnailUsage.mediaAsset.media',
             'galleryUsages.mediaAsset.media',
             'seoMetadata',
@@ -301,6 +302,13 @@ class ProductService
                     ]);
                 }
             }
+        }
+
+        if (array_key_exists('price_tiers', $data)) {
+            $this->variantSyncService->syncProductPriceTiers(
+                $product,
+                is_array($data['price_tiers']) ? $data['price_tiers'] : [],
+            );
         }
 
         return $variantSyncResult;

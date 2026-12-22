@@ -78,21 +78,42 @@ class ProductResource extends JsonResource
             : null;
         $variants = $this->resource->relationLoaded('variants')
             ? $this->variants
-            : $this->variants()->get();
+            : $this->variants()->with('priceTiers')->get();
 
-        $variantItems = $variants->map(static fn ($v): array => [
-            'id'               => (int) $v->id,
-            'name'             => $v->name,
-            'sku'              => $v->sku,
-            'price'            => (float) $v->price,
-            'compare_at_price' => $v->compare_at_price !== null ? (float) $v->compare_at_price : null,
-            'unit'             => (string) ($v->unit ?: ($this->unit ?: 'cái')),
-            'min_order_qty'    => (int) $v->min_order_qty,
-            'stock_qty'        => $v->stock_qty !== null ? (int) $v->stock_qty : null,
-            'is_default'       => (bool) $v->is_default,
-            'is_active'        => (bool) $v->is_active,
-            'sort_order'       => (int) $v->sort_order,
-        ])->values()->all();
+        $productPriceTiers = ($this->resource->relationLoaded('priceTiers')
+            ? $this->priceTiers
+            : $this->priceTiers()->get())
+            ->map(static fn ($tier): array => [
+                'id'      => (int) $tier->id,
+                'min_qty' => (int) $tier->min_qty,
+                'price'   => (float) $tier->price,
+                'note'    => $tier->note,
+            ])->values()->all();
+
+        $variantItems = $variants->map(function ($v): array {
+            $tiers = ($v->relationLoaded('priceTiers') ? $v->priceTiers : $v->priceTiers()->get())
+                ->map(static fn ($tier): array => [
+                    'id'      => (int) $tier->id,
+                    'min_qty' => (int) $tier->min_qty,
+                    'price'   => (float) $tier->price,
+                    'note'    => $tier->note,
+                ])->values()->all();
+
+            return [
+                'id'               => (int) $v->id,
+                'name'             => $v->name,
+                'sku'              => $v->sku,
+                'price'            => (float) $v->price,
+                'compare_at_price' => $v->compare_at_price !== null ? (float) $v->compare_at_price : null,
+                'unit'             => (string) ($v->unit ?: ($this->unit ?: 'cái')),
+                'min_order_qty'    => (int) $v->min_order_qty,
+                'stock_qty'        => $v->stock_qty !== null ? (int) $v->stock_qty : null,
+                'is_default'       => (bool) $v->is_default,
+                'is_active'        => (bool) $v->is_active,
+                'sort_order'       => (int) $v->sort_order,
+                'price_tiers'      => $tiers,
+            ];
+        })->values()->all();
 
         return [
             'id'                 => (int) $this->id,
@@ -105,6 +126,7 @@ class ProductResource extends JsonResource
             'specifications'     => $this->specifications_json ?? [],
             'price'              => (float) $this->price,
             'compare_at_price'   => $this->compare_at_price !== null ? (float) $this->compare_at_price : null,
+            'price_tiers'        => $productPriceTiers,
             'unit'               => (string) ($this->unit ?: 'cái'),
             'min_order_qty'      => (int) $this->min_order_qty,
             'stock_qty'          => $this->stock_qty !== null ? (int) $this->stock_qty : null,

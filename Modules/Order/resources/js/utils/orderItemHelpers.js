@@ -112,6 +112,7 @@ export function rawSkuOptionsForProduct(matched, currentRow = null, reservedByKe
       name: 'Mặc định',
       label: `${matched.sku} (Mặc định)`,
       price: Number(matched.price ?? 0),
+      price_tiers: Array.isArray(matched.price_tiers) ? matched.price_tiers : [],
       unit,
       stock_qty: effectiveStock,
       own_reserved_qty: ownReserved,
@@ -144,6 +145,7 @@ export function rawSkuOptionsForProduct(matched, currentRow = null, reservedByKe
       name: String(v.name || ''),
       label: `${v.sku} — ${v.name}`,
       price: Number(v.price ?? 0),
+      price_tiers: Array.isArray(v.price_tiers) ? v.price_tiers : [],
       unit,
       stock_qty: effectiveStock,
       own_reserved_qty: ownReserved,
@@ -238,6 +240,57 @@ export function maxStockForItem(product, item, reservedByKey = null) {
   })
 
   return Number(product.stock_qty) + ownReserved
+}
+
+/**
+ * CHỨC NĂNG: Trả bảng giá theo mốc số lượng và mốc khớp cao nhất (`min_qty <= quantity`)
+ * cho 1 dòng đơn hàng (ưu tiên SKU biến thể đang chọn, fallback sang SP đơn lẻ).
+ */
+export function resolveTierPriceForItem(product, item, quantityOverride = null) {
+  const qty = Math.max(1, Number(quantityOverride ?? item?.quantity ?? 1))
+  let basePrice = Number(product?.price ?? item?.unit_price ?? 0)
+  let rawTiers = Array.isArray(product?.price_tiers) ? product.price_tiers : []
+
+  if (product) {
+    const rawOpts = rawSkuOptionsForProduct(product, item)
+    let matchedOpt = null
+
+    if (item?.product_variant_id)
+      matchedOpt = rawOpts.find(opt => Number(opt?.variant_id || 0) === Number(item.product_variant_id)) || null
+
+    if (!matchedOpt && item?.sku) {
+      const skuKey = String(item.sku).trim().toLowerCase()
+
+      matchedOpt = rawOpts.find(opt => String(opt?.sku || '').trim().toLowerCase() === skuKey) || null
+    }
+
+    if (matchedOpt) {
+      basePrice = Number(matchedOpt.price ?? basePrice)
+      rawTiers = Array.isArray(matchedOpt.price_tiers) ? matchedOpt.price_tiers : rawTiers
+    }
+  }
+
+  const allTiers = rawTiers
+    .filter(t => t && Number(t.min_qty) >= 1)
+    .map(t => ({
+      min_qty: Number(t.min_qty),
+      price: Math.max(0, Number(t.price ?? 0)),
+      note: t.note ? String(t.note) : '',
+    }))
+    .sort((a, b) => a.min_qty - b.min_qty)
+
+  let matchedTier = null
+  for (const tier of allTiers) {
+    if (tier.min_qty <= qty)
+      matchedTier = tier
+  }
+
+  return {
+    basePrice,
+    allTiers,
+    matchedTier,
+    suggestedPrice: matchedTier ? matchedTier.price : basePrice,
+  }
 }
 
 export function lineTotal(item) {

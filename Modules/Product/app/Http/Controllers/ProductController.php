@@ -79,7 +79,7 @@ class ProductController extends Controller
         $page = max((int) $request->integer('page', 1), 1);
 
         $query = Product::query()
-            ->with(['slug', 'categories', 'tags', 'variants', 'thumbnailUsage.mediaAsset.media', 'galleryUsages.mediaAsset.media'])
+            ->with(['slug', 'categories', 'tags', 'priceTiers', 'variants.priceTiers', 'thumbnailUsage.mediaAsset.media', 'galleryUsages.mediaAsset.media'])
             ->search($request->string('search')->toString());
 
         (new ProductTableSchemaProvider())->applyFilters($query, $request);

@@ -210,6 +210,7 @@ declare module 'vue' {
     ProductInfoCard: typeof import('./Modules/Product/resources/js/components/ProductInfoCard.vue')['default']
     ProductList: typeof import('./Modules/Product/resources/js/views/ProductList.vue')['default']
     ProductMediaCard: typeof import('./Modules/Product/resources/js/components/ProductMediaCard.vue')['default']
+    ProductPriceTiersEditor: typeof import('./Modules/Product/resources/js/components/ProductPriceTiersEditor.vue')['default']
     ProductServiceFormDialog: typeof import('./Modules/Product/resources/js/components/dialogs/ProductServiceFormDialog.vue')['default']
     ProductServiceList: typeof import('./Modules/Product/resources/js/views/ProductServiceList.vue')['default']
     ProductSidebarCard: typeof import('./Modules/Product/resources/js/components/ProductSidebarCard.vue')['default']

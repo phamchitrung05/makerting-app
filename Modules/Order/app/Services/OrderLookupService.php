@@ -140,7 +140,8 @@ class OrderLookupService
 
         $query = Product::query()
             ->with([
-                'variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order'),
+                'priceTiers',
+                'variants' => static fn ($q) => $q->where('is_active', true)->with('priceTiers')->orderBy('sort_order'),
                 'categories:id,name',
             ]);
 
@@ -175,14 +176,29 @@ class OrderLookupService
     {
         $unit = (string) ($product->unit ?: 'cái');
         $productStockQty = $product->stock_qty !== null ? (int) $product->stock_qty : null;
+        $productPriceTiers = ($product->relationLoaded('priceTiers') ? $product->priceTiers : collect())
+            ->map(static fn ($t): array => [
+                'id'      => (int) $t->id,
+                'min_qty' => (int) $t->min_qty,
+                'price'   => (float) $t->price,
+                'note'    => $t->note,
+            ])->values()->all();
+
         $variantItems = $product->variants->map(static fn ($v): array => [
-            'id'         => (int) $v->id,
-            'name'       => $v->name,
-            'sku'        => $v->sku,
-            'price'      => (float) $v->price,
-            'unit'       => (string) ($v->unit ?: $unit),
-            'stock_qty'  => $v->stock_qty !== null ? (int) $v->stock_qty : null,
-            'is_default' => (bool) $v->is_default,
+            'id'          => (int) $v->id,
+            'name'        => $v->name,
+            'sku'         => $v->sku,
+            'price'       => (float) $v->price,
+            'unit'        => (string) ($v->unit ?: $unit),
+            'stock_qty'   => $v->stock_qty !== null ? (int) $v->stock_qty : null,
+            'is_default'  => (bool) $v->is_default,
+            'price_tiers' => ($v->relationLoaded('priceTiers') ? $v->priceTiers : collect())
+                ->map(static fn ($t): array => [
+                    'id'      => (int) $t->id,
+                    'min_qty' => (int) $t->min_qty,
+                    'price'   => (float) $t->price,
+                    'note'    => $t->note,
+                ])->values()->all(),
         ])->values()->all();
 
         $skuOptions = [];
@@ -196,6 +212,7 @@ class OrderLookupService
                 'name'            => 'Mặc định',
                 'label'           => $defaultSku . ' (Mặc định)',
                 'price'           => (float) $product->price,
+                'price_tiers'     => $productPriceTiers,
                 'unit'            => $unit,
                 'stock_qty'       => $productStockQty,
                 'is_out_of_stock' => $productStockQty !== null && $productStockQty <= 0,
@@ -217,6 +234,7 @@ class OrderLookupService
                 'name'            => (string) $variant['name'],
                 'label'           => $variant['sku'] . ' — ' . $variant['name'],
                 'price'           => (float) $variant['price'],
+                'price_tiers'     => $variant['price_tiers'],
                 'unit'            => (string) ($variant['unit'] ?: $unit),
                 'stock_qty'       => $vStockQty,
                 'is_out_of_stock' => $vStockQty !== null && $vStockQty <= 0,
@@ -236,6 +254,7 @@ class OrderLookupService
             'name'         => $product->name,
             'sku'          => $product->sku,
             'price'        => (float) $product->price,
+            'price_tiers'  => $productPriceTiers,
             'unit'         => $unit,
             'stock_qty'    => $productStockQty,
             'status'       => $product->status,

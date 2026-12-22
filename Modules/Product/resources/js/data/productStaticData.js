@@ -31,6 +31,15 @@ export const PRODUCT_UNIT_SUGGESTIONS = [
   'thùng',
 ]
 
+export function createDefaultProductPriceTier(minQty = 100) {
+  return {
+    id: null,
+    min_qty: minQty,
+    price: 0,
+    note: '',
+  }
+}
+
 export function createDefaultProductVariant(isDefault = false) {
   return {
     id: null,
@@ -43,6 +52,7 @@ export function createDefaultProductVariant(isDefault = false) {
     stock_qty: 0,
     is_default: isDefault,
     is_active: true,
+    price_tiers: [],
   }
 }
 
@@ -60,6 +70,7 @@ export function createDefaultProductForm() {
     consultation_notes: '',
     price: 0,
     compare_at_price: null,
+    price_tiers: [],
     unit: 'cái',
     min_order_qty: 1,
     stock_qty: 0,

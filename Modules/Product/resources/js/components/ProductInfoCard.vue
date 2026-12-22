@@ -23,6 +23,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import SlugField from '@modules/Core/resources/js/components/SlugField.vue'
 import { PRODUCT_UNIT_SUGGESTIONS } from '../data/productStaticData'
+import ProductPriceTiersEditor from './ProductPriceTiersEditor.vue'
 
 const props = defineProps({
   mode: { type: String, default: 'create' },
@@ -56,7 +57,8 @@ const hasDescriptionError = computed(() => Boolean(
 const hasPricingError = computed(() => Boolean(
   props.errors?.price
   || props.errors?.min_order_qty
-  || props.errors?.stock_qty,
+  || props.errors?.stock_qty
+  || Object.keys(props.errors || {}).some(k => k.startsWith('price_tiers')),
 ))
 
 watch(
@@ -331,6 +333,14 @@ watch(
               />
             </VCol>
           </VRow>
+
+          <ProductPriceTiersEditor
+            v-if="!form.has_variants"
+            v-model="form.price_tiers"
+            error-prefix="price_tiers"
+            :errors="errors"
+            :disabled="disabled"
+          />
         </VCardText>
       </VWindowItem>
     </VWindow>

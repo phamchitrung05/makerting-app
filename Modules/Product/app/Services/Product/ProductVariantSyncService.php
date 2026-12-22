@@ -3,6 +3,7 @@
 namespace Modules\Product\Services\Product;
 
 use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductPriceTier;
 use Modules\Product\Models\ProductVariant;
 
 /**
@@ -112,12 +113,21 @@ class ProductVariantSyncService
                 $variant = $existingMap->get($variantId);
                 // Biến thể đã tạo không cho sửa `stock_qty` ở Product; chỉ quản lý qua module Tồn kho.
                 $variant->update($payload);
+                $syncedVariant = $variant;
             } else {
                 $payload['stock_qty'] = (isset($row['stock_qty']) && $row['stock_qty'] !== '')
                     ? max(0, (int) $row['stock_qty'])
                     : 0;
-                $createdVariant = $product->variants()->create($payload);
-                $createdVariantIds[] = (int) $createdVariant->id;
+                $syncedVariant = $product->variants()->create($payload);
+                $createdVariantIds[] = (int) $syncedVariant->id;
+            }
+
+            if (array_key_exists('price_tiers', $row)) {
+                $this->syncPriceTiers(
+                    productId: (int) $product->id,
+                    variantId: (int) $syncedVariant->id,
+                    rows: is_array($row['price_tiers']) ? $row['price_tiers'] : [],
+                );
             }
         }
 
@@ -125,5 +135,71 @@ class ProductVariantSyncService
             'created_variant_ids' => $createdVariantIds,
             'deleted_variant_ids' => $deletedVariantIds,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Đồng bộ các mốc giá theo số lượng cho sản phẩm đơn lẻ (`product_variant_id IS NULL`).
+     * INPUT: Product $product, array<int, array<string, mixed>> $rows. OUTPUT: void.
+     */
+    public function syncProductPriceTiers(Product $product, array $rows): void
+    {
+        $this->syncPriceTiers((int) $product->id, null, $rows);
+    }
+
+    /**
+     * CHỨC NĂNG: Thay thế danh sách mốc giá theo số lượng cho 1 sản phẩm đơn lẻ hoặc 1 SKU biến thể.
+     *
+     * @param  array<int, mixed>  $rows
+     */
+    private function syncPriceTiers(int $productId, ?int $variantId, array $rows): void
+    {
+        $deleteQuery = ProductPriceTier::query()->where('product_id', $productId);
+        if ($variantId === null) {
+            $deleteQuery->whereNull('product_variant_id');
+        } else {
+            $deleteQuery->where('product_variant_id', $variantId);
+        }
+        $deleteQuery->delete();
+
+        // Lọc bỏ dòng không hợp lệ và khử trùng theo `min_qty`, sắp xếp tăng dần.
+        $byMinQty = [];
+        foreach ($rows as $tierRow) {
+            if (! is_array($tierRow)) {
+                continue;
+            }
+
+            $minQty = isset($tierRow['min_qty']) ? (int) $tierRow['min_qty'] : 0;
+            if ($minQty < 1) {
+                continue;
+            }
+
+            $rawPrice = $tierRow['price'] ?? 0;
+            $price = is_numeric($rawPrice) ? max(0, (float) $rawPrice) : 0.0;
+            $note = $this->normalizer->nullableTrim($tierRow['note'] ?? null);
+
+            $byMinQty[$minQty] = [
+                'product_id'         => $productId,
+                'product_variant_id' => $variantId,
+                'min_qty'            => $minQty,
+                'price'              => $price,
+                'note'               => $note,
+            ];
+        }
+
+        if ($byMinQty === []) {
+            return;
+        }
+
+        ksort($byMinQty);
+        $now = now();
+        $insertRows = [];
+        foreach ($byMinQty as $item) {
+            $insertRows[] = array_merge($item, [
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        ProductPriceTier::query()->insert($insertRows);
     }
 }

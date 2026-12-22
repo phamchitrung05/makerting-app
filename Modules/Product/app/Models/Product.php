@@ -213,6 +213,18 @@ class Product extends Model
     }
 
     /**
+     * CHỨC NĂNG: Các mốc giá theo số lượng của sản phẩm đơn lẻ (`product_variant_id IS NULL`).
+     * INPUT: không. OUTPUT: HasMany<ProductPriceTier, Product>.
+     */
+    public function priceTiers(): HasMany
+    {
+        return $this->hasMany(ProductPriceTier::class, 'product_id')
+            ->whereNull('product_variant_id')
+            ->orderBy('min_qty')
+            ->orderBy('id');
+    }
+
+    /**
      * CHỨC NĂNG: Liên kết 1-1 tới bản ghi usage ảnh đại diện (`product.thumbnail`).
      * INPUT: không. OUTPUT: MorphOne<MediaAssetUsage, Product>.
      */

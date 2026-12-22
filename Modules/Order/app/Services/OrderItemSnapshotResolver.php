@@ -6,6 +6,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductPriceTier;
 use Modules\Product\Models\ProductVariant;
 
 /**
@@ -66,7 +67,7 @@ class OrderItemSnapshotResolver
 
         $variantsById = ($catalogLoaded && $variantIds !== [])
             ? ProductVariant::query()
-                ->with('product')
+                ->with(['product.priceTiers', 'priceTiers'])
                 ->whereIn('id', array_values(array_unique($variantIds)))
                 ->get()
                 ->keyBy('id')
@@ -81,7 +82,8 @@ class OrderItemSnapshotResolver
         $productsById = ($catalogLoaded && $productIds !== [])
             ? Product::query()
                 ->with([
-                    'variants' => static fn ($q) => $q->where('is_active', true)->orderBy('sort_order'),
+                    'priceTiers',
+                    'variants' => static fn ($q) => $q->where('is_active', true)->with('priceTiers')->orderBy('sort_order'),
                     'categories:id,name',
                 ])
                 ->whereIn('id', array_values(array_unique($productIds)))
@@ -162,11 +164,16 @@ class OrderItemSnapshotResolver
             $variantName = $submittedVariantName ?? $this->nullableTrim($variant->name);
             $sku = $submittedSku ?? $this->nullableTrim($variant->sku);
             $unit = $submittedUnit !== '' ? $submittedUnit : (string) ($variant->unit ?: ($product?->unit ?: 'cái'));
-            $unitPrice = $submittedPrice ?? max(0, (float) $variant->price);
+            $unitPrice = $submittedPrice ?? ProductPriceTier::resolvePriceForQuantity(
+                $variant->priceTiers ?? [],
+                $qty,
+                (float) $variant->price,
+            );
         } elseif ($product !== null) {
             // Không có biến thể (hoặc không chọn biến thể) -> liên kết vào SKU mặc định của Product.
             $defaultSku = $this->nullableTrim($product->sku);
             $fallbackUnit = null;
+            $fallbackTiers = $product->priceTiers ?? [];
             if ($defaultSku === null && $product->variants->isNotEmpty()) {
                 $fallbackVariant = $product->variants->firstWhere('is_default', true) ?? $product->variants->first();
                 if ($fallbackVariant !== null) {
@@ -175,6 +182,7 @@ class OrderItemSnapshotResolver
                     $defaultSku = $this->nullableTrim($fallbackVariant->sku);
                     $fallbackPrice = (float) $fallbackVariant->price;
                     $fallbackUnit = $fallbackVariant->unit ?: null;
+                    $fallbackTiers = $fallbackVariant->priceTiers ?? [];
                 }
             }
 
@@ -183,7 +191,11 @@ class OrderItemSnapshotResolver
             $variantName = $variantName ?? $submittedVariantName;
             $sku = $submittedSku ?? $defaultSku;
             $unit = $submittedUnit !== '' ? $submittedUnit : (string) ($fallbackUnit ?: ($product->unit ?: 'cái'));
-            $unitPrice = $submittedPrice ?? max(0, $fallbackPrice ?? (float) $product->price);
+            $unitPrice = $submittedPrice ?? ProductPriceTier::resolvePriceForQuantity(
+                $fallbackTiers,
+                $qty,
+                $fallbackPrice ?? (float) $product->price,
+            );
         } else {
             // Dòng nhập tay hoặc đơn cũ có SKU/sản phẩm đã bị xóa cứng khỏi catalog -> giữ nguyên snapshot lịch sử.
             $productId = $submittedProductId;

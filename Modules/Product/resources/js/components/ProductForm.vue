@@ -116,6 +116,14 @@ function hydrateFromInitial(data) {
   form.consultation_notes = data.consultation_notes || ''
   form.price = data.price ?? 0
   form.compare_at_price = data.compare_at_price ?? null
+  form.price_tiers = Array.isArray(data.price_tiers)
+    ? data.price_tiers.map(t => ({
+      id: t?.id ?? null,
+      min_qty: Number(t?.min_qty ?? 1),
+      price: Number(t?.price ?? 0),
+      note: t?.note || '',
+    }))
+    : []
   form.unit = data.unit || 'cái'
   form.min_order_qty = data.min_order_qty ?? 1
   form.stock_qty = data.stock_qty ?? 0
@@ -133,6 +141,14 @@ function hydrateFromInitial(data) {
       stock_qty: v?.stock_qty ?? 0,
       is_default: Boolean(v?.is_default),
       is_active: v?.is_active === undefined ? true : Boolean(v.is_active),
+      price_tiers: Array.isArray(v?.price_tiers)
+        ? v.price_tiers.map(t => ({
+          id: t?.id ?? null,
+          min_qty: Number(t?.min_qty ?? 1),
+          price: Number(t?.price ?? 0),
+          note: t?.note || '',
+        }))
+        : [],
     }))
     : []
   form.is_featured = Boolean(data.is_featured)
@@ -182,6 +198,14 @@ function buildPayload() {
   const rawCompare = form.compare_at_price
   const rawStock = form.stock_qty
 
+  const normalizeTiers = rows => (Array.isArray(rows) ? rows : [])
+    .filter(t => t && Number(t.min_qty) >= 1)
+    .map(t => ({
+      min_qty: Math.max(1, Math.floor(Number(t.min_qty))),
+      price: Math.max(0, Number(t.price || 0)),
+      note: String(t.note || '').trim() || null,
+    }))
+
   const normalizedVariants = form.has_variants && Array.isArray(form.variants)
     ? form.variants.map(v => ({
       id: v?.id ? Number(v.id) : null,
@@ -194,6 +218,7 @@ function buildPayload() {
       stock_qty: v?.stock_qty !== null && v?.stock_qty !== '' ? Math.max(0, Number(v.stock_qty)) : 0,
       is_default: Boolean(v?.is_default),
       is_active: v?.is_active === undefined ? true : Boolean(v.is_active),
+      price_tiers: normalizeTiers(v?.price_tiers),
     }))
     : []
 
@@ -206,6 +231,7 @@ function buildPayload() {
     consultation_notes: String(form.consultation_notes || '').trim() || null,
     price: Number(form.price || 0),
     compare_at_price: rawCompare !== null && rawCompare !== '' ? Number(rawCompare) : null,
+    price_tiers: form.has_variants ? [] : normalizeTiers(form.price_tiers),
     unit: String(form.unit || '').trim() || 'cái',
     min_order_qty: Math.max(1, Number(form.min_order_qty || 1)),
     stock_qty: rawStock !== null && rawStock !== '' ? Math.max(0, Number(rawStock)) : 0,

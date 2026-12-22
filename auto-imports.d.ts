@@ -266,6 +266,7 @@ declare global {
   const resolveSeoLengthMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['resolveSeoLengthMeta']
   const resolveShippingMethodLabel: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['resolveShippingMethodLabel']
   const resolveSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']
+  const resolveTierPriceForItem: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['resolveTierPriceForItem']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
   const rgbaToHex: typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']
@@ -818,6 +819,7 @@ declare module 'vue' {
     readonly resolveSeoLengthMeta: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['resolveSeoLengthMeta']>
     readonly resolveShippingMethodLabel: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['resolveShippingMethodLabel']>
     readonly resolveSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['resolveSlugPrefix']>
+    readonly resolveTierPriceForItem: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['resolveTierPriceForItem']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
     readonly rgbaToHex: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']>

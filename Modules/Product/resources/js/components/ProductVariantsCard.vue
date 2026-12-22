@@ -20,6 +20,7 @@
 <script setup>
 /* eslint-disable camelcase */
 import { createDefaultProductVariant } from '../data/productStaticData'
+import ProductPriceTiersEditor from './ProductPriceTiersEditor.vue'
 
 const props = defineProps({
   errors: { type: Object, default: () => ({}) },
@@ -191,6 +192,19 @@ function variantError(index, field) {
                 color="success"
                 hide-details
                 :disabled="disabled"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              class="pt-0"
+            >
+              <ProductPriceTiersEditor
+                v-model="item.price_tiers"
+                :error-prefix="`variants.${index}.price_tiers`"
+                :errors="errors"
+                :disabled="disabled"
+                compact
               />
             </VCol>
           </VRow>

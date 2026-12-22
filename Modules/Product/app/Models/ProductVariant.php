@@ -5,6 +5,7 @@ namespace Modules\Product\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * =====================================================================
@@ -63,6 +64,17 @@ class ProductVariant extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class, 'product_id');
+    }
+
+    /**
+     * CHỨC NĂNG: Các mốc giá theo số lượng của biến thể SKU này (sắp xếp `min_qty` tăng dần).
+     * INPUT: không. OUTPUT: HasMany<ProductPriceTier, ProductVariant>.
+     */
+    public function priceTiers(): HasMany
+    {
+        return $this->hasMany(ProductPriceTier::class, 'product_variant_id')
+            ->orderBy('min_qty')
+            ->orderBy('id');
     }
 
     /**

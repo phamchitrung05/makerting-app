@@ -22,6 +22,7 @@ import {
   maxStockForItem,
   productHasAvailableSku,
   rawSkuOptionsForProduct,
+  resolveTierPriceForItem,
   usedSkuMapForProduct,
 } from '../utils/orderItemHelpers'
 
@@ -190,6 +191,10 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
     return maxStockForItem(findProductFor(item), item, form.value?._reserved_by_key)
   }
 
+  function tierInfoFor(item) {
+    return resolveTierPriceForItem(findProductFor(item), item)
+  }
+
   function applySkuOption(row, opt) {
     if (!row || !opt)
       return
@@ -197,7 +202,6 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
     row.sku = String(opt.sku || '')
     row.product_variant_id = opt.variant_id ? Number(opt.variant_id) : null
     row.variant_name = opt.variant_name || ''
-    row.unit_price = Number(opt.price ?? row.unit_price ?? 0)
     if (opt.unit)
       row.unit = opt.unit
 
@@ -206,6 +210,10 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
       if (Number(row.quantity || 1) > maxStock)
         row.quantity = maxStock
     }
+
+    const tierInfo = resolveTierPriceForItem(findProductFor(row), row, row.quantity || 1)
+
+    row.unit_price = Number(tierInfo.suggestedPrice ?? opt.price ?? row.unit_price ?? 0)
   }
 
   function onProductMenuToggle(idx, isOpen) {
@@ -294,9 +302,12 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
       applySkuOption(row, defaultOpt)
     } else {
       row.sku = ''
-      row.unit_price = Number(product.price ?? 0)
       if (product.stock_qty !== null && product.stock_qty !== undefined && Number(row.quantity || 1) > Number(product.stock_qty))
         row.quantity = Math.max(0, Number(product.stock_qty))
+
+      const tierInfo = resolveTierPriceForItem(product, row, row.quantity || 1)
+
+      row.unit_price = Number(tierInfo.suggestedPrice ?? product.price ?? 0)
 
       if (availableOpts.length === 0 && rawSkuOptionsFor(row).length > 0)
         snackbar.warning('Tất cả SKU của sản phẩm này đã được chọn ở các dòng trên.')
@@ -419,8 +430,22 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
     if (maxStock !== null && parsed > maxStock)
       parsed = Math.max(0, maxStock)
 
+    const product = findProductFor(row)
+    const prevTierInfo = resolveTierPriceForItem(product, row, row.quantity || 1)
+
     row.quantity = parsed
     row.service_total = parsed * Math.max(0, Number(row.service_unit_price || 0))
+
+    // Khi số lượng bước qua mốc giá mới, ưu tiên gợi ý lại đơn giá từ bảng mốc giá (nhân viên vẫn sửa tay đè lên được).
+    if (prevTierInfo.allTiers.length > 0) {
+      const nextTierInfo = resolveTierPriceForItem(product, row, parsed)
+      const prevMinQty = prevTierInfo.matchedTier?.min_qty ?? null
+      const nextMinQty = nextTierInfo.matchedTier?.min_qty ?? null
+
+      if (prevMinQty !== nextMinQty)
+        row.unit_price = Number(nextTierInfo.suggestedPrice ?? row.unit_price ?? 0)
+    }
+
     if (inputEl && String(inputEl.value) !== String(parsed))
       inputEl.value = String(parsed)
   }
@@ -497,6 +522,7 @@ export function useOrderItemsCatalog({ form, snackbar, productServices = compute
     skuOptionsFor,
     rawSkuOptionsFor,
     skuItemProps,
+    tierInfoFor,
     maxStockFor,
     clampQuantityValue,
     onQuantityInput,

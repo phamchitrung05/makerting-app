@@ -82,6 +82,7 @@ class ProductQueryEntity implements QueryableEntityContract
             'specifications'     => 'Bảng thông số kỹ thuật / quy cách',
             'price'              => 'Giá bán tham khảo (VNĐ)',
             'compare_at_price'   => 'Giá niêm yết so sánh (VNĐ)',
+            'price_tiers'        => 'Bảng giá theo mốc số lượng (min_qty -> đơn giá VNĐ)',
             'unit'               => 'Đơn vị tính (cái, hộp...)',
             'min_order_qty'      => 'Số lượng đặt tối thiểu (MOQ)',
             'stock_qty'          => 'Số lượng tồn kho (null = sản xuất theo đơn)',
@@ -107,6 +108,7 @@ class ProductQueryEntity implements QueryableEntityContract
             'slug',
             'short_description',
             'price',
+            'price_tiers',
             'unit',
             'min_order_qty',
             'has_variants',
@@ -237,8 +239,11 @@ class ProductQueryEntity implements QueryableEntityContract
         if (in_array('thumbnail_url', $request->fields, true)) {
             $relations[] = 'thumbnailUsage.mediaAsset.media';
         }
+        if (in_array('price_tiers', $request->fields, true)) {
+            $relations[] = 'priceTiers';
+        }
         if ($request->hasInclude('variants')) {
-            $relations['variants'] = static fn ($q) => $q->where('is_active', true)->orderBy('sort_order');
+            $relations['variants'] = static fn ($q) => $q->where('is_active', true)->with('priceTiers')->orderBy('sort_order');
         }
         if ($request->hasInclude('categories')) {
             $relations[] = 'categories';
@@ -305,6 +310,13 @@ class ProductQueryEntity implements QueryableEntityContract
             }
         }
 
+        if (isset($fields['price_tiers'])) {
+            $row['price_tiers'] = $product->priceTiers->map(static fn ($t): array => [
+                'min_qty' => (int) $t->min_qty,
+                'price'   => (float) $t->price,
+                'note'    => $t->note,
+            ])->values()->all();
+        }
         if (isset($fields['slug'])) {
             $row['slug'] = $product->slug?->slug;
         }
@@ -322,6 +334,12 @@ class ProductQueryEntity implements QueryableEntityContract
                 'min_order_qty'    => (int) $v->min_order_qty,
                 'stock_qty'        => $v->stock_qty,
                 'is_default'       => (bool) $v->is_default,
+                'price_tiers'      => ($v->relationLoaded('priceTiers') ? $v->priceTiers : collect())
+                    ->map(static fn ($t): array => [
+                        'min_qty' => (int) $t->min_qty,
+                        'price'   => (float) $t->price,
+                        'note'    => $t->note,
+                    ])->values()->all(),
             ])->values()->all();
         }
         if ($request->hasInclude('categories')) {

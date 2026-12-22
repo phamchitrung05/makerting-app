@@ -47,6 +47,7 @@ const {
   skuOptionsFor,
   rawSkuOptionsFor,
   skuItemProps,
+  tierInfoFor,
   maxStockFor,
   clampQuantityValue,
   onQuantityInput,
@@ -212,6 +213,12 @@ const {
                       <template #subtitle>
                         <span>{{ skuOpt.raw.name }} • {{ formatOrderMoney(skuOpt.raw.price) }}</span>
                         <span
+                          v-if="Array.isArray(skuOpt.raw.price_tiers) && skuOpt.raw.price_tiers.length"
+                          class="text-primary font-weight-medium"
+                        >
+                          • {{ skuOpt.raw.price_tiers.length }} mốc giá
+                        </span>
+                        <span
                           v-if="skuOpt.raw.is_out_of_stock"
                           class="text-error font-weight-medium"
                         >
@@ -253,6 +260,47 @@ const {
                     <span class="order-repeater__unit-addon text-body-2">đ</span>
                   </template>
                 </AppTextField>
+
+                <div
+                  v-if="tierInfoFor(item).allTiers.length"
+                  class="d-flex flex-wrap align-center gap-1 mt-1 text-caption"
+                >
+                  <VTooltip location="bottom">
+                    <template #activator="{ props: tipProps }">
+                      <span
+                        v-bind="tipProps"
+                        class="d-inline-flex align-center gap-1 cursor-help"
+                        :class="tierInfoFor(item).matchedTier ? 'text-primary font-weight-medium' : 'text-medium-emphasis'"
+                      >
+                        <VIcon
+                          icon="tabler-tags"
+                          size="13"
+                        />
+                        <template v-if="tierInfoFor(item).matchedTier">
+                          Mốc ≥ {{ tierInfoFor(item).matchedTier.min_qty }}: {{ formatOrderMoney(tierInfoFor(item).matchedTier.price) }}
+                        </template>
+                        <template v-else>
+                          {{ tierInfoFor(item).allTiers.length }} mốc giá sỉ
+                        </template>
+                      </span>
+                    </template>
+                    <div class="d-flex flex-column gap-1">
+                      <div class="font-weight-semibold">
+                        Bảng giá theo số lượng
+                      </div>
+                      <div class="text-caption">
+                        Mặc định: {{ formatOrderMoney(tierInfoFor(item).basePrice) }}
+                      </div>
+                      <div
+                        v-for="tier in tierInfoFor(item).allTiers"
+                        :key="tier.min_qty"
+                        class="text-caption"
+                      >
+                        Từ {{ tier.min_qty }}: {{ formatOrderMoney(tier.price) }}{{ tier.note ? ` (${tier.note})` : '' }}
+                      </div>
+                    </div>
+                  </VTooltip>
+                </div>
               </div>
 
               <!-- Số lượng* -->

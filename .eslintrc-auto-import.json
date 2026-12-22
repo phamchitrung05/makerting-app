@@ -552,6 +552,7 @@
     "getMappingModeMeta": true,
     "getReadinessMeta": true,
     "normalizeDependencies": true,
-    "summarizeDependencies": true
+    "summarizeDependencies": true,
+    "resolveTierPriceForItem": true
   }
 }
