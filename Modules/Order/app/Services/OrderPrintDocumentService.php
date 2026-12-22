@@ -34,19 +34,19 @@ class OrderPrintDocumentService
 
         $items = $order->items->map(static function (OrderItem $item): array {
             $descriptions = [];
-            if (filled($item->variant_name)) {
-                $descriptions[] = (string) $item->variant_name;
-            }
-            if (filled($item->sku)) {
-                $descriptions[] = 'SKU: ' . $item->sku;
-            }
-
             $services = [];
             $specNote = trim((string) ($item->specifications_note ?? ''));
+            $itemNote = trim((string) ($item->note ?? ''));
             $qty = max(1, (int) $item->quantity);
 
-            if ($specNote !== '') {
-                $descriptions[] = 'Ghi chú: ' . $specNote;
+            if ($itemNote !== '') {
+                $noteLines = array_values(array_filter(
+                    array_map('trim', preg_split('/\r\n|\r|\n/', $itemNote) ?: []),
+                    static fn (string $line): bool => $line !== '',
+                ));
+                foreach ($noteLines as $line) {
+                    $descriptions[] = $line;
+                }
             }
 
             if ($item->product_service_id !== null || (float) ($item->service_total ?? 0) > 0) {

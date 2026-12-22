@@ -230,6 +230,7 @@ class OrderItemSnapshotResolver
             'unit_price'          => $unitPrice,
             'line_total'          => round($qty * $unitPrice, 2),
             'specifications_note' => $specNote,
+            'note'                => $this->nullableTrim($row['note'] ?? null),
             'product_service_id'  => $servicePayload['product_service_id'],
             'service_name'        => $servicePayload['service_name'],
             'service_unit_price'  => $servicePayload['service_unit_price'],

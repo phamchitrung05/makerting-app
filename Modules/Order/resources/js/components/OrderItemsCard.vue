@@ -43,17 +43,36 @@ const itemsDisabled = computed(() => props.disabled || props.stockLocked)
 
 const expandedAttachmentRows = ref(new Set())
 const mountedAttachmentRows = ref(new Set())
+const expandedNoteRows = ref(new Set())
 
 function attachmentCountOf(item) {
   return Array.isArray(item?.attachment_media_ids) ? item.attachment_media_ids.length : 0
+}
+
+function hasNoteOf(item) {
+  return Boolean(String(item?.note || '').trim())
 }
 
 function isAttachmentRowOpen(idx) {
   return expandedAttachmentRows.value.has(idx)
 }
 
+function isNoteRowOpen(idx) {
+  return expandedNoteRows.value.has(idx)
+}
+
 function hasMountedAttachmentRow(idx) {
   return mountedAttachmentRows.value.has(idx)
+}
+
+function toggleNoteRow(idx) {
+  const next = new Set(expandedNoteRows.value)
+  if (next.has(idx))
+    next.delete(idx)
+  else
+    next.add(idx)
+
+  expandedNoteRows.value = next
 }
 
 function toggleAttachmentRow(idx) {
@@ -90,6 +109,7 @@ function handleRemoveItem(idx) {
   removeItem(idx)
   shiftIndexSetAfterRemove(expandedAttachmentRows, idx)
   shiftIndexSetAfterRemove(mountedAttachmentRows, idx)
+  shiftIndexSetAfterRemove(expandedNoteRows, idx)
 }
 
 const {
@@ -432,8 +452,30 @@ const {
                   </AppTextField>
                 </div>
 
-                <!-- Tệp đính kèm & Xóa dòng -->
+                <!-- Ghi chú, Tệp đính kèm & Xóa dòng -->
                 <div class="order-repeater__cell order-repeater__cell--action">
+                  <VBadge
+                    :model-value="hasNoteOf(item)"
+                    dot
+                    color="info"
+                    offset-x="4"
+                    offset-y="4"
+                  >
+                    <IconBtn
+                      size="small"
+                      :color="isNoteRowOpen(idx) || hasNoteOf(item) ? 'info' : 'secondary'"
+                      @click="toggleNoteRow(idx)"
+                    >
+                      <VIcon icon="tabler-note" />
+                      <VTooltip
+                        activator="parent"
+                        location="top"
+                      >
+                        {{ isNoteRowOpen(idx) ? 'Thu gọn ghi chú' : 'Ghi chú cho dòng này' }}
+                      </VTooltip>
+                    </IconBtn>
+                  </VBadge>
+
                   <VBadge
                     :model-value="attachmentCountOf(item) > 0"
                     :content="attachmentCountOf(item)"
@@ -466,6 +508,28 @@ const {
                   />
                 </div>
               </div>
+
+              <!-- Hàng phụ ghi chú riêng cho từng dòng sản phẩm (không tính phí dịch vụ) -->
+              <VExpandTransition>
+                <div
+                  v-show="isNoteRowOpen(idx)"
+                  class="order-repeater__sub-row"
+                >
+                  <div class="px-4 py-3">
+                    <AppTextarea
+                      v-model="item.note"
+                      :label="`Ghi chú cho: ${item.product_name || `Dòng #${idx + 1}`}${item.sku ? ` (${item.sku})` : ''}`"
+                      placeholder="Nhập ghi chú riêng cho dòng sản phẩm này..."
+                      rows="2"
+                      auto-grow
+                      maxlength="2000"
+                      hide-details="auto"
+                      :disabled="itemsDisabled"
+                      :error-messages="props.errors[`items.${idx}.note`]"
+                    />
+                  </div>
+                </div>
+              </VExpandTransition>
 
               <!-- Hàng phụ đính kèm tệp riêng cho từng dòng sản phẩm -->
               <VExpandTransition>
@@ -544,7 +608,7 @@ const {
     minmax(100px, 0.95fr)
     minmax(160px, 1.5fr)
     minmax(135px, 1.25fr)
-    88px;
+    118px;
 }
 
 .order-repeater__header {
@@ -577,6 +641,7 @@ const {
   align-items: start;
 }
 
+.order-repeater__sub-row,
 .order-repeater__attachments-row {
   border-top: 1px dashed rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgba(var(--v-theme-on-surface), 0.015);

@@ -104,6 +104,7 @@ class OrderResource extends JsonResource
                 'unit_price'           => (float) $item->unit_price,
                 'line_total'           => (float) $item->line_total,
                 'specifications_note'  => $item->specifications_note,
+                'note'                 => $item->note,
                 'product_service_id'   => $item->product_service_id ? (int) $item->product_service_id : null,
                 'service_name'         => $item->service_name,
                 'service_unit_price'   => (float) ($item->service_unit_price ?? 0),

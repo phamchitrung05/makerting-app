@@ -36,6 +36,7 @@ class OrderItem extends Model
         'unit_price',
         'line_total',
         'specifications_note',
+        'note',
         'product_service_id',
         'service_name',
         'service_unit_price',

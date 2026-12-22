@@ -33,6 +33,7 @@ const rows = computed(() =>
       productName: item.product_name,
       variantName: item.variant_name || '',
       specificationsNote: item.specifications_note || '',
+      note: item.note || '',
       sku: item.sku || '-',
       quantityLabel: `${qty} ${item.unit || 'cái'}`,
       unitPriceLabel: formatCompactMoney(item.unit_price),
@@ -92,6 +93,12 @@ const rows = computed(() =>
               class="text-caption text-primary"
             >
               Quy cách: {{ row.specificationsNote }}
+            </div>
+            <div
+              v-if="row.note"
+              class="text-caption text-info"
+            >
+              Ghi chú: {{ row.note }}
             </div>
             <div
               v-if="row.attachments.length"

@@ -9,7 +9,9 @@ use Modules\Identity\Models\User;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Models\MediaAssetUsage;
 use Modules\Media\Registries\MediaSlotRegistry;
+use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderItem;
+use Modules\Order\Services\OrderPrintDocumentService;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -122,5 +124,51 @@ class OrderItemAttachmentsTest extends TestCase
         $this->assertSame((new OrderItem())->getMorphClass(), $remainingUsages[0]->linkable_type);
         $this->assertSame((int) $updatedItems[0]['id'], (int) $remainingUsages[0]->linkable_id);
         $this->assertSame($fileC->id, (int) $remainingUsages[0]->media_asset_id);
+    }
+
+    public function test_order_item_note_persists_without_triggering_service_fee(): void
+    {
+        Sanctum::actingAs($this->adminUser());
+
+        $res = $this->postJson('/api/v1/admin/order/orders', [
+            'customer_name'   => 'Khách Ghi Chú',
+            'customer_phone'  => '0909876543',
+            'create_customer' => true,
+            'items'           => [
+                [
+                    'product_name' => 'Ly 12oz',
+                    'quantity'     => 100,
+                    'unit_price'   => 1000,
+                    'note'         => 'Giao kèm nắp cầu',
+                ],
+            ],
+        ])->assertCreated();
+
+        $this->assertSame('Giao kèm nắp cầu', $res->json('data.items.0.note'));
+        $this->assertSame(0.0, (float) $res->json('data.items.0.service_total'));
+        $this->assertSame(0.0, (float) $res->json('data.service_fee'));
+        $this->assertSame(100000.0, (float) $res->json('data.total_amount'));
+
+        $orderId = (int) $res->json('data.id');
+        $updated = $this->putJson("/api/v1/admin/order/orders/{$orderId}", [
+            'items' => [
+                [
+                    'product_name' => 'Ly 12oz',
+                    'quantity'     => 100,
+                    'unit_price'   => 1000,
+                    'note'         => 'Đổi sang nắp bằng',
+                ],
+            ],
+        ])->assertOk();
+
+        $this->assertSame('Đổi sang nắp bằng', $updated->json('data.items.0.note'));
+        $this->assertSame(0.0, (float) $updated->json('data.service_fee'));
+
+        $order = Order::query()->with(['customer', 'items'])->findOrFail($orderId);
+        $printDoc = app(OrderPrintDocumentService::class)->buildDocument($order);
+        $this->assertSame(['Đổi sang nắp bằng'], $printDoc['items'][0]['description']);
+        $renderedHtml = app(OrderPrintDocumentService::class)->renderOrder($order);
+        $this->assertStringContainsString('Đổi sang nắp bằng', $renderedHtml);
+        $this->assertStringNotContainsString('Ghi chú: Đổi sang nắp bằng', $renderedHtml);
     }
 }

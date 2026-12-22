@@ -138,6 +138,7 @@ export function createDefaultOrderItem() {
     quantity: 1,
     unit_price: 0,
     specifications_note: '',
+    note: '',
     product_service_id: null,
     service_name: '',
     service_unit_price: 0,

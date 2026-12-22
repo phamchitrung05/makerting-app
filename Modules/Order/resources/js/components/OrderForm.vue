@@ -125,6 +125,7 @@ function hydrateFromInitial(data) {
       quantity: Math.max(1, Number(item?.quantity || 1)),
       unit_price: Math.max(0, Number(item?.unit_price || 0)),
       specifications_note: item?.specifications_note || '',
+      note: item?.note || '',
       product_service_id: item?.product_service_id ?? null,
       service_name: item?.service_name || '',
       service_unit_price: Math.max(0, Number(item?.service_unit_price || 0)),
@@ -165,6 +166,7 @@ function buildPayload() {
     quantity: Math.max(1, Number(item?.quantity || 1)),
     unit_price: Math.max(0, Number(item?.unit_price || 0)),
     specifications_note: String(item?.specifications_note || '').trim() || null,
+    note: String(item?.note || '').trim() || null,
     product_service_id: item?.product_service_id ? Number(item.product_service_id) : null,
     service_unit_price: Math.max(0, Number(item?.service_unit_price || 0)),
     attachment_media_ids: Array.isArray(item?.attachment_media_ids)
