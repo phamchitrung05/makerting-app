@@ -50,6 +50,8 @@ export function useOrderCustomerLookup({ form, getMode }) {
   const customerSearchRef = ref(null)
   const customerOptions = ref([])
   const cachedSelectedCustomer = ref(null)
+  const savedExistingDraft = ref(null)
+  const savedNewDraft = ref(null)
   const lookupLoading = shallowRef(false)
   const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
   let debounceTimer = null
@@ -216,25 +218,63 @@ export function useOrderCustomerLookup({ form, getMode }) {
     if (nextMode === 'new') {
       const prevSelected = selectedCustomer.value
 
+      // Lưu tạm khách hàng có sẵn đã chọn để khôi phục nếu người dùng quay lại tab cũ.
+      if (form.value.customer_id) {
+        savedExistingDraft.value = {
+          customer_id: Number(form.value.customer_id),
+          customer_snapshot: prevSelected ? { ...prevSelected } : null,
+          customer_name: form.value.customer_name || '',
+          customer_phone: form.value.customer_phone || '',
+          customer_address: form.value.customer_address || '',
+          customer_note: form.value.customer_note || '',
+        }
+      }
+
       form.value.customer_id = null
       form.value.create_customer = true
-      form.value.customer_note = ''
       cachedSelectedCustomer.value = null
-      if (prevSelected) {
-        form.value.customer_name = ''
-        form.value.customer_phone = ''
-        if (form.value.customer_address === (prevSelected.address || ''))
-          form.value.customer_address = ''
+
+      if (savedNewDraft.value) {
+        form.value.customer_name = savedNewDraft.value.customer_name
+        form.value.customer_phone = savedNewDraft.value.customer_phone
+        form.value.customer_address = savedNewDraft.value.customer_address
+        form.value.customer_note = savedNewDraft.value.customer_note
+      } else {
+        form.value.customer_note = ''
+        if (prevSelected) {
+          form.value.customer_name = ''
+          form.value.customer_phone = ''
+          if (form.value.customer_address === (prevSelected.address || ''))
+            form.value.customer_address = ''
+        }
       }
 
       return
     }
 
+    // Lưu tạm thông tin khách mới đang nhập trước khi quay lại tab khách có sẵn.
+    savedNewDraft.value = {
+      customer_name: form.value.customer_name || '',
+      customer_phone: form.value.customer_phone || '',
+      customer_address: form.value.customer_address || '',
+      customer_note: form.value.customer_note || '',
+    }
+
     form.value.create_customer = false
-    form.value.customer_note = ''
-    if (!form.value.customer_id) {
+
+    if (savedExistingDraft.value?.customer_id) {
+      const draft = savedExistingDraft.value
+
+      cachedSelectedCustomer.value = draft.customer_snapshot ? { ...draft.customer_snapshot } : null
+      form.value.customer_id = draft.customer_id
+      form.value.customer_name = draft.customer_name
+      form.value.customer_phone = draft.customer_phone
+      form.value.customer_address = draft.customer_address
+      form.value.customer_note = draft.customer_note
+    } else if (!form.value.customer_id) {
       form.value.customer_name = ''
       form.value.customer_phone = ''
+      form.value.customer_note = ''
     }
 
     if (!customerOptions.value.length)
@@ -246,7 +286,9 @@ export function useOrderCustomerLookup({ form, getMode }) {
       form.value.customer_id = null
       form.value.customer_name = ''
       form.value.customer_phone = ''
+      form.value.customer_note = ''
       cachedSelectedCustomer.value = null
+      savedExistingDraft.value = null
 
       return
     }
@@ -261,6 +303,14 @@ export function useOrderCustomerLookup({ form, getMode }) {
       form.value.customer_phone = matched.phone || ''
       form.value.customer_address = matched.address || ''
       form.value.customer_note = matched.note || ''
+      savedExistingDraft.value = {
+        customer_id: Number(matched.id),
+        customer_snapshot: { ...matched },
+        customer_name: form.value.customer_name,
+        customer_phone: form.value.customer_phone,
+        customer_address: form.value.customer_address,
+        customer_note: form.value.customer_note,
+      }
     }
   }
 

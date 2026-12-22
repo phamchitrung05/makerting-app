@@ -142,6 +142,7 @@ export function createDefaultOrderItem() {
     service_name: '',
     service_unit_price: 0,
     service_total: 0,
+    attachment_media_ids: [],
   }
 }
 

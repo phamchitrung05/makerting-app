@@ -112,6 +112,7 @@ declare module 'vue' {
     I18n: typeof import('./resources/js/@core/components/I18n.vue')['default']
     InboxChannelList: typeof import('./Modules/OmniInbox/resources/js/views/InboxChannelList.vue')['default']
     InventoryActionDialog: typeof import('./Modules/Inventory/resources/js/components/dialogs/InventoryActionDialog.vue')['default']
+    InventoryBulkImportDialog: typeof import('./Modules/Inventory/resources/js/components/dialogs/InventoryBulkImportDialog.vue')['default']
     InventoryList: typeof import('./Modules/Inventory/resources/js/views/InventoryList.vue')['default']
     InventoryListKpiRow: typeof import('./Modules/Inventory/resources/js/components/InventoryListKpiRow.vue')['default']
     InventoryMovementsDialog: typeof import('./Modules/Inventory/resources/js/components/dialogs/InventoryMovementsDialog.vue')['default']

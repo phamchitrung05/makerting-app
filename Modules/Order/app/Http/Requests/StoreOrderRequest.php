@@ -87,8 +87,10 @@ class StoreOrderRequest extends FormRequest
             'items.*.unit'                => ['nullable', 'string', 'max:50'],
             'items.*.quantity'            => ['required', 'integer', 'min:1'],
             'items.*.unit_price'          => ['required_without_all:items.*.product_id,items.*.product_variant_id', 'nullable', 'numeric', 'min:0'],
-            'items.*.specifications_note' => ['nullable', 'string', 'max:1000'],
-            'items.*.product_service_id'  => ['nullable', 'integer', 'min:1'],
+            'items.*.specifications_note'    => ['nullable', 'string', 'max:1000'],
+            'items.*.product_service_id'     => ['nullable', 'integer', 'min:1'],
+            'items.*.attachment_media_ids'   => ['nullable', 'array', 'max:20'],
+            'items.*.attachment_media_ids.*' => ['integer', 'min:1'],
         ];
     }
 

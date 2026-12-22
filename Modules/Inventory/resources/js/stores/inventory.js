@@ -86,6 +86,10 @@ export const useInventoryStore = defineStore('inventory', () => {
     return await inventoryApi.movements(itemId, params, opts)
   }
 
+  async function searchItems(params = {}, opts = {}) {
+    return await inventoryApi.list(params, opts)
+  }
+
   async function fetchReservations(itemId, params = {}, opts = {}) {
     return await inventoryApi.reservations(itemId, params, opts)
   }
@@ -106,6 +110,15 @@ export const useInventoryStore = defineStore('inventory', () => {
     }
   }
 
+  async function bulkImport(payload) {
+    saving.value = true
+    try {
+      return await inventoryApi.bulkImportStock(payload)
+    } finally {
+      saving.value = false
+    }
+  }
+
   return {
     products,
     productTotal,
@@ -116,8 +129,10 @@ export const useInventoryStore = defineStore('inventory', () => {
     fetchOptions,
     fetchProducts,
     fetchProductDetail,
+    searchItems,
     fetchMovements,
     fetchReservations,
     applyAction,
+    bulkImport,
   }
 })

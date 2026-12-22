@@ -116,30 +116,34 @@ const {
   onUploaded: assets => onSelect(assets),
 })
 
+let loadSeq = 0
+
 watch(
   () => props.modelValue,
   async ids => {
+    const seq = ++loadSeq
     const list = Array.isArray(ids) ? ids : []
     const known = new Map(items.value.map(i => [Number(i.id), i]))
-    const out = []
 
-    for (const rawId of list) {
+    const resolved = await Promise.all(list.map(async rawId => {
       const id = Number(rawId)
       if (!id)
-        continue
+        return null
 
-      if (known.has(id)) {
-        out.push(known.get(id))
-      } else {
-        try {
-          out.push(await mediaApi.asset(id))
-        } catch {
-          out.push({ id, title: `Tệp #${id}`, kind: 'document' })
-        }
+      if (known.has(id))
+        return known.get(id)
+
+      try {
+        return await mediaApi.asset(id)
+      } catch {
+        return { id, title: `Tệp #${id}`, kind: 'document' }
       }
-    }
+    }))
 
-    items.value = out
+    if (seq !== loadSeq)
+      return
+
+    items.value = resolved.filter(Boolean)
   },
   { immediate: true, deep: true },
 )

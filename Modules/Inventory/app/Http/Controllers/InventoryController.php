@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Inventory\Http\Requests\BulkImportInventoryRequest;
 use Modules\Inventory\Http\Requests\InventoryActionRequest;
 use Modules\Inventory\Http\Resources\InventoryItemResource;
 use Modules\Inventory\Http\Resources\InventoryMovementResource;
@@ -156,6 +157,22 @@ class InventoryController extends Controller
             (new InventoryItemResource($updated))->resolve($request),
             'Đã nhập kho thành công',
         );
+    }
+
+    public function bulkImportStock(BulkImportInventoryRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $result = $this->inventoryService->bulkImportStock(
+            $data['items'],
+            $data['note'] ?? null,
+            $request->user()?->id,
+        );
+
+        return BaseResponse::success([
+            'items'          => InventoryItemResource::collection($result['items'])->resolve($request),
+            'imported_count' => $result['imported_count'],
+            'total_quantity' => $result['total_quantity'],
+        ], "Đã nhập kho hàng loạt {$result['imported_count']} SKU thành công");
     }
 
     public function exportStock(InventoryActionRequest $request, InventoryItem $item): JsonResponse

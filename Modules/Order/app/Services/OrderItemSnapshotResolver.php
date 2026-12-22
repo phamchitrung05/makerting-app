@@ -219,7 +219,7 @@ class OrderItemSnapshotResolver
             $existingByKey,
         );
 
-        return [
+        $resolvedItem = [
             'product_id'          => $productId,
             'product_variant_id'  => $submittedVariantId,
             'product_name'        => $productName,
@@ -236,6 +236,15 @@ class OrderItemSnapshotResolver
             'service_total'       => $servicePayload['service_total'],
             'sort_order'          => $index,
         ];
+
+        if (array_key_exists('attachment_media_ids', $row) && is_array($row['attachment_media_ids'])) {
+            $resolvedItem['attachment_media_ids'] = array_values(array_unique(array_filter(
+                array_map('intval', $row['attachment_media_ids']),
+                static fn (int $id): bool => $id > 0,
+            )));
+        }
+
+        return $resolvedItem;
     }
 
     /**

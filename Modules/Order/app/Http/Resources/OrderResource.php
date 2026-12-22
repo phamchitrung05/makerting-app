@@ -64,24 +64,55 @@ class OrderResource extends JsonResource
             ? $this->items
             : $this->items()->get();
 
-        $itemRows = $items->map(static fn (OrderItem $item): array => [
-            'id'                  => (int) $item->id,
-            'product_id'          => $item->product_id ? (int) $item->product_id : null,
-            'product_variant_id'  => $item->product_variant_id ? (int) $item->product_variant_id : null,
-            'product_name'        => $item->product_name,
-            'variant_name'        => $item->variant_name,
-            'sku'                 => $item->sku,
-            'unit'                => (string) ($item->unit ?: 'cái'),
-            'quantity'            => (int) $item->quantity,
-            'unit_price'          => (float) $item->unit_price,
-            'line_total'          => (float) $item->line_total,
-            'specifications_note' => $item->specifications_note,
-            'product_service_id'  => $item->product_service_id ? (int) $item->product_service_id : null,
-            'service_name'        => $item->service_name,
-            'service_unit_price'  => (float) ($item->service_unit_price ?? 0),
-            'service_total'       => (float) ($item->service_total ?? 0),
-            'sort_order'          => (int) $item->sort_order,
-        ])->values()->all();
+        $itemRows = $items->map(static function (OrderItem $item): array {
+            $itemAttachmentUsages = $item->relationLoaded('attachmentUsages')
+                ? $item->attachmentUsages
+                : (class_exists(MediaAssetUsage::class)
+                    ? $item->attachmentUsages()->with('mediaAsset.media')->get()
+                    : collect());
+
+            $itemAttachments = $itemAttachmentUsages
+                ->map(static function ($usage): ?array {
+                    $asset = $usage?->mediaAsset;
+                    if (! $asset) {
+                        return null;
+                    }
+                    $dto = MediaItemDto::fromModel($asset);
+
+                    return [
+                        'id'        => (int) $asset->id,
+                        'title'     => $asset->title,
+                        'kind'      => $asset->kind,
+                        'mime'      => $dto->mime,
+                        'size'      => $dto->size,
+                        'url'       => $dto->url,
+                        'thumb_url' => $dto->conversions['thumb'] ?? $dto->url,
+                    ];
+                })
+                ->filter()
+                ->values();
+
+            return [
+                'id'                   => (int) $item->id,
+                'product_id'           => $item->product_id ? (int) $item->product_id : null,
+                'product_variant_id'   => $item->product_variant_id ? (int) $item->product_variant_id : null,
+                'product_name'         => $item->product_name,
+                'variant_name'         => $item->variant_name,
+                'sku'                  => $item->sku,
+                'unit'                 => (string) ($item->unit ?: 'cái'),
+                'quantity'             => (int) $item->quantity,
+                'unit_price'           => (float) $item->unit_price,
+                'line_total'           => (float) $item->line_total,
+                'specifications_note'  => $item->specifications_note,
+                'product_service_id'   => $item->product_service_id ? (int) $item->product_service_id : null,
+                'service_name'         => $item->service_name,
+                'service_unit_price'   => (float) ($item->service_unit_price ?? 0),
+                'service_total'        => (float) ($item->service_total ?? 0),
+                'attachment_media_ids' => $itemAttachments->pluck('id')->values()->all(),
+                'attachments'          => $itemAttachments->all(),
+                'sort_order'           => (int) $item->sort_order,
+            ];
+        })->values()->all();
 
         $totalQty = array_sum(array_map(static fn (array $r): int => (int) $r['quantity'], $itemRows));
         $remaining = max(0, round((float) $this->total_amount - $resolvedPaidAmount, 2));

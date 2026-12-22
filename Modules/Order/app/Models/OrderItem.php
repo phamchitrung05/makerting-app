@@ -4,6 +4,9 @@ namespace Modules\Order\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Modules\Media\Models\MediaAssetUsage;
+use Modules\Media\Traits\HasMediaSlots;
 
 /**
  * =====================================================================
@@ -12,6 +15,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class OrderItem extends Model
 {
+    use HasMediaSlots;
+
+    /** Ánh xạ alias -> tên slot đầy đủ cho `HasMediaSlots`. */
+    protected array $mediaSlots = [
+        'attachments' => 'order_item.attachments',
+    ];
+
     protected $table = 'order_items';
 
     protected $fillable = [
@@ -60,5 +70,16 @@ class OrderItem extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'order_id');
+    }
+
+    /**
+     * CHỨC NĂNG: Liên kết 1-N tới danh sách tệp đính kèm riêng của từng dòng (`order_item.attachments`).
+     * INPUT: không. OUTPUT: MorphMany<MediaAssetUsage, OrderItem>.
+     */
+    public function attachmentUsages(): MorphMany
+    {
+        return $this->morphMany(MediaAssetUsage::class, 'linkable')
+            ->where('slot', 'order_item.attachments')
+            ->orderBy('sort_order');
     }
 }

@@ -19,8 +19,9 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
+import MediaAttachmentListField from '@modules/Media/resources/js/components/MediaAttachmentListField.vue'
 import { useOrderItemsCatalog } from '../composables/useOrderItemsCatalog'
 import { formatOrderMoney } from '../data/orderStaticData'
 import { formatTierRangeLabel } from '../utils/orderItemHelpers'
@@ -39,6 +40,57 @@ defineOptions({ name: 'OrderItemsCard' })
 const snackbar = useSnackbar()
 
 const itemsDisabled = computed(() => props.disabled || props.stockLocked)
+
+const expandedAttachmentRows = ref(new Set())
+const mountedAttachmentRows = ref(new Set())
+
+function attachmentCountOf(item) {
+  return Array.isArray(item?.attachment_media_ids) ? item.attachment_media_ids.length : 0
+}
+
+function isAttachmentRowOpen(idx) {
+  return expandedAttachmentRows.value.has(idx)
+}
+
+function hasMountedAttachmentRow(idx) {
+  return mountedAttachmentRows.value.has(idx)
+}
+
+function toggleAttachmentRow(idx) {
+  const next = new Set(expandedAttachmentRows.value)
+  if (next.has(idx)) {
+    next.delete(idx)
+  } else {
+    next.add(idx)
+
+    if (!mountedAttachmentRows.value.has(idx)) {
+      const nextMounted = new Set(mountedAttachmentRows.value)
+
+      nextMounted.add(idx)
+      mountedAttachmentRows.value = nextMounted
+    }
+  }
+
+  expandedAttachmentRows.value = next
+}
+
+function shiftIndexSetAfterRemove(setRef, removedIdx) {
+  const next = new Set()
+  for (const val of setRef.value) {
+    if (val < removedIdx)
+      next.add(val)
+    else if (val > removedIdx)
+      next.add(val - 1)
+  }
+
+  setRef.value = next
+}
+
+function handleRemoveItem(idx) {
+  removeItem(idx)
+  shiftIndexSetAfterRemove(expandedAttachmentRows, idx)
+  shiftIndexSetAfterRemove(mountedAttachmentRows, idx)
+}
 
 const {
   productSearchQuery,
@@ -132,262 +184,312 @@ const {
             <div
               v-for="(item, idx) in form.items"
               :key="idx"
-              class="order-repeater__row"
+              class="order-repeater__item"
             >
-              <!-- Sản phẩm* (chỉ chọn trong danh mục) -->
-              <div class="order-repeater__cell">
-                <AppSelect
-                  :model-value="item.product_id"
-                  placeholder="Chọn sản phẩm..."
-                  :items="itemsForRow(idx)"
-                  item-title="name"
-                  item-value="id"
-                  :loading="lookupLoading && activeSearchRow === idx"
-                  clearable
-                  hide-details="auto"
-                  :disabled="itemsDisabled"
-                  :rules="[v => Boolean(v) || 'Vui lòng chọn sản phẩm trong danh mục']"
-                  :error-messages="props.errors[`items.${idx}.product_name`]"
-                  @update:menu="open => onProductMenuToggle(idx, open)"
-                  @update:model-value="val => onSelectCatalogProduct(idx, val)"
-                >
-                  <template #prepend-item>
-                    <div
-                      class="pa-2 pb-1 product-menu-search"
-                      @mousedown.stop
-                      @click.stop
-                      @keydown.stop
-                    >
-                      <AppTextField
-                        v-model="productSearchQuery"
-                        autofocus
-                        placeholder="Tìm tên sản phẩm hoặc SKU..."
-                        prepend-inner-icon="tabler-search"
-                        clearable
-                        hide-details
-                        @update:model-value="val => onProductSearchInput(idx, val)"
-                      />
-                    </div>
-                    <VDivider class="mb-1" />
-                  </template>
-
-                  <template #item="{ props: itemProps, item: opt }">
-                    <VListItem
-                      v-if="!opt.raw._hiddenInList"
-                      v-bind="itemProps"
-                    >
-                      <template #subtitle>
-                        {{ opt.raw.sku ? `SKU: ${opt.raw.sku} • ` : '' }}{{ formatOrderMoney(opt.raw.price) }}/{{ opt.raw.unit }}
-                      </template>
-                    </VListItem>
-                  </template>
-
-                  <template #no-data>
-                    <div class="px-4 py-2 text-body-2 text-medium-emphasis">
-                      Không tìm thấy sản phẩm phù hợp còn SKU khả dụng
-                    </div>
-                  </template>
-                </AppSelect>
-              </div>
-
-              <!-- SKU (chỉ chọn trong danh sách SKU của sản phẩm) -->
-              <div class="order-repeater__cell">
-                <AppSelect
-                  :model-value="item.sku || null"
-                  placeholder="Chọn SKU..."
-                  :items="skuOptionsFor(item, idx)"
-                  :item-props="skuItemProps"
-                  item-title="sku"
-                  item-value="sku"
-                  clearable
-                  hide-details="auto"
-                  :disabled="itemsDisabled || !item.product_id"
-                  :rules="[v => !item.product_id || !rawSkuOptionsFor(item).length || Boolean(v && String(v).trim()) || 'Vui lòng chọn SKU của sản phẩm']"
-                  :error-messages="props.errors[`items.${idx}.sku`]"
-                  @update:model-value="val => onSelectSku(idx, val)"
-                >
-                  <template #item="{ props: skuProps, item: skuOpt }">
-                    <VListItem
-                      v-bind="skuProps"
-                      :disabled="Boolean(skuOpt.raw.is_out_of_stock)"
-                    >
-                      <template #subtitle>
-                        <span>{{ skuOpt.raw.name }} • {{ formatOrderMoney(skuOpt.raw.price) }}</span>
-                        <span
-                          v-if="Array.isArray(skuOpt.raw.price_tiers) && skuOpt.raw.price_tiers.length"
-                          class="text-primary font-weight-medium"
-                        >
-                          • {{ skuOpt.raw.price_tiers.length }} mốc giá
-                        </span>
-                        <span
-                          v-if="skuOpt.raw.is_out_of_stock"
-                          class="text-error font-weight-medium"
-                        >
-                          • Hết hàng
-                        </span>
-                        <span
-                          v-else-if="skuOpt.raw.stock_qty !== null"
-                          class="text-success"
-                        >
-                          • Tồn: {{ skuOpt.raw.stock_qty }}{{ skuOpt.raw.own_reserved_qty > 0 ? ` (đơn này giữ ${skuOpt.raw.own_reserved_qty})` : '' }}
-                        </span>
-                      </template>
-                    </VListItem>
-                  </template>
-
-                  <template #no-data>
-                    <div class="px-4 py-2 text-body-2 text-medium-emphasis">
-                      Không có SKU khả dụng
-                    </div>
-                  </template>
-                </AppSelect>
-              </div>
-
-              <!-- Đơn giá* -->
-              <div class="order-repeater__cell">
-                <AppTextField
-                  v-model.number="item.unit_price"
-                  type="number"
-                  min="0"
-                  step="100"
-                  placeholder="0"
-                  hide-details="auto"
-                  class="order-repeater__currency-input"
-                  :disabled="itemsDisabled"
-                  :rules="[v => (v !== '' && v !== null && Number(v) >= 0) || 'Nhập đơn giá']"
-                  :error-messages="props.errors[`items.${idx}.unit_price`]"
-                >
-                  <template #append-inner>
-                    <span class="order-repeater__unit-addon text-body-2">đ</span>
-                  </template>
-                </AppTextField>
-
-                <div
-                  v-if="tierInfoFor(item).allTiers.length"
-                  class="d-flex flex-wrap align-center gap-1 mt-1 text-caption"
-                >
-                  <VTooltip location="bottom">
-                    <template #activator="{ props: tipProps }">
-                      <span
-                        v-bind="tipProps"
-                        class="d-inline-flex align-center gap-1 cursor-help"
-                        :class="tierInfoFor(item).matchedTier ? 'text-primary font-weight-medium' : 'text-medium-emphasis'"
-                      >
-                        <VIcon
-                          icon="tabler-tags"
-                          size="13"
-                        />
-                        <template v-if="tierInfoFor(item).matchedTier">
-                          Mốc {{ formatTierRangeLabel(tierInfoFor(item).matchedTier) }}: {{ formatOrderMoney(tierInfoFor(item).matchedTier.price) }}
-                        </template>
-                        <template v-else>
-                          {{ tierInfoFor(item).allTiers.length }} mốc giá sỉ
-                        </template>
-                      </span>
-                    </template>
-                    <div class="d-flex flex-column gap-1">
-                      <div class="font-weight-semibold">
-                        Bảng giá theo số lượng
-                      </div>
-                      <div class="text-caption">
-                        Mặc định: {{ formatOrderMoney(tierInfoFor(item).basePrice) }}
-                      </div>
+              <div class="order-repeater__row">
+                <!-- Sản phẩm* (chỉ chọn trong danh mục) -->
+                <div class="order-repeater__cell">
+                  <AppSelect
+                    :model-value="item.product_id"
+                    placeholder="Chọn sản phẩm..."
+                    :items="itemsForRow(idx)"
+                    item-title="name"
+                    item-value="id"
+                    :loading="lookupLoading && activeSearchRow === idx"
+                    clearable
+                    hide-details="auto"
+                    :disabled="itemsDisabled"
+                    :rules="[v => Boolean(v) || 'Vui lòng chọn sản phẩm trong danh mục']"
+                    :error-messages="props.errors[`items.${idx}.product_name`]"
+                    @update:menu="open => onProductMenuToggle(idx, open)"
+                    @update:model-value="val => onSelectCatalogProduct(idx, val)"
+                  >
+                    <template #prepend-item>
                       <div
-                        v-for="tier in tierInfoFor(item).allTiers"
-                        :key="`${tier.min_qty}-${tier.max_qty ?? 'inf'}`"
-                        class="text-caption"
+                        class="product-menu-search"
+                        @mousedown.stop
+                        @click.stop
+                        @keydown.stop
                       >
-                        {{ tier.max_qty !== null ? `${tier.min_qty}–${tier.max_qty}` : `Từ ${tier.min_qty}` }}: {{ formatOrderMoney(tier.price) }}{{ tier.note ? ` (${tier.note})` : '' }}
+                        <div class="pa-2 pb-1">
+                          <AppTextField
+                            v-model="productSearchQuery"
+                            autofocus
+                            placeholder="Tìm tên sản phẩm hoặc SKU..."
+                            prepend-inner-icon="tabler-search"
+                            clearable
+                            hide-details
+                            @update:model-value="val => onProductSearchInput(idx, val)"
+                          />
+                        </div>
+                        <VDivider class="mb-1" />
                       </div>
-                    </div>
-                  </VTooltip>
+                    </template>
+
+                    <template #item="{ props: itemProps, item: opt }">
+                      <VListItem
+                        v-if="!opt.raw._hiddenInList"
+                        v-bind="itemProps"
+                      >
+                        <template #subtitle>
+                          {{ opt.raw.sku ? `SKU: ${opt.raw.sku} • ` : '' }}{{ formatOrderMoney(opt.raw.price) }}/{{ opt.raw.unit }}
+                        </template>
+                      </VListItem>
+                    </template>
+
+                    <template #no-data>
+                      <div class="px-4 py-2 text-body-2 text-medium-emphasis">
+                        Không tìm thấy sản phẩm phù hợp còn SKU khả dụng
+                      </div>
+                    </template>
+                  </AppSelect>
                 </div>
-              </div>
 
-              <!-- Số lượng* -->
-              <div class="order-repeater__cell">
-                <AppTextField
-                  :model-value="item.quantity"
-                  type="number"
-                  min="1"
-                  :max="maxStockFor(item) ?? undefined"
-                  step="1"
-                  placeholder="1"
-                  hide-details="auto"
-                  :hint="!itemsDisabled && maxStockFor(item) !== null ? `Tồn tối đa: ${maxStockFor(item)}` : undefined"
-                  :persistent-hint="!itemsDisabled && maxStockFor(item) !== null"
-                  :disabled="itemsDisabled"
-                  :rules="[
-                    v => Number(v) >= 1 || 'Tối thiểu là 1',
-                    v => itemsDisabled || maxStockFor(item) === null || Number(v) <= maxStockFor(item) || `Tối đa ${maxStockFor(item)}`,
-                  ]"
-                  :error-messages="props.errors[`items.${idx}.quantity`]"
-                  @input="e => onQuantityInput(idx, e)"
-                  @update:model-value="val => clampQuantityValue(idx, val)"
-                  @blur="e => onQuantityBlur(idx, e)"
-                />
+                <!-- SKU (chỉ chọn trong danh sách SKU của sản phẩm) -->
+                <div class="order-repeater__cell">
+                  <AppSelect
+                    :model-value="item.sku || null"
+                    placeholder="Chọn SKU..."
+                    :items="skuOptionsFor(item, idx)"
+                    :item-props="skuItemProps"
+                    item-title="sku"
+                    item-value="sku"
+                    clearable
+                    hide-details="auto"
+                    :disabled="itemsDisabled || !item.product_id"
+                    :rules="[v => !item.product_id || !rawSkuOptionsFor(item).length || Boolean(v && String(v).trim()) || 'Vui lòng chọn SKU của sản phẩm']"
+                    :error-messages="props.errors[`items.${idx}.sku`]"
+                    @update:model-value="val => onSelectSku(idx, val)"
+                  >
+                    <template #item="{ props: skuProps, item: skuOpt }">
+                      <VListItem
+                        v-bind="skuProps"
+                        :disabled="Boolean(skuOpt.raw.is_out_of_stock)"
+                      >
+                        <template #subtitle>
+                          <span>{{ skuOpt.raw.name }} • {{ formatOrderMoney(skuOpt.raw.price) }}</span>
+                          <span
+                            v-if="Array.isArray(skuOpt.raw.price_tiers) && skuOpt.raw.price_tiers.length"
+                            class="text-primary font-weight-medium"
+                          >
+                            • {{ skuOpt.raw.price_tiers.length }} mốc giá
+                          </span>
+                          <span
+                            v-if="skuOpt.raw.is_out_of_stock"
+                            class="text-error font-weight-medium"
+                          >
+                            • Hết hàng
+                          </span>
+                          <span
+                            v-else-if="skuOpt.raw.stock_qty !== null"
+                            class="text-success"
+                          >
+                            • Tồn: {{ skuOpt.raw.stock_qty }}{{ skuOpt.raw.own_reserved_qty > 0 ? ` (đơn này giữ ${skuOpt.raw.own_reserved_qty})` : '' }}
+                          </span>
+                        </template>
+                      </VListItem>
+                    </template>
 
-                <div
-                  v-if="!itemsDisabled && tierInfoFor(item).allTiers.length && Number(item.quantity || 0) > 0 && Number(item.quantity) < tierInfoFor(item).allTiers[0].min_qty"
-                  class="text-caption text-warning mt-1 d-flex align-center gap-1"
-                >
-                  <VIcon
-                    icon="tabler-alert-triangle"
-                    size="13"
+                    <template #no-data>
+                      <div class="px-4 py-2 text-body-2 text-medium-emphasis">
+                        Không có SKU khả dụng
+                      </div>
+                    </template>
+                  </AppSelect>
+                </div>
+
+                <!-- Đơn giá* -->
+                <div class="order-repeater__cell">
+                  <AppTextField
+                    v-model.number="item.unit_price"
+                    type="number"
+                    min="0"
+                    step="100"
+                    placeholder="0"
+                    hide-details="auto"
+                    class="order-repeater__currency-input"
+                    :disabled="itemsDisabled"
+                    :rules="[v => (v !== '' && v !== null && Number(v) >= 0) || 'Nhập đơn giá']"
+                    :error-messages="props.errors[`items.${idx}.unit_price`]"
+                  >
+                    <template #append-inner>
+                      <span class="order-repeater__unit-addon text-body-2">đ</span>
+                    </template>
+                  </AppTextField>
+
+                  <div
+                    v-if="tierInfoFor(item).allTiers.length"
+                    class="d-flex flex-wrap align-center gap-1 mt-1 text-caption"
+                  >
+                    <VTooltip location="bottom">
+                      <template #activator="{ props: tipProps }">
+                        <span
+                          v-bind="tipProps"
+                          class="d-inline-flex align-center gap-1 cursor-help"
+                          :class="tierInfoFor(item).matchedTier ? 'text-primary font-weight-medium' : 'text-medium-emphasis'"
+                        >
+                          <VIcon
+                            icon="tabler-tags"
+                            size="13"
+                          />
+                          <template v-if="tierInfoFor(item).matchedTier">
+                            Mốc {{ formatTierRangeLabel(tierInfoFor(item).matchedTier) }}: {{ formatOrderMoney(tierInfoFor(item).matchedTier.price) }}
+                          </template>
+                          <template v-else>
+                            {{ tierInfoFor(item).allTiers.length }} mốc giá sỉ
+                          </template>
+                        </span>
+                      </template>
+                      <div class="d-flex flex-column gap-1 py-1">
+                        <div class="font-weight-semibold">
+                          Bảng giá theo số lượng
+                        </div>
+                        <div>
+                          Mặc định: {{ formatOrderMoney(tierInfoFor(item).basePrice) }}
+                        </div>
+                        <div
+                          v-for="tier in tierInfoFor(item).allTiers"
+                          :key="`${tier.min_qty}-${tier.max_qty ?? 'inf'}`"
+                          :class="{ 'font-weight-semibold': tierInfoFor(item).matchedTier?.min_qty === tier.min_qty }"
+                        >
+                          {{ tier.max_qty !== null ? `${tier.min_qty}–${tier.max_qty}` : `Từ ${tier.min_qty}` }}: {{ formatOrderMoney(tier.price) }}{{ tier.note ? ` (${tier.note})` : '' }}
+                        </div>
+                      </div>
+                    </VTooltip>
+                  </div>
+                </div>
+
+                <!-- Số lượng* -->
+                <div class="order-repeater__cell">
+                  <AppTextField
+                    :model-value="item.quantity"
+                    type="number"
+                    min="1"
+                    :max="maxStockFor(item) ?? undefined"
+                    step="1"
+                    placeholder="1"
+                    hide-details="auto"
+                    :hint="!itemsDisabled && maxStockFor(item) !== null ? `Tồn tối đa: ${maxStockFor(item)}` : undefined"
+                    :persistent-hint="!itemsDisabled && maxStockFor(item) !== null"
+                    :disabled="itemsDisabled"
+                    :rules="[
+                      v => Number(v) >= 1 || 'Tối thiểu là 1',
+                      v => itemsDisabled || maxStockFor(item) === null || Number(v) <= maxStockFor(item) || `Tối đa ${maxStockFor(item)}`,
+                    ]"
+                    :error-messages="props.errors[`items.${idx}.quantity`]"
+                    @input="e => onQuantityInput(idx, e)"
+                    @update:model-value="val => clampQuantityValue(idx, val)"
+                    @blur="e => onQuantityBlur(idx, e)"
                   />
-                  <span>
-                    <template v-if="maxStockFor(item) !== null && maxStockFor(item) < tierInfoFor(item).allTiers[0].min_qty">
-                      Tồn kho &lt; mốc tối thiểu {{ tierInfoFor(item).allTiers[0].min_qty }}
+
+                  <div
+                    v-if="!itemsDisabled && tierInfoFor(item).allTiers.length && Number(item.quantity || 0) > 0 && Number(item.quantity) < tierInfoFor(item).allTiers[0].min_qty"
+                    class="text-caption text-warning mt-1 d-flex align-center gap-1"
+                  >
+                    <VIcon
+                      icon="tabler-alert-triangle"
+                      size="13"
+                    />
+                    <span>
+                      <template v-if="maxStockFor(item) !== null && maxStockFor(item) < tierInfoFor(item).allTiers[0].min_qty">
+                        Tồn kho &lt; mốc tối thiểu {{ tierInfoFor(item).allTiers[0].min_qty }}
+                      </template>
+                      <template v-else>
+                        Mốc tối thiểu: {{ tierInfoFor(item).allTiers[0].min_qty }}
+                      </template>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Dịch vụ theo danh mục sản phẩm -->
+                <div class="order-repeater__cell">
+                  <VSelect
+                    :model-value="item.product_service_id ?? null"
+                    :items="serviceOptionsFor(item)"
+                    item-title="title"
+                    item-value="value"
+                    density="compact"
+                    variant="outlined"
+                    hide-details="auto"
+                    placeholder="Không chọn dịch vụ"
+                    :disabled="itemsDisabled"
+                    :error-messages="props.errors[`items.${idx}.product_service_id`]"
+                    @update:model-value="val => onSelectService(idx, val)"
+                  />
+                </div>
+
+                <!-- Tiền sản phẩm* -->
+                <div class="order-repeater__cell">
+                  <AppTextField
+                    :model-value="formatAmountNumber(lineTotal(item))"
+                    hide-details="auto"
+                    class="order-repeater__currency-input"
+                    readonly
+                  >
+                    <template #append-inner>
+                      <span class="order-repeater__unit-addon text-body-2">đ</span>
                     </template>
-                    <template v-else>
-                      Mốc tối thiểu: {{ tierInfoFor(item).allTiers[0].min_qty }}
-                    </template>
-                  </span>
+                  </AppTextField>
+                </div>
+
+                <!-- Tệp đính kèm & Xóa dòng -->
+                <div class="order-repeater__cell order-repeater__cell--action">
+                  <VBadge
+                    :model-value="attachmentCountOf(item) > 0"
+                    :content="attachmentCountOf(item)"
+                    color="primary"
+                    offset-x="4"
+                    offset-y="4"
+                  >
+                    <IconBtn
+                      size="small"
+                      :color="isAttachmentRowOpen(idx) || attachmentCountOf(item) > 0 ? 'primary' : 'secondary'"
+                      @click="toggleAttachmentRow(idx)"
+                    >
+                      <VIcon icon="tabler-paperclip" />
+                      <VTooltip
+                        activator="parent"
+                        location="top"
+                      >
+                        {{ isAttachmentRowOpen(idx) ? 'Thu gọn tệp đính kèm' : 'Đính kèm tệp cho dòng này' }}
+                      </VTooltip>
+                    </IconBtn>
+                  </VBadge>
+
+                  <VBtn
+                    icon="tabler-trash"
+                    size="small"
+                    color="error"
+                    variant="text"
+                    :disabled="itemsDisabled || form.items.length <= 1"
+                    @click="handleRemoveItem(idx)"
+                  />
                 </div>
               </div>
 
-              <!-- Dịch vụ theo danh mục sản phẩm -->
-              <div class="order-repeater__cell">
-                <VSelect
-                  :model-value="item.product_service_id ?? null"
-                  :items="serviceOptionsFor(item)"
-                  item-title="title"
-                  item-value="value"
-                  density="compact"
-                  variant="outlined"
-                  hide-details="auto"
-                  placeholder="Không chọn dịch vụ"
-                  :disabled="itemsDisabled"
-                  :error-messages="props.errors[`items.${idx}.product_service_id`]"
-                  @update:model-value="val => onSelectService(idx, val)"
-                />
-              </div>
-
-              <!-- Tiền sản phẩm* -->
-              <div class="order-repeater__cell">
-                <AppTextField
-                  :model-value="formatAmountNumber(lineTotal(item))"
-                  hide-details="auto"
-                  class="order-repeater__currency-input"
-                  readonly
+              <!-- Hàng phụ đính kèm tệp riêng cho từng dòng sản phẩm -->
+              <VExpandTransition>
+                <div
+                  v-show="isAttachmentRowOpen(idx)"
+                  class="order-repeater__attachments-row"
                 >
-                  <template #append-inner>
-                    <span class="order-repeater__unit-addon text-body-2">đ</span>
-                  </template>
-                </AppTextField>
-              </div>
-
-              <!-- Xóa dòng -->
-              <div class="order-repeater__cell order-repeater__cell--action">
-                <VBtn
-                  icon="tabler-trash"
-                  size="small"
-                  color="error"
-                  variant="text"
-                  :disabled="itemsDisabled || form.items.length <= 1"
-                  @click="removeItem(idx)"
-                />
-              </div>
+                  <div class="px-4 py-3">
+                    <MediaAttachmentListField
+                      v-if="hasMountedAttachmentRow(idx)"
+                      v-model="item.attachment_media_ids"
+                      slot-name="order_item.attachments"
+                      variant="inline"
+                      :label="`Tệp đính kèm cho: ${item.product_name || `Dòng #${idx + 1}`}${item.sku ? ` (${item.sku})` : ''}`"
+                      button-text="Thêm tệp"
+                      empty-text="Bấm vào đây để chọn từ thư viện hoặc kéo thả tệp thiết kế cho sản phẩm này."
+                      :allowed-kinds="['image', 'document', 'archive', 'video']"
+                      :max-items="20"
+                      :disabled="itemsDisabled"
+                      :error-messages="props.errors[`items.${idx}.attachment_media_ids`]"
+                    />
+                  </div>
+                </div>
+              </VExpandTransition>
             </div>
           </div>
         </div>
@@ -411,6 +513,15 @@ const {
 </template>
 
 <style scoped lang="scss">
+.product-menu-search {
+  position: sticky;
+  z-index: 2;
+  background-color: rgb(var(--v-theme-surface));
+  inset-block-start: -8px;
+  margin-block-start: -8px;
+  padding-block-start: 8px;
+}
+
 .order-repeater-scroll {
   overflow-x: auto;
 }
@@ -433,7 +544,7 @@ const {
     minmax(100px, 0.95fr)
     minmax(160px, 1.5fr)
     minmax(135px, 1.25fr)
-    48px;
+    88px;
 }
 
 .order-repeater__header {
@@ -454,13 +565,21 @@ const {
   }
 }
 
-.order-repeater__row {
-  align-items: start;
+.order-repeater__item {
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 
   &:last-child {
     border-bottom: none;
   }
+}
+
+.order-repeater__row {
+  align-items: start;
+}
+
+.order-repeater__attachments-row {
+  border-top: 1px dashed rgba(var(--v-border-color), var(--v-border-opacity));
+  background: rgba(var(--v-theme-on-surface), 0.015);
 }
 
 .order-repeater__cell {
@@ -470,6 +589,7 @@ const {
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 2px;
     min-height: 64px;
     padding-inline: 4px;
   }

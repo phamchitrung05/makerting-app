@@ -31,16 +31,17 @@ import {
 import { useInventoryStore } from '../../stores/inventory'
 import InventoryProductSummaryHeader from '../InventoryProductSummaryHeader.vue'
 import InventoryActionDialog from './InventoryActionDialog.vue'
+import InventoryBulkImportDialog from './InventoryBulkImportDialog.vue'
 import InventoryMovementsDialog from './InventoryMovementsDialog.vue'
 import InventoryReservationsDialog from './InventoryReservationsDialog.vue'
-
-defineOptions({ name: 'InventoryProductSkusDialog' })
 
 const props = defineProps({
   productId: { type: Number, default: null },
 })
 
 const emit = defineEmits(['updated'])
+
+defineOptions({ name: 'InventoryProductSkusDialog' })
 
 const isOpen = defineModel({ type: Boolean, default: false })
 
@@ -63,6 +64,10 @@ const targetMovementItem = ref(null)
 
 const reservationsDialog = shallowRef(false)
 const targetReservationItem = ref(null)
+
+const selectedSkuIds = ref([])
+const bulkImportDialog = shallowRef(false)
+const bulkInitialItems = ref([])
 
 let detailController = null
 
@@ -175,6 +180,23 @@ function openSkuReservations(skuItem) {
   reservationsDialog.value = true
 }
 
+function openBulkImportForProduct() {
+  const rows = filteredSkus.value
+  const pickedIds = new Set(selectedSkuIds.value.map(Number))
+
+  bulkInitialItems.value = pickedIds.size > 0
+    ? rows.filter(item => pickedIds.has(Number(item.id)))
+    : rows
+
+  bulkImportDialog.value = true
+}
+
+async function handleBulkUpdated() {
+  selectedSkuIds.value = []
+  await loadProductDetail()
+  emit('updated')
+}
+
 async function handleActionUpdated() {
   await loadProductDetail()
   emit('updated')
@@ -195,6 +217,8 @@ function resetAfterLeave() {
     return
 
   detail.value = null
+  selectedSkuIds.value = []
+  bulkInitialItems.value = []
   resetFilters()
 }
 
@@ -320,9 +344,33 @@ onBeforeUnmount(() => {
 
         <!-- Hàng 3: Bảng chi tiết từng SKU -->
         <VCard>
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3 border-b">
+            <div class="text-body-2 text-medium-emphasis">
+              <template v-if="selectedSkuIds.length">
+                Đã chọn <strong class="text-high-emphasis">{{ selectedSkuIds.length }}</strong> SKU
+              </template>
+              <template v-else>
+                Tick chọn SKU cần nhập, hoặc nhấn nút bên phải để nhập toàn bộ SKU đang hiển thị
+              </template>
+            </div>
+            <VBtn
+              size="small"
+              color="success"
+              variant="tonal"
+              prepend-icon="tabler-package-import"
+              :disabled="!filteredSkus.length"
+              @click="openBulkImportForProduct"
+            >
+              {{ selectedSkuIds.length ? `Nhập hàng loạt (${selectedSkuIds.length} SKU)` : 'Nhập hàng loạt SKU' }}
+            </VBtn>
+          </div>
+
           <VDataTable
+            v-model="selectedSkuIds"
             :headers="INVENTORY_PRODUCT_SKU_HEADERS"
             :items="filteredSkus"
+            item-value="id"
+            show-select
             :loading="loading"
             items-per-page="-1"
             hide-default-footer
@@ -490,6 +538,12 @@ onBeforeUnmount(() => {
     <InventoryReservationsDialog
       v-model="reservationsDialog"
       :item="targetReservationItem"
+    />
+
+    <InventoryBulkImportDialog
+      v-model="bulkImportDialog"
+      :initial-items="bulkInitialItems"
+      @updated="handleBulkUpdated"
     />
   </VDialog>
 </template>

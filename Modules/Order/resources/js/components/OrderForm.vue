@@ -129,6 +129,9 @@ function hydrateFromInitial(data) {
       service_name: item?.service_name || '',
       service_unit_price: Math.max(0, Number(item?.service_unit_price || 0)),
       service_total: Math.max(0, Number(item?.service_total || 0)),
+      attachment_media_ids: Array.isArray(item?.attachment_media_ids)
+        ? item.attachment_media_ids.map(id => Number(id)).filter(id => id > 0)
+        : [],
     }))
     : [createDefaultOrderItem()]
 
@@ -164,6 +167,9 @@ function buildPayload() {
     specifications_note: String(item?.specifications_note || '').trim() || null,
     product_service_id: item?.product_service_id ? Number(item.product_service_id) : null,
     service_unit_price: Math.max(0, Number(item?.service_unit_price || 0)),
+    attachment_media_ids: Array.isArray(item?.attachment_media_ids)
+      ? item.attachment_media_ids.map(id => Number(id)).filter(id => id > 0)
+      : [],
   }))
 
   const subtotal = items.reduce((sum, item) => sum + (item.quantity * item.unit_price), 0)

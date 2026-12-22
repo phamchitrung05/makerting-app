@@ -32,6 +32,10 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/inventory')->name('invento
         ->middleware('permission:inventory.view')
         ->name('items.index');
 
+    Route::post('items/bulk-import', [InventoryController::class, 'bulkImportStock'])
+        ->middleware('permission:inventory.manage')
+        ->name('items.bulk-import');
+
     Route::get('items/{item}/movements', [InventoryController::class, 'movements'])
         ->middleware('permission:inventory.view')
         ->name('items.movements');

@@ -138,6 +138,7 @@ class OrderService
         }
         if (class_exists(MediaAssetUsage::class)) {
             $relations[] = 'attachmentUsages.mediaAsset.media';
+            $relations[] = 'items.attachmentUsages.mediaAsset.media';
         }
 
         return $relations;

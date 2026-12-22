@@ -132,6 +132,103 @@ class InventoryService
     }
 
     /**
+     * Nhập kho hàng loạt nhiều SKU trong cùng 1 transaction (khóa dòng theo `id ASC` tránh deadlock).
+     *
+     * @param  array<int, array{inventory_item_id: int, quantity: int}>  $entries
+     * @return array{items: list<InventoryItem>, imported_count: int, total_quantity: int}
+     */
+    public function bulkImportStock(array $entries, ?string $note = null, ?int $userId = null): array
+    {
+        if ($entries === []) {
+            throw ValidationException::withMessages([
+                'items' => ['Vui lòng chọn ít nhất 1 SKU để nhập kho.'],
+            ]);
+        }
+
+        $qtyById = [];
+        foreach ($entries as $idx => $entry) {
+            $itemId = (int) ($entry['inventory_item_id'] ?? 0);
+            $qty = (int) ($entry['quantity'] ?? 0);
+
+            if ($itemId <= 0) {
+                throw ValidationException::withMessages([
+                    "items.{$idx}.inventory_item_id" => ['SKU không hợp lệ.'],
+                ]);
+            }
+
+            if (isset($qtyById[$itemId])) {
+                throw ValidationException::withMessages([
+                    "items.{$idx}.inventory_item_id" => ['Không được chọn trùng SKU trong cùng đợt nhập kho.'],
+                ]);
+            }
+
+            if ($qty <= 0) {
+                throw ValidationException::withMessages([
+                    "items.{$idx}.quantity" => ['Số lượng nhập kho phải lớn hơn 0.'],
+                ]);
+            }
+
+            $qtyById[$itemId] = $qty;
+        }
+
+        ksort($qtyById);
+        $cleanNote = $this->nullableTrim($note);
+
+        return DB::transaction(function () use ($qtyById, $cleanNote, $userId): array {
+            $ids = array_keys($qtyById);
+            $lockedItems = InventoryItem::query()
+                ->whereIn('id', $ids)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            if ($lockedItems->count() !== count($ids)) {
+                throw ValidationException::withMessages([
+                    'items' => ['Một hoặc nhiều SKU không tồn tại trong hệ thống tồn kho.'],
+                ]);
+            }
+
+            $updatedItems = [];
+            $totalQuantity = 0;
+
+            foreach ($qtyById as $itemId => $quantity) {
+                /** @var InventoryItem $locked */
+                $locked = $lockedItems->get($itemId);
+
+                $newOnHand = (int) $locked->on_hand_qty + $quantity;
+                $newAvailable = $newOnHand - (int) $locked->reserved_qty;
+
+                $locked->update([
+                    'on_hand_qty'   => $newOnHand,
+                    'available_qty' => $newAvailable,
+                    'updated_by'    => $userId,
+                ]);
+
+                $this->recordMovement(
+                    item: $locked,
+                    type: InventoryMovementType::StockIn,
+                    qtyDelta: $quantity,
+                    referenceType: 'manual_bulk_import',
+                    referenceId: $userId,
+                    note: $cleanNote ?? "Nhập kho hàng loạt {$quantity} {$locked->unit}",
+                    userId: $userId,
+                );
+
+                $this->syncCatalogStockQty($locked);
+                $updatedItems[] = $locked->fresh();
+                $totalQuantity += $quantity;
+            }
+
+            return [
+                'items'          => $updatedItems,
+                'imported_count' => count($updatedItems),
+                'total_quantity' => $totalQuantity,
+            ];
+        });
+    }
+
+    /**
      * Xuất kho thủ công (hàng hỏng, tiêu hao, xuất nội bộ): `on_hand_qty -= quantity`.
      */
     public function exportStock(InventoryItem $item, int $quantity, ?string $note = null, ?int $userId = null): InventoryItem

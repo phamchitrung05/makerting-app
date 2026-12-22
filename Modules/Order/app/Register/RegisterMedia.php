@@ -8,6 +8,7 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Registries\MediaSlotRegistry;
 use Modules\Order\Models\Order;
+use Modules\Order\Models\OrderItem;
 
 /**
  * =====================================================================
@@ -31,7 +32,8 @@ class RegisterMedia implements ModuleRegistrarContract
     public function register(Container $app): void
     {
         Relation::morphMap([
-            'order' => Order::class,
+            'order'      => Order::class,
+            'order_item' => OrderItem::class,
         ]);
 
         if (! class_exists(MediaSlotRegistry::class) || ! $app->bound(MediaSlotRegistry::class)) {
@@ -52,6 +54,19 @@ class RegisterMedia implements ModuleRegistrarContract
             'visibility' => null,
             'sortable'   => true,
             'label'      => 'Tệp đính kèm đơn hàng',
+        ]);
+
+        $mediaSlots->register('order_item.attachments', [
+            'allowedKinds' => [
+                MediaAsset::KIND_IMAGE,
+                MediaAsset::KIND_DOCUMENT,
+                MediaAsset::KIND_ARCHIVE,
+                MediaAsset::KIND_VIDEO,
+            ],
+            'maxItems'   => 20,
+            'visibility' => null,
+            'sortable'   => true,
+            'label'      => 'Tệp đính kèm theo từng sản phẩm',
         ]);
     }
 }

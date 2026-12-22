@@ -2,10 +2,12 @@
 
 namespace Modules\Order\Services;
 
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Media\Contracts\MediaUsageServiceContract;
+use Modules\Media\Models\MediaAssetUsage;
 use Modules\Order\Contracts\ConsignmentStockGuardContract;
 use Modules\Order\Contracts\InventoryOrderReservationContract;
 use Modules\Order\Contracts\PaymentLedgerGuardContract;
@@ -13,6 +15,7 @@ use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
 use Modules\Order\Models\Order;
+use Modules\Order\Models\OrderItem;
 
 /**
  * =====================================================================
@@ -144,9 +147,38 @@ class OrderSyncService
      */
     public function syncItems(Order $order, array $items): void
     {
+        $mediaAvailable = class_exists(MediaAssetUsage::class)
+            && interface_exists(MediaUsageServiceContract::class)
+            && app()->bound(MediaUsageServiceContract::class);
+
+        $oldItemIds = $order->items()->pluck('id')->all();
+        if ($mediaAvailable && $oldItemIds !== []) {
+            MediaAssetUsage::query()
+                ->where('linkable_type', (new OrderItem())->getMorphClass())
+                ->whereIn('linkable_id', $oldItemIds)
+                ->where('slot', 'order_item.attachments')
+                ->delete();
+        }
+
         $order->items()->delete();
-        if ($items !== []) {
-            $order->items()->createMany($items);
+        if ($items === []) {
+            return;
+        }
+
+        foreach ($items as $itemRow) {
+            $attachmentIds = $itemRow['attachment_media_ids'] ?? null;
+            /** @var OrderItem $createdItem */
+            $createdItem = $order->items()->create(Arr::except($itemRow, ['attachment_media_ids']));
+
+            if ($mediaAvailable && is_array($attachmentIds) && $attachmentIds !== []) {
+                $cleanIds = array_values(array_unique(array_filter(
+                    array_map('intval', $attachmentIds),
+                    static fn (int $id): bool => $id > 0,
+                )));
+                if ($cleanIds !== []) {
+                    $createdItem->syncMedia($cleanIds, 'attachments');
+                }
+            }
         }
     }
 

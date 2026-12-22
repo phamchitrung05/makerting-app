@@ -41,6 +41,7 @@ const rows = computed(() =>
       serviceMeta: `${formatCompactMoney(serviceUnitPrice)} × ${qty}`,
       serviceTotalLabel: formatCompactMoney(serviceTotal),
       lineTotalLabel: formatCompactMoney(item.line_total),
+      attachments: Array.isArray(item.attachments) ? item.attachments : [],
     }
   }),
 )
@@ -91,6 +92,25 @@ const rows = computed(() =>
               class="text-caption text-primary"
             >
               Quy cách: {{ row.specificationsNote }}
+            </div>
+            <div
+              v-if="row.attachments.length"
+              class="d-flex flex-wrap gap-1 mt-1"
+            >
+              <VChip
+                v-for="file in row.attachments"
+                :key="file.id"
+                :href="file.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                size="x-small"
+                color="primary"
+                variant="tonal"
+                prepend-icon="tabler-paperclip"
+                label
+              >
+                {{ file.title || `Tệp #${file.id}` }}
+              </VChip>
             </div>
           </td>
           <td class="text-body-2 text-high-emphasis text-no-wrap">

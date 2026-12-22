@@ -12,6 +12,7 @@ import { firstErrorMessage, isAbortError } from '@/utils/api'
 import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
 import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import InventoryListKpiRow from '../components/InventoryListKpiRow.vue'
+import InventoryBulkImportDialog from '../components/dialogs/InventoryBulkImportDialog.vue'
 import InventoryProductSkusDialog from '../components/dialogs/InventoryProductSkusDialog.vue'
 import {
   INVENTORY_PRODUCT_HEADERS,
@@ -57,6 +58,7 @@ const tableOptions = ref({
 
 const skusDialog = shallowRef(false)
 const targetProductId = shallowRef(null)
+const bulkImportDialog = shallowRef(false)
 
 let listController = null
 let searchDebounceTimer = null
@@ -180,6 +182,13 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="d-flex gap-4 align-center flex-wrap">
+        <VBtn
+          color="success"
+          prepend-icon="tabler-package-import"
+          @click="bulkImportDialog = true"
+        >
+          Nhập kho hàng loạt
+        </VBtn>
         <VBtn
           variant="tonal"
           color="primary"
@@ -350,6 +359,11 @@ onBeforeUnmount(() => {
     <InventoryProductSkusDialog
       v-model="skusDialog"
       :product-id="targetProductId"
+      @updated="loadProducts"
+    />
+
+    <InventoryBulkImportDialog
+      v-model="bulkImportDialog"
       @updated="loadProducts"
     />
   </div>

@@ -57,6 +57,13 @@ export const inventoryApi = {
     })
   },
 
+  bulkImportStock(payload) {
+    return $api(`${ITEMS_BASE}/bulk-import`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
   exportStock(itemId, payload) {
     return $api(`${ITEMS_BASE}/${itemId}/export`, {
       method: 'POST',
