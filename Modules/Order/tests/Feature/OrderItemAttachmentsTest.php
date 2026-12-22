@@ -154,6 +154,7 @@ class OrderItemAttachmentsTest extends TestCase
             'items' => [
                 [
                     'product_name' => 'Ly 12oz',
+                    'sku'          => 'LY-12OZ',
                     'quantity'     => 100,
                     'unit_price'   => 1000,
                     'note'         => 'Đổi sang nắp bằng',
@@ -166,8 +167,9 @@ class OrderItemAttachmentsTest extends TestCase
 
         $order = Order::query()->with(['customer', 'items'])->findOrFail($orderId);
         $printDoc = app(OrderPrintDocumentService::class)->buildDocument($order);
-        $this->assertSame(['Đổi sang nắp bằng'], $printDoc['items'][0]['description']);
+        $this->assertSame(['SKU: LY-12OZ', 'Đổi sang nắp bằng'], $printDoc['items'][0]['description']);
         $renderedHtml = app(OrderPrintDocumentService::class)->renderOrder($order);
+        $this->assertStringContainsString('SKU: LY-12OZ', $renderedHtml);
         $this->assertStringContainsString('Đổi sang nắp bằng', $renderedHtml);
         $this->assertStringNotContainsString('Ghi chú: Đổi sang nắp bằng', $renderedHtml);
     }

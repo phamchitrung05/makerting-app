@@ -17,6 +17,7 @@
 -->
 <script setup>
 import { computed } from 'vue'
+import OrderStatusChip from './OrderStatusChip.vue'
 
 defineOptions({ name: 'OrderWorkflowStepper' })
 
@@ -70,24 +71,21 @@ const currentStepIndex = computed(() => {
         </span>
       </div>
 
-      <VChip
+      <OrderStatusChip
         v-if="isCancelled"
         color="error"
-        variant="tonal"
+        muted
         size="small"
-        label
-      >
-        Đã hủy
-      </VChip>
-      <VChip
+        icon="tabler-circle-x"
+        label="Đã hủy"
+      />
+      <OrderStatusChip
         v-else-if="isConsignment && isCompleted"
         color="primary"
-        variant="tonal"
         size="small"
-        label
-      >
-        Đã nhập kho ký gửi
-      </VChip>
+        icon="tabler-packages"
+        label="Đã nhập kho ký gửi"
+      />
     </div>
 
     <div class="order-wf-stepper">

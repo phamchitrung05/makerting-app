@@ -4,17 +4,18 @@
   =====================================================================
 
   Hiển thị hàng thẻ KPI theo trạng thái, bộ lọc đa tiêu chí (tìm kiếm,
-  trạng thái đơn, thanh toán, loại đơn), bảng `VDataTableServer` và hộp thoại
-  xác nhận xóa mềm đơn hàng.
+  trạng thái đơn, thanh toán, loại đơn) và bảng `VDataTableServer`.
+  Đơn đã hủy sẽ ẩn hết nút thao tác (chỉ giữ nút xem chi tiết) và chuyển chip sang trắng đen;
+  đơn đã hoàn thành sẽ ẩn nút chỉnh sửa; nút xóa đơn bị tắt trên toàn bộ danh sách.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - loadOrders(): nạp danh sách đơn phân trang và KPI từ `useOrderStore`.
   - selectStatusCard(key) / resetFilters(): lọc nhanh theo KPI hoặc đặt lại bộ lọc.
-  - goCreate() / goEdit(item) / openConfirmDelete(item) / confirmDelete(): điều hướng & xóa mềm.
+  - goCreate() / goEdit(item) / openQuickViewDialog(item) / openWorkflowDialog(item): điều hướng & thao tác.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Pinia `useOrderStore` (`items`, `total`, `statusCounts`, `options`).
-  - OUTPUT: Render bảng danh sách, điều hướng tới trang Tạo/Sửa và cập nhật danh sách khi xóa.
+  - OUTPUT: Render bảng danh sách và điều hướng tới trang Tạo/Xem/Sửa (khi đơn chưa khóa).
   =====================================================================
 -->
 <script setup>
@@ -27,7 +28,7 @@ import { firstErrorMessage, isAbortError } from '@/utils/api'
 import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
 import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
 import OrderListKpiRow from '../components/OrderListKpiRow.vue'
-import OrderConfirmDialog from '../components/dialogs/OrderConfirmDialog.vue'
+import OrderStatusChip from '../components/OrderStatusChip.vue'
 import OrderQuickViewDialog from '../components/dialogs/OrderQuickViewDialog.vue'
 import OrderWorkflowStatusDialog from '../components/dialogs/OrderWorkflowStatusDialog.vue'
 import {
@@ -70,13 +71,10 @@ const tableOptions = ref({
   sortBy: [{ key: 'id', order: 'desc' }],
 })
 
-const confirmDialog = shallowRef(false)
-const targetOrder = ref(null)
 const quickViewDialog = shallowRef(false)
 const targetQuickViewOrder = ref(null)
 const workflowDialog = shallowRef(false)
 const targetWorkflowOrder = ref(null)
-const actionBusy = shallowRef(false)
 const printingOrderId = shallowRef(null)
 
 let listController = null
@@ -164,11 +162,18 @@ function goCreate() {
 }
 
 function goEdit(item) {
+  if (isOrderCompleted(item) || isOrderCancelled(item))
+    return
+
   router.push({ name: 'admin-order-edit-id', params: { id: item.id } })
 }
 
-function isOrderLocked(item) {
-  return ['completed', 'cancelled'].includes(item?.status)
+function isOrderCancelled(item) {
+  return item?.status === 'cancelled'
+}
+
+function isOrderCompleted(item) {
+  return item?.status === 'completed'
 }
 
 function openQuickViewDialog(item) {
@@ -177,12 +182,15 @@ function openQuickViewDialog(item) {
 }
 
 function openWorkflowDialog(item) {
+  if (isOrderCancelled(item))
+    return
+
   targetWorkflowOrder.value = item
   workflowDialog.value = true
 }
 
 async function handlePrintOrder(item) {
-  if (!item?.id || printingOrderId.value)
+  if (isOrderCancelled(item) || !item?.id || printingOrderId.value)
     return
 
   if (item.print_url) {
@@ -205,6 +213,7 @@ async function handlePrintOrder(item) {
     const res = await store.fetchPrintHtml(item.id)
     if (res?.print_url) {
       printWin.location.replace(res.print_url)
+
       return
     }
 
@@ -219,33 +228,6 @@ async function handlePrintOrder(item) {
 
 async function onWorkflowUpdated() {
   await loadOrders()
-}
-
-function openConfirmDelete(item) {
-  targetOrder.value = item
-  confirmDialog.value = true
-}
-
-/**
- * CHỨC NĂNG: Xác nhận xóa mềm đơn hàng qua `store.deleteOrder` và tải lại bảng.
- * INPUT: Không có. OUTPUT: Promise<void>. SIDE EFFECT: Gọi DELETE API, đóng dialog và reload bảng.
- */
-async function confirmDelete() {
-  if (!targetOrder.value || actionBusy.value)
-    return
-
-  actionBusy.value = true
-  try {
-    await store.deleteOrder(targetOrder.value.id)
-    snackbar.success(`Đã xóa đơn hàng "${targetOrder.value.order_code}"`)
-    confirmDialog.value = false
-    targetOrder.value = null
-    await loadOrders()
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  } finally {
-    actionBusy.value = false
-  }
 }
 
 watch(searchQuery, () => {
@@ -335,6 +317,15 @@ onBeforeUnmount(() => {
         <template #item.order_code="{ item }">
           <div class="py-2">
             <a
+              v-if="isOrderCompleted(item) || isOrderCancelled(item)"
+              href="javascript:void(0)"
+              class="text-body-1 font-weight-medium text-primary text-decoration-none"
+              @click="openQuickViewDialog(item)"
+            >
+              {{ item.order_code }}
+            </a>
+            <a
+              v-else
               href="javascript:void(0)"
               class="text-body-1 font-weight-medium text-primary text-decoration-none"
               @click="goEdit(item)"
@@ -342,19 +333,13 @@ onBeforeUnmount(() => {
               {{ item.order_code }}
             </a>
             <div class="d-flex align-center gap-2 mt-1 flex-wrap">
-              <VChip
+              <OrderStatusChip
                 size="x-small"
+                :muted="isOrderCancelled(item)"
                 :color="ORDER_TYPE_META[item.order_type]?.color || item.order_type_color || 'secondary'"
-                variant="tonal"
-                label
-              >
-                <VIcon
-                  :icon="ORDER_TYPE_META[item.order_type]?.icon || item.order_type_icon || 'tabler-package-export'"
-                  size="12"
-                  start
-                />
-                {{ ORDER_TYPE_META[item.order_type]?.label || item.order_type_label || 'Hàng lấy 1 lần' }}
-              </VChip>
+                :icon="ORDER_TYPE_META[item.order_type]?.icon || item.order_type_icon || 'tabler-package-export'"
+                :label="ORDER_TYPE_META[item.order_type]?.label || item.order_type_label || 'Hàng lấy 1 lần'"
+              />
             </div>
           </div>
         </template>
@@ -372,36 +357,33 @@ onBeforeUnmount(() => {
         </template>
 
         <template #item.status="{ item }">
-          <VChip
+          <OrderStatusChip
             size="small"
+            :muted="isOrderCancelled(item)"
             :color="ORDER_STATUS_META[item.status]?.color || item.status_color"
-            variant="tonal"
-            label
-          >
-            {{ ORDER_STATUS_META[item.status]?.label || item.status_label }}
-          </VChip>
+            :icon="ORDER_STATUS_META[item.status]?.icon || ''"
+            :label="ORDER_STATUS_META[item.status]?.label || item.status_label"
+          />
         </template>
 
         <template #item.payment_status="{ item }">
-          <VChip
+          <OrderStatusChip
             size="small"
+            :muted="isOrderCancelled(item)"
             :color="ORDER_PAYMENT_STATUS_META[item.payment_status]?.color || item.payment_status_color"
-            variant="tonal"
-            label
-          >
-            {{ ORDER_PAYMENT_STATUS_META[item.payment_status]?.label || item.payment_status_label }}
-          </VChip>
+            dot
+            :label="ORDER_PAYMENT_STATUS_META[item.payment_status]?.label || item.payment_status_label"
+          />
         </template>
 
         <template #item.delivery_status="{ item }">
-          <VChip
+          <OrderStatusChip
             size="small"
+            :muted="isOrderCancelled(item)"
             :color="ORDER_DELIVERY_STATUS_META[item.delivery_status]?.color || item.delivery_status_color || 'warning'"
-            variant="tonal"
-            label
-          >
-            {{ item.delivery_status_label || ORDER_DELIVERY_STATUS_META[item.delivery_status]?.label || 'Chưa giao' }}
-          </VChip>
+            :icon="ORDER_DELIVERY_STATUS_META[item.delivery_status]?.icon || 'tabler-clock'"
+            :label="item.delivery_status_label || ORDER_DELIVERY_STATUS_META[item.delivery_status]?.label || 'Chưa giao'"
+          />
         </template>
 
         <template #item.shipping_method_name="{ item }">
@@ -423,7 +405,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="item.remaining_amount > 0"
-              class="text-caption text-warning"
+              class="text-caption font-weight-medium order-remaining-text"
             >
               Còn thu: {{ formatOrderMoney(item.remaining_amount) }}
             </div>
@@ -440,51 +422,46 @@ onBeforeUnmount(() => {
               title="Xem nhanh chi tiết đơn hàng"
               @click="openQuickViewDialog(item)"
             />
-            <VBtn
-              v-if="item.print_url"
-              icon="tabler-printer"
-              size="small"
-              variant="text"
-              color="success"
-              title="In đơn hàng"
-              :href="item.print_url"
-              target="_blank"
-              rel="noopener"
-            />
-            <VBtn
-              v-else
-              icon="tabler-printer"
-              size="small"
-              variant="text"
-              color="success"
-              title="In đơn hàng"
-              :loading="printingOrderId === item.id"
-              @click="handlePrintOrder(item)"
-            />
-            <VBtn
-              icon="tabler-list-check"
-              size="small"
-              variant="text"
-              color="info"
-              title="Cập nhật trạng thái đơn hàng"
-              @click="openWorkflowDialog(item)"
-            />
-            <VBtn
-              icon="tabler-edit"
-              size="small"
-              variant="text"
-              color="primary"
-              :title="isOrderLocked(item) ? 'Mở trang đơn hàng (chỉ xem)' : 'Chỉnh sửa đơn hàng'"
-              @click="goEdit(item)"
-            />
-            <VBtn
-              icon="tabler-trash"
-              size="small"
-              variant="text"
-              color="error"
-              title="Xóa đơn hàng"
-              @click="openConfirmDelete(item)"
-            />
+            <template v-if="!isOrderCancelled(item)">
+              <VBtn
+                v-if="item.print_url"
+                icon="tabler-printer"
+                size="small"
+                variant="text"
+                color="success"
+                title="In đơn hàng"
+                :href="item.print_url"
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+              <VBtn
+                v-else
+                icon="tabler-printer"
+                size="small"
+                variant="text"
+                color="success"
+                title="In đơn hàng"
+                :loading="printingOrderId === item.id"
+                @click="handlePrintOrder(item)"
+              />
+              <VBtn
+                icon="tabler-list-check"
+                size="small"
+                variant="text"
+                color="info"
+                title="Cập nhật trạng thái đơn hàng"
+                @click="openWorkflowDialog(item)"
+              />
+              <VBtn
+                v-if="!isOrderCompleted(item)"
+                icon="tabler-edit"
+                size="small"
+                variant="text"
+                color="primary"
+                title="Chỉnh sửa đơn hàng"
+                @click="goEdit(item)"
+              />
+            </template>
           </div>
         </template>
 
@@ -495,17 +472,6 @@ onBeforeUnmount(() => {
         </template>
       </VDataTableServer>
     </VCard>
-
-    <OrderConfirmDialog
-      v-model="confirmDialog"
-      title="Xác nhận xóa đơn hàng"
-      :subtitle="targetOrder?.order_code || ''"
-      :message="`Bạn có chắc chắn muốn xóa đơn hàng ${targetOrder?.order_code || ''}? Đơn sẽ được chuyển vào thùng rác (xóa mềm).`"
-      confirm-label="Xóa đơn hàng"
-      confirm-color="error"
-      :loading="actionBusy"
-      @confirm="confirmDelete"
-    />
 
     <OrderWorkflowStatusDialog
       v-model="workflowDialog"
@@ -519,3 +485,13 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
+
+<style scoped lang="scss">
+.order-remaining-text {
+  color: #b45309;
+}
+
+:global(.v-theme--dark) .order-remaining-text {
+  color: #fcd34d;
+}
+</style>

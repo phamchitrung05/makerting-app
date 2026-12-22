@@ -30,6 +30,7 @@ import {
   printOrderSummary,
 } from '../../utils/orderQuickViewHelpers'
 import OrderQuickViewProgressStrip from '../OrderQuickViewProgressStrip.vue'
+import OrderStatusChip from '../OrderStatusChip.vue'
 import OrderQuickViewAttachmentsTab from '../tabs/OrderQuickViewAttachmentsTab.vue'
 import OrderQuickViewGeneralTab from '../tabs/OrderQuickViewGeneralTab.vue'
 import OrderQuickViewHistoryTab from '../tabs/OrderQuickViewHistoryTab.vue'
@@ -129,9 +130,27 @@ watch(
 )
 
 const activeOrder = computed(() => detailOrder.value || props.order)
+const isCancelled = computed(() => activeOrder.value?.status === 'cancelled')
 const isConsignment = computed(() => activeOrder.value?.order_type === 'consignment')
 const items = computed(() => (Array.isArray(activeOrder.value?.items) ? activeOrder.value.items : []))
 const attachments = computed(() => (Array.isArray(activeOrder.value?.attachments) ? activeOrder.value.attachments : []))
+const totalNotesCount = computed(() => {
+  const order = activeOrder.value
+  const orderNotes = (order?.note?.trim() ? 1 : 0)
+    + (order?.internal_note?.trim() ? 1 : 0)
+    + (order?.cancel_reason?.trim() ? 1 : 0)
+  const itemNotes = items.value.filter(item => String(item?.note || '').trim().length > 0).length
+
+  return orderNotes + itemNotes
+})
+const totalAttachmentsCount = computed(() => {
+  const itemFiles = items.value.reduce(
+    (sum, item) => sum + (Array.isArray(item?.attachments) ? item.attachments.length : 0),
+    0,
+  )
+
+  return attachments.value.length + itemFiles
+})
 const timelineEvents = computed(() => buildOrderTimelineEvents(activeOrder.value, payments.value, shipments.value))
 
 /**
@@ -187,24 +206,21 @@ function handlePrint() {
               <span class="text-h6 font-weight-bold text-high-emphasis">
                 Chi tiết đơn hàng #{{ activeOrder.order_code }}
               </span>
-              <VChip
+              <OrderStatusChip
                 :color="activeOrder.status_color || 'primary'"
-                variant="flat"
+                :muted="isCancelled"
                 size="small"
-                class="font-weight-semibold"
-              >
-                <span class="me-1">•</span>
-                {{ activeOrder.status_label }}
-              </VChip>
-              <VChip
+                dot
+                :label="activeOrder.status_label"
+              />
+              <OrderStatusChip
                 v-if="isConsignment"
                 color="primary"
-                variant="tonal"
+                :muted="isCancelled"
                 size="small"
-                label
-              >
-                {{ activeOrder.order_type_label }}
-              </VChip>
+                icon="tabler-packages"
+                :label="activeOrder.order_type_label"
+              />
             </div>
             <div class="text-body-2 text-medium-emphasis mt-1">
               Tạo ngày {{ formatDate(activeOrder.created_at) || '-' }} • Cập nhật lần cuối {{ formatDate(activeOrder.updated_at) || '-' }}
@@ -318,6 +334,15 @@ function handlePrint() {
               class="me-2"
             />
             Ghi chú
+            <VChip
+              v-if="totalNotesCount"
+              size="x-small"
+              color="info"
+              variant="tonal"
+              class="ms-2"
+            >
+              {{ totalNotesCount }}
+            </VChip>
           </VTab>
           <VTab value="attachments">
             <VIcon
@@ -332,7 +357,7 @@ function handlePrint() {
               variant="tonal"
               class="ms-2"
             >
-              {{ attachments.length }}
+              {{ totalAttachmentsCount }}
             </VChip>
           </VTab>
         </VTabs>
@@ -370,11 +395,17 @@ function handlePrint() {
           </VWindowItem>
 
           <VWindowItem value="notes">
-            <OrderQuickViewNotesTab :order="activeOrder" />
+            <OrderQuickViewNotesTab
+              :order="activeOrder"
+              :items="items"
+            />
           </VWindowItem>
 
           <VWindowItem value="attachments">
-            <OrderQuickViewAttachmentsTab :attachments="attachments" />
+            <OrderQuickViewAttachmentsTab
+              :attachments="attachments"
+              :items="items"
+            />
           </VWindowItem>
         </VWindow>
       </VCardText>

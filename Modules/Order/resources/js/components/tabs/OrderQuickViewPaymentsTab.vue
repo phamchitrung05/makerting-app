@@ -14,6 +14,7 @@
 <script setup>
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { formatCompactMoney } from '../../utils/orderQuickViewHelpers'
+import OrderStatusChip from '../OrderStatusChip.vue'
 
 defineOptions({ name: 'OrderQuickViewPaymentsTab' })
 
@@ -84,25 +85,20 @@ const { formatDateTime } = useSiteDateFormat()
               {{ p.payment_code }}
             </td>
             <td>
-              <VChip
+              <OrderStatusChip
                 :color="p.transaction_type_color || 'primary'"
-                variant="tonal"
                 size="x-small"
-                label
-              >
-                {{ p.transaction_type_label }}
-              </VChip>
+                :label="p.transaction_type_label"
+              />
             </td>
             <td>{{ p.method_label }}</td>
             <td>
-              <VChip
+              <OrderStatusChip
                 :color="p.status_color || 'secondary'"
-                variant="tonal"
                 size="x-small"
-                label
-              >
-                {{ p.status_label }}
-              </VChip>
+                dot
+                :label="p.status_label"
+              />
             </td>
             <td class="text-end font-weight-semibold">
               {{ formatCompactMoney(p.amount) }}

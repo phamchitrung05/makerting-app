@@ -14,7 +14,13 @@
 <script setup>
 import { computed } from 'vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
+import {
+  ORDER_DELIVERY_STATUS_META,
+  ORDER_PAYMENT_STATUS_META,
+  ORDER_STATUS_META,
+} from '../../data/orderStaticData'
 import { formatCompactMoney, getCustomerInitials } from '../../utils/orderQuickViewHelpers'
+import OrderStatusChip from '../OrderStatusChip.vue'
 
 defineOptions({ name: 'OrderQuickViewGeneralTab' })
 
@@ -23,6 +29,8 @@ const props = defineProps({
 })
 
 const { formatDateTime } = useSiteDateFormat()
+
+const isCancelled = computed(() => props.order?.status === 'cancelled')
 
 const customerInfo = computed(() => {
   const ord = props.order
@@ -76,15 +84,13 @@ const customerInfo = computed(() => {
             <div class="text-body-1 font-weight-semibold text-high-emphasis">
               {{ customerInfo.name }}
             </div>
-            <VChip
+            <OrderStatusChip
               :color="customerInfo.isActive ? 'success' : 'secondary'"
-              variant="tonal"
               size="x-small"
-              label
+              dot
               class="mt-1"
-            >
-              {{ customerInfo.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động' }}
-            </VChip>
+              :label="customerInfo.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'"
+            />
           </div>
         </div>
 
@@ -154,36 +160,33 @@ const customerInfo = computed(() => {
           </div>
           <div class="order-qv-kv">
             <span class="text-medium-emphasis">Trạng thái</span>
-            <VChip
-              :color="props.order.status_color || 'primary'"
-              variant="tonal"
+            <OrderStatusChip
+              :color="ORDER_STATUS_META[props.order.status]?.color || props.order.status_color || 'primary'"
+              :icon="ORDER_STATUS_META[props.order.status]?.icon || ''"
+              :muted="isCancelled"
               size="x-small"
-              label
-            >
-              {{ props.order.status_label }}
-            </VChip>
+              :label="ORDER_STATUS_META[props.order.status]?.label || props.order.status_label"
+            />
           </div>
           <div class="order-qv-kv">
             <span class="text-medium-emphasis">Giao hàng</span>
-            <VChip
-              :color="props.order.delivery_status === 'delivered' ? 'success' : (props.order.delivery_status_color === 'secondary' ? 'warning' : (props.order.delivery_status_color || 'warning'))"
-              variant="tonal"
+            <OrderStatusChip
+              :color="ORDER_DELIVERY_STATUS_META[props.order.delivery_status]?.color || props.order.delivery_status_color || 'warning'"
+              :icon="ORDER_DELIVERY_STATUS_META[props.order.delivery_status]?.icon || 'tabler-clock'"
+              :muted="isCancelled"
               size="x-small"
-              label
-            >
-              {{ props.order.delivery_status_label || 'Chưa giao' }}
-            </VChip>
+              :label="props.order.delivery_status_label || ORDER_DELIVERY_STATUS_META[props.order.delivery_status]?.label || 'Chưa giao'"
+            />
           </div>
           <div class="order-qv-kv">
             <span class="text-medium-emphasis">Thanh toán</span>
-            <VChip
-              :color="props.order.payment_status === 'paid' ? 'success' : (props.order.payment_status === 'partial' ? 'warning' : 'error')"
-              variant="tonal"
+            <OrderStatusChip
+              :color="ORDER_PAYMENT_STATUS_META[props.order.payment_status]?.color || props.order.payment_status_color || 'warning'"
+              :muted="isCancelled"
+              dot
               size="x-small"
-              label
-            >
-              {{ props.order.payment_status_label }}
-            </VChip>
+              :label="ORDER_PAYMENT_STATUS_META[props.order.payment_status]?.label || props.order.payment_status_label"
+            />
           </div>
         </div>
       </div>

@@ -15,6 +15,7 @@
 <script setup>
 /* eslint-disable camelcase */
 import { useOrderCustomerLookup } from '../composables/useOrderCustomerLookup'
+import OrderStatusChip from './OrderStatusChip.vue'
 
 const props = defineProps({
   mode: { type: String, default: 'create' },
@@ -266,14 +267,12 @@ const {
                       <div class="text-caption text-medium-emphasis mb-1">
                         Trạng thái
                       </div>
-                      <VChip
+                      <OrderStatusChip
                         size="small"
-                        variant="tonal"
                         :color="selectedCustomer.is_active === false ? 'secondary' : 'success'"
-                        label
-                      >
-                        {{ selectedCustomer.is_active === false ? 'Ngưng hoạt động' : 'Đang hoạt động' }}
-                      </VChip>
+                        dot
+                        :label="selectedCustomer.is_active === false ? 'Ngưng hoạt động' : 'Đang hoạt động'"
+                      />
                     </div>
                   </div>
                 </VCol>

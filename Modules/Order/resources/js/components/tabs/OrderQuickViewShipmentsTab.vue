@@ -15,6 +15,7 @@
 import { computed } from 'vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { resolveShippingMethodLabel } from '../../utils/orderQuickViewHelpers'
+import OrderStatusChip from '../OrderStatusChip.vue'
 
 defineOptions({ name: 'OrderQuickViewShipmentsTab' })
 
@@ -114,14 +115,11 @@ const isConsignment = computed(() => props.order?.order_type === 'consignment')
               {{ s.shipment_code }}
             </td>
             <td>
-              <VChip
+              <OrderStatusChip
                 :color="s.shipment_type_color || 'primary'"
-                variant="tonal"
                 size="x-small"
-                label
-              >
-                {{ s.shipment_type_label }}
-              </VChip>
+                :label="s.shipment_type_label"
+              />
             </td>
             <td>
               <div class="font-weight-medium">
@@ -138,14 +136,12 @@ const isConsignment = computed(() => props.order?.order_type === 'consignment')
               {{ s.total_quantity }}
             </td>
             <td>
-              <VChip
+              <OrderStatusChip
                 :color="s.status_color || 'secondary'"
-                variant="tonal"
                 size="x-small"
-                label
-              >
-                {{ s.status_label }}
-              </VChip>
+                dot
+                :label="s.status_label"
+              />
             </td>
             <td class="text-caption">
               {{ formatDateTime(s.delivered_at || s.dispatched_at || s.created_at) }}

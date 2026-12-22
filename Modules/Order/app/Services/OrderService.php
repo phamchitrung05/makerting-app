@@ -295,9 +295,14 @@ class OrderService
             $locked = Order::query()->with('items')->lockForUpdate()->findOrFail($order->id);
 
             $previousStatus = (string) $locked->status;
-            if (! $isWorkflowTransition && in_array($previousStatus, [OrderStatus::Completed->value, OrderStatus::Cancelled->value], true)) {
+            if ($previousStatus === OrderStatus::Cancelled->value) {
                 throw ValidationException::withMessages([
-                    'order' => ['Đơn hàng đã Hoàn thành hoặc Đã hủy, không thể chỉnh sửa nội dung đơn hàng.'],
+                    'order' => ['Đơn hàng đã hủy, toàn bộ thao tác đã bị khóa.'],
+                ]);
+            }
+            if (! $isWorkflowTransition && $previousStatus === OrderStatus::Completed->value) {
+                throw ValidationException::withMessages([
+                    'order' => ['Đơn hàng đã Hoàn thành, không thể chỉnh sửa nội dung đơn hàng.'],
                 ]);
             }
 
@@ -450,30 +455,13 @@ class OrderService
     }
 
     /**
-     * CHỨC NĂNG: Xóa mềm đơn hàng (chặn nếu đơn ký gửi đã có đợt xuất kho).
-     * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`; ném `ValidationException` (422) nếu đã xuất kho.
+     * CHỨC NĂNG: Chặn xóa đơn hàng trên toàn hệ thống để bảo toàn lịch sử giao dịch.
+     * EXCEPTION/TRANSACTION: Luôn ném `ValidationException` (422).
      */
     public function delete(Order $order): void
     {
-        DB::transaction(function () use ($order): void {
-            /** @var Order $locked */
-            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
-
-            $guard = $this->syncService->resolveConsignmentGuard();
-            if ($guard !== null && $guard->hasStockForOrder((int) $locked->id)) {
-                if ($guard->hasDispatchedStockForOrder((int) $locked->id)) {
-                    throw ValidationException::withMessages(['order' => ['Đơn ký gửi đã phát sinh xuất kho cho khách, không thể xóa đơn hàng.']]);
-                }
-                $guard->revokeStockForCancelledOrder((int) $locked->id);
-            }
-
-            if ((string) $locked->status !== OrderStatus::Completed->value) {
-                $this->syncService->resolveInventoryReservation()?->releaseReservation((int) $locked->id);
-            }
-
-            $customerId = $locked->customer_id ? (int) $locked->customer_id : null;
-            $locked->delete();
-            $this->syncService->refreshCustomerLastOrder($customerId);
-        });
+        throw ValidationException::withMessages([
+            'order' => ['Chức năng xóa đơn hàng đã bị vô hiệu hóa để đảm bảo toàn vẹn dữ liệu.'],
+        ]);
     }
 }

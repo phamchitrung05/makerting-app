@@ -34,6 +34,9 @@ class OrderPrintDocumentService
 
         $items = $order->items->map(static function (OrderItem $item): array {
             $descriptions = [];
+            if (filled($item->sku)) {
+                $descriptions[] = 'SKU: ' . $item->sku;
+            }
             $services = [];
             $specNote = trim((string) ($item->specifications_note ?? ''));
             $itemNote = trim((string) ($item->note ?? ''));

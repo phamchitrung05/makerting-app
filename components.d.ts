@@ -194,6 +194,7 @@ declare module 'vue' {
     OrderQuickViewProgressStrip: typeof import('./Modules/Order/resources/js/components/OrderQuickViewProgressStrip.vue')['default']
     OrderQuickViewShipmentsTab: typeof import('./Modules/Order/resources/js/components/tabs/OrderQuickViewShipmentsTab.vue')['default']
     OrderRightTabsCard: typeof import('./Modules/Order/resources/js/components/OrderRightTabsCard.vue')['default']
+    OrderStatusChip: typeof import('./Modules/Order/resources/js/components/OrderStatusChip.vue')['default']
     OrderSummaryCard: typeof import('./Modules/Order/resources/js/components/OrderSummaryCard.vue')['default']
     OrderWorkflowStatusDialog: typeof import('./Modules/Order/resources/js/components/dialogs/OrderWorkflowStatusDialog.vue')['default']
     OrderWorkflowStepper: typeof import('./Modules/Order/resources/js/components/OrderWorkflowStepper.vue')['default']

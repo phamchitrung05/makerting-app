@@ -25,8 +25,9 @@ import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage, isAbortError } from '@/utils/api'
 import OrderForm from '../components/OrderForm.vue'
+import OrderStatusChip from '../components/OrderStatusChip.vue'
 import OrderWorkflowStatusDialog from '../components/dialogs/OrderWorkflowStatusDialog.vue'
-import { ORDER_TYPE_META } from '../data/orderStaticData'
+import { ORDER_STATUS_META, ORDER_TYPE_META } from '../data/orderStaticData'
 import { useOrderStore } from '../stores/order'
 
 const props = defineProps({
@@ -44,6 +45,7 @@ const formErrors = ref({})
 const workflowDialog = shallowRef(false)
 const savingAttachments = shallowRef(false)
 
+const isCancelled = computed(() => order.value?.status === 'cancelled')
 const isCompletedLocked = computed(() => ['completed', 'cancelled'].includes(order.value?.status))
 
 let detailController = null
@@ -140,29 +142,22 @@ onBeforeUnmount(() => {
           <h4 class="text-h4 font-weight-medium">
             {{ order ? `Đơn hàng ${order.order_code}` : 'Chi tiết đơn hàng' }}
           </h4>
-          <VChip
+          <OrderStatusChip
             v-if="order"
             size="small"
-            :color="order.status_color"
-            variant="tonal"
-            label
-          >
-            {{ order.status_label }}
-          </VChip>
-          <VChip
+            :muted="isCancelled"
+            :color="ORDER_STATUS_META[order.status]?.color || order.status_color"
+            :icon="ORDER_STATUS_META[order.status]?.icon || ''"
+            :label="ORDER_STATUS_META[order.status]?.label || order.status_label"
+          />
+          <OrderStatusChip
             v-if="order"
             size="small"
+            :muted="isCancelled"
             :color="ORDER_TYPE_META[order.order_type]?.color || order.order_type_color || 'secondary'"
-            variant="tonal"
-            label
-          >
-            <VIcon
-              :icon="ORDER_TYPE_META[order.order_type]?.icon || order.order_type_icon || 'tabler-package-export'"
-              size="14"
-              start
-            />
-            {{ ORDER_TYPE_META[order.order_type]?.label || order.order_type_label || 'Hàng lấy 1 lần' }}
-          </VChip>
+            :icon="ORDER_TYPE_META[order.order_type]?.icon || order.order_type_icon || 'tabler-package-export'"
+            :label="ORDER_TYPE_META[order.order_type]?.label || order.order_type_label || 'Hàng lấy 1 lần'"
+          />
         </div>
         <div class="text-body-1">
           {{ order ? `${order.customer_name}${order.customer_phone ? ` • ${order.customer_phone}` : ''}` : 'Đang tải thông tin đơn hàng...' }}
@@ -180,6 +175,7 @@ onBeforeUnmount(() => {
           Danh sách
         </VBtn>
         <VBtn
+          v-if="!isCancelled"
           variant="tonal"
           color="info"
           prepend-icon="tabler-list-check"
@@ -216,11 +212,16 @@ onBeforeUnmount(() => {
     <template v-else-if="order">
       <VAlert
         v-if="isCompletedLocked"
-        type="info"
+        :type="isCancelled ? 'secondary' : 'info'"
         variant="tonal"
         class="mb-6"
       >
-        Đơn hàng đã ở trạng thái <strong>{{ order.status_label }}</strong> nên chỉ cho phép xem thông tin, vẫn có thể bổ sung thêm tệp đính kèm.
+        <template v-if="isCancelled">
+          Đơn hàng đã ở trạng thái <strong>{{ order.status_label }}</strong> nên toàn bộ thao tác đã bị khóa.
+        </template>
+        <template v-else>
+          Đơn hàng đã ở trạng thái <strong>{{ order.status_label }}</strong> nên chỉ cho phép xem thông tin, vẫn có thể bổ sung thêm tệp đính kèm.
+        </template>
       </VAlert>
 
       <OrderForm
