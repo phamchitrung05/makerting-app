@@ -95,6 +95,7 @@ function hydrateFromInitial(data) {
   form.payment_method = data.payment_method || 'bank_transfer'
   form.source = data.source || 'admin'
   form.order_type = data.order_type || 'one_time'
+  form.is_urgent = Boolean(data.is_urgent)
   form.delivery_type = data.delivery_type || (form.order_type === 'consignment' ? 'multiple' : 'one_time')
   form.shipping_method = data.shipping_method || 'pickup'
   form.shipping_method_id = data.shipping_method_id ?? null
@@ -207,6 +208,7 @@ function buildPayload() {
     payment_method: form.payment_method || null,
     source: form.source || 'admin',
     order_type: form.order_type || 'one_time',
+    is_urgent: Boolean(form.is_urgent),
     delivery_type: form.order_type === 'consignment' ? 'multiple' : (form.delivery_type || 'one_time'),
     shipping_method: form.shipping_method || 'pickup',
     shipping_method_id: form.shipping_method_id ? Number(form.shipping_method_id) : null,

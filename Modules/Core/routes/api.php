@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\Core\Http\Controllers\CoreBulkActionController;
 use Modules\Core\Http\Controllers\CoreTableController;
 use Modules\Core\Http\Controllers\SlugPreviewController;
 
@@ -14,4 +15,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/core')->name('core.')->gro
     Route::get('tables/{scope}', [CoreTableController::class, 'show'])
         ->where('scope', '[a-z0-9_-]+')
         ->name('tables.show');
+    Route::post('tables/{scope}/bulk', [CoreBulkActionController::class, 'execute'])
+        ->where('scope', '[a-z0-9_-]+')
+        ->name('tables.bulk');
 });

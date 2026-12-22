@@ -226,6 +226,7 @@ class OrderService
                     'payment_method'         => $this->syncService->nullableTrim($data['payment_method'] ?? null),
                     'source'                 => (string) ($data['source'] ?? OrderSource::Admin->value),
                     'order_type'             => $orderType,
+                    'is_urgent'              => (bool) ($data['is_urgent'] ?? false),
                     'delivery_type'          => $this->syncService->nullableTrim($data['delivery_type'] ?? null) ?? ($orderType === OrderType::Consignment->value ? 'multiple' : 'one_time'),
                     'shipping_tracking_code' => $this->syncService->nullableTrim($data['shipping_tracking_code'] ?? null),
                     'subtotal'               => $subtotal,
@@ -417,6 +418,12 @@ class OrderService
      */
     public function updateStatus(Order $order, array $data, ?int $userId = null): Order
     {
+        if (array_key_exists('is_urgent', $data) && (string) $order->status === OrderStatus::Completed->value) {
+            throw ValidationException::withMessages([
+                'is_urgent' => ['Đơn hàng đã Hoàn thành, không thể thay đổi cờ đơn gấp.'],
+            ]);
+        }
+
         return $this->update($order, $data, $userId, true);
     }
 

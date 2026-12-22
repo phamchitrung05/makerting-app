@@ -49,6 +49,10 @@ class OrderLookupService
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as processing_count', [OrderStatus::Processing->value])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as completed_count', [OrderStatus::Completed->value])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled_count', [OrderStatus::Cancelled->value])
+            ->selectRaw(
+                'SUM(CASE WHEN is_urgent = 1 AND status NOT IN (?, ?) THEN 1 ELSE 0 END) as urgent_count',
+                [OrderStatus::Completed->value, OrderStatus::Cancelled->value],
+            )
             ->selectRaw('COALESCE(SUM(CASE WHEN status != ? THEN total_amount ELSE 0 END), 0) as total_revenue', [OrderStatus::Cancelled->value])
             ->first();
 
@@ -58,6 +62,7 @@ class OrderLookupService
             'processing'    => (int) ($row->processing_count ?? 0),
             'completed'     => (int) ($row->completed_count ?? 0),
             'cancelled'     => (int) ($row->cancelled_count ?? 0),
+            'urgent'        => (int) ($row->urgent_count ?? 0),
             'total_revenue' => (float) ($row->total_revenue ?? 0),
         ];
     }

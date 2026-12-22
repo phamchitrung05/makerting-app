@@ -3,9 +3,11 @@
 namespace Modules\Order\Register;
 
 use Illuminate\Contracts\Container\Container;
+use Modules\Core\Contracts\BulkActionRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Order\Actions\PrintOrdersBulkAction;
 use Modules\Order\Tables\OrderTableSchemaProvider;
 
 /**
@@ -31,6 +33,10 @@ class RegisterCore implements ModuleRegistrarContract
 
         if ($app->bound(TableSchemaRegistryContract::class)) {
             $app->make(TableSchemaRegistryContract::class)->register(new OrderTableSchemaProvider());
+        }
+
+        if ($app->bound(BulkActionRegistryContract::class)) {
+            $app->make(BulkActionRegistryContract::class)->register(new PrintOrdersBulkAction());
         }
     }
 }

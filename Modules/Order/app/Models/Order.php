@@ -61,6 +61,7 @@ class Order extends Model
         'payment_method',
         'source',
         'order_type',
+        'is_urgent',
         'delivery_type',
         'shipping_method',
         'shipping_method_id',
@@ -118,6 +119,7 @@ class Order extends Model
             'cancelled_at'         => 'datetime',
             'created_by'           => 'integer',
             'updated_by'           => 'integer',
+            'is_urgent'            => 'boolean',
         ];
     }
 

@@ -13,6 +13,10 @@ use Modules\Order\Http\Controllers\OrderPrintController;
  * =====================================================================
  */
 
+Route::get('orders/print-batch', [OrderPrintController::class, 'showBatchPrintPage'])
+    ->middleware('signed:relative')
+    ->name('order.orders.print.batch.page');
+
 Route::get('orders/{order}/print', [OrderPrintController::class, 'showPrintPage'])
     ->middleware('signed:relative')
     ->name('order.orders.print.page');

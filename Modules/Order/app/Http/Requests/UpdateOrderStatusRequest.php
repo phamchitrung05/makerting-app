@@ -29,6 +29,7 @@ class UpdateOrderStatusRequest extends FormRequest
             'payment_status' => ['sometimes', 'string', Rule::in(array_column(OrderPaymentStatus::cases(), 'value'))],
             'paid_amount'    => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'cancel_reason'  => ['sometimes', 'nullable', 'string', 'max:255'],
+            'is_urgent'      => ['sometimes', 'boolean'],
         ];
     }
 }

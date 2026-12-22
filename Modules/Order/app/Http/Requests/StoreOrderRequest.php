@@ -61,6 +61,7 @@ class StoreOrderRequest extends FormRequest
             'payment_method'              => ['nullable', 'string', Rule::in(array_column(OrderPaymentMethod::cases(), 'value'))],
             'source'                      => ['sometimes', 'string', Rule::in(array_column(OrderSource::cases(), 'value'))],
             'order_type'                  => ['sometimes', 'string', Rule::in(array_column(OrderType::cases(), 'value'))],
+            'is_urgent'                   => ['sometimes', 'boolean'],
             'delivery_type'               => ['nullable', 'string', 'max:40'],
             'shipping_method'             => ['nullable', 'string', 'max:40'],
             'shipping_method_id'          => $shippingMethodIdRules,

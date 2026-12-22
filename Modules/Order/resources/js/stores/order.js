@@ -31,6 +31,7 @@ export const useOrderStore = defineStore('order', () => {
     processing: 0,
     completed: 0,
     cancelled: 0,
+    urgent: 0,
     total_revenue: 0,
   })
 
@@ -87,6 +88,7 @@ export const useOrderStore = defineStore('order', () => {
           processing: Number(data.status_counts.processing ?? 0),
           completed: Number(data.status_counts.completed ?? 0),
           cancelled: Number(data.status_counts.cancelled ?? 0),
+          urgent: Number(data.status_counts.urgent ?? 0),
           total_revenue: Number(data.status_counts.total_revenue ?? 0),
         }
       }
@@ -115,6 +117,13 @@ export const useOrderStore = defineStore('order', () => {
    */
   async function fetchPrintHtml(id, opts = {}) {
     return await orderApi.printOrder(id, opts)
+  }
+
+  /**
+   * CHỨC NĂNG: Cấp Signed URL trang in A4 gộp cho nhiều đơn hàng đã chọn.
+   */
+  async function fetchBatchPrintUrl(ids = [], opts = {}) {
+    return await orderApi.printBatch(ids, opts)
   }
 
   /**
@@ -260,6 +269,7 @@ export const useOrderStore = defineStore('order', () => {
     fetchOrders,
     fetchOrder,
     fetchPrintHtml,
+    fetchBatchPrintUrl,
     createOrder,
     updateOrder,
     updateOrderStatus,

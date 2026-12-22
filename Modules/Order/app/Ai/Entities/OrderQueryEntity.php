@@ -93,6 +93,7 @@ class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersC
             'source'               => 'Nguồn tạo đơn',
             'order_type'           => 'Loại đơn (one_time: Hàng lấy 1 lần, consignment: Hàng ký gửi)',
             'order_type_label'     => 'Nhãn loại đơn hàng tiếng Việt',
+            'is_urgent'            => 'Cờ đánh dấu đơn gấp ưu tiên xử lý trước (true/false)',
             'subtotal'             => 'Tạm tính tiền hàng (VNĐ)',
             'discount_amount'      => 'Giảm giá / chiết khấu (VNĐ)',
             'shipping_fee'         => 'Phí vận chuyển (VNĐ)',
@@ -125,6 +126,7 @@ class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersC
             'status_label',
             'payment_status',
             'payment_label',
+            'is_urgent',
             'total_amount',
             'remaining_amount',
             'expected_delivery_at',
@@ -144,6 +146,7 @@ class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersC
             'payment_status' => 'Lọc theo thanh toán: unpaid, partial, paid, refunded',
             'source'         => 'Lọc theo nguồn đơn: admin, omni_inbox, ai_agent, website',
             'order_type'     => 'Lọc theo loại đơn: one_time (lấy 1 lần), consignment (ký gửi)',
+            'is_urgent'      => 'Lọc đơn gấp: true = chỉ đơn gấp, false = đơn thường',
             'order_code'     => 'Lọc chính xác theo mã đơn',
             'customer_phone' => 'Lọc theo số điện thoại khách hàng',
             'customer_id'    => 'Lọc các đơn thuộc ID khách hàng cụ thể',
@@ -211,6 +214,7 @@ class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersC
         $defs['payment_status']       = array_merge($defs['payment_status'], ['enum' => array_column(OrderPaymentStatus::cases(), 'value'), 'filter_ops' => ['eq', 'in'], 'groupable' => true]);
         $defs['source']               = array_merge($defs['source'], ['filter_ops' => ['eq', 'in'], 'groupable' => true]);
         $defs['order_type']           = array_merge($defs['order_type'], ['filter_ops' => ['eq', 'in'], 'groupable' => true]);
+        $defs['is_urgent']            = array_merge($defs['is_urgent'], ['type' => 'boolean', 'filter_ops' => ['eq'], 'sortable' => true, 'groupable' => true]);
         $defs['subtotal']             = array_merge($defs['subtotal'], ['type' => 'float', 'unit' => 'VND']);
         $defs['discount_amount']      = array_merge($defs['discount_amount'], ['type' => 'float', 'unit' => 'VND']);
         $defs['shipping_fee']         = array_merge($defs['shipping_fee'], ['type' => 'float', 'unit' => 'VND']);
@@ -409,6 +413,12 @@ class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersC
             if ($orderType = trim((string) $request->filter('order_type', ''))) {
                 $query->orderType($orderType);
             }
+            if ($request->filter('is_urgent') !== null && $request->filter('is_urgent') !== '') {
+                $parsedUrgent = filter_var($request->filter('is_urgent'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                if ($parsedUrgent !== null) {
+                    $query->where('is_urgent', $parsedUrgent);
+                }
+            }
             if ($orderCode = trim((string) $request->filter('order_code', ''))) {
                 $query->where('order_code', strtoupper($orderCode));
             }
@@ -481,6 +491,7 @@ class OrderQueryEntity implements QueryableEntityContract, SupportsTypedFiltersC
             'source'               => $order->source,
             'order_type'           => $orderTypeEnum->value,
             'order_type_label'     => $orderTypeEnum->label(),
+            'is_urgent'            => (bool) $order->is_urgent,
             'subtotal'             => (float) $order->subtotal,
             'discount_amount'      => (float) $order->discount_amount,
             'shipping_fee'         => (float) $order->shipping_fee,

@@ -172,6 +172,7 @@ export function createDefaultOrderForm() {
     payment_method: 'bank_transfer',
     source: 'admin',
     order_type: 'one_time',
+    is_urgent: false,
     delivery_type: 'one_time',
     shipping_method: 'pickup',
     shipping_method_id: null,

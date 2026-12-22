@@ -3,10 +3,12 @@
 namespace Modules\Core\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Core\Contracts\BulkActionRegistryContract;
 use Modules\Core\Contracts\CodeSequenceServiceContract;
 use Modules\Core\Contracts\SafeRemoteFetcherContract;
 use Modules\Core\Contracts\SlugServiceContract;
 use Modules\Core\Contracts\TableSchemaRegistryContract;
+use Modules\Core\Registries\BulkActionRegistry;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Core\Registries\TableSchemaRegistry;
 use Modules\Core\Services\AccountRateLimiter;
@@ -52,6 +54,8 @@ class CoreServiceProvider extends ModuleServiceProvider
         $this->app->singleton(SlugRegistry::class, fn () => new SlugRegistry());
         $this->app->singleton(TableSchemaRegistry::class, fn () => new TableSchemaRegistry());
         $this->app->alias(TableSchemaRegistry::class, TableSchemaRegistryContract::class);
+        $this->app->singleton(BulkActionRegistry::class, fn () => new BulkActionRegistry());
+        $this->app->alias(BulkActionRegistry::class, BulkActionRegistryContract::class);
 
         $this->app->bind(SlugServiceContract::class, SlugService::class);
         $this->app->bind(SafeRemoteFetcherContract::class, SafeRemoteFetcher::class);

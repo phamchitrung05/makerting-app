@@ -20,4 +20,13 @@ export const coreTableApi = {
       signal: opts.signal,
     })
   },
+
+  /** CHỨC NĂNG: Thực thi bulk action `mode: 'server'` theo `scope` cho danh sách ID đã chọn. */
+  runBulkAction(scope, payload = {}, opts = {}) {
+    return $api(`/v1/admin/core/tables/${scope}/bulk`, {
+      method: 'POST',
+      body: payload,
+      signal: opts.signal,
+    })
+  },
 }

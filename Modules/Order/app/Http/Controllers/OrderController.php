@@ -3,10 +3,16 @@
 namespace Modules\Order\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Customer\Models\Customer;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Contracts\PaymentLedgerGuardContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
+use Modules\Order\Enums\OrderPaymentStatus;
+use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Http\Requests\StoreOrderRequest;
 use Modules\Order\Http\Requests\UpdateOrderAttachmentsRequest;
 use Modules\Order\Http\Requests\UpdateOrderRequest;
@@ -95,7 +101,9 @@ class OrderController extends Controller
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'id';
         $sortDir = filter_var($request->query('sortDesc', true), FILTER_VALIDATE_BOOLEAN) ? 'desc' : 'asc';
 
-        if ($sortColumn === 'customer_name') {
+        if ($sortColumn === 'id' && $sortDir === 'desc') {
+            $this->applyDefaultPrioritySort($query);
+        } elseif ($sortColumn === 'customer_name') {
             if (class_exists(Customer::class)) {
                 $query->orderBy(
                     Customer::query()
@@ -126,6 +134,74 @@ class OrderController extends Controller
                 'last_page'    => $paginator->lastPage(),
             ],
         ]);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Áp thứ tự ưu tiên mặc định 5 tầng trên bảng `OrderList`:
+     *   0. Đơn gấp (đang hoạt động: chưa hoàn thành, chưa hủy)
+     *   1. Đơn mới tạo / đang xử lý (không gấp)
+     *   2. Đơn đã hoàn thành nhưng chưa hoàn tất thanh toán hoặc giao hàng
+     *   3. Đơn đã hoàn thành, đã thanh toán đủ VÀ đã giao đủ
+     *   4. Đơn đã hủy (cuối cùng)
+     * Trong mỗi nhóm: sắp xếp theo `expected_delivery_at` gần nhất trước (NULL cuối), hòa thì `id DESC`.
+     * =====================================================================
+     */
+    private function applyDefaultPrioritySort(Builder $query): void
+    {
+        $completed = OrderStatus::Completed->value;
+        $cancelled = OrderStatus::Cancelled->value;
+
+        $paidConditionSql = 'orders.payment_status = ?';
+        $paidBindings = [OrderPaymentStatus::Paid->value];
+
+        if (interface_exists(PaymentLedgerGuardContract::class) && app()->bound(PaymentLedgerGuardContract::class)) {
+            /** @var PaymentLedgerGuardContract $paymentLedger */
+            $paymentLedger = app(PaymentLedgerGuardContract::class);
+            $paidSub = Order::query()
+                ->select('orders.id')
+                ->where('orders.status', $completed);
+            $paymentLedger->applyPaymentStatusFilter($paidSub, OrderPaymentStatus::Paid->value);
+
+            $paidConditionSql = 'orders.id IN (' . $paidSub->toSql() . ')';
+            $paidBindings = $paidSub->getBindings();
+        }
+
+        $deliveredConditionSql = null;
+        $deliveredBindings = [];
+
+        if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
+            /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
+            $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
+            $deliveredSub = Order::query()
+                ->select('orders.id')
+                ->where('orders.status', $completed);
+            $deliveryWorkflow->applyDeliveryStatusFilter($deliveredSub, OrderDeliveryStatus::Delivered->value);
+
+            $deliveredConditionSql = 'orders.id IN (' . $deliveredSub->toSql() . ')';
+            $deliveredBindings = $deliveredSub->getBindings();
+        }
+
+        $closedConditionSql = $deliveredConditionSql !== null
+            ? "orders.status = ? AND ({$paidConditionSql}) AND ({$deliveredConditionSql})"
+            : "orders.status = ? AND ({$paidConditionSql})";
+
+        $closedBindings = array_merge([$completed], $paidBindings, $deliveredBindings);
+
+        $rankSql = "CASE
+            WHEN orders.status = ? THEN 4
+            WHEN {$closedConditionSql} THEN 3
+            WHEN orders.status = ? THEN 2
+            WHEN orders.is_urgent = 1 THEN 0
+            ELSE 1
+        END ASC";
+
+        $rankBindings = array_merge([$cancelled], $closedBindings, [$completed]);
+
+        $query->orderByRaw($rankSql, $rankBindings)
+            ->orderByRaw('CASE WHEN orders.expected_delivery_at IS NOT NULL THEN 0 ELSE 1 END ASC')
+            ->orderBy('orders.expected_delivery_at', 'asc')
+            ->orderBy('orders.id', 'desc');
     }
 
     /**

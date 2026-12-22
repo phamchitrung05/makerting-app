@@ -199,6 +199,7 @@ class OrderResource extends JsonResource
             'order_type_label'     => $orderTypeEnum->label(),
             'order_type_color'     => $orderTypeEnum->color(),
             'order_type_icon'      => $orderTypeEnum->icon(),
+            'is_urgent'            => (bool) $this->is_urgent,
             'consignment_stock_locked'     => $consignmentLocked,
             'consignment_stock_dispatched' => $consignmentDispatched,
             'delivery_type'          => $this->delivery_type ?: 'one_time',

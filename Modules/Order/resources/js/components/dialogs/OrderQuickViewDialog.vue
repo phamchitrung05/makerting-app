@@ -19,7 +19,8 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { gsap } from 'gsap'
 import AppDialogLayout from '@/components/dialogs/AppDialogLayout.vue'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
@@ -55,7 +56,9 @@ const detailOrder = ref(null)
 const payments = ref([])
 const shipments = ref([])
 const loadingExtra = shallowRef(false)
+const urgentBadgeRef = ref(null)
 let activeController = null
+let urgentBadgeTween = null
 
 /**
  * CHỨC NĂNG: Hủy các request nạp chi tiết đang chạy dở khi đóng hoặc đổi đơn.
@@ -68,7 +71,10 @@ function abortPendingRequests() {
   }
 }
 
-onBeforeUnmount(abortPendingRequests)
+onBeforeUnmount(() => {
+  urgentBadgeTween?.kill()
+  abortPendingRequests()
+})
 
 /**
  * CHỨC NĂNG: Nạp song song chi tiết đơn hàng, lịch sử thanh toán và lịch sử giao hàng.
@@ -115,6 +121,7 @@ watch(
   () => [isOpen.value, props.order],
   ([open, nextOrder]) => {
     if (!open) {
+      urgentBadgeTween?.kill()
       abortPendingRequests()
 
       return
@@ -125,12 +132,30 @@ watch(
     payments.value = []
     shipments.value = []
     loadFullDetails(nextOrder)
+
+    if (nextOrder?.is_urgent && nextOrder?.status !== 'cancelled' && nextOrder?.status !== 'completed') {
+      nextTick(() => {
+        if (!urgentBadgeRef.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+          return
+
+        urgentBadgeTween?.kill()
+        urgentBadgeTween = gsap.timeline()
+          .fromTo(urgentBadgeRef.value, { scale: 0.78 }, { scale: 1, duration: 0.5, ease: 'back.out(2.6)' })
+          .fromTo(
+            urgentBadgeRef.value,
+            { boxShadow: '0 0 0 0px rgba(231, 34, 64, 0.42)' },
+            { boxShadow: '0 0 0 9px rgba(231, 34, 64, 0)', duration: 1.1, repeat: -1, repeatDelay: 0.32, ease: 'power2.out' },
+            0.25,
+          )
+      })
+    }
   },
   { immediate: true },
 )
 
 const activeOrder = computed(() => detailOrder.value || props.order)
 const isCancelled = computed(() => activeOrder.value?.status === 'cancelled')
+const isUrgent = computed(() => Boolean(activeOrder.value?.is_urgent))
 const isConsignment = computed(() => activeOrder.value?.order_type === 'consignment')
 const items = computed(() => (Array.isArray(activeOrder.value?.items) ? activeOrder.value.items : []))
 const attachments = computed(() => (Array.isArray(activeOrder.value?.attachments) ? activeOrder.value.attachments : []))
@@ -213,6 +238,18 @@ function handlePrint() {
                 dot
                 :label="activeOrder.status_label"
               />
+              <span
+                v-if="isUrgent"
+                ref="urgentBadgeRef"
+                class="order-qv-urgent-badge"
+                :class="{ 'order-qv-urgent-badge--muted': isCancelled || activeOrder?.status === 'completed' }"
+              >
+                <VIcon
+                  icon="tabler-bolt"
+                  size="13"
+                />
+                Gấp
+              </span>
               <OrderStatusChip
                 v-if="isConsignment"
                 color="primary"
@@ -489,5 +526,26 @@ function handlePrint() {
   background: rgb(var(--v-theme-surface));
   border-radius: 8px 8px 0 0;
   padding-inline: 8px;
+}
+
+.order-qv-urgent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-block: 4px;
+  padding-inline: 6px 8px;
+  border-radius: 5px;
+  background-color: #e72240;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.order-qv-urgent-badge--muted {
+  background-color: rgba(var(--v-theme-on-surface), 0.28);
+  color: #fff;
 }
 </style>

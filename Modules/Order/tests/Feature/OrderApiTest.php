@@ -916,7 +916,7 @@ class OrderApiTest extends TestCase
 
         $filterKeys = array_column($schemaRes->json('data.filters') ?? [], 'key');
         $this->assertSame(
-            ['status', 'customer_id', 'delivery_status', 'payment_status', 'order_type', 'created_from', 'created_to'],
+            ['status', 'customer_id', 'delivery_status', 'payment_status', 'order_type', 'is_urgent', 'created_from', 'created_to'],
             $filterKeys,
         );
 
@@ -1112,5 +1112,98 @@ class OrderApiTest extends TestCase
                 'attachment_media_ids' => [$asset1->id],
             ])
             ->assertForbidden();
+    }
+
+    public function test_urgent_orders_pin_active_first_filter_toggle_and_report_to_center_agent(): void
+    {
+        $admin = $this->admin();
+        $customer = Customer::query()->create([
+            'name'      => 'Khách gấp',
+            'phone'     => '0909888777',
+            'is_active' => true,
+        ]);
+
+        $makeOrder = function (array $overrides) use ($admin, $customer): int {
+            $res = $this->actingAs($admin, 'sanctum')
+                ->postJson('/api/v1/admin/order/orders', array_merge([
+                    'customer_id'     => $customer->id,
+                    'status'          => OrderStatus::Pending->value,
+                    'order_type'      => OrderType::OneTime->value,
+                    'shipping_method' => 'pickup',
+                    'items'           => [
+                        ['product_name' => 'Hộp in logo', 'quantity' => 100, 'unit_price' => 2000],
+                    ],
+                ], $overrides))
+                ->assertCreated();
+
+            return (int) $res->json('data.id');
+        };
+
+        $normalOldId = $makeOrder(['is_urgent' => false, 'expected_delivery_at' => '2026-12-30']);
+        $urgentLaterId = $makeOrder(['is_urgent' => true, 'expected_delivery_at' => '2026-12-28']);
+        $urgentSoonId = $makeOrder(['is_urgent' => true, 'expected_delivery_at' => '2026-12-23']);
+        $urgentNoDateId = $makeOrder(['is_urgent' => true, 'expected_delivery_at' => null]);
+        $urgentCompletedId = $makeOrder(['is_urgent' => true, 'status' => OrderStatus::Completed->value, 'expected_delivery_at' => '2026-12-20']);
+        $normalNewId = $makeOrder(['is_urgent' => false, 'expected_delivery_at' => '2026-12-25']);
+
+        // 1. Default sort 5 tầng: urgent active -> pending/processing -> completed chưa đóng -> completed đã đóng -> cancelled (mỗi nhóm xếp ngày giao gần nhất trước).
+        $listRes = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders')
+            ->assertOk();
+
+        $orderedIds = collect($listRes->json('data.items'))->pluck('id')->all();
+        $this->assertSame([
+            $urgentSoonId,
+            $urgentLaterId,
+            $urgentNoDateId,
+            $normalNewId,
+            $normalOldId,
+            $urgentCompletedId,
+        ], $orderedIds);
+
+        // status_counts.urgent chỉ đếm đơn gấp còn hiệu lực (không tính đơn completed).
+        $this->assertSame(3, (int) $listRes->json('data.status_counts.urgent'));
+
+        // 2. Lọc theo is_urgent.
+        $urgentOnly = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?is_urgent=1')
+            ->assertOk();
+        $this->assertCount(4, $urgentOnly->json('data.items'));
+
+        $normalOnly = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/order/orders?is_urgent=0')
+            ->assertOk();
+        $this->assertCount(2, $normalOnly->json('data.items'));
+
+        // 3. Toggle nhanh qua PATCH /status; chặn đổi cờ trên đơn completed.
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$normalNewId}/status", ['is_urgent' => true])
+            ->assertOk()
+            ->assertJsonPath('data.is_urgent', true);
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/order/orders/{$urgentCompletedId}/status", ['is_urgent' => false])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('is_urgent');
+
+        // 4. Center Agent metrics & query entity đọc đúng is_urgent.
+        $summary = (new \Modules\Order\Ai\Reports\OrderReportMetricProvider())->summarize();
+        $this->assertSame(4, $summary['backlog_snapshot']['urgent_active_count']);
+
+        $rawQuery = app(AgentToolRegistryContract::class)
+            ->get(QuerySystemDataTool::KEY)
+            ->execute([
+                'entity'       => 'order_management',
+                'filters_json' => json_encode(['is_urgent' => true]),
+                'fields'       => ['id', 'order_code', 'is_urgent', 'status'],
+            ], new AgentExecutionContext(
+                userId: $admin->id,
+                variables: ['allowed_query_entities' => ['order_management']],
+            ));
+
+        $queryRes = is_string($rawQuery) ? json_decode($rawQuery, true) : $rawQuery;
+        $this->assertTrue((bool) ($queryRes['ok'] ?? false));
+        $this->assertCount(5, $queryRes['items']);
+        $this->assertTrue(collect($queryRes['items'])->every(static fn (array $r): bool => $r['is_urgent'] === true));
     }
 }

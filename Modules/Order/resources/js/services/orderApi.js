@@ -73,6 +73,15 @@ export const orderApi = {
     })
   },
 
+  /** CHỨC NĂNG: Cấp Signed URL trang in A4 gộp cho nhiều đơn hàng. INPUT: ids, opts. OUTPUT: Promise<Object>. */
+  printBatch(ids = [], opts = {}) {
+    return $api(`${BASE}/print-batch`, {
+      method: 'POST',
+      body: { ids },
+      signal: opts.signal,
+    })
+  },
+
   /** CHỨC NĂNG: Tạo đơn hàng mới. INPUT: payload. OUTPUT: Promise<Object>. */
   create(payload) {
     return $api(BASE, {

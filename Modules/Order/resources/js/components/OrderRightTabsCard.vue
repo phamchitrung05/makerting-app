@@ -349,6 +349,37 @@ defineExpose({ focusFirstInvalidTab })
             </VCol>
 
             <VCol cols="12">
+              <div
+                class="d-flex align-center justify-space-between rounded border px-3 py-2"
+                :class="form.is_urgent ? 'order-urgent-box border-error' : ''"
+              >
+                <div class="d-flex align-center gap-2">
+                  <VIcon
+                    icon="tabler-flag"
+                    size="18"
+                    :color="form.is_urgent ? 'error' : 'secondary'"
+                  />
+                  <div>
+                    <div class="text-body-2 font-weight-medium text-high-emphasis">
+                      Đơn gấp
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      Ưu tiên đưa lên đầu danh sách xử lý
+                    </div>
+                  </div>
+                </div>
+                <VSwitch
+                  id="order-is-urgent"
+                  v-model="form.is_urgent"
+                  color="error"
+                  inset
+                  hide-details
+                  :disabled="disabled"
+                />
+              </div>
+            </VCol>
+
+            <VCol cols="12">
               <VLabel class="mb-1 text-body-2 font-weight-medium">
                 Ngày dự kiến giao<span class="text-error ms-1">*</span>
               </VLabel>
@@ -488,3 +519,9 @@ defineExpose({ focusFirstInvalidTab })
     </VWindow>
   </VCard>
 </template>
+
+<style scoped>
+.order-urgent-box {
+  background-color: rgba(var(--v-theme-error), 0.06);
+}
+</style>

@@ -81,6 +81,11 @@ class OrderReportMetricProvider implements ReportMetricProviderContract
             ->where('expected_delivery_at', '<', now())
             ->count();
 
+        $urgentActiveCount = (int) Order::query()
+            ->whereIn('status', $activeStatuses)
+            ->where('is_urgent', true)
+            ->count();
+
         $debtAggregate = Order::query()
             ->where('status', '!=', OrderStatus::Cancelled->value)
             ->whereIn('payment_status', $unpaidStatuses)
@@ -106,6 +111,7 @@ class OrderReportMetricProvider implements ReportMetricProviderContract
             'backlog_snapshot' => [
                 'active_orders_count'     => array_sum($activeByStatus),
                 'by_active_status'        => $activeByStatus,
+                'urgent_active_count'     => $urgentActiveCount,
                 'overdue_delivery_count'  => $overdueCount,
                 'unpaid_orders_count'     => (int) ($debtAggregate->cnt ?? 0),
                 'outstanding_debt_amount' => round((float) ($debtAggregate->debt_sum ?? 0), 2),

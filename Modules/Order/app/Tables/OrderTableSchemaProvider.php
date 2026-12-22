@@ -83,6 +83,16 @@ class OrderTableSchemaProvider implements TableSchemaContract
                 ),
             ],
             [
+                'key'         => 'is_urgent',
+                'label'       => 'Mức ưu tiên',
+                'type'        => 'select',
+                'placeholder' => 'Tất cả',
+                'options'     => [
+                    ['title' => 'Đơn gấp', 'value' => '1'],
+                    ['title' => 'Đơn thường', 'value' => '0'],
+                ],
+            ],
+            [
                 'key'   => 'created_from',
                 'label' => 'Từ ngày',
                 'type'  => 'date',
@@ -159,6 +169,7 @@ class OrderTableSchemaProvider implements TableSchemaContract
                 },
             ],
             ['key' => 'order_type', 'column' => 'order_type', 'operator' => 'eq'],
+            ['key' => 'is_urgent', 'column' => 'is_urgent', 'operator' => 'boolean'],
             ['key' => 'source', 'column' => 'source', 'operator' => 'eq'],
             ['key' => 'created_from', 'column' => 'created_at', 'operator' => 'date_gte'],
             ['key' => 'created_to', 'column' => 'created_at', 'operator' => 'date_lte'],

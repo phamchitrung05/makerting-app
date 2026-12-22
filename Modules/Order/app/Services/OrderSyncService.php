@@ -114,6 +114,9 @@ class OrderSyncService
         if (array_key_exists('order_type', $data)) {
             $attributes['order_type'] = (string) ($data['order_type'] ?: OrderType::OneTime->value);
         }
+        if (array_key_exists('is_urgent', $data)) {
+            $attributes['is_urgent'] = (bool) $data['is_urgent'];
+        }
         if (array_key_exists('delivery_type', $data)) {
             $attributes['delivery_type'] = $this->nullableTrim($data['delivery_type']) ?? 'one_time';
         } elseif (array_key_exists('order_type', $data)) {

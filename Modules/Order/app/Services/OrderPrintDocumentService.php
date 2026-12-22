@@ -2,6 +2,7 @@
 
 namespace Modules\Order\Services;
 
+use Illuminate\Support\Collection;
 use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderItem;
@@ -15,12 +16,27 @@ class OrderPrintDocumentService
 {
     public function renderOrder(Order $order): string
     {
-        $order->loadMissing(['customer', 'items']);
+        return $this->renderOrders(collect([$order]));
+    }
 
-        $document = $this->buildDocument($order);
+    /**
+     * CHỨC NĂNG: Render nhiều đơn hàng vào cùng 1 tài liệu in A4 (`order::print`), tự ngắt trang.
+     *
+     * @param  Collection<int, Order>  $orders
+     */
+    public function renderOrders(Collection $orders): string
+    {
+        $documents = $orders
+            ->map(function (Order $order): array {
+                $order->loadMissing(['customer', 'items']);
+
+                return $this->buildDocument($order);
+            })
+            ->values()
+            ->all();
 
         return view('order::print', [
-            'documents' => [$document],
+            'documents' => $documents,
         ])->render();
     }
 
