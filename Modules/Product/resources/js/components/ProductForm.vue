@@ -20,7 +20,7 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useSlugField } from '@modules/Core/resources/js/composables/useSlugField'
 // eslint-disable-next-line case-police/string-check
@@ -246,6 +246,18 @@ function onSeoAiAnalyze() {
 }
 
 /**
+ * CHỨC NĂNG: Đưa toàn bộ biểu mẫu sản phẩm về trạng thái trắng mặc định (dùng cho "Lưu & thêm tiếp").
+ * INPUT: không. OUTPUT: Promise<void>.
+ */
+async function resetForm() {
+  Object.assign(form, createDefaultProductForm())
+  thumbnailPreviewUrl.value = ''
+  resetSlugState()
+  await nextTick()
+  formRef.value?.resetValidation()
+}
+
+/**
  * CHỨC NĂNG: Validate VForm phía client và emit `submit(payload)` lên View cha.
  * INPUT: không. OUTPUT: Promise<void>.
  */
@@ -259,7 +271,7 @@ async function handleSubmit() {
   emit('submit', buildPayload())
 }
 
-defineExpose({ submit: handleSubmit })
+defineExpose({ submit: handleSubmit, reset: resetForm })
 </script>
 
 <template>

@@ -3,21 +3,21 @@
   CHỨC NĂNG FILE: Giao diện Tạo mới sản phẩm.
   =====================================================================
 
-  Hiển thị Page Header chuẩn Vuexy (Hủy bỏ / Lưu sản phẩm) và ghép `ProductForm`
-  ở chế độ `create` theo bố cục 2 cột (8 / 4).
+  Hiển thị Page Header chuẩn Vuexy (Hủy bỏ / Lưu & thêm tiếp / Lưu sản phẩm)
+  và ghép `ProductForm` ở chế độ `create` theo bố cục 2 cột (8 / 4).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - handleSubmit(payload): gọi `store.createProduct` và điều hướng sang trang Edit.
-  - triggerSave(): kích hoạt validate & submit của `ProductForm` từ Page Header.
+  - handleSubmit(payload): gọi `store.createProduct`, reset form nếu chọn "Lưu & thêm tiếp" hoặc chuyển trang Edit.
+  - triggerSave(intent): kích hoạt validate & submit của `ProductForm` theo nút người dùng bấm.
   - goBack(): quay về trang danh sách sản phẩm.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : Pinia store `useProductStore`.
-  - OUTPUT: Tạo mới bản ghi `Product` qua API và chuyển trang Edit.
+  - OUTPUT: Tạo mới bản ghi `Product`, ở lại tạo tiếp hoặc chuyển trang Edit.
   =====================================================================
 -->
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
@@ -30,15 +30,30 @@ const store = useProductStore()
 
 const formCompRef = ref(null)
 const formErrors = ref({})
+const submitIntent = shallowRef('save')
 
 /**
- * CHỨC NĂNG: Gửi payload tạo mới sản phẩm lên API và chuyển sang màn hình Edit.
+ * CHỨC NĂNG: Gửi payload tạo mới sản phẩm lên API; nếu chọn "Lưu & thêm tiếp"
+ * thì giữ nguyên trang Create và reset form, ngược lại chuyển sang màn hình Edit.
  * INPUT: payload (Object). OUTPUT: Promise<void>.
  */
 async function handleSubmit(payload) {
   formErrors.value = {}
+
+  const intent = submitIntent.value
+
   try {
     const created = await store.createProduct(payload)
+
+    if (intent === 'save_and_new') {
+      const label = created?.name || payload?.name || 'sản phẩm'
+
+      snackbar.success(`Đã tạo "${label}" — sẵn sàng nhập sản phẩm tiếp theo`)
+      await formCompRef.value?.reset()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+
+      return
+    }
 
     snackbar.success('Đã tạo sản phẩm mới')
     router.push({ name: 'admin-product-edit-id', params: { id: created.id } })
@@ -49,10 +64,11 @@ async function handleSubmit(payload) {
 }
 
 /**
- * CHỨC NĂNG: Kích hoạt submit từ nút Lưu sản phẩm trên Page Header.
- * INPUT: không. OUTPUT: void.
+ * CHỨC NĂNG: Kích hoạt validate & submit của `ProductForm` từ Page Header.
+ * INPUT: intent ('save' | 'save_and_new'). OUTPUT: void.
  */
-function triggerSave() {
+function triggerSave(intent = 'save') {
+  submitIntent.value = intent
   formCompRef.value?.submit()
 }
 
@@ -82,7 +98,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="d-flex gap-4 align-center flex-wrap">
+      <div class="d-flex gap-3 align-center flex-wrap">
         <VBtn
           variant="tonal"
           color="secondary"
@@ -92,11 +108,22 @@ onMounted(() => {
           Hủy bỏ
         </VBtn>
         <VBtn
+          variant="tonal"
+          color="primary"
+          prepend-icon="tabler-plus"
+          :loading="store.saving && submitIntent === 'save_and_new'"
+          :disabled="store.saving && submitIntent !== 'save_and_new'"
+          @click="triggerSave('save_and_new')"
+        >
+          Lưu &amp; thêm tiếp
+        </VBtn>
+        <VBtn
           variant="flat"
           color="primary"
           prepend-icon="tabler-device-floppy"
-          :loading="store.saving"
-          @click="triggerSave"
+          :loading="store.saving && submitIntent === 'save'"
+          :disabled="store.saving && submitIntent !== 'save'"
+          @click="triggerSave('save')"
         >
           Lưu sản phẩm
         </VBtn>

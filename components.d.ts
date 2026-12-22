@@ -156,6 +156,7 @@ declare module 'vue' {
     OmniChatExecutiveRoomCard: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatExecutiveRoomCard.vue')['default']
     OmniChatImagePreviewDialog: typeof import('./Modules/OmniInbox/resources/js/components/dialogs/OmniChatImagePreviewDialog.vue')['default']
     OmniChatInternalNotesPanel: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatInternalNotesPanel.vue')['default']
+    OmniChatLinkCustomerDialog: typeof import('./Modules/OmniInbox/resources/js/components/dialogs/OmniChatLinkCustomerDialog.vue')['default']
     OmniChatMediaPreviewDialog: typeof import('./Modules/OmniInbox/resources/js/components/dialogs/OmniChatMediaPreviewDialog.vue')['default']
     OmniChatMessageFeed: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatMessageFeed.vue')['default']
     OmniChatMessageImages: typeof import('./Modules/OmniInbox/resources/js/components/chat/OmniChatMessageImages.vue')['default']
