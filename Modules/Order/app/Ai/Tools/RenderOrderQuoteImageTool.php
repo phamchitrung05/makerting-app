@@ -1,0 +1,193 @@
+<?php
+
+namespace Modules\Order\Ai\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use InvalidArgumentException;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
+use Modules\Core\Contracts\StudioToolContract;
+use Modules\Order\Models\Order;
+use Modules\Order\Services\OrderQuoteImageService;
+use Stringable;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Tool `order.render_quote_image` — kết xuất HTML phiếu
+ * báo giá / đơn đặt hàng (`order::print`) thành ảnh PNG sắc nét và lưu
+ * thẳng vào thư viện Media folder **`Ảnh Báo Giá`**.
+ * =====================================================================
+ *
+ * Hỗ trợ 2 chế độ:
+ * 1. Từ đơn hàng thật (`order_id` hoặc `order_code`).
+ * 2. Từ danh sách món tạm tính (`items`) khi chưa tạo đơn hàng (PHP tự tính tiền).
+ *
+ * Khi chạy thành công, `AiReplyPostProcessor` tự động đính kèm ảnh PNG
+ * này vào tin nhắn gửi khách trên Zalo / Facebook Messenger.
+ * =====================================================================
+ */
+class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataContract
+{
+    public function __construct(
+        protected ?OrderQuoteImageService $quoteImageService = null,
+    ) {}
+
+    public function key(): string
+    {
+        return 'order.render_quote_image';
+    }
+
+    public function module(): string
+    {
+        return 'order';
+    }
+
+    public function label(): string
+    {
+        return 'Kết xuất ảnh báo giá / đơn hàng';
+    }
+
+    public function description(): string
+    {
+        return 'Kết xuất HTML phiếu báo giá hoặc đơn đặt hàng Malibu Print (kèm mã QR thanh toán và bảng tính tiền chính xác) thành ảnh PNG nét cao, lưu vào thư viện Media thư mục "Ảnh Báo Giá" và tự động đính kèm gửi khách.';
+    }
+
+    public function requiredPermission(): ?string
+    {
+        return 'order.view';
+    }
+
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
+    }
+
+    public function toSdkTool(AgentExecutionContextContract $context): Tool
+    {
+        $owner = $this;
+
+        return new class($owner, $context) implements Tool
+        {
+            public function __construct(
+                protected RenderOrderQuoteImageTool $owner,
+                protected AgentExecutionContextContract $context,
+            ) {}
+
+            public function description(): Stringable|string
+            {
+                return $this->owner->description();
+            }
+
+            public function handle(Request $request): Stringable|string
+            {
+                return $this->owner->execute($request->all(), $this->context);
+            }
+
+            public function schema(JsonSchema $schema): array
+            {
+                return [
+                    'order_id' => $schema->integer()
+                        ->min(1)
+                        ->description('ID đơn hàng thật trong hệ thống (ưu tiên nếu đã có đơn).'),
+                    'order_code' => $schema->string()
+                        ->description('Mã đơn hàng thật (ví dụ: ORD-221226-003) nếu không biết order_id.'),
+                    'mode' => $schema->string()
+                        ->enum(['quote', 'order'])
+                        ->description('Loại tiêu đề phiếu: "quote" (PHIẾU BÁO GIÁ, mặc định) hoặc "order" (ĐƠN ĐẶT HÀNG).'),
+                    'quote_code' => $schema->string()
+                        ->description('Mã phiếu báo giá tùy chọn khi chưa có order_id.'),
+                    'customer_name' => $schema->string()
+                        ->description('Tên khách hàng hiển thị trên phiếu (dùng khi báo giá tạm tính chưa có order_id).'),
+                    'customer_phone' => $schema->string()
+                        ->description('SĐT khách hàng hiển thị trên phiếu.'),
+                    'customer_address' => $schema->string()
+                        ->description('Địa chỉ khách hàng hiển thị trên phiếu.'),
+                    'payment_status' => $schema->string()
+                        ->description('Nhãn trạng thái thanh toán (mặc định "Báo giá tham khảo" hoặc "Chưa thanh toán").'),
+                    'expected_delivery_at' => $schema->string()
+                        ->description('Ngày giao hàng dự kiến (YYYY-MM-DD, tùy chọn).'),
+                    'note' => $schema->string()
+                        ->description('Ghi chú chung hiển thị trên phiếu.'),
+                    'discount_amount' => $schema->number()
+                        ->min(0)
+                        ->description('Tiền giảm giá VNĐ (tùy chọn).'),
+                    'shipping_fee' => $schema->number()
+                        ->min(0)
+                        ->description('Phí giao hàng VNĐ (tùy chọn).'),
+                    'items_json' => $schema->string()
+                        ->description('Chuỗi JSON danh sách sản phẩm khi báo giá tạm tính (chưa có order_id): [{"product_name":"Ly PP 650ml","sku":"A-650ml","quantity":1000,"unit":"cái","unit_price":510,"service_name":"Dịch vụ in ly","service_unit_price":170,"note":""}].'),
+                    'force_refresh' => $schema->boolean()
+                        ->description('Đặt true nếu muốn ép kết xuất lại ảnh mới thay vì dùng bản cache.'),
+                ];
+            }
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     */
+    public function execute(array $args, AgentExecutionContextContract $context): string
+    {
+        $service = $this->service();
+        $mode = ($args['mode'] ?? 'quote') === 'order' ? 'order' : 'quote';
+        $forceRefresh = (bool) ($args['force_refresh'] ?? false);
+
+        $orderId = isset($args['order_id']) && is_numeric($args['order_id']) ? (int) $args['order_id'] : null;
+        $orderCode = trim((string) ($args['order_code'] ?? ''));
+
+        $order = null;
+        if ($orderId !== null && $orderId > 0) {
+            $order = Order::query()->with(['customer', 'items'])->find($orderId);
+            if ($order === null) {
+                throw new InvalidArgumentException("Không tìm thấy đơn hàng #{$orderId}.");
+            }
+        } elseif ($orderCode !== '') {
+            $order = Order::query()->with(['customer', 'items'])->where('order_code', $orderCode)->first();
+            if ($order === null) {
+                throw new InvalidArgumentException("Không tìm thấy đơn hàng mã {$orderCode}.");
+            }
+        }
+
+        if ($order !== null) {
+            $document = $service->buildDocumentFromOrder($order, $mode);
+            $meta = [
+                'order_id'          => (int) $order->id,
+                'order_code'        => (string) $order->order_code,
+                'mode'              => $mode,
+                'source_updated_at' => (string) ($order->updated_at ?? ''),
+            ];
+        } else {
+            $payload = $args;
+            if (! isset($payload['items']) && isset($payload['items_json'])) {
+                $payload['items'] = $payload['items_json'];
+            }
+            $document = $service->buildDocumentFromQuotePayload($payload);
+            $meta = [
+                'mode'                  => $mode,
+                'inbox_conversation_id' => $context->variable('inbox_conversation_id'),
+            ];
+        }
+
+        $result = $service->renderAndStore(
+            document: $document,
+            extraMeta: array_filter($meta, static fn ($v): bool => $v !== null && $v !== ''),
+            channelGroupId: $context->channelGroupId(),
+            userId: $context->userId(),
+            forceRefresh: $forceRefresh,
+        );
+
+        return (string) json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    protected function service(): OrderQuoteImageService
+    {
+        return $this->quoteImageService ?? app(OrderQuoteImageService::class);
+    }
+}

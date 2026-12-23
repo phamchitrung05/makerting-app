@@ -266,8 +266,9 @@ class AiReplyPostProcessor
     {
         $attachments = [];
         $seenAssetIds = [];
+        $autoAttachTools = ['media.generate_image', 'order.render_quote_image'];
         foreach ($toolTraces as $trace) {
-            if (($trace['tool_key'] ?? '') !== 'media.generate_image' || ($trace['status'] ?? '') !== 'ok') {
+            if (! in_array($trace['tool_key'] ?? '', $autoAttachTools, true) || ($trace['status'] ?? '') !== 'ok') {
                 continue;
             }
 

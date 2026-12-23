@@ -3,6 +3,10 @@
 namespace Modules\Order\Services;
 
 use Modules\Customer\Models\Customer;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Contracts\PaymentLedgerGuardContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
+use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Models\Order;
 use Modules\Product\Enums\ProductStatus;
@@ -43,28 +47,106 @@ class OrderLookupService
      */
     public function statusCounts(): array
     {
+        $completed = OrderStatus::Completed->value;
+        $cancelled = OrderStatus::Cancelled->value;
+
         $row = Order::query()
             ->selectRaw('COUNT(*) as total_all')
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_count', [OrderStatus::Pending->value])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as processing_count', [OrderStatus::Processing->value])
-            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as completed_count', [OrderStatus::Completed->value])
-            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled_count', [OrderStatus::Cancelled->value])
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as completed_count', [$completed])
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled_count', [$cancelled])
             ->selectRaw(
                 'SUM(CASE WHEN is_urgent = 1 AND status NOT IN (?, ?) THEN 1 ELSE 0 END) as urgent_count',
-                [OrderStatus::Completed->value, OrderStatus::Cancelled->value],
+                [$completed, $cancelled],
             )
-            ->selectRaw('COALESCE(SUM(CASE WHEN status != ? THEN total_amount ELSE 0 END), 0) as total_revenue', [OrderStatus::Cancelled->value])
+            ->selectRaw('COALESCE(SUM(CASE WHEN status != ? THEN total_amount ELSE 0 END), 0) as total_revenue', [$cancelled])
             ->first();
 
+        $completedUndelivered = $this->countCompletedUndelivered();
+        [$completedUnpaid, $completedUnpaidAmount] = $this->summarizeCompletedUnpaid();
+
         return [
-            'all'           => (int) ($row->total_all ?? 0),
-            'pending'       => (int) ($row->pending_count ?? 0),
-            'processing'    => (int) ($row->processing_count ?? 0),
-            'completed'     => (int) ($row->completed_count ?? 0),
-            'cancelled'     => (int) ($row->cancelled_count ?? 0),
-            'urgent'        => (int) ($row->urgent_count ?? 0),
-            'total_revenue' => (float) ($row->total_revenue ?? 0),
+            'all'                     => (int) ($row->total_all ?? 0),
+            'pending'                 => (int) ($row->pending_count ?? 0),
+            'processing'              => (int) ($row->processing_count ?? 0),
+            'completed'               => (int) ($row->completed_count ?? 0),
+            'cancelled'               => (int) ($row->cancelled_count ?? 0),
+            'urgent'                  => (int) ($row->urgent_count ?? 0),
+            'total_revenue'           => (float) ($row->total_revenue ?? 0),
+            'completed_undelivered'   => $completedUndelivered,
+            'completed_unpaid'        => $completedUnpaid,
+            'completed_unpaid_amount' => $completedUnpaidAmount,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Đếm số đơn đã `completed` nhưng chưa giao hàng hoàn tất (đọc qua Contract `OrderDeliveryWorkflowContract`).
+     */
+    private function countCompletedUndelivered(): int
+    {
+        $completed = OrderStatus::Completed->value;
+        $query = Order::query()->where('orders.status', $completed);
+
+        if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
+            /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
+            $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
+            $deliveredSub = Order::query()
+                ->select('orders.id')
+                ->where('orders.status', $completed);
+            $deliveryWorkflow->applyDeliveryStatusFilter($deliveredSub, OrderDeliveryStatus::Delivered->value);
+
+            $query->whereNotIn('orders.id', $deliveredSub);
+        }
+
+        return (int) $query->count();
+    }
+
+    /**
+     * CHỨC NĂNG: Đếm số đơn `completed` chưa thanh toán đủ và tính tổng số tiền còn phải thu (đọc thực thu từ module `Payment`).
+     *
+     * @return array{0: int, 1: float}
+     */
+    private function summarizeCompletedUnpaid(): array
+    {
+        $completed = OrderStatus::Completed->value;
+        $query = Order::query()->where('orders.status', $completed);
+
+        $paymentLedger = (interface_exists(PaymentLedgerGuardContract::class) && app()->bound(PaymentLedgerGuardContract::class))
+            ? app(PaymentLedgerGuardContract::class)
+            : null;
+
+        if ($paymentLedger !== null) {
+            $paidSub = Order::query()
+                ->select('orders.id')
+                ->where('orders.status', $completed);
+            $paymentLedger->applyPaymentStatusFilter($paidSub, OrderPaymentStatus::Paid->value);
+
+            $query->whereNotIn('orders.id', $paidSub);
+        } else {
+            $query->where('orders.payment_status', '!=', OrderPaymentStatus::Paid->value);
+        }
+
+        $unpaidOrders = $query->get(['id', 'total_amount', 'paid_amount']);
+        if ($unpaidOrders->isEmpty()) {
+            return [0, 0.0];
+        }
+
+        $summaries = $paymentLedger !== null
+            ? $paymentLedger->paymentSummariesByOrderIds($unpaidOrders->pluck('id')->map(static fn ($id): int => (int) $id)->all())
+            : [];
+
+        $totalRemaining = 0.0;
+        foreach ($unpaidOrders as $order) {
+            $summary = $summaries[(int) $order->id] ?? null;
+            $paid = ($summary !== null && ! empty($summary['has_payments']))
+                ? max(0.0, (float) ($summary['net_paid'] ?? 0))
+                : max(0.0, (float) ($order->paid_amount ?? 0));
+
+            $totalRemaining += max(0.0, round((float) $order->total_amount - $paid, 2));
+        }
+
+        return [$unpaidOrders->count(), round($totalRemaining, 2)];
     }
 
     /**

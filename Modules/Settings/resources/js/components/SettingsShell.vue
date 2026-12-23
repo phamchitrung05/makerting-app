@@ -21,6 +21,7 @@ const searchSetting = ref('')
 
 const menuItems = [
   { id: 'general', title: 'Thông tin chung', subtitle: 'Thông tin ứng dụng và doanh nghiệp', icon: 'tabler-settings' },
+  { id: 'seo', title: 'SEO & Metadata', subtitle: 'Tiêu đề, mô tả, Open Graph, Robots, Schema', icon: 'tabler-seo' },
   { id: 'appearance', title: 'Giao diện', subtitle: 'Logo, màu sắc, bố cục, giao diện', icon: 'tabler-palette' },
   { id: 'ai-models', title: 'AI & Mô hình', subtitle: 'Cấu hình AI, mẫu viết, tạo ảnh/video', icon: 'tabler-wand' },
   { id: 'social', title: 'Mạng xã hội', subtitle: 'Facebook, TikTok, Instagram, ...', icon: 'tabler-share' },

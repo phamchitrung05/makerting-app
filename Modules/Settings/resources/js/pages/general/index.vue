@@ -14,6 +14,7 @@ import { computed, ref } from 'vue'
 
 // Tab components (auto-import global từ components/tabs)
 import GeneralTab from '../../components/tabs/GeneralTab.vue'
+import SeoTab from '@modules/Seo/resources/js/components/tabs/SeoSettingsTab.vue'
 import AppearanceTab from '../../components/tabs/AppearanceTab.vue'
 import AiModelsTab from '../../components/tabs/AiModelsTab.vue'
 import SocialTab from '../../components/tabs/SocialTab.vue'
@@ -39,6 +40,7 @@ const activeTab = ref('general')
 // Ánh xạ id tab -> component. Mặc định 'general'.
 const tabMap = {
   'general': GeneralTab,
+  'seo': SeoTab,
   'appearance': AppearanceTab,
   'ai-models': AiModelsTab,
   'social': SocialTab,

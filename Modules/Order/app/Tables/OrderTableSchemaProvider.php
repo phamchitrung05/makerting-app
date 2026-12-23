@@ -168,6 +168,49 @@ class OrderTableSchemaProvider implements TableSchemaContract
                     $q->where('orders.payment_status', $status);
                 },
             ],
+            [
+                'key'      => 'metric_filter',
+                'callback' => static function (Builder $q, mixed $val): void {
+                    $metric = trim((string) $val);
+                    $completed = OrderStatus::Completed->value;
+
+                    if ($metric === 'completed_undelivered') {
+                        $q->where('orders.status', $completed);
+
+                        if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
+                            /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
+                            $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
+                            $deliveredSub = $q->getModel()->newQuery()
+                                ->select('orders.id')
+                                ->where('orders.status', $completed);
+                            $deliveryWorkflow->applyDeliveryStatusFilter($deliveredSub, OrderDeliveryStatus::Delivered->value);
+
+                            $q->whereNotIn('orders.id', $deliveredSub);
+                        }
+
+                        return;
+                    }
+
+                    if ($metric === 'completed_unpaid') {
+                        $q->where('orders.status', $completed);
+
+                        if (interface_exists(PaymentLedgerGuardContract::class) && app()->bound(PaymentLedgerGuardContract::class)) {
+                            /** @var PaymentLedgerGuardContract $paymentLedger */
+                            $paymentLedger = app(PaymentLedgerGuardContract::class);
+                            $paidSub = $q->getModel()->newQuery()
+                                ->select('orders.id')
+                                ->where('orders.status', $completed);
+                            $paymentLedger->applyPaymentStatusFilter($paidSub, OrderPaymentStatus::Paid->value);
+
+                            $q->whereNotIn('orders.id', $paidSub);
+
+                            return;
+                        }
+
+                        $q->where('orders.payment_status', '!=', OrderPaymentStatus::Paid->value);
+                    }
+                },
+            ],
             ['key' => 'order_type', 'column' => 'order_type', 'operator' => 'eq'],
             ['key' => 'is_urgent', 'column' => 'is_urgent', 'operator' => 'boolean'],
             ['key' => 'source', 'column' => 'source', 'operator' => 'eq'],

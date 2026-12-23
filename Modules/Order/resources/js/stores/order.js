@@ -33,6 +33,9 @@ export const useOrderStore = defineStore('order', () => {
     cancelled: 0,
     urgent: 0,
     total_revenue: 0,
+    completed_undelivered: 0,
+    completed_unpaid: 0,
+    completed_unpaid_amount: 0,
   })
 
   const options = ref({ ...ORDER_DEFAULT_OPTIONS })
@@ -90,6 +93,9 @@ export const useOrderStore = defineStore('order', () => {
           cancelled: Number(data.status_counts.cancelled ?? 0),
           urgent: Number(data.status_counts.urgent ?? 0),
           total_revenue: Number(data.status_counts.total_revenue ?? 0),
+          completed_undelivered: Number(data.status_counts.completed_undelivered ?? 0),
+          completed_unpaid: Number(data.status_counts.completed_unpaid ?? 0),
+          completed_unpaid_amount: Number(data.status_counts.completed_unpaid_amount ?? 0),
         }
       }
 

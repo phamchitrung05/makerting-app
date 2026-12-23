@@ -1,6 +1,8 @@
 <script setup>
+import { gsap } from 'gsap'
 import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
-import { VNodeRenderer } from './VNodeRenderer'
+import malibuPrintLogo from '@images/malibu-print-logo.png'
+import malibuPrintMark from '@images/malibu-print-mark.png'
 import { layoutConfig } from '@layouts'
 import {
   VerticalNavGroup,
@@ -63,6 +65,101 @@ const handleNavScroll = evt => {
 }
 
 const hideTitleAndIcon = configStore.isVerticalNavMini(isHovered)
+const logoFullRef = ref(null)
+const logoMarkRef = ref(null)
+let logoTimeline = null
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+}
+
+function setLogoImmediate(isMini) {
+  const fullEl = logoFullRef.value
+  const markEl = logoMarkRef.value
+  if (!fullEl || !markEl)
+    return
+
+  gsap.set(fullEl, {
+    autoAlpha: isMini ? 0 : 1,
+    x: isMini ? -10 : 0,
+    scale: isMini ? 0.95 : 1,
+    yPercent: -50,
+  })
+  gsap.set(markEl, {
+    autoAlpha: isMini ? 1 : 0,
+    x: isMini ? 0 : -6,
+    scale: isMini ? 1 : 0.92,
+    yPercent: -50,
+  })
+}
+
+function animateLogo(isMini) {
+  const fullEl = logoFullRef.value
+  const markEl = logoMarkRef.value
+  if (!fullEl || !markEl)
+    return
+
+  logoTimeline?.kill()
+
+  if (prefersReducedMotion()) {
+    setLogoImmediate(isMini)
+
+    return
+  }
+
+  logoTimeline = gsap.timeline({ defaults: { overwrite: 'auto' } })
+
+  if (isMini) {
+    logoTimeline
+      .to(fullEl, {
+        autoAlpha: 0,
+        x: -10,
+        scale: 0.95,
+        duration: 0.14,
+        ease: 'power2.in',
+      }, 0)
+      .to(markEl, {
+        autoAlpha: 1,
+        x: 0,
+        scale: 1,
+        duration: 0.22,
+        ease: 'power2.out',
+      }, 0.06)
+  } else {
+    logoTimeline
+      .to(markEl, {
+        autoAlpha: 0,
+        x: -6,
+        scale: 0.92,
+        duration: 0.12,
+        ease: 'power2.in',
+      }, 0)
+      .to(fullEl, {
+        autoAlpha: 1,
+        x: 0,
+        scale: 1,
+        duration: 0.24,
+        ease: 'power2.out',
+      }, 0.04)
+  }
+}
+
+watch(hideTitleAndIcon, isMini => {
+  animateLogo(Boolean(isMini))
+})
+
+onMounted(() => {
+  setLogoImmediate(Boolean(hideTitleAndIcon.value))
+})
+
+onBeforeUnmount(() => {
+  logoTimeline?.kill()
+  if (logoFullRef.value)
+    gsap.killTweensOf(logoFullRef.value)
+  if (logoMarkRef.value)
+    gsap.killTweensOf(logoMarkRef.value)
+})
 </script>
 
 <template>
@@ -86,17 +183,20 @@ const hideTitleAndIcon = configStore.isVerticalNavMini(isHovered)
         <RouterLink
           to="/admin"
           class="app-logo app-title-wrapper"
+          aria-label="Malibu Print"
         >
-          <VNodeRenderer :nodes="layoutConfig.app.logo" />
-
-          <Transition name="vertical-nav-app-title">
-            <h1
-              v-show="!hideTitleAndIcon"
-              class="app-logo-title"
-            >
-              {{ layoutConfig.app.title }}
-            </h1>
-          </Transition>
+          <img
+            ref="logoFullRef"
+            :src="malibuPrintLogo"
+            alt="Malibu Print"
+            class="app-logo-img"
+          >
+          <img
+            ref="logoMarkRef"
+            :src="malibuPrintMark"
+            alt="Malibu Print"
+            class="app-logo-mark"
+          >
         </RouterLink>
         <!-- 👉 Vertical nav actions -->
         <!-- Show toggle collapsible in >md and close button in <md -->
@@ -154,9 +254,36 @@ const hideTitleAndIcon = configStore.isVerticalNavMini(isHovered)
 
 <style lang="scss" scoped>
 .app-logo {
+  position: relative;
   display: flex;
+  overflow: hidden;
   align-items: center;
-  column-gap: 0.75rem;
+  flex: 1 1 auto;
+  block-size: 44px;
+  min-inline-size: 36px;
+
+  .app-logo-img,
+  .app-logo-mark {
+    position: absolute;
+    display: block;
+    flex-shrink: 0;
+    block-size: 36px;
+    inset-block-start: 50%;
+    inset-inline-start: 0;
+    object-fit: contain;
+    transform-origin: left center;
+    will-change: transform, opacity;
+  }
+
+  .app-logo-img {
+    inline-size: 180px;
+  }
+
+  .app-logo-mark {
+    inline-size: 36px;
+    opacity: 0;
+    visibility: hidden;
+  }
 
   .app-logo-title {
     font-size: 1.375rem;
@@ -164,6 +291,16 @@ const hideTitleAndIcon = configStore.isVerticalNavMini(isHovered)
     letter-spacing: 0.25px;
     line-height: 1.5rem;
     text-transform: capitalize;
+  }
+}
+
+:global(.v-theme--dark) .app-logo {
+  .app-logo-img,
+  .app-logo-mark {
+    box-sizing: border-box;
+    padding: 3px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.94);
   }
 }
 </style>
@@ -186,17 +323,35 @@ const hideTitleAndIcon = configStore.isVerticalNavMini(isHovered)
   will-change: transform, inline-size;
 
   .nav-header {
+    position: relative;
     display: flex;
     align-items: center;
+    padding-inline: 5px 30px !important;
+
+    .app-logo {
+      transform: none !important;
+    }
 
     .header-action {
+      position: absolute;
       cursor: pointer;
+      inset-block-start: 50%;
+      inset-inline-end: 0;
+      transform: translateY(-50%);
+      transition: opacity 0.2s ease;
 
       @at-root {
-        #{variables.$selector-vertical-nav-mini} .nav-header .header-action {
-          &.nav-pin,
-          &.nav-unpin {
-            display: none !important;
+        #{variables.$selector-vertical-nav-mini} .nav-header {
+          margin-inline: 0 !important;
+          padding-inline: 17px !important;
+
+          .header-action {
+            pointer-events: none;
+
+            .nav-pin,
+            .nav-unpin {
+              display: none !important;
+            }
           }
         }
       }

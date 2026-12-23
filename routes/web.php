@@ -31,6 +31,15 @@ Route::get('/', function () {
 })->name('public.home');
 
 /*
+ * Trang xem thử màn hình Loading (chỉ bật ở môi trường local).
+ */
+if (app()->isLocal()) {
+    Route::get('preview-loading', function () {
+        return view('preview-loading');
+    })->name('preview.loading');
+}
+
+/*
  * Catch-all Admin SPA (Vuexy): chỉ phục vụ trong phạm vi /admin và /admin/*.
  */
 Route::get('admin/{any?}', function () {

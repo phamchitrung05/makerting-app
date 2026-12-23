@@ -2,14 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" href="{{ asset('favicon.ico') }}" />
-  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}?v=3" />
+  <link rel="icon" type="image/png" sizes="64x64" href="{{ asset('favicon-64.png') }}?v=3" />
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('apple-touch-icon.png') }}?v=3" />
+  @php
+    $adminSeo = \Modules\Seo\Settings\SeoSettings::safeAdminSeo();
+  @endphp
+  <meta name="robots" content="{{ $adminSeo['robots'] }}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   @foreach (\Modules\Settings\Settings\GeneralSettings::safeHeadMetaTags() as $metaTag)
     <meta {{ $metaTag['attr'] }}="{{ $metaTag['name'] }}" content="{{ $metaTag['content'] }}" />
   @endforeach
-  <title>Vuexy - Vuejs Admin Dashboard Template</title>
-  <link rel="stylesheet" type="text/css" href="{{ asset('loader.css') }}" />
+  <title>{{ $adminSeo['title'] }}</title>
+  <link rel="stylesheet" type="text/css" href="{{ asset('loader.css') }}?v=2" />
   @php
     $reverbApp = config('reverb.apps.apps.0', []);
     $reverbClientConfig = [
@@ -29,23 +34,10 @@
   <div id="app">
     <div id="loading-bg">
       <div class="loading-logo">
-        <!-- SVG Logo -->
-        <svg width="86" height="48" viewBox="0 0 34 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path fill-rule="evenodd" clip-rule="evenodd"
-            d="M0.00183571 0.3125V7.59485C0.00183571 7.59485 -0.141502 9.88783 2.10473 11.8288L14.5469 23.6837L21.0172 23.6005L19.9794 10.8126L17.5261 7.93369L9.81536 0.3125H0.00183571Z"
-            fill="var(--initial-loader-color)"
-/>
-          <path opacity="0.06" fill-rule="evenodd" clip-rule="evenodd"
-            d="M8.17969 17.7762L13.3027 3.75173L17.589 8.02192L8.17969 17.7762Z" fill="#161616"
-/>
-          <path opacity="0.06" fill-rule="evenodd" clip-rule="evenodd"
-            d="M8.58203 17.2248L14.8129 5.24231L17.6211 8.05247L8.58203 17.2248Z" fill="#161616"
-/>
-          <path fill-rule="evenodd" clip-rule="evenodd"
-            d="M8.25781 17.6914L25.1339 0.3125H33.9991V7.62657C33.9991 7.62657 33.8144 10.0645 32.5743 11.3686L21.0179 23.6875H14.5487L8.25781 17.6914Z"
-            fill="var(--initial-loader-color)"
-/>
-        </svg>
+        <img
+          src="{{ asset('images/loading-logo.png') }}"
+          alt="Malibu Print"
+        />
       </div>
       <div class=" loading">
         <div class="effect-1 effects"></div>

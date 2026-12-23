@@ -19,6 +19,24 @@ html {
   inline-size: 100%;
 }
 
+.loading-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.loading-logo img {
+  display: block;
+  block-size: auto;
+  inline-size: auto;
+  max-block-size: 110px;
+  max-inline-size: 210px;
+  object-fit: contain;
+}
+
 .loading {
   position: relative;
   box-sizing: border-box;

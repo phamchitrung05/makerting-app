@@ -26,9 +26,9 @@ import { useRouter } from 'vue-router'
 import { useSiteDateFormat } from '@/composables/useSiteDateFormat'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage, isAbortError } from '@/utils/api'
+import CoreMetricRow from '@modules/Core/resources/js/components/CoreMetricRow.vue'
 import CoreTableToolbar from '@modules/Core/resources/js/components/CoreTableToolbar.vue'
 import { useCoreTable } from '@modules/Core/resources/js/composables/useCoreTable'
-import OrderListKpiRow from '../components/OrderListKpiRow.vue'
 import OrderStatusChip from '../components/OrderStatusChip.vue'
 import OrderQuickViewDialog from '../components/dialogs/OrderQuickViewDialog.vue'
 import OrderWorkflowStatusDialog from '../components/dialogs/OrderWorkflowStatusDialog.vue'
@@ -90,40 +90,40 @@ let listController = null
 let searchDebounceTimer = null
 let urgentMotionCtx = null
 
-const activeStatusKey = computed(() => filters.value.status || 'all')
+const activeMetricKey = shallowRef(null)
 
 const kpiCards = computed(() => [
   {
-    key: 'all',
-    label: 'Tổng đơn hàng',
-    value: store.statusCounts.all,
-    icon: 'tabler-shopping-cart',
-    color: 'primary',
-    isMoney: false,
-  },
-  {
     key: 'pending',
-    label: 'Đơn mới',
+    label: 'Đơn mới tạo',
     value: store.statusCounts.pending,
-    icon: 'tabler-clock',
+    caption: 'Đơn đang chờ tiếp nhận',
+    icon: 'tabler-sparkles',
     color: 'warning',
-    isMoney: false,
   },
   {
     key: 'processing',
-    label: 'Đang xử lý',
+    label: 'Đơn đang xử lý',
     value: store.statusCounts.processing,
-    icon: 'tabler-settings',
-    color: 'info',
-    isMoney: false,
+    caption: 'Đơn đang trong sản xuất',
+    icon: 'tabler-refresh',
+    color: 'primary',
   },
   {
-    key: 'completed',
-    label: 'Hoàn thành',
-    value: store.statusCounts.completed,
-    icon: 'tabler-circle-check',
-    color: 'success',
-    isMoney: false,
+    key: 'completed_undelivered',
+    label: 'Hoàn thành chưa giao',
+    value: store.statusCounts.completed_undelivered,
+    caption: 'Đơn đang chờ giao hàng',
+    icon: 'tabler-truck-delivery',
+    color: 'warning',
+  },
+  {
+    key: 'completed_unpaid',
+    label: 'Hoàn thành chưa thanh toán',
+    value: store.statusCounts.completed_unpaid,
+    caption: `Tổng: ${formatOrderMoney(store.statusCounts.completed_unpaid_amount)}`,
+    icon: 'tabler-credit-card',
+    color: 'error',
   },
 ])
 
@@ -203,6 +203,9 @@ async function loadOrders(animateTargetId = null) {
     ...buildFilterParams(),
   }
 
+  if (activeMetricKey.value === 'completed_undelivered' || activeMetricKey.value === 'completed_unpaid')
+    params.metric_filter = activeMetricKey.value
+
   try {
     await store.fetchOrders(params, { signal: controller.signal })
     await runUrgentAnimation(animateTargetId)
@@ -214,11 +217,40 @@ async function loadOrders(animateTargetId = null) {
   }
 }
 
-function selectStatusCard(statusKey) {
-  setFilter('status', statusKey === 'all' ? null : statusKey)
+function selectStatusCard(cardKey) {
+  const prevStatus = filters.value.status || null
+
+  // Bấm lại đúng thẻ đang active -> bỏ lọc nhanh.
+  if (activeMetricKey.value === cardKey) {
+    activeMetricKey.value = null
+    if (prevStatus !== null) {
+      setFilter('status', null)
+    } else {
+      tableOptions.value.page = 1
+      loadOrders()
+    }
+
+    return
+  }
+
+  activeMetricKey.value = cardKey
+
+  if (cardKey === 'completed_undelivered' || cardKey === 'completed_unpaid') {
+    if (prevStatus !== null) {
+      setFilter('status', null)
+    } else {
+      tableOptions.value.page = 1
+      loadOrders()
+    }
+
+    return
+  }
+
+  setFilter('status', cardKey)
 }
 
 function resetFilters() {
+  activeMetricKey.value = null
   resetCoreFilters()
 }
 
@@ -408,6 +440,12 @@ watch(searchQuery, () => {
 })
 
 watch(filters, () => {
+  if (
+    filters.value.status
+    && activeMetricKey.value !== filters.value.status
+  )
+    activeMetricKey.value = null
+
   tableOptions.value.page = 1
   loadOrders()
 }, { deep: true })
@@ -455,10 +493,10 @@ onBeforeUnmount(() => {
       </VBtn>
     </div>
 
-    <!-- Hàng KPI trạng thái -->
-    <OrderListKpiRow
+    <!-- Hàng thống kê Metric dùng chung từ Core -->
+    <CoreMetricRow
       :cards="kpiCards"
-      :active-key="activeStatusKey"
+      :active-key="activeMetricKey"
       @select="selectStatusCard"
     />
 

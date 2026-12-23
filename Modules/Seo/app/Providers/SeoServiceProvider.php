@@ -126,8 +126,10 @@ class SeoServiceProvider extends ModuleServiceProvider
         $permissions->registerModule('seo', [
             'label' => 'SEO & Meta',
             'permissions' => [
-                'seo.view' => 'Xem siêu dữ liệu SEO',
-                'seo.manage' => 'Sửa siêu dữ liệu SEO',
+                'seo.view'            => 'Xem siêu dữ liệu SEO',
+                'seo.manage'          => 'Sửa siêu dữ liệu SEO',
+                'settings.seo.view'   => 'Xem cài đặt SEO toàn site',
+                'settings.seo.manage' => 'Sửa cài đặt SEO toàn site',
             ],
         ]);
 

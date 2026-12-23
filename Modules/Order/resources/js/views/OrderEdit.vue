@@ -200,13 +200,79 @@ onBeforeUnmount(() => {
 
     <div
       v-if="loading"
-      class="d-flex justify-center py-12"
+      class="order-edit-loading"
     >
-      <VProgressCircular
+      <VProgressLinear
         indeterminate
         color="primary"
-        size="42"
+        height="3"
+        class="mb-6 rounded"
       />
+
+      <VRow>
+        <VCol
+          cols="12"
+          md="8"
+        >
+          <VCard class="mb-6">
+            <VCardText>
+              <VSkeletonLoader type="heading, list-item-two-line, divider, list-item-two-line@2" />
+            </VCardText>
+          </VCard>
+
+          <VCard>
+            <VCardText>
+              <VSkeletonLoader type="heading, text" />
+            </VCardText>
+          </VCard>
+        </VCol>
+
+        <VCol
+          cols="12"
+          md="4"
+        >
+          <VCard class="mb-6">
+            <VCardText>
+              <VSkeletonLoader type="heading, button@2, list-item@3" />
+            </VCardText>
+          </VCard>
+
+          <VCard>
+            <VCardText>
+              <VSkeletonLoader type="heading, list-item-avatar-two-line" />
+            </VCardText>
+          </VCard>
+        </VCol>
+
+        <VCol cols="12">
+          <VCard>
+            <VCardText>
+              <VSkeletonLoader type="heading, table-row-divider@3" />
+            </VCardText>
+          </VCard>
+        </VCol>
+
+        <VCol
+          cols="12"
+          class="pt-0"
+        >
+          <VCard>
+            <VCardText>
+              <VSkeletonLoader type="heading, list-item@2, divider, button" />
+            </VCardText>
+          </VCard>
+        </VCol>
+      </VRow>
+
+      <div class="d-flex justify-center align-center gap-3 mt-4 text-medium-emphasis">
+        <VProgressCircular
+          indeterminate
+          color="primary"
+          size="20"
+          width="2"
+        />
+        <span class="text-body-2">Đang tải dữ liệu đơn hàng...</span>
+      </div>
     </div>
 
     <template v-else-if="order">
