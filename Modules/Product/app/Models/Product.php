@@ -128,7 +128,9 @@ class Product extends Model
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Lọc theo từ khóa trên `name`, `sku`, `short_description`, `description`.
+     * CHỨC NĂNG: Lọc theo từ khóa (hỗ trợ tách nhiều token theo khoảng trắng,
+     * mỗi token khớp trên `name`, `sku`, `short_description`, `description`,
+     * `consultation_notes` hoặc `variants.name` / `variants.sku`).
      * =====================================================================
      * INPUT: Builder $query, ?string $term. OUTPUT: Builder.
      */
@@ -139,18 +141,31 @@ class Product extends Model
             return $query;
         }
 
-        $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $keyword);
-        $like = "%{$escaped}%";
+        $tokens = preg_split('/\s+/u', $keyword, -1, PREG_SPLIT_NO_EMPTY);
+        if (! is_array($tokens) || $tokens === []) {
+            return $query;
+        }
 
-        return $query->where(function (Builder $sub) use ($like): void {
-            $sub->where('name', 'like', $like)
-                ->orWhere('sku', 'like', $like)
-                ->orWhere('short_description', 'like', $like)
-                ->orWhere('description', 'like', $like)
-                ->orWhereHas('variants', static function (Builder $vq) use ($like): void {
-                    $vq->where('sku', 'like', $like)
-                        ->orWhere('name', 'like', $like);
+        // Giới hạn tối đa 6 token tránh query quá nặng khi AI truyền câu dài.
+        $tokens = array_slice(array_values(array_unique($tokens)), 0, 6);
+
+        return $query->where(function (Builder $outer) use ($tokens): void {
+            foreach ($tokens as $token) {
+                $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $token);
+                $like = "%{$escaped}%";
+
+                $outer->where(function (Builder $sub) use ($like): void {
+                    $sub->where('name', 'like', $like)
+                        ->orWhere('sku', 'like', $like)
+                        ->orWhere('short_description', 'like', $like)
+                        ->orWhere('description', 'like', $like)
+                        ->orWhere('consultation_notes', 'like', $like)
+                        ->orWhereHas('variants', static function (Builder $vq) use ($like): void {
+                            $vq->where('sku', 'like', $like)
+                                ->orWhere('name', 'like', $like);
+                        });
                 });
+            }
         });
     }
 

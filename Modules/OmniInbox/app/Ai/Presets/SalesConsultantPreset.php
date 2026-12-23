@@ -96,6 +96,7 @@ class SalesConsultantPreset implements AgentPresetContract
             'enabled_skills_json' => [
                 SalesConsultationSkill::CODE,
                 VietnameseVoiceCraftSkill::CODE,
+                'product.catalog_lookup',
             ],
             'allowed_knowledge_domains_json' => [
                 'chung_toan_shop',
