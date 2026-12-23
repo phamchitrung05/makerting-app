@@ -43,7 +43,7 @@ class OrderCustomerSummaryService implements CustomerOrderSummaryContract
     {
         $query->withCount('orders')
             ->withSum(['orders as total_spent' => static function ($q): void {
-                $q->where('status', '!=', OrderStatus::Cancelled->value);
+                $q->whereNotIn('status', [OrderStatus::Draft->value, OrderStatus::Cancelled->value]);
             }], 'total_amount');
     }
 
@@ -61,7 +61,7 @@ class OrderCustomerSummaryService implements CustomerOrderSummaryContract
         $row = Order::query()
             ->where('customer_id', $customerId)
             ->selectRaw('COUNT(*) as orders_count')
-            ->selectRaw('COALESCE(SUM(CASE WHEN status != ? THEN total_amount ELSE 0 END), 0) as total_spent', [OrderStatus::Cancelled->value])
+            ->selectRaw('COALESCE(SUM(CASE WHEN status NOT IN (?, ?) THEN total_amount ELSE 0 END), 0) as total_spent', [OrderStatus::Draft->value, OrderStatus::Cancelled->value])
             ->first();
 
         return [

@@ -123,6 +123,11 @@ class AgentMemoryAssembler
             ? $latestPayload['sender_role']
             : null;
 
+        $hasPendingOwnerSummon = ! $analysisOnly
+            && $isGroup
+            && app(\Modules\OmniInbox\Services\OmniInboxConfigService::class)
+                ->hasPendingOwnerSummon($channel, $conversation, $windowBundle['all']);
+
         return new AgentRuleContextDto(
             channel: $channel,
             conversation: $conversation,
@@ -133,6 +138,7 @@ class AgentMemoryAssembler
             latestSenderRole: $latestSenderRole,
             forceDraftOnly: $forceDraftOnly,
             bossDirective: $bossDirective,
+            hasPendingOwnerSummon: $hasPendingOwnerSummon,
         );
     }
 

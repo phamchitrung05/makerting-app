@@ -188,6 +188,11 @@ class ConversationAiOrchestrator
             : $this->config->agentPresetKey($channel);
 
         $windowBundle = $this->resolveOfflineWindow($conversation);
+        $hasPendingOwnerSummon = ! $analysisOnly
+            && $this->config->hasPendingOwnerSummon($channel, $conversation, $windowBundle['all']);
+        if ($hasPendingOwnerSummon) {
+            $allowAiSilence = false;
+        }
         // Chặng 1 (Vision): Đọc mô tả ảnh thật chưa được phân tích (bao gồm cả ảnh gốc được Reply/Quote ngoài cửa sổ) và cache vào `attachments_json`.
         $visionCandidates = $windowBundle['all']
             ->merge($windowBundle['quoted'] ?? collect())

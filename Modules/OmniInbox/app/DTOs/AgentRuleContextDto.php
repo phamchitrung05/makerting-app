@@ -44,6 +44,7 @@ final readonly class AgentRuleContextDto
         public ?string $latestSenderRole = null,
         public bool $forceDraftOnly = false,
         public ?string $bossDirective = null,
+        public bool $hasPendingOwnerSummon = false,
     ) {}
 
     /**

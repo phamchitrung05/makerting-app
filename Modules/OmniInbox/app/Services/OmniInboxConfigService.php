@@ -479,6 +479,28 @@ class OmniInboxConfigService
         return $this->groupPolicy->messageMentionsBot($channel, $source, $this->aiPersonaName($channel));
     }
 
+    /**
+     * Kiểm tra xem trong nhóm chat có tin `@tag` gọi bot của Chủ shop chưa được AI trả lời hay không.
+     *
+     * @param  \Illuminate\Support\Collection<int, InboxMessage>|null  $messages
+     */
+    public function hasPendingOwnerSummon(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        ?\Illuminate\Support\Collection $messages = null,
+        int $maxAgeMinutes = 10,
+        ?CarbonInterface $at = null,
+    ): bool {
+        return $this->groupPolicy->hasPendingOwnerSummon(
+            $channel,
+            $conversation,
+            $messages,
+            $this->aiPersonaName($channel),
+            $maxAgeMinutes,
+            $at,
+        );
+    }
+
     /** Kiểm tra có bật khóa tuần tự 1 worker / 1 ô chat (`WithoutOverlapping`) hay không. */
     public function singleWorkerPerConversation(): bool
     {

@@ -3,6 +3,7 @@
 namespace Modules\Order\Register;
 
 use Illuminate\Contracts\Container\Container;
+use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
@@ -11,7 +12,9 @@ use Modules\Order\Ai\Entities\OrderItemQueryEntity;
 use Modules\Order\Ai\Entities\OrderManagementQueryEntity;
 use Modules\Order\Ai\Entities\OrderQueryEntity;
 use Modules\Order\Ai\Reports\OrderReportMetricProvider;
+use Modules\Order\Ai\Skills\OrderChatDraftAndQuoteSkill;
 use Modules\Order\Ai\Tools\RenderOrderQuoteImageTool;
+use Modules\Order\Ai\Tools\UpsertChatDraftOrderTool;
 
 /**
  * =====================================================================
@@ -35,8 +38,14 @@ class RegisterAiStudio implements ModuleRegistrarContract
         }
 
         if ($app->bound(AgentToolRegistryContract::class)) {
-            $app->make(AgentToolRegistryContract::class)
-                ->register(new RenderOrderQuoteImageTool());
+            $toolRegistry = $app->make(AgentToolRegistryContract::class);
+            $toolRegistry->register(new RenderOrderQuoteImageTool());
+            $toolRegistry->register(new UpsertChatDraftOrderTool());
+        }
+
+        if ($app->bound(AgentSkillRegistryContract::class)) {
+            $app->make(AgentSkillRegistryContract::class)
+                ->register(new OrderChatDraftAndQuoteSkill());
         }
     }
 }

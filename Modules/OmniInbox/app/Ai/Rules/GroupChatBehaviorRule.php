@@ -68,6 +68,8 @@ class GroupChatBehaviorRule implements AgentRuleContract
 
         if (! $context->analysisOnly && $context->latestSenderRole === 'owner') {
             $lines[] = '- Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm ở tin nhắn mới nhất: hãy trả lời thẳng cho khách hàng trong nhóm theo yêu cầu của Chủ shop và câu hỏi của khách trước đó (không chỉ đáp "dạ vâng" với Chủ shop).';
+        } elseif (! $context->analysisOnly && $context->hasPendingOwnerSummon) {
+            $lines[] = '- **LỆNH TRIỆU HỒI ĐANG CHỜ TỪ CHỦ SHOP:** Chủ shop vừa `@tag` gọi trực tiếp bạn ở tin nhắn ngay trước đó và bạn chưa trả lời (dù khách có gửi Sticker hoặc tin xác nhận ngắn ngay sau đó). Hãy ưu tiên thực hiện ngay yêu cầu của Chủ shop (tra cứu sản phẩm/giá hoặc phản hồi thẳng cho khách trong nhóm), **KHÔNG** im lặng chỉ vì tin cuối cùng của khách là Sticker/xác nhận ngắn.';
         }
 
         return "### Quy tắc Nhóm 3 bên\n" . implode("\n", $lines);

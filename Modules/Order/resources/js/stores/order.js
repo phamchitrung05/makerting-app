@@ -27,6 +27,7 @@ export const useOrderStore = defineStore('order', () => {
 
   const statusCounts = ref({
     all: 0,
+    draft: 0,
     pending: 0,
     processing: 0,
     completed: 0,
@@ -87,6 +88,7 @@ export const useOrderStore = defineStore('order', () => {
       if (data?.status_counts && typeof data.status_counts === 'object') {
         statusCounts.value = {
           all: Number(data.status_counts.all ?? 0),
+          draft: Number(data.status_counts.draft ?? 0),
           pending: Number(data.status_counts.pending ?? 0),
           processing: Number(data.status_counts.processing ?? 0),
           completed: Number(data.status_counts.completed ?? 0),

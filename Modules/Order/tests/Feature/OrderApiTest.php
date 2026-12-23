@@ -154,7 +154,7 @@ class OrderApiTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/order/orders/options')
             ->assertOk()
-            ->assertJsonCount(4, 'data.statuses')
+            ->assertJsonCount(5, 'data.statuses')
             ->assertJsonCount(4, 'data.payment_statuses')
             ->assertJsonCount(2, 'data.payment_methods');
 

@@ -16,6 +16,7 @@
 /* eslint-disable camelcase */
 
 export const ORDER_STATUS_META = {
+  draft: { label: 'Đơn nháp', color: 'secondary', icon: 'tabler-file-pencil' },
   pending: { label: 'Đơn mới', color: 'warning', icon: 'tabler-clock' },
   processing: { label: 'Đang xử lý', color: 'info', icon: 'tabler-settings' },
   completed: { label: 'Hoàn thành', color: 'success', icon: 'tabler-circle-check' },
@@ -55,6 +56,7 @@ export const ORDER_LIST_HEADERS = [
 
 export const ORDER_DEFAULT_OPTIONS = {
   statuses: [
+    { value: 'draft', label: 'Đơn nháp', color: 'secondary', icon: 'tabler-file-pencil' },
     { value: 'pending', label: 'Đơn mới', color: 'warning', icon: 'tabler-clock' },
     { value: 'processing', label: 'Đang xử lý', color: 'info', icon: 'tabler-settings' },
     { value: 'completed', label: 'Hoàn thành', color: 'success', icon: 'tabler-circle-check' },

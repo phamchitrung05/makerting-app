@@ -605,4 +605,139 @@ class OmniInboxAiRulesTest extends TestCase
                 ->value('content')
         );
     }
+
+    public function test_pending_owner_summon_survives_trailing_customer_sticker_and_blocks_silence_rule(): void
+    {
+        Queue::fake();
+
+        ['channel' => $channel, 'conversation' => $conversation] = $this->seedConversation([
+            'thread_type'   => 'group',
+            'settings_json' => [
+                'group_enabled'    => true,
+                'group_reply_mode' => 'mention_only',
+                'ai_persona_name'  => 'Hoa',
+                'allow_ai_silence' => true,
+            ],
+        ]);
+        $channel->forceFill(['name' => 'In Ấn Malibu Print'])->save();
+
+        $ownerMsg = InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '@In Ấn Malibu Print chốt đơn nha em combo 500c - 6cm lên đơn cho anh khách duyệt nhé',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'delivery_status'       => MessageDeliveryStatus::Sent->value,
+            'sent_at'               => now()->subSeconds(10),
+        ]);
+
+        // Khách thả Sticker ngay sau tin @tag của Chủ shop (đúng kịch bản KHÁCH TÚ CÁ #1461 -> #1462).
+        $stickerMsg = InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Inbound->value,
+            'sender_type'           => MessageSenderType::Customer->value,
+            'message_type'          => MessageType::Sticker->value,
+            'content'               => '[Đã gửi sticker]',
+            'platform_payload_json' => ['sender_role' => 'customer'],
+            'delivery_status'       => MessageDeliveryStatus::Delivered->value,
+            'sent_at'               => now()->subSeconds(3),
+        ]);
+        $conversation->forceFill([
+            'debounce_token'           => 'tok-sticker-after-summon',
+            'staff_last_seen_message_id' => $ownerMsg->id,
+        ])->save();
+
+        $config = app(OmniInboxConfigService::class);
+        $this->assertTrue($config->hasPendingOwnerSummon($channel, $conversation));
+
+        // 1. ScheduleInboundAiDebounce giữ analysisOnly = false ngay cả khi group_reply_mode = mention_only.
+        app(\Modules\OmniInbox\Listeners\ScheduleInboundAiDebounce::class)->handle(
+            new \Modules\OmniInbox\Events\InboundMessageReceived($conversation->fresh(), $stickerMsg),
+        );
+        Queue::assertPushed(\Modules\OmniInbox\Jobs\ProcessInboundDebounceJob::class, function ($job): bool {
+            return $job->analysisOnly === false;
+        });
+
+        // 2. AgentMemoryAssembler bật chỉ thị lệnh triệu hồi đang chờ và tắt ConversationClosureRule.
+        $windowBundle = app(ConversationWindowMemory::class)->resolve($conversation->fresh());
+        $prompt = app(AgentMemoryAssembler::class)->buildPrompt(
+            channel: $channel,
+            conversation: $conversation->fresh(),
+            writingProfile: null,
+            visualStyle: null,
+            autoImageAllowed: false,
+            windowBundle: $windowBundle,
+            analysisOnly: false,
+        );
+        $this->assertStringContainsString('LỆNH TRIỆU HỒI ĐANG CHỜ TỪ CHỦ SHOP', $prompt);
+        $this->assertStringNotContainsString('### Quy tắc Kết thúc hội thoại & Chống lặp', $prompt);
+
+        // 3. Orchestrator khóa allow_ai_silence = false khi còn lệnh triệu hồi đang chờ → vẫn gửi phản hồi dù LLM đề xuất should_reply = false.
+        $this->mock(AgentStudioRunner::class, function ($mock): void {
+            $mock->shouldReceive('runSync')->once()->andReturn(new AgentRunResultDto(
+                executionId: 'exec-owner-summon-sticker',
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: 'conv-summon-sticker',
+                text: json_encode([
+                    'should_reply'   => false,
+                    'silence_reason' => 'Khách chỉ gửi sticker',
+                    'reply_text'     => 'Dạ em chốt đơn combo 500 tem 6x6cm giá 350.000đ cho anh duyệt ạ.',
+                    'summary'        => 'Chủ shop @tag chốt đơn 500 tem 6cm.',
+                    'stage_updates'  => [
+                        'collect_customer_info' => true,
+                        'consult_and_close'     => true,
+                        'after_sales_care'      => false,
+                    ],
+                    'next_actions'   => [
+                        ['title' => 'Lên đơn combo 500 tem 6x6cm', 'stage_key' => 'consult_and_close', 'category' => 'sales', 'priority' => 'high'],
+                    ],
+                ], JSON_UNESCAPED_UNICODE),
+                structuredData: [],
+                aiRunId: 'run-summon-sticker',
+            ));
+        });
+
+        $result = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+        $this->assertSame('auto_sent', $result['status']);
+
+        // 4. Sau khi AI đã trả lời, lệnh cũ được xem là đã xử lý (sticker kế tiếp không bị coi là đang chờ).
+        $this->assertFalse($config->hasPendingOwnerSummon($channel, $conversation->fresh()));
+
+        // 5. Các case biên: tin /ai off hoặc tin @tag quá hạn 10 phút đều trả false.
+        InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '@In Ấn Malibu Print kiểm tra giá giúp anh',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'delivery_status'       => MessageDeliveryStatus::Sent->value,
+            'sent_at'               => now()->subMinutes(15),
+        ]);
+        $this->assertFalse($config->hasPendingOwnerSummon($channel, $conversation->fresh()));
+
+        InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '@In Ấn Malibu Print báo giá giúp anh',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'delivery_status'       => MessageDeliveryStatus::Sent->value,
+            'sent_at'               => now()->subSeconds(20),
+        ]);
+        InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '/ai off',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'delivery_status'       => MessageDeliveryStatus::Sent->value,
+            'sent_at'               => now()->subSeconds(5),
+        ]);
+        $this->assertFalse($config->hasPendingOwnerSummon($channel, $conversation->fresh()));
+    }
 }

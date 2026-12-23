@@ -87,7 +87,7 @@ class OrderReportMetricProvider implements ReportMetricProviderContract
             ->count();
 
         $debtAggregate = Order::query()
-            ->where('status', '!=', OrderStatus::Cancelled->value)
+            ->whereNotIn('status', [OrderStatus::Draft->value, OrderStatus::Cancelled->value])
             ->whereIn('payment_status', $unpaidStatuses)
             ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(CASE WHEN total_amount > paid_amount THEN total_amount - paid_amount ELSE 0 END), 0) as debt_sum')
             ->first();
@@ -103,7 +103,7 @@ class OrderReportMetricProvider implements ReportMetricProviderContract
             ->all();
 
         $revenueAggregate = (clone $rangeQuery)
-            ->where('status', '!=', OrderStatus::Cancelled->value)
+            ->whereNotIn('status', [OrderStatus::Draft->value, OrderStatus::Cancelled->value])
             ->selectRaw('COUNT(*) as non_cancelled_cnt, COALESCE(SUM(total_amount), 0) as gross_sum, COALESCE(SUM(paid_amount), 0) as paid_sum')
             ->first();
 

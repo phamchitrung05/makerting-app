@@ -1,0 +1,289 @@
+<?php
+
+namespace Modules\Order\Services;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Order\Enums\OrderPaymentStatus;
+use Modules\Order\Enums\OrderSource;
+use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Models\Order;
+use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductVariant;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Service tạo/cập nhật đơn nháp từ hội thoại chat
+ * (`OrderChatDraftService`) dành cho AI Agent & luồng chốt đơn từ OmniInbox.
+ * =====================================================================
+ *
+ * Nguyên tắc an toàn (server-side single source of truth):
+ * - Chống tạo đơn trùng: mỗi `conversation_id` chỉ upsert 1 đơn nháp đang
+ *   mở (`source = ai_agent`, `status = draft`, `payment_status = unpaid`,
+ *   `paid_amount = 0` — chưa giữ chỗ tồn kho và chưa cộng doanh thu KPI).
+ * - Cấm AI sửa đơn đã được nhân viên duyệt sang `pending`/`processing`/`completed`/`cancelled`
+ *   hoặc đơn đã phát sinh thanh toán.
+ * - Khóa giá hoàn toàn từ DB: loại bỏ mọi `unit_price`, `service_unit_price`,
+ *   `discount_amount`, `status`, `payment_status`, `paid_amount` do LLM gửi lên
+ *   và ủy quyền lại 100% cho `OrderService` + `OrderItemSnapshotResolver`.
+ * - Xác thực tồn tại `product_id` / `product_variant_id` thật trong catalog
+ *   (chặn ID bịa đặt từ LLM).
+ * - Giải quyết khách CRM qua `ConversationCustomerResolverContract` (Tầng 0 Core).
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : `conversationId`, mảng dữ liệu items/note/shipping/customer fallback, `?int $userId`.
+ * - OUTPUT: Mảng tóm tắt `{action, order_id, order_code, status, source, customer_id, subtotal, service_fee, total_amount, items_count, order}`.
+ * =====================================================================
+ */
+class OrderChatDraftService
+{
+    public function __construct(
+        protected readonly OrderService $orderService,
+        protected readonly ?ConversationCustomerResolverContract $customerResolver = null,
+    ) {}
+
+    /**
+     * CHỨC NĂNG: Tạo mới hoặc cập nhật đơn nháp AI (`source = ai_agent`, `status = pending`) cho 1 hội thoại.
+     *
+     * INPUT: int $conversationId, array<string, mixed> $payload, ?int $userId.
+     * OUTPUT: array<string, mixed>.
+     * EXCEPTION: ValidationException nếu dữ liệu không hợp lệ hoặc đơn hiện tại đã khóa chỉnh sửa.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function upsertDraftFromChat(int $conversationId, array $payload, ?int $userId = null): array
+    {
+        if ($conversationId <= 0) {
+            throw ValidationException::withMessages([
+                'conversation_id' => ['Thiếu mã hội thoại hợp lệ để lên đơn nháp.'],
+            ]);
+        }
+
+        $sanitizedItems = $this->sanitizeAndValidateItems($payload['items'] ?? []);
+
+        return DB::transaction(function () use ($conversationId, $payload, $sanitizedItems, $userId): array {
+            $existing = Order::query()
+                ->where('conversation_id', $conversationId)
+                ->where('source', OrderSource::AiAgent->value)
+                ->lockForUpdate()
+                ->latest('id')
+                ->first();
+
+            $customerId = $this->resolveCustomerId($conversationId, $payload, $existing);
+
+            $note = $this->nullableTrim($payload['note'] ?? null);
+            $expectedDeliveryAt = $this->nullableTrim($payload['expected_delivery_at'] ?? null);
+            $shippingMethodId = ! empty($payload['shipping_method_id']) ? (int) $payload['shipping_method_id'] : null;
+
+            if ($existing !== null) {
+                $status = (string) $existing->status;
+                if ($status !== OrderStatus::Draft->value) {
+                    throw ValidationException::withMessages([
+                        'order' => ["Đơn #{$existing->order_code} đã chuyển sang trạng thái '{$status}', AI không thể chỉnh sửa. Vui lòng báo nhân viên cập nhật tay."],
+                    ]);
+                }
+
+                if (
+                    (string) $existing->payment_status !== OrderPaymentStatus::Unpaid->value
+                    || (float) $existing->paid_amount > 0
+                ) {
+                    throw ValidationException::withMessages([
+                        'order' => ["Đơn #{$existing->order_code} đã phát sinh thanh toán, AI không thể tự chỉnh sửa. Vui lòng báo nhân viên xử lý."],
+                    ]);
+                }
+
+                $updatePayload = [
+                    'items'           => $sanitizedItems,
+                    'status'          => OrderStatus::Draft->value,
+                    'payment_status'  => OrderPaymentStatus::Unpaid->value,
+                    'conversation_id' => $conversationId,
+                ];
+                if ($customerId !== null) {
+                    $updatePayload['customer_id'] = $customerId;
+                }
+                if (array_key_exists('note', $payload)) {
+                    $updatePayload['note'] = $note;
+                }
+                if (array_key_exists('expected_delivery_at', $payload)) {
+                    $updatePayload['expected_delivery_at'] = $expectedDeliveryAt;
+                }
+                if ($shippingMethodId !== null) {
+                    $updatePayload['shipping_method_id'] = $shippingMethodId;
+                }
+
+                $order = $this->orderService->update($existing, $updatePayload, $userId);
+                $action = 'updated';
+            } else {
+                $createPayload = [
+                    'conversation_id'      => $conversationId,
+                    'customer_id'          => $customerId,
+                    'source'               => OrderSource::AiAgent->value,
+                    'status'               => OrderStatus::Draft->value,
+                    'payment_status'       => OrderPaymentStatus::Unpaid->value,
+                    'items'                => $sanitizedItems,
+                    'note'                 => $note,
+                    'internal_note'        => "Đơn nháp tự động từ Trợ lý AI (hội thoại #{$conversationId}).",
+                    'expected_delivery_at' => $expectedDeliveryAt,
+                    'shipping_method_id'   => $shippingMethodId,
+                ];
+                // Fallback tên/SĐT/địa chỉ chỉ dùng khi chưa có customer_id.
+                if ($customerId === null) {
+                    $fallbackName = $this->nullableTrim($payload['customer_name'] ?? null);
+                    if ($fallbackName !== null) {
+                        $createPayload['customer_name'] = $fallbackName;
+                        $createPayload['customer_phone'] = $this->nullableTrim($payload['customer_phone'] ?? null);
+                        $createPayload['customer_address'] = $this->nullableTrim($payload['customer_address'] ?? null);
+                    }
+                }
+
+                $order = $this->orderService->create($createPayload, $userId);
+                $action = 'created';
+            }
+
+            return [
+                'action'       => $action,
+                'order_id'     => (int) $order->id,
+                'order_code'   => (string) $order->order_code,
+                'status'       => (string) $order->status,
+                'source'       => (string) $order->source,
+                'customer_id'  => $order->customer_id ? (int) $order->customer_id : null,
+                'subtotal'     => (float) $order->subtotal,
+                'service_fee'  => (float) $order->service_fee,
+                'total_amount' => (float) $order->total_amount,
+                'items_count'  => $order->items->count(),
+                'order'        => $order,
+            ];
+        });
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc bỏ trường tiền/trạng thái do LLM gửi và xác thực sự tồn tại thật của sản phẩm/biến thể.
+     *
+     * @param  mixed  $rawItems
+     * @return list<array<string, mixed>>
+     */
+    protected function sanitizeAndValidateItems(mixed $rawItems): array
+    {
+        if (! is_array($rawItems) || $rawItems === []) {
+            throw ValidationException::withMessages([
+                'items' => ['Danh sách sản phẩm lên đơn không được để trống.'],
+            ]);
+        }
+
+        $catalogLoaded = class_exists(Product::class) && class_exists(ProductVariant::class);
+        $clean = [];
+
+        foreach (array_values($rawItems) as $index => $row) {
+            if (! is_array($row)) {
+                throw ValidationException::withMessages([
+                    "items.{$index}" => ['Dòng sản phẩm không đúng định dạng.'],
+                ]);
+            }
+
+            $productId = ! empty($row['product_id']) ? (int) $row['product_id'] : null;
+            $variantId = ! empty($row['product_variant_id']) ? (int) $row['product_variant_id'] : null;
+            $quantity = isset($row['quantity']) ? (int) $row['quantity'] : 0;
+
+            if ($quantity <= 0) {
+                throw ValidationException::withMessages([
+                    "items.{$index}.quantity" => ['Số lượng phải lớn hơn 0.'],
+                ]);
+            }
+
+            if ($productId === null && $variantId === null) {
+                throw ValidationException::withMessages([
+                    "items.{$index}" => ['Mỗi dòng hàng AI tạo bắt buộc phải có product_id hoặc product_variant_id thật từ danh mục.'],
+                ]);
+            }
+
+            if ($catalogLoaded) {
+                if ($variantId !== null) {
+                    $variant = ProductVariant::query()->find($variantId);
+                    if ($variant === null || ! $variant->is_active) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_variant_id" => ["Không tìm thấy biến thể đang mở bán #{$variantId}."],
+                        ]);
+                    }
+                    if ($productId !== null && (int) $variant->product_id !== $productId) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_variant_id" => ["Biến thể #{$variantId} không thuộc sản phẩm #{$productId}."],
+                        ]);
+                    }
+                    $productId = (int) $variant->product_id;
+                }
+
+                if ($productId !== null) {
+                    $product = Product::query()->find($productId);
+                    if ($product === null || $product->status !== 'active') {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_id" => ["Không tìm thấy sản phẩm đang mở bán #{$productId}."],
+                        ]);
+                    }
+                }
+            }
+
+            // Cố ý KHÔNG truyền `unit_price` / `service_unit_price` để OrderItemSnapshotResolver khóa giá từ DB.
+            $item = [
+                'product_id'         => $productId,
+                'product_variant_id' => $variantId,
+                'quantity'           => $quantity,
+            ];
+
+            if (! empty($row['product_service_id'])) {
+                $item['product_service_id'] = (int) $row['product_service_id'];
+            }
+            if (($note = $this->nullableTrim($row['note'] ?? null)) !== null) {
+                $item['note'] = $note;
+            }
+            if (($specNote = $this->nullableTrim($row['specifications_note'] ?? null)) !== null) {
+                $item['specifications_note'] = $specNote;
+            }
+
+            $clean[] = $item;
+        }
+
+        return $clean;
+    }
+
+    /**
+     * CHỨC NĂNG: Giải quyết `customer_id` qua `ConversationCustomerResolverContract` (không phụ thuộc cứng `OmniInbox`).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function resolveCustomerId(int $conversationId, array $payload, ?Order $existing): ?int
+    {
+        if (! empty($existing?->customer_id)) {
+            return (int) $existing->customer_id;
+        }
+
+        $resolver = $this->customerResolver ?? (
+            interface_exists(ConversationCustomerResolverContract::class) && app()->bound(ConversationCustomerResolverContract::class)
+                ? app(ConversationCustomerResolverContract::class)
+                : null
+        );
+
+        if ($resolver === null) {
+            return null;
+        }
+
+        return $resolver->resolveOrCreateCustomerIdForConversation(
+            conversationId: $conversationId,
+            fallbackName: $this->nullableTrim($payload['customer_name'] ?? null),
+            fallbackPhone: $this->nullableTrim($payload['customer_phone'] ?? null),
+            fallbackAddress: $this->nullableTrim($payload['customer_address'] ?? null),
+        );
+    }
+
+    protected function nullableTrim(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $trimmed = trim((string) $value);
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+}

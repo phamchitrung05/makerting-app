@@ -31,6 +31,7 @@ const PRODUCTION_STEPS = [
   { key: 'completed', label: 'Hoàn thành' },
 ]
 
+const isDraft = computed(() => props.order?.status === 'draft')
 const isCompleted = computed(() => props.order?.status === 'completed')
 const isCancelled = computed(() => props.order?.status === 'cancelled')
 const isConsignment = computed(() => props.order?.order_type === 'consignment')
@@ -72,7 +73,14 @@ const currentStepIndex = computed(() => {
       </div>
 
       <OrderStatusChip
-        v-if="isCancelled"
+        v-if="isDraft"
+        color="secondary"
+        size="small"
+        icon="tabler-file-pencil"
+        label="Đơn nháp"
+      />
+      <OrderStatusChip
+        v-else-if="isCancelled"
         color="error"
         muted
         size="small"

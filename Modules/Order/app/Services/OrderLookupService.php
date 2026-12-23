@@ -47,20 +47,22 @@ class OrderLookupService
      */
     public function statusCounts(): array
     {
+        $draft = OrderStatus::Draft->value;
         $completed = OrderStatus::Completed->value;
         $cancelled = OrderStatus::Cancelled->value;
 
         $row = Order::query()
             ->selectRaw('COUNT(*) as total_all')
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as draft_count', [$draft])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_count', [OrderStatus::Pending->value])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as processing_count', [OrderStatus::Processing->value])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as completed_count', [$completed])
             ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled_count', [$cancelled])
             ->selectRaw(
-                'SUM(CASE WHEN is_urgent = 1 AND status NOT IN (?, ?) THEN 1 ELSE 0 END) as urgent_count',
-                [$completed, $cancelled],
+                'SUM(CASE WHEN is_urgent = 1 AND status NOT IN (?, ?, ?) THEN 1 ELSE 0 END) as urgent_count',
+                [$draft, $completed, $cancelled],
             )
-            ->selectRaw('COALESCE(SUM(CASE WHEN status != ? THEN total_amount ELSE 0 END), 0) as total_revenue', [$cancelled])
+            ->selectRaw('COALESCE(SUM(CASE WHEN status NOT IN (?, ?) THEN total_amount ELSE 0 END), 0) as total_revenue', [$draft, $cancelled])
             ->first();
 
         $completedUndelivered = $this->countCompletedUndelivered();
@@ -68,6 +70,7 @@ class OrderLookupService
 
         return [
             'all'                     => (int) ($row->total_all ?? 0),
+            'draft'                   => (int) ($row->draft_count ?? 0),
             'pending'                 => (int) ($row->pending_count ?? 0),
             'processing'              => (int) ($row->processing_count ?? 0),
             'completed'               => (int) ($row->completed_count ?? 0),

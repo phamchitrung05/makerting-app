@@ -92,11 +92,14 @@ class SalesConsultantPreset implements AgentPresetContract
                 UpdateContactInfoTool::KEY,
                 ReplyQuoteTool::KEY,
                 'media.generate_image',
+                'order.render_quote_image',
+                'order.upsert_draft_from_chat',
             ],
             'enabled_skills_json' => [
                 SalesConsultationSkill::CODE,
                 VietnameseVoiceCraftSkill::CODE,
                 'product.catalog_lookup',
+                'order.chat_draft_and_quote',
             ],
             'allowed_knowledge_domains_json' => [
                 'chung_toan_shop',

@@ -212,17 +212,19 @@ class OrderQuoteImageService
         bool $forceRefresh = false,
     ): array {
         $cachePayload = [
-            'document_title' => $document['document_title'] ?? '',
-            'code'           => $document['code'] ?? '',
-            'customer'       => $document['customer'] ?? [],
-            'payment_status' => $document['payment_status'] ?? '',
-            'note'           => $document['note'] ?? '',
-            'items'          => $document['items'] ?? [],
-            'subtotal'       => $document['subtotal'] ?? 0,
-            'discount'       => $document['discount'] ?? 0,
-            'shipping_fee'   => $document['shipping_fee'] ?? 0,
-            'total'          => $document['total'] ?? 0,
-            'source_stamp'   => $extraMeta['source_updated_at'] ?? '',
+            'document_title'        => $document['document_title'] ?? '',
+            'code'                  => $document['code'] ?? '',
+            'secondary_date'        => $document['secondary_date'] ?? '',
+            'shipping_method_label' => $document['shipping_method_label'] ?? '',
+            'customer'              => $document['customer'] ?? [],
+            'payment_status'        => $document['payment_status'] ?? '',
+            'note'                  => $document['note'] ?? '',
+            'items'                 => $document['items'] ?? [],
+            'subtotal'              => $document['subtotal'] ?? 0,
+            'discount'              => $document['discount'] ?? 0,
+            'shipping_fee'          => $document['shipping_fee'] ?? 0,
+            'total'                 => $document['total'] ?? 0,
+            'source_stamp'          => $extraMeta['source_updated_at'] ?? '',
         ];
         $cacheKey = sha1((string) json_encode($cachePayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 

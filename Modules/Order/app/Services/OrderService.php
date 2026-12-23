@@ -252,7 +252,7 @@ class OrderService
             if ($inventoryReservation !== null) {
                 if ($status === OrderStatus::Completed->value) {
                     $inventoryReservation->completeReservation((int) $order->id, $userId);
-                } elseif ($status !== OrderStatus::Cancelled->value) {
+                } elseif ($status !== OrderStatus::Cancelled->value && $status !== OrderStatus::Draft->value) {
                     $inventoryReservation->syncReservation((int) $order->id, $userId);
                 }
             }
@@ -371,11 +371,15 @@ class OrderService
 
             $inventoryReservation = $this->syncService->resolveInventoryReservation();
             if ($inventoryReservation !== null) {
-                if ($nextStatus === OrderStatus::Cancelled->value) {
+                if ($nextStatus === OrderStatus::Cancelled->value || $nextStatus === OrderStatus::Draft->value) {
                     $inventoryReservation->releaseReservation((int) $locked->id, $userId);
                 } elseif ($nextStatus === OrderStatus::Completed->value && $previousStatus !== OrderStatus::Completed->value) {
                     $inventoryReservation->completeReservation((int) $locked->id, $userId);
-                } elseif ($nextStatus !== OrderStatus::Completed->value && $items !== null && ! $isStockLocked) {
+                } elseif (
+                    $nextStatus !== OrderStatus::Completed->value
+                    && ($items !== null || $previousStatus === OrderStatus::Draft->value)
+                    && ! $isStockLocked
+                ) {
                     $inventoryReservation->syncReservation((int) $locked->id, $userId);
                 }
             }

@@ -3,6 +3,9 @@
 namespace Modules\OmniInbox\Services\Config;
 
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
@@ -180,5 +183,92 @@ class ChannelGroupPolicyResolver
         }
 
         return false;
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm tin nhắn `@tag` gọi bot gần nhất của Chủ shop chưa được AI phản hồi
+     * (tránh bị sticker hoặc tin nhắn ngắn của khách chen vào ngay sau làm mất lệnh triệu hồi).
+     *
+     * INPUT: channel, conversation, collection tin nhắn (tùy chọn), personaName, maxAgeMinutes, mốc giờ `at`.
+     * OUTPUT: ?InboxMessage (null nếu không có lệnh triệu hồi nào đang chờ).
+     *
+     * @param  Collection<int, InboxMessage>|null  $messages
+     */
+    public function findPendingOwnerSummon(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        ?Collection $messages = null,
+        ?string $personaName = null,
+        int $maxAgeMinutes = 10,
+        ?CarbonInterface $at = null,
+    ): ?InboxMessage {
+        if ($conversation->thread_type !== 'group' || $channel->setting('group_enabled') === false) {
+            return null;
+        }
+
+        $window = $messages ?? $conversation->messages()
+            ->reorder('id', 'desc')
+            ->limit(20)
+            ->get()
+            ->reverse()
+            ->values();
+
+        if ($window->isEmpty()) {
+            return null;
+        }
+
+        $cutoff = ($at ?? now())->copy()->subMinutes(max(1, $maxAgeMinutes));
+
+        foreach ($window->reverse() as $msg) {
+            if (! $msg instanceof InboxMessage) {
+                continue;
+            }
+
+            // Đã có phản hồi tự động của AI mới hơn → lệnh cũ đã được xử lý.
+            if (
+                $msg->direction === MessageDirection::Outbound->value
+                && $msg->sender_type === MessageSenderType::AiAuto->value
+            ) {
+                return null;
+            }
+
+            $payload = is_array($msg->platform_payload_json) ? $msg->platform_payload_json : [];
+            $senderRole = is_string($payload['sender_role'] ?? null) ? $payload['sender_role'] : null;
+            if ($senderRole !== 'owner') {
+                continue;
+            }
+
+            $msgTime = $msg->sent_at ?? $msg->created_at;
+            if ($msgTime !== null && $msgTime->lt($cutoff)) {
+                return null;
+            }
+
+            $cmdText = mb_strtolower(trim((string) ($msg->content ?? '')), 'UTF-8');
+            if ($cmdText === '/ai off') {
+                return null;
+            }
+
+            if ($this->messageMentionsBot($channel, $msg, $personaName)) {
+                return $msg;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra nhanh có tin nhắn `@tag` gọi bot nào của Chủ shop đang chờ phản hồi không.
+     *
+     * @param  Collection<int, InboxMessage>|null  $messages
+     */
+    public function hasPendingOwnerSummon(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        ?Collection $messages = null,
+        ?string $personaName = null,
+        int $maxAgeMinutes = 10,
+        ?CarbonInterface $at = null,
+    ): bool {
+        return $this->findPendingOwnerSummon($channel, $conversation, $messages, $personaName, $maxAgeMinutes, $at) !== null;
     }
 }

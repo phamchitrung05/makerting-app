@@ -73,6 +73,9 @@ class ScheduleInboundAiDebounce
 
         $isGroup = $conversation->thread_type === 'group';
         $channelAllowsReply = $this->config->shouldGroupAiReply($channel, $conversation, $event->message);
+        if (! $channelAllowsReply && $isGroup && $this->config->hasPendingOwnerSummon($channel, $conversation)) {
+            $channelAllowsReply = true;
+        }
 
         // Phương án A: ngay cả khi đang ở `human_takeover`, tạm dừng AI (`ai_paused_until`),
         // hoặc Nhóm đang tắt trả lời / chờ @mention / ngoài khung giờ, vẫn chạy ngầm `analysisOnly: true`

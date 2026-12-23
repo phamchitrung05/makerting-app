@@ -7,7 +7,8 @@ namespace Modules\Order\Enums;
  * CHỨC NĂNG FILE: Enum trạng thái vòng đời đơn hàng trong module Order.
  * =====================================================================
  *
- * Gồm 4 trạng thái chính:
+ * Gồm 5 trạng thái chính:
+ * - `draft`      : Đơn nháp (chưa chốt/chưa giữ chỗ tồn kho, dùng cho AI lên đơn nháp chờ duyệt).
  * - `pending`    : Đơn mới.
  * - `processing` : Đang xử lý.
  * - `completed`  : Hoàn thành.
@@ -16,6 +17,7 @@ namespace Modules\Order\Enums;
  */
 enum OrderStatus: string
 {
+    case Draft = 'draft';
     case Pending = 'pending';
     case Processing = 'processing';
     case Completed = 'completed';
@@ -28,10 +30,11 @@ enum OrderStatus: string
     public static function normalize(?string $value): self
     {
         return match ((string) $value) {
+            'draft'                                               => self::Draft,
             'processing', 'confirmed', 'in_production', 'shipping' => self::Processing,
-            'completed' => self::Completed,
-            'cancelled' => self::Cancelled,
-            default     => self::Pending,
+            'completed'                                           => self::Completed,
+            'cancelled'                                           => self::Cancelled,
+            default                                               => self::Pending,
         };
     }
 
@@ -42,6 +45,7 @@ enum OrderStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::Draft      => 'Đơn nháp',
             self::Pending    => 'Đơn mới',
             self::Processing => 'Đang xử lý',
             self::Completed  => 'Hoàn thành',
@@ -56,6 +60,7 @@ enum OrderStatus: string
     public function color(): string
     {
         return match ($this) {
+            self::Draft      => 'secondary',
             self::Pending    => 'warning',
             self::Processing => 'info',
             self::Completed  => 'success',
@@ -70,6 +75,7 @@ enum OrderStatus: string
     public function icon(): string
     {
         return match ($this) {
+            self::Draft      => 'tabler-file-pencil',
             self::Pending    => 'tabler-clock',
             self::Processing => 'tabler-settings',
             self::Completed  => 'tabler-circle-check',
