@@ -214,6 +214,9 @@ class OrderService
 
             $status = (string) ($data['status'] ?? OrderStatus::Pending->value);
             $paymentStatus = (string) ($data['payment_status'] ?? OrderPaymentStatus::Unpaid->value);
+            if ($status === OrderStatus::Completed->value && $total <= 0.0 && $paymentStatus !== OrderPaymentStatus::Refunded->value) {
+                $paymentStatus = OrderPaymentStatus::Paid->value;
+            }
             $orderType = (string) ($data['order_type'] ?? OrderType::OneTime->value);
 
             $attributes = array_merge(
@@ -343,6 +346,10 @@ class OrderService
             $discount = array_key_exists('discount_amount', $data) ? max(0, (float) ($data['discount_amount'] ?? 0)) : (float) $locked->discount_amount;
             $shipping = array_key_exists('shipping_fee', $data) ? max(0, (float) ($data['shipping_fee'] ?? 0)) : (float) $locked->shipping_fee;
             $total = max(0, $subtotal + $serviceFee - $discount + $shipping);
+            if ($nextStatus === OrderStatus::Completed->value && $total <= 0.0 && $nextPaymentStatus !== OrderPaymentStatus::Refunded->value) {
+                $nextPaymentStatus = OrderPaymentStatus::Paid->value;
+                $data['payment_status'] = OrderPaymentStatus::Paid->value;
+            }
 
             $attributes = array_merge(
                 [

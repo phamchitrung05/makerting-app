@@ -121,4 +121,37 @@ class OrderMetricCountsTest extends TestCase
         $unpaidCodes = collect($unpaidRes->json('data.items'))->pluck('order_code')->sort()->values()->all();
         $this->assertSame(['ORD-M-004', 'ORD-M-005'], $unpaidCodes);
     }
+
+    public function test_zero_amount_order_automatically_marks_paid_when_completed(): void
+    {
+        $service = app(\Modules\Order\Services\OrderService::class);
+
+        // 1. Tạo trực tiếp đơn 0đ ở trạng thái completed -> tự động paid.
+        $createdCompleted = $service->create([
+            'order_code' => 'ORD-ZERO-001',
+            'status'     => OrderStatus::Completed->value,
+            'items'      => [
+                ['product_name' => 'In lại tem', 'quantity' => 10, 'unit_price' => 0],
+            ],
+        ]);
+        $this->assertSame(0.0, (float) $createdCompleted->total_amount);
+        $this->assertSame(OrderPaymentStatus::Paid->value, $createdCompleted->payment_status);
+
+        // 2. Tạo đơn 0đ pending -> chuyển sang completed -> tự động paid và không lọt KPI chưa thanh toán.
+        $pendingZero = $service->create([
+            'order_code' => 'ORD-ZERO-002',
+            'status'     => OrderStatus::Pending->value,
+            'items'      => [
+                ['product_name' => 'In bù decal', 'quantity' => 5, 'unit_price' => 0],
+            ],
+        ]);
+        $this->assertSame(OrderPaymentStatus::Unpaid->value, $pendingZero->payment_status);
+
+        $completedZero = $service->updateStatus($pendingZero, ['status' => OrderStatus::Completed->value]);
+        $this->assertSame(OrderPaymentStatus::Paid->value, $completedZero->payment_status);
+
+        $counts = app(\Modules\Order\Services\OrderLookupService::class)->statusCounts();
+        $this->assertSame(0, $counts['completed_unpaid']);
+        $this->assertSame(0.0, (float) $counts['completed_unpaid_amount']);
+    }
 }
