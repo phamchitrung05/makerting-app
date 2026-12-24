@@ -216,10 +216,23 @@ class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContra
             ]);
         }
 
-        $freshConversation = DB::transaction(static function () use ($contact, $updates, $conversation): InboxConversation {
+        $crmSyncedFields = [];
+        $freshConversation = DB::transaction(static function () use ($contact, $updates, $conversation, &$crmSyncedFields): InboxConversation {
             $contact->update($updates);
 
-            if (array_key_exists('phone', $updates) && $contact->customer_id === null) {
+            $crmCandidateFields = array_values(array_intersect(array_keys($updates), ['phone', 'address']));
+            if ($contact->customer_id !== null && $crmCandidateFields !== []) {
+                // Chỉ tự động đẩy SĐT & địa chỉ mới sang bảng `customers` cho khách đã đồng bộ/liên kết CRM.
+                $contact->load('customer');
+                if ($contact->customer !== null) {
+                    $syncResult = app(InboxCustomerLinkService::class)->pushContactFields(
+                        $contact,
+                        $crmCandidateFields,
+                        overwrite: true,
+                    );
+                    $crmSyncedFields = $syncResult['updated_fields'];
+                }
+            } elseif (array_key_exists('phone', $updates) && $contact->customer_id === null) {
                 app(InboxCustomerLinkService::class)->autoLinkIfUnique($contact, $conversation);
             }
 
@@ -231,11 +244,12 @@ class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContra
         $freshContact = $freshConversation->contact ?? $contact->fresh() ?? $contact;
 
         return $this->encodeJson([
-            'ok'              => true,
-            'conversation_id' => $freshConversation->id,
-            'contact_id'      => $freshContact->id,
-            'updated_fields'  => array_keys($updates),
-            'contact'         => $this->serializeContact($freshContact),
+            'ok'                => true,
+            'conversation_id'   => $freshConversation->id,
+            'contact_id'        => $freshContact->id,
+            'updated_fields'    => array_keys($updates),
+            'crm_synced_fields' => $crmSyncedFields,
+            'contact'           => $this->serializeContact($freshContact),
         ]);
     }
 

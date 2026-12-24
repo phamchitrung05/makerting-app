@@ -21,6 +21,9 @@ import CoreBulkConfirmDialog from './dialogs/CoreBulkConfirmDialog.vue'
 const props = defineProps({
   search: { type: String, default: '' },
   searchPlaceholder: { type: String, default: 'Tìm kiếm' },
+  searchMinWidth: { type: String, default: '220px' },
+  searchMaxWidth: { type: String, default: '300px' },
+  searchDensity: { type: String, default: 'compact' },
   filters: { type: Object, default: () => ({}) },
   filterSchemas: { type: Array, default: () => [] },
   activeFilterCount: { type: Number, default: 0 },
@@ -241,8 +244,12 @@ function handleBulkConfirm(payload) {
         :placeholder="searchPlaceholder"
         prepend-inner-icon="tabler-search"
         clearable
-        density="compact"
-        style="max-inline-size: 300px; min-inline-size: 220px;"
+        :density="searchDensity"
+        :style="{
+          flex: '1 1 auto',
+          minInlineSize: searchMinWidth,
+          maxInlineSize: searchMaxWidth,
+        }"
         @update:model-value="val => emit('update:search', val ?? '')"
       />
 

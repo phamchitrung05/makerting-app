@@ -61,6 +61,7 @@ class OrderSyncService
         ) {
             $newCustomer = Customer::query()->create([
                 'name'       => trim((string) ($data['customer_name'] ?? '')),
+                'brand_name' => $this->nullableTrim($data['customer_brand_name'] ?? null),
                 'phone'      => trim((string) ($data['customer_phone'] ?? '')),
                 'address'    => $this->nullableTrim($data['customer_address'] ?? null),
                 'note'       => $this->nullableTrim($data['customer_note'] ?? null),

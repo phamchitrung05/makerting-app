@@ -4,6 +4,9 @@ namespace Modules\Order\Services;
 
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
+use Modules\Order\Contracts\InventoryOrderReservationContract;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Models\Order;
 
@@ -41,10 +44,14 @@ class OrderCustomerSummaryService implements CustomerOrderSummaryContract
      */
     public function applyListMetrics(Builder $query): void
     {
-        $query->withCount('orders')
-            ->withSum(['orders as total_spent' => static function ($q): void {
-                $q->whereNotIn('status', [OrderStatus::Draft->value, OrderStatus::Cancelled->value]);
-            }], 'total_amount');
+        $query->withCount([
+            'orders',
+            'orders as active_orders_count' => function (Builder $q): void {
+                $this->applyActiveOrderConstraint($q);
+            },
+        ])->withSum(['orders as total_spent' => static function ($q): void {
+            $q->whereNotIn('status', [OrderStatus::Draft->value, OrderStatus::Cancelled->value]);
+        }], 'total_amount');
     }
 
     /**
@@ -65,8 +72,9 @@ class OrderCustomerSummaryService implements CustomerOrderSummaryContract
             ->first();
 
         return [
-            'orders_count' => (int) ($row?->orders_count ?? 0),
-            'total_spent'  => round((float) ($row?->total_spent ?? 0), 2),
+            'orders_count'        => (int) ($row?->orders_count ?? 0),
+            'active_orders_count' => $this->countActiveOrders($customerId),
+            'total_spent'         => round((float) ($row?->total_spent ?? 0), 2),
         ];
     }
 
@@ -174,5 +182,95 @@ class OrderCustomerSummaryService implements CustomerOrderSummaryContract
             ->withTrashed()
             ->where('customer_id', $customerId)
             ->exists();
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra khách hàng còn đơn đang hoạt động hay không.
+     * =====================================================================
+     *
+     * Đơn được coi là ĐÃ KẾT THÚC (không chặn xóa) khi:
+     * - `status = cancelled`, HOẶC
+     * - `status = completed` VÀ (nếu module Shipping đang bind) trạng thái giao hàng là `delivered`.
+     * =====================================================================
+     */
+    public function hasActiveOrders(int $customerId): bool
+    {
+        $query = Order::query()->where('customer_id', $customerId);
+        $this->applyActiveOrderConstraint($query);
+
+        return $query->exists();
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    public function orderIdsForCustomer(int $customerId): array
+    {
+        return Order::query()
+            ->withTrashed()
+            ->where('customer_id', $customerId)
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+    }
+
+    public function purgeOrdersForCustomer(int $customerId, ?int $userId = null): int
+    {
+        $orders = Order::query()
+            ->where('customer_id', $customerId)
+            ->get(['id']);
+
+        $reservation = (interface_exists(InventoryOrderReservationContract::class) && app()->bound(InventoryOrderReservationContract::class))
+            ? app(InventoryOrderReservationContract::class)
+            : null;
+
+        foreach ($orders as $order) {
+            if ($reservation !== null) {
+                $reservation->releaseReservation((int) $order->id, $userId);
+            }
+            $order->delete();
+        }
+
+        return $orders->count();
+    }
+
+    /**
+     * Đếm số đơn đang hoạt động của 1 khách hàng.
+     */
+    private function countActiveOrders(int $customerId): int
+    {
+        $query = Order::query()->where('customer_id', $customerId);
+        $this->applyActiveOrderConstraint($query);
+
+        return (int) $query->count();
+    }
+
+    /**
+     * Áp điều kiện lọc đơn hàng đang hoạt động (chưa hủy, hoặc chưa hoàn thành + đã giao).
+     */
+    private function applyActiveOrderConstraint(Builder $query): void
+    {
+        $completed = OrderStatus::Completed->value;
+        $cancelled = OrderStatus::Cancelled->value;
+
+        $query->where('orders.status', '!=', $cancelled)
+            ->where(static function (Builder $sub) use ($completed): void {
+                $sub->where('orders.status', '!=', $completed);
+
+                if (interface_exists(OrderDeliveryWorkflowContract::class) && app()->bound(OrderDeliveryWorkflowContract::class)) {
+                    /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
+                    $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
+                    $deliveredIds = Order::query()
+                        ->select('orders.id')
+                        ->where('orders.status', $completed);
+                    $deliveryWorkflow->applyDeliveryStatusFilter($deliveredIds, OrderDeliveryStatus::Delivered->value);
+
+                    $sub->orWhere(static function (Builder $notDelivered) use ($completed, $deliveredIds): void {
+                        $notDelivered->where('orders.status', $completed)
+                            ->whereNotIn('orders.id', $deliveredIds);
+                    });
+                }
+            });
     }
 }

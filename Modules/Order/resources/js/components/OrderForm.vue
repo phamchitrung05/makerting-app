@@ -87,6 +87,7 @@ function hydrateFromInitial(data) {
   form.create_customer = false
   form.conversation_id = data.conversation_id ?? null
   form.customer_name = data.customer_name || ''
+  form.customer_brand_name = data.customer?.brand_name || ''
   form.customer_phone = data.customer_phone || ''
   form.customer_address = data.customer_address || ''
   form.customer_note = ''
@@ -232,6 +233,7 @@ function buildPayload() {
 
   if (!hasSelectedCustomer) {
     payload.customer_name = String(form.customer_name || '').trim()
+    payload.customer_brand_name = String(form.customer_brand_name || '').trim() || null
     payload.customer_phone = String(form.customer_phone || '').trim() || null
     payload.customer_address = String(form.customer_address || '').trim() || null
     payload.customer_note = String(form.customer_note || '').trim() || null

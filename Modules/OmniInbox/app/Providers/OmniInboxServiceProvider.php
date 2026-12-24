@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Customer\Contracts\CustomerInboxLinkContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
 use Modules\OmniInbox\Ai\Rules\BossDirectiveRule;
@@ -26,6 +27,7 @@ use Modules\OmniInbox\Register\RegisterCore;
 use Modules\OmniInbox\Register\RegisterMedia;
 use Modules\OmniInbox\Register\RegisterTaskCenter;
 use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\OmniInbox\Services\CustomerInboxLinkService;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
 use Modules\OmniInbox\Services\InboxConversationCustomerResolver;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
@@ -109,6 +111,9 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         $this->app->singleton(ChannelTokenService::class);
         $this->app->singleton(InboundMessageIngestService::class);
         $this->app->singleton(ConversationCustomerResolverContract::class, InboxConversationCustomerResolver::class);
+        if (interface_exists(CustomerInboxLinkContract::class)) {
+            $this->app->singleton(CustomerInboxLinkContract::class, CustomerInboxLinkService::class);
+        }
 
         $this->app->singleton(AgentRuleAssembler::class, function ($app): AgentRuleAssembler {
             return new AgentRuleAssembler([

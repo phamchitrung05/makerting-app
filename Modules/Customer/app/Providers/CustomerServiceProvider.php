@@ -6,6 +6,7 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Register\RegisterAiStudio;
 use Modules\Customer\Register\RegisterCore;
 use Modules\Customer\Register\RegisterMedia;
+use Modules\Customer\Services\CustomerDeletionRegistry;
 use Modules\Customer\Services\CustomerService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -79,6 +80,7 @@ class CustomerServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->app->singleton(CustomerDeletionRegistry::class);
         $this->app->singleton(CustomerService::class);
     }
 

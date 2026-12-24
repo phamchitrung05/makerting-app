@@ -224,4 +224,59 @@ class OmniInboxCustomerLinkTest extends TestCase
             ->assertSuccessful();
         $this->assertSame($customer->id, $conv->contact->fresh()->customer_id);
     }
+
+    public function test_ai_update_contact_info_auto_syncs_phone_and_address_only_for_linked_customer(): void
+    {
+        $linkedCustomer = Customer::query()->create([
+            'name'      => 'Khách Đã Đồng Bộ',
+            'phone'     => '0901111222',
+            'address'   => 'Địa chỉ cũ',
+            'is_active' => true,
+        ]);
+
+        $linkedConv = $this->makeConversation([
+            'phone'                => '0901111222',
+            'address'              => 'Địa chỉ cũ',
+            'customer_id'          => $linkedCustomer->id,
+            'customer_linked_at'   => now(),
+            'customer_link_source' => InboxCustomerLinkService::SOURCE_MANUAL,
+        ]);
+
+        $unlinkedConv = $this->makeConversation([
+            'phone'   => '0903333444',
+            'address' => 'Địa chỉ chat cũ',
+        ]);
+
+        $tool = new \Modules\OmniInbox\Ai\Tools\UpdateContactInfoTool();
+
+        // 1. Khách ĐÃ đồng bộ -> tự đẩy cả phone & address mới sang bảng `customers`.
+        $linkedRes = json_decode($tool->execute([
+            'phone'   => '0988 777 666',
+            'address' => '93 Lê Văn Thủ, Quy Nhơn',
+        ], new \Modules\AiAgentStudio\DTOs\AgentExecutionContext(variables: [
+            'inbox_conversation_id' => $linkedConv->id,
+        ])), true);
+
+        $this->assertTrue($linkedRes['ok']);
+        $this->assertSame(['phone', 'address'], $linkedRes['crm_synced_fields']);
+        $this->assertSame('0988777666', $linkedCustomer->fresh()->phone);
+        $this->assertSame('93 Lê Văn Thủ, Quy Nhơn', $linkedCustomer->fresh()->address);
+        $this->assertSame('0988777666', $linkedConv->contact->fresh()->phone);
+
+        // 2. Khách CHƯA đồng bộ -> chỉ cập nhật `inbox_contacts`, KHÔNG tạo mới/ghi đè `customers`.
+        $customerCountBefore = Customer::query()->count();
+        $unlinkedRes = json_decode($tool->execute([
+            'phone'   => '0977 666 555',
+            'address' => 'Địa chỉ chat mới',
+        ], new \Modules\AiAgentStudio\DTOs\AgentExecutionContext(variables: [
+            'inbox_conversation_id' => $unlinkedConv->id,
+        ])), true);
+
+        $this->assertTrue($unlinkedRes['ok']);
+        $this->assertSame([], $unlinkedRes['crm_synced_fields']);
+        $this->assertSame('0977666555', $unlinkedConv->contact->fresh()->phone);
+        $this->assertSame('Địa chỉ chat mới', $unlinkedConv->contact->fresh()->address);
+        $this->assertNull($unlinkedConv->contact->fresh()->customer_id);
+        $this->assertSame($customerCountBefore, Customer::query()->count());
+    }
 }

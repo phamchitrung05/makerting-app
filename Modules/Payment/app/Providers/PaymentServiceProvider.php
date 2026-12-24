@@ -6,6 +6,8 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\PaymentReadContract;
 use Modules\Order\Contracts\OrderPaymentWorkflowContract;
 use Modules\Order\Contracts\PaymentLedgerGuardContract;
+use Modules\Customer\Services\CustomerDeletionRegistry;
+use Modules\Payment\Models\Payment;
 use Modules\Payment\Register\RegisterAiStudio;
 use Modules\Payment\Register\RegisterCore;
 use Modules\Payment\Register\RegisterMedia;
@@ -108,6 +110,28 @@ class PaymentServiceProvider extends ModuleServiceProvider
             /** @var ModuleRegistrarContract $registrar */
             $registrar = new $registrarClass();
             $registrar->register($this->app);
+        }
+
+        if (class_exists(CustomerDeletionRegistry::class) && $this->app->bound(CustomerDeletionRegistry::class)) {
+            $this->app->make(CustomerDeletionRegistry::class)->registerPurgeHandler(
+                'payment',
+                static function (int $customerId, array $orderIds): int {
+                    $payments = Payment::query()
+                        ->where(static function ($query) use ($customerId, $orderIds): void {
+                            $query->where('customer_id', $customerId);
+                            if ($orderIds !== []) {
+                                $query->orWhereIn('order_id', $orderIds);
+                            }
+                        })
+                        ->get(['id']);
+
+                    foreach ($payments as $payment) {
+                        $payment->delete();
+                    }
+
+                    return $payments->count();
+                },
+            );
         }
     }
 }

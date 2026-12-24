@@ -188,10 +188,11 @@ class OrderLookupService
         }
 
         return $query
-            ->get(['id', 'name', 'phone', 'address', 'note', 'is_active', 'last_order'])
+            ->get(['id', 'name', 'brand_name', 'phone', 'address', 'note', 'is_active', 'last_order'])
             ->map(static fn (Customer $c): array => [
                 'id'         => (int) $c->id,
                 'name'       => $c->name,
+                'brand_name' => $c->brand_name,
                 'phone'      => $c->phone,
                 'address'    => $c->address,
                 'note'       => $c->note,

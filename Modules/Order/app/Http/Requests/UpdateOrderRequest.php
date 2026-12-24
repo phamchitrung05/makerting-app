@@ -52,6 +52,7 @@ class UpdateOrderRequest extends FormRequest
             'create_customer'             => ['sometimes', 'boolean'],
             'conversation_id'             => ['sometimes', 'nullable', 'integer', 'min:1'],
             'customer_name'               => ['sometimes', 'required', 'string', 'max:191'],
+            'customer_brand_name'         => ['sometimes', 'nullable', 'string', 'max:191'],
             'customer_phone'              => [Rule::requiredIf($this->boolean('create_customer')), 'sometimes', 'nullable', 'string', 'max:30'],
             'customer_address'            => ['sometimes', 'nullable', 'string', 'max:5000'],
             'customer_note'               => ['sometimes', 'nullable', 'string', 'max:10000'],

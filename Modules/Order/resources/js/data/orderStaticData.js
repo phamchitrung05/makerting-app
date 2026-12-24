@@ -166,6 +166,7 @@ export function createDefaultOrderForm() {
     create_customer: false,
     conversation_id: null,
     customer_name: '',
+    customer_brand_name: '',
     customer_phone: '',
     customer_address: '',
     customer_note: '',

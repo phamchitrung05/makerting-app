@@ -18,7 +18,10 @@ use Illuminate\Database\Eloquent\Builder;
  * - summaryForCustomer(int $customerId): lấy `{ orders_count, total_spent }` cho 1 khách.
  * - recentOrdersForCustomer(int $customerId, int $limit): danh sách đơn gần nhất (API chi tiết).
  * - recentOrdersByCustomers(array $customerIds, int $limit): danh sách đơn theo lô (AI query_data).
- * - hasAnyOrders(int $customerId): kiểm tra khách đã từng có đơn hàng (chặn xóa).
+ * - hasAnyOrders(int $customerId): kiểm tra khách đã từng có đơn hàng.
+ * - hasActiveOrders(int $customerId): kiểm tra khách còn đơn đang hoạt động (chưa hủy hoặc chưa hoàn thành/đã giao).
+ * - orderIdsForCustomer(int $customerId): lấy toàn bộ ID đơn hàng (kể cả đã xóa mềm) để dọn dữ liệu phụ thuộc.
+ * - purgeOrdersForCustomer(int $customerId, ?int $userId = null): nhả giữ chỗ tồn kho và xóa mềm toàn bộ đơn hàng của khách.
  *
  * INPUT/OUTPUT CỦA INTERFACE (tổng thể):
  * - INPUT : Query Builder `Customer` hoặc ID khách hàng nguyên thủy.
@@ -82,4 +85,39 @@ interface CustomerOrderSummaryContract
      * =====================================================================
      */
     public function hasAnyOrders(int $customerId): bool;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Kiểm tra khách hàng còn đơn đang hoạt động (không phải đã hủy hoặc hoàn thành + đã giao).
+     * =====================================================================
+     *
+     * INPUT: int $customerId.
+     * OUTPUT: bool.
+     * =====================================================================
+     */
+    public function hasActiveOrders(int $customerId): bool;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy toàn bộ ID đơn hàng của khách (kể cả đã xóa mềm) để dọn dữ liệu liên kết.
+     * =====================================================================
+     *
+     * INPUT: int $customerId.
+     * OUTPUT: list<int>.
+     * =====================================================================
+     *
+     * @return array<int, int>
+     */
+    public function orderIdsForCustomer(int $customerId): array;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Nhả tồn kho giữ chỗ (nếu còn) và xóa mềm toàn bộ đơn hàng của khách.
+     * =====================================================================
+     *
+     * INPUT: int $customerId, ?int $userId.
+     * OUTPUT: int (số đơn đã xóa mềm).
+     * =====================================================================
+     */
+    public function purgeOrdersForCustomer(int $customerId, ?int $userId = null): int;
 }

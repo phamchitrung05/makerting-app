@@ -174,6 +174,7 @@ class OrderResource extends JsonResource
             'customer'             => $customer ? [
                 'id'         => (int) $customer->id,
                 'name'       => $customer->name,
+                'brand_name' => $customer->brand_name,
                 'phone'      => (string) ($customer->phone ?? ''),
                 'address'    => $customer->address,
                 'note'       => $customer->note,
@@ -181,6 +182,7 @@ class OrderResource extends JsonResource
                 'last_order' => $customer->last_order?->toIso8601String(),
             ] : null,
             'customer_name'        => $customer?->name,
+            'customer_brand_name'  => $customer?->brand_name,
             'customer_phone'       => $customer?->phone,
             'customer_address'     => $customer?->address,
             'status'               => $statusEnum->value,

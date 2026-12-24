@@ -423,12 +423,13 @@ class OrderApiTest extends TestCase
 
         $res = $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/admin/order/orders', [
-                'create_customer'  => true,
-                'customer_name'    => 'Trần Thị Mai',
-                'customer_phone'   => '0901234567',
-                'customer_address' => '123 Lê Lợi, TP. Quy Nhơn, Bình Định',
-                'customer_note'    => 'Khách ưu tiên giao sáng',
-                'items'            => [
+                'create_customer'     => true,
+                'customer_name'       => 'Trần Thị Mai',
+                'customer_brand_name' => 'Tiệm trà sữa Mai',
+                'customer_phone'      => '0901234567',
+                'customer_address'    => '123 Lê Lợi, TP. Quy Nhơn, Bình Định',
+                'customer_note'       => 'Khách ưu tiên giao sáng',
+                'items'               => [
                     ['product_name' => 'Hộp giấy', 'quantity' => 10, 'unit_price' => 5000],
                 ],
             ])
@@ -437,11 +438,12 @@ class OrderApiTest extends TestCase
         $customerId = (int) $res->json('data.customer_id');
         $this->assertGreaterThan(0, $customerId);
         $this->assertDatabaseHas('customers', [
-            'id'      => $customerId,
-            'name'    => 'Trần Thị Mai',
-            'phone'   => '0901234567',
-            'address' => '123 Lê Lợi, TP. Quy Nhơn, Bình Định',
-            'note'    => 'Khách ưu tiên giao sáng',
+            'id'         => $customerId,
+            'name'       => 'Trần Thị Mai',
+            'brand_name' => 'Tiệm trà sữa Mai',
+            'phone'      => '0901234567',
+            'address'    => '123 Lê Lợi, TP. Quy Nhơn, Bình Định',
+            'note'       => 'Khách ưu tiên giao sáng',
         ]);
     }
 

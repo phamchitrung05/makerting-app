@@ -505,6 +505,9 @@ onBeforeUnmount(() => {
       <CoreTableToolbar
         v-model:search="searchQuery"
         search-placeholder="Tìm mã đơn, tên khách, SĐT hoặc sản phẩm..."
+        search-min-width="320px"
+        search-max-width="520px"
+        search-density="comfortable"
         :filters="filters"
         :filter-schemas="schemaFilters"
         :active-filter-count="activeFilterCount"
@@ -594,7 +597,7 @@ onBeforeUnmount(() => {
               class="text-body-1 text-high-emphasis"
               :class="isOrderActiveUrgent(item) ? 'font-weight-semibold' : 'font-weight-medium'"
             >
-              {{ item.customer_name }}
+              {{ [item.customer_name, item.customer_brand_name || item.customer?.brand_name].filter(Boolean).join(' - ') }}
             </div>
           </template>
 

@@ -412,9 +412,189 @@ class CustomerApiTest extends TestCase
         $this->assertSame(2, $aiRes['items'][0]['orders_count'] ?? null);
         $this->assertCount(2, $aiRes['items'][0]['orders'] ?? []);
 
-        // Chặn xóa khách hàng đã có đơn hàng liên kết -> 422.
+        // Chặn xóa khách hàng khi còn đơn completed chưa giao (chưa có phiếu giao `delivered`) -> 422.
+        $this->getJson('/api/v1/admin/customer/customers', $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.items.0.active_orders_count', 1)
+            ->assertJsonPath('data.items.0.linked_chats_count', 0)
+            ->assertJsonPath('data.items.0.can_delete', false);
+
         $this->deleteJson("/api/v1/admin/customer/customers/{$customer->id}", [], $this->token($admin))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['customer']);
+    }
+
+    public function test_customer_can_delete_with_only_cancelled_orders_and_purges_linked_records(): void
+    {
+        $admin = $this->admin();
+
+        $customer = Customer::factory()->create([
+            'name'      => 'Khách Test Xóa',
+            'phone'     => '0988777666',
+            'is_active' => true,
+        ]);
+
+        $order = Order::query()->create([
+            'order_code'     => 'ORD-DEL-001',
+            'customer_id'    => $customer->id,
+            'status'         => OrderStatus::Cancelled->value,
+            'payment_status' => OrderPaymentStatus::Unpaid->value,
+            'subtotal'       => 100000,
+            'total_amount'   => 100000,
+            'paid_amount'    => 0,
+        ]);
+
+        $payment = \Modules\Payment\Models\Payment::query()->create([
+            'payment_code'     => 'PAY-DEL-001',
+            'order_id'         => $order->id,
+            'customer_id'      => $customer->id,
+            'transaction_type' => 'payment',
+            'method'           => 'bank_transfer',
+            'amount'           => 50000,
+            'status'           => 'confirmed',
+        ]);
+
+        $shipment = \Modules\Shipping\Models\Shipment::query()->create([
+            'shipment_code'   => 'SHP-DEL-001',
+            'shipment_type'   => 'direct_order',
+            'customer_id'     => $customer->id,
+            'order_id'        => $order->id,
+            'shipping_method' => 'express',
+            'status'          => 'cancelled',
+        ]);
+
+        $this->getJson('/api/v1/admin/customer/customers', $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.items.0.active_orders_count', 0)
+            ->assertJsonPath('data.items.0.linked_chats_count', 0)
+            ->assertJsonPath('data.items.0.can_delete', true);
+
+        $this->deleteJson("/api/v1/admin/customer/customers/{$customer->id}", [], $this->token($admin))
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('customers', ['id' => $customer->id]);
+        $this->assertSoftDeleted('orders', ['id' => $order->id]);
+        $this->assertSoftDeleted('payments', ['id' => $payment->id]);
+        $this->assertSoftDeleted('shipments', ['id' => $shipment->id]);
+    }
+
+    public function test_customer_blocks_delete_when_linked_to_inbox_chat_or_active_order(): void
+    {
+        $admin = $this->admin();
+
+        $customerWithChat = Customer::factory()->create([
+            'name'  => 'Khách Có Box Chat',
+            'phone' => '0977111222',
+        ]);
+
+        $channel = \Modules\OmniInbox\Models\InboxChannel::query()->create([
+            'code'                => 'zalo-test-del',
+            'name'                => 'Zalo Test',
+            'platform'            => 'zalo_personal',
+            'external_channel_id' => 'ext-chan-del-1',
+            'is_active'           => true,
+        ]);
+
+        \Modules\OmniInbox\Models\InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => 'zalo_personal',
+            'external_user_id' => 'ext-user-del-1',
+            'display_name'     => 'Zalo User',
+            'customer_id'      => $customerWithChat->id,
+        ]);
+
+        $this->getJson("/api/v1/admin/customer/customers/{$customerWithChat->id}", $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.linked_chats_count', 1)
+            ->assertJsonPath('data.can_delete', false);
+
+        $this->deleteJson("/api/v1/admin/customer/customers/{$customerWithChat->id}", [], $this->token($admin))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['customer']);
+
+        $customerWithDraft = Customer::factory()->create([
+            'name'  => 'Khách Có Đơn Nháp',
+            'phone' => '0977333444',
+        ]);
+        Order::query()->create([
+            'order_code'     => 'ORD-DRAFT-DEL-001',
+            'customer_id'    => $customerWithDraft->id,
+            'status'         => OrderStatus::Draft->value,
+            'payment_status' => OrderPaymentStatus::Unpaid->value,
+            'subtotal'       => 50000,
+            'total_amount'   => 50000,
+            'paid_amount'    => 0,
+        ]);
+
+        $this->getJson("/api/v1/admin/customer/customers/{$customerWithDraft->id}", $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.active_orders_count', 1)
+            ->assertJsonPath('data.can_delete', false);
+
+        $this->deleteJson("/api/v1/admin/customer/customers/{$customerWithDraft->id}", [], $this->token($admin))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['customer']);
+    }
+
+    public function test_customer_can_delete_with_completed_delivered_order_and_purges_customer_stock(): void
+    {
+        $admin = $this->admin();
+
+        $customer = Customer::factory()->create([
+            'name'  => 'Khách Hoàn Thành Đã Giao',
+            'phone' => '0966555444',
+        ]);
+
+        $order = Order::query()->create([
+            'order_code'     => 'ORD-DONE-001',
+            'customer_id'    => $customer->id,
+            'status'         => OrderStatus::Completed->value,
+            'payment_status' => OrderPaymentStatus::Paid->value,
+            'subtotal'       => 200000,
+            'total_amount'   => 200000,
+            'paid_amount'    => 200000,
+        ]);
+
+        $orderItem = \Modules\Order\Models\OrderItem::query()->create([
+            'order_id'     => $order->id,
+            'product_name' => 'Ly nhựa 500ml',
+            'quantity'     => 100,
+            'unit_price'   => 2000,
+            'line_total'   => 200000,
+        ]);
+
+        $shipment = \Modules\Shipping\Models\Shipment::query()->create([
+            'shipment_code'   => 'SHP-DONE-001',
+            'shipment_type'   => 'direct_order',
+            'customer_id'     => $customer->id,
+            'order_id'        => $order->id,
+            'shipping_method' => 'express',
+            'status'          => 'delivered',
+        ]);
+
+        $stock = \Modules\CustomerStock\Models\CustomerStock::query()->create([
+            'customer_id'   => $customer->id,
+            'order_id'      => $order->id,
+            'order_item_id' => $orderItem->id,
+            'product_name'  => 'Ly nhựa 500ml',
+            'unit'          => 'cái',
+            'initial_qty'   => 100,
+            'delivered_qty' => 100,
+            'remaining_qty' => 0,
+            'status'        => 'depleted',
+        ]);
+
+        $this->getJson("/api/v1/admin/customer/customers/{$customer->id}", $this->token($admin))
+            ->assertOk()
+            ->assertJsonPath('data.active_orders_count', 0)
+            ->assertJsonPath('data.can_delete', true);
+
+        $this->deleteJson("/api/v1/admin/customer/customers/{$customer->id}", [], $this->token($admin))
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('customers', ['id' => $customer->id]);
+        $this->assertSoftDeleted('orders', ['id' => $order->id]);
+        $this->assertSoftDeleted('shipments', ['id' => $shipment->id]);
+        $this->assertSoftDeleted('customer_stocks', ['id' => $stock->id]);
     }
 }

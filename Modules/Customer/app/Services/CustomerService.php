@@ -4,6 +4,7 @@ namespace Modules\Customer\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Customer\Contracts\CustomerInboxLinkContract;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Models\Customer;
 
@@ -28,6 +29,9 @@ use Modules\Customer\Models\Customer;
  */
 class CustomerService
 {
+    public function __construct(
+        private readonly CustomerDeletionRegistry $deletionRegistry,
+    ) {}
     /**
      * =====================================================================
      * CHỨC NĂNG: Thống kê nhanh số lượng khách hàng theo trạng thái hoạt động.
@@ -130,19 +134,34 @@ class CustomerService
      * SIDE EFFECT: DELETE khỏi bảng `customers`.
      * =====================================================================
      */
-    public function delete(Customer $customer): void
+    public function delete(Customer $customer, ?int $userId = null): void
     {
         $orderSummary = app()->bound(CustomerOrderSummaryContract::class)
             ? app(CustomerOrderSummaryContract::class)
             : null;
+        $inboxLinks = app()->bound(CustomerInboxLinkContract::class)
+            ? app(CustomerInboxLinkContract::class)
+            : null;
 
-        if ($orderSummary !== null && $orderSummary->hasAnyOrders((int) $customer->id)) {
-            throw ValidationException::withMessages([
-                'customer' => ['Không thể xóa khách hàng đã có đơn hàng liên kết. Vui lòng chuyển sang trạng thái Ngưng hoạt động.'],
-            ]);
-        }
+        DB::transaction(function () use ($customer, $userId, $orderSummary, $inboxLinks): void {
+            $customerId = (int) $customer->id;
 
-        DB::transaction(function () use ($customer): void {
+            if ($orderSummary !== null && $orderSummary->hasActiveOrders($customerId)) {
+                throw ValidationException::withMessages([
+                    'customer' => ['Không thể xóa khách hàng đang có đơn hàng hoạt động (chưa hủy hoặc chưa hoàn thành/đã giao).'],
+                ]);
+            }
+
+            if ($inboxLinks !== null && $inboxLinks->hasLinkedChats($customerId)) {
+                throw ValidationException::withMessages([
+                    'customer' => ['Không thể xóa khách hàng đang liên kết với box chat. Vui lòng gỡ liên kết trước.'],
+                ]);
+            }
+
+            $orderIds = $orderSummary?->orderIdsForCustomer($customerId) ?? [];
+            $this->deletionRegistry->purgeRelated($customerId, $orderIds);
+            $orderSummary?->purgeOrdersForCustomer($customerId, $userId);
+
             $customer->detachAllMedia('avatar');
             $customer->delete();
         });

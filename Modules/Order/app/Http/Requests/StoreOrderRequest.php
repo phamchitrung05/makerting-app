@@ -53,6 +53,7 @@ class StoreOrderRequest extends FormRequest
             'create_customer'             => ['sometimes', 'boolean'],
             'conversation_id'             => ['nullable', 'integer', 'min:1'],
             'customer_name'               => ['required_without:customer_id', 'nullable', 'string', 'max:191'],
+            'customer_brand_name'         => ['nullable', 'string', 'max:191'],
             'customer_phone'              => [Rule::requiredIf($this->boolean('create_customer')), 'nullable', 'string', 'max:30'],
             'customer_address'            => ['nullable', 'string', 'max:5000'],
             'customer_note'               => ['nullable', 'string', 'max:10000'],

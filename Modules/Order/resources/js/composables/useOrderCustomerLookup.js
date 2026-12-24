@@ -18,7 +18,7 @@ import { orderApi } from '../services/orderApi'
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Chuẩn hóa nhãn hiển thị khách hàng dạng `Tên - SĐT`.
+ * CHỨC NĂNG: Chuẩn hóa nhãn hiển thị khách hàng dạng `Tên - Thương hiệu - SĐT`.
  * =====================================================================
  *
  * INPUT: customer (Object|null).
@@ -28,9 +28,10 @@ import { orderApi } from '../services/orderApi'
  */
 function formatDisplayLabel(customer) {
   const name = String(customer?.name || '').trim()
+  const brand = String(customer?.brand_name || '').trim()
   const phone = String(customer?.phone || '').trim()
 
-  return phone ? `${name} - ${phone}` : name
+  return [name, brand, phone].filter(Boolean).join(' - ')
 }
 
 /**
@@ -75,6 +76,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
     return {
       id: cid,
       name: form.value.customer_name || `Khách hàng #${cid}`,
+      brand_name: form.value.customer_brand_name || '',
       phone: form.value.customer_phone || '',
       address: form.value.customer_address || '',
       note: '',
@@ -224,6 +226,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
           customer_id: Number(form.value.customer_id),
           customer_snapshot: prevSelected ? { ...prevSelected } : null,
           customer_name: form.value.customer_name || '',
+          customer_brand_name: form.value.customer_brand_name || '',
           customer_phone: form.value.customer_phone || '',
           customer_address: form.value.customer_address || '',
           customer_note: form.value.customer_note || '',
@@ -236,6 +239,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
 
       if (savedNewDraft.value) {
         form.value.customer_name = savedNewDraft.value.customer_name
+        form.value.customer_brand_name = savedNewDraft.value.customer_brand_name || ''
         form.value.customer_phone = savedNewDraft.value.customer_phone
         form.value.customer_address = savedNewDraft.value.customer_address
         form.value.customer_note = savedNewDraft.value.customer_note
@@ -243,6 +247,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
         form.value.customer_note = ''
         if (prevSelected) {
           form.value.customer_name = ''
+          form.value.customer_brand_name = ''
           form.value.customer_phone = ''
           if (form.value.customer_address === (prevSelected.address || ''))
             form.value.customer_address = ''
@@ -255,6 +260,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
     // Lưu tạm thông tin khách mới đang nhập trước khi quay lại tab khách có sẵn.
     savedNewDraft.value = {
       customer_name: form.value.customer_name || '',
+      customer_brand_name: form.value.customer_brand_name || '',
       customer_phone: form.value.customer_phone || '',
       customer_address: form.value.customer_address || '',
       customer_note: form.value.customer_note || '',
@@ -268,11 +274,13 @@ export function useOrderCustomerLookup({ form, getMode }) {
       cachedSelectedCustomer.value = draft.customer_snapshot ? { ...draft.customer_snapshot } : null
       form.value.customer_id = draft.customer_id
       form.value.customer_name = draft.customer_name
+      form.value.customer_brand_name = draft.customer_brand_name || ''
       form.value.customer_phone = draft.customer_phone
       form.value.customer_address = draft.customer_address
       form.value.customer_note = draft.customer_note
     } else if (!form.value.customer_id) {
       form.value.customer_name = ''
+      form.value.customer_brand_name = ''
       form.value.customer_phone = ''
       form.value.customer_note = ''
     }
@@ -285,6 +293,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
     if (!customerId) {
       form.value.customer_id = null
       form.value.customer_name = ''
+      form.value.customer_brand_name = ''
       form.value.customer_phone = ''
       form.value.customer_note = ''
       cachedSelectedCustomer.value = null
@@ -300,6 +309,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
     if (matched) {
       cachedSelectedCustomer.value = matched
       form.value.customer_name = matched.name || ''
+      form.value.customer_brand_name = matched.brand_name || ''
       form.value.customer_phone = matched.phone || ''
       form.value.customer_address = matched.address || ''
       form.value.customer_note = matched.note || ''
@@ -307,6 +317,7 @@ export function useOrderCustomerLookup({ form, getMode }) {
         customer_id: Number(matched.id),
         customer_snapshot: { ...matched },
         customer_name: form.value.customer_name,
+        customer_brand_name: form.value.customer_brand_name,
         customer_phone: form.value.customer_phone,
         customer_address: form.value.customer_address,
         customer_note: form.value.customer_note,

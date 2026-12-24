@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Customer\Contracts\CustomerInboxLinkContract;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Http\Requests\StoreCustomerRequest;
 use Modules\Customer\Http\Requests\UpdateCustomerRequest;
@@ -72,6 +73,7 @@ class CustomerController extends Controller
             ->search($request->string('search')->toString());
 
         $this->resolveOrderSummary()?->applyListMetrics($query);
+        $this->resolveInboxLinks()?->applyListMetrics($query);
 
         (new CustomerTableSchemaProvider())->applyFilters($query, $request);
 
@@ -128,8 +130,14 @@ class CustomerController extends Controller
         if ($orderSummary !== null) {
             $metrics = $orderSummary->summaryForCustomer((int) $customer->id);
             $customer->setAttribute('orders_count', $metrics['orders_count']);
+            $customer->setAttribute('active_orders_count', $metrics['active_orders_count'] ?? 0);
             $customer->setAttribute('total_spent', $metrics['total_spent']);
             $customer->setAttribute('recent_orders_payload', $orderSummary->recentOrdersForCustomer((int) $customer->id, 50));
+        }
+
+        $inboxLinks = $this->resolveInboxLinks();
+        if ($inboxLinks !== null) {
+            $customer->setAttribute('linked_chats_count', $inboxLinks->linkedChatsCount((int) $customer->id));
         }
 
         return BaseResponse::success(
@@ -168,9 +176,9 @@ class CustomerController extends Controller
      * SIDE EFFECT: DELETE khỏi `customers`.
      * =====================================================================
      */
-    public function destroy(Customer $customer): JsonResponse
+    public function destroy(Request $request, Customer $customer): JsonResponse
     {
-        $this->customerService->delete($customer);
+        $this->customerService->delete($customer, $request->user()?->id ? (int) $request->user()->id : null);
 
         return BaseResponse::noContent();
     }
@@ -187,6 +195,16 @@ class CustomerController extends Controller
     {
         return app()->bound(CustomerOrderSummaryContract::class)
             ? app(CustomerOrderSummaryContract::class)
+            : null;
+    }
+
+    /**
+     * Lấy contract kiểm tra liên kết OmniInbox nếu module OmniInbox đã đăng ký.
+     */
+    private function resolveInboxLinks(): ?CustomerInboxLinkContract
+    {
+        return app()->bound(CustomerInboxLinkContract::class)
+            ? app(CustomerInboxLinkContract::class)
             : null;
     }
 }

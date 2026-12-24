@@ -399,6 +399,19 @@ const {
 
           <VCol cols="12">
             <VLabel class="mb-1 d-block text-body-2 font-weight-medium text-high-emphasis">
+              Thương hiệu
+            </VLabel>
+            <AppTextField
+              v-model="form.customer_brand_name"
+              placeholder="Ví dụ: Tiệm trà sữa ABC, Hải sản Tú Cá..."
+              maxlength="191"
+              :disabled="disabled"
+              :error-messages="props.errors.customer_brand_name"
+            />
+          </VCol>
+
+          <VCol cols="12">
+            <VLabel class="mb-1 d-block text-body-2 font-weight-medium text-high-emphasis">
               Địa chỉ
             </VLabel>
             <AppTextarea

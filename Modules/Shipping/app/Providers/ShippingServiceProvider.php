@@ -6,6 +6,8 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\ShipmentReadContract;
 use Modules\Core\Contracts\ShippingDirectoryContract;
 use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Customer\Services\CustomerDeletionRegistry;
+use Modules\Shipping\Models\Shipment;
 use Modules\Shipping\Register\RegisterAiStudio;
 use Modules\Shipping\Register\RegisterCore;
 use Modules\Shipping\Register\RegisterMedia;
@@ -111,6 +113,28 @@ class ShippingServiceProvider extends ModuleServiceProvider
             /** @var ModuleRegistrarContract $registrar */
             $registrar = new $registrarClass();
             $registrar->register($this->app);
+        }
+
+        if (class_exists(CustomerDeletionRegistry::class) && $this->app->bound(CustomerDeletionRegistry::class)) {
+            $this->app->make(CustomerDeletionRegistry::class)->registerPurgeHandler(
+                'shipping',
+                static function (int $customerId, array $orderIds): int {
+                    $shipments = Shipment::query()
+                        ->where(static function ($query) use ($customerId, $orderIds): void {
+                            $query->where('customer_id', $customerId);
+                            if ($orderIds !== []) {
+                                $query->orWhereIn('order_id', $orderIds);
+                            }
+                        })
+                        ->get(['id']);
+
+                    foreach ($shipments as $shipment) {
+                        $shipment->delete();
+                    }
+
+                    return $shipments->count();
+                },
+            );
         }
     }
 }

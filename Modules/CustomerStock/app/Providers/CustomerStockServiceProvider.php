@@ -4,6 +4,8 @@ namespace Modules\CustomerStock\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\CustomerStock\Actions\IngestConsignmentOrderAction;
+use Modules\Customer\Services\CustomerDeletionRegistry;
+use Modules\CustomerStock\Models\CustomerStock;
 use Modules\CustomerStock\Register\RegisterAiStudio;
 use Modules\CustomerStock\Register\RegisterCore;
 use Modules\CustomerStock\Services\CustomerStockDispatchContextService;
@@ -97,6 +99,28 @@ class CustomerStockServiceProvider extends ModuleServiceProvider
             /** @var ModuleRegistrarContract $registrar */
             $registrar = new $registrarClass();
             $registrar->register($this->app);
+        }
+
+        if (class_exists(CustomerDeletionRegistry::class) && $this->app->bound(CustomerDeletionRegistry::class)) {
+            $this->app->make(CustomerDeletionRegistry::class)->registerPurgeHandler(
+                'customer_stock',
+                static function (int $customerId, array $orderIds): int {
+                    $stocks = CustomerStock::query()
+                        ->where(static function ($query) use ($customerId, $orderIds): void {
+                            $query->where('customer_id', $customerId);
+                            if ($orderIds !== []) {
+                                $query->orWhereIn('order_id', $orderIds);
+                            }
+                        })
+                        ->get(['id']);
+
+                    foreach ($stocks as $stock) {
+                        $stock->delete();
+                    }
+
+                    return $stocks->count();
+                },
+            );
         }
     }
 }

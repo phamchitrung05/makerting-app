@@ -438,6 +438,7 @@ onBeforeUnmount(() => {
             </IconBtn>
 
             <IconBtn
+              v-if="item.can_delete"
               size="small"
               color="error"
               aria-label="Xóa khách hàng"
@@ -457,7 +458,9 @@ onBeforeUnmount(() => {
       v-model="confirmDialog"
       title="Xóa khách hàng"
       :subtitle="targetCustomer ? `#${targetCustomer.id} — ${targetCustomer.name}` : ''"
-      :message="`Bạn có chắc chắn muốn xóa khách hàng ${targetCustomer?.name || ''}? Thao tác này không thể hoàn tác.`"
+      :message="targetCustomer?.orders_count > 0
+        ? `Bạn có chắc chắn muốn xóa khách hàng ${targetCustomer?.name || ''}? Toàn bộ ${targetCustomer.orders_count} đơn hàng (đã hủy/hoàn thành đã giao) cùng các bản ghi thanh toán, giao hàng và ký gửi liên quan cũng sẽ bị xóa.`
+        : `Bạn có chắc chắn muốn xóa khách hàng ${targetCustomer?.name || ''}? Thao tác này không thể hoàn tác.`"
       confirm-label="Xóa khách hàng"
       confirm-color="error"
       :loading="actionBusy"
