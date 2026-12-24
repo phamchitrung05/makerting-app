@@ -327,8 +327,14 @@ class InboxChannelController extends Controller
         }
 
         if (! empty($settings['is_executive_channel'])) {
-            // Kênh Điều hành Nội bộ dùng duy nhất Center Agent, xóa `ai_agent_preset_key` tư vấn.
+            // Kênh Điều hành Nội bộ dùng duy nhất Center Agent, xóa `ai_agent_preset_key` và `ai_workflow_id` tư vấn.
             $settings['ai_agent_preset_key'] = null;
+            $settings['ai_workflow_id'] = null;
+        }
+
+        if (array_key_exists('ai_workflow_id', $settings)) {
+            $rawWfId = $settings['ai_workflow_id'];
+            $settings['ai_workflow_id'] = is_numeric($rawWfId) && (int) $rawWfId > 0 ? (int) $rawWfId : null;
         }
 
         if (array_key_exists('debounce_seconds', $settings)) {

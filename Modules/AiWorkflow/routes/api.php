@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowCatalogController;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowController;
+use Modules\AiWorkflow\Http\Controllers\AiWorkflowRunController;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowVersionController;
 
 /*
@@ -50,4 +51,32 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-workflow')->name('ai_wo
     Route::post('workflows/{workflow}/versions/{version}/rollback', [AiWorkflowVersionController::class, 'rollback'])
         ->middleware('permission:workflow.publish')
         ->name('workflows.versions.rollback');
+
+    Route::post('workflows/{workflow}/simulate', [AiWorkflowRunController::class, 'simulate'])
+        ->middleware('permission:workflow.update')
+        ->name('workflows.simulate');
+
+    Route::get('workflows/{workflow}/runs', [AiWorkflowRunController::class, 'index'])
+        ->middleware('permission:workflow.view')
+        ->name('workflows.runs.index');
+
+    Route::get('workflows/{workflow}/runs/{run}', [AiWorkflowRunController::class, 'show'])
+        ->middleware('permission:workflow.view')
+        ->name('workflows.runs.show');
+
+    Route::post('workflows/{workflow}/runs/{run}/simulate-timeout', [AiWorkflowRunController::class, 'simulateTimeout'])
+        ->middleware('permission:workflow.update')
+        ->name('workflows.runs.simulate_timeout');
+
+    Route::post('workflows/{workflow}/runs/{run}/approve', [AiWorkflowRunController::class, 'approve'])
+        ->middleware('permission:workflow.manage|workflow.update')
+        ->name('workflows.runs.approve');
+
+    Route::post('workflows/{workflow}/runs/{run}/cancel', [AiWorkflowRunController::class, 'cancel'])
+        ->middleware('permission:workflow.manage|workflow.update')
+        ->name('workflows.runs.cancel');
+
+    Route::post('workflows/{workflow}/runs/{run}/escalate', [AiWorkflowRunController::class, 'escalate'])
+        ->middleware('permission:workflow.manage|workflow.update')
+        ->name('workflows.runs.escalate');
 });

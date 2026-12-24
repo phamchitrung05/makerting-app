@@ -9,6 +9,8 @@ use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentSkillSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
+use Modules\Core\Contracts\WorkflowDispatcherContract;
+use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Ai\Memory\ConversationInsightMemory;
 use Modules\OmniInbox\Ai\Memory\ConversationRollingSummaryService;
@@ -219,6 +221,47 @@ class ConversationAiOrchestrator
             }
         }
 
+        $actingUserId = $initiatorUserId ?? $conversation->assigned_user_id ?? $channel->created_by;
+        $replyWindowOpen = true;
+        $replyWindowReason = null;
+        $driver = $this->drivers->supports((string) $channel->platform)
+            ? $this->drivers->forChannel($channel)
+            : null;
+
+        if ($driver !== null) {
+            $window = $driver->checkReplyWindow($channel, $conversation);
+            $replyWindowOpen = $window->canSendFreeReply;
+            $replyWindowReason = $window->reason;
+        }
+
+        // Nhánh W9: Nếu kênh có gắn AI Workflow đang xuất bản & kích hoạt -> ủy quyền qua `WorkflowDispatcherContract`.
+        // Kênh không gắn workflow (hoặc chạy analysisOnly / chỉ thị Sếp / phòng nội bộ) giữ nguyên luồng Agent tự do 100%.
+        $assignedWorkflowId = (
+            ! $analysisOnly
+            && ! $hasBossDirective
+            && trim((string) ($overrideAgentCode ?? '')) === ''
+            && ! $conversation->isTrainingRoom()
+            && ! $conversation->isExecutiveRoom()
+        ) ? $this->config->workflowId($channel) : null;
+
+        if ($assignedWorkflowId !== null && app()->bound(WorkflowDispatcherContract::class)) {
+            return $this->dispatchToWorkflow(
+                workflowId: $assignedWorkflowId,
+                channel: $channel,
+                conversation: $conversation,
+                driver: $driver,
+                windowBundle: $windowBundle,
+                writingProfile: $writingProfile,
+                writingSnapshot: $writingSnapshot,
+                visualStyle: $visualStyle,
+                autoImageAllowed: $autoImageAllowed,
+                actingUserId: $actingUserId ? (int) $actingUserId : null,
+                forceDraftOnly: $forceDraftOnly,
+                replyWindowOpen: $replyWindowOpen,
+                replyWindowReason: $replyWindowReason,
+            );
+        }
+
         $prompt = $this->memoryAssembler->buildPrompt(
             channel: $channel,
             conversation: $conversation,
@@ -232,7 +275,6 @@ class ConversationAiOrchestrator
             bossDirective: $hasBossDirective ? $cleanDirective : null,
         );
 
-        $actingUserId = $initiatorUserId ?? $conversation->assigned_user_id ?? $channel->created_by;
         $textModelTarget = $this->config->resolveAiModelTarget(analysisOnly: $analysisOnly);
         $imageModelTarget = ! $analysisOnly
             ? $this->config->resolveImageAiModelTarget()
@@ -256,18 +298,6 @@ class ConversationAiOrchestrator
                 'boss_directive'           => $hasBossDirective ? $cleanDirective : null,
             ], static fn ($v): bool => $v !== null),
         );
-
-        $replyWindowOpen = true;
-        $replyWindowReason = null;
-        $driver = $this->drivers->supports((string) $channel->platform)
-            ? $this->drivers->forChannel($channel)
-            : null;
-
-        if ($driver !== null) {
-            $window = $driver->checkReplyWindow($channel, $conversation);
-            $replyWindowOpen = $window->canSendFreeReply;
-            $replyWindowReason = $window->reason;
-        }
 
         $aiTimeoutSeconds = $this->config->aiTimeoutSeconds();
         $shouldShowTyping = ! $analysisOnly
@@ -512,6 +542,175 @@ class ConversationAiOrchestrator
             forceDraftOnly: $forceDraftOnly,
         );
     }
+    /**
+     * CHỨC NĂNG: Ủy quyền lượt hội thoại sang `Modules/AiWorkflow` qua `WorkflowDispatcherContract`.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     * @return array<string, mixed>
+     */
+    protected function dispatchToWorkflow(
+        int $workflowId,
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        mixed $driver,
+        array $windowBundle,
+        ?WritingProfile $writingProfile,
+        ?WritingProfileSnapshotDto $writingSnapshot,
+        ?VisualStyle $visualStyle,
+        bool $autoImageAllowed,
+        ?int $actingUserId,
+        bool $forceDraftOnly,
+        bool $replyWindowOpen,
+        ?string $replyWindowReason,
+    ): array {
+        $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle);
+        $forceDraft = $forceDraftOnly
+            || $conversation->ai_mode !== ConversationAiMode::AiAuto->value
+            || ! $replyWindowOpen;
+
+        $channelAgentCode = $this->config->agentPresetKey($channel);
+        $personaName = $this->config->aiPersonaName($channel);
+
+        $conversationContext = $this->memoryAssembler->buildWorkflowContextSection(
+            channel: $channel,
+            conversation: $conversation,
+            writingProfile: $writingProfile,
+            visualStyle: $visualStyle,
+            autoImageAllowed: $autoImageAllowed,
+            windowBundle: $windowBundle,
+            writingSnapshot: $writingSnapshot,
+            forceDraftOnly: $forceDraft,
+        );
+        $compactContext = $this->memoryAssembler->buildWorkflowCompactContext(
+            channel: $channel,
+            conversation: $conversation,
+            windowBundle: $windowBundle,
+        );
+
+        $aiTimeoutSeconds = $this->config->aiTimeoutSeconds();
+        $shouldShowTyping = ! $forceDraft
+            && $driver instanceof TypingIndicatorDriverContract;
+
+        $typingState = $shouldShowTyping
+            ? $this->typingCoordinator->start($channel, $conversation, $driver, $aiTimeoutSeconds)
+            : ['active' => false, 'token' => null];
+
+        $dto = new WorkflowDispatchInputDto(
+            triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+            correlationType: InboxWorkflowChannelResponder::CHANNEL_TYPE,
+            correlationId: (int) $conversation->id,
+            workflowId: $workflowId,
+            userId: $actingUserId,
+            messageText: $latestMessageText !== '' ? $latestMessageText : null,
+            payload: array_filter([
+                'force_draft_only'             => $forceDraft,
+                'inbox_channel_id'             => (int) $channel->id,
+                'channel_name'                 => (string) $channel->name,
+                'channel_group_id'             => $channel->channel_group_id ? (int) $channel->channel_group_id : null,
+                'platform'                     => (string) $channel->platform,
+                'channel_agent_code'           => $channelAgentCode,
+                'ai_persona_name'              => $personaName,
+                'writing_profile_id'           => $writingProfile?->id,
+                'visual_style_id'              => $visualStyle?->id,
+                'reply_window_open'            => $replyWindowOpen,
+                'reply_window_reason'          => $replyWindowReason,
+                'conversation_context'         => $conversationContext,
+                'conversation_history_compact' => $compactContext,
+                'contact'                      => [
+                    'id'    => $conversation->contact?->id ? (int) $conversation->contact->id : null,
+                    'name'  => $conversation->contact?->display_name,
+                    'phone' => $conversation->contact?->phone,
+                    'email' => $conversation->contact?->email,
+                ],
+                'context_variables'            => array_filter([
+                    'inbox_conversation_id'  => (int) $conversation->id,
+                    'inbox_channel_id'       => (int) $channel->id,
+                    'channel_agent_code'     => $channelAgentCode,
+                    'ai_persona_name'        => $personaName,
+                    'writing_profile_id'     => $writingProfile?->id,
+                    'visual_style_id'        => $visualStyle?->id,
+                    'ai_auto_generate_image' => $autoImageAllowed,
+                ], static fn (mixed $v): bool => $v !== null),
+            ], static fn (mixed $v): bool => $v !== null),
+            isSandbox: false,
+        );
+
+        try {
+            $summary = app(WorkflowDispatcherContract::class)->dispatch($dto);
+        } catch (Throwable $e) {
+            $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: true);
+            throw $e;
+        }
+
+        $replies = is_array($summary['replies'] ?? null) ? $summary['replies'] : [];
+        $hasSent = false;
+        $hasDraft = false;
+        foreach ($replies as $rep) {
+            if (($rep['mode'] ?? '') === 'sent') {
+                $hasSent = true;
+            } elseif (($rep['mode'] ?? '') === 'draft') {
+                $hasDraft = true;
+            }
+        }
+
+        $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: ! $hasSent);
+        ConversationUpdated::dispatch($conversation->fresh() ?? $conversation, null, 'workflow_updated');
+        $this->scheduleRollingSummaryIfNeeded($conversation);
+
+        $status = match (true) {
+            $hasSent  => 'auto_sent',
+            $hasDraft => 'draft_saved',
+            default   => 'workflow_dispatched',
+        };
+
+        return [
+            'status'          => $status,
+            'workflow_id'     => $workflowId,
+            'workflow_run_id' => $summary['run_id'] ?? null,
+            'workflow_status' => $summary['status'] ?? null,
+            'current_node_id' => $summary['current_node_id'] ?? null,
+            'missing_slots'   => $summary['missing_slots'] ?? [],
+            'replies'         => $replies,
+            'steps_executed'  => (int) ($summary['steps_executed'] ?? 0),
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trích nội dung tin nhắn khách mới nhất (kèm tóm tắt ảnh Vision nếu có) để truyền vào Workflow.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     */
+    protected function extractLatestCustomerMessageText(array $windowBundle): string
+    {
+        $unseen = $windowBundle['unseen'] ?? collect();
+        $inbound = $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound')->values();
+
+        if ($inbound->isEmpty()) {
+            $all = $windowBundle['all'] ?? collect();
+            $lastInbound = $all->reverse()->first(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
+            if ($lastInbound !== null) {
+                $inbound = collect([$lastInbound]);
+            }
+        }
+
+        $parts = [];
+        foreach ($inbound as $msg) {
+            $text = trim((string) ($msg->content ?? ''));
+            if ($text !== '') {
+                $parts[] = $text;
+            }
+
+            foreach ((array) ($msg->attachments_json ?? []) as $att) {
+                $vision = trim((string) ($att['ai_vision_summary'] ?? ''));
+                if ($vision !== '') {
+                    $parts[] = '[Ảnh khách gửi: ' . $vision . ']';
+                }
+            }
+        }
+
+        return trim(implode("\n", $parts));
+    }
+
     /**
      * CHỨC NĂNG: Kiểm tra ngưỡng và đẩy job nén tóm tắt cuốn chiếu chạy nền (không làm chậm luồng tư vấn chính).
      */

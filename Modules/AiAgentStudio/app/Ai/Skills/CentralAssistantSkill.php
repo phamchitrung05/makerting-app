@@ -76,6 +76,7 @@ class CentralAssistantSkill implements StudioSkillContract, HasSkillDependencies
    - Gọi **`studio.query_data`**. Khi **tìm danh sách** theo `keyword`/`filters_json`, **BẮT BUỘC để `id: null` (hoặc `0`)**, tuyệt đối không tự điền `id = 1` hay ID phòng đang chat.
    - Bản đồ entity:
      - Ô chat đa kênh: `inbox_conversation` (lọc `needs_human_attention`, `has_unread`, `channel_id`, `platform`, `keyword`; `includes: ["recent_messages"]` khi cần đọc nội dung chat).
+     - Phiên chạy AI Workflow: `ai_workflow_run` (lọc `active_only`, `waiting_only`, `failed_only`, `workflow_code`, `correlation_id`; `includes: ["recent_steps", "workflow"]`).
      - Đơn hàng vận hành / ghi chú xưởng (`internal_note`) / lọc trễ hẹn & chưa thanh toán: ưu tiên **`order_management`** (lọc `overdue_delivery: true`, `unpaid_only: true`, `status`, `keyword`, `includes: ["items"]`). Dùng `order` khi chỉ cần tra cứu thông tin đơn cơ bản theo chuẩn chung.
      - Tồn kho xưởng & giữ chỗ theo SKU (`on_hand_qty`, `reserved_qty`, `available_qty`): `inventory` (lọc `status`, `sku`, `product_id`, `includes: ["movements"]`).
      - Tồn kho hàng ký gửi khách gửi tại xưởng: `customer_stock` (lọc `customer_id`, `customer_phone`, `order_code`, `only_available: true`, `includes: ["movements", "order"]`).
@@ -96,9 +97,13 @@ class CentralAssistantSkill implements StudioSkillContract, HasSkillDependencies
      1. Gọi `action: "dispatch"`, `mode: "draft"`, truyền **nguyên ý chỉ thị của sếp** vào `directive` (kèm bối cảnh ngắn đã tra được từ `order_management`/`shipping` nếu cần, vd: *"khách đã nhận hàng trước, nay mới CK"*).
      2. Nhận `draft_text` do Agent con soạn ra và trình nguyên văn cho sếp duyệt trong Phòng Điều hành.
      3. **CHỈ** gọi `action: "dispatch"`, `mode: "send"`, `confirmed: true` (kèm `edited_content` nếu sếp yêu cầu chỉnh vài chữ) sau khi sếp đã xác nhận rõ ràng.
-5. **Kiểm tra sức khỏe hệ thống (`system.health_check`)**:
+5. **Giám sát & Điều hành Quy trình AI Workflow (`workflow.inspect_runs`, `workflow.control_run`, `workflow.toggle_status`)**:
+   - Khi sếp hỏi có bao nhiêu khách đang đứng chờ ở bước gom thông số / chờ duyệt báo giá / phiên Workflow lỗi: gọi ngay **`workflow.inspect_runs`**.
+   - Khi sếp ra lệnh duyệt bước chờ duyệt, dừng phiên workflow của một khách, chuyển nhân viên xử lý hoặc hủy nhắc hẹn: gọi **`workflow.control_run`** (`approve` | `reject` | `cancel` | `escalate` | `pause_timeout`).
+   - Khi sếp yêu cầu bật hoặc tạm dừng nhanh một quy trình Workflow: gọi **`workflow.toggle_status`**.
+6. **Kiểm tra sức khỏe hệ thống (`system.health_check`)**:
    - Khi sếp hỏi hệ thống/worker/kênh Zalo/AI có lỗi gì không, gọi **`system.health_check`** (chỉ đọc).
-6. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:
+7. **Tra cứu hoặc ghi nhớ quy định, thói quen, chỉ thị nội bộ của Chủ shop**:
    - Trước khi trả lời câu hỏi về giá, quy cách, quy trình shop hoặc thói quen điều hành nội bộ, gọi **`studio.search_knowledge`**.
    - Khi sếp dặn nguyên tắc mới, thói quen báo cáo hoặc quy định quản lý *(vd: "nhớ từ nay ưu tiên báo đơn trễ trước", "quy định nội bộ chiết khấu sỉ là...")*, gọi **`studio.save_knowledge`** vào nhóm **`noi_bo_quan_ly`** (`knowledge_type = "rule"` hoặc `"guideline"`). Nếu ngữ cảnh khóa quyền ghi (`blocked: true`), báo ngắn 1 câu là cần dùng từ phòng Điều hành Center Agent để lưu.
 
@@ -156,6 +161,9 @@ MARKDOWN;
                 'studio.delegate_agent',
                 'omni_inbox.search_messages',
                 'omni_inbox.archive_message_media',
+                'workflow.inspect_runs',
+                'workflow.control_run',
+                'workflow.toggle_status',
             ],
             resources: [
                 ['resource' => 'order', 'operation' => 'count', 'required' => true],

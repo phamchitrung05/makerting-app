@@ -2,15 +2,19 @@
 
 namespace Modules\Payment\Providers;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\PaymentReadContract;
 use Modules\Order\Contracts\OrderPaymentWorkflowContract;
 use Modules\Order\Contracts\PaymentLedgerGuardContract;
 use Modules\Customer\Services\CustomerDeletionRegistry;
+use Modules\Payment\Console\DispatchDebtWorkflowReportCommand;
 use Modules\Payment\Models\Payment;
 use Modules\Payment\Register\RegisterAiStudio;
+use Modules\Payment\Register\RegisterAiWorkflow;
 use Modules\Payment\Register\RegisterCore;
 use Modules\Payment\Register\RegisterMedia;
+use Modules\Payment\Services\PaymentDebtWorkflowService;
 use Modules\Payment\Services\PaymentGuardService;
 use Modules\Payment\Services\PaymentLookupService;
 use Modules\Payment\Services\PaymentOrderWorkflowService;
@@ -53,12 +57,20 @@ class PaymentServiceProvider extends ModuleServiceProvider
     ];
 
     /**
+     * @var list<class-string>
+     */
+    protected array $commands = [
+        DispatchDebtWorkflowReportCommand::class,
+    ];
+
+    /**
      * @var array<int, class-string<ModuleRegistrarContract>>
      */
     protected array $registrars = [
         RegisterCore::class,
         RegisterMedia::class,
         RegisterAiStudio::class,
+        RegisterAiWorkflow::class,
     ];
 
     /**
@@ -82,6 +94,7 @@ class PaymentServiceProvider extends ModuleServiceProvider
         $this->app->singleton(PaymentSyncService::class);
         $this->app->singleton(PaymentService::class);
         $this->app->singleton(PaymentOrderWorkflowService::class);
+        $this->app->singleton(PaymentDebtWorkflowService::class);
 
         if (interface_exists(PaymentLedgerGuardContract::class)) {
             $this->app->singleton(PaymentLedgerGuardContract::class, PaymentSyncService::class);
@@ -133,5 +146,12 @@ class PaymentServiceProvider extends ModuleServiceProvider
                 },
             );
         }
+    }
+
+    protected function configureSchedules(Schedule $schedule): void
+    {
+        $schedule->command('payment:dispatch-debt-workflow-report')
+            ->dailyAt('08:30')
+            ->withoutOverlapping();
     }
 }

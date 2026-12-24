@@ -98,6 +98,63 @@ class AgentMemoryAssembler
     }
 
     /**
+     * CHỨC NĂNG: Lắp ghép trọn bộ 6 lớp ngữ cảnh ô chat (CRM, Quy tắc hành vi/nhóm,
+     * DNA Văn phong, DNA Hình ảnh, Checklist 3 chặng, Lịch sử cuốn chiếu + cửa sổ tin gần nhất)
+     * dành riêng cho `AiWorkflow` — bỏ phần ép JSON Schema của chế độ tự do để Workflow tự điều phối.
+     *
+     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
+     */
+    public function buildWorkflowContextSection(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        ?WritingProfile $writingProfile,
+        ?VisualStyle $visualStyle,
+        bool $autoImageAllowed,
+        array $windowBundle,
+        ?WritingProfileSnapshotDto $writingSnapshot = null,
+        bool $forceDraftOnly = false,
+    ): string {
+        $sections = [
+            $this->customerProfileMemory->formatSection($channel, $conversation),
+        ];
+
+        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, false, $forceDraftOnly, null);
+        $ruleAssembler = $this->ruleAssembler ?? app(AgentRuleAssembler::class);
+        $rulesSection = $ruleAssembler->formatSection($ruleContext);
+        $includeMessageIds = in_array('reply_quote', $ruleAssembler->activeRuleKeys($ruleContext), true);
+        if ($rulesSection !== null) {
+            $sections[] = $rulesSection;
+        }
+
+        if ($writingProfile !== null) {
+            $sections[] = $this->formatWritingStyleSection($writingProfile, $writingSnapshot);
+        }
+
+        $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
+        $sections[] = $this->insightMemory->formatChecklistSection($conversation);
+        $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: $includeMessageIds);
+
+        return implode("\n\n", $sections);
+    }
+
+    /**
+     * CHỨC NĂNG: Bản rút gọn ngữ cảnh ô chat (CRM + Lịch sử cuốn chiếu + tin gần nhất)
+     * dành cho node nhẹ như `CollectBrief` / `FollowupWait` để vẫn nhớ mạch chat mà tiết kiệm token.
+     *
+     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
+     */
+    public function buildWorkflowCompactContext(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        array $windowBundle,
+    ): string {
+        return implode("\n\n", [
+            $this->customerProfileMemory->formatSection($channel, $conversation),
+            $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: false),
+        ]);
+    }
+
+    /**
      * CHỨC NĂNG: Đóng gói ngữ cảnh hội thoại thành `AgentRuleContextDto` truyền sang `Ai/Rules`.
      *
      * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle

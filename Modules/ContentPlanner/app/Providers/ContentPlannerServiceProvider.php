@@ -2,8 +2,10 @@
 
 namespace Modules\ContentPlanner\Providers;
 
+use Modules\ContentPlanner\Register\RegisterAiWorkflow;
+use Modules\ContentPlanner\Services\CampaignWorkflowDispatcherService;
+use Modules\Core\Contracts\ModuleRegistrarContract;
 use Nwidart\Modules\Support\ModuleServiceProvider;
-use Illuminate\Console\Scheduling\Schedule;
 
 /**
  * =====================================================================
@@ -51,6 +53,31 @@ class ContentPlannerServiceProvider extends ModuleServiceProvider
         EventServiceProvider::class,
         RouteServiceProvider::class,
     ];
+
+    /**
+     * @var array<int, class-string<ModuleRegistrarContract>>
+     */
+    protected array $registrars = [
+        RegisterAiWorkflow::class,
+    ];
+
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->singleton(CampaignWorkflowDispatcherService::class);
+    }
+
+    public function boot(): void
+    {
+        parent::boot();
+
+        foreach ($this->registrars as $registrarClass) {
+            /** @var ModuleRegistrarContract $registrar */
+            $registrar = new $registrarClass();
+            $registrar->register($this->app);
+        }
+    }
 
     /**
      * Define module schedules.

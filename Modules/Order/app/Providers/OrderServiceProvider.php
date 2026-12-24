@@ -2,15 +2,19 @@
 
 namespace Modules\Order\Providers;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Models\Customer;
+use Modules\Order\Console\ScanOrderWorkflowTriggersCommand;
 use Modules\Order\Models\Order;
 use Modules\Order\Register\RegisterAiStudio;
+use Modules\Order\Register\RegisterAiWorkflow;
 use Modules\Order\Register\RegisterCore;
 use Modules\Order\Register\RegisterMedia;
 use Modules\Order\Services\OrderCustomerSummaryService;
 use Modules\Order\Services\OrderService;
+use Modules\Order\Services\OrderWorkflowTriggerService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -35,11 +39,19 @@ class OrderServiceProvider extends ModuleServiceProvider
     ];
 
     /**
+     * @var list<class-string>
+     */
+    protected array $commands = [
+        ScanOrderWorkflowTriggersCommand::class,
+    ];
+
+    /**
      * @var array<int, class-string<ModuleRegistrarContract>>
      */
     protected array $registrars = [
         RegisterCore::class,
         RegisterAiStudio::class,
+        RegisterAiWorkflow::class,
         RegisterMedia::class,
     ];
 
@@ -48,6 +60,7 @@ class OrderServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(OrderService::class);
+        $this->app->singleton(OrderWorkflowTriggerService::class);
         $this->app->singleton(CustomerOrderSummaryContract::class, OrderCustomerSummaryService::class);
     }
 
@@ -64,5 +77,12 @@ class OrderServiceProvider extends ModuleServiceProvider
             $registrar = new $registrarClass();
             $registrar->register($this->app);
         }
+    }
+
+    protected function configureSchedules(Schedule $schedule): void
+    {
+        $schedule->command('order:scan-workflow-triggers')
+            ->hourly()
+            ->withoutOverlapping();
     }
 }

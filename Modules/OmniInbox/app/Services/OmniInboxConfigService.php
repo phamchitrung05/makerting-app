@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Services;
 
 use Carbon\CarbonInterface;
 use Closure;
+use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -254,6 +255,60 @@ class OmniInboxConfigService
     public function validateChannelAgentPresetCode(mixed $value, Closure $fail): void
     {
         $this->agentResolver->validateChannelAgentPresetCode($value, $fail);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy ID quy trình AI Workflow đang gắn cho kênh (`settings_json.ai_workflow_id`).
+     * Chỉ trả ID khi quy trình tồn tại, đã xuất bản (`published`) và đang bật; ngược lại trả null
+     * để kênh tự fallback về chế độ Agent tự do (100% tương thích ngược).
+     */
+    public function workflowId(?InboxChannel $channel = null): ?int
+    {
+        if ($channel === null || $this->isExecutiveChannel($channel)) {
+            return null;
+        }
+
+        $rawId = $channel->setting('ai_workflow_id');
+        if (! is_numeric($rawId) || (int) $rawId <= 0) {
+            return null;
+        }
+
+        $workflowId = (int) $rawId;
+        if (! app()->bound(WorkflowDispatcherContract::class)) {
+            return null;
+        }
+
+        try {
+            $dispatcher = app(WorkflowDispatcherContract::class);
+
+            return $dispatcher->isSelectableWorkflow($workflowId, 'omni_inbox') ? $workflowId : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** Rule validate dùng chung cho FormRequest khi gán `settings_json.ai_workflow_id`. */
+    public function validateChannelWorkflowId(mixed $value, Closure $fail): void
+    {
+        if ($value === null || $value === '') {
+            return;
+        }
+
+        if (! is_numeric($value) || (int) $value <= 0) {
+            $fail('Quy trình AI Workflow được chọn không hợp lệ.');
+
+            return;
+        }
+
+        if (! app()->bound(WorkflowDispatcherContract::class)) {
+            $fail('Module AiWorkflow chưa được kích hoạt nên không thể gắn quy trình cho kênh.');
+
+            return;
+        }
+
+        if (! app(WorkflowDispatcherContract::class)->isSelectableWorkflow((int) $value, 'omni_inbox')) {
+            $fail('Quy trình AI Workflow đã chọn không tồn tại, chưa xuất bản (Publish) hoặc đang tạm dừng.');
+        }
     }
 
     /**

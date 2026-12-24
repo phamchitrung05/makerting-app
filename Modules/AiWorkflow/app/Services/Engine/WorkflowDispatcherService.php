@@ -7,6 +7,7 @@ use InvalidArgumentException;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
 use Modules\AiWorkflow\Models\AiWorkflow;
 use Modules\AiWorkflow\Models\AiWorkflowRun;
+use Modules\AiWorkflow\Services\AiWorkflowVersionService;
 use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 
@@ -21,6 +22,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
 {
     public function __construct(
         private readonly WorkflowGraphRunner $runner,
+        private readonly AiWorkflowVersionService $versionService,
     ) {}
 
     public function dispatch(WorkflowDispatchInputDto $input): array
@@ -37,6 +39,56 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
         }
 
         return $this->dispatchUnlocked($input);
+    }
+
+    public function dispatchByTrigger(
+        string $triggerType,
+        string $correlationType,
+        ?int $correlationId = null,
+        array $payload = [],
+        ?string $messageText = null,
+        ?int $userId = null,
+        bool $skipIfActiveRun = true,
+    ): array {
+        $cleanTrigger = trim($triggerType);
+        if ($cleanTrigger === '') {
+            return [];
+        }
+
+        $workflows = AiWorkflow::query()
+            ->published()
+            ->where('trigger_type', $cleanTrigger)
+            ->orderBy('id')
+            ->get(['id', 'code', 'trigger_config_json']);
+
+        $results = [];
+        foreach ($workflows as $workflow) {
+            if ($skipIfActiveRun && $correlationId !== null) {
+                $alreadyOpen = AiWorkflowRun::query()
+                    ->where('workflow_id', $workflow->id)
+                    ->forCorrelation($correlationType, $correlationId)
+                    ->active()
+                    ->where('is_sandbox', false)
+                    ->exists();
+
+                if ($alreadyOpen) {
+                    continue;
+                }
+            }
+
+            $results[] = $this->dispatch(new WorkflowDispatchInputDto(
+                triggerType: $cleanTrigger,
+                correlationType: $correlationType,
+                correlationId: $correlationId,
+                workflowId: (int) $workflow->id,
+                userId: $userId,
+                messageText: $messageText,
+                payload: $payload,
+                isSandbox: false,
+            ));
+        }
+
+        return $results;
     }
 
     public function hasActiveRun(string $correlationType, int $correlationId): bool
@@ -56,10 +108,175 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ->update([
                 'status'           => WorkflowRunStatus::Cancelled->value,
                 'timeout_at'       => null,
+                'timeout_handle'   => null,
                 'completed_at'     => now(),
                 'last_activity_at' => now(),
                 'last_error'       => $reason,
             ]);
+    }
+
+    public function pauseTimeoutForCorrelation(string $correlationType, int $correlationId): int
+    {
+        return AiWorkflowRun::query()
+            ->forCorrelation($correlationType, $correlationId)
+            ->active()
+            ->where('is_sandbox', false)
+            ->whereNotNull('timeout_at')
+            ->update([
+                'timeout_at'       => null,
+                'timeout_handle'   => null,
+                'last_activity_at' => now(),
+            ]);
+    }
+
+    public function findActiveRunSummary(string $correlationType, int $correlationId): ?array
+    {
+        $run = AiWorkflowRun::query()
+            ->with('workflow:id,code,name,graph_json')
+            ->forCorrelation($correlationType, $correlationId)
+            ->where('is_sandbox', false)
+            ->whereIn('status', [
+                WorkflowRunStatus::Running->value,
+                WorkflowRunStatus::WaitingInput->value,
+                WorkflowRunStatus::WaitingApproval->value,
+            ])
+            ->latest('id')
+            ->first();
+
+        if ($run === null) {
+            return null;
+        }
+
+        $nodeMeta = $this->resolveRunNodeMetadata($run);
+        $missingKeys = is_array($run->missing_slots_json) ? array_values($run->missing_slots_json) : [];
+        $slotLabelMap = $nodeMeta['slot_labels'];
+        $missingSlots = array_map(static fn (string $key): array => [
+            'key'   => $key,
+            'label' => $slotLabelMap[$key] ?? $key,
+        ], array_filter(array_map('strval', $missingKeys)));
+
+        $state = is_array($run->state_json) ? $run->state_json : [];
+        $collectedSlots = is_array($state['slots'] ?? null) ? $state['slots'] : [];
+        $statusEnum = $run->statusEnum();
+
+        return [
+            'run_id'             => (int) $run->id,
+            'workflow_id'        => (int) $run->workflow_id,
+            'workflow_code'      => (string) ($run->workflow?->code ?? ''),
+            'workflow_name'      => (string) ($run->workflow?->name ?? ('Workflow #' . $run->workflow_id)),
+            'workflow_version'   => (int) $run->workflow_version,
+            'status'             => $statusEnum->value,
+            'status_label'       => $statusEnum->label(),
+            'current_node_id'    => $run->current_node_id,
+            'current_node_label' => $nodeMeta['label'],
+            'current_node_type'  => $nodeMeta['type'],
+            'missing_slots'      => array_values($missingSlots),
+            'collected_slots'    => $collectedSlots,
+            'reminder_count'     => (int) $run->reminder_count,
+            'timeout_at'         => $run->timeout_at?->toIso8601String(),
+            'last_activity_at'   => $run->last_activity_at?->toIso8601String(),
+        ];
+    }
+
+    public function listSelectableWorkflows(?string $moduleScope = null, ?string $triggerType = null): array
+    {
+        $query = AiWorkflow::query()
+            ->published()
+            ->orderByDesc('is_system')
+            ->orderBy('name');
+
+        if ($moduleScope !== null && trim($moduleScope) !== '') {
+            $scope = trim($moduleScope);
+            $query->whereIn('module_scope', array_values(array_unique([$scope, 'general'])));
+        }
+
+        if ($triggerType !== null && trim($triggerType) !== '') {
+            $query->where('trigger_type', trim($triggerType));
+        }
+
+        return $query
+            ->get(['id', 'code', 'name', 'module_scope', 'trigger_type', 'published_version', 'description'])
+            ->map(static fn (AiWorkflow $wf): array => [
+                'id'                => (int) $wf->id,
+                'code'              => (string) $wf->code,
+                'name'              => (string) $wf->name,
+                'module_scope'      => (string) $wf->module_scope,
+                'trigger_type'      => (string) $wf->trigger_type,
+                'published_version' => (int) ($wf->published_version ?? 0),
+                'description'       => $wf->description,
+            ])
+            ->values()
+            ->all();
+    }
+
+    public function isSelectableWorkflow(int $workflowId, ?string $moduleScope = null): bool
+    {
+        if ($workflowId <= 0) {
+            return false;
+        }
+
+        $query = AiWorkflow::query()
+            ->published()
+            ->whereKey($workflowId);
+
+        if ($moduleScope !== null && trim($moduleScope) !== '') {
+            $scope = trim($moduleScope);
+            $query->whereIn('module_scope', array_values(array_unique([$scope, 'general'])));
+        }
+
+        return $query->exists();
+    }
+
+    /**
+     * Trích xuất tên hiển thị, loại node và từ điển nhãn slot từ snapshot phiên bản mà run đang ghim.
+     *
+     * @return array{label: ?string, type: ?string, slot_labels: array<string, string>}
+     */
+    private function resolveRunNodeMetadata(AiWorkflowRun $run): array
+    {
+        $graph = null;
+        if ($run->workflow_version > 0) {
+            $version = $this->versionService->findVersion((int) $run->workflow_id, (int) $run->workflow_version);
+            if ($version !== null && is_array($version->graph_json)) {
+                $graph = $version->graph_json;
+            }
+        }
+        if ($graph === null && is_array($run->workflow?->graph_json)) {
+            $graph = $run->workflow->graph_json;
+        }
+
+        $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
+        foreach ($nodes as $node) {
+            if (! is_array($node) || (string) ($node['id'] ?? '') !== (string) $run->current_node_id) {
+                continue;
+            }
+
+            $data = is_array($node['data'] ?? null) ? $node['data'] : [];
+            $slotLabels = [];
+            foreach (is_array($data['slots'] ?? null) ? $data['slots'] : [] as $slot) {
+                if (! is_array($slot)) {
+                    continue;
+                }
+                $key = trim((string) ($slot['key'] ?? ''));
+                if ($key !== '') {
+                    $slotLabels[$key] = trim((string) ($slot['label'] ?? $key)) ?: $key;
+                }
+            }
+
+            $label = trim((string) ($data['label'] ?? ($node['label'] ?? '')));
+
+            return [
+                'label'       => $label !== '' ? $label : ($run->current_node_id ?: null),
+                'type'        => isset($node['type']) ? (string) $node['type'] : null,
+                'slot_labels' => $slotLabels,
+            ];
+        }
+
+        return [
+            'label'       => $run->current_node_id ?: null,
+            'type'        => null,
+            'slot_labels' => [],
+        ];
     }
 
     /**

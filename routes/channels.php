@@ -53,3 +53,37 @@ Broadcast::channel(
     },
     ['guards' => ['sanctum']],
 );
+
+$canAccessAiWorkflow = static function ($user): bool {
+    if ($user === null) {
+        return false;
+    }
+
+    if (method_exists($user, 'hasRole') && $user->hasRole('super-admin', 'admin')) {
+        return true;
+    }
+
+    if (method_exists($user, 'hasPermissionTo')) {
+        try {
+            return $user->hasPermissionTo('workflow.view', 'admin')
+                || $user->hasPermissionTo('workflow.update', 'admin')
+                || $user->hasPermissionTo('workflow.manage', 'admin');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    return false;
+};
+
+Broadcast::channel(
+    'ai-workflow.workflow.{workflowId}',
+    static fn ($user, int $workflowId): bool => $canAccessAiWorkflow($user) && $workflowId > 0,
+    ['guards' => ['sanctum']],
+);
+
+Broadcast::channel(
+    'ai-workflow.run.{runId}',
+    static fn ($user, int $runId): bool => $canAccessAiWorkflow($user) && $runId > 0,
+    ['guards' => ['sanctum']],
+);

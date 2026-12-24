@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
+use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Identity\Models\User;
 use Modules\OmniInbox\Enums\ChannelAuthType;
@@ -118,6 +119,9 @@ class InboxOptionsController extends Controller
             'writing_profiles' => $writingProfiles,
             'visual_styles'    => $visualStyles,
             'ai_agents'        => $aiAgents,
+            'ai_workflows'     => app()->bound(WorkflowDispatcherContract::class)
+                ? app(WorkflowDispatcherContract::class)->listSelectableWorkflows('omni_inbox', 'inbox_message')
+                : [],
             'executive_agent'  => $executiveAgent,
             'admin_users'      => class_exists(User::class)
                 ? User::query()->orderBy('name')->get(['id', 'name', 'email'])->toArray()

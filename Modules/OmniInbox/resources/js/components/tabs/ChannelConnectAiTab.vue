@@ -25,6 +25,7 @@ defineProps({
   isZaloPersonal: { type: Boolean, default: false },
   globalDebounceSeconds: { type: Number, default: 4 },
   aiAgentItems: { type: Array, default: () => [] },
+  aiWorkflowItems: { type: Array, default: () => [] },
   executiveAgentCode: { type: String, default: 'studio.central_assistant' },
   adminUserItems: { type: Array, default: () => [] },
   aiModeItems: { type: Array, default: () => [] },
@@ -60,6 +61,25 @@ function updateField(key, value) {
         persistent-hint
         :error-messages="formErrors['settings_json.ai_agent_preset_key']"
         @update:model-value="val => !form.is_executive_channel && updateField('ai_agent_preset_key', val)"
+      />
+    </VCol>
+
+    <VCol cols="12">
+      <AppSelect
+        :model-value="form.is_executive_channel ? null : form.ai_workflow_id"
+        label="Quy trình AI Workflow cho kênh (tùy chọn)"
+        :items="aiWorkflowItems"
+        item-title="title"
+        item-value="value"
+        :disabled="Boolean(form.is_executive_channel)"
+        :clearable="!form.is_executive_channel"
+        prepend-inner-icon="tabler-git-branch"
+        :hint="form.is_executive_channel
+          ? 'Kênh Điều hành Nội bộ luôn dùng trực tiếp Center Agent và không chạy Workflow tư vấn.'
+          : 'Bỏ trống = chạy AI Agent tự do 100% như cũ. Chọn 1 Workflow đã xuất bản (Publish) để chạy theo sơ đồ gom thông số, tra giá & nhắc khách tự động.'"
+        persistent-hint
+        :error-messages="formErrors['settings_json.ai_workflow_id']"
+        @update:model-value="val => !form.is_executive_channel && updateField('ai_workflow_id', val)"
       />
     </VCol>
 

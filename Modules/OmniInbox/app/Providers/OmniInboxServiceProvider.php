@@ -23,6 +23,7 @@ use Modules\OmniInbox\Drivers\ZaloPersonalDriver;
 use Modules\OmniInbox\Jobs\EnsureZcaSessionsJob;
 use Modules\OmniInbox\Jobs\RefreshChannelTokensJob;
 use Modules\OmniInbox\Register\RegisterAiStudio;
+use Modules\OmniInbox\Register\RegisterAiWorkflow;
 use Modules\OmniInbox\Register\RegisterCore;
 use Modules\OmniInbox\Register\RegisterMedia;
 use Modules\OmniInbox\Register\RegisterTaskCenter;
@@ -74,6 +75,7 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
     protected array $registrars = [
         RegisterCore::class,
         RegisterAiStudio::class,
+        RegisterAiWorkflow::class,
         RegisterMedia::class,
         RegisterTaskCenter::class,
     ];

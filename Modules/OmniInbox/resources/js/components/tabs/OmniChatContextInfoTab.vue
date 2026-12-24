@@ -20,6 +20,7 @@ import { PerfectScrollbar } from 'vue3-perfect-scrollbar'
 import OmniChatAiInsightsPanel from '../chat/OmniChatAiInsightsPanel.vue'
 import OmniChatInternalNotesPanel from '../chat/OmniChatInternalNotesPanel.vue'
 import OmniChatWorkChecklistPanel from '../chat/OmniChatWorkChecklistPanel.vue'
+import OmniChatWorkflowProgressCard from '../chat/OmniChatWorkflowProgressCard.vue'
 
 const props = defineProps({
   conversation: {
@@ -219,6 +220,12 @@ defineExpose({
     <!-- Khối 1: Thông tin khách hàng (hoặc thẻ tóm tắt chế độ phòng đang bật) -->
     <div class="pa-5">
       <template v-if="!conversation.isTraining && !conversation.isExecutiveRoom">
+        <OmniChatWorkflowProgressCard
+          v-if="conversation.workflowProgress"
+          :progress="conversation.workflowProgress"
+          class="mb-4"
+        />
+
         <div class="d-flex justify-space-between align-center mb-4">
           <div class="d-flex align-center gap-2">
             <VIcon

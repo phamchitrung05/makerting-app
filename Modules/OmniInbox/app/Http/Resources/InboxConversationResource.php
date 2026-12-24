@@ -4,12 +4,14 @@ namespace Modules\OmniInbox\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Services\ConversationGroupingService;
 use Modules\OmniInbox\Services\ConversationNoteService;
 use Modules\OmniInbox\Services\ConversationSeenWatermarkService;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
+use Throwable;
 
 /**
  * =====================================================================
@@ -65,6 +67,20 @@ class InboxConversationResource extends JsonResource
                 ? app(ConversationSeenWatermarkService::class)->countUnseenSinceCheckpoint($this->resource)
                 : 0);
 
+        $workflowProgress = null;
+        if (
+            ! (bool) ($this->is_training ?? false)
+            && ! $this->resource->isExecutiveRoom()
+            && app()->bound(WorkflowDispatcherContract::class)
+        ) {
+            try {
+                $workflowProgress = app(WorkflowDispatcherContract::class)
+                    ->findActiveRunSummary('inbox_conversation', (int) $this->id);
+            } catch (Throwable) {
+                $workflowProgress = null;
+            }
+        }
+
         return [
             'id'                           => $this->id,
             'inbox_channel_id'             => $this->inbox_channel_id,
@@ -98,6 +114,7 @@ class InboxConversationResource extends JsonResource
             'internal_notes'               => app(ConversationNoteService::class)->normalize($this->resource),
             'pending_ai_draft_text'        => $this->pending_ai_draft_text,
             'pending_ai_draft_meta_json'   => $this->pending_ai_draft_meta_json,
+            'workflow_progress'            => $workflowProgress,
             'context_json'             => $this->context_json ?? [],
             'outcome'                      => $this->outcome,
             'reply_window'                 => $replyWindow,

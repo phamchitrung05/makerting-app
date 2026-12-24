@@ -5,6 +5,7 @@ namespace Modules\OmniInbox\Services;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
+use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\OmniInbox\DTOs\InboundMessageDto;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\ConversationOutcome;
@@ -226,6 +227,13 @@ class InboundMessageIngestService
                 }
 
                 $conversation->forceFill($convUpdates)->save();
+
+                if (
+                    (! empty($convUpdates['ai_paused_until']) || ($convUpdates['ai_mode'] ?? null) === ConversationAiMode::HumanTakeover->value)
+                    && app()->bound(WorkflowDispatcherContract::class)
+                ) {
+                    app(WorkflowDispatcherContract::class)->pauseTimeoutForCorrelation('inbox_conversation', (int) $conversation->id);
+                }
             } else {
                 $isInternalRoom = $conversation->isInternalAssistantRoom() || $isExecutiveChannel;
                 $conversation->forceFill([

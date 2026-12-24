@@ -4,16 +4,20 @@ namespace Modules\AiWorkflow\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\AiWorkflow\Console\ProcessWorkflowTimeoutsCommand;
+use Modules\AiWorkflow\Register\RegisterAiStudio;
 use Modules\AiWorkflow\Register\RegisterCore;
+use Modules\AiWorkflow\Register\RegisterTaskCenter;
 use Modules\AiWorkflow\Registries\WorkflowChannelResponderRegistry;
 use Modules\AiWorkflow\Registries\WorkflowNodeRegistry;
 use Modules\AiWorkflow\Registries\WorkflowTriggerRegistry;
+use Modules\AiWorkflow\Services\AiWorkflowRunService;
 use Modules\AiWorkflow\Services\AiWorkflowService;
 use Modules\AiWorkflow\Services\AiWorkflowVersionService;
 use Modules\AiWorkflow\Services\Engine\WorkflowDispatcherService;
 use Modules\AiWorkflow\Services\Engine\WorkflowGraphRunner;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\AiWorkflow\Services\Expression\SafeExpressionEvaluator;
+use Modules\AiWorkflow\Services\Graph\WorkflowGraphNavigator;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphValidator;
 use Modules\AiWorkflow\Services\Nodes\AgentStepNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\AiRouterNodeExecutor;
@@ -21,9 +25,12 @@ use Modules\AiWorkflow\Services\Nodes\CollectBriefNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\ConditionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\FollowupWaitNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\HandoffEscalateNodeExecutor;
+use Modules\AiWorkflow\Services\Nodes\Support\BriefSlotGate;
+use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\AiWorkflow\Services\Nodes\ToolActionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\TriggerNodeExecutor;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\WorkflowChannelResponderRegistryContract;
 use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\Contracts\WorkflowNodeRegistryContract;
 use Modules\Core\Contracts\WorkflowTriggerRegistryContract;
@@ -73,6 +80,8 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
      */
     protected array $registrars = [
         RegisterCore::class,
+        RegisterAiStudio::class,
+        RegisterTaskCenter::class,
     ];
 
     public function register(): void
@@ -82,8 +91,11 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $this->app->singleton(WorkflowTriggerRegistry::class);
         $this->app->singleton(WorkflowTriggerRegistryContract::class, WorkflowTriggerRegistry::class);
         $this->app->singleton(WorkflowChannelResponderRegistry::class);
+        $this->app->singleton(WorkflowChannelResponderRegistryContract::class, WorkflowChannelResponderRegistry::class);
         $this->app->singleton(WorkflowStateInterpolator::class);
         $this->app->singleton(SafeExpressionEvaluator::class);
+        $this->app->singleton(BriefSlotGate::class);
+        $this->app->singleton(ChannelPersonaPromptResolver::class);
         $this->app->singleton(WorkflowGraphValidator::class);
         $this->app->singleton(AiWorkflowVersionService::class);
         $this->app->singleton(AiWorkflowService::class);
@@ -103,8 +115,10 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         });
         $this->app->singleton(WorkflowNodeRegistryContract::class, WorkflowNodeRegistry::class);
 
+        $this->app->singleton(WorkflowGraphNavigator::class);
         $this->app->singleton(WorkflowGraphRunner::class);
         $this->app->singleton(WorkflowDispatcherService::class);
+        $this->app->singleton(AiWorkflowRunService::class);
         $this->app->singleton(WorkflowDispatcherContract::class, WorkflowDispatcherService::class);
     }
 

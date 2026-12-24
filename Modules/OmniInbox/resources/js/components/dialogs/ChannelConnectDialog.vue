@@ -127,6 +127,7 @@ const form = reactive({
   debounce_seconds: null,
   human_pause_minutes: 30,
   ai_agent_preset_key: null,
+  ai_workflow_id: null,
   ai_persona_name: '',
   ai_split_bubbles: true,
   is_executive_channel: false,
@@ -220,6 +221,14 @@ const aiAgentItems = computed(() => {
   return base
 })
 
+const aiWorkflowItems = computed(() => [
+  { title: '— Tắt Workflow (Chạy AI Agent tự do mặc định) —', value: null },
+  ...((store.options?.ai_workflows || []).map(wf => ({
+    title: wf.published_version ? `${wf.name} (v${wf.published_version})` : wf.name,
+    value: Number(wf.id),
+  }))),
+])
+
 const adminUserItems = computed(() => [
   { title: '— Mặc định theo Admin cập nhật / tạo kênh —', value: null },
   ...((store.options?.admin_users || []).map(u => ({
@@ -303,7 +312,7 @@ function tabHasError(tabKey) {
     return keys.some(k => k.startsWith('credentials'))
 
   if (tabKey === 'ai')
-    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_persona_name') || k.includes('debounce_seconds') || k.includes('human_pause_minutes') || k.includes('executive_'))
+    return keys.some(k => k === 'default_ai_mode' || k.startsWith('default_') || k.includes('ai_agent_preset_key') || k.includes('ai_workflow_id') || k.includes('ai_persona_name') || k.includes('debounce_seconds') || k.includes('human_pause_minutes') || k.includes('executive_'))
 
   if (tabKey === 'zalo_group')
     return keys.some(k => k.startsWith('settings_json.group_') || k.includes('owner_zalo_uids') || k.includes('mention_keywords'))
@@ -369,6 +378,7 @@ function hydrateFormFromChannel() {
       : null
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
     form.ai_agent_preset_key = props.channel.settings_json?.ai_agent_preset_key || null
+    form.ai_workflow_id = props.channel.settings_json?.ai_workflow_id ? Number(props.channel.settings_json.ai_workflow_id) : null
     form.ai_persona_name = props.channel.settings_json?.ai_persona_name || ''
     form.ai_split_bubbles = props.channel.settings_json?.ai_split_bubbles === undefined ? true : Boolean(props.channel.settings_json.ai_split_bubbles)
     form.is_executive_channel = Boolean(props.channel.settings_json?.is_executive_channel)
@@ -395,6 +405,7 @@ function hydrateFormFromChannel() {
     form.debounce_seconds = null
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
     form.ai_agent_preset_key = null
+    form.ai_workflow_id = null
     form.ai_persona_name = ''
     form.ai_split_bubbles = true
     form.is_executive_channel = false
@@ -523,6 +534,7 @@ async function handleSubmit() {
     debounce_seconds: isZaloPersonal.value ? normalizedDebounce : null,
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
     ai_agent_preset_key: form.is_executive_channel ? null : (form.ai_agent_preset_key || null),
+    ai_workflow_id: form.is_executive_channel ? null : (form.ai_workflow_id ? Number(form.ai_workflow_id) : null),
     ai_persona_name: String(form.ai_persona_name || '').trim() || null,
     ai_split_bubbles: Boolean(form.ai_split_bubbles),
     is_executive_channel: isZaloPersonal.value ? Boolean(form.is_executive_channel) : false,
@@ -696,6 +708,7 @@ async function handleSubmit() {
                 :is-zalo-personal="isZaloPersonal"
                 :global-debounce-seconds="globalDebounceSeconds"
                 :ai-agent-items="aiAgentItems"
+                :ai-workflow-items="aiWorkflowItems"
                 :executive-agent-code="executiveAgentCode"
                 :admin-user-items="adminUserItems"
                 :ai-mode-items="aiModeItems"

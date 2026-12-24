@@ -49,6 +49,7 @@ class CoreTableSchemaTest extends TestCase
         'shipping.view',
         'payment.view',
         'taxonomy.view',
+        'workflow.view',
     ];
 
     protected function setUp(): void
@@ -93,6 +94,7 @@ class CoreTableSchemaTest extends TestCase
             'payment',
             'taxonomy_category',
             'taxonomy_tag',
+            'ai_workflow',
         ];
 
         $authorized = $this->admin();

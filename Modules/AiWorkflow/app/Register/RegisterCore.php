@@ -3,7 +3,9 @@
 namespace Modules\AiWorkflow\Register;
 
 use Illuminate\Contracts\Container\Container;
+use Modules\AiWorkflow\Tables\AiWorkflowTableSchemaProvider;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
 
 /**
@@ -27,6 +29,10 @@ class RegisterCore implements ModuleRegistrarContract
                     'workflow.manage'  => 'Xóa quy trình, tạm dừng/hủy phiên chạy và quản trị cấu hình Workflow',
                 ],
             ]);
+        }
+
+        if ($app->bound(TableSchemaRegistryContract::class)) {
+            $app->make(TableSchemaRegistryContract::class)->register(new AiWorkflowTableSchemaProvider());
         }
     }
 }

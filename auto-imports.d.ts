@@ -8,6 +8,14 @@ export {}
 declare global {
   const $api: typeof import('./resources/js/utils/api.js')['$api']
   const ACTIVE_TASK_STATUSES: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']
+  const AI_WORKFLOW_EXECUTION_MODE_META: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_EXECUTION_MODE_META']
+  const AI_WORKFLOW_HANDLE_META: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_HANDLE_META']
+  const AI_WORKFLOW_LIST_HEADERS: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_LIST_HEADERS']
+  const AI_WORKFLOW_MODULE_SCOPES: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_MODULE_SCOPES']
+  const AI_WORKFLOW_NODE_META: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_NODE_META']
+  const AI_WORKFLOW_PALETTE_GROUPS: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_PALETTE_GROUPS']
+  const AI_WORKFLOW_STATUS_META: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_STATUS_META']
+  const AI_WORKFLOW_TRIGGERS: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_TRIGGERS']
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']
   const CORE_SLUG_PREFIX_MAP: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_PREFIX_MAP']
   const CORE_SLUG_REGEX: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_REGEX']
@@ -82,6 +90,7 @@ declare global {
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
   const countSkillFiles: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['countSkillFiles']
   const createApp: typeof import('vue')['createApp']
+  const createDefaultWorkflowNode: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['createDefaultWorkflowNode']
   const createEmptyDna: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']
   const createEventHook: typeof import('@vueuse/core')['createEventHook']
   const createGenericProjection: typeof import('@vueuse/math')['createGenericProjection']
@@ -114,6 +123,7 @@ declare global {
   const emailValidator: typeof import('./resources/js/@core/utils/validators.js')['emailValidator']
   const emptyDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']
   const ensureSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']
+  const evaluateAgentStepSkillReadiness: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['evaluateAgentStepSkillReadiness']
   const evaluateSkillReadinessClient: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['evaluateSkillReadinessClient']
   const extOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']
   const extendRef: typeof import('@vueuse/core')['extendRef']
@@ -152,11 +162,17 @@ declare global {
   const getDispatchCustomerInitials: typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']
   const getImpactLevelMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getImpactLevelMeta']
   const getMappingModeMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getMappingModeMeta']
+  const getNodeOutputHandles: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getNodeOutputHandles']
   const getReadinessMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getReadinessMeta']
   const getTaskCategoryMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']
   const getTaskStatusMeta: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']
   const getToolTypeMeta: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getToolTypeMeta']
   const getUtf8ByteLength: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['getUtf8ByteLength']
+  const getWorkflowHandleMeta: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowHandleMeta']
+  const getWorkflowNodeMeta: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowNodeMeta']
+  const getWorkflowScopeMeta: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowScopeMeta']
+  const getWorkflowStatusMeta: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowStatusMeta']
+  const getWorkflowTriggerMeta: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowTriggerMeta']
   const h: typeof import('vue')['h']
   const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
@@ -279,8 +295,10 @@ declare global {
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']
   const slugifyFallback: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['slugifyFallback']
+  const slugifyWorkflowCode: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['slugifyWorkflowCode']
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const summarizeDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['summarizeDependencies']
+  const summarizeWorkflowGraph: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['summarizeWorkflowGraph']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
   const syncSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']
@@ -314,6 +332,11 @@ declare global {
   const useAiKnowledgeStore: typeof import('./Modules/AiAgentStudio/resources/js/stores/aiKnowledge.js')['useAiKnowledgeStore']
   const useAiModelsTab: typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']
   const useAiSkillsStore: typeof import('./Modules/AiAgentStudio/resources/js/stores/aiSkills.js')['useAiSkillsStore']
+  const useAiWorkflowAutoLayout: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowAutoLayout.js')['useAiWorkflowAutoLayout']
+  const useAiWorkflowCanvasStore: typeof import('./Modules/AiWorkflow/resources/js/stores/aiWorkflowCanvas.js')['useAiWorkflowCanvasStore']
+  const useAiWorkflowGraphValidation: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowGraphValidation.js')['useAiWorkflowGraphValidation']
+  const useAiWorkflowLiveTrace: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowLiveTrace.js')['useAiWorkflowLiveTrace']
+  const useAiWorkflowStore: typeof import('./Modules/AiWorkflow/resources/js/stores/aiWorkflow.js')['useAiWorkflowStore']
   const useAnimate: typeof import('@vueuse/core')['useAnimate']
   const useApi: typeof import('./resources/js/composables/useApi.js')['useApi']
   const useArrayDifference: typeof import('@vueuse/core')['useArrayDifference']
@@ -562,6 +585,14 @@ declare module 'vue' {
   interface ComponentCustomProperties {
     readonly $api: UnwrapRef<typeof import('./resources/js/utils/api.js')['$api']>
     readonly ACTIVE_TASK_STATUSES: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['ACTIVE_TASK_STATUSES']>
+    readonly AI_WORKFLOW_EXECUTION_MODE_META: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_EXECUTION_MODE_META']>
+    readonly AI_WORKFLOW_HANDLE_META: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_HANDLE_META']>
+    readonly AI_WORKFLOW_LIST_HEADERS: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_LIST_HEADERS']>
+    readonly AI_WORKFLOW_MODULE_SCOPES: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_MODULE_SCOPES']>
+    readonly AI_WORKFLOW_NODE_META: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_NODE_META']>
+    readonly AI_WORKFLOW_PALETTE_GROUPS: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_PALETTE_GROUPS']>
+    readonly AI_WORKFLOW_STATUS_META: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_STATUS_META']>
+    readonly AI_WORKFLOW_TRIGGERS: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['AI_WORKFLOW_TRIGGERS']>
     readonly COOKIE_MAX_AGE_1_YEAR: UnwrapRef<typeof import('./resources/js/utils/constants.js')['COOKIE_MAX_AGE_1_YEAR']>
     readonly CORE_SLUG_PREFIX_MAP: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_PREFIX_MAP']>
     readonly CORE_SLUG_REGEX: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['CORE_SLUG_REGEX']>
@@ -636,6 +667,7 @@ declare module 'vue' {
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
     readonly countSkillFiles: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['countSkillFiles']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
+    readonly createDefaultWorkflowNode: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['createDefaultWorkflowNode']>
     readonly createEmptyDna: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['createEmptyDna']>
     readonly createEventHook: UnwrapRef<typeof import('@vueuse/core')['createEventHook']>
     readonly createGenericProjection: UnwrapRef<typeof import('@vueuse/math')['createGenericProjection']>
@@ -668,6 +700,7 @@ declare module 'vue' {
     readonly emailValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['emailValidator']>
     readonly emptyDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']>
     readonly ensureSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']>
+    readonly evaluateAgentStepSkillReadiness: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['evaluateAgentStepSkillReadiness']>
     readonly evaluateSkillReadinessClient: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['evaluateSkillReadinessClient']>
     readonly extOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
@@ -706,11 +739,17 @@ declare module 'vue' {
     readonly getDispatchCustomerInitials: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['getDispatchCustomerInitials']>
     readonly getImpactLevelMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getImpactLevelMeta']>
     readonly getMappingModeMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getMappingModeMeta']>
+    readonly getNodeOutputHandles: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getNodeOutputHandles']>
     readonly getReadinessMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['getReadinessMeta']>
     readonly getTaskCategoryMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskCategoryMeta']>
     readonly getTaskStatusMeta: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['getTaskStatusMeta']>
     readonly getToolTypeMeta: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['getToolTypeMeta']>
     readonly getUtf8ByteLength: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['getUtf8ByteLength']>
+    readonly getWorkflowHandleMeta: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowHandleMeta']>
+    readonly getWorkflowNodeMeta: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowNodeMeta']>
+    readonly getWorkflowScopeMeta: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowScopeMeta']>
+    readonly getWorkflowStatusMeta: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowStatusMeta']>
+    readonly getWorkflowTriggerMeta: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getWorkflowTriggerMeta']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hasCoreDnaValues: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']>
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
@@ -833,8 +872,10 @@ declare module 'vue' {
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
     readonly slugifyFallback: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['slugifyFallback']>
+    readonly slugifyWorkflowCode: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['slugifyWorkflowCode']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly summarizeDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['summarizeDependencies']>
+    readonly summarizeWorkflowGraph: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['summarizeWorkflowGraph']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
     readonly syncSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']>
@@ -868,6 +909,11 @@ declare module 'vue' {
     readonly useAiKnowledgeStore: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/stores/aiKnowledge.js')['useAiKnowledgeStore']>
     readonly useAiModelsTab: UnwrapRef<typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']>
     readonly useAiSkillsStore: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/stores/aiSkills.js')['useAiSkillsStore']>
+    readonly useAiWorkflowAutoLayout: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowAutoLayout.js')['useAiWorkflowAutoLayout']>
+    readonly useAiWorkflowCanvasStore: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/stores/aiWorkflowCanvas.js')['useAiWorkflowCanvasStore']>
+    readonly useAiWorkflowGraphValidation: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowGraphValidation.js')['useAiWorkflowGraphValidation']>
+    readonly useAiWorkflowLiveTrace: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowLiveTrace.js')['useAiWorkflowLiveTrace']>
+    readonly useAiWorkflowStore: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/stores/aiWorkflow.js')['useAiWorkflowStore']>
     readonly useAnimate: UnwrapRef<typeof import('@vueuse/core')['useAnimate']>
     readonly useApi: UnwrapRef<typeof import('./resources/js/composables/useApi.js')['useApi']>
     readonly useArrayDifference: UnwrapRef<typeof import('@vueuse/core')['useArrayDifference']>

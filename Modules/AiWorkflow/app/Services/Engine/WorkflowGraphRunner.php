@@ -2,17 +2,20 @@
 
 namespace Modules\AiWorkflow\Services\Engine;
 
+use Modules\AiWorkflow\Adapters\AiWorkflowRunTaskCenterAdapter;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
 use Modules\AiWorkflow\Events\WorkflowRunStepUpdated;
 use Modules\AiWorkflow\Models\AiWorkflow;
 use Modules\AiWorkflow\Models\AiWorkflowRun;
 use Modules\AiWorkflow\Models\AiWorkflowRunStep;
 use Modules\AiWorkflow\Registries\WorkflowChannelResponderRegistry;
-use Modules\AiWorkflow\Services\AiWorkflowVersionService;
+use Modules\AiWorkflow\Services\Graph\WorkflowGraphNavigator;
 use Modules\Core\Contracts\WorkflowNodeRegistryContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\Core\Services\QuietHoursCalculator;
+use Modules\TaskCenter\Contracts\TaskTrackerContract;
+use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Throwable;
 
 /**
@@ -21,10 +24,11 @@ use Throwable;
  * 100% Deterministic PHP, `0 token` điều hướng).
  * =====================================================================
  *
- * - Đọc sơ đồ từ snapshot `ai_workflow_versions` mà phiên chạy đang ghim.
+ * - Ủy quyền lập chỉ mục & điều hướng node/handle cho `WorkflowGraphNavigator`.
  * - Duyệt từ `trigger` (phiên mới) hoặc đi tiếp từ `current_node_id` (khi `resume`).
  * - Cầu chì cứng `max_steps_per_tick` chống vòng lặp vô hạn.
- * - Ghi nhật ký chi tiết vào `ai_workflow_run_steps` và phát sự kiện Reverb.
+ * - Ghi nhật ký chi tiết vào `ai_workflow_run_steps`, phát sự kiện Reverb và
+ *   ghi nhận cảnh báo `TaskCenter` nếu phiên chạy thật gặp sự cố.
  * =====================================================================
  */
 class WorkflowGraphRunner
@@ -32,7 +36,7 @@ class WorkflowGraphRunner
     public function __construct(
         private readonly WorkflowNodeRegistryContract $nodeRegistry,
         private readonly WorkflowChannelResponderRegistry $responderRegistry,
-        private readonly AiWorkflowVersionService $versionService,
+        private readonly WorkflowGraphNavigator $navigator,
         private readonly QuietHoursCalculator $quietHours,
     ) {}
 
@@ -44,19 +48,38 @@ class WorkflowGraphRunner
     public function run(AiWorkflowRun $run, WorkflowDispatchInputDto $input): array
     {
         $workflow = $run->relationLoaded('workflow') ? $run->workflow : AiWorkflow::withTrashed()->find($run->workflow_id);
-        $graph = $this->resolveGraph($run, $workflow);
-        $settings = $this->resolveSettings($run, $workflow);
+        $graph = $this->navigator->resolveGraph($run, $workflow);
+        $settings = $this->navigator->resolveSettings($run, $workflow);
 
         $maxSteps = max(1, min(50, (int) ($settings['max_steps_per_tick'] ?? config('aiworkflow.max_steps_per_tick', 15))));
-        [$nodeMap, $outgoing] = $this->indexGraph($graph);
+        [$nodeMap, $outgoing] = $this->navigator->indexGraph($graph);
 
         if ($nodeMap === []) {
-            return $this->failRun($run, 'Sơ đồ quy trình trống hoặc không có node hợp lệ.', []);
+            return $this->failRun($run, $workflow, 'Sơ đồ quy trình trống hoặc không có node hợp lệ.', []);
         }
 
         $state = is_array($run->state_json) ? $run->state_json : [];
         if ($input->messageText !== null && $input->messageText !== '') {
             $state['last_message'] = $input->messageText;
+        }
+
+        // Luôn cập nhật snapshot danh tính Agent kênh mới nhất (nếu có truyền vào ở lượt resume/sandbox)
+        $incomingAgent = array_filter([
+            'agent_code'         => isset($input->payload['channel_agent_code']) ? trim((string) $input->payload['channel_agent_code']) : null,
+            'persona_name'       => isset($input->payload['ai_persona_name']) ? trim((string) $input->payload['ai_persona_name']) : null,
+            'writing_profile_id' => isset($input->payload['writing_profile_id']) && is_numeric($input->payload['writing_profile_id'])
+                ? (int) $input->payload['writing_profile_id']
+                : null,
+            'visual_style_id'    => isset($input->payload['visual_style_id']) && is_numeric($input->payload['visual_style_id'])
+                ? (int) $input->payload['visual_style_id']
+                : null,
+            'channel_name'       => isset($input->payload['channel_name']) ? trim((string) $input->payload['channel_name']) : null,
+        ], static fn (mixed $v): bool => $v !== null && $v !== '');
+        if ($incomingAgent !== []) {
+            $state['channel_agent'] = array_merge(
+                is_array($state['channel_agent'] ?? null) ? $state['channel_agent'] : [],
+                $incomingAgent,
+            );
         }
 
         $isTimeoutTick = $input->triggerType === 'timeout';
@@ -65,12 +88,11 @@ class WorkflowGraphRunner
         $reminderCountBeforeTick = (int) $run->reminder_count;
 
         $isResumingFirstStep = false;
-        $currentNodeId = $this->resolveEntryNodeId($run, $nodeMap, $outgoing, $input, $isResumingFirstStep);
+        $currentNodeId = $this->navigator->resolveEntryNodeId($run, $nodeMap, $outgoing, $input, $isResumingFirstStep);
         if ($currentNodeId === null || ! isset($nodeMap[$currentNodeId])) {
-            return $this->failRun($run, 'Không xác định được node bắt đầu hoặc node đang neo không còn trong phiên bản sơ đồ.', $state);
+            return $this->failRun($run, $workflow, 'Không xác định được node bắt đầu hoặc node đang neo không còn trong phiên bản sơ đồ.', $state);
         }
 
-        // Khách phản hồi hoặc sự kiện mới tới -> mở lại running, hủy đồng hồ timeout cũ (reset reminder_count nếu là tương tác thật).
         $run->update([
             'status'           => WorkflowRunStatus::Running->value,
             'timeout_at'       => null,
@@ -90,11 +112,11 @@ class WorkflowGraphRunner
             $executor = $this->nodeRegistry->get($nodeType);
 
             if ($executor === null) {
-                return $this->failRun($run, "Chưa đăng ký bộ thực thi cho loại node `{$nodeType}`.", $state, $replies, $stepsExecuted);
+                return $this->failRun($run, $workflow, "Chưa đăng ký bộ thực thi cho loại node `{$nodeType}`.", $state, $replies, $stepsExecuted);
             }
 
-            $wiredHandles = $this->extractWiredHandles($outgoing[$currentNodeId] ?? []);
-            [$remindedTarget] = $this->resolveNextTarget($outgoing[$currentNodeId] ?? [], 'reminded');
+            $wiredHandles = $this->navigator->extractWiredHandles($outgoing[$currentNodeId] ?? []);
+            [$remindedTarget] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], 'reminded');
             $startedAt = microtime(true);
 
             $result = $executor->execute($node, $state, $input, [
@@ -119,7 +141,7 @@ class WorkflowGraphRunner
             $nextNodeId = null;
             $takenHandle = null;
             if ($result->status === WorkflowStepResultDto::STATUS_SUCCEEDED && $result->nextHandle !== null) {
-                [$nextNodeId, $takenHandle] = $this->resolveNextTarget($outgoing[$currentNodeId] ?? [], $result->nextHandle);
+                [$nextNodeId, $takenHandle] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], $result->nextHandle);
             }
 
             $stepRow = AiWorkflowRunStep::query()->create([
@@ -144,7 +166,7 @@ class WorkflowGraphRunner
             $this->safeBroadcast($run, $stepRow);
 
             if ($result->status === WorkflowStepResultDto::STATUS_FAILED) {
-                return $this->failRun($run, $result->errorMessage ?? "Node `{$currentNodeId}` thực thi thất bại.", $state, $replies, $stepsExecuted, $currentNodeId);
+                return $this->failRun($run, $workflow, $result->errorMessage ?? "Node `{$currentNodeId}` thực thi thất bại.", $state, $replies, $stepsExecuted, $currentNodeId);
             }
 
             if ($result->status === WorkflowStepResultDto::STATUS_PAUSED) {
@@ -152,7 +174,7 @@ class WorkflowGraphRunner
                 $anchorNodeId = ($result->parkAtNodeId !== null && isset($nodeMap[$result->parkAtNodeId]))
                     ? $result->parkAtNodeId
                     : $currentNodeId;
-                $anchorHandles = $this->extractWiredHandles($outgoing[$anchorNodeId] ?? []);
+                $anchorHandles = $this->navigator->extractWiredHandles($outgoing[$anchorNodeId] ?? []);
                 $timeoutHandle = $result->timeoutHandle ?? 'timeout';
 
                 $timeoutAt = null;
@@ -219,142 +241,13 @@ class WorkflowGraphRunner
 
         return $this->failRun(
             $run,
+            $workflow,
             "Vượt quá giới hạn an toàn {$maxSteps} bước liên tiếp trong 1 lượt thực thi.",
             $state,
             $replies,
             $stepsExecuted,
             $currentNodeId,
         );
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function resolveGraph(AiWorkflowRun $run, ?AiWorkflow $workflow): array
-    {
-        if ($run->workflow_version > 0) {
-            $ver = $this->versionService->findVersion((int) $run->workflow_id, (int) $run->workflow_version);
-            if ($ver !== null && is_array($ver->graph_json)) {
-                return $ver->graph_json;
-            }
-        }
-
-        return is_array($workflow?->graph_json) ? $workflow->graph_json : [];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function resolveSettings(AiWorkflowRun $run, ?AiWorkflow $workflow): array
-    {
-        if ($run->workflow_version > 0) {
-            $ver = $this->versionService->findVersion((int) $run->workflow_id, (int) $run->workflow_version);
-            if ($ver !== null && is_array($ver->settings_json)) {
-                return $ver->settings_json;
-            }
-        }
-
-        return is_array($workflow?->settings_json) ? $workflow->settings_json : [];
-    }
-
-    /**
-     * @param  array<string, mixed>  $graph
-     * @return array{0: array<string, array<string, mixed>>, 1: array<string, list<array{target: string, handle: ?string}>>}
-     */
-    private function indexGraph(array $graph): array
-    {
-        $nodeMap = [];
-        foreach (is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [] as $node) {
-            if (is_array($node) && isset($node['id']) && trim((string) $node['id']) !== '') {
-                $nodeMap[trim((string) $node['id'])] = $node;
-            }
-        }
-
-        $outgoing = [];
-        foreach (is_array($graph['edges'] ?? null) ? $graph['edges'] : [] as $edge) {
-            if (! is_array($edge)) {
-                continue;
-            }
-            $src = trim((string) ($edge['source'] ?? ''));
-            $tgt = trim((string) ($edge['target'] ?? ''));
-            if ($src !== '' && $tgt !== '' && isset($nodeMap[$src], $nodeMap[$tgt])) {
-                $handle = isset($edge['sourceHandle']) && $edge['sourceHandle'] !== ''
-                    ? (string) $edge['sourceHandle']
-                    : null;
-                $outgoing[$src][] = ['target' => $tgt, 'handle' => $handle];
-            }
-        }
-
-        return [$nodeMap, $outgoing];
-    }
-
-    /**
-     * @param  array<string, array<string, mixed>>  $nodeMap
-     * @param  array<string, list<array{target: string, handle: ?string}>>  $outgoing
-     */
-    private function resolveEntryNodeId(
-        AiWorkflowRun $run,
-        array $nodeMap,
-        array $outgoing,
-        WorkflowDispatchInputDto $input,
-        bool &$isResumingFirstStep,
-    ): ?string {
-        if ($run->current_node_id !== null && isset($nodeMap[$run->current_node_id])) {
-            $forcedHandle = isset($input->payload['force_edge_handle']) ? trim((string) $input->payload['force_edge_handle']) : '';
-            if ($forcedHandle !== '') {
-                [$target] = $this->resolveNextTarget($outgoing[$run->current_node_id] ?? [], $forcedHandle);
-
-                return $target;
-            }
-
-            $isResumingFirstStep = true;
-
-            return $run->current_node_id;
-        }
-
-        foreach ($nodeMap as $id => $node) {
-            $nodeType = (string) ($node['type'] ?? '');
-            if ($nodeType !== '' && $this->nodeRegistry->isTriggerType($nodeType)) {
-                return $id;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param  list<array{target: string, handle: ?string}>  $edges
-     * @return list<string>
-     */
-    private function extractWiredHandles(array $edges): array
-    {
-        $handles = [];
-        foreach ($edges as $edge) {
-            if ($edge['handle'] !== null) {
-                $handles[] = $edge['handle'];
-            }
-        }
-
-        return array_values(array_unique($handles));
-    }
-
-    /**
-     * @param  list<array{target: string, handle: ?string}>  $edges
-     * @return array{0: ?string, 1: ?string}
-     */
-    private function resolveNextTarget(array $edges, string $desiredHandle): array
-    {
-        foreach ($edges as $edge) {
-            if ($edge['handle'] === $desiredHandle) {
-                return [$edge['target'], $desiredHandle];
-            }
-        }
-
-        if (count($edges) === 1 && $edges[0]['handle'] === null) {
-            return [$edges[0]['target'], $desiredHandle];
-        }
-
-        return [null, null];
     }
 
     /**
@@ -394,7 +287,9 @@ class WorkflowGraphRunner
 
         $text = $hasText ? trim((string) $result->replyText) : '';
         $effectiveDelivery = $result->deliveryMode ?? (string) ($settings['delivery_mode'] ?? 'auto');
-        $isDraft = $effectiveDelivery === 'draft'
+        $forceDraftOnly = (bool) ($input->payload['force_draft_only'] ?? false);
+        $isDraft = $forceDraftOnly
+            || $effectiveDelivery === 'draft'
             || $result->pauseStatus === WorkflowStepResultDto::PAUSE_WAITING_APPROVAL;
 
         $replies[] = [
@@ -412,7 +307,18 @@ class WorkflowGraphRunner
             return;
         }
 
-        $meta = ['workflow_id' => $run->workflow_id, 'run_id' => $run->id];
+        $meta = array_filter([
+            'workflow_id'         => (int) $run->workflow_id,
+            'run_id'              => (int) $run->id,
+            'writing_profile_id'  => $input->payload['writing_profile_id'] ?? null,
+            'visual_style_id'     => $input->payload['visual_style_id'] ?? null,
+            'reply_window_open'   => $input->payload['reply_window_open'] ?? null,
+            'reply_window_reason' => $input->payload['reply_window_reason'] ?? null,
+            'ai_execution_id'     => $result->aiExecutionId,
+            'pause_status'        => $result->pauseStatus,
+            'is_timeout_followup' => $input->triggerType === 'timeout',
+        ], static fn (mixed $v): bool => $v !== null);
+
         if ($isDraft) {
             $responder->saveDraftForApproval($input->correlationId, $text, $result->attachments, $meta);
         } else {
@@ -427,6 +333,7 @@ class WorkflowGraphRunner
      */
     private function failRun(
         AiWorkflowRun $run,
+        ?AiWorkflow $workflow,
         string $errorMessage,
         array $state,
         array $replies = [],
@@ -442,6 +349,34 @@ class WorkflowGraphRunner
             'completed_at'     => now(),
             'last_activity_at' => now(),
         ]);
+
+        if (! $run->is_sandbox && app()->bound(TaskTrackerContract::class)) {
+            try {
+                /** @var TaskTrackerContract $tracker */
+                $tracker = app(TaskTrackerContract::class);
+                $adapter = new AiWorkflowRunTaskCenterAdapter();
+                $task = $tracker->create(new CreateTaskRunDto(
+                    dedupeKey: "aiworkflow:run_failed:{$run->id}:" . now()->format('YmdHi'),
+                    module: AiWorkflowRunTaskCenterAdapter::MODULE,
+                    taskType: AiWorkflowRunTaskCenterAdapter::TASK_TYPE,
+                    title: $adapter->formatTitle([
+                        'workflow_name' => $workflow?->name ?? ('Workflow #' . $run->workflow_id),
+                        'error'         => $errorMessage,
+                    ]),
+                    taskableType: AiWorkflowRun::class,
+                    taskableId: (string) $run->id,
+                    meta: [
+                        'workflow_id' => (int) $run->workflow_id,
+                        'run_id'      => (int) $run->id,
+                        'node_id'     => $nodeId ?? $run->current_node_id,
+                        'error'       => $errorMessage,
+                    ],
+                ));
+                $tracker->fail($task->id, $errorMessage);
+            } catch (Throwable) {
+                // Không làm gián đoạn phản hồi nếu TaskCenter chưa migrate trong test cô lập.
+            }
+        }
 
         return $this->formatSummary($run->fresh(), $replies, $stepsExecuted);
     }

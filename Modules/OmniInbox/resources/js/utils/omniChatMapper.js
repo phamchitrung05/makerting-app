@@ -218,6 +218,7 @@ export function mapOmniConversationToUi(conv) {
     isAiPaused: Boolean(conv.is_ai_paused),
     pendingAiDraftText: conv.pending_ai_draft_text || '',
     pendingAiDraftMeta: conv.pending_ai_draft_meta_json || null,
+    workflowProgress: conv.workflow_progress || null,
     aiInsights: conv.ai_insights_json || null,
     rollingSummary: conv.rolling_summary || null,
     workChecklist: conv.work_checklist || null,

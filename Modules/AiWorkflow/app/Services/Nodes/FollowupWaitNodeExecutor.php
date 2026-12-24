@@ -4,7 +4,7 @@ namespace Modules\AiWorkflow\Services\Nodes;
 
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
-use Modules\Core\Contracts\WritingStyleProviderContract;
+use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
@@ -29,10 +29,15 @@ use Throwable;
  */
 class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
 {
+    private readonly ChannelPersonaPromptResolver $personaResolver;
+
     public function __construct(
         private readonly WorkflowStateInterpolator $interpolator,
         private readonly CoreAiGatewayContract $aiGateway,
-    ) {}
+        ?ChannelPersonaPromptResolver $personaResolver = null,
+    ) {
+        $this->personaResolver = $personaResolver ?? new ChannelPersonaPromptResolver();
+    }
 
     public function type(): string
     {
@@ -89,6 +94,12 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
             : (is_array($context['current_missing_slots'] ?? null) ? $context['current_missing_slots'] : []);
 
         $wiredHandles = is_array($context['wired_handles'] ?? null) ? $context['wired_handles'] : [];
+        $originNode = is_array($context['origin_node'] ?? null) ? $context['origin_node'] : null;
+        $reparkStatus = ($originNode !== null
+            && ($originNode['type'] ?? '') === WorkflowNodeType::HandoffEscalate->value
+            && ($originNode['data']['mode'] ?? '') === 'approval')
+            ? WorkflowStepResultDto::PAUSE_WAITING_APPROVAL
+            : WorkflowStepResultDto::PAUSE_WAITING_INPUT;
 
         // Đã nhắc đủ số lần tối đa -> chuyển sang cổng `max_reached` (nếu có nối dây), hoặc dừng nhắc êm và giữ khách ở node gốc.
         if ($currentReminders >= $maxReminders) {
@@ -104,7 +115,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
             }
 
             return WorkflowStepResultDto::paused(
-                pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
+                pauseStatus: $reparkStatus,
                 missingSlots: $missingSlots,
                 output: [
                     'action'         => 'stop_reminding_keep_parked',
@@ -116,8 +127,6 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
                 reminderCount: $currentReminders,
             );
         }
-
-        $originNode = is_array($context['origin_node'] ?? null) ? $context['origin_node'] : null;
         $missingLabels = $this->resolveMissingSlotLabels($missingSlots, $originNode);
         $missingText = implode(' và ', $missingLabels);
 
@@ -157,7 +166,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
         }
 
         return WorkflowStepResultDto::paused(
-            pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
+            pauseStatus: $reparkStatus,
             statePatch: ['last_followup_text' => $replyText],
             missingSlots: $missingSlots,
             output: [
@@ -216,31 +225,35 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
     ): string {
         $vars = $this->interpolator->buildContextVariables($state, $input->messageText, $input->payload);
         $vars['missing_slots_text'] = $missingText;
+        $agentCode = $this->personaResolver->resolveChannelAgentCode($state, $input);
+        $channelAgent = $this->personaResolver->resolveAgentRecord($agentCode);
+        $personaName = $this->personaResolver->resolvePersonaName($state, $input, $channelAgent);
+        $vars['persona_name'] = $personaName ?? '';
 
         if ((bool) ($data['use_llm'] ?? false)) {
-            $writingProfileId = isset($data['writing_profile_id']) && is_numeric($data['writing_profile_id'])
-                ? (int) $data['writing_profile_id']
-                : null;
+            $writingProfileId = $this->personaResolver->resolveWritingProfileId($data, $state, $input, $channelAgent);
+            $personaSection = $this->personaResolver->buildPersonaSystemSection($channelAgent, $personaName, $writingProfileId);
+            $compactHistory = $this->personaResolver->extractConversationContext($input, compact: true);
 
             $systemParts = [
                 'Bạn là nhân viên tư vấn nhắn tin hỏi thăm nhẹ nhàng (1–2 câu ngắn gọn, lịch sự, không thúc ép) khi khách chưa kịp phản hồi.',
                 'Giữ đúng 1 cặp xưng hô chuẩn tiếng Việt (`mình ↔ bạn` hoặc `em ↔ anh/chị`).',
             ];
-            if ($writingProfileId !== null && $writingProfileId > 0 && app()->bound(WritingStyleProviderContract::class)) {
-                $style = app(WritingStyleProviderContract::class)->renderPromptSection($writingProfileId);
-                if ($style !== null && trim($style) !== '') {
-                    $systemParts[] = $style;
-                }
+            if ($personaSection !== null) {
+                $systemParts[] = $personaSection;
             }
 
             $goal = $missingText !== ''
                 ? "Khách đang hỏi dở nhưng chưa cho biết: {$missingText}."
                 : 'Shop đã gửi phương án tư vấn / báo giá và đang chờ khách xác nhận.';
+            $userContent = $compactHistory !== null
+                ? "Ngữ cảnh hội thoại gần đây:\n{$compactHistory}\n\n{$goal}\nThông tin đã biết: " . json_encode($vars['slots'], JSON_UNESCAPED_UNICODE)
+                : $goal . "\nThông tin đã biết: " . json_encode($vars['slots'], JSON_UNESCAPED_UNICODE);
 
             $res = $this->aiGateway->executeStructured(new AiStructuredRequest(
                 messages: [
                     ['role' => 'system', 'content' => implode("\n\n", $systemParts)],
-                    ['role' => 'user', 'content' => $goal . "\nThông tin đã biết: " . json_encode($vars['slots'], JSON_UNESCAPED_UNICODE)],
+                    ['role' => 'user', 'content' => $userContent],
                 ],
                 schema: [
                     'type'                 => 'object',

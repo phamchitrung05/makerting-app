@@ -13,6 +13,7 @@ use Modules\AiWorkflow\Http\Resources\AiWorkflowVersionResource;
 use Modules\AiWorkflow\Models\AiWorkflow;
 use Modules\AiWorkflow\Services\AiWorkflowService;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphValidator;
+use Modules\AiWorkflow\Tables\AiWorkflowTableSchemaProvider;
 use Modules\Core\Http\Responses\BaseResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -24,7 +25,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AiWorkflowController extends Controller
 {
-    private const SORTABLE_COLUMNS = ['id', 'name', 'code', 'module_scope', 'trigger_type', 'status', 'published_version', 'updated_at', 'created_at'];
+    private const SORTABLE_COLUMNS = ['id', 'name', 'code', 'module_scope', 'trigger_type', 'status', 'published_version', 'waiting_runs_count', 'is_active', 'updated_at', 'created_at'];
 
     public function __construct(
         private readonly AiWorkflowService $workflowService,
@@ -48,18 +49,7 @@ class AiWorkflowController extends Controller
             ])
             ->search($request->query('search'));
 
-        if ($scope = trim((string) $request->query('module_scope', ''))) {
-            $query->where('module_scope', $scope);
-        }
-        if ($trigger = trim((string) $request->query('trigger_type', ''))) {
-            $query->where('trigger_type', $trigger);
-        }
-        if ($status = trim((string) $request->query('status', ''))) {
-            $query->where('status', $status);
-        }
-        if ($request->query('is_active') !== null && $request->query('is_active') !== '') {
-            $query->where('is_active', filter_var($request->query('is_active'), FILTER_VALIDATE_BOOLEAN));
-        }
+        (new AiWorkflowTableSchemaProvider())->applyFilters($query, $request);
 
         $requestedSort = (string) $request->query('sortBy', 'updated_at');
         $sortColumn = in_array($requestedSort, self::SORTABLE_COLUMNS, true) ? $requestedSort : 'updated_at';

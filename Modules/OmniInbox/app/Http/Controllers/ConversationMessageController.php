@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
@@ -168,6 +169,10 @@ class ConversationMessageController extends Controller
             }
 
             $conversation->forceFill($convUpdates)->save();
+
+            if (! empty($convUpdates['ai_paused_until']) && app()->bound(WorkflowDispatcherContract::class)) {
+                app(WorkflowDispatcherContract::class)->pauseTimeoutForCorrelation('inbox_conversation', (int) $conversation->id);
+            }
 
             $platformOptions = [];
             if (! empty($data['tag'])) {

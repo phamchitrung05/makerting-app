@@ -90,7 +90,9 @@ class SafeExpressionEvaluator
         $safeContext = [];
         foreach (self::ALLOWED_ROOT_VARS as $root) {
             $raw = $variables[$root] ?? ($root === 'message' ? '' : []);
-            $safeContext[$root] = $this->sanitizeValue($raw);
+            $safeContext[$root] = ($root !== 'message' && $raw === [])
+                ? new SafeExpressionBag()
+                : $this->sanitizeValue($raw);
         }
 
         return $this->language->evaluate(trim($expression), $safeContext);
@@ -118,11 +120,11 @@ class SafeExpressionEvaluator
         }
 
         if (is_array($value)) {
-            if (array_is_list($value)) {
+            if ($value === [] || array_is_list($value)) {
                 return array_map(fn (mixed $item): mixed => $this->sanitizeValue($item), $value);
             }
 
-            $obj = new \stdClass();
+            $obj = new SafeExpressionBag();
             foreach ($value as $k => $v) {
                 $obj->{(string) $k} = $this->sanitizeValue($v);
             }
@@ -167,8 +169,8 @@ class SafeExpressionEvaluator
 
         $this->language->addFunction(new ExpressionFunction(
             'is_empty',
-            static fn ($val): string => sprintf('(%s === null || %s === "" || %s === [] || (%s instanceof \stdClass && get_object_vars(%s) === []))', $val, $val, $val, $val, $val),
-            static fn (array $args, mixed $val): bool => $val === null || $val === '' || $val === [] || ($val instanceof \stdClass && get_object_vars($val) === []),
+            static fn ($val): string => sprintf('(%s === null || %s === "" || %s === [] || (\is_object(%s) && get_object_vars(%s) === []))', $val, $val, $val, $val, $val),
+            static fn (array $args, mixed $val): bool => $val === null || $val === '' || $val === [] || (is_object($val) && get_object_vars($val) === []),
         ));
     }
 }

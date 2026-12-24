@@ -250,4 +250,121 @@ class AiWorkflowApiAndValidatorTest extends TestCase
 
         $this->assertInstanceOf(AiWorkflow::class, AiWorkflow::query()->make());
     }
+
+    public function test_table_schema_is_registered_and_list_filters_work(): void
+    {
+        $viewer = $this->admin(['workflow.view', 'workflow.create']);
+        $headers = $this->token($viewer);
+
+        $this->getJson('/api/v1/admin/core/tables/ai_workflow', $headers)
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'ai_workflow')
+            ->assertJsonStructure([
+                'data' => [
+                    'scope',
+                    'filters',
+                    'columns',
+                    'bulk_actions',
+                ],
+            ]);
+
+        $this->postJson('/api/v1/admin/ai-workflow/workflows', [
+            'name'         => 'Quy trình Tem Nhãn',
+            'code'         => 'wf_sticker_1',
+            'module_scope' => 'omni_inbox',
+            'trigger_type' => 'inbox_message',
+            'is_active'    => true,
+        ], $headers)->assertCreated();
+
+        $this->postJson('/api/v1/admin/ai-workflow/workflows', [
+            'name'         => 'Quy trình Công Nợ Định Kỳ',
+            'code'         => 'wf_debt_cron',
+            'module_scope' => 'order',
+            'trigger_type' => 'schedule_cron',
+            'is_active'    => false,
+        ], $headers)->assertCreated();
+
+        $this->getJson('/api/v1/admin/ai-workflow/workflows?module_scope=omni_inbox&is_active=1', $headers)
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.code', 'wf_sticker_1')
+            ->assertJsonPath('data.status_counts.all', 2);
+    }
+
+    public function test_malibu_starter_template_expressions_catalog_sync_and_task_center_adapter(): void
+    {
+        $validator = app(WorkflowGraphValidator::class);
+        $evaluator = app(SafeExpressionEvaluator::class);
+
+        // 1. Biểu thức mẫu trong starter templates an toàn cả khi chưa có kết quả hoặc null hoặc price = 0
+        $stickerExpr = 'state.catalog_match_first != null and (state.catalog_match_first.price ?? 0) > 0';
+        $this->assertNull($evaluator->validate($stickerExpr));
+        $this->assertFalse($evaluator->evaluateBoolean($stickerExpr, ['state' => []]));
+        $this->assertFalse($evaluator->evaluateBoolean($stickerExpr, ['state' => ['catalog_match_first' => null]]));
+        $this->assertFalse($evaluator->evaluateBoolean($stickerExpr, ['state' => ['catalog_match_first' => ['price' => 0]]]));
+        $this->assertTrue($evaluator->evaluateBoolean($stickerExpr, ['state' => ['catalog_match_first' => ['price' => 350000]]]));
+
+        $cupExpr = '(slots.qty ?? 0) >= 500 and state.cup_product_first != null and (state.cup_product_first.price ?? 0) > 0';
+        $this->assertNull($evaluator->validate($cupExpr));
+        $this->assertFalse($evaluator->evaluateBoolean($cupExpr, ['slots' => ['qty' => 300], 'state' => ['cup_product_first' => ['price' => 1200]]]));
+        $this->assertTrue($evaluator->evaluateBoolean($cupExpr, ['slots' => ['qty' => 500], 'state' => ['cup_product_first' => ['price' => 1200]]]));
+
+        // 2. Ngay trên DB mới (chưa gọi syncAll), đồ thị dùng preset omni_inbox.sales_consultant vẫn pass validateForPublish
+        $templateGraph = [
+            'nodes' => [
+                ['id' => 't1', 'type' => 'trigger', 'data' => ['trigger_type' => 'inbox_message']],
+                [
+                    'id'   => 'b1',
+                    'type' => 'collect_brief',
+                    'data' => ['slots' => [['key' => 'qty', 'label' => 'Số lượng', 'type' => 'number', 'required' => true]]],
+                ],
+                [
+                    'id'   => 'q1',
+                    'type' => 'tool_action',
+                    'data' => [
+                        'tool_key'           => 'studio.query_data',
+                        'output_key'         => 'catalog_match',
+                        'extract_first_item' => true,
+                        'arguments'          => ['entity' => 'product', 'keyword' => 'tem decal'],
+                    ],
+                ],
+                ['id' => 'c1', 'type' => 'condition', 'data' => ['expression' => $stickerExpr]],
+                [
+                    'id'   => 'a1',
+                    'type' => 'agent_step',
+                    'data' => [
+                        'agent_code'      => 'omni_inbox.sales_consultant',
+                        'skill_codes'     => [
+                            'writing_style.vietnamese_voice_craft',
+                            'omni_inbox.sales_consultation',
+                            'product.catalog_lookup',
+                            'order.chat_draft_and_quote',
+                        ],
+                        'tool_keys'       => ['studio.query_data', 'order.upsert_draft_from_chat', 'order.render_quote_image'],
+                        'prompt_template' => 'Báo giá {{ slots.qty }} tem.',
+                    ],
+                ],
+                ['id' => 'h1', 'type' => 'handoff_escalate', 'data' => ['mode' => 'escalate']],
+            ],
+            'edges' => [
+                ['id' => 'e1', 'source' => 't1', 'sourceHandle' => 'out', 'target' => 'b1'],
+                ['id' => 'e2', 'source' => 'b1', 'sourceHandle' => 'complete', 'target' => 'q1'],
+                ['id' => 'e3', 'source' => 'q1', 'sourceHandle' => 'success', 'target' => 'c1'],
+                ['id' => 'e4', 'source' => 'c1', 'sourceHandle' => 'true', 'target' => 'a1'],
+                ['id' => 'e5', 'source' => 'c1', 'sourceHandle' => 'false', 'target' => 'h1'],
+            ],
+        ];
+        $this->assertSame([], $validator->validateForPublish($templateGraph));
+
+        // 3. Catalog endpoint tự đồng bộ System Agent & Skills lên DB mới
+        $admin = $this->admin();
+        $catRes = $this->getJson('/api/v1/admin/ai-workflow/catalog', $this->token($admin))->assertOk();
+        $agentCodes = collect($catRes->json('data.agents'))->pluck('code')->all();
+        $this->assertContains('omni_inbox.sales_consultant', $agentCodes);
+
+        // 4. TaskCenter adapter được đăng ký đầy đủ
+        if (class_exists(\Modules\TaskCenter\Registries\TaskRunAdapterRegistry::class)) {
+            $this->assertTrue(app(\Modules\TaskCenter\Registries\TaskRunAdapterRegistry::class)->has('aiworkflow', 'workflow.run_failed'));
+        }
+    }
 }

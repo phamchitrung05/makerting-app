@@ -79,6 +79,9 @@ class CentralAssistantPreset implements AgentPresetContract
                 DelegateToAgentTool::KEY,
                 'omni_inbox.search_messages',
                 'omni_inbox.archive_message_media',
+                'workflow.inspect_runs',
+                'workflow.control_run',
+                'workflow.toggle_status',
             ],
             'enabled_skills_json' => [
                 CentralAssistantSkill::CODE,
@@ -94,6 +97,7 @@ class CentralAssistantPreset implements AgentPresetContract
                 'shipping',
                 'payment',
                 'inbox_conversation',
+                'ai_workflow_run',
                 'customer',
                 'product',
                 'task_run',

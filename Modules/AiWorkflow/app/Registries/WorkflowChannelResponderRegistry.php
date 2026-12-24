@@ -3,6 +3,7 @@
 namespace Modules\AiWorkflow\Registries;
 
 use Modules\Core\Contracts\WorkflowChannelResponderContract;
+use Modules\Core\Contracts\WorkflowChannelResponderRegistryContract;
 
 /**
  * =====================================================================
@@ -10,7 +11,7 @@ use Modules\Core\Contracts\WorkflowChannelResponderContract;
  * theo `channelType()` (vd `'inbox_conversation'`) do các module Tầng 4 đăng ký.
  * =====================================================================
  */
-class WorkflowChannelResponderRegistry
+class WorkflowChannelResponderRegistry implements WorkflowChannelResponderRegistryContract
 {
     /**
      * @var array<string, WorkflowChannelResponderContract>
