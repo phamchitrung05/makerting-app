@@ -1,0 +1,11 @@
+{
+    "name": "AiWorkflow",
+    "alias": "aiworkflow",
+    "description": "Tầng 3.5 — Xưởng quy trình trực quan (Visual Canvas @vue-flow/core) và bộ máy điều phối đồ thị PHP (WorkflowGraphRunner) hỗ trợ Pause/Resume/Timeout.",
+    "keywords": [],
+    "priority": 26,
+    "providers": [
+        "Modules\\AiWorkflow\\Providers\\AiWorkflowServiceProvider"
+    ],
+    "files": []
+}

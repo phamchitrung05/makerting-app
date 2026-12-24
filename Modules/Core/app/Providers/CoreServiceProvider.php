@@ -15,6 +15,7 @@ use Modules\Core\Services\AccountRateLimiter;
 use Modules\Core\Services\CodeSequenceService;
 use Modules\Core\Services\CredentialVault;
 use Modules\Core\Services\JitterScheduler;
+use Modules\Core\Services\QuietHoursCalculator;
 use Modules\Core\Services\SafeRemoteFetcher;
 use Modules\Core\Services\SlugService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
@@ -66,6 +67,7 @@ class CoreServiceProvider extends ModuleServiceProvider
         $this->app->singleton(CredentialVault::class, fn () => new CredentialVault());
         $this->app->singleton(AccountRateLimiter::class, fn () => new AccountRateLimiter());
         $this->app->singleton(JitterScheduler::class, fn () => new JitterScheduler());
+        $this->app->singleton(QuietHoursCalculator::class, fn () => new QuietHoursCalculator());
     }
 
     /**

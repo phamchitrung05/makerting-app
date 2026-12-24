@@ -21,6 +21,7 @@
         "spatie/laravel-medialibrary": "^11.23",
         "spatie/laravel-permission": "^6.25",
         "spatie/laravel-settings": "^3.10",
+        "symfony/expression-language": "^7.4",
         "wikimedia/composer-merge-plugin": "^2.1"
     },
     "require-dev": {

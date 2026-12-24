@@ -1,0 +1,28 @@
+{
+    "name": "makerting/ai-workflow",
+    "description": "Module quy trình trực quan AI Workflow Canvas & Deterministic Graph Engine (Tầng 3.5).",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\AiWorkflow\\": "app/",
+            "Modules\\AiWorkflow\\Database\\Factories\\": "database/factories/",
+            "Modules\\AiWorkflow\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\AiWorkflow\\Tests\\": "tests/"
+        }
+    }
+}
