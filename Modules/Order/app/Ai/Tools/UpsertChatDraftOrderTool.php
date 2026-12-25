@@ -33,6 +33,8 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
 {
     public const KEY = 'order.upsert_draft_from_chat';
 
+    private const CENTER_AGENT_CODE = 'studio.central_assistant';
+
     public function __construct(
         protected ?OrderChatDraftService $draftService = null,
     ) {}
@@ -54,7 +56,7 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
 
     public function description(): string
     {
-        return 'Tạo mới hoặc cập nhật 1 Đơn nháp (status="draft", source="ai_agent") cho hội thoại hiện tại khi chủ shop @tag giao việc lên đơn hoặc khách chốt rõ ràng. Không giữ chỗ tồn kho. Ưu tiên đơn giá Chủ shop/Nhân viên đã chốt trực tiếp trong box chat (truyền unit_price + price_source="owner_chat"); nếu Chủ shop không chốt giá riêng thì server tự khóa giá từ DB theo product_id/product_variant_id. Trả về order_id và order_code để gọi tiếp order.render_quote_image.';
+        return 'Tạo mới hoặc cập nhật 1 Đơn nháp (status="draft", source="ai_agent") khi chủ shop @tag giao việc lên đơn hoặc khách chốt rõ ràng. Không giữ chỗ tồn kho. Ưu tiên đơn giá Chủ shop/Nhân viên chốt trực tiếp trong box chat (truyền unit_price + price_source="owner_chat"); nếu không có giá riêng thì server tự khóa giá DB. Riêng Center Agent (Mai) được phép tạo đơn nháp trực tiếp bằng customer_id (không cần inbox_conversation_id khi khách CRM chưa có ô chat). Trả về order_id và order_code để gọi tiếp order.render_quote_image.';
     }
 
     public function requiredPermission(): ?string
@@ -98,7 +100,13 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
                 return [
                     'inbox_conversation_id' => $schema->integer()
                         ->min(1)
-                        ->description('ID hội thoại OmniInbox (tự động lấy từ ngữ cảnh nếu không truyền).'),
+                        ->description('ID hội thoại khách hàng OmniInbox (Agent tư vấn tự lấy từ ngữ cảnh; Center Agent bỏ trống khi lên đơn trực tiếp theo customer_id, TUYỆT ĐỐI không truyền ID phòng Báo cáo/Điều hành).'),
+                    'customer_id' => $schema->integer()
+                        ->min(1)
+                        ->description('ID khách hàng CRM lấy từ studio.query_data(entity="customer") — CHỈ dành riêng cho Center Agent (Mai) tạo đơn nháp trực tiếp cho khách chưa có ô chat.'),
+                    'order_id' => $schema->integer()
+                        ->min(1)
+                        ->description('ID đơn nháp AI cần cập nhật lại (tùy chọn, dùng cho Center Agent khi sửa đơn nháp vừa tạo không gắn conversation_id).'),
                     'items_json' => $schema->string()
                         ->description('Chuỗi JSON danh sách sản phẩm lấy đúng ID thật từ studio.query_data(entity="product"): [{"product_id":32,"product_variant_id":18,"quantity":1,"product_service_id":null,"note":"Nội dung in / thiết kế"}]. Nếu Chủ shop/Nhân viên đã chủ động chốt đơn giá riêng trong box chat (vd "giá 19.000đ/tờ"), BẮT BUỘC truyền thêm "unit_price":19000,"price_source":"owner_chat","price_override_reason":"Chủ shop chốt 19k/tờ trong chat". Khi khách tự chốt không có giá riêng từ Chủ shop thì KHÔNG truyền price_source để server khóa giá DB.'),
                     'note' => $schema->string()
@@ -132,18 +140,19 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
             throw new InvalidArgumentException('Không được phép tạo hoặc sửa đơn nháp trong Phòng Train AI.');
         }
 
+        $isCenterAgent = trim((string) $context->variable('agent_code', '')) === self::CENTER_AGENT_CODE;
+        $isExecutiveRoom = (bool) $context->variable('is_executive_room', false);
+
         $contextConvId = $context->variable('inbox_conversation_id') ?? $context->variable('conversation_id');
-        $rawConvId = $args['inbox_conversation_id'] ?? $contextConvId;
-        $conversationId = is_numeric($rawConvId) ? (int) $rawConvId : 0;
-
-        if ($conversationId <= 0) {
-            throw new InvalidArgumentException('Thiếu inbox_conversation_id hợp lệ để tạo đơn nháp từ hội thoại.');
-        }
-
-        // Chặn tạo nhầm sang hội thoại khác khi ngữ cảnh đang gắn cứng vào 1 cuộc chat cụ thể.
-        if (is_numeric($contextConvId) && (int) $contextConvId > 0 && $conversationId !== (int) $contextConvId) {
-            throw new InvalidArgumentException('Không thể thao tác đơn nháp cho hội thoại khác với phiên chat hiện tại.');
-        }
+        $explicitConvId = isset($args['inbox_conversation_id']) && is_numeric($args['inbox_conversation_id'])
+            ? (int) $args['inbox_conversation_id']
+            : 0;
+        $explicitCustomerId = isset($args['customer_id']) && is_numeric($args['customer_id'])
+            ? (int) $args['customer_id']
+            : 0;
+        $explicitOrderId = isset($args['order_id']) && is_numeric($args['order_id'])
+            ? (int) $args['order_id']
+            : 0;
 
         $rawItems = $args['items'] ?? ($args['items_json'] ?? null);
         if (is_string($rawItems)) {
@@ -156,17 +165,54 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
             'note'                 => $args['note'] ?? null,
             'expected_delivery_at' => $args['expected_delivery_at'] ?? null,
             'shipping_method_id'   => $args['shipping_method_id'] ?? null,
+            'customer_id'          => $explicitCustomerId > 0 ? $explicitCustomerId : null,
+            'order_id'             => $explicitOrderId > 0 ? $explicitOrderId : null,
             'customer_name'        => $args['customer_name'] ?? null,
             'customer_phone'       => $args['customer_phone'] ?? null,
             'customer_address'     => $args['customer_address'] ?? null,
         ];
 
+        // Chế độ tạo đơn nháp độc lập theo `customer_id` — CHỈ MỞ DUY NHẤT cho Center Agent (`studio.central_assistant`).
+        $shouldUseStandaloneMode = false;
+        if ($isCenterAgent) {
+            $passedExecutiveRoomId = $isExecutiveRoom
+                && is_numeric($contextConvId)
+                && (int) $contextConvId > 0
+                && $explicitConvId === (int) $contextConvId;
+
+            if ($explicitConvId <= 0 || $passedExecutiveRoomId || $explicitCustomerId > 0 || $explicitOrderId > 0) {
+                $shouldUseStandaloneMode = true;
+            }
+        } elseif ($explicitCustomerId > 0 && $explicitConvId <= 0 && (! is_numeric($contextConvId) || (int) $contextConvId <= 0)) {
+            throw new InvalidArgumentException('Chỉ Center Agent (Mai) mới được phép tạo đơn nháp trực tiếp theo customer_id không gắn hội thoại.');
+        }
+
+        $conversationId = 0;
+        if (! $shouldUseStandaloneMode) {
+            $rawConvId = $explicitConvId > 0 ? $explicitConvId : $contextConvId;
+            $conversationId = is_numeric($rawConvId) ? (int) $rawConvId : 0;
+
+            if ($conversationId <= 0) {
+                throw new InvalidArgumentException('Thiếu inbox_conversation_id hợp lệ để tạo đơn nháp từ hội thoại.');
+            }
+
+            // Chặn tạo nhầm sang hội thoại khác khi Agent tư vấn đang gắn cứng vào 1 cuộc chat cụ thể.
+            if (! $isCenterAgent && is_numeric($contextConvId) && (int) $contextConvId > 0 && $conversationId !== (int) $contextConvId) {
+                throw new InvalidArgumentException('Không thể thao tác đơn nháp cho hội thoại khác với phiên chat hiện tại.');
+            }
+        }
+
         try {
-            $result = $this->service()->upsertDraftFromChat(
-                conversationId: $conversationId,
-                payload: $payload,
-                userId: $context->userId(),
-            );
+            $result = $shouldUseStandaloneMode
+                ? $this->service()->upsertStandaloneDraftForCenterAgent(
+                    payload: $payload,
+                    userId: $context->userId(),
+                )
+                : $this->service()->upsertDraftFromChat(
+                    conversationId: $conversationId,
+                    payload: $payload,
+                    userId: $context->userId(),
+                );
         } catch (ValidationException $e) {
             $firstMessage = collect($e->errors())->flatten()->first() ?? $e->getMessage();
 

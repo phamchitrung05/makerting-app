@@ -5,6 +5,7 @@ namespace Modules\Order\Services;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Customer\Models\Customer;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
@@ -139,6 +140,148 @@ class OrderChatDraftService
                         $createPayload['customer_phone'] = $this->nullableTrim($payload['customer_phone'] ?? null);
                         $createPayload['customer_address'] = $this->nullableTrim($payload['customer_address'] ?? null);
                     }
+                }
+
+                $order = $this->orderService->create($createPayload, $userId);
+                $action = 'created';
+            }
+
+        return [
+            'action'       => $action,
+            'order_id'     => (int) $order->id,
+            'order_code'   => (string) $order->order_code,
+            'status'       => (string) $order->status,
+            'source'       => (string) $order->source,
+            'customer_id'  => $order->customer_id ? (int) $order->customer_id : null,
+            'subtotal'     => (float) $order->subtotal,
+            'service_fee'  => (float) $order->service_fee,
+            'total_amount' => (float) $order->total_amount,
+            'items_count'  => $order->items->count(),
+            'order'        => $order,
+        ];
+        });
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tạo mới hoặc cập nhật Đơn nháp độc lập theo `customer_id`
+     * (không gắn `conversation_id`) — CHỈ dành riêng cho Center Agent (`Mai`)
+     * khi Chủ shop ra lệnh lên đơn trực tiếp cho khách CRM chưa có ô chat.
+     * =====================================================================
+     *
+     * INPUT: array<string, mixed> $payload (`customer_id` hoặc `customer_name`, `order_id` tùy chọn, `items`, `note`, `expected_delivery_at`, `shipping_method_id`), ?int $userId.
+     * OUTPUT: array<string, mixed>.
+     * EXCEPTION: ValidationException nếu thiếu khách hàng, sai ID hoặc đơn nháp đã khóa chỉnh sửa.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function upsertStandaloneDraftForCenterAgent(array $payload, ?int $userId = null): array
+    {
+        [$sanitizedItems, $priceOverrideNotes] = $this->sanitizeAndValidateItems($payload['items'] ?? []);
+
+        return DB::transaction(function () use ($payload, $sanitizedItems, $priceOverrideNotes, $userId): array {
+            $orderId = ! empty($payload['order_id']) && is_numeric($payload['order_id'])
+                ? (int) $payload['order_id']
+                : null;
+
+            $existing = null;
+            if ($orderId !== null && $orderId > 0) {
+                $existing = Order::query()
+                    ->whereKey($orderId)
+                    ->where('source', OrderSource::AiAgent->value)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing === null) {
+                    throw ValidationException::withMessages([
+                        'order_id' => ["Không tìm thấy đơn nháp AI #{$orderId} để cập nhật."],
+                    ]);
+                }
+            }
+
+            $customerId = ! empty($payload['customer_id']) && is_numeric($payload['customer_id'])
+                ? (int) $payload['customer_id']
+                : ($existing?->customer_id ? (int) $existing->customer_id : null);
+
+            if ($customerId !== null && class_exists(Customer::class)) {
+                $customerExists = Customer::query()->whereKey($customerId)->exists();
+                if (! $customerExists) {
+                    throw ValidationException::withMessages([
+                        'customer_id' => ["Không tìm thấy khách hàng CRM #{$customerId}."],
+                    ]);
+                }
+            }
+
+            $fallbackName = $this->nullableTrim($payload['customer_name'] ?? null);
+            if ($customerId === null && $fallbackName === null) {
+                throw ValidationException::withMessages([
+                    'customer_id' => ['Cần cung cấp customer_id (từ studio.query_data entity="customer") hoặc customer_name để tạo đơn nháp.'],
+                ]);
+            }
+
+            $note = $this->nullableTrim($payload['note'] ?? null);
+            $expectedDeliveryAt = $this->nullableTrim($payload['expected_delivery_at'] ?? null);
+            $shippingMethodId = ! empty($payload['shipping_method_id']) ? (int) $payload['shipping_method_id'] : null;
+
+            if ($existing !== null) {
+                $status = (string) $existing->status;
+                if ($status !== OrderStatus::Draft->value) {
+                    throw ValidationException::withMessages([
+                        'order' => ["Đơn #{$existing->order_code} đã chuyển sang trạng thái '{$status}', AI không thể chỉnh sửa. Vui lòng báo nhân viên cập nhật tay."],
+                    ]);
+                }
+
+                if (
+                    (string) $existing->payment_status !== OrderPaymentStatus::Unpaid->value
+                    || (float) $existing->paid_amount > 0
+                ) {
+                    throw ValidationException::withMessages([
+                        'order' => ["Đơn #{$existing->order_code} đã phát sinh thanh toán, AI không thể tự chỉnh sửa. Vui lòng báo nhân viên xử lý."],
+                    ]);
+                }
+
+                $updatePayload = [
+                    'items'          => $sanitizedItems,
+                    'status'         => OrderStatus::Draft->value,
+                    'payment_status' => OrderPaymentStatus::Unpaid->value,
+                ];
+                if ($customerId !== null) {
+                    $updatePayload['customer_id'] = $customerId;
+                }
+                if (array_key_exists('note', $payload)) {
+                    $updatePayload['note'] = $note;
+                }
+                if (array_key_exists('expected_delivery_at', $payload)) {
+                    $updatePayload['expected_delivery_at'] = $expectedDeliveryAt;
+                }
+                if ($shippingMethodId !== null) {
+                    $updatePayload['shipping_method_id'] = $shippingMethodId;
+                }
+                if ($priceOverrideNotes !== []) {
+                    $updatePayload['internal_note'] = $this->buildCenterAgentInternalNote($priceOverrideNotes);
+                }
+
+                $order = $this->orderService->update($existing, $updatePayload, $userId);
+                $action = 'updated';
+            } else {
+                $createPayload = [
+                    'conversation_id'      => null,
+                    'customer_id'          => $customerId,
+                    'source'               => OrderSource::AiAgent->value,
+                    'status'               => OrderStatus::Draft->value,
+                    'payment_status'       => OrderPaymentStatus::Unpaid->value,
+                    'items'                => $sanitizedItems,
+                    'note'                 => $note,
+                    'internal_note'        => $this->buildCenterAgentInternalNote($priceOverrideNotes),
+                    'expected_delivery_at' => $expectedDeliveryAt,
+                    'shipping_method_id'   => $shippingMethodId,
+                ];
+
+                if ($customerId === null && $fallbackName !== null) {
+                    $createPayload['customer_name'] = $fallbackName;
+                    $createPayload['customer_phone'] = $this->nullableTrim($payload['customer_phone'] ?? null);
+                    $createPayload['customer_address'] = $this->nullableTrim($payload['customer_address'] ?? null);
                 }
 
                 $order = $this->orderService->create($createPayload, $userId);
@@ -280,6 +423,19 @@ class OrderChatDraftService
         }
 
         return $base . ' [Ưu tiên giá Chủ shop chốt trong chat — ' . implode('; ', $priceOverrideNotes) . ']';
+    }
+
+    /**
+     * @param  list<string>  $priceOverrideNotes
+     */
+    protected function buildCenterAgentInternalNote(array $priceOverrideNotes): string
+    {
+        $base = 'Đơn nháp tạo trực tiếp từ Center Agent theo chỉ thị Chủ shop.';
+        if ($priceOverrideNotes === []) {
+            return $base;
+        }
+
+        return $base . ' [Ưu tiên giá Chủ shop chốt — ' . implode('; ', $priceOverrideNotes) . ']';
     }
 
     /**

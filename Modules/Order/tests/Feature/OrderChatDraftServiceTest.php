@@ -336,6 +336,64 @@ class OrderChatDraftServiceTest extends TestCase
         $this->assertStringContainsString('19.000đ', (string) $created['order']->internal_note);
     }
 
+    public function test_standalone_customer_draft_is_allowed_only_for_center_agent(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6] = $this->seedTemProduct();
+        $customer = Customer::query()->create([
+            'name'      => 'GÁNH CHÈ',
+            'phone'     => '0939263579',
+            'address'   => '255D NGUYỄN THÁI HỌC',
+            'is_active' => true,
+        ]);
+
+        $tool = app(AgentToolRegistryContract::class)->get(UpsertChatDraftOrderTool::KEY);
+
+        // Agent tư vấn thường KHÔNG được phép tạo đơn nháp độc lập theo `customer_id` khi thiếu `inbox_conversation_id`.
+        try {
+            $tool->execute([
+                'customer_id' => $customer->id,
+                'items_json'  => json_encode([['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]]),
+            ], new AgentExecutionContext(variables: ['agent_code' => 'omni_inbox.sales_consultant']));
+            $this->fail('Expected InvalidArgumentException for non-center agent.');
+        } catch (InvalidArgumentException) {
+            $this->assertTrue(true);
+        }
+
+        // Center Agent (`studio.central_assistant`) từ phòng Báo cáo (`is_executive_room = true`)
+        // tạo được đơn nháp trực tiếp theo `customer_id` và KHÔNG gắn nhầm `conversation_id` phòng Báo cáo.
+        $centerCtx = new AgentExecutionContext(variables: [
+            'agent_code'            => 'studio.central_assistant',
+            'is_executive_room'     => true,
+            'inbox_conversation_id' => 25,
+        ]);
+
+        $created = json_decode($tool->execute([
+            'customer_id'          => $customer->id,
+            'expected_delivery_at' => '2026-12-27',
+            'items_json'           => json_encode([
+                [
+                    'product_id'            => $product->id,
+                    'product_variant_id'    => $v6->id,
+                    'quantity'              => 2,
+                    'unit_price'            => 300000,
+                    'price_source'          => 'owner_chat',
+                    'price_override_reason' => 'Chủ shop chốt trong phòng Báo cáo',
+                ],
+            ]),
+            'note' => 'Giao sáng 27/12',
+        ], $centerCtx), true);
+
+        $this->assertTrue($created['ok']);
+        $this->assertSame('created', $created['action']);
+        $this->assertSame($customer->id, $created['customer_id']);
+        $this->assertSame(600000.0, (float) $created['total_amount']);
+
+        $order = Order::query()->findOrFail($created['order_id']);
+        $this->assertNull($order->conversation_id);
+        $this->assertSame(OrderStatus::Draft->value, $order->status);
+        $this->assertSame('2026-12-27', $order->expected_delivery_at?->format('Y-m-d'));
+    }
+
     public function test_upsert_rejects_hallucinated_product_and_variant_ids(): void
     {
         ['product' => $product] = $this->seedTemProduct();
