@@ -337,6 +337,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 'extracted_slots' => [
                     'type'                 => 'object',
                     'properties'           => $slotProperties,
+                    'required'             => array_keys($slotProperties),
                     'additionalProperties' => false,
                 ],
                 'inferred_slots' => [
@@ -353,7 +354,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                     'description' => 'Câu trả lời tự nhiên gửi khách hàng nếu vẫn còn thiếu thông số hoặc đáp lịch sự khi khách xin suy nghĩ.',
                 ],
             ],
-            'required'             => ['extracted_slots', 'intent', 'reply_text'],
+            'required'             => ['extracted_slots', 'inferred_slots', 'intent', 'reply_text'],
             'additionalProperties' => false,
         ];
 

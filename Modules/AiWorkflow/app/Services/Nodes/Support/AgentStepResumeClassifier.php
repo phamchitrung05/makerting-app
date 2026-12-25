@@ -249,6 +249,7 @@ class AgentStepResumeClassifier
                 'updated_slots'   => [
                     'type'                 => 'object',
                     'properties'           => $slotProps,
+                    'required'             => array_keys($slotProps),
                     'additionalProperties' => false,
                 ],
                 'revision_note'   => ['type' => 'string'],
@@ -256,7 +257,7 @@ class AgentStepResumeClassifier
                 'confidence'      => ['type' => 'number'],
                 'reason'          => ['type' => 'string'],
             ],
-            'required'             => ['has_slot_change', 'branch'],
+            'required'             => ['has_slot_change', 'updated_slots', 'revision_note', 'branch', 'confidence', 'reason'],
             'additionalProperties' => false,
         ];
 

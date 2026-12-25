@@ -223,7 +223,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
                 'confidence' => ['type' => 'number'],
                 'reason'     => ['type' => 'string'],
             ],
-            'required'             => ['branch'],
+            'required'             => ['branch', 'confidence', 'reason'],
             'additionalProperties' => false,
         ];
 

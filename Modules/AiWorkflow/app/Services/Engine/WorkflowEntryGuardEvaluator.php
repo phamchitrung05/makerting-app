@@ -265,7 +265,7 @@ class WorkflowEntryGuardEvaluator
                         'should_enter_workflow' => ['type' => 'boolean'],
                         'reason'                => ['type' => 'string'],
                     ],
-                    'required'             => ['should_enter_workflow'],
+                    'required'             => ['should_enter_workflow', 'reason'],
                     'additionalProperties' => false,
                 ],
                 options: ['temperature' => 0.1, 'max_tokens' => 120],
