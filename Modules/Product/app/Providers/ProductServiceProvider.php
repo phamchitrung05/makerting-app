@@ -4,6 +4,7 @@ namespace Modules\Product\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\ProductServiceDirectoryContract;
+use Modules\Core\Contracts\SheetPricingDirectoryContract;
 use Modules\Product\Register\RegisterAiStudio;
 use Modules\Product\Register\RegisterCore;
 use Modules\Product\Register\RegisterMedia;
@@ -11,6 +12,7 @@ use Modules\Product\Register\RegisterSeo;
 use Modules\Product\Services\ProductService;
 use Modules\Product\Services\ProductServiceDirectoryService;
 use Modules\Product\Services\ProductServiceItemService;
+use Modules\Product\Services\SheetPricingDirectoryService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -76,6 +78,7 @@ class ProductServiceProvider extends ModuleServiceProvider
         $this->app->singleton(ProductService::class);
         $this->app->singleton(ProductServiceItemService::class);
         $this->app->singleton(ProductServiceDirectoryContract::class, ProductServiceDirectoryService::class);
+        $this->app->singleton(SheetPricingDirectoryContract::class, SheetPricingDirectoryService::class);
     }
 
     /**

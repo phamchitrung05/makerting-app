@@ -66,3 +66,9 @@ public/mockServiceWorker.js
 # Env files
 .env*
 !.env.example
+
+# Python Graphics Engine
+python-engine/.venv/
+python-engine/**/__pycache__/
+python-engine/.pytest_cache/
+*.pyc

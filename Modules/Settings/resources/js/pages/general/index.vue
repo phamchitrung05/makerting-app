@@ -17,6 +17,7 @@ import GeneralTab from '../../components/tabs/GeneralTab.vue'
 import SeoTab from '@modules/Seo/resources/js/components/tabs/SeoSettingsTab.vue'
 import AppearanceTab from '../../components/tabs/AppearanceTab.vue'
 import AiModelsTab from '../../components/tabs/AiModelsTab.vue'
+import ImpositionSettingsTab from '@modules/Imposition/resources/js/components/tabs/ImpositionSettingsTab.vue'
 import SocialTab from '../../components/tabs/SocialTab.vue'
 import EmailNotifyTab from '../../components/tabs/EmailNotifyTab.vue'
 import StorageTab from '../../components/tabs/StorageTab.vue'
@@ -35,7 +36,7 @@ definePage({
   },
 })
 
-const activeTab = ref('general')
+const route = useRoute()
 
 // Ánh xạ id tab -> component. Mặc định 'general'.
 const tabMap = {
@@ -43,6 +44,7 @@ const tabMap = {
   'seo': SeoTab,
   'appearance': AppearanceTab,
   'ai-models': AiModelsTab,
+  'imposition': ImpositionSettingsTab,
   'social': SocialTab,
   'email-notify': EmailNotifyTab,
   'storage': StorageTab,
@@ -53,6 +55,11 @@ const tabMap = {
   'backup': BackupTab,
   'other': OtherTab,
 }
+
+const initialTab = typeof route.query.tab === 'string' && tabMap[route.query.tab]
+  ? route.query.tab
+  : 'general'
+const activeTab = ref(initialTab)
 
 const tabComponent = computed(() => tabMap[activeTab.value] ?? GeneralTab)
 const tabRef = ref(null)

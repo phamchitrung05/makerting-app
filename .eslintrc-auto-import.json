@@ -577,6 +577,9 @@
     "useAiWorkflowCanvasStore": true,
     "useAiWorkflowAutoLayout": true,
     "useAiWorkflowGraphValidation": true,
-    "useAiWorkflowLiveTrace": true
+    "useAiWorkflowLiveTrace": true,
+    "RULER_SIZE_PX": true,
+    "useArtboardViewport": true,
+    "useImpositionStore": true
   }
 }

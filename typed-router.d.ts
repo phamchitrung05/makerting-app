@@ -44,6 +44,7 @@ declare module 'vue-router/auto-routes' {
     'admin-identity-roles-list': RouteRecordInfo<'admin-identity-roles-list', '/admin/identity/roles/list', Record<never, never>, Record<never, never>>,
     'admin-identity-users-edit-id': RouteRecordInfo<'admin-identity-users-edit-id', '/admin/identity/users/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'admin-identity-users-list': RouteRecordInfo<'admin-identity-users-list', '/admin/identity/users/list', Record<never, never>, Record<never, never>>,
+    'admin-imposition': RouteRecordInfo<'admin-imposition', '/admin/imposition', Record<never, never>, Record<never, never>>,
     'admin-inventory-items-list': RouteRecordInfo<'admin-inventory-items-list', '/admin/inventory/items/list', Record<never, never>, Record<never, never>>,
     'admin-login': RouteRecordInfo<'admin-login', '/admin/login', Record<never, never>, Record<never, never>>,
     'admin-media': RouteRecordInfo<'admin-media', '/admin/media', Record<never, never>, Record<never, never>>,

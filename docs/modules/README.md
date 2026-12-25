@@ -40,3 +40,6 @@ Thư mục này chứa toàn bộ các file tài liệu đặc tả cấu trúc,
 21. **[21-customer-stock.md](21-customer-stock.md)** (`Modules/CustomerStock` — Tầng 3): Kho ký gửi cho khách nhập tự động từ event `OrderCompleted`, bảo vệ đơn đã xuất (`ConsignmentStockGuardContract`) và điều phối xuất hàng nhiều đợt qua `Core` Read Contracts.
 22. **[22-shipping.md](22-shipping.md)** (`Modules/Shipping` — Tầng 3): Phiếu giao hàng `SHIP-DDMMYY-001`, 4 phương thức cố định, danh bạ tài xế/nhà xe kèm snapshot, triển khai `ShippingDirectoryContract`, `ShipmentReadContract` và `OrderDeliveryWorkflowContract`.
 23. **[23-payment.md](23-payment.md)** (`Modules/Payment` — Tầng 3): Sổ thu chi `PAY-DDMMYY-001`, thu nhiều đợt/COD/hoàn tiền, đồng bộ công nợ tự động lên `Order` (`PaymentLedgerGuardContract`, `OrderPaymentWorkflowContract`) và cung cấp `PaymentReadContract`.
+
+### Nhóm Sản Xuất & In Ấn Tự Động
+24. **[24-imposition.md](24-imposition.md)** (`Modules/Imposition` — Tầng 3): Bình file in ấn tự động & báo giá tem theo tờ (`DC-A3`), kết nối `python-engine` nội bộ qua `X-Internal-Token` + path-jail, quản lý phôi `.pdf` bon / `.plt` theo khổ giấy (`33×42`, `33×48`), `SheetPricingDirectoryContract` (`Core` DTO) và AI Tool `imposition.calculate_and_quote` cho Agent Hoa.

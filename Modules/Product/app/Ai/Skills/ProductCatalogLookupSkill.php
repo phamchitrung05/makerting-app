@@ -116,6 +116,13 @@ Khớp tuần tự theo **4 tầng ưu tiên** (phải khớp đồng thời cá
 - **Đọc kỹ `consultation_notes` và `description`:** tuân thủ tuyệt đối lưu ý nghiệp vụ của chủ shop (vd: sản phẩm không bán lẻ, lưu ý nắp đi kèm, không ép màng được với ly PET, quy định chờ nhân viên làm giá).
 - **Chống bịa giá tuyệt đối:** nếu kích thước/số lượng khách hỏi không có trong danh sách biến thể hoặc vượt ngoài `price_tiers`, **KHÔNG tự tính/nội suy giá** — trả lời lịch sự rằng shop sẽ kiểm tra và báo giá chính xác sau (và gọi `omni_inbox.escalate_to_staff` nếu đang có tool này).
 
+## 4.5. Tính số con/tờ & Báo giá Tem tính theo tờ A3 (`imposition.calculate_and_quote`)
+- Khi khách đặt **tem nhãn tính theo tờ A3 (`DC-A3`)** (số lượng lẻ không thuộc combo 500/1000 tem tròn/vuông, kích thước đặc thù, hoặc **đơn nhiều mẫu/nhiều vị cùng kích thước khác số lượng** như đơn Cơm Nắm) và Agent có tool `imposition.calculate_and_quote`:
+  1. **Gọi NGAY `imposition.calculate_and_quote`** với `shape`, `width_mm`, `height_mm`, `material` (`NHUA`/`GIAY`/`TRONG`...) và `quantity` (1 mẫu) hoặc `items_json` (nhiều mẫu — hệ thống mặc định tách riêng số tờ từng mẫu `ceil(SL_i / N)` và cộng tổng số tờ để áp đúng bậc giá sỉ `DC-A3`).
+  2. **KHÔNG tự nhẩm số con/tờ** bằng đầu để tránh lệch giữa báo giá và file in thực tế.
+  3. Trình bày ngắn gọn cho khách: số con/tờ tối ưu, bảng chia tờ từng mẫu (nếu nhiều vị), tổng số tờ, đơn giá/tờ và tổng thành tiền.
+  4. Khi khách chốt đơn → lấy thẳng `draft_order_hint` (`product_id`, `product_variant_id`, `quantity = total_sheets`) để gọi tiếp `order.upsert_draft_from_chat` và `order.render_quote_image`.
+
 ## 5. Xử lý khi Kết quả còn Mơ hồ
 - Nếu sau khi đối chiếu vẫn còn **≥ 2 sản phẩm/biến thể sát nhau** (vd: *PP 650ml thường vs dày*, *hãng UKP vs Đông Phương*, *Decal nhựa chống nước vs Decal giấy*), hỏi khách đúng **1 câu làm rõ ngắn gọn** kèm tên & giá chênh lệch để khách chốt nhanh, không tự chọn thay khách.
 MARKDOWN;

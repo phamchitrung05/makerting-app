@@ -38,6 +38,7 @@ declare global {
   const PROFILE_STATUS_META: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']
   const READINESS_STATUS_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['READINESS_STATUS_META']
   const RESOURCE_OPERATION_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['RESOURCE_OPERATION_OPTIONS']
+  const RULER_SIZE_PX: typeof import('./Modules/Imposition/resources/js/composables/useArtboardViewport.js')['RULER_SIZE_PX']
   const SEO_DESC_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MAX']
   const SEO_DESC_MIN: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MIN']
   const SEO_OG_DESC_MAX: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_DESC_MAX']
@@ -351,6 +352,7 @@ declare global {
   const useArrayReduce: typeof import('@vueuse/core')['useArrayReduce']
   const useArraySome: typeof import('@vueuse/core')['useArraySome']
   const useArrayUnique: typeof import('@vueuse/core')['useArrayUnique']
+  const useArtboardViewport: typeof import('./Modules/Imposition/resources/js/composables/useArtboardViewport.js')['useArtboardViewport']
   const useAsyncQueue: typeof import('@vueuse/core')['useAsyncQueue']
   const useAsyncState: typeof import('@vueuse/core')['useAsyncState']
   const useAttrs: typeof import('vue')['useAttrs']
@@ -419,6 +421,7 @@ declare global {
   const useId: typeof import('vue')['useId']
   const useIdle: typeof import('@vueuse/core')['useIdle']
   const useImage: typeof import('@vueuse/core')['useImage']
+  const useImpositionStore: typeof import('./Modules/Imposition/resources/js/stores/imposition.js')['useImpositionStore']
   const useInboxRealtime: typeof import('./Modules/OmniInbox/resources/js/composables/useInboxRealtime.js')['useInboxRealtime']
   const useInfiniteScroll: typeof import('@vueuse/core')['useInfiniteScroll']
   const useIntersectionObserver: typeof import('@vueuse/core')['useIntersectionObserver']
@@ -615,6 +618,7 @@ declare module 'vue' {
     readonly PROFILE_STATUS_META: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['PROFILE_STATUS_META']>
     readonly READINESS_STATUS_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['READINESS_STATUS_META']>
     readonly RESOURCE_OPERATION_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['RESOURCE_OPERATION_OPTIONS']>
+    readonly RULER_SIZE_PX: UnwrapRef<typeof import('./Modules/Imposition/resources/js/composables/useArtboardViewport.js')['RULER_SIZE_PX']>
     readonly SEO_DESC_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MAX']>
     readonly SEO_DESC_MIN: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_DESC_MIN']>
     readonly SEO_OG_DESC_MAX: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['SEO_OG_DESC_MAX']>
@@ -928,6 +932,7 @@ declare module 'vue' {
     readonly useArrayReduce: UnwrapRef<typeof import('@vueuse/core')['useArrayReduce']>
     readonly useArraySome: UnwrapRef<typeof import('@vueuse/core')['useArraySome']>
     readonly useArrayUnique: UnwrapRef<typeof import('@vueuse/core')['useArrayUnique']>
+    readonly useArtboardViewport: UnwrapRef<typeof import('./Modules/Imposition/resources/js/composables/useArtboardViewport.js')['useArtboardViewport']>
     readonly useAsyncQueue: UnwrapRef<typeof import('@vueuse/core')['useAsyncQueue']>
     readonly useAsyncState: UnwrapRef<typeof import('@vueuse/core')['useAsyncState']>
     readonly useAttrs: UnwrapRef<typeof import('vue')['useAttrs']>
@@ -996,6 +1001,7 @@ declare module 'vue' {
     readonly useId: UnwrapRef<typeof import('vue')['useId']>
     readonly useIdle: UnwrapRef<typeof import('@vueuse/core')['useIdle']>
     readonly useImage: UnwrapRef<typeof import('@vueuse/core')['useImage']>
+    readonly useImpositionStore: UnwrapRef<typeof import('./Modules/Imposition/resources/js/stores/imposition.js')['useImpositionStore']>
     readonly useInboxRealtime: UnwrapRef<typeof import('./Modules/OmniInbox/resources/js/composables/useInboxRealtime.js')['useInboxRealtime']>
     readonly useInfiniteScroll: UnwrapRef<typeof import('@vueuse/core')['useInfiniteScroll']>
     readonly useIntersectionObserver: UnwrapRef<typeof import('@vueuse/core')['useIntersectionObserver']>

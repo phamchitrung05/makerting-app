@@ -1,0 +1,28 @@
+{
+    "name": "makerting/imposition",
+    "description": "Module Bình File In Ấn Tự Động & Báo giá tem tính theo tờ (Modules/Imposition).",
+    "authors": [
+        {
+            "name": "Makerting",
+            "email": "dev@makerting.local"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Imposition\\": "app/",
+            "Modules\\Imposition\\Database\\Factories\\": "database/factories/",
+            "Modules\\Imposition\\Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Modules\\Imposition\\Tests\\": "tests/"
+        }
+    }
+}

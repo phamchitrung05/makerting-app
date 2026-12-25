@@ -23,5 +23,6 @@
     "Order": true,
     "CustomerStock": true,
     "Shipping": true,
-    "Payment": true
+    "Payment": true,
+    "Imposition": true
 }

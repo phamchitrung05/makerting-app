@@ -95,6 +95,7 @@ class SalesConsultantPreset implements AgentPresetContract
                 'media.attach_library_image',
                 'order.render_quote_image',
                 'order.upsert_draft_from_chat',
+                'imposition.calculate_and_quote',
             ],
             'enabled_skills_json' => [
                 SalesConsultationSkill::CODE,

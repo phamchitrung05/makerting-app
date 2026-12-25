@@ -2,10 +2,10 @@
 
 - **Phạm vi:** Tích hợp trực tiếp vào `makerting-app` theo kiến trúc Modular Monolith 4 tầng (`Laravel 12` + `Vue 3 / Vuetify 3 Vuexy` + `Python FastAPI Graphics Engine`).
 - **Quy ước nghiệp vụ đã chốt:**
-  1. **1 file bình = 1 loại tem, 1 kích thước, 1 hình dạng** (hỗ trợ 1 mẫu lặp lại, bộ `N` mẫu cùng kích thước, và tính tổng số tờ cho đơn nhiều nội dung cùng kích thước nhưng khác số lượng như đơn *Cơm Nắm*).
+  1. **1 file bình = 1 loại tem, 1 kích thước, 1 hình dạng** (hỗ trợ 1 mẫu lặp lại, bộ `N` mẫu cùng kích thước, và **tách riêng từng tờ cho từng nội dung** khi đơn có nhiều mẫu cùng kích thước khác số lượng như đơn *Cơm Nắm*: mỗi mẫu `i` tính `ceil(SL_i / N)` tờ, tổng tờ `T = ∑ tờ_i`, áp bậc giá `DC-A3` theo tổng số tờ `T`).
   2. **Chỉ triển khai Tầng 1 tách nền (OpenCV Edge Flood-Fill)** trong đợt này — giữ nguyên 100% pixel & DPI ảnh gốc, siêu nhẹ RAM trên VPS. Tầng 2 (tách nền AI cho ảnh nền rối) để ngỏ qua interface mở rộng, sẽ quyết định sau.
-  3. **Dùng chính file `.pdf` chứa bon & `.plt` mẫu của xưởng làm Phôi chuẩn (`Sheet Preset Template`)** để đảm bảo khớp tuyệt đối cơ khí với máy bế.
-  4. **1 bộ não Python dùng chung cho 2 luồng:** Báo giá nhanh không cần ảnh cho **Agent Hoa / `AiWorkflow`** (`< 20ms`) và Bình file xuất PDF/PLT sản xuất trên giao diện Web — bảo đảm số con/tờ lúc báo giá và lúc in **trùng khớp 100%**.
+  3. **Dùng chính file `.pdf` chứa bon & `.plt` mẫu của xưởng làm Phôi chuẩn (`Sheet Preset Template`)**, quản lý tập trung ngay trong **tab `Cài đặt → Bình file & Phôi in`** (mỗi khổ như `33×42`, `33×48` có file `.pdf` bon + `.plt` mẫu riêng) để đảm bảo khớp tuyệt đối cơ khí với máy bế.
+  4. **1 bộ não Python dùng chung cho 2 luồng:** Báo giá nhanh không cần ảnh cho **Agent Hoa / `AiWorkflow`** (`< 20ms`) và Bình file xuất PDF/PLT sản xuất trên giao diện **Studio kiểu Illustrator** (3 vùng: Mẫu & Tách nền trái · Artboard thước `mm` ở giữa · Properties & Báo giá phải) — bảo đảm số con/tờ lúc báo giá và lúc in **trùng khớp 100%**.
 
 ---
 
@@ -152,117 +152,116 @@ Modules/Imposition/resources/js/
 
 ### Giai đoạn A — Chuẩn bị & Ra mắt Nhanh Giá trị cho Agent Hoa (Milestone 1)
 
-#### Task I0 — Khảo sát Phôi Chuẩn Xưởng & Thông số VPS *(Pre-Flight Calibration)*
-- [ ] Nhận **1 cặp file mẫu thật** của xưởng Malibu Print: `1 file .pdf` (chứa bon + Assist Layer) và `1 file .plt` (đang cắt chuẩn trên máy bế).
-- [ ] Đo & ghi nhận thông số kỹ thuật chuẩn:
-  - Kích thước trang PDF (`mm`), tọa độ & đường kính 4 dấu bon, vùng làm việc an toàn (`safe_box_mm`).
-  - Quy ước đường bế máy đang nhận: tên OCG Layer (`Cut Layer`), độ dày nét (`0.25pt`), có cần **Spot Color** (vd `CutContour`) hay chỉ màu stroke quy ước?
-  - Hệ màu in xưởng chấp nhận: giữ `RGB` hay bắt buộc convert `CMYK` (ICC profile)?
-  - Cấu trúc `.plt` mẫu: lệnh header/footer, tỉ lệ `units/mm` (vd `40`), gốc tọa độ `(0,0)` và chiều trục `X/Y`.
-- [ ] Kiểm tra nhanh trên VPS: phiên bản Python (`>= 3.11`), RAM trống thực tế và cấu trúc `Supervisor` hiện tại.
+#### Task I0 — Khảo sát Phôi Chuẩn Xưởng & Thông số VPS *(Pre-Flight Calibration — ĐÃ HOÀN TẤT ✅)*
+- [x] Nhận **1 cặp file mẫu thật** của xưởng Malibu Print (`banh Bo Nhi Do` PDF đã bình 72 con Ø42mm + `file cut.plt`) và tách thành công **phôi `.pdf` bon sạch 100%** (`storage/app/imposition/templates/bon-330x420-malibu.pdf`, chỉ `2.4 KB`).
+- [x] Đo & chốt thông số kỹ thuật chuẩn (lưu trong `storage/app/imposition/templates/bon-330x420-malibu.calibration.json`):
+  - **Khổ chuẩn `33×42`:** `330.00 × 420.00 mm` (`935.433 × 1190.55 pt`).
+  - **4 dấu bon (`Mark Layer`, ON):** hình tròn đường kính `5.00 mm`, tô đen K100 (`0 0 0 1 k`, Overprint ON), tâm cách mép `9.00 mm` tại `(9, 9)`, `(321, 9)`, `(9, 411)`, `(321, 411)` (`span = 312 × 402 mm`).
+  - **`Extra Layer` (ON):** 2 gạch định hướng nạp giấy (`1.0 mm`) trên & dưới bon góc trên-trái (`y = 5.75 mm` & `12.25 mm`).
+  - **`Assist Layer` (OFF):** khung vùng an toàn cách mép `2.5 mm` kèm 4 hốc khoét né bon (`x <= 12 mm` ở vùng `y ∈ [6, 12] mm` quanh 4 góc).
+  - **Thứ tự 6 OCG Layer chuẩn Illustrator:** `Extra Layer` (ON) → `Assist Layer` (OFF) → `Mark Layer` (ON) → `Cut Layer` (OFF) → `Crease Layer` (OFF) → `Layer 1` (ON — hình in).
+  - **Đường bế (`Cut Layer`, OFF):** nét đen `0 0 0 1 K`, độ dày `0.283 pt` (`0.100 mm`), **không bắt buộc Spot Color**; ảnh in dùng `DeviceRGB` (tái sử dụng chung 1 XObject cho toàn bộ 72 con).
+  - **Cấu trúc `.plt` máy bế (khớp `±0.015 mm` trên cả 72 đường cắt):**
+    - Tỉ lệ: **`40 units/mm`**.
+    - Header: `PS16800,13200,360,360,4,200;MD0,0,16080,12480,4;IN;PA;SP1;SP2;`
+    - Footer: `PU;!PG;`
+    - Công thức đổi tọa độ từ PDF (mm tính từ góc trên-trái) sang PLT:
+      - `plt_x = round((pdf_y_top_mm - 9.0) * 40)` *(trục X máy bế = chiều dài nạp giấy `420 mm`)*
+      - `plt_y = round((pdf_x_left_mm - 9.0) * 40)` *(trục Y máy bế = chiều ngang `330 mm`)*
+      - Thứ tự cắt: **Snake Path zigzag theo cặp cột**.
+- [x] Kiểm tra hạ tầng: Local có sẵn `uv 0.12.5` (`CPython 3.13.15` & `3.14.7`); VPS `103.75.187.31` chạy Ubuntu 24.04 (Python 3.12 sẵn có, Nginx 1.24, MariaDB 10.11, Node 20.20).
 
-#### Task I1 — Khởi tạo Hạ tầng Python Engine (`python-engine/`) & Bảo mật Nội bộ
-- [ ] Tạo thư mục `python-engine/`, môi trường ảo `.venv`, file `requirements.txt` (không chứa `rembg` và `potrace`).
-- [ ] Xây dựng khung FastAPI (`main.py`), cổng nội bộ `127.0.0.1:8001`, endpoint `GET /health`.
-- [ ] Viết middleware xác thực `X-Internal-Token` và hàm kiểm tra `realpath` path-jail (chặn mọi đường dẫn ngoài thư mục lưu trữ được cấp phép).
-- [ ] Viết script khởi chạy dev trên Windows & mẫu config `Supervisor` (Linux, `user=malibuprint`).
-- [ ] Viết bộ test `pytest` xác minh health check, từ chối token sai và từ chối path traversal (`../../.env`).
+#### Task I1 — Khởi tạo Hạ tầng Python Engine (`python-engine/`) & Bảo mật Nội bộ *(ĐÃ HOÀN TẤT ✅)*
+- [x] Tạo thư mục `python-engine/`, môi trường ảo `.venv` (`uv` + `CPython 3.13.15`), file `requirements.txt` (không chứa `rembg` và `potrace`), đã cập nhật `.gitignore`.
+- [x] Xây dựng khung FastAPI (`app/main.py`, `app/config.py`, `app/security.py`, `app/schemas/common.py`), cổng nội bộ `127.0.0.1:8001`, endpoint `GET /health` & `POST /internal/verify-path`.
+- [x] Viết middleware xác thực `X-Internal-Token` (`hmac.compare_digest`, fail-closed `503` khi chưa cấu hình token, `401` khi sai/thiếu) và hàm kiểm tra `realpath` path-jail (`resolve_safe_path`, chặn `../../.env`, sibling-prefix, null byte, symlink thoát jail).
+- [x] Viết script khởi chạy dev trên Windows (`python-engine/run-dev.ps1`), file mẫu `python-engine/.env.example` & mẫu config `Supervisor` (`python-engine/deploy/supervisor-imposition-engine.conf`, Linux, `user=malibuprint`).
+- [x] Viết bộ test `pytest` (`python-engine/tests/test_health_and_security.py`) — `14 passed (2.11s)` xác minh health check, từ chối token sai, fail-closed và chặn path traversal / symlink.
 
-#### Task I2 — Engine Thuật toán Bình Bài Thuần Số Học (`/layout/calculate`)
-- [ ] Cài đặt tính toán **Vùng bình khả dụng** từ khổ giấy + lề 4 cạnh (hoặc `safe_box_mm` đọc từ phôi PDF bon).
-- [ ] **Solver 1 — Vuông / Chữ nhật (`rect_solver.py`):** So sánh `0°`, `90°`, và chế độ **2-Block Guillotine** (nhét bù dải thừa xoay `90°`, có công tắc bật/tắt).
-- [ ] **Solver 2 — Tròn / Elip (`circle_solver.py`):** Chạy 4 phương án và tự chọn cao nhất: Lưới vuông, Honeycomb ngang `60°`, Honeycomb dọc `90°`, và **Variable-Pitch Honeycomb** (giãn bước tự động ép thêm hàng/cột, cho phép dòng chẵn/lẻ `k / k-1`).
-- [ ] **Bộ tính số tờ (`set_planner.py`):**
+#### Task I2 — Engine Thuật toán Bình Bài Thuần Số Học (`/layout/calculate`) *(ĐÃ HOÀN TẤT ✅)*
+- [x] Cài đặt tính toán **Vùng bình khả dụng** từ khổ giấy + lề 4 cạnh (hoặc `safe_box_mm` đọc từ phôi PDF bon) + hỗ trợ 2 chế độ kích thước (`cut_size` vs `artwork_size + 2×offset`).
+- [x] **Solver 1 — Vuông / Chữ nhật (`rect_solver.py`):** So sánh `0°`, `90°`, và chế độ **2-Block Guillotine** (nhét bù dải thừa xoay `90°` theo cả chiều dọc & ngang, có công tắc bật/tắt).
+- [x] **Solver 2 — Tròn / Elip (`circle_solver.py`):** Chạy đầy đủ phương án và tự chọn cao nhất: Lưới vuông, Honeycomb ngang `60°`, Honeycomb dọc `90°`, và **Variable-Pitch Honeycomb** ngang/dọc (giãn bước tự động ép thêm hàng/cột, bảo đảm `>= gap` ở cả hướng chéo & cách 2 hàng).
+- [x] **Bộ tính số tờ (`set_planner.py`):**
   - Chế độ 1 mẫu lặp lại (`qty` → `items_per_sheet`, `sheets_needed`, `actual_items`, `waste_percent`).
   - Chế độ bộ `N` mẫu bằng nhau (*Step & Repeat Set*).
-  - Chế độ **nhiều nội dung cùng kích thước khác số lượng** (như *Cơm Nắm*: nhận mảng `quantities[]`, hỗ trợ cả 2 quy tắc *tính tách từng mẫu* `∑ ceil(q_i / N)` và *gộp tờ* `ceil(∑ q_i / N)`).
-- [ ] **Snake Path Sorting (`path_sorter.py`):** Sắp xếp tọa độ zíc-zắc liên tục & căn giữa toàn khối bình trên tờ giấy.
-- [ ] Mở endpoint `POST /layout/calculate` (`< 20ms`, không cần ảnh) và viết bộ `pytest` kiểm chứng kết quả toán học với các kích thước phổ biến (`3×3`, `4×4`, `5×5`, `6×6`, `4×6`, `5×8 cm`).
+  - Chế độ **nhiều nội dung cùng kích thước khác số lượng** (như *Cơm Nắm*: mặc định đã chốt **`separate_sheets`** tách từng tờ `∑ ceil(q_i / N)` kèm bảng chi tiết từng mẫu, và tùy chọn `combined_sheets`).
+- [x] **Snake Path Sorting (`path_sorter.py`):** Sắp xếp tọa độ zíc-zắc liên tục theo cột/hàng & căn giữa toàn khối bình trên tờ giấy.
+- [x] Mở endpoint `POST /layout/calculate` (`~0.2–1.5ms`, `< 20ms`, không cần ảnh) và bộ `pytest` (`32 passed`) kiểm chứng cả mẫu thật xưởng Malibu Print (`Ø42mm → 72 con/tờ`) lẫn các kích thước phổ biến (`3×3`, `4×4`, `5×5`, `6×6`, `4×6`, `5×8 cm`).
 
-#### Task I3 — Khởi tạo `Modules/Imposition` (Database, Phôi Bon & Client Kết nối Python)
-- [ ] Khởi tạo module `Modules/Imposition` theo `BACKEND_FOLDER_NAMING_STANDARD.md`, bật trong `modules_statuses.json`.
-- [ ] Tạo 3 migrations & Models:
-  - `imposition_sheet_presets`: `name`, `code`, `width_mm`, `height_mm`, `margin_top/right/bottom/left_mm`, `safe_box_json`, `default_gap_mm`, `template_pdf_path` (phôi bon), `template_plt_path` (mẫu cắt), `plt_profile_json` (header/footer/scale/origin đã phân tích), `cut_layer_config_json`, `is_default`, `is_active`.
-  - `imposition_projects`: `code`, `title`, `order_id` (nullable), `sheet_preset_id`, `shape`, `width_mm`, `height_mm`, `offset_mm`, `bleed_mm`, `gap_x_mm`, `gap_y_mm`, `layout_mode`, `layout_result_json`, `export_pdf_path`, `export_plt_path`, `export_svg_path`, `status`, `created_by`.
-  - `imposition_items`: `project_id`, `sort_order`, `label`, `quantity`, `original_path`, `processed_path`, `bg_removal_mode`, `bg_tolerance`, `remove_inner_holes`, `trim_width_px`, `trim_height_px`, `effective_dpi`, `contour_svg_path`, `detected_shape`.
-- [ ] Viết `ImpositionEngineClient` (đọc config từ `config/imposition.php`, `connectTimeout(3)`, `timeout(30)` cho preview, `timeout(180)` cho export, kèm unit test `Http::fake()`).
-- [ ] Viết `POST /presets/inspect` bên Python + CRUD `ImpositionPresetController` bên Laravel: khi upload `.pdf` bon & `.plt` mẫu, hệ thống tự đọc kích thước/bon/header và lưu vào preset.
-- [ ] Đăng ký phân quyền Spatie (`imposition.view`, `imposition.create`, `imposition.export`, `imposition.manage_presets`) qua `RegisterIdentity`.
+#### Task I3 — Khởi tạo `Modules/Imposition` (Database, Phôi Bon & Client Kết nối Python) *(ĐÃ HOÀN TẤT ✅)*
+- [x] Khởi tạo module `Modules/Imposition` theo `BACKEND_FOLDER_NAMING_STANDARD.md` (`module.json`, `composer.json`, `config/config.php`, `ImpositionServiceProvider`, `RouteServiceProvider`, 0 import chéo sang `Product`/`Order`), bật trong `modules_statuses.json` và cập nhật Composer autoload.
+- [x] Tạo 3 migrations, Enums (`ImpositionShape`, `ImpositionBgMode`, `ImpositionProjectStatus`), Models & Seeder mặc định (`33×42` trỏ phôi bon `bon-330x420-malibu.pdf` & `33×48`):
+  - `imposition_sheet_presets`: đầy đủ kích thước, lề, `safe_box_json`, `marks_json`, `template_pdf_path`, `template_plt_path`, `plt_profile_json`, `cut_layer_config_json`, `is_default`, `is_active`.
+  - `imposition_projects`: liên kết lỏng `order_id`, thông số tem/khe/bleed/offset, `multi_item_policy`, `layout_result_json`, đường dẫn xuất `pdf`/`plt`/`svg`, `status`.
+  - `imposition_items`: lưu từng mẫu A/B/C kèm số lượng, tách nền Flood-Fill, DPI và đường bế SVG.
+- [x] Viết `ImpositionEngineClient` (`connectTimeout(3)`, `timeout(30)` preview, `timeout(180)` export, header `X-Internal-Token`, unit test `Http::fake()`).
+- [x] Viết `POST /presets/inspect` bên Python (`preset_inspector.py`, tự đọc kích thước, 4 dấu bon, `safe_box_mm`, OCG layers, header `.plt` và tùy chọn tách sạch phôi bon trắng) + `ImpositionPresetService` & CRUD `ImpositionPresetController` (`/api/v1/admin/imposition/presets/*`, `engine-health`).
+- [x] Đăng ký phân quyền Spatie (`imposition.view`, `imposition.create`, `imposition.export`, `imposition.manage_presets`) qua `RegisterIdentity` và xác minh qua `pytest` (`34 passed`) + PHPUnit (`3 passed, 36 assertions`).
 
-#### Task I4 — Tích hợp Tool Bình Bài & Báo Giá cho Agent Hoa (`Milestone 1`)
-- [ ] Khai báo `SheetPricingDirectoryContract` tại `Modules/Core` và implement tại `Modules/Product` (tra bảng giá theo bậc tờ của `DC-A3` theo chất liệu: `GIAY`, `NHUA`, `TRONG`...).
-- [ ] Rà soát & bổ sung bậc giá `> 50 tờ` cho sản phẩm `DC-A3` (hoặc cấu hình công thức giá khi vượt bậc cao nhất) để xử lý mượt các đơn lớn như *Cơm Nắm*.
-- [ ] Viết `ImpositionQuoteService` & `ImpositionQuoteTool` (`imposition.calculate_and_quote`), đăng ký vào `AiAgentStudio` qua `RegisterAiStudio`.
-  - Input: hình dạng (`tròn`/`vuông`/`chữ nhật`/`oval`), kích thước `mm`, chất liệu decal, số lượng (1 mẫu hoặc danh sách nhiều vị cùng size), tùy chọn ghép tờ hay in tách vị.
-  - Output: số con/tờ, phương án bình tối ưu, tổng số tờ cần in, tổng số tem thực nhận, đơn giá/tờ theo bậc `DC-A3`, tổng thành tiền và giá quy đổi/tem.
-- [ ] Cập nhật Skill tư vấn tem nhãn để Agent Hoa chủ động gọi `imposition.calculate_and_quote` khi khách hỏi tem tính theo tờ, sau đó nối thẳng sang `order.chat_draft_and_quote` lên đơn nháp & xuất ảnh báo giá.
-- [ ] Viết Feature Test xác nhận Agent / Tool báo giá khớp 100% giữa ca 1 mẫu và ca nhiều vị kiểu *Cơm Nắm*.
+#### Task I4 — Tích hợp Tool Bình Bài & Báo Giá cho Agent Hoa (`Milestone 1 — ĐÃ HOÀN TẤT ✅`)
+- [x] Khai báo `SheetPricingDirectoryContract` tại `Modules/Core` và triển khai `SheetPricingDirectoryService` tại `Modules/Product` (tra bảng giá theo bậc tờ `DC-A3` theo chất liệu `GIAY`, `NHUA`, `TRONG`, `KRAFT`, `XI_BAC`, `HOLO`).
+- [x] Xử lý mượt đơn lớn `> 50 tờ` kiểu *Cơm Nắm*: nếu tổng số tờ vượt bậc niêm yết cao nhất khi DB chưa mở mốc `max_qty = null`, tự động áp đơn giá bậc sỉ cao nhất (thay vì rớt về 0đ hay giá lẻ 1 tờ) kèm cảnh báo minh bạch.
+- [x] Viết `ImpositionQuoteService`, `ImpositionQuoteTool` (`imposition.calculate_and_quote`), đăng ký vào `AiAgentStudio` qua `RegisterAiStudio`, mở thêm REST endpoint `POST /api/v1/admin/imposition/quote` và trả sẵn `draft_order_hint` (`product_id`, `product_variant_id`, `quantity = total_sheets`, `note_summary`).
+- [x] Gắn `imposition.calculate_and_quote` vào `SalesConsultantPreset` (Agent Hoa) và cập nhật `ProductCatalogLookupSkill` + `OrderChatDraftAndQuoteSkill` để Agent Hoa chủ động gọi khi khách hỏi tem tính theo tờ / nhiều vị tách tờ, rồi nối thẳng sang `order.upsert_draft_from_chat` & `order.render_quote_image`.
+- [x] Viết Feature Test (`ImpositionQuoteAndToolTest.php`) xác nhận khớp 100% cả ca 1 mẫu (`Ø42mm × 500 → 72 con/tờ → 7 tờ`) lẫn ca nhiều vị tách tờ kiểu *Cơm Nắm* (`5 vị → 60 tờ > 50 tờ → 900.000đ`).
 
 ---
 
 ### Giai đoạn B — Engine Xử lý Ảnh, Đường Bế & Xuất File Sản Xuất (Milestone 2)
 
-#### Task I5 — Python Xử lý Ảnh (Tầng 1 OpenCV Flood-Fill) & Đường Bế Bezier Mượt
-- [ ] Xây dựng `BackgroundRemoverStrategy` (interface chuẩn để tương lai có thể cắm Tầng 2 mà không đổi pipeline).
-- [ ] **Tầng 1 (`flood_fill.py`):**
-  - Edge Flood-Fill từ 4 biên với `tolerance` tùy chỉnh (mặc định nhận diện vùng sáng `240–255`), bảo toàn 100% chi tiết trắng nằm bên trong hình.
-  - Công tắc tùy chọn *"Tách cả lỗ trắng khép kín bên trong"*.
-  - Edge Anti-aliasing & De-fringing (khử viền sáng trắng/răng cưa).
-  - Auto-Trim cắt sát hộp bao thật và xuất PNG trong suốt.
-- [ ] **Chuẩn hóa kích thước & DPI:**
-  - Hỗ trợ 2 chế độ: *tính theo kích thước Hình in* và *tính theo kích thước Thành phẩm bế*.
-  - Cảnh báo DPI: `>= 250` (Tốt), `150–249` (Trung bình), `< 150` (Cảnh báo vỡ nét).
-- [ ] **Đường bế Vector (`contour/`):**
-  - `cv2.findContours` (`RETR_EXTERNAL` / `RETR_CCOMP`) + lọc nhiễu `< 0.5 mm²`.
-  - `PyclipperOffset` (`JT_ROUND`) cho `offset > 0` (viền trắng), `offset = 0`, `offset < 0` (`-0.15 mm`).
-  - **Outward Bleed (`+1..2 mm`):** Tự động nhân/phản chiếu viền màu ngoài cùng ra thêm vùng tràn lề cho tem full nền màu (không bị lẹm chữ khi dao bế lệch cơ khí nhẹ).
-  - Khớp đường cong **Cubic Bezier thuần Python** (RDP + Schneider fitting trên `numpy`) → xuất đường bế chỉ gồm vài chục điểm neo cong mượt.
-  - `Shape Classifier` tự phân loại `RECTANGLE` / `CIRCLE_ELLIPSE` / `FREEFORM`.
-- [ ] Mở endpoint `POST /items/analyze` trả về ảnh PNG đã trim, đường bế SVG, DPI và hình dạng nhận diện.
+#### Task I5 — Python Xử lý Ảnh (Tầng 1 OpenCV Flood-Fill) & Đường Bế Bezier Mượt *(ĐÃ HOÀN TẤT ✅)*
+- [x] Xây dựng `BackgroundRemoverStrategy` (`app/services/background/base.py` — cổng mở sẵn cho Tầng 2 sau này).
+- [x] **Tầng 1 (`app/services/background/flood_fill.py`):**
+  - Edge Flood-Fill từ 4 biên với `tolerance` tùy chỉnh (`0..80`), bảo toàn 100% chi tiết trắng nằm bên trong hình.
+  - Công tắc tùy chọn `remove_inner_holes` tách thêm lỗ trắng khép kín bên trong.
+  - Edge Anti-aliasing & De-fringing (khử viền sáng bằng `distanceTransformWithLabels`).
+  - Auto-Trim kèm lọc đốm bụi cô lập siêu nhỏ (`connectedComponentsWithStats`) để tránh sai lệch kích thước cắt.
+- [x] **Chuẩn hóa kích thước & DPI (`app/services/items/analyzer.py`):** hỗ trợ cả `cut_size` và `artwork_size` (`+ 2×offset`), phân loại cảnh báo DPI (`>= 250` `good`, `150–249` `medium`, `< 150` `low`).
+- [x] **Đường bế Vector (`app/services/contour/`):**
+  - `extractor.py`: `cv2.findContours` (`RETR_EXTERNAL` / `RETR_CCOMP`) + lọc nhiễu `< 0.5 mm²` + ánh xạ chính xác `0..w-1 → 0..width_mm`.
+  - `offset_bleed.py`: `PyclipperOffset` (`JT_ROUND`, độ phân giải `0.001 mm`) cho `offset > 0 / 0 / < 0` + **Outward Bleed** (`+1..2 mm`) mở rộng biên màu ngoài cùng cho tem full nền.
+  - `bezier_fit.py`: khớp đường cong **Cubic Bezier thuần Python** (RDP + góc nhọn + Schneider fitting trên `numpy`), xuất đồng thời segment Bezier cho PDF/PLT và SVG `<path d="M ... C ... Z">`.
+  - `classifier.py`: tự phân loại `rectangle` / `circle` / `ellipse` / `freeform`.
+- [x] Mở endpoint `POST /items/analyze` bảo vệ bằng token & path-jail và xác minh qua `pytest` (`39 passed in 1.01s`).
 
-#### Task I6 — Solver Die-cut `180°` & Xuất PDF Đa Layer (Overlay Phôi Bon) + `.PLT` / `.SVG`
-- [ ] **Solver 3 (`freeform_solver.py`):** Quét góc xoay tối ưu min-bbox + ghép cặp đối đầu `180°` (`Pairwise Complementary Nesting`) tạo cụm đôi, so sánh với xếp đơn để chọn số lượng cao nhất.
-- [ ] **PDF Builder (`pdf_builder.py`):**
-  - Quy đổi chính xác `1 mm = 72 / 25.4 pt`.
-  - Mở đúng file **phôi PDF chứa bon** (`template_pdf_path`) của preset làm nền (bảo toàn `Mark Layer` & `Assist Layer`).
-  - Nhúng ảnh PNG đã xử lý qua **PDF Form XObject** (1 ảnh gốc dùng cho toàn bộ tờ → file nhẹ mà vẫn nét `300 DPI`; chuyển CMYK nếu Task I0 xác nhận máy in yêu cầu).
-  - Vẽ `Cut Layer` bằng đường Bezier mượt (`0.25pt`, đúng màu / **Spot Color `CutContour`** theo kết quả Task I0), sắp xếp theo `Snake Path Sorting`.
-- [ ] **PLT / SVG Builder (`plt_svg_builder.py`):**
-  - Sinh `.plt` bám sát header/footer, tỉ lệ đơn vị và hệ tọa độ gốc đã trích từ file `.plt` mẫu của preset.
-  - Sinh `.svg` đường cắt dự phòng.
-- [ ] Mở endpoint `POST /exports/generate` và viết `pytest` kiểm tra số layer, kích thước trang `0.01 mm`, sự tồn tại của Form XObject và cú pháp file `.plt`.
+#### Task I6 — Solver Die-cut `180°` & Xuất PDF Đa Layer (Overlay Phôi Bon) + `.PLT` / `.SVG` *(ĐÃ HOÀN TẤT ✅)*
+- [x] **Solver 3 (`app/services/nesting/freeform_solver.py`):** Quét góc `0°`/`90°` + ghép cặp đối đầu `180°` (`Pairwise Complementary Nesting` dùng `pyclipper` kiểm va chạm chính xác `0.001 mm`), tích hợp trực tiếp vào `calculator.py`.
+- [x] **PDF Builder (`app/services/export/pdf_builder.py`):**
+  - Quy đổi chính xác `1 mm = 72 / 25.4 pt` (`±0.01 mm`).
+  - Mở trực tiếp **phôi PDF chứa bon** (`template_pdf_path`, vd `bon-330x420-malibu.pdf`) làm nền bảo toàn nguyên vẹn `Mark Layer`, `Assist Layer`, `Extra Layer`, `Crease Layer`; hỗ trợ xuất nhiều trang tách theo từng mẫu `A/B/C`.
+  - Nhúng mỗi ảnh mẫu duy nhất 1 lần qua **PDF Form XObject (`/Subtype /Form`)** + SMask alpha (nhẹ file mà nét 300 DPI).
+  - Vẽ `Cut Layer` (OFF mặc định) bằng Cubic Bezier `m/c/h/S` theo Snake Path, hỗ trợ cả nét đen CMYK `0.283pt` chuẩn Malibu Print lẫn **Spot Color `CutContour`**.
+- [x] **PLT / SVG Builder (`app/services/export/plt_svg_builder.py`):**
+  - Sinh `.plt` bám sát header/footer `PS...;MD...;IN;PA;SP1;SP2;` → `PU;!PG;`, tỉ lệ `40 units/mm` và công thức trục tọa độ đã hiệu chuẩn ở Task I0.
+  - Sinh `.svg` đường cắt chuẩn milimét tách lớp `mark-layer` & `cut-layer`.
+- [x] Mở endpoint `POST /exports/generate` (`app/services/export/exporter.py`, `app/main.py`) và xác minh qua `pytest` (`42 passed in 1.21s`).
 
-#### Task I7 — Laravel API Bình File, Queue `TaskCenter`, Dọn File Tạm & Liên kết `Order`
-- [ ] Xây dựng bộ REST API chuẩn `/api/v1/admin/imposition/*` (`BaseResponse` + `FormRequest` + `Resource`):
-  - `POST /projects` & `GET /projects`, `GET /projects/{id}` (quản lý phiên bình).
-  - `POST /projects/{id}/items/analyze` (upload ảnh validate mime/size → gọi Python `/items/analyze` → lưu `imposition_items`).
-  - `POST /projects/{id}/preview-layout` (gọi Python `/layout/calculate` → trả sơ đồ tọa độ & thống kê tức thì `< 0.2s`).
-  - `POST /projects/{id}/export` (dispatch `GenerateImpositionExportJob` lên Queue).
-  - `GET /projects/{id}/download/{type}` (`pdf` | `plt` | `svg` — stream tải về có kiểm quyền).
-  - `PATCH /projects/{id}/link-order` (gắn hoặc gỡ liên kết đơn hàng `Order`).
-- [ ] Triển khai `GenerateImpositionExportJob` + `ImpositionExportTaskCenterAdapter` đăng ký qua `RegisterTaskCenter` để theo dõi tiến trình xuất file nặng trực quan.
-- [ ] Tạo `CleanupImpositionTempFilesCommand` đăng ký lịch chạy hàng đêm (dọn file nháp/upload chưa gắn đơn sau `N` ngày).
-- [ ] Viết bộ Feature Tests cho toàn bộ API & Job (dùng `Http::fake()`).
+#### Task I7 — Laravel API Bình File, Queue `TaskCenter`, Dọn File Tạm & Liên kết `Order` *(ĐÃ HOÀN TẤT ✅)*
+- [x] Xây dựng bộ REST API chuẩn `/api/v1/admin/imposition/projects/*` (`BaseResponse` + 6 `FormRequest` + `ImpositionProjectResource` / `ImpositionItemResource`, Controller `314` dòng, Services `< 450` dòng, `0` import chéo sang `Product`/`Order`):
+  - `GET/POST /projects`, `GET/PUT/PATCH/DELETE /projects/{project}` (CRUD phiên bình file, mã tự tăng `IMP-DDMMYY-XXX`).
+  - `POST /projects/{project}/items/analyze` (upload ảnh mới hoặc re-analyze mẫu theo `item_id` → Python `/items/analyze` → lưu `imposition_items` & metadata Bezier/DPI), `PATCH/DELETE /projects/{project}/items/{item}`, `GET /projects/{project}/items/{item}/preview?variant=processed|bleed|original`.
+  - `POST /projects/{project}/preview-layout` (gọi Python `/layout/calculate` với `include_placements=true` + tạm tính giá `DC-A3` qua `SheetPricingDirectoryContract`).
+  - `POST /projects/{project}/link-order` (gắn/gỡ liên kết lỏng `order_id`).
+  - `POST /projects/{project}/export` (`202 Accepted` → tạo `SystemTaskRun` + dispatch `GenerateImpositionExportJob`) & `GET /projects/{project}/download/{pdf|plt|svg}` (path-jail + RBAC `imposition.export`).
+- [x] Triển khai `GenerateImpositionExportJob`, `ImpositionExportService`, `ImpositionExportTaskCenterAdapter` đăng ký qua `RegisterTaskCenter` (`imposition.export`).
+- [x] Tạo `CleanupImpositionTempFilesCommand` (`imposition:cleanup-temp {--days=} {--dry-run}`) đăng ký lịch chạy hằng đêm lúc `03:30` trong `ImpositionServiceProvider::configureSchedules()`.
+- [x] Viết bộ Feature Tests (`ImpositionProjectAndExportTest.php`) và xác minh toàn bộ suite `Modules/Imposition/tests/Feature` (`11 passed, 142 assertions`).
 
 ---
 
 ### Giai đoạn C — Giao diện Vuetify 3 & Kiểm thử Thực tế Xưởng In (Milestone 3)
 
-#### Task I8 — Giao diện Frontend `Modules/Imposition` (Vuetify 3 Vuexy)
-- [ ] Khai báo `navigation.js`, `impositionApi.js`, `stores/imposition.js` (`useImpositionStore`).
-- [ ] **Màn hình Phôi Khổ Giấy (`presets/index.vue` + `ImpositionPresetEditorDialog.vue`):**
-  - Danh sách khổ giấy chuẩn (`330×420`, `330×480`...), upload file `.pdf` chứa bon & `.plt` mẫu, hiển thị vùng làm việc an toàn sau khi hệ thống đọc tự động.
-- [ ] **Màn hình Bình File Chính (`ImpositionWorkspace.vue` — bố cục 2 cột chuẩn Vuexy):**
-  - **Cột trái (Mẫu & Thông số):**
-    - Kéo-thả 1 hoặc `N` ảnh cùng kích thước, sắp thứ tự dòng.
-    - Chỉnh tách nền Flood-Fill (thanh trượt ngưỡng trắng, công tắc tách lỗ trong) & xem trước ảnh trên nền caro + đường bế hồng trực tiếp.
-    - Nhập `Rộng × Cao (mm)` (khóa/mở tỷ lệ, chọn mode *Hình in* vs *Thành phẩm bế*), `Offset (mm)`, `Tràn lề Bleed (mm)`, chọn Khổ giấy, Khe bế (`gap`), Chế độ bình, Số lượng cần in.
-    - Huy hiệu cảnh báo DPI (Xanh / Vàng / Đỏ).
-  - **Cột phải (Bản vẽ Tờ giấy & Kết quả):**
-    - Khung `Canvas + SVG Overlay` hỗ trợ zoom/pan, công tắc bật/tắt layer (`Hình in`, `Đường bế`, `Bon định vị`, `Khung an toàn`).
-    - Thẻ thống kê nổi bật: **Phương án tối ưu**, **Số con / tờ**, **Tổng số tờ**, **Hiệu suất giấy (%)**, **Tạm tính giá DC-A3**.
-    - Thanh hành động: **Gắn vào Đơn hàng**, **Xuất PDF In & Bế**, **Tải `.PLT` / `.SVG`** (hiển thị trạng thái realtime từ `TaskCenter`).
-- [ ] Kiểm tra tương thích Dark/Light mode của Vuexy và build Vite sạch không lỗi.
+#### Task I8 — Giao diện Frontend `Modules/Imposition` (Vuetify 3 Vuexy) *(ĐÃ HOÀN TẤT ✅)*
+- [x] Khai báo `navigation.js` (mục **Bình file In ấn** ngay dưới nhóm `SHOP`, route `admin-imposition`), `services/impositionApi.js` (kèm Bearer blob fetch cho preview ảnh & tải `.pdf`/`.plt`/`.svg`), `stores/imposition.js` (`useImpositionStore` có cache Object URL + polling `TaskCenter`), và `composables/useArtboardViewport.js`.
+- [x] **Tab Cài đặt `Bình file & Phôi in` (tích hợp trong `Modules/Settings`):**
+  - `ImpositionSettingsTab.vue` + `SheetPresetDialog.vue` gắn trực tiếp vào `SettingsShell.vue` & `Modules/Settings/resources/js/pages/general/index.vue` (hỗ trợ mở nhanh qua `?tab=imposition`).
+  - Hiển thị trạng thái Python Engine online/offline, quản lý từng khổ giấy (`330×420`, `330×480`...), upload `.pdf` bon & `.plt` mẫu riêng từng khổ, tự tách phôi bon trắng và hiển thị vùng an toàn `safe_box` + số lượng dấu bon.
+- [x] **Màn hình Bình File Studio kiểu Adobe Illustrator (`pages/index.vue` — bố cục 3 vùng chuẩn Vuexy):**
+  - **Cột trái (`ImpositionItemsSidebar.vue`):** kéo-thả nhiều ảnh cùng kích thước (`A, B, C...`), sửa trực tiếp tên & số lượng kèm huy hiệu số tờ tách riêng (`ceil(SL_i / N)`) & DPI (Xanh/Vàng/Đỏ); bộ chỉnh tách nền Flood-Fill (thanh trượt ngưỡng trắng `0..80`, công tắc tách lỗ trắng trong) kèm preview nền caro phủ đường bế màu hồng.
+  - **Artboard ở giữa (`ImpositionArtboardCanvas.vue`):** bàn Pasteboard + **thước đo `mm`** trên/trái đồng bộ theo zoom/pan (`25%–400%`, cuộn chuột / `Space+Drag`), tờ giấy hiển thị 4 dấu bon + 2 vạch định hướng Malibu + khung an toàn, tái sử dụng 1 `<defs>` hình in & đường bế qua `<use>`, thanh công tắc con mắt cho 5 layer (`Hình in`, `Đường bế`, `Bon & Khung`, `Tràn lề`, `Chạy dao`), thanh chuyển tab Artboard từng mẫu `A / B / C` & tọa độ chuột `(X, Y mm)`.
+  - **Cột phải (`ImpositionPropertiesPanel.vue`):** chọn Khổ giấy, Hình dạng, `Rộng × Cao (mm)` có khóa tỷ lệ, `Offset`, `Bleed`, `Khe bế X/Y`, Thuật toán bình, Chính sách tách tờ, KPI (Con/tờ, Tổng tờ, Hiệu suất %, Bảng chia tờ từng mẫu), Tạm tính giá `DC-A3` theo chất liệu, gắn đơn hàng (`LinkOrderDialog.vue`), xuất PDF/PLT/SVG qua Queue & tải trực tiếp từng file + Drawer danh sách phiên (`ImpositionProjectsDrawer.vue`).
+- [x] Tương thích Dark/Light mode Vuexy (dùng CSS token `--v-theme-*`), xác nhận route `admin-imposition` trong `typed-router.d.ts` và build `npm run build` sạch (`✓ 1282 modules transformed`, `0` lỗi).
 
 #### Task I9 — Kiểm thử Thực tế Xưởng In & Triển khai VPS *(QA, Calibration & Deploy)*
 - [ ] **Test bộ ảnh thực tế:** Tối thiểu 10 mẫu (ảnh Nano Banana 3 nền trắng/ngả kem, tem tròn, tem vuông, tem full màu có tràn lề, nhân vật có mắt/áo trắng, bộ nhiều mẫu).

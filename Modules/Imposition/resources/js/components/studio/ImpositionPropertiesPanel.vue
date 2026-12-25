@@ -1,0 +1,585 @@
+<!--
+  =====================================================================
+  CHỨC NĂNG FILE: Cột phải Studio — Bảng Thông số Properties (khổ giấy,
+  kích thước mm, offset, bleed, khe bế), Kết quả bình bài & Tạm tính giá
+  DC-A3 và Thanh hành động (Gắn đơn hàng, Xuất PDF/PLT/SVG, Tải file).
+  =====================================================================
+  PROPS : project, presets, layout, pricing, selectedMaterial, loadingLayout, exporting.
+  EMITS : apply-params, change-material, open-link-order, trigger-export, download-file, open-preset-settings.
+  =====================================================================
+-->
+<script setup>
+import { computed, reactive, shallowRef, watch } from 'vue'
+
+const props = defineProps({
+  project: { type: Object, default: null },
+  presets: { type: Array, default: () => [] },
+  layout: { type: Object, default: null },
+  pricing: { type: Object, default: null },
+  selectedMaterial: { type: String, default: 'NHUA' },
+  loadingLayout: { type: Boolean, default: false },
+  exporting: { type: Boolean, default: false },
+})
+
+const emit = defineEmits([
+  'applyParams',
+  'changeMaterial',
+  'openLinkOrder',
+  'triggerExport',
+  'downloadFile',
+  'openPresetSettings',
+])
+
+const lockRatio = shallowRef(true)
+
+const form = reactive({
+  sheet_preset_id: null,
+  shape: 'circle',
+  width_mm: 42,
+  height_mm: 42,
+  offset_mm: 0,
+  bleed_mm: 1.5,
+  gap_x_mm: 2,
+  gap_y_mm: 2,
+  layout_mode: 'auto',
+  multi_item_policy: 'separate_sheets',
+})
+
+const shapeOptions = [
+  { value: 'circle', label: 'Tròn', icon: 'tabler-circle' },
+  { value: 'rectangle', label: 'Vuông/CN', icon: 'tabler-square' },
+  { value: 'ellipse', label: 'Elip', icon: 'tabler-oval-vertical' },
+  { value: 'freeform', label: 'Die-cut', icon: 'tabler-shape' },
+]
+
+const layoutModes = [
+  { title: 'Tự động tối ưu', value: 'auto' },
+  { title: 'Tổ ong ngang (Honeycomb H)', value: 'honeycomb_h' },
+  { title: 'Tổ ong dọc (Honeycomb V)', value: 'honeycomb_v' },
+  { title: 'Lưới tròn thẳng (Circle Grid)', value: 'circle_grid' },
+  { title: 'Lưới thẳng 0° (Grid 0)', value: 'grid_0' },
+  { title: 'Lưới xoay 90° (Grid 90)', value: 'grid_90' },
+  { title: 'Guillotine 2 khối', value: 'guillotine_2block' },
+  { title: 'Die-cut đảo đầu 180°', value: 'freeform_pair_180' },
+]
+
+const policyOptions = [
+  { title: 'Tách tờ riêng từng mẫu (Mặc định)', value: 'separate_sheets' },
+  { title: 'Bình gộp chung tờ', value: 'combined_sheets' },
+]
+
+const materialOptions = [
+  { title: 'Decal Nhựa sữa (NHUA)', value: 'NHUA' },
+  { title: 'Decal Giấy (GIAY)', value: 'GIAY' },
+  { title: 'Decal Trong suốt (TRONG)', value: 'TRONG' },
+  { title: 'Decal Kraft (KRAFT)', value: 'KRAFT' },
+  { title: 'Decal Xi bạc (XI_BAC)', value: 'XI_BAC' },
+  { title: 'Decal Hologram (HOLO)', value: 'HOLO' },
+]
+
+watch(
+  () => props.project,
+  p => {
+    if (!p)
+      return
+
+    form.sheet_preset_id = p.sheet_preset_id
+    form.shape = p.shape || 'circle'
+    form.width_mm = Number(p.width_mm ?? 42)
+    form.height_mm = Number(p.height_mm ?? 42)
+    form.offset_mm = Number(p.offset_mm ?? 0)
+    form.bleed_mm = Number(p.bleed_mm ?? 1.5)
+    form.gap_x_mm = Number(p.gap_x_mm ?? 2)
+    form.gap_y_mm = Number(p.gap_y_mm ?? 2)
+    form.layout_mode = p.layout_mode || 'auto'
+    form.multi_item_policy = p.multi_item_policy || 'separate_sheets'
+  },
+  { immediate: true },
+)
+
+const isCircle = computed(() => form.shape === 'circle')
+const itemsPerSheet = computed(() => Number(props.layout?.items_per_sheet) || 0)
+const totalSheets = computed(() => Number(props.layout?.plan?.total_sheets) || (itemsPerSheet.value > 0 ? 1 : 0))
+const strategyLabel = computed(() => props.layout?.selected_strategy || props.layout?.strategy || '')
+const efficiencyPct = computed(() => {
+  const val = Number(props.layout?.utilization_percent ?? props.layout?.efficiency_pct)
+  return Number.isFinite(val) ? val.toFixed(1) : '0.0'
+})
+const breakdown = computed(() => props.layout?.plan?.breakdown ?? [])
+
+const exportsState = computed(() => props.project?.exports ?? { has_pdf: false, has_plt: false, has_svg: false })
+
+function onWidthChange(val) {
+  const w = Number(val)
+  if (!Number.isFinite(w) || w <= 0)
+    return
+
+  if (isCircle.value) {
+    form.height_mm = w
+  } else if (lockRatio.value && form.width_mm > 0 && form.height_mm > 0) {
+    const ratio = form.height_mm / form.width_mm
+    form.height_mm = Math.round(w * ratio * 10) / 10
+  }
+  form.width_mm = w
+}
+
+function onShapeChange(val) {
+  form.shape = val
+  if (val === 'circle')
+    form.height_mm = form.width_mm
+  applyParams()
+}
+
+function applyParams() {
+  emit('applyParams', {
+    sheet_preset_id: form.sheet_preset_id,
+    shape: form.shape,
+    width_mm: Number(form.width_mm),
+    height_mm: isCircle.value ? Number(form.width_mm) : Number(form.height_mm),
+    offset_mm: Number(form.offset_mm),
+    bleed_mm: Number(form.bleed_mm),
+    gap_x_mm: Number(form.gap_x_mm),
+    gap_y_mm: Number(form.gap_y_mm),
+    layout_mode: form.layout_mode,
+    multi_item_policy: form.multi_item_policy,
+  })
+}
+
+function formatVnd(amount) {
+  return `${Math.round(Number(amount) || 0).toLocaleString('vi-VN')} đ`
+}
+</script>
+
+<template>
+  <div class="imposition-properties d-flex flex-column h-100 overflow-y-auto">
+    <!-- Thông số Phôi & Kích thước -->
+    <div class="pa-3 border-b">
+      <div class="d-flex align-center justify-space-between mb-2">
+        <span class="text-subtitle-2 font-weight-semibold">Thông số Bình bài</span>
+        <VTooltip text="Cài đặt phôi khổ giấy & bon PDF/PLT">
+          <template #activator="{ props: tip }">
+            <VBtn
+              v-bind="tip"
+              icon="tabler-settings"
+              size="x-small"
+              variant="text"
+              color="secondary"
+              @click="emit('openPresetSettings')"
+            />
+          </template>
+        </VTooltip>
+      </div>
+
+      <VSelect
+        v-model="form.sheet_preset_id"
+        :items="presets"
+        item-title="name"
+        item-value="id"
+        label="Khổ giấy & Phôi bon"
+        density="compact"
+        variant="outlined"
+        hide-details
+        class="mb-3"
+        @update:model-value="applyParams"
+      />
+
+      <!-- Chọn hình dạng -->
+      <div class="text-caption text-medium-emphasis mb-1">
+        Hình dạng con tem
+      </div>
+      <div class="d-grid shape-grid gap-1 mb-3">
+        <VBtn
+          v-for="opt in shapeOptions"
+          :key="opt.value"
+          size="x-small"
+          :color="form.shape === opt.value ? 'primary' : 'secondary'"
+          :variant="form.shape === opt.value ? 'flat' : 'tonal'"
+          :prepend-icon="opt.icon"
+          @click="onShapeChange(opt.value)"
+        >
+          {{ opt.label }}
+        </VBtn>
+      </div>
+
+      <!-- Kích thước Rộng × Cao -->
+      <VRow
+        dense
+        class="mb-1"
+      >
+        <VCol cols="5">
+          <VTextField
+            :model-value="form.width_mm"
+            type="number"
+            step="1"
+            min="5"
+            :label="isCircle ? 'Đường kính (mm)' : 'Rộng (mm)'"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @update:model-value="onWidthChange"
+            @keydown.enter="applyParams"
+          />
+        </VCol>
+        <VCol
+          cols="2"
+          class="d-flex align-center justify-center"
+        >
+          <VBtn
+            :icon="lockRatio || isCircle ? 'tabler-lock' : 'tabler-lock-open'"
+            size="x-small"
+            variant="text"
+            :color="lockRatio || isCircle ? 'primary' : 'secondary'"
+            :disabled="isCircle"
+            @click="lockRatio = !lockRatio"
+          />
+        </VCol>
+        <VCol cols="5">
+          <VTextField
+            v-model.number="form.height_mm"
+            type="number"
+            step="1"
+            min="5"
+            label="Cao (mm)"
+            :disabled="isCircle"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @keydown.enter="applyParams"
+          />
+        </VCol>
+      </VRow>
+
+      <!-- Offset / Bleed / Gap -->
+      <VRow
+        dense
+        class="mt-2"
+      >
+        <VCol cols="6">
+          <VTextField
+            v-model.number="form.offset_mm"
+            type="number"
+            step="0.5"
+            label="Offset bế (mm)"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @keydown.enter="applyParams"
+          />
+        </VCol>
+        <VCol cols="6">
+          <VTextField
+            v-model.number="form.bleed_mm"
+            type="number"
+            step="0.5"
+            min="0"
+            label="Tràn lề (mm)"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @keydown.enter="applyParams"
+          />
+        </VCol>
+        <VCol cols="6">
+          <VTextField
+            v-model.number="form.gap_x_mm"
+            type="number"
+            step="0.5"
+            min="0"
+            label="Khe bế X (mm)"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @keydown.enter="applyParams"
+          />
+        </VCol>
+        <VCol cols="6">
+          <VTextField
+            v-model.number="form.gap_y_mm"
+            type="number"
+            step="0.5"
+            min="0"
+            label="Khe bế Y (mm)"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @keydown.enter="applyParams"
+          />
+        </VCol>
+      </VRow>
+
+      <VSelect
+        v-model="form.layout_mode"
+        :items="layoutModes"
+        label="Thuật toán bình"
+        density="compact"
+        variant="outlined"
+        hide-details
+        class="mt-2"
+      />
+
+      <VSelect
+        v-model="form.multi_item_policy"
+        :items="policyOptions"
+        label="Chính sách nhiều mẫu"
+        density="compact"
+        variant="outlined"
+        hide-details
+        class="mt-2"
+      />
+
+      <VBtn
+        block
+        color="primary"
+        variant="tonal"
+        size="small"
+        prepend-icon="tabler-calculator"
+        :loading="loadingLayout"
+        class="mt-3"
+        @click="applyParams"
+      >
+        Cập nhật & Tính lại bố cục
+      </VBtn>
+    </div>
+
+    <!-- Kết quả Bình bài & Báo giá DC-A3 -->
+    <div class="pa-3 border-b">
+      <div class="d-flex align-center justify-space-between mb-2">
+        <span class="text-subtitle-2 font-weight-semibold">Kết quả & Tạm tính</span>
+        <VChip
+          v-if="strategyLabel"
+          size="x-small"
+          color="success"
+          variant="tonal"
+        >
+          {{ strategyLabel }}
+        </VChip>
+      </div>
+
+      <div class="d-grid kpi-grid gap-2 mb-3">
+        <div class="kpi-box rounded pa-2 text-center">
+          <div class="text-h5 font-weight-bold text-primary">
+            {{ itemsPerSheet }}
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            Con / tờ
+          </div>
+        </div>
+        <div class="kpi-box rounded pa-2 text-center">
+          <div class="text-h5 font-weight-bold text-success">
+            {{ totalSheets }}
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            Tổng tờ
+          </div>
+        </div>
+        <div class="kpi-box rounded pa-2 text-center">
+          <div class="text-h6 font-weight-bold text-info">
+            {{ efficiencyPct }}%
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            Hiệu suất
+          </div>
+        </div>
+      </div>
+
+      <!-- Bảng chia tờ từng mẫu -->
+      <div
+        v-if="breakdown.length"
+        class="mb-3"
+      >
+        <div class="text-caption font-weight-medium text-medium-emphasis mb-1">
+          Bảng tách tờ theo từng mẫu:
+        </div>
+        <VTable
+          density="compact"
+          class="breakdown-table rounded border"
+        >
+          <thead>
+            <tr>
+              <th class="text-caption px-2">
+                Mẫu
+              </th>
+              <th class="text-caption px-1 text-end">
+                Đặt
+              </th>
+              <th class="text-caption px-1 text-end">
+                Tờ
+              </th>
+              <th class="text-caption px-2 text-end">
+                Thực in
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(row, idx) in breakdown"
+              :key="idx"
+            >
+              <td class="text-caption px-2 text-truncate" style="max-width: 100px;">
+                {{ row.label }}
+              </td>
+              <td class="text-caption px-1 text-end">
+                {{ row.requested_qty ?? row.requested }}
+              </td>
+              <td class="text-caption px-1 text-end font-weight-bold text-primary">
+                {{ row.sheets_needed ?? row.sheets }}
+              </td>
+              <td class="text-caption px-2 text-end">
+                {{ row.actual_qty ?? row.produced }}
+              </td>
+            </tr>
+          </tbody>
+        </VTable>
+      </div>
+
+      <!-- Chọn chất liệu & tạm tính giá DC-A3 -->
+      <VSelect
+        :model-value="selectedMaterial"
+        :items="materialOptions"
+        label="Chất liệu tạm tính (DC-A3)"
+        density="compact"
+        variant="outlined"
+        hide-details
+        class="mb-2"
+        @update:model-value="emit('changeMaterial', $event)"
+      />
+
+      <div
+        v-if="pricing?.found"
+        class="pricing-card rounded pa-2"
+      >
+        <div class="d-flex justify-space-between text-caption">
+          <span class="text-medium-emphasis">Đơn giá bậc sỉ:</span>
+          <strong>{{ formatVnd(pricing.unit_price) }} / tờ</strong>
+        </div>
+        <div class="d-flex justify-space-between align-center mt-1">
+          <span class="text-caption text-medium-emphasis">Thành tiền ({{ pricing.total_sheets }} tờ):</span>
+          <span class="text-subtitle-1 font-weight-bold text-success">{{ formatVnd(pricing.subtotal) }}</span>
+        </div>
+        <div
+          v-if="pricing.warnings?.length"
+          class="text-caption text-warning mt-1"
+        >
+          {{ pricing.warnings[0] }}
+        </div>
+      </div>
+      <div
+        v-else
+        class="text-caption text-medium-emphasis"
+      >
+        Chưa khớp bảng giá DC-A3 cho chất liệu đang chọn.
+      </div>
+    </div>
+
+    <!-- Hành động & Xuất file sản xuất -->
+    <div class="pa-3">
+      <div class="d-flex align-center justify-space-between mb-2">
+        <span class="text-subtitle-2 font-weight-semibold">Xuất file & Đơn hàng</span>
+        <VChip
+          v-if="project?.order_id"
+          size="x-small"
+          color="info"
+          variant="tonal"
+          prepend-icon="tabler-link"
+        >
+          Đơn #{{ project.order_id }}
+        </VChip>
+      </div>
+
+      <VAlert
+        v-if="project?.status === 'failed' && project?.last_error"
+        type="error"
+        variant="tonal"
+        density="compact"
+        class="mb-2 text-caption"
+      >
+        {{ project.last_error }}
+      </VAlert>
+
+      <VBtn
+        block
+        variant="outlined"
+        color="secondary"
+        size="small"
+        prepend-icon="tabler-shopping-cart-plus"
+        class="mb-2"
+        @click="emit('openLinkOrder')"
+      >
+        {{ project?.order_id ? `Đổi / Gỡ Đơn #${project.order_id}` : 'Gắn vào Đơn hàng' }}
+      </VBtn>
+
+      <VBtn
+        block
+        color="primary"
+        prepend-icon="tabler-file-export"
+        :loading="exporting || project?.status === 'exporting'"
+        :disabled="itemsPerSheet <= 0"
+        class="mb-2"
+        @click="emit('triggerExport')"
+      >
+        {{ exporting || project?.status === 'exporting' ? 'Đang dựng PDF & PLT...' : 'Xuất PDF In & Bế + PLT' }}
+      </VBtn>
+
+      <div class="d-flex gap-1">
+        <VBtn
+          size="small"
+          color="error"
+          variant="tonal"
+          class="flex-grow-1"
+          prepend-icon="tabler-file-type-pdf"
+          :disabled="!exportsState.has_pdf"
+          @click="emit('downloadFile', 'pdf')"
+        >
+          PDF
+        </VBtn>
+        <VBtn
+          size="small"
+          color="info"
+          variant="tonal"
+          class="flex-grow-1"
+          prepend-icon="tabler-cut"
+          :disabled="!exportsState.has_plt"
+          @click="emit('downloadFile', 'plt')"
+        >
+          PLT
+        </VBtn>
+        <VBtn
+          size="small"
+          color="success"
+          variant="tonal"
+          class="flex-grow-1"
+          prepend-icon="tabler-vector"
+          :disabled="!exportsState.has_svg"
+          @click="emit('downloadFile', 'svg')"
+        >
+          SVG
+        </VBtn>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.imposition-properties {
+  background: rgb(var(--v-theme-surface));
+  border-inline-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.shape-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.kpi-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.kpi-box {
+  background: rgba(var(--v-theme-primary), 0.05);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.pricing-card {
+  background: rgba(var(--v-theme-success), 0.08);
+  border: 1px solid rgba(var(--v-theme-success), 0.25);
+}
+</style>

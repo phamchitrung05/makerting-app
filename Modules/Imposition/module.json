@@ -1,0 +1,11 @@
+{
+    "name": "Imposition",
+    "alias": "imposition",
+    "description": "Tầng 3 — Module Bình File In Ấn Tự Động: quản lý phôi khổ giấy & bon máy bế, tính toán bình bài & báo giá, tách nền Flood-Fill và xuất PDF đa Layer + PLT/SVG.",
+    "keywords": [],
+    "priority": 28,
+    "providers": [
+        "Modules\\Imposition\\Providers\\ImpositionServiceProvider"
+    ],
+    "files": []
+}

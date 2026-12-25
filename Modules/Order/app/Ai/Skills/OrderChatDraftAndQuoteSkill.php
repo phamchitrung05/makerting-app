@@ -81,7 +81,7 @@ Dùng để nối mượt **4 công cụ**: `studio.query_data(entity="product" 
 
 ### Kịch bản B — Chủ shop `@tag` bảo "chốt đơn / lên đơn nháp" hoặc khách xác nhận chốt rõ ràng
 Thực hiện tuần tự **đủ 3 bước**:
-1. Gọi `studio.query_data(entity="product", includes=["variants"], ...)` để lấy đúng `product_id`, `product_variant_id` (và `product_service_id` nếu có dịch vụ đi kèm).
+1. Gọi `studio.query_data(entity="product", includes=["variants"], ...)` để lấy đúng `product_id`, `product_variant_id` (và `product_service_id` nếu có dịch vụ đi kèm). **Riêng với tem nhãn tính theo tờ A3 (`DC-A3`) hoặc đơn nhiều vị cùng kích thước**, ưu tiên gọi `imposition.calculate_and_quote` trước để lấy chuẩn `total_sheets` và `draft_order_hint` (`product_id`, `product_variant_id`, `quantity = total_sheets`, `note_summary`).
 2. **Áp dụng đúng thứ tự Ưu tiên Giá khi gọi `order.upsert_draft_from_chat`:**
    - **Ưu tiên 1 — Giá Chủ shop / Nhân viên chốt trong box chat:** Nếu Chủ shop/Nhân viên đã nêu rõ đơn giá (vd *"giá 19.000/tờ"*, *"mỗi mẫu 11 tờ giá 19k"*, *"bán khách 300k"*), **BẮT BUỘC ưu tiên dùng đúng giá Chủ shop chốt** bằng cách truyền thêm `"unit_price": <giá>, "price_source": "owner_chat", "price_override_reason": "Chủ shop chốt trong chat"` trên từng dòng hàng → **lên đơn nháp NGAY, TUYỆT ĐỐI KHÔNG từ chối hay đùn nhân viên vì lệch giá DB**.
    - **Ưu tiên 2 — Giá bảng sản phẩm trong DB:** Khi Chủ shop không chốt giá riêng (khách tự chốt với Agent) → không truyền `price_source`, để server tự khóa giá 100% từ DB (tuyệt đối không tự bịa hay tự giảm giá).

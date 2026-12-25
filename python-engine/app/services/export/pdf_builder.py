@@ -1,0 +1,403 @@
+"""
+Xuất PDF Đa Layer sản xuất (Overlay Phôi Bon + Form XObject 300 DPI + OCG Cut Layer) (`pdf_builder.py`).
+
+Đặc tả kỹ thuật khớp 100% chuẩn xưởng Malibu Print (Task I0):
+- Quy đổi chính xác `1 mm = 72 / 25.4 pt` (sai số trang & đường bế `< 0.01 mm`).
+- Nếu preset có `template_pdf_path` (vd `bon-330x420-malibu.pdf`), mở trực tiếp làm nền
+  để bảo toàn nguyên vẹn `Mark Layer` (4 bon đen Overprint), `Assist Layer`, `Extra Layer`, `Crease Layer`.
+- Nhúng mỗi ảnh mẫu **duy nhất 1 lần** thành **PDF Form XObject (`/Subtype /Form`)** chứa Image XObject + SMask alpha,
+  rồi đặt hàng chục/trăm con tem bằng lệnh `q ... cm /FmItem0 Do Q` bên trong `Layer 1` (ON) → file siêu nhẹ mà vẫn nét 300 DPI.
+- Vẽ toàn bộ đường bế Cubic Bezier (`m` / `c` / `h` / `S`) vào **`Cut Layer` (OFF mặc định)** theo thứ tự Snake Path,
+  hỗ trợ cả nét đen CMYK (`0 0 0 1 K`, `0.283 pt`) lẫn Spot Color `CutContour` khi cấu hình yêu cầu.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import zlib
+from pathlib import Path
+from typing import Any
+
+import pikepdf
+from PIL import Image
+
+from app.schemas.export import ExportSheetItemSpec
+from app.schemas.layout import PlacementOut
+from app.security import resolve_safe_path
+from app.services.export.plt_svg_builder import _fallback_rect_subpaths, transform_local_point_mm
+
+MM_TO_PT = 72.0 / 25.4
+
+
+def _create_image_form_xobject(
+    pdf: pikepdf.Pdf,
+    image_path: Path,
+    draw_width_mm: float,
+    draw_height_mm: float,
+) -> pikepdf.Stream:
+    """Nhúng ảnh RGBA/RGB 1 lần duy nhất thành Image XObject (+ SMask nếu có alpha) bọc trong Form XObject."""
+    with Image.open(image_path) as raw_img:
+        rgba = raw_img.convert("RGBA")
+        px_w, px_h = rgba.size
+        rgb_bytes = rgba.convert("RGB").tobytes()
+        alpha_band = rgba.getchannel("A")
+        alpha_min, _alpha_max = alpha_band.getextrema()
+        has_transparency = alpha_min < 255
+        alpha_bytes = alpha_band.tobytes() if has_transparency else None
+
+    img_stream = pikepdf.Stream(
+        pdf,
+        zlib.compress(rgb_bytes, level=6),
+        Type=pikepdf.Name("/XObject"),
+        Subtype=pikepdf.Name("/Image"),
+        Width=px_w,
+        Height=px_h,
+        ColorSpace=pikepdf.Name("/DeviceRGB"),
+        BitsPerComponent=8,
+        Filter=pikepdf.Name("/FlateDecode"),
+    )
+
+    if alpha_bytes is not None:
+        smask_stream = pikepdf.Stream(
+            pdf,
+            zlib.compress(alpha_bytes, level=6),
+            Type=pikepdf.Name("/XObject"),
+            Subtype=pikepdf.Name("/Image"),
+            Width=px_w,
+            Height=px_h,
+            ColorSpace=pikepdf.Name("/DeviceGray"),
+            BitsPerComponent=8,
+            Filter=pikepdf.Name("/FlateDecode"),
+        )
+        img_stream["/SMask"] = pdf.make_indirect(smask_stream)
+
+    img_ref = pdf.make_indirect(img_stream)
+
+    w_pt = draw_width_mm * MM_TO_PT
+    h_pt = draw_height_mm * MM_TO_PT
+    form_content = f"q {w_pt:.4f} 0 0 {h_pt:.4f} 0 0 cm /Img0 Do Q\n".encode("latin1")
+
+    form_stream = pikepdf.Stream(
+        pdf,
+        form_content,
+        Type=pikepdf.Name("/XObject"),
+        Subtype=pikepdf.Name("/Form"),
+        FormType=1,
+        BBox=pikepdf.Array([0.0, 0.0, round(w_pt, 4), round(h_pt, 4)]),
+        Resources=pikepdf.Dictionary(
+            XObject=pikepdf.Dictionary(Img0=img_ref),
+        ),
+    )
+    return pdf.make_indirect(form_stream)
+
+
+def _create_cutcontour_colorspace(pdf: pikepdf.Pdf, spot_name: str) -> pikepdf.Array:
+    """Tạo không gian màu Spot Color (`/Separation /CutContour /DeviceCMYK ...`) magenta 100%."""
+    tint_fn = pikepdf.Stream(
+        pdf,
+        b"{ 0 exch 0 0 }",
+        FunctionType=4,
+        Domain=pikepdf.Array([0, 1]),
+        Range=pikepdf.Array([0, 1, 0, 1, 0, 1, 0, 1]),
+    )
+    return pikepdf.Array(
+        [
+            pikepdf.Name("/Separation"),
+            pikepdf.Name(f"/{spot_name}"),
+            pikepdf.Name("/DeviceCMYK"),
+            pdf.make_indirect(tint_fn),
+        ]
+    )
+
+
+def _build_print_layer_ops(
+    placements: list[PlacementOut],
+    form_name: str,
+    draw_width_mm: float,
+    draw_height_mm: float,
+    sheet_height_mm: float,
+) -> str:
+    w_pt = draw_width_mm * MM_TO_PT
+    h_pt = draw_height_mm * MM_TO_PT
+    lines: list[str] = ["q"]
+
+    for pl in placements:
+        cx_pt = (pl.x_mm + pl.width_mm * 0.5) * MM_TO_PT
+        cy_pdf_pt = (sheet_height_mm - (pl.y_mm + pl.height_mm * 0.5)) * MM_TO_PT
+        rad = math.radians(pl.rotation_deg)
+        # Xoay theo chiều kim đồng hồ trên màn hình tương đương xoay -rad trong hệ trục PDF (Y hướng lên)
+        a = math.cos(rad)
+        b = -math.sin(rad)
+        c = math.sin(rad)
+        d = math.cos(rad)
+        tx = cx_pt - (a * (w_pt * 0.5) + c * (h_pt * 0.5))
+        ty = cy_pdf_pt - (b * (w_pt * 0.5) + d * (h_pt * 0.5))
+        lines.append(f"q {a:.6f} {b:.6f} {c:.6f} {d:.6f} {tx:.4f} {ty:.4f} cm /{form_name} Do Q")
+
+    lines.append("Q")
+    return "\n".join(lines)
+
+
+def _build_cut_layer_ops(
+    sheet: ExportSheetItemSpec,
+    sheet_height_mm: float,
+    cut_layer_config: dict[str, Any],
+    use_spot_color: bool,
+) -> tuple[str, int]:
+    stroke_pt = float(cut_layer_config.get("stroke_width_pt") or 0.283)
+    cmyk = cut_layer_config.get("stroke_cmyk") or [0, 0, 0, 1]
+    if not isinstance(cmyk, list) or len(cmyk) != 4:
+        cmyk = [0, 0, 0, 1]
+
+    subpaths = sheet.bezier_paths if sheet.bezier_paths else _fallback_rect_subpaths(sheet.cut_width_mm, sheet.cut_height_mm)
+    ordered = sorted(sheet.placements, key=lambda p: (p.cut_order or p.index))
+
+    lines: list[str] = ["q", f"{stroke_pt:.3f} w"]
+    if use_spot_color:
+        lines.append("/CSCut CS 1 SCN")
+    else:
+        lines.append(f"{float(cmyk[0]):.3f} {float(cmyk[1]):.3f} {float(cmyk[2]):.3f} {float(cmyk[3]):.3f} K")
+
+    cut_count = 0
+    for pl in ordered:
+        for sp in subpaths:
+            if not sp.segments:
+                continue
+            p0_x, p0_y = transform_local_point_mm(sp.start[0], sp.start[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+            lines.append(f"{p0_x * MM_TO_PT:.4f} {(sheet_height_mm - p0_y) * MM_TO_PT:.4f} m")
+            for seg in sp.segments:
+                c1x, c1y = transform_local_point_mm(seg.cp1[0], seg.cp1[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+                c2x, c2y = transform_local_point_mm(seg.cp2[0], seg.cp2[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+                ex, ey = transform_local_point_mm(seg.end[0], seg.end[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+                lines.append(
+                    f"{c1x * MM_TO_PT:.4f} {(sheet_height_mm - c1y) * MM_TO_PT:.4f} "
+                    f"{c2x * MM_TO_PT:.4f} {(sheet_height_mm - c2y) * MM_TO_PT:.4f} "
+                    f"{ex * MM_TO_PT:.4f} {(sheet_height_mm - ey) * MM_TO_PT:.4f} c"
+                )
+            lines.append("h S" if sp.closed else "S")
+            cut_count += 1
+
+    lines.append("Q")
+    return "\n".join(lines), cut_count
+
+
+def _build_synthetic_bon_marks_ops(
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    marks: list[dict[str, Any]],
+) -> str:
+    effective_marks = marks or [
+        {"x_mm": 9.0, "y_mm": 9.0, "diameter_mm": 5.0},
+        {"x_mm": sheet_width_mm - 9.0, "y_mm": 9.0, "diameter_mm": 5.0},
+        {"x_mm": 9.0, "y_mm": sheet_height_mm - 9.0, "diameter_mm": 5.0},
+        {"x_mm": sheet_width_mm - 9.0, "y_mm": sheet_height_mm - 9.0, "diameter_mm": 5.0},
+    ]
+    k = 0.5522847498
+    lines = ["q", "0 0 0 1 k"]
+    for mk in effective_marks:
+        cx = float(mk.get("x_mm", 9.0)) * MM_TO_PT
+        cy = (sheet_height_mm - float(mk.get("y_mm", 9.0))) * MM_TO_PT
+        r = float(mk.get("diameter_mm", 5.0)) * 0.5 * MM_TO_PT
+        kr = r * k
+        lines.extend(
+            [
+                f"{cx + r:.4f} {cy:.4f} m",
+                f"{cx + r:.4f} {cy - kr:.4f} {cx + kr:.4f} {cy - r:.4f} {cx:.4f} {cy - r:.4f} c",
+                f"{cx - kr:.4f} {cy - r:.4f} {cx - r:.4f} {cy - kr:.4f} {cx - r:.4f} {cy:.4f} c",
+                f"{cx - r:.4f} {cy + kr:.4f} {cx - kr:.4f} {cy + r:.4f} {cx:.4f} {cy + r:.4f} c",
+                f"{cx + kr:.4f} {cy + r:.4f} {cx + r:.4f} {cy + kr:.4f} {cx + r:.4f} {cy:.4f} c",
+                "f*",
+            ]
+        )
+    lines.append("Q")
+    return "\n".join(lines)
+
+
+def _create_blank_ocg_pdf(
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    marks: list[dict[str, Any]],
+) -> pikepdf.Pdf:
+    """Tạo PDF gốc chuẩn 6 OCG layers (khi preset chưa upload phôi PDF bon riêng)."""
+    pdf = pikepdf.Pdf.new()
+    w_pt = round(sheet_width_mm * MM_TO_PT, 3)
+    h_pt = round(sheet_height_mm * MM_TO_PT, 3)
+
+    ocg_print = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name="Layer 1"))
+    ocg_crease = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name="Crease Layer"))
+    ocg_cut = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name="Cut Layer"))
+    ocg_mark = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name="Mark Layer"))
+    ocg_assist = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name="Assist Layer"))
+    ocg_extra = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name="Extra Layer"))
+
+    pdf.Root["/OCProperties"] = pikepdf.Dictionary(
+        OCGs=pikepdf.Array([ocg_print, ocg_crease, ocg_cut, ocg_mark, ocg_assist, ocg_extra]),
+        D=pikepdf.Dictionary(
+            ON=pikepdf.Array([ocg_print, ocg_mark, ocg_extra]),
+            OFF=pikepdf.Array([ocg_crease, ocg_cut, ocg_assist]),
+            Order=pikepdf.Array([ocg_extra, ocg_assist, ocg_mark, ocg_cut, ocg_crease, ocg_print]),
+        ),
+    )
+
+    mark_ops = _build_synthetic_bon_marks_ops(sheet_width_mm, sheet_height_mm, marks)
+    content_str = (
+        "/OC /MC0 BDC\nEMC\n"
+        "/OC /MC1 BDC\nEMC\n"
+        "/OC /MC2 BDC\nEMC\n"
+        f"/OC /MC3 BDC\n{mark_ops}\nEMC\n"
+        "/OC /MC4 BDC\nEMC\n"
+        "/OC /MC5 BDC\nEMC\n"
+    )
+
+    page_dict = pikepdf.Dictionary(
+        Type=pikepdf.Name("/Page"),
+        MediaBox=pikepdf.Array([0.0, 0.0, w_pt, h_pt]),
+        TrimBox=pikepdf.Array([0.0, 0.0, w_pt, h_pt]),
+        Resources=pikepdf.Dictionary(
+            Properties=pikepdf.Dictionary(
+                MC0=ocg_print,
+                MC1=ocg_crease,
+                MC2=ocg_cut,
+                MC3=ocg_mark,
+                MC4=ocg_assist,
+                MC5=ocg_extra,
+            )
+        ),
+        Contents=pdf.make_stream(content_str.encode("latin1")),
+    )
+    pdf.pages.append(pikepdf.Page(page_dict))
+    return pdf
+
+
+def _find_mc_tag_by_layer_name(page: pikepdf.Page, target_names: set[str], default_tag: str) -> str:
+    resources = page.get("/Resources", pikepdf.Dictionary())
+    props = resources.get("/Properties", pikepdf.Dictionary())
+    for key, obj in props.items():
+        try:
+            name = str(obj.get("/Name", "")).strip().lower()
+        except Exception:
+            name = ""
+        if name in target_names:
+            return str(key).lstrip("/")
+    return default_tag
+
+
+def _inject_oc_block(stream_text: str, mc_tag: str, inner_ops: str) -> str:
+    pattern = re.compile(rf"(/OC\s+/{re.escape(mc_tag)}\s+BDC)(.*?)(EMC)", re.S)
+    if pattern.search(stream_text):
+        return pattern.sub(lambda m: f"{m.group(1)}\n{inner_ops}\n{m.group(3)}", stream_text, count=1)
+    return stream_text + f"\n/OC /{mc_tag} BDC\n{inner_ops}\nEMC\n"
+
+
+def build_production_pdf(
+    sheets: list[ExportSheetItemSpec],
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    template_pdf_path: Path | None,
+    cut_layer_config: dict[str, Any],
+    marks: list[dict[str, Any]],
+    output_path: Path,
+) -> tuple[int, int, int]:
+    """
+    Xuất PDF sản xuất đa Layer (mỗi mẫu 1 trang, tái sử dụng phôi bon chuẩn & Form XObject).
+    Trả về `(size_bytes, total_cut_paths, form_xobject_count)`.
+    """
+    if template_pdf_path is not None:
+        pdf = pikepdf.open(str(template_pdf_path))
+        base_page = pdf.pages[0]
+        # Đọc kích thước thực từ phôi PDF bon để căn tọa độ chính xác 0.01mm
+        mb = [float(v) for v in base_page.MediaBox]
+        sheet_width_mm = (mb[2] - mb[0]) / MM_TO_PT
+        sheet_height_mm = (mb[3] - mb[1]) / MM_TO_PT
+    else:
+        pdf = _create_blank_ocg_pdf(sheet_width_mm, sheet_height_mm, marks)
+
+    try:
+        # Nhân bản trang phôi bon cho các mẫu bổ sung (mẫu 2, 3...)
+        if len(sheets) > 1:
+            template_copy_src = pikepdf.open(str(template_pdf_path)) if template_pdf_path else _create_blank_ocg_pdf(
+                sheet_width_mm, sheet_height_mm, marks
+            )
+            try:
+                for _ in range(len(sheets) - 1):
+                    pdf.pages.append(template_copy_src.pages[0])
+            finally:
+                template_copy_src.close()
+
+        requires_spot = bool(cut_layer_config.get("requires_spot_color", False))
+        spot_name = str(cut_layer_config.get("spot_color_name") or "CutContour").strip() or "CutContour"
+        spot_cs = _create_cutcontour_colorspace(pdf, spot_name) if requires_spot else None
+
+        # Bộ đệm Form XObject theo `(image_path, draw_w, draw_h)` để không nhúng trùng ảnh
+        form_cache: dict[tuple[str, float, float], pikepdf.Stream] = {}
+        total_cut_paths = 0
+
+        for page_idx, sheet in enumerate(sheets):
+            page = pdf.pages[page_idx]
+            resources = page.get("/Resources")
+            if resources is None:
+                resources = pikepdf.Dictionary()
+                page["/Resources"] = resources
+
+            print_tag = _find_mc_tag_by_layer_name(page, {"layer 1", "print layer"}, "MC0")
+            cut_tag = _find_mc_tag_by_layer_name(page, {"cut layer"}, "MC2")
+
+            # Đọc content stream hiện tại của trang phôi bon (giữ nguyên Mark/Assist/Extra Layer)
+            contents = page.get("/Contents")
+            if contents is None:
+                stream_text = ""
+            elif isinstance(contents, pikepdf.Array):
+                stream_text = b"\n".join(bytes(s.read_bytes()) for s in contents).decode("latin1", errors="replace")
+            else:
+                stream_text = bytes(contents.read_bytes()).decode("latin1", errors="replace")
+
+            # 1. Nhúng Form XObject cho ảnh tem & ghi vào Layer 1 (Print)
+            print_ops = ""
+            if sheet.image_path and sheet.image_path.strip():
+                img_abs = resolve_safe_path(sheet.image_path, must_exist=True)
+                draw_w = round(sheet.artwork_width_mm + 2.0 * sheet.bleed_pad_mm, 4)
+                draw_h = round(sheet.artwork_height_mm + 2.0 * sheet.bleed_pad_mm, 4)
+                cache_key = (str(img_abs), draw_w, draw_h)
+
+                if cache_key not in form_cache:
+                    form_cache[cache_key] = _create_image_form_xobject(pdf, img_abs, draw_w, draw_h)
+
+                xobjects = resources.get("/XObject")
+                if xobjects is None:
+                    xobjects = pikepdf.Dictionary()
+                    resources["/XObject"] = xobjects
+
+                form_name = f"FmItem{page_idx}"
+                xobjects[f"/{form_name}"] = form_cache[cache_key]
+
+                print_ops = _build_print_layer_ops(
+                    sheet.placements,
+                    form_name,
+                    draw_w,
+                    draw_h,
+                    sheet_height_mm,
+                )
+
+            # 2. Vẽ đường bế Cubic Bezier vào Cut Layer (OFF mặc định)
+            if spot_cs is not None:
+                cs_dict = resources.get("/ColorSpace")
+                if cs_dict is None:
+                    cs_dict = pikepdf.Dictionary()
+                    resources["/ColorSpace"] = cs_dict
+                cs_dict["/CSCut"] = spot_cs
+
+            cut_ops, page_cuts = _build_cut_layer_ops(sheet, sheet_height_mm, cut_layer_config, spot_cs is not None)
+            total_cut_paths += page_cuts
+
+            if print_ops:
+                stream_text = _inject_oc_block(stream_text, print_tag, print_ops)
+            stream_text = _inject_oc_block(stream_text, cut_tag, cut_ops)
+
+            page["/Contents"] = pdf.make_stream(stream_text.encode("latin1"))
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        pdf.save(str(output_path), compress_streams=True)
+        return output_path.stat().st_size, total_cut_paths, len(form_cache)
+    finally:
+        pdf.close()
