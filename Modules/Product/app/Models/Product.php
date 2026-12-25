@@ -15,6 +15,7 @@ use Modules\Media\Traits\HasGallery;
 use Modules\Media\Traits\HasThumbnail;
 use Modules\Product\Database\Factories\ProductFactory;
 use Modules\Product\Enums\ProductStatus;
+use Modules\Product\Services\ProductCatalogMatcherService;
 use Modules\Seo\Traits\HasSeoMeta;
 use Modules\Taxonomy\Traits\HasTaxonomy;
 
@@ -102,6 +103,15 @@ class Product extends Model
     protected static function newFactory(): ProductFactory
     {
         return ProductFactory::new();
+    }
+
+    /**
+     * CHỨC NĂNG: Tự xóa cache danh mục sản phẩm rút gọn khi có thay đổi DB.
+     */
+    protected static function booted(): void
+    {
+        static::saved(static fn () => ProductCatalogMatcherService::forgetCache());
+        static::deleted(static fn () => ProductCatalogMatcherService::forgetCache());
     }
 
     /**

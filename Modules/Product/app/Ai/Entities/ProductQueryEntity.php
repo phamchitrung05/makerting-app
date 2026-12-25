@@ -8,6 +8,7 @@ use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
+use Modules\Product\Services\ProductCatalogMatcherService;
 
 /**
  * =====================================================================
@@ -183,6 +184,9 @@ class ProductQueryEntity implements QueryableEntityContract
             $query->where('status', $statusFilter);
         }
 
+        $useRankedFallback = false;
+        $keyword = null;
+
         if ($request->id !== null && $request->id !== '') {
             $query->whereKey((int) $request->id);
         } elseif ($request->code !== null && trim($request->code) !== '') {
@@ -193,7 +197,8 @@ class ProductQueryEntity implements QueryableEntityContract
             });
         } else {
             if ($request->keyword !== null && trim($request->keyword) !== '') {
-                $query->search($request->keyword);
+                $keyword = trim($request->keyword);
+                $useRankedFallback = true;
             }
 
             $categoryId = (int) $request->filter('category_id', 0);
@@ -215,17 +220,33 @@ class ProductQueryEntity implements QueryableEntityContract
             }
         }
 
-        $this->applySort($query, $request->sort);
-
         $includeServices = $request->hasInclude('services') || $request->hasInclude('variants');
         $serviceCatalog = [];
         if ($includeServices && interface_exists(ProductServiceDirectoryContract::class) && app()->bound(ProductServiceDirectoryContract::class)) {
             $serviceCatalog = app(ProductServiceDirectoryContract::class)->serviceOptions(true);
         }
 
-        return $query
-            ->limit(max(1, $request->limit))
-            ->get()
+        if ($useRankedFallback && $keyword !== null) {
+            $baseForRanking = clone $query;
+            $strictCheck = (clone $query)->search($keyword);
+            $this->applySort($strictCheck, $request->sort);
+            $products = $strictCheck->limit(max(1, $request->limit))->get();
+
+            if ($products->isEmpty()) {
+                $products = app(ProductCatalogMatcherService::class)
+                    ->searchRanked($baseForRanking, $keyword, max(1, $request->limit));
+                if ($eager !== [] && $products->isNotEmpty()) {
+                    $products->load($eager);
+                }
+            }
+        } else {
+            $this->applySort($query, $request->sort);
+            $products = $query
+                ->limit(max(1, $request->limit))
+                ->get();
+        }
+
+        return $products
             ->map(fn (Product $product): array => $this->mapRow($product, $request, $serviceCatalog))
             ->values()
             ->all();

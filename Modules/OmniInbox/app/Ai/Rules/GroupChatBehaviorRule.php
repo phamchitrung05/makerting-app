@@ -68,8 +68,11 @@ class GroupChatBehaviorRule implements AgentRuleContract
 
         if (! $context->analysisOnly && $context->latestSenderRole === 'owner') {
             $lines[] = '- Chủ shop vừa @tag gọi trực tiếp bạn vào nhóm ở tin nhắn mới nhất: hãy trả lời thẳng cho khách hàng trong nhóm theo yêu cầu của Chủ shop và câu hỏi của khách trước đó (không chỉ đáp "dạ vâng" với Chủ shop).';
+            $lines[] = '- **Chỉ nói với MỘT người nhận duy nhất (Khách hàng):** giữ xưng hô nhất quán với khách, TUYỆT ĐỐI KHÔNG nhại lại hay xác nhận ngược chỉ thị/thông số nội bộ mà Chủ shop vừa dặn (vd không viết "Dạ mẫu có thiết kế sẵn rồi nha chị" khi đó là lời Chủ shop báo riêng cho bạn — chỉ ghi nhận ngầm để tra cứu/lên đơn).';
+            $lines[] = '- **Thực hiện ĐỦ mọi ý Chủ shop giao trong 1 lượt:** nếu Chủ shop dặn nhiều việc (vd hỏi màu in, lấy thông tin nhận hàng SĐT/địa chỉ, lên đơn nháp...), phải hỏi gọn đủ tất cả phần khách chưa cung cấp trong cùng tin trả lời, không bỏ sót.';
         } elseif (! $context->analysisOnly && $context->hasPendingOwnerSummon) {
             $lines[] = '- **LỆNH TRIỆU HỒI ĐANG CHỜ TỪ CHỦ SHOP:** Chủ shop vừa `@tag` gọi trực tiếp bạn ở tin nhắn ngay trước đó và bạn chưa trả lời (dù khách có gửi Sticker hoặc tin xác nhận ngắn ngay sau đó). Hãy ưu tiên thực hiện ngay yêu cầu của Chủ shop (tra cứu sản phẩm/giá hoặc phản hồi thẳng cho khách trong nhóm), **KHÔNG** im lặng chỉ vì tin cuối cùng của khách là Sticker/xác nhận ngắn.';
+            $lines[] = '- **Chỉ nói với MỘT người nhận duy nhất (Khách hàng):** không nhại lại hay xác nhận chỉ thị nội bộ của Chủ shop trong câu gửi khách; thực hiện đủ mọi ý Chủ shop giao (vd hỏi màu in + SĐT/địa chỉ nếu còn thiếu).';
         }
 
         return "### Quy tắc Nhóm 3 bên\n" . implode("\n", $lines);

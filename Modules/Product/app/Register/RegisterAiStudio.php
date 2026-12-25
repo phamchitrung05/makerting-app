@@ -4,10 +4,12 @@ namespace Modules\Product\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
+use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Product\Ai\Entities\ProductQueryEntity;
 use Modules\Product\Ai\Skills\ProductCatalogLookupSkill;
+use Modules\Product\Ai\Tools\MatchProductCatalogTool;
 
 /**
  * =====================================================================
@@ -31,6 +33,11 @@ class RegisterAiStudio implements ModuleRegistrarContract
         if ($app->bound(AgentSkillRegistryContract::class)) {
             $app->make(AgentSkillRegistryContract::class)
                 ->register(new ProductCatalogLookupSkill());
+        }
+
+        if ($app->bound(AgentToolRegistryContract::class)) {
+            $app->make(AgentToolRegistryContract::class)
+                ->register(new MatchProductCatalogTool());
         }
     }
 }
