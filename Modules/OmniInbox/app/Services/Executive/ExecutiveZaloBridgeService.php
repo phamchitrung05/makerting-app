@@ -24,8 +24,10 @@ use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\ConversationMediaService;
 use Modules\OmniInbox\Services\InboundImageVisionService;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
+use Modules\OmniInbox\Services\Orchestrator\AiReplyPostProcessor;
 use Throwable;
 
 /**
@@ -223,12 +225,26 @@ class ExecutiveZaloBridgeService
         }
 
         $replyText = trim((string) $result->text);
-        if ($replyText === '') {
+        $attachments = app(AiReplyPostProcessor::class)->extractGeneratedAttachments($result->toolTraces);
+        if ($attachments !== []) {
+            $mediaService = app(ConversationMediaService::class);
+            foreach ($attachments as $att) {
+                if (! empty($att['media_asset_id'])) {
+                    try {
+                        $mediaService->attachAsset($conversation, (int) $att['media_asset_id'], 'ai_design');
+                    } catch (Throwable) {
+                        // Bỏ qua lỗi gắn liên kết phụ để không chặn gửi ảnh.
+                    }
+                }
+            }
+        }
+
+        if ($replyText === '' && $attachments === []) {
             $replyText = 'Em đã tiếp nhận yêu cầu nhưng chưa nhận được nội dung phản hồi từ model AI. Anh/chị thử hỏi lại giúp em nhé.';
         }
 
         $this->syncDelegationPendingContext($conversation, $result->toolTraces);
-        $this->dispatchReply($conversation, $replyText, $replyToId, $result->executionId);
+        $this->dispatchReply($conversation, $replyText, $replyToId, $result->executionId, $attachments);
         $this->scheduleRollingSummaryIfNeeded($conversation);
 
         return [
@@ -236,6 +252,7 @@ class ExecutiveZaloBridgeService
             'agent_code'   => $result->agentCode,
             'execution_id' => $result->executionId,
             'reply'        => $replyText,
+            'attachments'  => $attachments,
         ];
     }
 
@@ -466,17 +483,24 @@ class ExecutiveZaloBridgeService
     }
 
     /**
-     * CHỨC NĂNG: Lưu tin nhắn phản hồi từ Center Agent vào DB và xếp hàng `SendOutboundMessageJob`.
-     * INPUT: InboxConversation $conversation, string $replyText, ?int $replyToMessageId, ?string $aiExecutionId.
+     * CHỨC NĂNG: Lưu tin nhắn phản hồi (kèm ảnh đính kèm nếu có) từ Center Agent vào DB và xếp hàng `SendOutboundMessageJob`.
+     * INPUT: InboxConversation $conversation, string $replyText, ?int $replyToMessageId, ?string $aiExecutionId, array $attachments.
      * OUTPUT: InboxMessage. SIDE EFFECT: INSERT `inbox_messages`, UPDATE `inbox_conversations`, dispatch job.
+     *
+     * @param  list<array<string, mixed>>  $attachments
      */
     protected function dispatchReply(
         InboxConversation $conversation,
         string $replyText,
         ?int $replyToMessageId = null,
         ?string $aiExecutionId = null,
+        array $attachments = [],
     ): InboxMessage {
         $now = now();
+        $cleanText = trim($replyText);
+        $messageType = ($attachments !== [] && $cleanText === '')
+            ? MessageType::Image->value
+            : MessageType::Text->value;
 
         /** @var InboxMessage $outbound */
         $outbound = InboxMessage::query()->create([
@@ -484,15 +508,20 @@ class ExecutiveZaloBridgeService
             'direction'           => MessageDirection::Outbound->value,
             'sender_type'         => MessageSenderType::AiAuto->value,
             'reply_to_message_id' => $replyToMessageId,
-            'message_type'        => MessageType::Text->value,
-            'content'             => $replyText,
+            'message_type'        => $messageType,
+            'content'             => $cleanText !== '' ? $cleanText : null,
+            'attachments_json'    => $attachments !== [] ? $attachments : null,
             'ai_execution_id'     => $aiExecutionId,
             'delivery_status'     => MessageDeliveryStatus::Pending->value,
             'sent_at'             => $now,
         ]);
 
+        $preview = $cleanText !== ''
+            ? Str::limit($cleanText, 280)
+            : '[Center Agent đã gửi hình ảnh]';
+
         $conversation->forceFill([
-            'last_message_preview' => Str::limit($replyText, 280),
+            'last_message_preview' => $preview,
             'last_message_at'      => $now,
             'unread_count'         => 0,
         ])->save();

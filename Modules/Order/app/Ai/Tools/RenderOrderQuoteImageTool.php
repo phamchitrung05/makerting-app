@@ -94,10 +94,12 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
             {
                 return [
                     'order_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID đơn hàng thật trong hệ thống (ưu tiên nếu đã có đơn).'),
+                        ->min(0)
+                        ->nullable()
+                        ->description('ID đơn hàng thật trong hệ thống (tùy chọn; để null hoặc 0 nếu truyền order_code hoặc báo giá tạm tính, TUYỆT ĐỐI không tự điền số 1).'),
                     'order_code' => $schema->string()
-                        ->description('Mã đơn hàng thật (ví dụ: ORD-221226-003) nếu không biết order_id.'),
+                        ->nullable()
+                        ->description('Mã đơn hàng thật (ví dụ: ODR-251226-007) — ưu tiên nếu bạn không chắc order_id chính xác.'),
                     'mode' => $schema->string()
                         ->enum(['quote', 'order'])
                         ->description('Loại tiêu đề phiếu: "quote" (PHIẾU BÁO GIÁ, mặc định) hoặc "order" (ĐƠN ĐẶT HÀNG).'),
@@ -143,16 +145,20 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
         $orderCode = trim((string) ($args['order_code'] ?? ''));
 
         $order = null;
-        if ($orderId !== null && $orderId > 0) {
+        if ($orderCode !== '') {
+            $byCode = Order::query()->with(['customer', 'items'])->where('order_code', $orderCode)->first();
+            if ($byCode !== null) {
+                $order = $byCode;
+            }
+        }
+
+        if ($order === null && $orderId !== null && $orderId > 0) {
             $order = Order::query()->with(['customer', 'items'])->find($orderId);
             if ($order === null) {
                 throw new InvalidArgumentException("Không tìm thấy đơn hàng #{$orderId}.");
             }
-        } elseif ($orderCode !== '') {
-            $order = Order::query()->with(['customer', 'items'])->where('order_code', $orderCode)->first();
-            if ($order === null) {
-                throw new InvalidArgumentException("Không tìm thấy đơn hàng mã {$orderCode}.");
-            }
+        } elseif ($order === null && $orderCode !== '') {
+            throw new InvalidArgumentException("Không tìm thấy đơn hàng mã {$orderCode}.");
         }
 
         if ($order !== null) {
