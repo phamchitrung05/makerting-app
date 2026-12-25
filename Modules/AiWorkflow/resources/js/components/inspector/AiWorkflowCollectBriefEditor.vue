@@ -27,6 +27,8 @@ const slots = computed(() => (Array.isArray(props.data?.slots) ? props.data.slot
 const slotTypeOptions = [
   { title: 'Văn bản (string)', value: 'string' },
   { title: 'Số lượng / Số (number)', value: 'number' },
+  { title: 'Số điện thoại VN (phone)', value: 'phone' },
+  { title: 'Danh sách chọn (enum)', value: 'enum' },
   { title: 'Đúng / Sai (boolean)', value: 'boolean' },
 ]
 
@@ -49,6 +51,18 @@ function updateSlot(index, field, value) {
     if (field === 'key')
       copy.key = slugifyWorkflowCode(value)
 
+    if (field === 'enum') {
+      copy.enum = String(value || '')
+        .split(/[,;\n]+/)
+        .map(s => s.trim())
+        .filter(Boolean)
+    }
+
+    if (field === 'min_value' || field === 'max_value') {
+      const clean = String(value ?? '').trim()
+      copy[field] = clean === '' ? null : Number(clean)
+    }
+
     return copy
   })
 
@@ -65,6 +79,10 @@ function addSlot() {
       label: `Thông số ${nextIdx}`,
       type: 'string',
       required: true,
+      min_value: null,
+      max_value: null,
+      enum: [],
+      require_explicit_confirm: false,
       hint: '',
     },
   ]
@@ -190,6 +208,47 @@ function removeSlot(index) {
           />
         </VCol>
 
+        <VCol
+          v-if="slot.type === 'number' || slot.type === 'integer'"
+          cols="6"
+        >
+          <AppTextField
+            :model-value="slot.min_value ?? ''"
+            type="number"
+            label="Giá trị tối thiểu (min)"
+            placeholder="vd: 100"
+            density="compact"
+            @update:model-value="val => updateSlot(idx, 'min_value', val)"
+          />
+        </VCol>
+
+        <VCol
+          v-if="slot.type === 'number' || slot.type === 'integer'"
+          cols="6"
+        >
+          <AppTextField
+            :model-value="slot.max_value ?? ''"
+            type="number"
+            label="Giá trị tối đa (max)"
+            placeholder="Không giới hạn"
+            density="compact"
+            @update:model-value="val => updateSlot(idx, 'max_value', val)"
+          />
+        </VCol>
+
+        <VCol
+          v-if="slot.type === 'enum'"
+          cols="12"
+        >
+          <AppTextField
+            :model-value="Array.isArray(slot.enum) ? slot.enum.join(', ') : ''"
+            label="Danh sách giá trị hợp lệ (cách bằng dấu phẩy)"
+            placeholder="Tròn, Vuông, Chữ nhật"
+            density="compact"
+            @update:model-value="val => updateSlot(idx, 'enum', val)"
+          />
+        </VCol>
+
         <VCol cols="12">
           <AppTextField
             :model-value="slot.hint"
@@ -208,6 +267,15 @@ function removeSlot(index) {
         density="compact"
         hide-details
         @update:model-value="val => updateSlot(idx, 'required', Boolean(val))"
+      />
+
+      <VSwitch
+        :model-value="Boolean(slot.require_explicit_confirm)"
+        label="Hỏi xác nhận lại nếu mới suy đoán từ ảnh (inferred)"
+        color="info"
+        density="compact"
+        hide-details
+        @update:model-value="val => updateSlot(idx, 'require_explicit_confirm', Boolean(val))"
       />
     </div>
 

@@ -283,4 +283,339 @@ class OmniInboxWorkflowIntegrationTest extends TestCase
             'content'         => 'Dạ giá in 500 tem là 350.000đ ạ!',
         ]);
     }
+
+    public function test_responder_blocks_stale_debounce_token_and_human_intervention_before_sending(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-task1-guard',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Task 1 Guard',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'cust_task1_guard',
+            'display_name'     => 'Chị Hằng',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+            'debounce_token'   => 'tok_newer_burst',
+        ]);
+
+        $responder = app(InboxWorkflowChannelResponder::class);
+
+        // 1. Khách vừa nhắn tin mới làm đổi `debounce_token` -> chặn gửi tin cũ & chặn lưu nháp cũ
+        $staleSend = $responder->sendReply($conversation->id, 'Câu trả lời cũ', [], [
+            'expected_debounce_token' => 'tok_old_burst',
+            'double_check_after_llm'  => true,
+        ]);
+        $this->assertFalse($staleSend['ok']);
+        $this->assertSame('skipped', $staleSend['status']);
+        $this->assertSame('debounce_superseded_after_llm', $staleSend['reason']);
+
+        $staleDraft = $responder->saveDraftForApproval($conversation->id, 'Bản nháp cũ', [], [
+            'expected_debounce_token' => 'tok_old_burst',
+            'double_check_after_llm'  => true,
+        ]);
+        $this->assertFalse($staleDraft['ok']);
+        $this->assertSame('debounce_superseded_after_llm', $staleDraft['reason']);
+
+        // 2. Nhân viên vừa bật tạm dừng AI (`ai_paused_until`) -> chặn gửi tự động
+        $conversation->forceFill(['ai_paused_until' => now()->addMinutes(30)])->save();
+        $pausedSend = $responder->sendReply($conversation->id, 'Tin bị chặn khi NV đang chat', [], [
+            'expected_debounce_token' => 'tok_newer_burst',
+            'double_check_after_llm'  => true,
+        ]);
+        $this->assertFalse($pausedSend['ok']);
+        $this->assertSame('human_intervened_after_llm', $pausedSend['reason']);
+
+        // 3. Chế độ `HumanTakeover` -> chặn cả gửi lẫn nháp tự động, nhưng vẫn cho phép nút "Tạo nháp tay"
+        $conversation->forceFill([
+            'ai_mode'         => ConversationAiMode::HumanTakeover->value,
+            'ai_paused_until' => null,
+        ])->save();
+
+        $takeoverSend = $responder->sendReply($conversation->id, 'Tin bị chặn do takeover', [], [
+            'expected_debounce_token' => 'tok_newer_burst',
+        ]);
+        $this->assertFalse($takeoverSend['ok']);
+        $this->assertSame('human_intervened_after_llm', $takeoverSend['reason']);
+
+        $manualDraft = $responder->saveDraftForApproval($conversation->id, 'Nháp nhân viên tự bấm tạo', [], [
+            'initiated_manual_draft' => true,
+        ]);
+        $this->assertTrue($manualDraft['ok']);
+        $this->assertSame('draft_saved', $manualDraft['status']);
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('inbox_messages', 0);
+    }
+
+    public function test_workflow_orchestrator_initializes_canonical_state_and_reports_skipped_on_mid_run_human_pause(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+
+        // Tạo 1 workflow 0-token trả lời qua node giả lập có mutation `ai_paused_until` ngay trước khi Responder gửi
+        $wf = $this->makePublishedInboxWorkflow('wf_task1_state_check');
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-task1-state',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Task 1 State',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'settings_json'   => ['ai_workflow_id' => $wf->id],
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'cust_task1_state',
+            'display_name'     => 'Anh Nam',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+            'debounce_token'   => 'tok_run_1',
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Báo giá 500 tem tròn 5cm giúp anh',
+            'sent_at'         => now(),
+        ]);
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id, 'tok_run_1');
+        $this->assertSame('draft_saved', $res['status']);
+
+        /** @var AiWorkflowRun $run */
+        $run = AiWorkflowRun::query()->findOrFail((int) $res['workflow_run_id']);
+        $state = $run->state_json ?? [];
+
+        // Khung state chuẩn Task 1 có đủ 6 khóa nền tảng ngay từ lượt đầu
+        $this->assertIsArray($state['slots']);
+        $this->assertIsArray($state['slots_meta']);
+        $this->assertSame(1, $state['brief_version']);
+        $this->assertFalse($state['followup_opted_out']);
+        $this->assertSame([], $state['_pending_specialist_attachments']);
+        $this->assertSame([], $state['_executed_idempotency_keys']);
+        // Các metadata nội bộ chống gửi trùng không rò rỉ vào `trigger_payload`
+        $this->assertArrayNotHasKey('expected_debounce_token', $state['trigger_payload'] ?? []);
+    }
+
+    public function test_orchestrator_falls_back_to_autonomous_agent_when_entry_guard_declines_greeting(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+
+        $graph = [
+            'nodes' => [
+                [
+                    'id'   => 't1',
+                    'type' => 'trigger',
+                    'data' => [
+                        'trigger_type' => 'inbox_message',
+                        'entry_mode'   => 'buying_signal',
+                    ],
+                ],
+                [
+                    'id'   => 'a1',
+                    'type' => 'handoff_escalate',
+                    'data' => [
+                        'mode'             => 'approval',
+                        'approval_message' => 'Đã vào workflow: {{ message }}',
+                    ],
+                ],
+            ],
+            'edges' => [
+                ['id' => 'e1', 'source' => 't1', 'sourceHandle' => 'out', 'target' => 'a1'],
+            ],
+        ];
+
+        $wf = AiWorkflow::query()->create([
+            'code'              => 'wf_task2_entry_guard_omni',
+            'name'              => 'Workflow có Entry Guard',
+            'module_scope'      => 'omni_inbox',
+            'trigger_type'      => 'inbox_message',
+            'status'            => 'published',
+            'published_version' => 1,
+            'is_active'         => true,
+            'graph_json'        => $graph,
+        ]);
+
+        AiWorkflowVersion::query()->create([
+            'workflow_id'  => $wf->id,
+            'version'      => 1,
+            'name'         => $wf->name,
+            'trigger_type' => 'inbox_message',
+            'graph_json'   => $graph,
+            'checksum'     => hash('sha256', json_encode($graph)),
+            'published_at' => now(),
+        ]);
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-task2-guard',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Entry Guard',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'settings_json'   => ['ai_workflow_id' => $wf->id],
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'cust_task2_guard',
+            'display_name'     => 'Chị Mai',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Alo em ơi',
+            'sent_at'         => now(),
+        ]);
+
+        // Mock AgentStudioRunner để chứng minh lượt chào "Alo em ơi" rơi êm về Agent kênh tự do
+        $runnerMock = \Mockery::mock(\Modules\AiAgentStudio\Services\AgentStudioRunner::class);
+        $runnerMock->shouldReceive('runSync')
+            ->once()
+            ->andReturn(new \Modules\AiAgentStudio\DTOs\AgentRunResultDto(
+                executionId: 'exec-task2-auto-1',
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: null,
+                text: json_encode(['reply_text' => 'Dạ em chào chị Mai ạ, chị cần em hỗ trợ gì ạ?', 'should_reply' => true]),
+                structuredData: ['reply_text' => 'Dạ em chào chị Mai ạ, chị cần em hỗ trợ gì ạ?', 'should_reply' => true],
+                toolTraces: [],
+                aiRunId: null,
+            ));
+        $this->app->instance(\Modules\AiAgentStudio\Services\AgentStudioRunner::class, $runnerMock);
+
+        $greetingRes = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        $this->assertSame('auto_sent', $greetingRes['status']);
+        $this->assertArrayNotHasKey('workflow_run_id', $greetingRes);
+        $this->assertDatabaseCount('ai_workflow_runs', 0);
+
+        // Tin thứ 2 khách hỏi báo giá -> vào thẳng Workflow (không gọi AgentStudioRunner tự do nữa)
+        InboxMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Báo giá cho chị 500 tem nhãn dán ly',
+            'sent_at'         => now()->addSeconds(5),
+        ]);
+
+        $quoteRes = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        $this->assertSame('draft_saved', $quoteRes['status']);
+        $this->assertSame($wf->id, $quoteRes['workflow_id']);
+        $this->assertDatabaseCount('ai_workflow_runs', 1);
+    }
+
+    public function test_channel_in_shadow_mode_replies_via_autonomous_agent_and_queues_shadow_workflow_job(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+        $wf = $this->makePublishedInboxWorkflow('wf_task6_shadow_channel');
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-task6-shadow',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Shadow Channel',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'settings_json'   => [
+                'ai_workflow_id'   => $wf->id,
+                'ai_workflow_mode' => 'shadow',
+            ],
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'cust_task6_shadow',
+            'display_name'     => 'Chị Thảo Shadow',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Báo giá 500 tem tròn giúp chị',
+            'sent_at'         => now(),
+        ]);
+
+        $runnerMock = \Mockery::mock(\Modules\AiAgentStudio\Services\AgentStudioRunner::class);
+        $runnerMock->shouldReceive('runSync')
+            ->once()
+            ->andReturn(new \Modules\AiAgentStudio\DTOs\AgentRunResultDto(
+                executionId: 'exec-task6-auto-live',
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: null,
+                text: json_encode(['reply_text' => 'Dạ Agent tự do trả lời thật đây ạ!', 'should_reply' => true]),
+                structuredData: ['reply_text' => 'Dạ Agent tự do trả lời thật đây ạ!', 'should_reply' => true],
+                toolTraces: [],
+                aiRunId: null,
+            ));
+        $this->app->instance(\Modules\AiAgentStudio\Services\AgentStudioRunner::class, $runnerMock);
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        // Agent tự do trả lời khách thật như bình thường
+        $this->assertSame('auto_sent', $res['status']);
+        $this->assertArrayNotHasKey('workflow_run_id', $res);
+
+        // Đồng thời đẩy RunShadowWorkflowJob chạy ngầm với is_shadow = true
+        Queue::assertPushed(\Modules\OmniInbox\Jobs\RunShadowWorkflowJob::class, function ($job) use ($wf, $conversation): bool {
+            return (int) ($job->dispatchDtoPayload['workflow_id'] ?? 0) === $wf->id
+                && (int) ($job->dispatchDtoPayload['correlation_id'] ?? 0) === $conversation->id
+                && (bool) ($job->dispatchDtoPayload['is_shadow'] ?? false) === true;
+        });
+    }
 }

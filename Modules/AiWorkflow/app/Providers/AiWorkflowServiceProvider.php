@@ -14,7 +14,9 @@ use Modules\AiWorkflow\Services\AiWorkflowRunService;
 use Modules\AiWorkflow\Services\AiWorkflowService;
 use Modules\AiWorkflow\Services\AiWorkflowVersionService;
 use Modules\AiWorkflow\Services\Engine\WorkflowDispatcherService;
+use Modules\AiWorkflow\Services\Engine\WorkflowEntryGuardEvaluator;
 use Modules\AiWorkflow\Services\Engine\WorkflowGraphRunner;
+use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\AiWorkflow\Services\Expression\SafeExpressionEvaluator;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphNavigator;
@@ -25,6 +27,7 @@ use Modules\AiWorkflow\Services\Nodes\CollectBriefNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\ConditionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\FollowupWaitNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\HandoffEscalateNodeExecutor;
+use Modules\AiWorkflow\Services\Nodes\Support\AgentStepResumeClassifier;
 use Modules\AiWorkflow\Services\Nodes\Support\BriefSlotGate;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\AiWorkflow\Services\Nodes\ToolActionNodeExecutor;
@@ -92,10 +95,12 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $this->app->singleton(WorkflowTriggerRegistryContract::class, WorkflowTriggerRegistry::class);
         $this->app->singleton(WorkflowChannelResponderRegistry::class);
         $this->app->singleton(WorkflowChannelResponderRegistryContract::class, WorkflowChannelResponderRegistry::class);
+        $this->app->singleton(WorkflowRunStateManager::class);
         $this->app->singleton(WorkflowStateInterpolator::class);
         $this->app->singleton(SafeExpressionEvaluator::class);
         $this->app->singleton(BriefSlotGate::class);
         $this->app->singleton(ChannelPersonaPromptResolver::class);
+        $this->app->singleton(AgentStepResumeClassifier::class);
         $this->app->singleton(WorkflowGraphValidator::class);
         $this->app->singleton(AiWorkflowVersionService::class);
         $this->app->singleton(AiWorkflowService::class);
@@ -116,6 +121,7 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $this->app->singleton(WorkflowNodeRegistryContract::class, WorkflowNodeRegistry::class);
 
         $this->app->singleton(WorkflowGraphNavigator::class);
+        $this->app->singleton(WorkflowEntryGuardEvaluator::class);
         $this->app->singleton(WorkflowGraphRunner::class);
         $this->app->singleton(WorkflowDispatcherService::class);
         $this->app->singleton(AiWorkflowRunService::class);

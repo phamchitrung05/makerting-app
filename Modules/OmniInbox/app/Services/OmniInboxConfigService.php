@@ -287,6 +287,22 @@ class OmniInboxConfigService
         }
     }
 
+    /**
+     * CHỨC NĂNG: Lấy chế độ thực thi AI Workflow của kênh (`live` | `shadow`).
+     * - `live`: Workflow trực tiếp xử lý & trả lời khách.
+     * - `shadow`: Agent tự do vẫn trả lời khách thật, Workflow chạy ngầm đối chiếu (`is_shadow = true`).
+     */
+    public function workflowMode(?InboxChannel $channel = null): string
+    {
+        if ($channel === null) {
+            return 'live';
+        }
+
+        $raw = strtolower(trim((string) ($channel->setting('ai_workflow_mode') ?? 'live')));
+
+        return $raw === 'shadow' ? 'shadow' : 'live';
+    }
+
     /** Rule validate dùng chung cho FormRequest khi gán `settings_json.ai_workflow_id`. */
     public function validateChannelWorkflowId(mixed $value, Closure $fail): void
     {

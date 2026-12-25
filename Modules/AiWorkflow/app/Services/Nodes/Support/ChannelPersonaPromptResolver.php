@@ -231,7 +231,9 @@ class ChannelPersonaPromptResolver
     }
 
     /**
-     * Trích xuất file/ảnh đính kèm (ví dụ ảnh phiếu báo giá PNG) từ `toolTraces` của lượt chạy Agent.
+     * Trích xuất file/ảnh đính kèm (ví dụ ảnh mockup `media.generate_image` hoặc phiếu báo giá PNG)
+     * từ `toolTraces` của lượt chạy Agent — tương thích cả dạng `attachment`/`attachments` lẫn
+     * dạng phẳng `{ media_asset_id, url }` của `AuthorizedSdkToolWrapper` (`status = ok | succeeded`).
      *
      * @param  list<array<string, mixed>>  $toolTraces
      * @return list<array<string, mixed>>
@@ -239,15 +241,26 @@ class ChannelPersonaPromptResolver
     public function extractAttachmentsFromTraces(array $toolTraces): array
     {
         $attachments = [];
+        $autoAttachTools = ['media.generate_image', 'order.render_quote_image'];
+
         foreach ($toolTraces as $trace) {
-            if (! is_array($trace) || ($trace['status'] ?? '') !== 'succeeded') {
+            if (! is_array($trace)) {
                 continue;
             }
-            $raw = $trace['result_preview'] ?? ($trace['result'] ?? null);
+            $status = strtolower(trim((string) ($trace['status'] ?? '')));
+            if ($status !== '' && ! in_array($status, ['ok', 'succeeded'], true)) {
+                continue;
+            }
+
+            $raw = $trace['result_data'] ?? ($trace['result_preview'] ?? ($trace['result'] ?? null));
             $decoded = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : null);
             if (! is_array($decoded)) {
                 continue;
             }
+            if ($status === '' && array_key_exists('ok', $decoded) && $decoded['ok'] !== true) {
+                continue;
+            }
+
             if (is_array($decoded['attachment'] ?? null)) {
                 $attachments[] = $decoded['attachment'];
             } elseif (is_array($decoded['attachments'] ?? null)) {
@@ -255,6 +268,18 @@ class ChannelPersonaPromptResolver
                     if (is_array($att)) {
                         $attachments[] = $att;
                     }
+                }
+            } else {
+                $toolKey = (string) ($trace['tool_key'] ?? ($trace['tool'] ?? ''));
+                $hasAssetOrUrl = ! empty($decoded['media_asset_id']) || ! empty($decoded['url']);
+                if ($hasAssetOrUrl && ($toolKey === '' || in_array($toolKey, $autoAttachTools, true))) {
+                    $attachments[] = array_filter([
+                        'type'           => (string) ($decoded['type'] ?? 'image'),
+                        'media_asset_id' => isset($decoded['media_asset_id']) ? (int) $decoded['media_asset_id'] : null,
+                        'url'            => isset($decoded['url']) ? trim((string) $decoded['url']) : null,
+                        'name'           => isset($decoded['name']) ? trim((string) $decoded['name']) : null,
+                        'mime'           => isset($decoded['mime']) ? trim((string) $decoded['mime']) : (isset($decoded['mime_type']) ? trim((string) $decoded['mime_type']) : null),
+                    ], static fn (mixed $v): bool => $v !== null && $v !== '');
                 }
             }
         }

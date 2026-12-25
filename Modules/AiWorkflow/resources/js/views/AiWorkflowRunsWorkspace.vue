@@ -32,7 +32,7 @@ const { ensureSiteDateFormat, formatDateTime } = useSiteDateFormat()
 
 const workflowId = computed(() => Number(route.params.id || 0))
 const statusFilter = shallowRef('')
-const sandboxFilter = shallowRef('')
+const runModeFilter = shallowRef('')
 const detailOpen = shallowRef(false)
 
 const tableOptions = ref({
@@ -62,10 +62,11 @@ const statusOptions = [
   { title: 'Đã hủy', value: 'cancelled' },
 ]
 
-const sandboxOptions = [
-  { title: 'Tất cả phiên', value: '' },
-  { title: 'Chỉ phiên thật (Live)', value: '0' },
-  { title: 'Chỉ phiên Sandbox', value: '1' },
+const runModeOptions = [
+  { title: 'Tất cả chế độ', value: '' },
+  { title: 'Chỉ phiên thật (Live)', value: 'live' },
+  { title: 'Chỉ chạy ngầm đối chiếu (Shadow)', value: 'shadow' },
+  { title: 'Chỉ phiên Sandbox', value: 'sandbox' },
 ]
 
 const kpiCards = computed(() => [
@@ -73,7 +74,7 @@ const kpiCards = computed(() => [
     key: 'all',
     label: 'Tổng phiên chạy',
     value: store.runsSummary.all,
-    caption: `Thật: ${store.runsSummary.live} • Sandbox: ${store.runsSummary.sandbox}`,
+    caption: `Live: ${store.runsSummary.live} • Shadow: ${store.runsSummary.shadow || 0} • Sandbox: ${store.runsSummary.sandbox}`,
     icon: 'tabler-activity',
     color: 'primary',
   },
@@ -127,7 +128,7 @@ async function loadRuns() {
     page: tableOptions.value.page,
     itemsPerPage: tableOptions.value.itemsPerPage,
     status: statusFilter.value || undefined,
-    is_sandbox: sandboxFilter.value !== '' ? sandboxFilter.value : undefined,
+    run_mode: runModeFilter.value || undefined,
   }
 
   try {
@@ -140,11 +141,11 @@ async function loadRuns() {
 function selectKpi(key) {
   if (key === 'all') {
     statusFilter.value = ''
-    sandboxFilter.value = ''
+    runModeFilter.value = ''
   } else if (key === 'waiting') {
     statusFilter.value = 'waiting_input'
   } else if (key === 'live') {
-    sandboxFilter.value = '0'
+    runModeFilter.value = 'live'
   } else if (key === 'failed') {
     statusFilter.value = 'failed'
   }
@@ -208,7 +209,7 @@ function goList() {
   router.push({ name: 'admin-ai-workflow-workflows' })
 }
 
-watch([statusFilter, sandboxFilter], () => {
+watch([statusFilter, runModeFilter], () => {
   tableOptions.value.page = 1
   loadRuns()
 })
@@ -276,13 +277,13 @@ onMounted(() => {
           />
 
           <AppSelect
-            v-model="sandboxFilter"
-            :items="sandboxOptions"
+            v-model="runModeFilter"
+            :items="runModeOptions"
             item-title="title"
             item-value="value"
             density="compact"
             hide-details
-            style="min-inline-size: 200px;"
+            style="min-inline-size: 220px;"
           />
         </div>
 
@@ -324,10 +325,10 @@ onMounted(() => {
         <template #item.mode="{ item }">
           <VChip
             size="x-small"
-            :color="item.is_sandbox ? 'info' : 'success'"
+            :color="item.is_sandbox ? 'info' : (item.is_shadow ? 'warning' : 'success')"
             variant="tonal"
           >
-            {{ item.is_sandbox ? 'Sandbox' : 'Live' }}
+            {{ item.is_sandbox ? 'Sandbox' : (item.is_shadow ? 'Shadow' : 'Live') }}
           </VChip>
         </template>
 

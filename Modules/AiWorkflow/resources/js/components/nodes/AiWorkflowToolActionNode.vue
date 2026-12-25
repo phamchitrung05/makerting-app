@@ -1,6 +1,8 @@
 <!--
   =====================================================================
   CHỨC NĂNG FILE: Thẻ Node `4. Tool Action` (`AiWorkflowToolActionNode.vue`).
+  Hiển thị công cụ, biến lưu kết quả, trạng thái chống chạy trùng
+  (`Idempotent`) và chế độ bàn giao ảnh cho Agent kênh.
   =====================================================================
 -->
 <script setup>
@@ -29,6 +31,17 @@ const toolLabel = computed(() => {
 })
 
 const outputVar = computed(() => props.data?.output_key || 'last_tool')
+
+const idempotencyBadge = computed(() => {
+  const mode = props.data?.idempotency_mode
+  if (mode === 'per_brief_version')
+    return 'Idempotent · Theo Brief'
+
+  if (mode === 'per_run')
+    return 'Idempotent · Theo Phiên'
+
+  return ''
+})
 </script>
 
 <template>
@@ -43,6 +56,29 @@ const outputVar = computed(() => props.data?.output_key || 'last_tool')
     </div>
     <div class="text-caption text-medium-emphasis mt-1">
       Lưu vào: <code>state.{{ outputVar }}</code>
+    </div>
+
+    <div
+      v-if="idempotencyBadge || props.data?.queue_attachments_for_channel"
+      class="d-flex flex-wrap align-center gap-1 mt-1"
+    >
+      <VChip
+        v-if="idempotencyBadge"
+        size="x-small"
+        color="success"
+        variant="tonal"
+      >
+        {{ idempotencyBadge }}
+      </VChip>
+
+      <VChip
+        v-if="props.data?.queue_attachments_for_channel"
+        size="x-small"
+        color="info"
+        variant="tonal"
+      >
+        Bàn giao ảnh kênh
+      </VChip>
     </div>
   </AiWorkflowBaseNodeCard>
 </template>

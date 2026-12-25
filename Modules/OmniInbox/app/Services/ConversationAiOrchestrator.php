@@ -21,6 +21,7 @@ use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Events\ConversationUpdated;
+use Modules\OmniInbox\Jobs\RunShadowWorkflowJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Services\Orchestrator\AgentArtifactSyncer;
@@ -245,21 +246,46 @@ class ConversationAiOrchestrator
         ) ? $this->config->workflowId($channel) : null;
 
         if ($assignedWorkflowId !== null && app()->bound(WorkflowDispatcherContract::class)) {
-            return $this->dispatchToWorkflow(
-                workflowId: $assignedWorkflowId,
-                channel: $channel,
-                conversation: $conversation,
-                driver: $driver,
-                windowBundle: $windowBundle,
-                writingProfile: $writingProfile,
-                writingSnapshot: $writingSnapshot,
-                visualStyle: $visualStyle,
-                autoImageAllowed: $autoImageAllowed,
-                actingUserId: $actingUserId ? (int) $actingUserId : null,
-                forceDraftOnly: $forceDraftOnly,
-                replyWindowOpen: $replyWindowOpen,
-                replyWindowReason: $replyWindowReason,
-            );
+            $workflowMode = $this->config->workflowMode($channel);
+
+            if ($workflowMode === 'shadow') {
+                // Task 6 (Shadow Mode): đẩy job chạy ngầm đối chiếu, KHÔNG cản trở Agent kênh trả lời thật bên dưới.
+                $this->dispatchShadowWorkflow(
+                    workflowId: $assignedWorkflowId,
+                    channel: $channel,
+                    conversation: $conversation,
+                    windowBundle: $windowBundle,
+                    writingProfile: $writingProfile,
+                    writingSnapshot: $writingSnapshot,
+                    visualStyle: $visualStyle,
+                    autoImageAllowed: $autoImageAllowed,
+                    actingUserId: $actingUserId ? (int) $actingUserId : null,
+                    replyWindowOpen: $replyWindowOpen,
+                    replyWindowReason: $replyWindowReason,
+                );
+            } else {
+                $workflowResult = $this->dispatchToWorkflow(
+                    workflowId: $assignedWorkflowId,
+                    channel: $channel,
+                    conversation: $conversation,
+                    driver: $driver,
+                    windowBundle: $windowBundle,
+                    writingProfile: $writingProfile,
+                    writingSnapshot: $writingSnapshot,
+                    visualStyle: $visualStyle,
+                    autoImageAllowed: $autoImageAllowed,
+                    actingUserId: $actingUserId ? (int) $actingUserId : null,
+                    forceDraftOnly: $forceDraftOnly,
+                    replyWindowOpen: $replyWindowOpen,
+                    replyWindowReason: $replyWindowReason,
+                    expectedDebounceToken: $expectedDebounceToken,
+                );
+
+                // Nếu Entry Guard từ chối mở phiên (vd: khách chỉ nhắn "Alo em"), rơi êm xuống Agent kênh tự do bên dưới.
+                if (($workflowResult['status'] ?? null) !== 'declined_entry_guard') {
+                    return $workflowResult;
+                }
+            }
         }
 
         $prompt = $this->memoryAssembler->buildPrompt(
@@ -543,6 +569,69 @@ class ConversationAiOrchestrator
         );
     }
     /**
+     * CHỨC NĂNG: Đẩy phiên chạy ngầm đối chiếu Shadow Mode (`isShadow = true`) sang queue nền
+     * mà không làm trễ câu trả lời thực tế của Agent kênh tự do.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     */
+    protected function dispatchShadowWorkflow(
+        int $workflowId,
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        array $windowBundle,
+        ?WritingProfile $writingProfile,
+        ?WritingProfileSnapshotDto $writingSnapshot,
+        ?VisualStyle $visualStyle,
+        bool $autoImageAllowed,
+        ?int $actingUserId,
+        bool $replyWindowOpen,
+        ?string $replyWindowReason,
+    ): void {
+        try {
+            $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle);
+            $hasCustomerAttachments = $this->hasCustomerInboundAttachments($windowBundle);
+            $channelAgentCode = $this->config->agentPresetKey($channel);
+            $personaName = $this->config->aiPersonaName($channel);
+
+            $dto = new WorkflowDispatchInputDto(
+                triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+                correlationType: InboxWorkflowChannelResponder::CHANNEL_TYPE,
+                correlationId: (int) $conversation->id,
+                workflowId: $workflowId,
+                userId: $actingUserId,
+                messageText: $latestMessageText !== '' ? $latestMessageText : null,
+                payload: array_filter([
+                    'force_draft_only'             => true,
+                    'has_customer_attachments'     => $hasCustomerAttachments,
+                    'inbox_channel_id'             => (int) $channel->id,
+                    'channel_name'                 => (string) $channel->name,
+                    'channel_group_id'             => $channel->channel_group_id ? (int) $channel->channel_group_id : null,
+                    'platform'                     => (string) $channel->platform,
+                    'channel_agent_code'           => $channelAgentCode,
+                    'ai_persona_name'              => $personaName,
+                    'writing_profile_id'           => $writingProfile?->id,
+                    'visual_style_id'              => $visualStyle?->id,
+                    'reply_window_open'            => $replyWindowOpen,
+                    'reply_window_reason'          => $replyWindowReason,
+                    'conversation_history_compact' => $this->memoryAssembler->buildWorkflowCompactContext($channel, $conversation, $windowBundle),
+                    'contact'                      => [
+                        'id'    => $conversation->contact?->id ? (int) $conversation->contact->id : null,
+                        'name'  => $conversation->contact?->display_name,
+                        'phone' => $conversation->contact?->phone,
+                        'email' => $conversation->contact?->email,
+                    ],
+                ], static fn (mixed $v): bool => $v !== null),
+                isSandbox: false,
+                isShadow: true,
+            );
+
+            RunShadowWorkflowJob::dispatch($dto->toArray());
+        } catch (Throwable) {
+            // Không bao giờ để lỗi Shadow Mode ảnh hưởng luồng chat chính.
+        }
+    }
+
+    /**
      * CHỨC NĂNG: Ủy quyền lượt hội thoại sang `Modules/AiWorkflow` qua `WorkflowDispatcherContract`.
      *
      * @param  array<string, mixed>  $windowBundle
@@ -562,8 +651,10 @@ class ConversationAiOrchestrator
         bool $forceDraftOnly,
         bool $replyWindowOpen,
         ?string $replyWindowReason,
+        ?string $expectedDebounceToken = null,
     ): array {
         $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle);
+        $hasCustomerAttachments = $this->hasCustomerInboundAttachments($windowBundle);
         $forceDraft = $forceDraftOnly
             || $conversation->ai_mode !== ConversationAiMode::AiAuto->value
             || ! $replyWindowOpen;
@@ -604,6 +695,10 @@ class ConversationAiOrchestrator
             messageText: $latestMessageText !== '' ? $latestMessageText : null,
             payload: array_filter([
                 'force_draft_only'             => $forceDraft,
+                'initiated_manual_draft'       => $forceDraftOnly,
+                'expected_debounce_token'      => $expectedDebounceToken,
+                'double_check_after_llm'       => $this->config->doubleCheckAfterLlm(),
+                'has_customer_attachments'     => $hasCustomerAttachments,
                 'inbox_channel_id'             => (int) $channel->id,
                 'channel_name'                 => (string) $channel->name,
                 'channel_group_id'             => $channel->channel_group_id ? (int) $channel->channel_group_id : null,
@@ -642,28 +737,47 @@ class ConversationAiOrchestrator
             throw $e;
         }
 
+        if (($summary['status'] ?? null) === 'declined_entry_guard') {
+            $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: false);
+
+            return [
+                'status'      => 'declined_entry_guard',
+                'workflow_id' => $workflowId,
+                'entry_guard' => $summary['entry_guard'] ?? null,
+            ];
+        }
+
         $replies = is_array($summary['replies'] ?? null) ? $summary['replies'] : [];
         $hasSent = false;
         $hasDraft = false;
+        $skippedReason = null;
         foreach ($replies as $rep) {
             if (($rep['mode'] ?? '') === 'sent') {
                 $hasSent = true;
             } elseif (($rep['mode'] ?? '') === 'draft') {
                 $hasDraft = true;
+            } elseif (($rep['mode'] ?? '') === 'skipped' && $skippedReason === null) {
+                $skippedReason = (string) ($rep['reason'] ?? 'reply_skipped');
             }
         }
 
-        $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: ! $hasSent);
+        $sendTypingOff = ! $hasSent;
+        if (! $hasSent && ! $hasDraft && $skippedReason === 'debounce_superseded_after_llm') {
+            $sendTypingOff = $this->config->singleWorkerPerConversation();
+        }
+
+        $this->typingCoordinator->stop($channel, $conversation, $driver, $typingState, sendTypingOff: $sendTypingOff);
         ConversationUpdated::dispatch($conversation->fresh() ?? $conversation, null, 'workflow_updated');
         $this->scheduleRollingSummaryIfNeeded($conversation);
 
         $status = match (true) {
-            $hasSent  => 'auto_sent',
-            $hasDraft => 'draft_saved',
-            default   => 'workflow_dispatched',
+            $hasSent                 => 'auto_sent',
+            $hasDraft                => 'draft_saved',
+            $skippedReason !== null  => 'skipped',
+            default                  => 'workflow_dispatched',
         };
 
-        return [
+        $response = [
             'status'          => $status,
             'workflow_id'     => $workflowId,
             'workflow_run_id' => $summary['run_id'] ?? null,
@@ -673,6 +787,12 @@ class ConversationAiOrchestrator
             'replies'         => $replies,
             'steps_executed'  => (int) ($summary['steps_executed'] ?? 0),
         ];
+
+        if ($status === 'skipped' && $skippedReason !== null) {
+            $response['reason'] = $skippedReason;
+        }
+
+        return $response;
     }
 
     /**
@@ -709,6 +829,31 @@ class ConversationAiOrchestrator
         }
 
         return trim(implode("\n", $parts));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra cụm tin nhắn mới nhất của khách có kèm ảnh/tệp mẫu hay không (phục vụ `Entry Guard`).
+     *
+     * @param  array<string, mixed>  $windowBundle
+     */
+    protected function hasCustomerInboundAttachments(array $windowBundle): bool
+    {
+        $unseen = $windowBundle['unseen'] ?? collect();
+        $inbound = $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
+
+        if ($inbound->isEmpty()) {
+            $all = $windowBundle['all'] ?? collect();
+            $lastInbound = $all->reverse()->first(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
+            $inbound = $lastInbound !== null ? collect([$lastInbound]) : collect();
+        }
+
+        foreach ($inbound as $msg) {
+            if (is_array($msg->attachments_json ?? null) && $msg->attachments_json !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

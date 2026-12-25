@@ -84,6 +84,7 @@ const targetWorkflowOrder = ref(null)
 const printingOrderId = shallowRef(null)
 const bulkPrinting = shallowRef(false)
 const togglingUrgentId = shallowRef(null)
+const confirmingDraftId = shallowRef(null)
 const tableWrapRef = ref(null)
 
 let listController = null
@@ -265,6 +266,10 @@ function goEdit(item) {
   router.push({ name: 'admin-order-edit-id', params: { id: item.id } })
 }
 
+function isOrderDraft(item) {
+  return item?.status === 'draft'
+}
+
 function isOrderCancelled(item) {
   return item?.status === 'cancelled'
 }
@@ -345,6 +350,27 @@ function openWorkflowDialog(item) {
 
   targetWorkflowOrder.value = item
   workflowDialog.value = true
+}
+
+/**
+ * CHỨC NĂNG: Chuyển nhanh đơn nháp (`draft`) thành đơn mới (`pending`) từ danh sách đơn hàng.
+ * INPUT: item (Object đơn hàng). OUTPUT: Promise<void>.
+ * SIDE EFFECT: Gọi PATCH status sang `pending`, đồng bộ lại danh sách & KPI.
+ */
+async function handleConfirmDraftOrder(item) {
+  if (!item?.id || !isOrderDraft(item) || confirmingDraftId.value !== null)
+    return
+
+  confirmingDraftId.value = item.id
+  try {
+    await store.updateOrderStatus(item.id, { status: 'pending' })
+    snackbar.success(`Đã xác nhận đơn ${item.order_code} thành Đơn mới.`)
+    await loadOrders()
+  } catch (error) {
+    snackbar.error(firstErrorMessage(error))
+  } finally {
+    confirmingDraftId.value = null
+  }
 }
 
 async function handlePrintOrder(item) {
@@ -676,7 +702,7 @@ onBeforeUnmount(() => {
           </template>
 
           <template #item.actions="{ item }">
-            <div class="d-flex justify-end gap-1">
+            <div class="d-flex justify-end align-center gap-1">
               <VBtn
                 icon="tabler-eye"
                 size="small"
@@ -707,6 +733,19 @@ onBeforeUnmount(() => {
                   :loading="printingOrderId === item.id"
                   @click="handlePrintOrder(item)"
                 />
+                <VBtn
+                  v-if="isOrderDraft(item)"
+                  size="small"
+                  variant="tonal"
+                  color="success"
+                  prepend-icon="tabler-check"
+                  title="Xác nhận đơn nháp thành Đơn mới"
+                  :loading="confirmingDraftId === item.id"
+                  :disabled="confirmingDraftId !== null && confirmingDraftId !== item.id"
+                  @click="handleConfirmDraftOrder(item)"
+                >
+                  Xác nhận đơn
+                </VBtn>
                 <VBtn
                   icon="tabler-list-check"
                   size="small"

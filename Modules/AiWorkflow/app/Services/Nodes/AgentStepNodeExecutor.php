@@ -11,7 +11,9 @@ use Modules\AiAgentStudio\Models\AiAgentSkill;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
+use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
+use Modules\AiWorkflow\Services\Nodes\Support\AgentStepResumeClassifier;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
@@ -38,13 +40,21 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
 {
     private readonly ChannelPersonaPromptResolver $personaResolver;
 
+    private readonly WorkflowRunStateManager $stateManager;
+
+    private readonly AgentStepResumeClassifier $resumeClassifier;
+
     public function __construct(
         private readonly AgentStudioRunner $agentRunner,
         private readonly AiRouterNodeExecutor $routerExecutor,
         private readonly WorkflowStateInterpolator $interpolator,
         ?ChannelPersonaPromptResolver $personaResolver = null,
+        ?WorkflowRunStateManager $stateManager = null,
+        ?AgentStepResumeClassifier $resumeClassifier = null,
     ) {
         $this->personaResolver = $personaResolver ?? new ChannelPersonaPromptResolver();
+        $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
+        $this->resumeClassifier = $resumeClassifier ?? (app()->bound(AgentStepResumeClassifier::class) ? app(AgentStepResumeClassifier::class) : new AgentStepResumeClassifier($this->routerExecutor));
     }
 
     public function type(): string { return WorkflowNodeType::AgentStep->value; }
@@ -56,12 +66,16 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
     public function defaultData(): array
     {
         return [
-            'agent_source'        => 'channel',
-            'agent_code'          => '',
-            'fallback_agent_code' => 'omni_inbox.sales_consultant',
-            'collaboration_mode'  => 'reply_customer',
-            'prompt_template'     => '{{ message }}',
-            'wait_for_reply'      => false,
+            'agent_source'                => 'channel',
+            'agent_code'                  => '',
+            'fallback_agent_code'         => 'omni_inbox.sales_consultant',
+            'collaboration_mode'          => 'reply_customer',
+            'prompt_template'             => '{{ message }}',
+            'wait_for_reply'              => false,
+            'consume_pending_attachments' => true,
+            'confirmation_context'        => '',
+            'watched_slots'               => [],
+            'invalidate_state_keys'       => [],
         ];
     }
 
@@ -72,16 +86,20 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             ['key' => 'agent_code', 'type' => 'agent_picker', 'label' => 'AI Agent chuyên gia'],
             ['key' => 'fallback_agent_code', 'type' => 'agent_picker', 'label' => 'AI Agent dự phòng (Sandbox/Cron)'],
             ['key' => 'collaboration_mode', 'type' => 'select', 'label' => 'Chế độ phối hợp', 'options' => ['reply_customer', 'background_return']],
+            ['key' => 'consume_pending_attachments', 'type' => 'boolean', 'label' => 'Tự đính kèm ảnh/file từ chuyên gia hậu trường'],
             ['key' => 'skill_codes', 'type' => 'skills_picker', 'label' => 'Bộ Skill riêng của chặng'],
             ['key' => 'tool_keys', 'type' => 'tools_picker', 'label' => 'Bộ Tool riêng của chặng'],
             ['key' => 'prompt_template', 'type' => 'textarea', 'label' => 'Nhiệm vụ / Prompt mẫu', 'required' => true],
             ['key' => 'wait_for_reply', 'type' => 'boolean', 'label' => 'Dừng chờ khách phản hồi'],
+            ['key' => 'confirmation_context', 'type' => 'text', 'label' => 'Ngữ cảnh chờ khách xác nhận ("Ok")'],
+            ['key' => 'watched_slots', 'type' => 'tags', 'label' => 'Thông số theo dõi đổi ý (slot_changed)'],
+            ['key' => 'invalidate_state_keys', 'type' => 'tags', 'label' => 'Biến kết quả cần hủy khi khách đổi ý'],
         ];
     }
 
     public function allowedSourceHandles(array $data = []): array
     {
-        $handles = ['next', 'waiting', 'timeout', 'escalate'];
+        $handles = ['next', 'slot_changed', 'waiting', 'timeout', 'escalate'];
         if (is_array($data['response_routes'] ?? null)) {
             foreach ($data['response_routes'] as $route) {
                 $key = is_array($route) ? trim((string) ($route['key'] ?? '')) : '';
@@ -159,9 +177,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         $waitForReply = ! $isBackgroundSpecialist && (bool) ($data['wait_for_reply'] ?? false);
         $isResuming = (bool) ($context['is_resuming_current_node'] ?? false);
         $wiredHandles = is_array($context['wired_handles'] ?? null) ? $context['wired_handles'] : [];
-        $timeoutSeconds = array_key_exists('timeout_seconds', $data)
-            ? ((int) $data['timeout_seconds'] > 0 ? (int) $data['timeout_seconds'] : null)
-            : (int) config('aiworkflow.default_timeout_seconds', 7200);
+        $timeoutSeconds = array_key_exists('timeout_seconds', $data) ? ((int) $data['timeout_seconds'] > 0 ? (int) $data['timeout_seconds'] : null) : (int) config('aiworkflow.default_timeout_seconds', 7200);
 
         if ($waitForReply && $isResuming) {
             return $this->handleResumedReply($agentCode, $data, $state, $input, $context, $wiredHandles, $timeoutSeconds);
@@ -175,7 +191,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
 
         $outputKey = trim((string) ($data['output_key'] ?? '')) ?: 'last_agent';
         $sendReply = ! $isBackgroundSpecialist && (array_key_exists('send_reply', $data) ? (bool) $data['send_reply'] : true);
-        $attachments = $this->personaResolver->extractAttachmentsFromTraces($result->toolTraces);
+        $ownAttachments = $this->personaResolver->extractAttachmentsFromTraces($result->toolTraces);
 
         $statePatch = [
             $outputKey => [
@@ -184,38 +200,52 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
                 'collaboration_mode' => $isBackgroundSpecialist ? 'background_return' : 'reply_customer',
                 'text'               => $result->text,
                 'structured'         => $result->structuredData,
-                'attachments'        => $attachments,
+                'attachments'        => $ownAttachments,
             ],
         ];
+
+        $outboundAttachments = [];
+        $forwardedCount = 0;
+
+        if ($isBackgroundSpecialist && $ownAttachments !== []) {
+            $statePatch[WorkflowRunStateManager::PATCH_APPEND_ATTACHMENTS] = $ownAttachments;
+        } elseif (! $isBackgroundSpecialist && $sendReply) {
+            $consumePending = array_key_exists('consume_pending_attachments', $data) ? (bool) $data['consume_pending_attachments'] : true;
+            $pendingAttachments = $consumePending ? $this->stateManager->pendingAttachments($state) : [];
+            $explicitForwarded = $this->stateManager->collectAttachmentsFromStateKeys($state, $data['forward_attachments_from'] ?? []);
+            $handoffAttachments = $this->stateManager->mergeUniqueAttachments($pendingAttachments, $explicitForwarded);
+            $forwardedCount = count($handoffAttachments);
+            $outboundAttachments = $this->stateManager->mergeUniqueAttachments($handoffAttachments, $ownAttachments);
+
+            if ($consumePending && $pendingAttachments !== []) {
+                $statePatch[WorkflowRunStateManager::PATCH_CONSUME_ATTACHMENTS] = true;
+            }
+        }
+
         $stepOutput = [
-            'agent_code'         => $result->agentCode,
-            'agent_source'       => $this->resolveAgentSource($data),
-            'collaboration_mode' => $isBackgroundSpecialist ? 'background_return' : 'reply_customer',
-            'execution_id'       => $result->executionId,
-            'text'               => $result->text,
-            'structured'         => $result->structuredData,
-            'usage'              => $result->usage,
-            'tools_called'       => count($result->toolTraces),
+            'agent_code'                  => $result->agentCode,
+            'agent_source'                => $this->resolveAgentSource($data),
+            'collaboration_mode'          => $isBackgroundSpecialist ? 'background_return' : 'reply_customer',
+            'execution_id'                => $result->executionId,
+            'text'                        => $result->text,
+            'structured'                  => $result->structuredData,
+            'usage'                       => $result->usage,
+            'tools_called'                => count($result->toolTraces),
+            'forwarded_attachments_count' => $forwardedCount,
         ];
+
+        $finalText = $sendReply ? $result->text : null;
+        $finalAttachments = $sendReply ? $outboundAttachments : [];
 
         return $waitForReply
             ? WorkflowStepResultDto::paused(
-                pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
-                statePatch: $statePatch,
-                output: $stepOutput,
-                replyText: $sendReply ? $result->text : null,
-                attachments: $sendReply ? $attachments : [],
-                timeoutSeconds: $timeoutSeconds,
-                timeoutHandle: 'timeout',
-                aiExecutionId: $result->executionId,
+                pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT, statePatch: $statePatch, output: $stepOutput,
+                replyText: $finalText, attachments: $finalAttachments, timeoutSeconds: $timeoutSeconds,
+                timeoutHandle: 'timeout', aiExecutionId: $result->executionId,
             )
             : WorkflowStepResultDto::succeeded(
-                nextHandle: 'next',
-                statePatch: $statePatch,
-                output: $stepOutput,
-                replyText: $sendReply ? $result->text : null,
-                attachments: $sendReply ? $attachments : [],
-                aiExecutionId: $result->executionId,
+                nextHandle: 'next', statePatch: $statePatch, output: $stepOutput,
+                replyText: $finalText, attachments: $finalAttachments, aiExecutionId: $result->executionId,
             );
     }
 
@@ -235,14 +265,6 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         ?int $timeoutSeconds,
     ): WorkflowStepResultDto {
         $rawRoutes = is_array($data['response_routes'] ?? null) ? $data['response_routes'] : [];
-        if ($rawRoutes === []) {
-            return WorkflowStepResultDto::succeeded(
-                nextHandle: 'next',
-                statePatch: ['last_customer_reply' => (string) ($input->messageText ?? '')],
-                output: ['resumed_action' => 'advance_next'],
-            );
-        }
-
         $stayKeys = [];
         foreach ($rawRoutes as $r) {
             if (is_array($r) && (bool) ($r['stay_on_node'] ?? false) && isset($r['key'])) {
@@ -250,22 +272,19 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             }
         }
 
-        $branches = $this->routerExecutor->normalizeBranches($rawRoutes);
-        $defaultHandle = trim((string) ($data['default_response_handle'] ?? 'next')) ?: 'next';
-
         try {
-            $classified = $this->routerExecutor->classifyMessage(
+            $classified = $this->resumeClassifier->classify(
                 message: trim((string) ($input->messageText ?? '')),
-                branches: $branches,
-                defaultHandle: $defaultHandle,
-                instruction: isset($data['response_router_instruction']) ? (string) $data['response_router_instruction'] : null,
-                enableKeywordFastPath: (bool) ($data['enable_keyword_fast_path'] ?? true),
-                providerKey: isset($data['provider_key']) && $data['provider_key'] !== '' ? (string) $data['provider_key'] : null,
-                modelId: isset($data['model_id']) && $data['model_id'] !== '' ? (string) $data['model_id'] : null,
-                stateSummary: is_array($state['slots'] ?? null) ? $state['slots'] : [],
+                data: $data,
+                state: $state,
+                wiredHandles: $wiredHandles,
             );
         } catch (Throwable $e) {
             return WorkflowStepResultDto::failed('Lỗi phân loại phản hồi tại Agent Step: ' . $e->getMessage());
+        }
+
+        if ($classified['is_slot_changed']) {
+            return WorkflowStepResultDto::succeeded($classified['branch'], $classified['state_patch'], $classified, aiExecutionId: $classified['ai_run_id']);
         }
 
         $chosen = $classified['branch'];
@@ -279,12 +298,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
 
             return WorkflowStepResultDto::paused(
                 pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
-                output: [
-                    'resumed_route' => $chosen,
-                    'stay_on_node'  => true,
-                    'execution_id'  => $followResult->executionId,
-                    'text'          => $followResult->text,
-                ],
+                output: ['resumed_route' => $chosen, 'stay_on_node' => true, 'execution_id' => $followResult->executionId, 'text' => $followResult->text],
                 replyText: $followResult->text,
                 attachments: $this->personaResolver->extractAttachmentsFromTraces($followResult->toolTraces),
                 timeoutSeconds: $timeoutSeconds,
@@ -294,23 +308,13 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         }
 
         if ($chosen === 'escalate' && ! in_array('escalate', $wiredHandles, true)) {
-            return WorkflowStepResultDto::succeeded(
-                nextHandle: null,
-                statePatch: [
-                    '_terminal_status' => WorkflowRunStatus::Escalated->value,
-                    'escalate_reason'  => 'Khách yêu cầu nhân viên hỗ trợ sau bước tư vấn/báo giá.',
-                ],
-                output: $classified,
-                aiExecutionId: $classified['ai_run_id'],
-            );
+            return WorkflowStepResultDto::succeeded(null, [
+                '_terminal_status' => WorkflowRunStatus::Escalated->value,
+                'escalate_reason'  => 'Khách yêu cầu nhân viên hỗ trợ sau bước tư vấn/báo giá.',
+            ], $classified, aiExecutionId: $classified['ai_run_id']);
         }
 
-        return WorkflowStepResultDto::succeeded(
-            nextHandle: $chosen,
-            statePatch: ['last_response_route' => $chosen],
-            output: $classified,
-            aiExecutionId: $classified['ai_run_id'],
-        );
+        return WorkflowStepResultDto::succeeded($chosen, $classified['state_patch'], $classified, aiExecutionId: $classified['ai_run_id']);
     }
 
     /**
@@ -340,6 +344,14 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             $scopedAgent->enabled_tools_json = array_values(array_intersect($requestedTools, $baseAgent->enabledTools()));
         }
 
+        if ($input->isShadow) {
+            $scopedAgent->enabled_tools_json = array_values(array_filter(
+                $scopedAgent->enabledTools(),
+                static fn (string $k): bool => in_array(strtolower($k), ['studio.query_data', 'studio.search_knowledge', 'studio.executive_summary'], true)
+                    || preg_match('/\.(?:query|search|list|get|inspect|lookup|read|summary|check)/', strtolower($k)) === 1,
+            ));
+        }
+
         $resolvedWritingId = $this->personaResolver->resolveWritingProfileId($data, $state, $input, $baseAgent);
         if ($resolvedWritingId !== null) {
             $scopedAgent->writing_profile_id = $resolvedWritingId;
@@ -363,6 +375,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         $effectiveUserId = $input->userId ?? (isset($context['workflow_owner_id']) ? (int) $context['workflow_owner_id'] : null);
         $contextVars = array_filter([
             'sandbox_mode'    => $input->isSandbox,
+            'shadow_mode'     => $input->isShadow,
             'workflow_id'     => $context['workflow_id'] ?? null,
             'workflow_run_id' => $context['run_id'] ?? null,
             'workflow_slots'  => $vars['slots'],

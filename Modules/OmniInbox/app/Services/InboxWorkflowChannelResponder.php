@@ -78,6 +78,10 @@ class InboxWorkflowChannelResponder implements WorkflowChannelResponderContract
             return ['ok' => false, 'status' => 'skipped', 'reason' => 'empty_reply'];
         }
 
+        if (($guardResult = $this->guardBeforeDispatch($conversation, $meta)) !== null) {
+            return $guardResult;
+        }
+
         [$replyWindowOpen, $replyWindowReason] = $this->checkReplyWindow($channel, $conversation, $meta);
 
         // Chế độ duyệt nháp hoặc quá khung phản hồi miễn phí -> hạ an toàn về lưu nháp chờ nhân viên duyệt.
@@ -113,6 +117,11 @@ class InboxWorkflowChannelResponder implements WorkflowChannelResponderContract
         $firstMentionBundle = $this->bubbleSplitter->resolveGroupMention($channel, $conversation, $windowBundle, $bubbles[0]);
         $bubbles[0] = $firstMentionBundle['reply_text'];
         $firstBubbleMentions = $firstMentionBundle['mentions'];
+
+        // Chốt kiểm tra cuối ngay trước khi ghi outbound DB (chặn race condition lúc chuẩn bị bong bóng).
+        if (($finalGuard = $this->guardBeforeDispatch($conversation, $meta, refreshFromDb: true)) !== null) {
+            return $finalGuard;
+        }
 
         $now = now();
         $lastIdx = count($bubbles) - 1;
@@ -216,6 +225,10 @@ class InboxWorkflowChannelResponder implements WorkflowChannelResponderContract
             return ['ok' => false, 'status' => 'skipped', 'reason' => 'empty_draft'];
         }
 
+        if (($guardResult = $this->guardBeforeDispatch($conversation, $meta)) !== null) {
+            return $guardResult;
+        }
+
         $this->attachMediaAssets($conversation, $attachments);
 
         $replyWindowOpen = array_key_exists('reply_window_open', $meta)
@@ -313,23 +326,56 @@ class InboxWorkflowChannelResponder implements WorkflowChannelResponderContract
     public function isPausedForHuman(int $correlationId): bool
     {
         $conversation = InboxConversation::query()->find($correlationId);
-        if ($conversation === null) {
+        if ($conversation === null || $conversation->isTrainingRoom() || $conversation->isExecutiveRoom()) {
             return true;
         }
 
-        if ($conversation->isTrainingRoom() || $conversation->isExecutiveRoom()) {
-            return true;
+        return $conversation->ai_mode === ConversationAiMode::HumanTakeover->value
+            || (bool) $conversation->needs_human_attention
+            || ($conversation->ai_paused_until !== null && $conversation->ai_paused_until->isFuture());
+    }
+
+    /**
+     * CHỨC NĂNG: Chốt an toàn ngay trước khi gửi tin/lưu nháp từ Workflow — chặn tin cũ bị vượt mặt
+     * bởi tin mới (`debounce_token`) hoặc nhân viên vừa nhảy vào tiếp quản (`human_takeover` / `ai_paused_until`).
+     *
+     * @param  array<string, mixed>  $meta
+     * @return array<string, mixed>|null
+     */
+    protected function guardBeforeDispatch(
+        InboxConversation $conversation,
+        array $meta,
+        bool $refreshFromDb = false,
+    ): ?array {
+        $shouldDoubleCheck = array_key_exists('double_check_after_llm', $meta)
+            ? (bool) $meta['double_check_after_llm']
+            : $this->config->doubleCheckAfterLlm();
+
+        $fresh = $refreshFromDb ? $conversation->fresh() : $conversation;
+        if ($fresh === null) {
+            return ['ok' => false, 'status' => 'skipped', 'reason' => 'conversation_not_found'];
         }
 
-        if ($conversation->ai_mode === ConversationAiMode::HumanTakeover->value) {
-            return true;
+        $expectedToken = isset($meta['expected_debounce_token']) ? trim((string) $meta['expected_debounce_token']) : '';
+        if ($shouldDoubleCheck && $expectedToken !== '' && (string) ($fresh->debounce_token ?? '') !== $expectedToken) {
+            return ['ok' => false, 'status' => 'skipped', 'reason' => 'debounce_superseded_after_llm'];
         }
 
-        if ((bool) $conversation->needs_human_attention) {
-            return true;
+        $isManualDraft = (bool) ($meta['initiated_manual_draft'] ?? false);
+        if (! $isManualDraft) {
+            if (
+                $fresh->ai_mode === ConversationAiMode::HumanTakeover->value
+                || ($fresh->ai_paused_until !== null && $fresh->ai_paused_until->isFuture())
+            ) {
+                return ['ok' => false, 'status' => 'skipped', 'reason' => 'human_intervened_after_llm'];
+            }
+
+            if ((bool) ($meta['is_timeout_followup'] ?? false) && (bool) $fresh->needs_human_attention) {
+                return ['ok' => false, 'status' => 'skipped', 'reason' => 'human_intervened_after_llm'];
+            }
         }
 
-        return $conversation->ai_paused_until !== null && $conversation->ai_paused_until->isFuture();
+        return null;
     }
 
     /**

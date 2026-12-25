@@ -52,18 +52,32 @@ class AiWorkflowRunService
             $query->where('is_sandbox', filter_var($filters['is_sandbox'], FILTER_VALIDATE_BOOLEAN));
         }
 
+        if (isset($filters['is_shadow']) && $filters['is_shadow'] !== '') {
+            $query->where('is_shadow', filter_var($filters['is_shadow'], FILTER_VALIDATE_BOOLEAN));
+        }
+
+        $modeFilter = strtolower(trim((string) ($filters['run_mode'] ?? '')));
+        if ($modeFilter === 'live') {
+            $query->where('is_sandbox', false)->where('is_shadow', false);
+        } elseif ($modeFilter === 'shadow') {
+            $query->where('is_shadow', true);
+        } elseif ($modeFilter === 'sandbox') {
+            $query->where('is_sandbox', true);
+        }
+
         return $query->orderByDesc('id')->paginate($perPage, ['*'], 'page', $page);
     }
 
     /**
-     * @return array{all: int, live: int, sandbox: int, waiting: int, failed: int}
+     * @return array{all: int, live: int, shadow: int, sandbox: int, waiting: int, failed: int}
      */
     public function summaryForWorkflow(int $workflowId): array
     {
         $summaryRow = AiWorkflowRun::query()
             ->where('workflow_id', $workflowId)
             ->selectRaw('COUNT(*) as total_all')
-            ->selectRaw('SUM(CASE WHEN is_sandbox = 0 THEN 1 ELSE 0 END) as live_count')
+            ->selectRaw('SUM(CASE WHEN is_sandbox = 0 AND is_shadow = 0 THEN 1 ELSE 0 END) as live_count')
+            ->selectRaw('SUM(CASE WHEN is_shadow = 1 THEN 1 ELSE 0 END) as shadow_count')
             ->selectRaw('SUM(CASE WHEN is_sandbox = 1 THEN 1 ELSE 0 END) as sandbox_count')
             ->selectRaw(
                 'SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as waiting_count',
@@ -75,6 +89,7 @@ class AiWorkflowRunService
         return [
             'all'     => (int) ($summaryRow?->total_all ?? 0),
             'live'    => (int) ($summaryRow?->live_count ?? 0),
+            'shadow'  => (int) ($summaryRow?->shadow_count ?? 0),
             'sandbox' => (int) ($summaryRow?->sandbox_count ?? 0),
             'waiting' => (int) ($summaryRow?->waiting_count ?? 0),
             'failed'  => (int) ($summaryRow?->failed_count ?? 0),
@@ -123,8 +138,9 @@ class AiWorkflowRunService
             : (trim((string) ($validated['trigger_type'] ?? '')) ?: (string) ($workflow->trigger_type ?: 'manual'));
 
         $payload = [
-            'use_draft_graph' => $useDraft,
-            'contact'         => (! empty($validated['contact']) && is_array($validated['contact']))
+            'use_draft_graph'    => $useDraft,
+            'bypass_entry_guard' => ! (bool) ($validated['respect_entry_guard'] ?? false),
+            'contact'            => (! empty($validated['contact']) && is_array($validated['contact']))
                 ? $validated['contact']
                 : ['name' => 'Khách Sandbox', 'phone' => '0900000000'],
         ];

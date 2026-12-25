@@ -40,6 +40,8 @@ class AiWorkflowRunResource extends JsonResource
             'timeout_at'         => $this->timeout_at?->toIso8601String(),
             'timeout_handle'     => $this->timeout_handle,
             'is_sandbox'         => (bool) $this->is_sandbox,
+            'is_shadow'          => (bool) $this->is_shadow,
+            'run_mode'           => $this->is_sandbox ? 'sandbox' : ($this->is_shadow ? 'shadow' : 'live'),
             'steps_count'        => isset($this->steps_count) ? (int) $this->steps_count : ($this->relationLoaded('steps') ? $this->steps->count() : 0),
             'steps'              => $this->whenLoaded('steps', fn () => AiWorkflowRunStepResource::collection($this->steps)->resolve($request)),
             'started_at'         => $this->started_at?->toIso8601String(),

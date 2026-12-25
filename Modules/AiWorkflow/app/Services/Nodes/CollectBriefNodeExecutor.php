@@ -2,8 +2,10 @@
 
 namespace Modules\AiWorkflow\Services\Nodes;
 
+use Illuminate\Support\Str;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
+use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Nodes\Support\BriefSlotGate;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
@@ -81,6 +83,11 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    public function allowedSourceHandles(array $data = []): array
+    {
+        return ['complete', 'deferred', 'timeout', 'escalate'];
+    }
+
     public function validateData(array $data, bool $strict): array
     {
         if (! $strict) {
@@ -112,6 +119,9 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         $data = is_array($node['data'] ?? null) ? $node['data'] : [];
         $slotSpecs = $this->slotGate->normalizeSlotSpecs($data['slots'] ?? []);
         $currentSlots = is_array($state['slots'] ?? null) ? $state['slots'] : [];
+        $currentSlotsMeta = is_array($state[WorkflowRunStateManager::KEY_SLOTS_META] ?? null)
+            ? $state[WorkflowRunStateManager::KEY_SLOTS_META]
+            : [];
         $message = trim((string) ($input->messageText ?? ''));
         $isResuming = (bool) ($context['is_resuming_current_node'] ?? false);
 
@@ -123,7 +133,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
             );
         }
 
-        $initialMissing = $this->slotGate->computeMissingRequiredKeys($slotSpecs, $currentSlots);
+        $initialMissing = $this->slotGate->computeMissingRequiredKeys($slotSpecs, $currentSlots, $currentSlotsMeta);
         if (! $isResuming && $message === '' && $initialMissing === []) {
             return WorkflowStepResultDto::succeeded(
                 nextHandle: 'complete',
@@ -131,6 +141,8 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 output: ['completed_slots' => $currentSlots, 'fast_forwarded' => true],
             );
         }
+
+        $unconfirmedInferred = $this->slotGate->computeUnconfirmedInferredKeys($slotSpecs, $currentSlots, $currentSlotsMeta);
 
         $maxQuestions = max(1, min(4, (int) ($data['max_questions_per_turn'] ?? 2)));
         $timeoutSeconds = array_key_exists('timeout_seconds', $data)
@@ -153,6 +165,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 slotSpecs: $slotSpecs,
                 currentSlots: $currentSlots,
                 missingKeys: $initialMissing,
+                unconfirmedInferred: $unconfirmedInferred,
                 message: $message,
                 maxQuestions: $maxQuestions,
                 personaSection: $personaSection,
@@ -168,34 +181,66 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
 
         [$mergedSlots, $appliedExtractions] = $this->slotGate->mergeExtractedSlots($slotSpecs, $currentSlots, $llmResult['extracted_slots']);
 
-        if ($llmResult['intent'] === 'escalate_human') {
-            $wiredHandles = is_array($context['wired_handles'] ?? null) ? $context['wired_handles'] : [];
-            $reply = $llmResult['reply_text'] !== '' ? $llmResult['reply_text'] : null;
+        $inferredKeys = $llmResult['inferred_slots'];
+        $slotsMetaPatch = [];
+        foreach (array_keys($appliedExtractions) as $appliedKey) {
+            $slotsMetaPatch[$appliedKey] = [
+                'status' => in_array($appliedKey, $inferredKeys, true)
+                    ? WorkflowRunStateManager::SLOT_STATUS_INFERRED
+                    : WorkflowRunStateManager::SLOT_STATUS_CONFIRMED,
+                'source' => in_array($appliedKey, $inferredKeys, true) ? 'llm_inferred' : 'customer_message',
+            ];
+        }
+        $mergedSlotsMeta = array_merge($currentSlotsMeta, $slotsMetaPatch);
 
-            if (in_array('escalate', $wiredHandles, true)) {
-                return WorkflowStepResultDto::succeeded(
-                    nextHandle: 'escalate',
-                    statePatch: ['slots' => $mergedSlots],
-                    output: ['intent' => 'escalate_human', 'extracted_slots' => $appliedExtractions, 'persona_agent_code' => $agentCode],
-                    replyText: $reply,
-                    aiExecutionId: $llmResult['ai_run_id'],
-                );
-            }
-
-            return WorkflowStepResultDto::succeeded(
-                nextHandle: null,
-                statePatch: [
-                    'slots'            => $mergedSlots,
-                    '_terminal_status' => WorkflowRunStatus::Escalated->value,
-                    'escalate_reason'  => 'Khách yêu cầu gặp nhân viên hoặc khiếu nại trong bước gom thông số.',
-                ],
-                output: ['intent' => 'escalate_human', 'extracted_slots' => $appliedExtractions, 'persona_agent_code' => $agentCode],
-                replyText: $reply,
-                aiExecutionId: $llmResult['ai_run_id'],
-            );
+        $intent = $llmResult['intent'];
+        if ($intent === 'provide_info' && $appliedExtractions === [] && $this->slotGate->isExplicitOptOutPhrase($message)) {
+            $intent = 'defer_or_opt_out';
         }
 
-        $remainingMissing = $this->slotGate->computeMissingRequiredKeys($slotSpecs, $mergedSlots);
+        $wiredHandles = is_array($context['wired_handles'] ?? null) ? $context['wired_handles'] : [];
+
+        if ($intent === 'escalate_human') {
+            $reply = $llmResult['reply_text'] !== '' ? $llmResult['reply_text'] : null;
+            $escOut = ['intent' => 'escalate_human', 'extracted_slots' => $appliedExtractions, 'persona_agent_code' => $agentCode];
+
+            return in_array('escalate', $wiredHandles, true)
+                ? WorkflowStepResultDto::succeeded(nextHandle: 'escalate', statePatch: ['slots' => $mergedSlots, 'slots_meta' => $slotsMetaPatch], output: $escOut, replyText: $reply, aiExecutionId: $llmResult['ai_run_id'])
+                : WorkflowStepResultDto::succeeded(nextHandle: null, statePatch: ['slots' => $mergedSlots, 'slots_meta' => $slotsMetaPatch, '_terminal_status' => WorkflowRunStatus::Escalated->value, 'escalate_reason' => 'Khách yêu cầu gặp nhân viên hoặc khiếu nại trong bước gom thông số.'], output: $escOut, replyText: $reply, aiExecutionId: $llmResult['ai_run_id']);
+        }
+
+        $remainingMissing = $this->slotGate->computeMissingRequiredKeys($slotSpecs, $mergedSlots, $mergedSlotsMeta);
+
+        $deferReply = $llmResult['reply_text'] !== ''
+            ? $llmResult['reply_text']
+            : 'Dạ vâng ạ, anh/chị cứ tham khảo thoải mái nhé. Khi nào cần hỗ trợ thêm thì nhắn lại em nha!';
+        if ($intent === 'defer_or_opt_out') {
+            $deferPatch = [
+                'slots'                                         => $mergedSlots,
+                'slots_meta'                                    => $slotsMetaPatch,
+                WorkflowRunStateManager::KEY_FOLLOWUP_OPTED_OUT => true,
+                'followup_opt_out_reason'                       => Str::limit($message, 200, ''),
+            ];
+            $deferOutput = [
+                'intent'             => 'defer_or_opt_out',
+                'followup_opted_out' => true,
+                'extracted_slots'    => $appliedExtractions,
+                'missing_slots'      => $remainingMissing,
+                'persona_agent_code' => $agentCode,
+            ];
+
+            return in_array('deferred', $wiredHandles, true)
+                ? WorkflowStepResultDto::succeeded(nextHandle: 'deferred', statePatch: $deferPatch, output: $deferOutput, replyText: $deferReply, aiExecutionId: $llmResult['ai_run_id'])
+                : WorkflowStepResultDto::paused(pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT, statePatch: $deferPatch, missingSlots: $remainingMissing, output: $deferOutput, replyText: $deferReply, timeoutSeconds: null, aiExecutionId: $llmResult['ai_run_id']);
+        }
+
+        $baseStatePatch = [
+            'slots'      => $mergedSlots,
+            'slots_meta' => $slotsMetaPatch,
+        ];
+        if ($appliedExtractions !== []) {
+            $baseStatePatch[WorkflowRunStateManager::KEY_FOLLOWUP_OPTED_OUT] = false;
+        }
 
         if ($remainingMissing !== []) {
             $replyText = $llmResult['reply_text'] !== ''
@@ -204,7 +249,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
 
             return WorkflowStepResultDto::paused(
                 pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
-                statePatch: ['slots' => $mergedSlots],
+                statePatch: $baseStatePatch,
                 missingSlots: $remainingMissing,
                 output: [
                     'extracted_slots'    => $appliedExtractions,
@@ -227,7 +272,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
 
         return WorkflowStepResultDto::succeeded(
             nextHandle: 'complete',
-            statePatch: ['slots' => $mergedSlots],
+            statePatch: $baseStatePatch,
             output: [
                 'extracted_slots'    => $appliedExtractions,
                 'completed_slots'    => $mergedSlots,
@@ -240,16 +285,18 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
     }
 
     /**
-     * @param  array<string, array{key: string, label: string, type: string, required: bool, hint: string, enum: list<string>}>  $slotSpecs
+     * @param  array<string, array<string, mixed>>  $slotSpecs
      * @param  array<string, mixed>  $currentSlots
      * @param  list<string>  $missingKeys
+     * @param  list<string>  $unconfirmedInferred
      * @param  list<array{title: string, content: string}>  $knowledgeHits
-     * @return array{extracted_slots: array<string, mixed>, intent: string, reply_text: string, ai_run_id: ?string}
+     * @return array{extracted_slots: array<string, mixed>, inferred_slots: list<string>, intent: string, reply_text: string, ai_run_id: ?string}
      */
     private function extractAndComposeWithLlm(
         array $slotSpecs,
         array $currentSlots,
         array $missingKeys,
+        array $unconfirmedInferred,
         string $message,
         int $maxQuestions,
         ?string $personaSection,
@@ -264,10 +311,10 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
 
         foreach ($slotSpecs as $key => $spec) {
             $jsonType = match ($spec['type']) {
-                'integer', 'int' => ['integer', 'null'],
+                'integer', 'int'  => ['integer', 'null'],
                 'number', 'float' => ['number', 'null'],
                 'boolean', 'bool' => ['boolean', 'null'],
-                default => ['string', 'null'],
+                default           => ['string', 'null'],
             };
 
             $prop = [
@@ -292,13 +339,18 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                     'properties'           => $slotProperties,
                     'additionalProperties' => false,
                 ],
+                'inferred_slots' => [
+                    'type'        => 'array',
+                    'items'       => ['type' => 'string'],
+                    'description' => 'Danh sách tên khóa slot chỉ suy đoán từ ảnh/ngữ cảnh (không do khách nói thẳng).',
+                ],
                 'intent' => [
                     'type' => 'string',
-                    'enum' => ['provide_info', 'escalate_human'],
+                    'enum' => ['provide_info', 'defer_or_opt_out', 'escalate_human'],
                 ],
                 'reply_text' => [
                     'type'        => 'string',
-                    'description' => 'Câu trả lời tự nhiên gửi khách hàng nếu vẫn còn thiếu thông số (để chuỗi rỗng "" nếu đã gom đủ toàn bộ thông số bắt buộc).',
+                    'description' => 'Câu trả lời tự nhiên gửi khách hàng nếu vẫn còn thiếu thông số hoặc đáp lịch sự khi khách xin suy nghĩ.',
                 ],
             ],
             'required'             => ['extracted_slots', 'intent', 'reply_text'],
@@ -307,17 +359,22 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
 
         $systemParts = [
             'Bạn là nhân viên tư vấn đang thu thập thông số đặt hàng qua tin nhắn chat.',
-            "QUY TẮC BÓC TÁCH DỮ LIỆU (`extracted_slots`):\n"
-            . "- Chỉ điền giá trị mà khách hàng THỰC SỰ NÊU RÕ hoặc CẬP NHẬT trong tin nhắn mới.\n"
-            . "- Trường nào khách chưa nói tới: BẮT BUỘC trả `null` (TUYỆT ĐỐI KHÔNG tự đoán, không điền \"chưa rõ\" hay \"N/A\").\n"
-            . '- Nếu khách khiếu nại, yêu cầu gặp nhân viên thật hoặc đòi đàm phán chiết khấu sỉ đặc biệt: đặt `intent = "escalate_human"`; ngược lại đặt `intent = "provide_info"`.',
+            "QUY TẮC BÓC TÁCH DỮ LIỆU (`extracted_slots`) & Ý ĐỊNH (`intent`):\n"
+            . "- Chỉ điền giá trị mà khách hàng THỰC SỰ NÊU RÕ hoặc CẬP NHẬT trong tin nhắn mới; trường chưa nói tới trả `null`.\n"
+            . "- Nếu một thông số chỉ suy đoán từ ảnh khách gửi chứ khách chưa nói rõ, liệt kê tên khóa đó trong `inferred_slots`.\n"
+            . "- Đặt `intent = \"defer_or_opt_out\"` nếu khách bảo \"để suy nghĩ thêm\", \"để hỏi lại sếp/người nhà\", \"đừng nhắn nữa\", \"khi nào cần anh/chị tự liên hệ\"; lúc đó viết câu đáp lịch sự 1 câu, TUYỆT ĐỐI KHÔNG hỏi gặng thêm.\n"
+            . "- Đặt `intent = \"escalate_human\"` nếu khách khiếu nại, yêu cầu gặp nhân viên thật hoặc đàm phán chiết khấu đặc biệt; ngược lại đặt `intent = \"provide_info\"`.",
             "QUY TẮC HỎI THÔNG SỐ CÒN THIẾU (`reply_text`):\n"
-            . "- Nếu khách hỏi thắc mắc phụ (chất liệu, giao hàng, quy cách...), hãy trả lời ngắn gọn 1–2 câu dựa trên KHO TRI THỨC bên dưới (không tự bịa giá), rồi khéo léo hỏi tiếp phần thông số còn thiếu.\n"
+            . "- Nếu khách hỏi thắc mắc phụ, trả lời ngắn 1–2 câu dựa trên KHO TRI THỨC bên dưới rồi khéo léo hỏi tiếp thông số thiếu.\n"
             . "- Hỏi TỐI ĐA {$maxQuestions} trường `[BẮT BUỘC]` còn thiếu (ưu tiên từ trên xuống, KHÔNG hỏi lại trường đã có).\n"
-            . "- Giữ đúng 1 cặp đại từ xưng hô chuẩn tiếng Việt (`mình ↔ bạn` hoặc `em ↔ anh/chị`), tuyệt đối KHÔNG ghép lệch `em ↔ bạn`.\n"
-            . '- Nếu tin nhắn mới đã giúp điền ĐỦ tất cả trường `[BẮT BUỘC]`, có thể để `reply_text = ""` để hệ thống chuyển ngay sang bước tra giá.',
+            . "- Giữ đúng 1 cặp đại từ xưng hô chuẩn tiếng Việt (`mình ↔ bạn` hoặc `em ↔ anh/chị`), không ghép lệch `em ↔ bạn`.\n"
+            . '- Nếu tin nhắn mới đã đủ tất cả trường `[BẮT BUỘC]`, để `reply_text = ""` để chuyển ngay sang bước tiếp theo.',
             "DANH SÁCH TRƯỜNG CẦN THU THẬP:\n" . implode("\n", $slotDescriptions),
         ];
+
+        if ($unconfirmedInferred !== []) {
+            $systemParts[] = 'CÁC TRƯỜNG MỚI SUY ĐOÁN TỪ ẢNH CẦN XÁC NHẬN LẠI VỚI KHÁCH: ' . implode(', ', $unconfirmedInferred);
+        }
 
         if ($personaSection !== null) {
             $systemParts[] = $personaSection;
@@ -359,9 +416,18 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         $aiRunId = method_exists($this->aiGateway, 'lastRun') ? $this->aiGateway->lastRun()?->id : null;
         $parsed = is_array($response->data) ? $response->data : (json_decode($response->text, true) ?: []);
 
+        $rawIntent = (string) ($parsed['intent'] ?? 'provide_info');
+        $intent = in_array($rawIntent, ['provide_info', 'defer_or_opt_out', 'escalate_human'], true)
+            ? $rawIntent
+            : 'provide_info';
+        $inferredSlots = is_array($parsed['inferred_slots'] ?? null)
+            ? array_values(array_filter(array_map('strval', $parsed['inferred_slots'])))
+            : [];
+
         return [
             'extracted_slots' => is_array($parsed['extracted_slots'] ?? null) ? $parsed['extracted_slots'] : [],
-            'intent'          => ($parsed['intent'] ?? 'provide_info') === 'escalate_human' ? 'escalate_human' : 'provide_info',
+            'inferred_slots'  => $inferredSlots,
+            'intent'          => $intent,
             'reply_text'      => trim((string) ($parsed['reply_text'] ?? '')),
             'ai_run_id'       => $aiRunId,
         ];

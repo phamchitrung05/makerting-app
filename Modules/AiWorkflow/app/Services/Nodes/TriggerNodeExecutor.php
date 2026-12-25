@@ -29,14 +29,36 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
 
     public function defaultData(): array
     {
-        return ['trigger_type' => 'inbox_message'];
+        return [
+            'trigger_type'           => 'inbox_message',
+            'entry_mode'             => 'always',
+            'buying_keywords'        => [],
+            'allow_attachment_entry' => true,
+            'ai_entry_fallback'      => false,
+            'entry_instruction'      => '',
+        ];
     }
 
     public function configSchema(): array
     {
         return [
             ['key' => 'trigger_type', 'type' => 'select', 'label' => 'Nguồn kích hoạt', 'required' => true],
+            ['key' => 'entry_mode', 'type' => 'select', 'label' => 'Cổng lọc đầu vào', 'options' => ['always', 'buying_signal']],
+            ['key' => 'buying_keywords', 'type' => 'tags', 'label' => 'Từ khóa tín hiệu mở quy trình'],
+            ['key' => 'allow_attachment_entry', 'type' => 'boolean', 'label' => 'Khách gửi ảnh mẫu tự vào quy trình'],
+            ['key' => 'ai_entry_fallback', 'type' => 'boolean', 'label' => 'Dùng AI phân loại nhẹ cho câu dài mơ hồ'],
+            ['key' => 'entry_instruction', 'type' => 'textarea', 'label' => 'Hướng dẫn lọc tín hiệu bổ sung'],
         ];
+    }
+
+    public function validateData(array $data, bool $strict): array
+    {
+        $entryMode = strtolower(trim((string) ($data['entry_mode'] ?? 'always')));
+        if ($entryMode !== '' && ! in_array($entryMode, ['always', 'buying_signal'], true)) {
+            return [['code' => 'invalid_entry_mode', 'message' => "Chế độ cổng vào `{$entryMode}` không hợp lệ (chỉ nhận `always` hoặc `buying_signal`)."]];
+        }
+
+        return [];
     }
 
     public function execute(
@@ -78,15 +100,21 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
             }
         }
 
-        $storablePayload = array_diff_key($input->payload, array_flip(['conversation_context', 'conversation_history_compact']));
+        $storablePayload = array_diff_key($input->payload, array_flip([
+            'conversation_context',
+            'conversation_history_compact',
+            'expected_debounce_token',
+            'double_check_after_llm',
+            'initiated_manual_draft',
+            'bypass_entry_guard',
+            'has_customer_attachments',
+        ]));
         if ($storablePayload !== []) {
             $patch['trigger_payload'] = $storablePayload;
         }
 
-        if (! isset($state['slots']) || ! is_array($state['slots'])) {
-            $patch['slots'] = is_array($input->payload['initial_slots'] ?? null)
-                ? $input->payload['initial_slots']
-                : [];
+        if (is_array($input->payload['initial_slots'] ?? null) && $input->payload['initial_slots'] !== []) {
+            $patch['slots'] = $input->payload['initial_slots'];
         }
 
         return WorkflowStepResultDto::succeeded(

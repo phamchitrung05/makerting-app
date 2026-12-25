@@ -3,6 +3,7 @@
 namespace Modules\AiWorkflow\Services\Nodes;
 
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
+use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
@@ -31,12 +32,16 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
 {
     private readonly ChannelPersonaPromptResolver $personaResolver;
 
+    private readonly WorkflowRunStateManager $stateManager;
+
     public function __construct(
         private readonly WorkflowStateInterpolator $interpolator,
         private readonly CoreAiGatewayContract $aiGateway,
         ?ChannelPersonaPromptResolver $personaResolver = null,
+        ?WorkflowRunStateManager $stateManager = null,
     ) {
         $this->personaResolver = $personaResolver ?? new ChannelPersonaPromptResolver();
+        $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
     }
 
     public function type(): string
@@ -100,6 +105,23 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
             && ($originNode['data']['mode'] ?? '') === 'approval')
             ? WorkflowStepResultDto::PAUSE_WAITING_APPROVAL
             : WorkflowStepResultDto::PAUSE_WAITING_INPUT;
+
+        // Task 3: Tôn trọng tuyệt đối cờ `followup_opted_out` (khách đã xin suy nghĩ / yêu cầu ngừng nhắc).
+        if ($this->stateManager->isFollowupOptedOut($state)) {
+            return WorkflowStepResultDto::paused(
+                pauseStatus: $reparkStatus,
+                missingSlots: $missingSlots,
+                output: [
+                    'action'             => 'skipped_followup_opted_out',
+                    'followup_opted_out' => true,
+                    'reminder_count'     => $currentReminders,
+                    'parked_back_at'     => $originNodeId,
+                ],
+                timeoutSeconds: null,
+                parkAtNodeId: $originNodeId,
+                reminderCount: $currentReminders,
+            );
+        }
 
         // Đã nhắc đủ số lần tối đa -> chuyển sang cổng `max_reached` (nếu có nối dây), hoặc dừng nhắc êm và giữ khách ở node gốc.
         if ($currentReminders >= $maxReminders) {

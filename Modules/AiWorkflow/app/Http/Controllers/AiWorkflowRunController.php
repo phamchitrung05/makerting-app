@@ -37,6 +37,8 @@ class AiWorkflowRunController extends Controller
             'status'           => $request->query('status'),
             'correlation_type' => $request->query('correlation_type'),
             'is_sandbox'       => $request->query('is_sandbox'),
+            'is_shadow'        => $request->query('is_shadow'),
+            'run_mode'         => $request->query('run_mode'),
         ], $perPage, $page);
 
         return BaseResponse::success([

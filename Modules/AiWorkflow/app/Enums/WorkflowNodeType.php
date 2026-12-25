@@ -114,10 +114,10 @@ enum WorkflowNodeType: string
         return match ($this) {
             self::Trigger         => ['out'],
             self::AiRouter        => ['fallback'],
-            self::CollectBrief    => ['complete', 'timeout', 'escalate'],
+            self::CollectBrief    => ['complete', 'deferred', 'timeout', 'escalate'],
             self::ToolAction      => ['success', 'error'],
             self::Condition       => ['true', 'false'],
-            self::AgentStep       => ['next', 'waiting', 'timeout', 'escalate'],
+            self::AgentStep       => ['next', 'slot_changed', 'waiting', 'timeout', 'escalate'],
             self::FollowupWait    => ['reminded', 'max_reached'],
             self::HandoffEscalate => ['approved', 'rejected'],
         };

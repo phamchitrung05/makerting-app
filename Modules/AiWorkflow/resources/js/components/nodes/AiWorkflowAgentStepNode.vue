@@ -44,6 +44,12 @@ const agentDisplay = computed(() => {
 })
 
 const skillCount = computed(() => (Array.isArray(props.data?.skill_codes) ? props.data.skill_codes.length : 0))
+
+const watchedSlotsCount = computed(() => (
+  Array.isArray(props.data?.watched_slots) ? props.data.watched_slots.filter(Boolean).length : 0
+))
+
+const hasConfirmationContext = computed(() => Boolean(String(props.data?.confirmation_context || '').trim()))
 </script>
 
 <template>
@@ -91,6 +97,24 @@ const skillCount = computed(() => (Array.isArray(props.data?.skill_codes) ? prop
         variant="tonal"
       >
         Chờ khách đáp
+      </VChip>
+
+      <VChip
+        v-if="!isBackground && props.data?.wait_for_reply && watchedSlotsCount > 0"
+        size="x-small"
+        color="info"
+        variant="tonal"
+      >
+        Bắt đổi ý ({{ watchedSlotsCount }})
+      </VChip>
+
+      <VChip
+        v-if="!isBackground && props.data?.wait_for_reply && hasConfirmationContext"
+        size="x-small"
+        color="secondary"
+        variant="tonal"
+      >
+        Khóa "Ok"
       </VChip>
     </div>
   </AiWorkflowBaseNodeCard>

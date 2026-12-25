@@ -181,6 +181,10 @@ class AiWorkflowRunQueryEntity implements QueryableEntityContract
             $query->where('is_sandbox', false);
         }
 
+        if (! $this->toBool($request->filter('include_shadow', false))) {
+            $query->where('is_shadow', false);
+        }
+
         if (($wfId = (int) $request->filter('workflow_id', 0)) > 0) {
             $query->where('workflow_id', $wfId);
         }

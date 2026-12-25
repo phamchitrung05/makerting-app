@@ -17,6 +17,8 @@ const props = defineProps({
   skills: { type: Array, default: () => [] },
   tools: { type: Array, default: () => [] },
   variableHints: { type: Array, default: () => [] },
+  availableSlots: { type: Array, default: () => [] },
+  availableStateKeys: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['patch'])
@@ -49,6 +51,21 @@ const selectedAgent = computed(() => {
 
 const selectedSkillCodes = computed(() => (Array.isArray(props.data?.skill_codes) ? props.data.skill_codes : []))
 const selectedToolKeys = computed(() => (Array.isArray(props.data?.tool_keys) ? props.data.tool_keys : []))
+const watchedSlots = computed(() => (Array.isArray(props.data?.watched_slots) ? props.data.watched_slots : []))
+const invalidateStateKeys = computed(() => (Array.isArray(props.data?.invalidate_state_keys) ? props.data.invalidate_state_keys : []))
+const responseRoutes = computed(() => (Array.isArray(props.data?.response_routes) ? props.data.response_routes : []))
+
+const slotSuggestions = computed(() => {
+  const keys = props.availableSlots.map(s => (typeof s === 'string' ? s : s?.key)).filter(Boolean)
+
+  return [...new Set([...keys, ...watchedSlots.value])]
+})
+
+const stateKeySuggestions = computed(() => {
+  const keys = props.availableStateKeys.filter(Boolean)
+
+  return [...new Set([...keys, ...invalidateStateKeys.value])]
+})
 
 const selectedSkillsWithReadiness = computed(() => {
   return selectedSkillCodes.value.map(code => {
@@ -116,6 +133,45 @@ function insertTokenIntoPrompt(token) {
   const sep = current && !current.endsWith(' ') ? ' ' : ''
 
   updateField('prompt_template', `${current}${sep}${token}`)
+}
+
+function addResponseRoute() {
+  const idx = responseRoutes.value.length + 1
+
+  const next = [
+    ...responseRoutes.value.map(r => ({ ...r })),
+    { key: `route_${idx}`, label: `Phản hồi ${idx}`, keywords: [], stay_on_node: false },
+  ]
+
+  updateField('response_routes', next)
+}
+
+function updateResponseRoute(idx, field, val) {
+  const next = responseRoutes.value.map((r, i) => {
+    if (i !== idx)
+      return { ...r }
+
+    if (field === 'key')
+      return { ...r, key: slugifyWorkflowCode(val) }
+
+    if (field === 'keywords') {
+      return {
+        ...r,
+        keywords: String(val || '')
+          .split(/[,;\n]+/)
+          .map(s => s.trim())
+          .filter(Boolean),
+      }
+    }
+
+    return { ...r, [field]: val }
+  })
+
+  updateField('response_routes', next)
+}
+
+function removeResponseRoute(idx) {
+  updateField('response_routes', responseRoutes.value.filter((_, i) => i !== idx))
 }
 </script>
 
@@ -281,6 +337,16 @@ function insertTokenIntoPrompt(token) {
 
     <VSwitch
       v-if="!isBackgroundMode"
+      :model-value="props.data?.consume_pending_attachments !== false"
+      label="Tự đính kèm ảnh/file từ chuyên gia hậu trường"
+      color="info"
+      density="compact"
+      hide-details
+      @update:model-value="val => updateField('consume_pending_attachments', Boolean(val))"
+    />
+
+    <VSwitch
+      v-if="!isBackgroundMode"
       :model-value="Boolean(props.data?.wait_for_reply)"
       label="Dừng chờ khách phản hồi tại chặng này"
       color="warning"
@@ -289,14 +355,121 @@ function insertTokenIntoPrompt(token) {
       @update:model-value="val => updateField('wait_for_reply', Boolean(val))"
     />
 
-    <AppTextField
+    <div
       v-if="!isBackgroundMode && props.data?.wait_for_reply"
-      :model-value="Math.max(1, Math.round(Number(props.data?.timeout_seconds ?? 7200) / 60))"
-      type="number"
-      min="1"
-      label="Hẹn giờ chờ phản hồi (phút)"
-      density="compact"
-      @update:model-value="val => updateField('timeout_seconds', Math.max(60, Number(val || 120) * 60))"
-    />
+      class="pa-3 border rounded-lg d-flex flex-column gap-3"
+    >
+      <AppTextField
+        :model-value="Math.max(1, Math.round(Number(props.data?.timeout_seconds ?? 7200) / 60))"
+        type="number"
+        min="1"
+        label="Hẹn giờ chờ phản hồi (phút)"
+        density="compact"
+        @update:model-value="val => updateField('timeout_seconds', Math.max(60, Number(val || 120) * 60))"
+      />
+
+      <AppTextField
+        :model-value="props.data?.confirmation_context || ''"
+        label="Ngữ cảnh chờ khách xác nhận (khóa chữ 'Ok')"
+        placeholder="VD: Xác nhận duyệt mẫu thiết kế / Xác nhận báo giá & đặt đơn"
+        density="compact"
+        @update:model-value="val => updateField('confirmation_context', val)"
+      />
+
+      <AppCombobox
+        :model-value="watchedSlots"
+        label="Thông số theo dõi đổi ý (rẽ cổng slot_changed)"
+        placeholder="Chọn hoặc gõ tên slot (size, qty...)"
+        :items="slotSuggestions"
+        multiple
+        chips
+        closable-chips
+        density="compact"
+        @update:model-value="val => updateField('watched_slots', Array.isArray(val) ? val : [])"
+      />
+
+      <AppCombobox
+        :model-value="invalidateStateKeys"
+        label="Biến kết quả cần hủy khi khách đổi thông số"
+        placeholder="VD: tem_match, design_proposal..."
+        :items="stateKeySuggestions"
+        multiple
+        chips
+        closable-chips
+        density="compact"
+        @update:model-value="val => updateField('invalidate_state_keys', Array.isArray(val) ? val : [])"
+      />
+
+      <VDivider />
+
+      <div class="d-flex align-center justify-space-between">
+        <span class="text-caption font-weight-semibold text-high-emphasis">
+          Nhánh rẽ khi khách phản hồi ({{ responseRoutes.length }})
+        </span>
+        <VBtn
+          size="x-small"
+          color="primary"
+          variant="tonal"
+          prepend-icon="tabler-plus"
+          @click="addResponseRoute"
+        >
+          Thêm nhánh
+        </VBtn>
+      </div>
+
+      <div
+        v-for="(route, idx) in responseRoutes"
+        :key="idx"
+        class="pa-2 border rounded d-flex flex-column gap-2"
+      >
+        <div class="d-flex align-center justify-space-between">
+          <code class="text-caption text-primary">{{ route.key || '...' }}</code>
+          <VBtn
+            icon="tabler-trash"
+            size="x-small"
+            variant="text"
+            color="error"
+            @click="removeResponseRoute(idx)"
+          />
+        </div>
+
+        <VRow dense>
+          <VCol cols="6">
+            <AppTextField
+              :model-value="route.key"
+              label="Mã cổng (key)"
+              density="compact"
+              @update:model-value="val => updateResponseRoute(idx, 'key', val)"
+            />
+          </VCol>
+          <VCol cols="6">
+            <AppTextField
+              :model-value="route.label"
+              label="Nhãn hiển thị"
+              density="compact"
+              @update:model-value="val => updateResponseRoute(idx, 'label', val)"
+            />
+          </VCol>
+          <VCol cols="12">
+            <AppTextField
+              :model-value="Array.isArray(route.keywords) ? route.keywords.join(', ') : ''"
+              label="Từ khóa khớp nhanh (0 token)"
+              placeholder="ok, chốt, duyệt mẫu"
+              density="compact"
+              @update:model-value="val => updateResponseRoute(idx, 'keywords', val)"
+            />
+          </VCol>
+        </VRow>
+
+        <VSwitch
+          :model-value="Boolean(route.stay_on_node)"
+          label="Giữ khách ở lại chặng này sau khi đáp (hỏi phụ)"
+          color="secondary"
+          density="compact"
+          hide-details
+          @update:model-value="val => updateResponseRoute(idx, 'stay_on_node', Boolean(val))"
+        />
+      </div>
+    </div>
   </div>
 </template>

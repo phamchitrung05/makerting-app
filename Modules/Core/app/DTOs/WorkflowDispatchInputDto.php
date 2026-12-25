@@ -37,6 +37,7 @@ readonly class WorkflowDispatchInputDto
         public ?string $messageText = null,
         public array $payload = [],
         public bool $isSandbox = false,
+        public bool $isShadow = false,
     ) {}
 
     /**
@@ -54,6 +55,7 @@ readonly class WorkflowDispatchInputDto
             messageText: array_key_exists('message_text', $data) && $data['message_text'] !== null ? (string) $data['message_text'] : null,
             payload: is_array($data['payload'] ?? null) ? $data['payload'] : [],
             isSandbox: (bool) ($data['is_sandbox'] ?? false),
+            isShadow: (bool) ($data['is_shadow'] ?? false),
         );
     }
 
@@ -72,6 +74,7 @@ readonly class WorkflowDispatchInputDto
             'message_text'     => $this->messageText,
             'payload'          => $this->payload,
             'is_sandbox'       => $this->isSandbox,
+            'is_shadow'        => $this->isShadow,
         ];
     }
 }

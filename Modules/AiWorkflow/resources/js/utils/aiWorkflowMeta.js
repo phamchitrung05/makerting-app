@@ -251,6 +251,7 @@ export const AI_WORKFLOW_PALETTE_GROUPS = [
 export const AI_WORKFLOW_HANDLE_META = {
   out: { label: 'Tiếp theo', color: 'primary' },
   complete: { label: 'Đủ thông tin', color: 'success' },
+  deferred: { label: 'Tạm hoãn / Ngừng nhắc', color: 'secondary' },
   timeout: { label: 'Quá giờ (Timeout)', color: 'warning' },
   escalate: { label: 'Gặp nhân viên', color: 'error' },
   success: { label: 'Thành công', color: 'success' },
@@ -258,6 +259,7 @@ export const AI_WORKFLOW_HANDLE_META = {
   true: { label: 'Đúng (True)', color: 'success' },
   false: { label: 'Sai (False)', color: 'error' },
   next: { label: 'Hoàn tất chặng', color: 'success' },
+  slot_changed: { label: 'Đổi thông số', color: 'info' },
   waiting: { label: 'Đang chờ khách', color: 'warning' },
   reminded: { label: 'Đã nhắc khách', color: 'info' },
   max_reached: { label: 'Hết lượt nhắc', color: 'error' },
@@ -367,6 +369,7 @@ export function getNodeOutputHandles(node) {
   if (type === 'collect_brief') {
     return [
       getWorkflowHandleMeta('complete'),
+      getWorkflowHandleMeta('deferred'),
       getWorkflowHandleMeta('timeout'),
       getWorkflowHandleMeta('escalate'),
     ]
@@ -412,7 +415,7 @@ export function getNodeOutputHandles(node) {
 
     const base = [getWorkflowHandleMeta('next'), ...dynamicRoutes]
     if (data.wait_for_reply)
-      return [...base, getWorkflowHandleMeta('timeout'), getWorkflowHandleMeta('escalate')]
+      return [...base, getWorkflowHandleMeta('slot_changed'), getWorkflowHandleMeta('timeout'), getWorkflowHandleMeta('escalate')]
 
     return [...base, getWorkflowHandleMeta('escalate')]
   }
@@ -451,6 +454,11 @@ export function createDefaultWorkflowNode(type, position = { x: 240, y: 180 }, i
     trigger: {
       label: 'Điểm bắt đầu quy trình',
       trigger_type: 'inbox_message',
+      entry_mode: 'always',
+      buying_keywords: [],
+      allow_attachment_entry: true,
+      ai_entry_fallback: false,
+      entry_instruction: '',
     },
     ai_router: {
       label: 'Phân loại ý định khách',
@@ -470,7 +478,7 @@ export function createDefaultWorkflowNode(type, position = { x: 240, y: 180 }, i
       answer_side_questions: true,
       instruction: 'Hỏi khách nhẹ nhàng, tự nhiên để lấy đủ các thông tin còn thiếu.',
       slots: [
-        { key: 'qty', label: 'Số lượng cần đặt', type: 'number', required: true, hint: 'Số lượng sản phẩm dự kiến' },
+        { key: 'qty', label: 'Số lượng cần đặt', type: 'number', required: true, min_value: 1, enum: [], require_explicit_confirm: false, hint: 'Số lượng sản phẩm dự kiến' },
       ],
     },
     tool_action: {
@@ -478,6 +486,8 @@ export function createDefaultWorkflowNode(type, position = { x: 240, y: 180 }, i
       tool_key: 'studio.query_data',
       output_key: 'lookup_result',
       extract_first_item: true,
+      idempotency_mode: 'none',
+      queue_attachments_for_channel: false,
       arguments: {
         entity: 'product',
         keyword: '{{ message }}',
@@ -495,11 +505,16 @@ export function createDefaultWorkflowNode(type, position = { x: 240, y: 180 }, i
       agent_code: '',
       fallback_agent_code: 'omni_inbox.sales_consultant',
       collaboration_mode: 'reply_customer',
+      consume_pending_attachments: true,
       output_key: 'last_agent',
       skill_codes: [],
       tool_keys: [],
       prompt_template: '{{ message }}',
       wait_for_reply: false,
+      confirmation_context: '',
+      watched_slots: [],
+      invalidate_state_keys: [],
+      response_routes: [],
       timeout_seconds: 7200,
     },
     followup_wait: {

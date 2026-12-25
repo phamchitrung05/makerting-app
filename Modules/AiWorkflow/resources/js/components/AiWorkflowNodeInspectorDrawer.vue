@@ -100,6 +100,26 @@ const conditionOperators = [
   { title: 'Chứa từ khóa (str_contains)', value: 'str_contains' },
 ]
 
+const triggerEntryModeOptions = [
+  { title: 'Mọi tin nhắn mới (always)', value: 'always' },
+  { title: 'Chỉ khi có tín hiệu mua / đặt hàng (buying_signal)', value: 'buying_signal' },
+]
+
+const toolIdempotencyOptions = [
+  { title: 'Không khóa (chạy mỗi lượt)', value: 'none' },
+  { title: '1 lần trong toàn phiên chạy (per_run)', value: 'per_run' },
+  { title: '1 lần theo phiên bản Brief (per_brief_version)', value: 'per_brief_version' },
+]
+
+function updateTriggerBuyingKeywords(rawText) {
+  const list = String(rawText || '')
+    .split(/[,;\n]+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+
+  patchNodeData({ buying_keywords: list })
+}
+
 // Arguments editor cho Tool Action Node
 const argRows = ref([])
 
@@ -360,6 +380,64 @@ function patchWorkflowSettings(nextSettings) {
             density="compact"
             @update:model-value="val => canvasStore.updateWorkflowMeta({ trigger_type: val })"
           />
+
+          <template v-if="(activeNode.data?.trigger_type || 'inbox_message') === 'inbox_message'">
+            <AppSelect
+              :model-value="activeNode.data?.entry_mode || 'always'"
+              label="Cổng lọc tín hiệu đầu vào (Entry Guard)"
+              :items="triggerEntryModeOptions"
+              item-title="title"
+              item-value="value"
+              density="compact"
+              hint="Chọn Tín hiệu mua để câu chào xã giao ('Alo em') được Agent kênh tự trả lời tự do, chưa ép mở quy trình."
+              persistent-hint
+              @update:model-value="val => patchNodeData({ entry_mode: val || 'always' })"
+            />
+
+            <div
+              v-if="activeNode.data?.entry_mode === 'buying_signal'"
+              class="pa-3 border rounded-lg d-flex flex-column gap-3"
+            >
+              <AppTextField
+                :model-value="Array.isArray(activeNode.data?.buying_keywords) ? activeNode.data.buying_keywords.join(', ') : ''"
+                label="Từ khóa tín hiệu mở quy trình (tùy chọn)"
+                placeholder="báo giá, in tem, decal, ly nhựa, thiết kế..."
+                hint="Để trống = tự dùng bộ từ khóa bán hàng/in ấn mặc định (0 token)."
+                persistent-hint
+                density="compact"
+                @update:model-value="updateTriggerBuyingKeywords"
+              />
+
+              <VSwitch
+                :model-value="activeNode.data?.allow_attachment_entry !== false"
+                label="Khách gửi ảnh mẫu tự động mở quy trình (0 token)"
+                color="info"
+                density="compact"
+                hide-details
+                @update:model-value="val => patchNodeData({ allow_attachment_entry: Boolean(val) })"
+              />
+
+              <VSwitch
+                :model-value="Boolean(activeNode.data?.ai_entry_fallback)"
+                label="Dùng AI phân loại nhẹ cho câu dài mơ hồ"
+                color="primary"
+                density="compact"
+                hide-details
+                @update:model-value="val => patchNodeData({ ai_entry_fallback: Boolean(val) })"
+              />
+
+              <AppTextarea
+                v-if="activeNode.data?.ai_entry_fallback"
+                :model-value="activeNode.data?.entry_instruction || ''"
+                label="Hướng dẫn lọc tín hiệu bổ sung cho AI"
+                rows="2"
+                auto-grow
+                density="compact"
+                @update:model-value="val => patchNodeData({ entry_instruction: val })"
+              />
+            </div>
+          </template>
+
           <p class="text-caption text-medium-emphasis mb-0">
             Node Trigger tự nạp tin nhắn khách hàng vào <code>message</code>, thông tin liên hệ vào <code>contact</code> và khởi tạo bộ nhớ <code>slots</code>.
           </p>
@@ -476,6 +554,27 @@ function patchWorkflowSettings(nextSettings) {
             density="compact"
             hide-details
             @update:model-value="val => patchNodeData({ extract_first_item: Boolean(val) })"
+          />
+
+          <AppSelect
+            :model-value="activeNode.data?.idempotency_mode || 'none'"
+            label="Chống chạy trùng ghi dữ liệu (Idempotency)"
+            :items="toolIdempotencyOptions"
+            item-title="title"
+            item-value="value"
+            density="compact"
+            hint="Khuyên chọn 'per_brief_version' cho Tool tạo đơn nháp để chống tạo đúp đơn hàng."
+            persistent-hint
+            @update:model-value="val => patchNodeData({ idempotency_mode: val || 'none' })"
+          />
+
+          <VSwitch
+            :model-value="Boolean(activeNode.data?.queue_attachments_for_channel)"
+            label="Đẩy ảnh/file sinh ra vào khay bàn giao cho Agent kênh"
+            color="primary"
+            density="compact"
+            hide-details
+            @update:model-value="val => patchNodeData({ queue_attachments_for_channel: Boolean(val) })"
           />
 
           <div class="d-flex align-center justify-space-between">
@@ -620,6 +719,8 @@ function patchWorkflowSettings(nextSettings) {
           :skills="store.catalog.skills"
           :tools="store.catalog.tools"
           :variable-hints="variableHintTokens"
+          :available-slots="canvasStore.declaredSlots"
+          :available-state-keys="canvasStore.declaredStateKeys"
           @patch="patchNodeData"
         />
 

@@ -35,6 +35,11 @@ defineProps({
 
 const emit = defineEmits(['updateField'])
 
+const workflowModeItems = [
+  { title: 'Chạy thực tế (Live — Workflow trực tiếp xử lý & trả lời)', value: 'live' },
+  { title: 'Chạy ngầm đối chiếu (Shadow — Agent tự do trả lời thật, Workflow ghi log đối chiếu)', value: 'shadow' },
+]
+
 /**
  * CHỨC NĂNG: Phát cập nhật 1 trường cấu hình AI lên `ChannelConnectDialog`.
  * INPUT: key (string), value (any). OUTPUT: void.
@@ -80,6 +85,26 @@ function updateField(key, value) {
         persistent-hint
         :error-messages="formErrors['settings_json.ai_workflow_id']"
         @update:model-value="val => !form.is_executive_channel && updateField('ai_workflow_id', val)"
+      />
+    </VCol>
+
+    <VCol
+      v-if="!form.is_executive_channel && form.ai_workflow_id"
+      cols="12"
+    >
+      <AppSelect
+        :model-value="form.ai_workflow_mode || 'live'"
+        label="Chế độ chạy AI Workflow"
+        :items="workflowModeItems"
+        item-title="title"
+        item-value="value"
+        prepend-inner-icon="tabler-eye-check"
+        :hint="form.ai_workflow_mode === 'shadow'
+          ? 'Chế độ Shadow an toàn 100%: KHÔNG gửi tin ra Zalo, KHÔNG tạo đơn thật — chỉ ghi trace vào màn Phiên chạy Workflow để bạn đối chiếu.'
+          : 'Chế độ Live: Workflow trực tiếp điều phối lượt tư vấn trên kênh này.'"
+        persistent-hint
+        :error-messages="formErrors['settings_json.ai_workflow_mode']"
+        @update:model-value="val => updateField('ai_workflow_mode', val || 'live')"
       />
     </VCol>
 

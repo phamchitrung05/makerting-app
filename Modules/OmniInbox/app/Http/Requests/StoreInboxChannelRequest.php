@@ -84,6 +84,7 @@ class StoreInboxChannelRequest extends FormRequest
                 'min:1',
                 static fn (string $attribute, mixed $value, \Closure $fail) => app(OmniInboxConfigService::class)->validateChannelWorkflowId($value, $fail),
             ],
+            'settings_json.ai_workflow_mode'          => ['nullable', 'string', Rule::in(['live', 'shadow'])],
             'settings_json.is_executive_channel'      => ['nullable', 'boolean'],
             'settings_json.executive_admin_user_id'   => ['nullable', 'integer', 'exists:users,id'],
             'settings_json.owner_zalo_uids'           => ['nullable', 'array'],

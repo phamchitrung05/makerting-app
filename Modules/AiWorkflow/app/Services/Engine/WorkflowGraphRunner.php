@@ -33,12 +33,17 @@ use Throwable;
  */
 class WorkflowGraphRunner
 {
+    private readonly WorkflowRunStateManager $stateManager;
+
     public function __construct(
         private readonly WorkflowNodeRegistryContract $nodeRegistry,
         private readonly WorkflowChannelResponderRegistry $responderRegistry,
         private readonly WorkflowGraphNavigator $navigator,
         private readonly QuietHoursCalculator $quietHours,
-    ) {}
+        ?WorkflowRunStateManager $stateManager = null,
+    ) {
+        $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
+    }
 
     /**
      * Chạy một lượt tiến triển (`tick`) trên `$run` cho đến khi kết thúc nhánh hoặc gặp Node tạm dừng.
@@ -58,7 +63,7 @@ class WorkflowGraphRunner
             return $this->failRun($run, $workflow, 'Sơ đồ quy trình trống hoặc không có node hợp lệ.', []);
         }
 
-        $state = is_array($run->state_json) ? $run->state_json : [];
+        $state = $this->stateManager->normalize(is_array($run->state_json) ? $run->state_json : []);
         if ($input->messageText !== null && $input->messageText !== '') {
             $state['last_message'] = $input->messageText;
         }
@@ -135,8 +140,8 @@ class WorkflowGraphRunner
             $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
             $isResumingFirstStep = false;
 
-            $state = $this->mergeState($state, $result->statePatch);
-            $this->collectAndDispatchReply($run, $input, $result, $settings, $replies);
+            $state = $this->stateManager->mergePatch($state, $result->statePatch);
+            $replySkipReason = $this->collectAndDispatchReply($run, $input, $result, $settings, $replies);
 
             $nextNodeId = null;
             $takenHandle = null;
@@ -178,9 +183,8 @@ class WorkflowGraphRunner
                 $timeoutHandle = $result->timeoutHandle ?? 'timeout';
 
                 $timeoutAt = null;
-                if ($result->timeoutSeconds !== null && $result->timeoutSeconds > 0 && in_array($timeoutHandle, $anchorHandles, true)) {
-                    $quietCfg = $this->resolveQuietHoursConfig($settings);
-                    $timeoutAt = $this->quietHours->scheduleAfterDelay(now(), $result->timeoutSeconds, $quietCfg);
+                if (! $input->isShadow && $replySkipReason !== 'human_intervened_after_llm' && ! $this->stateManager->isFollowupOptedOut($state) && $result->timeoutSeconds !== null && $result->timeoutSeconds > 0 && in_array($timeoutHandle, $anchorHandles, true)) {
+                    $timeoutAt = $this->quietHours->scheduleAfterDelay(now(), $result->timeoutSeconds, $this->resolveQuietHoursConfig($settings));
                 }
 
                 $run->update([
@@ -201,7 +205,7 @@ class WorkflowGraphRunner
                 $reason = (string) ($state['escalate_reason'] ?? 'Chuyển nhân viên từ Workflow.');
                 unset($state['_terminal_status']);
 
-                if (! $input->isSandbox && $input->correlationId !== null) {
+                if (! $input->isSandbox && ! $input->isShadow && $input->correlationId !== null) {
                     $this->responderRegistry->get($input->correlationType)?->escalate($input->correlationId, $reason, [
                         'workflow_id' => $run->workflow_id,
                         'run_id'      => $run->id,
@@ -251,26 +255,11 @@ class WorkflowGraphRunner
     }
 
     /**
-     * @param  array<string, mixed>  $state
-     * @param  array<string, mixed>  $patch
-     * @return array<string, mixed>
-     */
-    private function mergeState(array $state, array $patch): array
-    {
-        foreach ($patch as $key => $value) {
-            if ($key === 'slots' && is_array($value) && is_array($state['slots'] ?? null)) {
-                $state['slots'] = array_merge($state['slots'], $value);
-            } else {
-                $state[$key] = $value;
-            }
-        }
-
-        return $state;
-    }
-
-    /**
+     * CHỨC NĂNG: Thu thập phản hồi từ bước node và đẩy sang Channel Responder (kèm metadata chốt an toàn).
+     *
      * @param  array<string, mixed>  $settings
      * @param  list<array<string, mixed>>  $replies
+     * @return ?string Lý do bị chặn gửi (`debounce_superseded_after_llm` | `human_intervened_after_llm` | ...), hoặc `null`.
      */
     private function collectAndDispatchReply(
         AiWorkflowRun $run,
@@ -278,11 +267,11 @@ class WorkflowGraphRunner
         WorkflowStepResultDto $result,
         array $settings,
         array &$replies,
-    ): void {
+    ): ?string {
         $hasText = $result->replyText !== null && trim($result->replyText) !== '';
         $hasAttachments = $result->attachments !== [];
         if (! $hasText && ! $hasAttachments) {
-            return;
+            return null;
         }
 
         $text = $hasText ? trim((string) $result->replyText) : '';
@@ -292,38 +281,54 @@ class WorkflowGraphRunner
             || $effectiveDelivery === 'draft'
             || $result->pauseStatus === WorkflowStepResultDto::PAUSE_WAITING_APPROVAL;
 
-        $replies[] = [
-            'text'        => $text,
-            'attachments' => $result->attachments,
-            'mode'        => $isDraft ? 'draft' : 'sent',
-        ];
-
-        if ($input->isSandbox || $input->correlationId === null) {
-            return;
-        }
-
-        $responder = $this->responderRegistry->get($input->correlationType);
+        $responder = (! $input->isSandbox && ! $input->isShadow && $input->correlationId !== null)
+            ? $this->responderRegistry->get($input->correlationType)
+            : null;
         if ($responder === null) {
-            return;
+            $replies[] = ['text' => $text, 'attachments' => $result->attachments, 'mode' => $input->isShadow ? 'shadow' : ($isDraft ? 'draft' : 'sent')];
+
+            return null;
         }
 
         $meta = array_filter([
-            'workflow_id'         => (int) $run->workflow_id,
-            'run_id'              => (int) $run->id,
-            'writing_profile_id'  => $input->payload['writing_profile_id'] ?? null,
-            'visual_style_id'     => $input->payload['visual_style_id'] ?? null,
-            'reply_window_open'   => $input->payload['reply_window_open'] ?? null,
-            'reply_window_reason' => $input->payload['reply_window_reason'] ?? null,
-            'ai_execution_id'     => $result->aiExecutionId,
-            'pause_status'        => $result->pauseStatus,
-            'is_timeout_followup' => $input->triggerType === 'timeout',
+            'workflow_id'             => (int) $run->workflow_id,
+            'run_id'                  => (int) $run->id,
+            'writing_profile_id'      => $input->payload['writing_profile_id'] ?? null,
+            'visual_style_id'         => $input->payload['visual_style_id'] ?? null,
+            'reply_window_open'       => $input->payload['reply_window_open'] ?? null,
+            'reply_window_reason'     => $input->payload['reply_window_reason'] ?? null,
+            'ai_execution_id'         => $result->aiExecutionId,
+            'pause_status'            => $result->pauseStatus,
+            'is_timeout_followup'     => $input->triggerType === 'timeout',
+            'force_draft'             => $isDraft,
+            'expected_debounce_token' => $input->payload['expected_debounce_token'] ?? null,
+            'double_check_after_llm'  => $input->payload['double_check_after_llm'] ?? null,
+            'initiated_manual_draft'  => $input->payload['initiated_manual_draft'] ?? null,
         ], static fn (mixed $v): bool => $v !== null);
 
-        if ($isDraft) {
-            $responder->saveDraftForApproval($input->correlationId, $text, $result->attachments, $meta);
-        } else {
-            $responder->sendReply($input->correlationId, $text, $result->attachments, $meta);
-        }
+        $dispatchRes = $isDraft
+            ? $responder->saveDraftForApproval($input->correlationId, $text, $result->attachments, $meta)
+            : $responder->sendReply($input->correlationId, $text, $result->attachments, $meta);
+
+        $dispatchStatus = is_array($dispatchRes) ? (string) ($dispatchRes['status'] ?? '') : '';
+        $actualMode = match ($dispatchStatus) {
+            'auto_sent'   => 'sent',
+            'draft_saved' => 'draft',
+            'skipped'     => 'skipped',
+            default       => $isDraft ? 'draft' : 'sent',
+        };
+        $skipReason = $actualMode === 'skipped'
+            ? (is_array($dispatchRes) && isset($dispatchRes['reason']) ? (string) $dispatchRes['reason'] : 'responder_skipped')
+            : null;
+
+        $replies[] = array_filter([
+            'text'        => $text,
+            'attachments' => $result->attachments,
+            'mode'        => $actualMode,
+            'reason'      => $skipReason,
+        ], static fn (mixed $v): bool => $v !== null);
+
+        return $skipReason;
     }
 
     /**
@@ -350,7 +355,7 @@ class WorkflowGraphRunner
             'last_activity_at' => now(),
         ]);
 
-        if (! $run->is_sandbox && app()->bound(TaskTrackerContract::class)) {
+        if (! $run->is_sandbox && ! $run->is_shadow && app()->bound(TaskTrackerContract::class)) {
             try {
                 /** @var TaskTrackerContract $tracker */
                 $tracker = app(TaskTrackerContract::class);

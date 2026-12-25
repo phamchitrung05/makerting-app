@@ -5,6 +5,7 @@ namespace Modules\AiWorkflow\Services\Nodes;
 use Laravel\Ai\Tools\Request as SdkToolRequest;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
+use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
@@ -26,9 +27,20 @@ use Throwable;
  */
 class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
 {
+    public const IDEMPOTENCY_NONE = 'none';
+
+    public const IDEMPOTENCY_PER_RUN = 'per_run';
+
+    public const IDEMPOTENCY_PER_BRIEF_VERSION = 'per_brief_version';
+
+    private readonly WorkflowRunStateManager $stateManager;
+
     public function __construct(
         private readonly WorkflowStateInterpolator $interpolator,
-    ) {}
+        ?WorkflowRunStateManager $stateManager = null,
+    ) {
+        $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
+    }
 
     public function type(): string
     {
@@ -43,10 +55,12 @@ class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
     public function defaultData(): array
     {
         return [
-            'tool_key'           => '',
-            'output_key'         => 'last_tool',
-            'extract_first_item' => false,
-            'arguments'          => [],
+            'tool_key'                      => '',
+            'output_key'                    => 'last_tool',
+            'extract_first_item'            => false,
+            'idempotency_mode'              => self::IDEMPOTENCY_NONE,
+            'queue_attachments_for_channel' => false,
+            'arguments'                     => [],
         ];
     }
 
@@ -55,13 +69,20 @@ class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
         return [
             ['key' => 'tool_key', 'type' => 'tool_picker', 'label' => 'Công cụ hệ thống', 'required' => true],
             ['key' => 'output_key', 'type' => 'text', 'label' => 'Tên biến lưu kết quả', 'required' => true],
+            ['key' => 'idempotency_mode', 'type' => 'select', 'label' => 'Chống chạy trùng (Idempotency)', 'options' => [self::IDEMPOTENCY_NONE, self::IDEMPOTENCY_PER_RUN, self::IDEMPOTENCY_PER_BRIEF_VERSION]],
             ['key' => 'arguments', 'type' => 'key_value', 'label' => 'Tham số đầu vào'],
             ['key' => 'extract_first_item', 'type' => 'boolean', 'label' => 'Tách nhanh phần tử đầu tiên'],
+            ['key' => 'queue_attachments_for_channel', 'type' => 'boolean', 'label' => 'Đẩy ảnh/file vào khay bàn giao cho Agent kênh'],
         ];
     }
 
     public function validateData(array $data, bool $strict): array
     {
+        $idempotencyMode = strtolower(trim((string) ($data['idempotency_mode'] ?? self::IDEMPOTENCY_NONE)));
+        if ($idempotencyMode !== '' && ! in_array($idempotencyMode, [self::IDEMPOTENCY_NONE, self::IDEMPOTENCY_PER_RUN, self::IDEMPOTENCY_PER_BRIEF_VERSION], true)) {
+            return [['code' => 'invalid_idempotency_mode', 'message' => "Chế độ chống chạy trùng `{$idempotencyMode}` không hợp lệ."]];
+        }
+
         if (! $strict) {
             return [];
         }
@@ -123,6 +144,47 @@ class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
         }
 
         $outputKey = trim((string) ($data['output_key'] ?? '')) ?: 'last_tool';
+
+        // Task 6 (Shadow Mode): tuyệt đối chặn thực thi các Tool có khả năng ghi DB / gửi tin ra ngoài.
+        if ($input->isShadow && ! $this->isReadOnlyToolKey($toolKey)) {
+            $shadowResult = ['ok' => true, 'shadow_skipped' => true, 'tool' => $toolKey];
+
+            return WorkflowStepResultDto::succeeded(
+                nextHandle: 'success',
+                statePatch: [$outputKey => $shadowResult],
+                output: [
+                    'tool'                 => $toolKey,
+                    'arguments'            => $resolvedArgs,
+                    'shadow_blocked_write' => true,
+                    'result'               => $shadowResult,
+                ],
+            );
+        }
+
+        $idempotencyMode = strtolower(trim((string) ($data['idempotency_mode'] ?? self::IDEMPOTENCY_NONE)));
+        $idempotencyKey = $this->buildIdempotencyKey($node, $toolKey, $idempotencyMode, $state, $resolvedArgs);
+
+        if ($idempotencyKey !== null && $this->stateManager->hasIdempotencyKey($state, $idempotencyKey)) {
+            $cachedRecord = $this->stateManager->getIdempotencyRecord($state, $idempotencyKey);
+            $cachedResult = is_array($cachedRecord['result'] ?? null) ? $cachedRecord['result'] : ['cached' => true];
+            $cachedPatch = [$outputKey => $cachedResult];
+            if ((bool) ($data['extract_first_item'] ?? false) && is_array($cachedResult['items'] ?? null)) {
+                $cachedPatch[$outputKey . '_first'] = $cachedResult['items'][0] ?? null;
+            }
+
+            return WorkflowStepResultDto::succeeded(
+                nextHandle: 'success',
+                statePatch: $cachedPatch,
+                output: [
+                    'tool'            => $toolKey,
+                    'arguments'       => $resolvedArgs,
+                    'result'          => $cachedResult,
+                    'idempotent_hit'  => true,
+                    'idempotency_key' => $idempotencyKey,
+                ],
+            );
+        }
+
         $execContext = new AgentExecutionContext(
             userId: $effectiveUserId,
             channelGroupId: isset($input->payload['channel_group_id']) ? (int) $input->payload['channel_group_id'] : null,
@@ -145,6 +207,12 @@ class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
             if ((bool) ($data['extract_first_item'] ?? false) && is_array($parsed['items'] ?? null)) {
                 $patch[$outputKey . '_first'] = $parsed['items'][0] ?? null;
             }
+            if ($idempotencyKey !== null) {
+                $patch[WorkflowRunStateManager::PATCH_RECORD_IDEMPOTENCY] = [
+                    'key'    => $idempotencyKey,
+                    'result' => $parsed,
+                ];
+            }
 
             $attachments = [];
             if (is_array($parsed['attachment'] ?? null)) {
@@ -153,13 +221,21 @@ class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
                 $attachments = $parsed['attachments'];
             }
 
+            $queueForChannel = (bool) ($data['queue_attachments_for_channel'] ?? false);
+            if ($attachments !== [] && $queueForChannel) {
+                $patch[WorkflowRunStateManager::PATCH_APPEND_ATTACHMENTS] = $attachments;
+                $attachments = [];
+            }
+
             return WorkflowStepResultDto::succeeded(
                 nextHandle: 'success',
                 statePatch: $patch,
                 output: [
-                    'tool'      => $toolKey,
-                    'arguments' => $resolvedArgs,
-                    'result'    => $parsed,
+                    'tool'            => $toolKey,
+                    'arguments'       => $resolvedArgs,
+                    'result'          => $parsed,
+                    'idempotent_hit'  => false,
+                    'idempotency_key' => $idempotencyKey,
                 ],
                 attachments: $attachments,
             );
@@ -227,5 +303,62 @@ class ToolActionNodeExecutor extends AbstractWorkflowNodeExecutor
         } catch (PermissionDoesNotExist) {
             return false;
         }
+    }
+
+    /**
+     * CHỨC NĂNG: Dựng khóa chống chạy trùng (`idempotency_key`) ổn định theo `per_run` hoặc `per_brief_version`.
+     *
+     * @param  array<string, mixed>  $node
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $resolvedArgs
+     */
+    private function buildIdempotencyKey(
+        array $node,
+        string $toolKey,
+        string $mode,
+        array $state,
+        array $resolvedArgs,
+    ): ?string {
+        if (! in_array($mode, [self::IDEMPOTENCY_PER_RUN, self::IDEMPOTENCY_PER_BRIEF_VERSION], true)) {
+            return null;
+        }
+
+        $scope = $mode === self::IDEMPOTENCY_PER_BRIEF_VERSION
+            ? 'bv' . $this->stateManager->briefVersion($state)
+            : 'run';
+        $sortedArgs = $this->ksortRecursive($resolvedArgs);
+        $argsHash = substr(hash('sha256', (string) json_encode($sortedArgs, JSON_UNESCAPED_UNICODE)), 0, 16);
+        $nodeId = trim((string) ($node['id'] ?? 'tool')) ?: 'tool';
+
+        return "{$nodeId}:{$toolKey}:{$scope}:{$argsHash}";
+    }
+
+    /**
+     * CHỨC NĂNG: Xác định công cụ chỉ đọc (an toàn để chạy đối chiếu trong Shadow Mode).
+     */
+    private function isReadOnlyToolKey(string $toolKey): bool
+    {
+        $clean = strtolower(trim($toolKey));
+        if (in_array($clean, ['studio.query_data', 'studio.search_knowledge', 'studio.executive_summary', 'workflow.inspect_runs'], true)) {
+            return true;
+        }
+
+        return preg_match('/\.(?:query|search|list|get|inspect|lookup|read|summary|check)/', $clean) === 1;
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function ksortRecursive(array $input): array
+    {
+        foreach ($input as $k => $v) {
+            if (is_array($v)) {
+                $input[$k] = $this->ksortRecursive($v);
+            }
+        }
+        ksort($input);
+
+        return $input;
     }
 }

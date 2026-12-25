@@ -128,6 +128,7 @@ const form = reactive({
   human_pause_minutes: 30,
   ai_agent_preset_key: null,
   ai_workflow_id: null,
+  ai_workflow_mode: 'live',
   ai_persona_name: '',
   ai_split_bubbles: true,
   is_executive_channel: false,
@@ -379,6 +380,7 @@ function hydrateFormFromChannel() {
     form.human_pause_minutes = Number(props.channel.settings_json?.human_pause_minutes || globalDefaults.human_pause_minutes || 30)
     form.ai_agent_preset_key = props.channel.settings_json?.ai_agent_preset_key || null
     form.ai_workflow_id = props.channel.settings_json?.ai_workflow_id ? Number(props.channel.settings_json.ai_workflow_id) : null
+    form.ai_workflow_mode = props.channel.settings_json?.ai_workflow_mode === 'shadow' ? 'shadow' : 'live'
     form.ai_persona_name = props.channel.settings_json?.ai_persona_name || ''
     form.ai_split_bubbles = props.channel.settings_json?.ai_split_bubbles === undefined ? true : Boolean(props.channel.settings_json.ai_split_bubbles)
     form.is_executive_channel = Boolean(props.channel.settings_json?.is_executive_channel)
@@ -406,6 +408,7 @@ function hydrateFormFromChannel() {
     form.human_pause_minutes = Number(globalDefaults.human_pause_minutes || 30)
     form.ai_agent_preset_key = null
     form.ai_workflow_id = null
+    form.ai_workflow_mode = 'live'
     form.ai_persona_name = ''
     form.ai_split_bubbles = true
     form.is_executive_channel = false
@@ -535,6 +538,7 @@ async function handleSubmit() {
     human_pause_minutes: Math.max(1, Number(form.human_pause_minutes || 30)),
     ai_agent_preset_key: form.is_executive_channel ? null : (form.ai_agent_preset_key || null),
     ai_workflow_id: form.is_executive_channel ? null : (form.ai_workflow_id ? Number(form.ai_workflow_id) : null),
+    ai_workflow_mode: (form.is_executive_channel || !form.ai_workflow_id) ? 'live' : (form.ai_workflow_mode === 'shadow' ? 'shadow' : 'live'),
     ai_persona_name: String(form.ai_persona_name || '').trim() || null,
     ai_split_bubbles: Boolean(form.ai_split_bubbles),
     is_executive_channel: isZaloPersonal.value ? Boolean(form.is_executive_channel) : false,

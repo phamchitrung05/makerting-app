@@ -20,10 +20,16 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  */
 class WorkflowDispatcherService implements WorkflowDispatcherContract
 {
+    private readonly WorkflowRunStateManager $stateManager;
+
     public function __construct(
         private readonly WorkflowGraphRunner $runner,
         private readonly AiWorkflowVersionService $versionService,
-    ) {}
+        ?WorkflowRunStateManager $stateManager = null,
+        private readonly ?WorkflowEntryGuardEvaluator $entryGuard = null,
+    ) {
+        $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
+    }
 
     public function dispatch(WorkflowDispatchInputDto $input): array
     {
@@ -32,7 +38,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
                 'ai_wf_run:%s:%d:%s',
                 $input->correlationType,
                 $input->correlationId,
-                $input->isSandbox ? 'sbx' : 'live',
+                $input->isSandbox ? 'sbx' : ($input->isShadow ? 'shd' : 'live'),
             );
 
             return Cache::lock($lockKey, 30)->block(10, fn (): array => $this->dispatchUnlocked($input));
@@ -97,6 +103,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ->forCorrelation($correlationType, $correlationId)
             ->active()
             ->where('is_sandbox', false)
+            ->where('is_shadow', false)
             ->exists();
     }
 
@@ -121,6 +128,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ->forCorrelation($correlationType, $correlationId)
             ->active()
             ->where('is_sandbox', false)
+            ->where('is_shadow', false)
             ->whereNotNull('timeout_at')
             ->update([
                 'timeout_at'       => null,
@@ -135,6 +143,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ->with('workflow:id,code,name,graph_json')
             ->forCorrelation($correlationType, $correlationId)
             ->where('is_sandbox', false)
+            ->where('is_shadow', false)
             ->whereIn('status', [
                 WorkflowRunStatus::Running->value,
                 WorkflowRunStatus::WaitingInput->value,
@@ -155,7 +164,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             'label' => $slotLabelMap[$key] ?? $key,
         ], array_filter(array_map('strval', $missingKeys)));
 
-        $state = is_array($run->state_json) ? $run->state_json : [];
+        $state = $this->stateManager->normalize(is_array($run->state_json) ? $run->state_json : []);
         $collectedSlots = is_array($state['slots'] ?? null) ? $state['slots'] : [];
         $statusEnum = $run->statusEnum();
 
@@ -172,6 +181,8 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             'current_node_type'  => $nodeMeta['type'],
             'missing_slots'      => array_values($missingSlots),
             'collected_slots'    => $collectedSlots,
+            'brief_version'      => $this->stateManager->briefVersion($state),
+            'followup_opted_out' => $this->stateManager->isFollowupOptedOut($state),
             'reminder_count'     => (int) $run->reminder_count,
             'timeout_at'         => $run->timeout_at?->toIso8601String(),
             'last_activity_at'   => $run->last_activity_at?->toIso8601String(),
@@ -293,6 +304,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
                     WorkflowRunStatus::WaitingApproval->value,
                 ])
                 ->where('is_sandbox', $input->isSandbox)
+                ->where('is_shadow', $input->isShadow)
                 ->latest('id');
 
             if ($input->workflowId !== null) {
@@ -315,6 +327,27 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             throw new InvalidArgumentException("Quy trình `{$workflow->code}` chưa được xuất bản (Publish) nên không thể chạy live.");
         }
 
+        // Task 2: Cổng lọc tín hiệu (`Entry Guard`) — chỉ áp dụng khi chưa có phiên active để tránh ép khách vào luồng từ câu chào.
+        $guardEvaluator = $this->entryGuard ?? (app()->bound(WorkflowEntryGuardEvaluator::class) ? app(WorkflowEntryGuardEvaluator::class) : null);
+        if ($guardEvaluator !== null) {
+            $guardDecision = $guardEvaluator->evaluate($workflow, $pinnedVersion, $input);
+            if (! $guardDecision['allow']) {
+                return [
+                    'run_id'           => null,
+                    'workflow_id'      => (int) $workflow->id,
+                    'workflow_version' => $pinnedVersion,
+                    'status'           => 'declined_entry_guard',
+                    'entry_guard'      => $guardDecision,
+                    'current_node_id'  => null,
+                    'state'            => [],
+                    'missing_slots'    => [],
+                    'replies'          => [],
+                    'steps_executed'   => 0,
+                    'last_error'       => null,
+                ];
+            }
+        }
+
         $newRun = AiWorkflowRun::query()->create([
             'workflow_id'      => $workflow->id,
             'workflow_version' => $pinnedVersion,
@@ -322,8 +355,9 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             'correlation_id'   => $input->correlationId,
             'status'           => WorkflowRunStatus::Running->value,
             'current_node_id'  => null,
-            'state_json'       => [],
+            'state_json'       => $this->stateManager->initialState(),
             'is_sandbox'       => $input->isSandbox,
+            'is_shadow'        => $input->isShadow,
             'started_at'       => now(),
             'last_activity_at' => now(),
         ]);
