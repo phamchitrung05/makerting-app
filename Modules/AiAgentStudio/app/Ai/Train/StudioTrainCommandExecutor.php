@@ -282,12 +282,15 @@ class StudioTrainCommandExecutor
                 $answer = '(Agent không trả về nội dung văn bản.)';
             }
 
+            $attachments = StudioToolAttachmentExtractor::extract($result->toolTraces);
+
             return new NaturalTrainResultDto(
                 status: 'ok',
                 intent: NaturalTrainResultDto::INTENT_COMMAND,
                 reply: "🧪 [TEST @{$result->agentCode}]\n{$answer}",
                 command: 'test',
                 agentCode: $result->agentCode,
+                attachments: $attachments,
             );
         } catch (Throwable $e) {
             return new NaturalTrainResultDto(

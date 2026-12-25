@@ -140,18 +140,19 @@ class TrainingRoomService
             $this->clearPendingDraftPointer($conversation, $cmd->targetId);
         }
 
-        if ($dto->reply !== '') {
-            $this->dispatchTrainingReply($conversation, $dto->reply, (int) $triggerMessage->id);
+        if ($dto->reply !== '' || $dto->attachments !== []) {
+            $this->dispatchTrainingReply($conversation, $dto->reply, (int) $triggerMessage->id, $dto->attachments);
         }
 
         return [
-            'status'     => $dto->status,
-            'command'    => $dto->command ?: $cmd->command,
-            'intent'     => $dto->intent,
-            'agent_code' => $dto->agentCode,
-            'item_id'    => $dto->itemId ?? $dto->approvedItemId ?? $dto->draftItemId,
-            'items'      => $dto->items,
-            'reply'      => $dto->reply,
+            'status'      => $dto->status,
+            'command'     => $dto->command ?: $cmd->command,
+            'intent'      => $dto->intent,
+            'agent_code'  => $dto->agentCode,
+            'item_id'     => $dto->itemId ?? $dto->approvedItemId ?? $dto->draftItemId,
+            'items'       => $dto->items,
+            'attachments' => $dto->attachments,
+            'reply'       => $dto->reply,
         ];
     }
 
@@ -193,6 +194,10 @@ class TrainingRoomService
         $pendingDraftId = (int) data_get($conversation->context_json, 'pending_training_draft.item_id', 0);
         $modelTarget = $this->config->resolveAiModelTarget(analysisOnly: true);
 
+        $effectiveUserId = $conversation->assigned_user_id
+            ? (int) $conversation->assigned_user_id
+            : $this->config->executiveAdminUserId($channel, $conversation);
+
         return new NaturalTrainInputDto(
             message: $cmd->body !== '' ? $cmd->body : trim((string) ($triggerMessage->content ?? '')),
             targetAgentCode: $targetAgentCode !== '' ? $targetAgentCode : self::DEFAULT_TEST_AGENT_CODE,
@@ -203,7 +208,7 @@ class TrainingRoomService
             sourceRefType: 'inbox_conversation',
             sourceRefId: (int) $conversation->id,
             channelScopeId: (int) $channel->id,
-            userId: $conversation->assigned_user_id ? (int) $conversation->assigned_user_id : null,
+            userId: $effectiveUserId,
             channelGroupId: $channel->channel_group_id ? (int) $channel->channel_group_id : null,
             aiPersonaName: $this->config->aiPersonaName($channel),
             channelLabel: "{$channel->name} ({$channel->platform})",
@@ -373,14 +378,21 @@ class TrainingRoomService
     }
 
     /**
-     * CHỨC NĂNG: Lưu tin nhắn phản hồi từ Phòng Train và đẩy `SendOutboundMessageJob`.
+     * CHỨC NĂNG: Lưu tin nhắn phản hồi (kèm ảnh/file nếu tool sinh ảnh báo giá) từ Phòng Train và đẩy `SendOutboundMessageJob`.
+     *
+     * @param  list<array<string, mixed>>  $attachments
      */
     protected function dispatchTrainingReply(
         InboxConversation $conversation,
         string $replyText,
         ?int $replyToMessageId = null,
+        array $attachments = [],
     ): InboxMessage {
         $now = now();
+        $cleanText = trim($replyText);
+        $messageType = ($attachments !== [] && $cleanText === '')
+            ? MessageType::Image->value
+            : MessageType::Text->value;
 
         /** @var InboxMessage $outbound */
         $outbound = InboxMessage::query()->create([
@@ -388,14 +400,19 @@ class TrainingRoomService
             'direction'           => MessageDirection::Outbound->value,
             'sender_type'         => MessageSenderType::AiAuto->value,
             'reply_to_message_id' => $replyToMessageId,
-            'message_type'        => MessageType::Text->value,
-            'content'             => $replyText,
+            'message_type'        => $messageType,
+            'content'             => $cleanText !== '' ? $cleanText : null,
+            'attachments_json'    => $attachments !== [] ? $attachments : null,
             'delivery_status'     => MessageDeliveryStatus::Pending->value,
             'sent_at'             => $now,
         ]);
 
+        $preview = $cleanText !== ''
+            ? Str::limit($cleanText, 280)
+            : '[Phòng Train AI đã gửi hình ảnh]';
+
         $conversation->forceFill([
-            'last_message_preview' => Str::limit($replyText, 280),
+            'last_message_preview' => $preview,
             'last_message_at'      => $now,
         ])->save();
 

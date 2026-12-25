@@ -261,12 +261,15 @@ class StudioNaturalTrainer implements StudioTrainerContract
                 $answer = '(Agent không trả về nội dung văn bản.)';
             }
 
+            $attachments = StudioToolAttachmentExtractor::extract($result->toolTraces);
+
             return new NaturalTrainResultDto(
                 status: 'ok',
                 intent: NaturalTrainResultDto::INTENT_SIMULATE,
                 reply: "🧪 [Thử trả lời · @{$result->agentCode}]\n{$answer}\n\n💡 Nếu muốn chỉnh lại câu trả lời này, anh/chị hãy Reply trực tiếp tin này để góp ý.",
                 command: 'mention',
                 agentCode: $result->agentCode,
+                attachments: $attachments,
             );
         } catch (Throwable $e) {
             return new NaturalTrainResultDto(

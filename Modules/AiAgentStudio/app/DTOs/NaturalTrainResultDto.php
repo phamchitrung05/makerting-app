@@ -19,6 +19,7 @@ final readonly class NaturalTrainResultDto
 
     /**
      * @param  list<array<string, mixed>>  $items
+     * @param  list<array<string, mixed>>  $attachments
      */
     public function __construct(
         public string $status,
@@ -31,5 +32,6 @@ final readonly class NaturalTrainResultDto
         public ?int $approvedItemId = null,
         public bool $shouldClearPendingDraft = false,
         public array $items = [],
+        public array $attachments = [],
     ) {}
 }
