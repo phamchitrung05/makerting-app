@@ -2,7 +2,32 @@
 
 Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `LoadSkill` khi cần đối chiếu JSON mẫu gọi tool.
 
-## Kịch bản 1: Khách hỏi giá nhiều món / xin bảng báo giá (CHƯA chốt)
+## Kịch bản 0: Khách xin bảng giá chung / so sánh nhiều size hoặc hỏi số tem trên 1 tờ A3
+- **KHÔNG** gọi `order.upsert_draft_from_chat`.
+- **Bước 1:** Tra danh sách ảnh bảng giá công khai trong thư mục `Ảnh Bảng Giá`:
+```json
+{
+  "entity": "media",
+  "filters": {
+    "folder": "Ảnh Bảng Giá",
+    "kind": "image"
+  },
+  "fields": ["id", "title", "description", "tags", "folder", "visibility"],
+  "limit": 10
+}
+```
+- **Bước 2:** Đọc `title`, `description`, `tags`:
+  - Nếu khách hỏi chung chung về in tem (chưa rõ combo hay theo tờ A3) → gửi **cả 2 ảnh bảng giá** cùng lúc qua `media_asset_ids`:
+```json
+{
+  "media_asset_ids": [52, 53],
+  "reason": "Khách hỏi chung về in tem, gửi cả bảng giá Combo Tròn/Vuông và bảng giá In theo tờ A3 để khách dễ chọn"
+}
+```
+  - Nếu khách chỉ hỏi riêng 1 dòng (vd chỉ hỏi combo 500/1.000 tem tròn/vuông) → truyền 1 ID: `{"media_asset_ids": [52], "reason": "..."}`.
+- Hệ thống **tự đính kèm ảnh bảng giá** vào tin nhắn trả lời — chỉ nhắn 1–2 câu dẫn ngắn gọn (không dán URL ảnh thô, không gửi lặp lại cùng ảnh trong cùng hội thoại). Tuyệt đối **chỉ lấy ảnh từ thư mục `Ảnh Bảng Giá`**.
+
+## Kịch bản 1: Khách hỏi giá nhiều món / xin phiếu báo giá riêng (CHƯA chốt)
 - **KHÔNG** gọi `order.upsert_draft_from_chat` (tránh tạo đơn nháp rác).
 - Bước 1: Gọi `studio.query_data(entity="product", ...)` để lấy đúng tên, SKU, đơn giá từ DB.
 - Bước 2: Nếu khách chỉ hỏi 1 món đơn giản → nhắn text ngắn gọn. Nếu khách xin **bảng báo giá / phiếu tính tiền / hỏi từ 2 món trở lên** → gọi `order.render_quote_image`:

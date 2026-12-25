@@ -103,6 +103,7 @@ class MediaQueryEntity implements QueryableEntityContract
             'visibility',
             'folder',
             'title',
+            'description',
             'url',
             'tags',
         ];

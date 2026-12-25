@@ -92,6 +92,7 @@ class SalesConsultantPreset implements AgentPresetContract
                 UpdateContactInfoTool::KEY,
                 ReplyQuoteTool::KEY,
                 'media.generate_image',
+                'media.attach_library_image',
                 'order.render_quote_image',
                 'order.upsert_draft_from_chat',
             ],

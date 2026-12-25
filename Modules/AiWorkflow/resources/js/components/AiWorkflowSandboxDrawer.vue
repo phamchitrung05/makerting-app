@@ -123,13 +123,15 @@ function appendTraceAndReplies(res) {
   const replies = Array.isArray(res?.result?.replies) ? res.result.replies : []
   for (const reply of replies) {
     const text = String(reply?.text || '').trim()
-    if (!text)
+    const attachments = Array.isArray(reply?.attachments) ? reply.attachments.filter(a => a && (a.url || a.media_asset_id)) : []
+    if (!text && attachments.length === 0)
       continue
 
     messages.value.push({
       id: `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       role: 'bot',
       text,
+      attachments,
       mode: reply?.mode || 'sent',
     })
   }
@@ -416,8 +418,41 @@ function onInputKeydown(event) {
             v-else-if="msg.role === 'bot'"
             class="d-flex flex-column align-start gap-1"
           >
-            <div class="wf-msg wf-msg--bot px-3 py-2 rounded-lg text-body-2">
+            <div
+              v-if="msg.text"
+              class="wf-msg wf-msg--bot px-3 py-2 rounded-lg text-body-2"
+            >
               {{ msg.text }}
+            </div>
+            <div
+              v-if="msg.attachments?.length"
+              class="d-flex flex-wrap gap-2 mt-1"
+            >
+              <a
+                v-for="(att, idx) in msg.attachments"
+                :key="`${msg.id}_att_${idx}`"
+                :href="att.url || undefined"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="d-block text-decoration-none"
+              >
+                <VImg
+                  v-if="att.url"
+                  :src="att.url"
+                  :alt="att.name || 'Ảnh đính kèm'"
+                  width="180"
+                  max-height="220"
+                  cover
+                  class="rounded-lg border"
+                />
+                <div
+                  v-if="att.name"
+                  class="text-caption text-medium-emphasis mt-1 text-truncate"
+                  style="max-inline-size: 180px;"
+                >
+                  {{ att.name }}
+                </div>
+              </a>
             </div>
             <span class="text-caption text-disabled px-1">
               {{ msg.mode === 'draft' ? 'Bản nháp chờ duyệt' : 'Phản hồi Sandbox' }}

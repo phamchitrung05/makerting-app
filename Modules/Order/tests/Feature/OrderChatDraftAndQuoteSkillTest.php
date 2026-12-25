@@ -85,15 +85,15 @@ class OrderChatDraftAndQuoteSkillTest extends TestCase
             $resolver->resolveForCode($missingOptionalTool, OrderChatDraftAndQuoteSkill::CODE)->status,
         );
 
-        // Đủ toàn bộ tool & nguồn `product` -> ready.
+        // Đủ toàn bộ tool & nguồn `product` + `media` -> ready.
         $fullAgent = AiAgent::query()->create([
             'code'                        => 'test.order_full_ready',
             'name'                        => 'Test Full Ready',
             'module_scope'                => AiAgent::SCOPE_OMNI_INBOX,
             'system_prompt'               => 'Prompt',
-            'enabled_tools_json'          => ['studio.query_data', 'order.render_quote_image', 'order.upsert_draft_from_chat'],
+            'enabled_tools_json'          => ['studio.query_data', 'order.render_quote_image', 'order.upsert_draft_from_chat', 'media.attach_library_image'],
             'enabled_skills_json'         => [OrderChatDraftAndQuoteSkill::CODE],
-            'allowed_query_entities_json' => ['product'],
+            'allowed_query_entities_json' => ['product', 'media'],
             'is_active'                   => true,
         ]);
         $this->assertSame(
@@ -108,7 +108,9 @@ class OrderChatDraftAndQuoteSkillTest extends TestCase
 
         $this->assertContains('order.render_quote_image', $def['enabled_tools_json']);
         $this->assertContains('order.upsert_draft_from_chat', $def['enabled_tools_json']);
+        $this->assertContains('media.attach_library_image', $def['enabled_tools_json']);
         $this->assertContains(OrderChatDraftAndQuoteSkill::CODE, $def['enabled_skills_json']);
         $this->assertContains('product', $def['allowed_query_entities_json']);
+        $this->assertContains('media', $def['allowed_query_entities_json']);
     }
 }

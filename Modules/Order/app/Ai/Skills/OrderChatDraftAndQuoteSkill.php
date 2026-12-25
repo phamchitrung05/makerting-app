@@ -48,23 +48,36 @@ class OrderChatDraftAndQuoteSkill implements StudioSkillContract, HasSkillDepend
 
     public function description(): string
     {
-        return 'Phân biệt rõ 3 kịch bản trong khung chat: báo giá nhanh (không tạo đơn), lên/sửa Đơn nháp (status="draft", khóa giá DB) và xuất ảnh phiếu báo giá PNG gửi khách duyệt.';
+        return 'Điều phối linh hoạt 3 hình thức báo giá trong khung chat: báo giá bằng chữ (1 quy cách rõ), gửi ảnh bảng giá có sẵn từ thư mục "Ảnh Bảng Giá" (so sánh nhiều size/mốc SL), và lên Đơn nháp (status="draft", khóa giá DB) kèm xuất ảnh phiếu báo giá PNG gửi khách duyệt.';
     }
 
     public function instructions(): string
     {
         return <<<'MARKDOWN'
-# Kỹ năng Lên Đơn Nháp & Xuất Ảnh Báo Giá (Order Chat Draft & Quote)
+# Kỹ năng Báo Giá Linh Hoạt, Lên Đơn Nháp & Xuất Ảnh Báo Giá
 
-Dùng để nối mượt **3 công cụ**: `studio.query_data(entity="product")` → `order.upsert_draft_from_chat` → `order.render_quote_image`.
+Dùng để nối mượt **4 công cụ**: `studio.query_data(entity="product" | "media")` → `media.attach_library_image` → `order.upsert_draft_from_chat` → `order.render_quote_image`.
 
-## 1. Phân tách rõ 3 kịch bản (Tránh tạo đơn nháp rác)
+## 1. Chọn linh hoạt 3 hình thức báo giá (Đúng lúc, không spam ảnh, không tạo đơn nháp rác)
 
-### Kịch bản A — Khách mới hỏi giá / xin bảng báo giá (CHƯA chốt)
+### Kịch bản A1 — Khách hỏi rõ 1 quy cách cụ thể (CHƯA chốt) → Báo giá bằng chữ (Text)
 - **KHÔNG** gọi `order.upsert_draft_from_chat`.
-- Gọi `studio.query_data(entity="product", includes=["variants"], ...)` lấy đúng giá/biến thể.
-- Nếu chỉ hỏi 1 món đơn giản → báo giá ngắn gọn bằng text.
-- Nếu khách xin **bảng báo giá / phiếu tính tiền / báo giá từ 2 món trở lên** → gọi `order.render_quote_image(mode="quote", items_json=...)` để gửi ảnh phiếu báo giá (PHP tự tính tổng tiền).
+- Gọi `studio.query_data(entity="product", includes=["variants"], ...)` lấy đúng giá/biến thể từ DB.
+- Trả lời ngắn gọn 1–2 câu nêu rõ đơn giá, quy cách và câu hỏi gợi mở chốt đơn.
+
+### Kịch bản A2 — Khách xin bảng giá chung, hỏi nhiều kích thước/mốc số lượng hoặc hỏi chung về in tem → Gửi 1 hoặc nhiều Ảnh Bảng Giá có sẵn
+- **KHÔNG** gọi `order.upsert_draft_from_chat`.
+- **BẮT BUỘC chỉ tìm ảnh bảng giá trong thư mục `Ảnh Bảng Giá`** (`studio.query_data(entity="media", filters={"folder": "Ảnh Bảng Giá", "kind": "image"}, fields=["id", "title", "description", "tags", "folder", "visibility"])`). Tuyệt đối không lấy ảnh từ `Ảnh Báo Giá` (phiếu của khách khác) hay `Ảnh Bill`.
+- Đối chiếu `title`, `description`, `tags` để chọn số lượng ảnh phù hợp:
+  - Nếu khách hỏi **chung chung về tem** (chưa rõ muốn đặt theo combo 500–1.000 tem hay in lẻ theo tờ A3) → gửi **cả 2 ảnh bảng giá** cùng lúc bằng `media.attach_library_image(media_asset_ids=[<id1>, <id2>], reason="...")` để khách dễ đối chiếu cả 2 phương án.
+  - Nếu khách đã hỏi **đúng 1 nhóm rõ ràng** (chỉ hỏi combo 500–1.000 tem tròn/vuông, hoặc chỉ hỏi in lẻ vài tờ A3 / 1 tờ A3 bao nhiêu tem) → gửi **đúng 1 ảnh khớp nhất**.
+- Viết thêm 1–2 câu ngắn giải thích điểm khác biệt (combo tròn/vuông vs in lẻ theo tờ A3, đối chiếu giá mới nhất từ `studio.query_data(entity="product")` nếu có) và hỏi khách kích thước + số lượng mong muốn.
+- **Chống spam ảnh:** Nếu đã gửi ảnh bảng giá đó trong cùng hội thoại gần đây thì **không gửi lặp lại**, chỉ trả lời bằng chữ (trừ khi khách yêu cầu gửi lại ảnh).
+
+### Kịch bản A3 — Khách xin phiếu báo giá riêng / hỏi tính tiền từ 2 món trở lên (CHƯA chốt)
+- **KHÔNG** gọi `order.upsert_draft_from_chat`.
+- Gọi `studio.query_data(entity="product", includes=["variants"], ...)` lấy đúng đơn giá từ DB.
+- Gọi `order.render_quote_image(mode="quote", items_json=...)` để gửi ảnh phiếu tính tiền PNG (PHP tự tính tổng tiền).
 
 ### Kịch bản B — Chủ shop `@tag` bảo "chốt đơn / lên đơn cho khách duyệt" hoặc khách xác nhận chốt rõ ràng
 Thực hiện tuần tự **đủ 3 bước**:
@@ -78,10 +91,10 @@ Thực hiện tuần tự **đủ 3 bước**:
 
 ## 2. Quy tắc An toàn & Trình bày
 - **Không tự tạo đơn nháp** khi đang ở chế độ `analysis_only`, trong Phòng Train AI, hoặc khi khách mới hỏi tham khảo chưa chốt.
-- **Không tự bịa** `product_id`, `product_variant_id`, hay đơn giá — chỉ dùng số liệu trả về từ `studio.query_data` và `order.upsert_draft_from_chat`.
-- **Không dán URL ảnh thô** trong `reply_text`: sau khi `order.render_quote_image` thành công, hệ thống tự đính kèm ảnh PNG vào tin nhắn gửi khách. Chỉ viết 1–2 câu ngắn nêu mã đơn nháp/tổng tiền và mời khách duyệt.
+- **Không tự bịa** `product_id`, `product_variant_id`, `media_asset_id`, hay đơn giá — chỉ dùng ID/số liệu thật từ `studio.query_data` và `order.upsert_draft_from_chat`.
+- **Không dán URL ảnh thô** trong `reply_text`: sau khi `media.attach_library_image` hoặc `order.render_quote_image` thành công, hệ thống tự đính kèm ảnh vào tin nhắn gửi khách. Chỉ viết 1–2 câu ngắn tự nhiên.
 - **Tôn trọng khóa trạng thái:** nếu `order.upsert_draft_from_chat` trả `ok: false` do đơn đã được nhân viên duyệt sang `pending`/`processing`/đã thu tiền, **không** tạo đơn mới thay thế — báo khách chờ nhân viên cập nhật và gọi `omni_inbox.escalate_to_staff` nếu đang có tool đó.
-- Khi cần xem mẫu JSON chi tiết cho 3 kịch bản: gọi `LoadSkill` với `name: "order.chat_draft_and_quote"` và `path: "references/examples-draft-and-quote.md"`.
+- Khi cần xem mẫu JSON chi tiết cho các kịch bản: gọi `LoadSkill` với `name: "order.chat_draft_and_quote"` và `path: "references/examples-draft-and-quote.md"`.
 MARKDOWN;
     }
 
@@ -114,9 +127,11 @@ MARKDOWN;
             ],
             optionalTools: [
                 'order.upsert_draft_from_chat',
+                'media.attach_library_image',
             ],
             resources: [
                 ['resource' => 'product', 'operation' => 'query', 'required' => true],
+                ['resource' => 'media', 'operation' => 'query', 'required' => false],
             ],
         );
     }

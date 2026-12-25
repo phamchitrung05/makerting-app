@@ -351,7 +351,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         if ($input->isShadow) {
             $scopedAgent->enabled_tools_json = array_values(array_filter(
                 $scopedAgent->enabledTools(),
-                static fn (string $k): bool => in_array(strtolower($k), ['studio.query_data', 'studio.search_knowledge', 'studio.executive_summary'], true)
+                static fn (string $k): bool => in_array(strtolower($k), ['studio.query_data', 'studio.search_knowledge', 'studio.executive_summary', 'media.attach_library_image'], true)
                     || preg_match('/\.(?:query|search|list|get|inspect|lookup|read|summary|check)/', strtolower($k)) === 1,
             ));
         }

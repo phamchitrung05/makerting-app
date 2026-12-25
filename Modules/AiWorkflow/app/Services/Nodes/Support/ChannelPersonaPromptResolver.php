@@ -241,7 +241,7 @@ class ChannelPersonaPromptResolver
     public function extractAttachmentsFromTraces(array $toolTraces): array
     {
         $attachments = [];
-        $autoAttachTools = ['media.generate_image', 'order.render_quote_image'];
+        $autoAttachTools = ['media.generate_image', 'media.attach_library_image', 'order.render_quote_image'];
 
         foreach ($toolTraces as $trace) {
             if (! is_array($trace)) {

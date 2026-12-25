@@ -7,6 +7,7 @@ use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Media\Ai\Entities\MediaQueryEntity;
+use Modules\Media\Ai\Tools\AttachLibraryImageTool;
 use Modules\Media\Ai\Tools\GenerateDirectAiImageTool;
 
 /**
@@ -30,6 +31,7 @@ class RegisterAiStudio implements ModuleRegistrarContract
             /** @var AgentToolRegistryContract $toolRegistry */
             $toolRegistry = $app->make(AgentToolRegistryContract::class);
             $toolRegistry->register(new GenerateDirectAiImageTool());
+            $toolRegistry->register(new AttachLibraryImageTool());
         }
 
         if ($app->bound(QueryableEntityRegistryContract::class)) {

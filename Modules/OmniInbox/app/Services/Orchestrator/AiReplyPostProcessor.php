@@ -266,7 +266,7 @@ class AiReplyPostProcessor
     {
         $attachments = [];
         $seenAssetIds = [];
-        $autoAttachTools = ['media.generate_image', 'order.render_quote_image'];
+        $autoAttachTools = ['media.generate_image', 'media.attach_library_image', 'order.render_quote_image'];
         foreach ($toolTraces as $trace) {
             if (! in_array($trace['tool_key'] ?? '', $autoAttachTools, true) || ($trace['status'] ?? '') !== 'ok') {
                 continue;
@@ -276,6 +276,49 @@ class AiReplyPostProcessor
             $decoded = is_array($trace['result_data'] ?? null)
                 ? $trace['result_data']
                 : json_decode($rawPreview, true);
+
+            if (is_array($decoded) && array_key_exists('ok', $decoded) && $decoded['ok'] === false) {
+                continue;
+            }
+
+            // Hỗ trợ 1 lượt gọi tool trả nhiều ảnh (vd `media.attach_library_image` gửi nhiều ảnh bảng giá cùng lúc).
+            if (is_array($decoded['attachments'] ?? null) && $decoded['attachments'] !== []) {
+                foreach ($decoded['attachments'] as $item) {
+                    if (! is_array($item)) {
+                        continue;
+                    }
+                    $itemAssetId = isset($item['media_asset_id']) ? (int) $item['media_asset_id'] : null;
+                    $itemUrl = isset($item['url']) ? trim((string) $item['url']) : '';
+                    if ($itemAssetId) {
+                        if (isset($seenAssetIds[$itemAssetId])) {
+                            continue;
+                        }
+                        $seenAssetIds[$itemAssetId] = true;
+                        if (class_exists(MediaAsset::class)) {
+                            $asset = MediaAsset::query()->find($itemAssetId);
+                            if ($asset !== null) {
+                                $dto = MediaItemDto::fromModel($asset);
+                                $attachments[] = [
+                                    'type'           => $dto->kind === MediaAsset::KIND_IMAGE ? 'image' : 'file',
+                                    'media_asset_id' => $dto->id,
+                                    'url'            => $dto->url,
+                                    'name'           => $dto->title,
+                                    'mime'           => $dto->mime,
+                                ];
+                                continue;
+                            }
+                        }
+                    }
+                    if ($itemUrl !== '') {
+                        $attachments[] = [
+                            'type' => (string) ($item['type'] ?? 'image'),
+                            'url'  => $itemUrl,
+                            'name' => isset($item['name']) ? (string) $item['name'] : null,
+                        ];
+                    }
+                }
+                continue;
+            }
 
             $mediaAssetId = is_array($decoded) && isset($decoded['media_asset_id'])
                 ? (int) $decoded['media_asset_id']
