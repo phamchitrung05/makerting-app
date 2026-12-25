@@ -113,7 +113,7 @@ export const AI_WORKFLOW_TEMPLATES = [
             extract_first_item: true,
             arguments: {
               entity: 'product',
-              keyword: 'tem decal {{ slots.surface }} {{ slots.size }}',
+              keyword: 'tem decal {{ slots.surface }}',
               includes: ['variants'],
               limit: 5,
             },
@@ -124,8 +124,8 @@ export const AI_WORKFLOW_TEMPLATES = [
           type: 'condition',
           position: { x: 1340, y: 40 },
           data: {
-            label: 'Tem có giá > 0đ?',
-            expression: 'state.tem_match_first != null and (state.tem_match_first.price ?? 0) > 0',
+            label: 'Tem có giá hoặc biến thể?',
+            expression: 'state.tem_match_first != null and ((state.tem_match_first.price ?? 0) > 0 or (state.tem_match_first.has_variants ?? false) == true)',
           },
         },
         {
@@ -168,8 +168,8 @@ export const AI_WORKFLOW_TEMPLATES = [
           type: 'condition',
           position: { x: 1340, y: 260 },
           data: {
-            label: 'MOQ >= 500 & có giá?',
-            expression: '(slots.qty ?? 0) >= 500 and state.ly_match_first != null and (state.ly_match_first.price ?? 0) > 0',
+            label: 'MOQ >= 500 & có giá/biến thể?',
+            expression: '(slots.qty ?? 0) >= 500 and state.ly_match_first != null and ((state.ly_match_first.price ?? 0) > 0 or (state.ly_match_first.has_variants ?? false) == true)',
           },
         },
         {
@@ -399,7 +399,7 @@ export const AI_WORKFLOW_TEMPLATES = [
             extract_first_item: true,
             arguments: {
               entity: 'product',
-              keyword: 'tem decal {{ slots.surface }} {{ slots.size }}',
+              keyword: 'tem decal {{ slots.surface }}',
               includes: ['variants'],
               limit: 5,
             },
@@ -410,8 +410,8 @@ export const AI_WORKFLOW_TEMPLATES = [
           type: 'condition',
           position: { x: 1020, y: 190 },
           data: {
-            label: 'Có giá chuẩn > 0đ?',
-            expression: 'state.catalog_match_first != null and (state.catalog_match_first.price ?? 0) > 0',
+            label: 'Có giá chuẩn hoặc biến thể?',
+            expression: 'state.catalog_match_first != null and ((state.catalog_match_first.price ?? 0) > 0 or (state.catalog_match_first.has_variants ?? false) == true)',
           },
         },
         {
@@ -555,8 +555,8 @@ export const AI_WORKFLOW_TEMPLATES = [
           type: 'condition',
           position: { x: 1020, y: 190 },
           data: {
-            label: 'Đạt MOQ >= 500 & có giá?',
-            expression: '(slots.qty ?? 0) >= 500 and state.cup_product_first != null and (state.cup_product_first.price ?? 0) > 0',
+            label: 'Đạt MOQ >= 500 & có giá/biến thể?',
+            expression: '(slots.qty ?? 0) >= 500 and state.cup_product_first != null and ((state.cup_product_first.price ?? 0) > 0 or (state.cup_product_first.has_variants ?? false) == true)',
           },
         },
         {

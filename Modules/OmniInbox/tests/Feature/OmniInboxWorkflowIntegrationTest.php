@@ -618,4 +618,155 @@ class OmniInboxWorkflowIntegrationTest extends TestCase
                 && (bool) ($job->dispatchDtoPayload['is_shadow'] ?? false) === true;
         });
     }
+
+    public function test_owner_tag_direct_order_command_cancels_active_workflow_and_bypasses_to_channel_agent(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+        $wf = $this->makePublishedInboxWorkflow('wf_owner_takeover_order');
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-owner-takeover',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Nhóm Hoa',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'settings_json'   => [
+                'ai_workflow_id'      => $wf->id,
+                'ai_persona_name'     => 'Hoa',
+                'group_reply_mode'    => 'always',
+                'human_pause_minutes' => 30,
+            ],
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'group_khanh_hoa',
+            'display_name'     => 'KHÁNH HÒA',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        // Lượt 1: Khách nhắn hỏi -> mở phiên Workflow và đặt đồng hồ timeout_at
+        InboxMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'In cho chị tem decal nhựa nha',
+            'sent_at'         => now()->subMinutes(5),
+        ]);
+
+        $firstRes = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+        $this->assertSame($wf->id, $firstRes['workflow_id']);
+
+        /** @var AiWorkflowRun $run */
+        $run = AiWorkflowRun::query()->findOrFail((int) $firstRes['workflow_run_id']);
+        $this->assertNotNull($run->timeout_at);
+
+        // Lượt 2 (Tình huống B): Chủ shop @tag ra lệnh lên đơn trực tiếp -> hủy run cũ & chạy Agent Hoa full tool
+        InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '@Hoa lên đơn nháp 22 tờ decal nhựa giá 18k/tờ rồi gửi báo giá giúp anh nhé',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'sent_at'               => now(),
+        ]);
+
+        $runnerMock = \Mockery::mock(\Modules\AiAgentStudio\Services\AgentStudioRunner::class);
+        $runnerMock->shouldReceive('runSync')
+            ->once()
+            ->andReturn(new \Modules\AiAgentStudio\DTOs\AgentRunResultDto(
+                executionId: 'exec-owner-takeover-1',
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: null,
+                text: json_encode(['reply_text' => 'Dạ em đã lên đơn nháp và xuất phiếu báo giá rồi ạ!', 'should_reply' => true]),
+                structuredData: ['reply_text' => 'Dạ em đã lên đơn nháp và xuất phiếu báo giá rồi ạ!', 'should_reply' => true],
+                toolTraces: [],
+                aiRunId: null,
+            ));
+        $this->app->instance(\Modules\AiAgentStudio\Services\AgentStudioRunner::class, $runnerMock);
+
+        $takeoverRes = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        $this->assertSame('auto_sent', $takeoverRes['status']);
+        $this->assertArrayNotHasKey('workflow_run_id', $takeoverRes);
+
+        $run->refresh();
+        $this->assertSame(WorkflowRunStatus::Cancelled->value, $run->status);
+        $this->assertNull($run->timeout_at);
+        $this->assertNull($run->timeout_handle);
+        $this->assertStringContainsString('tiếp quản lên đơn', (string) $run->last_error);
+    }
+
+    public function test_owner_tag_spec_supplement_without_order_command_stays_in_workflow(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+        $wf = $this->makePublishedInboxWorkflow('wf_owner_spec_supplement');
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-owner-spec',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Nhóm Spec',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'settings_json'   => [
+                'ai_workflow_id'      => $wf->id,
+                'ai_persona_name'     => 'Hoa',
+                'group_reply_mode'    => 'always',
+                'human_pause_minutes' => 30,
+            ],
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'group_spec_only',
+            'display_name'     => 'Nhóm Khách Spec',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        // Chủ shop chỉ @tag bổ sung thông số (Tình huống A) -> vẫn đi vào Workflow, KHÔNG bypass sang Agent tự do
+        InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '@Hoa decal nhựa 7x5cm 500 tem nhé',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'sent_at'               => now(),
+        ]);
+
+        $runnerMock = \Mockery::mock(\Modules\AiAgentStudio\Services\AgentStudioRunner::class);
+        $runnerMock->shouldNotReceive('runSync');
+        $this->app->instance(\Modules\AiAgentStudio\Services\AgentStudioRunner::class, $runnerMock);
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        $this->assertSame('draft_saved', $res['status']);
+        $this->assertSame($wf->id, $res['workflow_id']);
+        $this->assertStringContainsString('decal nhựa 7x5cm 500 tem', (string) $conversation->fresh()->pending_ai_draft_text);
+    }
 }

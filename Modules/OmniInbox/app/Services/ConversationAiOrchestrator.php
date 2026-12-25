@@ -20,6 +20,7 @@ use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Drivers\InboxDriverManager;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
+use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\RunShadowWorkflowJob;
 use Modules\OmniInbox\Models\InboxChannel;
@@ -237,9 +238,12 @@ class ConversationAiOrchestrator
 
         // Nhánh W9: Nếu kênh có gắn AI Workflow đang xuất bản & kích hoạt -> ủy quyền qua `WorkflowDispatcherContract`.
         // Kênh không gắn workflow (hoặc chạy analysisOnly / chỉ thị Sếp / phòng nội bộ) giữ nguyên luồng Agent tự do 100%.
-        // Khi chủ shop @tag bổ sung thông số trong nhóm (`$hasPendingOwnerSummon`), vẫn đẩy cụm tin của chủ shop
-        // vào Workflow để `CollectBrief` bóc tách thông số thay khách và chạy tiếp quy trình (nếu không phải tín hiệu
-        // lên đơn, Entry Guard sẽ trả `declined_entry_guard` để rơi êm xuống Agent tự do xử lý CRM/yêu cầu lẻ).
+        // Phân tách 2 tình huống khi Chủ shop `@tag` gọi bot trong nhóm (`$hasPendingOwnerSummon`):
+        // - Tình huống B (lệnh trực tiếp lên đơn / tạo đơn / chốt đơn / xuất báo giá / gửi phiếu):
+        //   Chủ động hủy sạch phiên Workflow đang mở (xóa `timeout_at` & `timeout_handle` để không bắn tin nhắc sau 2h)
+        //   và đi thẳng xuống Agent kênh full tool (hỗ trợ nhiều dòng sản phẩm, khóa giá `owner_chat`, xuất PNG trong 1 lượt).
+        // - Tình huống A (chủ chỉ bổ sung thông số lẻ như "decal nhựa 7x5cm"):
+        //   Vẫn đẩy cụm tin của chủ vào Workflow để `CollectBrief` bóc tách thông số thay khách và chạy tiếp quy trình.
         $assignedWorkflowId = (
             ! $analysisOnly
             && ! $hasBossDirective
@@ -247,6 +251,23 @@ class ConversationAiOrchestrator
             && ! $conversation->isTrainingRoom()
             && ! $conversation->isExecutiveRoom()
         ) ? $this->config->workflowId($channel) : null;
+
+        if (
+            $assignedWorkflowId !== null
+            && $hasPendingOwnerSummon
+            && app()->bound(WorkflowDispatcherContract::class)
+            && $this->isDirectOwnerOrderCommand($windowBundle)
+        ) {
+            if ($this->config->workflowMode($channel) !== 'shadow') {
+                app(WorkflowDispatcherContract::class)->cancelActiveRuns(
+                    InboxWorkflowChannelResponder::CHANNEL_TYPE,
+                    (int) $conversation->id,
+                    'Chủ shop @tag tiếp quản lên đơn / xuất báo giá trực tiếp.',
+                );
+            }
+
+            $assignedWorkflowId = null;
+        }
 
         if ($assignedWorkflowId !== null && app()->bound(WorkflowDispatcherContract::class)) {
             $workflowMode = $this->config->workflowMode($channel);
@@ -807,6 +828,75 @@ class ConversationAiOrchestrator
     }
 
     /**
+     * CHỨC NĂNG: Nhận diện tin nhắn `@tag` gần nhất của Chủ shop / Nhân viên có phải là lệnh
+     * tiếp quản lên đơn / tạo đơn nháp / xuất báo giá trực tiếp hay không (Tình huống B).
+     * Nếu khớp -> tự đóng phiên Workflow đang chờ và bàn giao thẳng cho Agent kênh full tool xử lý.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     */
+    protected function isDirectOwnerOrderCommand(array $windowBundle): bool
+    {
+        $messages = $this->collectWorkflowTurnMessages($windowBundle, isOwnerSummon: true);
+        $staffTexts = [];
+
+        foreach ($messages as $msg) {
+            $payload = is_array($msg->platform_payload_json ?? null) ? $msg->platform_payload_json : [];
+            $isStaff = (
+                (string) ($msg->direction ?? '') === 'outbound'
+                && (string) ($msg->sender_type ?? '') === MessageSenderType::Staff->value
+            ) || (($payload['sender_role'] ?? null) === 'owner');
+            if (! $isStaff) {
+                continue;
+            }
+
+            $text = trim((string) ($msg->content ?? ''));
+            if ($text !== '') {
+                $staffTexts[] = $text;
+            }
+        }
+
+        if ($staffTexts === []) {
+            return false;
+        }
+
+        $haystack = mb_strtolower(
+            (string) preg_replace('/\s+/u', ' ', implode(' ', $staffTexts)),
+            'UTF-8',
+        );
+
+        foreach ([
+            'lên đơn',
+            'len don',
+            'tạo đơn',
+            'tao don',
+            'chốt đơn',
+            'chot don',
+            'đơn nháp',
+            'don nhap',
+            'cập nhật đơn',
+            'cap nhat don',
+            'sửa đơn',
+            'sua don',
+            'xuất báo giá',
+            'xuat bao gia',
+            'phiếu báo giá',
+            'phieu bao gia',
+            'gửi báo giá',
+            'gui bao gia',
+            'gửi phiếu',
+            'gui phieu',
+            'in đơn',
+            'in don',
+        ] as $keyword) {
+            if (str_contains($haystack, $keyword)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * CHỨC NĂNG: Trích nội dung cụm tin nhắn mới nhất để truyền vào Workflow:
      * - Lượt khách bình thường (`$isOwnerSummon = false`): gom tin `inbound` chưa xem (fallback tin inbound mới nhất).
      * - Lượt Chủ shop / Nhân viên `@tag` bổ sung thông số hoặc giao lên đơn (`$isOwnerSummon = true`):
@@ -875,7 +965,7 @@ class ConversationAiOrchestrator
 
             foreach ($all->reverse() as $msg) {
                 $senderType = (string) ($msg->sender_type ?? '');
-                if (in_array($senderType, [MessageSenderType::AiAuto->value, MessageSenderType::AiDraft->value, MessageSenderType::System->value], true)) {
+                if (in_array($senderType, [MessageSenderType::AiAuto->value, MessageSenderType::System->value], true)) {
                     break;
                 }
                 $turn->push($msg);
