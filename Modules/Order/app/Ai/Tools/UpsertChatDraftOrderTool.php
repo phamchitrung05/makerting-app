@@ -99,29 +99,39 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
             {
                 return [
                     'inbox_conversation_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID hội thoại khách hàng OmniInbox (Agent tư vấn tự lấy từ ngữ cảnh; Center Agent bỏ trống khi lên đơn trực tiếp theo customer_id, TUYỆT ĐỐI không truyền ID phòng Báo cáo/Điều hành).'),
+                        ->min(0)
+                        ->nullable()
+                        ->description('ID hội thoại khách hàng OmniInbox (Agent tư vấn tự lấy từ ngữ cảnh; Center Agent BẮT BUỘC để null hoặc 0 khi lên đơn trực tiếp theo customer_id, TUYỆT ĐỐI không truyền ID phòng Báo cáo/Điều hành).'),
                     'customer_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID khách hàng CRM lấy từ studio.query_data(entity="customer") — CHỈ dành riêng cho Center Agent (Mai) tạo đơn nháp trực tiếp cho khách chưa có ô chat.'),
+                        ->min(0)
+                        ->nullable()
+                        ->description('ID khách hàng CRM lấy từ studio.query_data(entity="customer") — CHỈ dành riêng cho Center Agent (Mai) tạo đơn nháp trực tiếp cho khách chưa có ô chat. Để null nếu không dùng.'),
                     'order_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID đơn nháp AI cần cập nhật lại (tùy chọn, dùng cho Center Agent khi sửa đơn nháp vừa tạo không gắn conversation_id).'),
+                        ->min(0)
+                        ->nullable()
+                        ->description('Chỉ truyền ID đơn nháp AI có sẵn khi cần CẬP NHẬT lại; khi TẠO ĐƠN MỚI BẮT BUỘC để null hoặc 0 (TUYỆT ĐỐI không điền 1).'),
                     'items_json' => $schema->string()
-                        ->description('Chuỗi JSON danh sách sản phẩm lấy đúng ID thật từ studio.query_data(entity="product"): [{"product_id":32,"product_variant_id":18,"quantity":1,"product_service_id":null,"note":"Nội dung in / thiết kế"}]. Nếu Chủ shop/Nhân viên đã chủ động chốt đơn giá riêng trong box chat (vd "giá 19.000đ/tờ"), BẮT BUỘC truyền thêm "unit_price":19000,"price_source":"owner_chat","price_override_reason":"Chủ shop chốt 19k/tờ trong chat". Khi khách tự chốt không có giá riêng từ Chủ shop thì KHÔNG truyền price_source để server khóa giá DB.'),
+                        ->required()
+                        ->description('Chuỗi JSON danh sách sản phẩm lấy đúng ID thật từ studio.query_data(entity="product", includes=["variants"]): [{"product_id":8,"product_variant_id":null,"quantity":1000,"product_service_id":1,"note":"Nội dung in / thiết kế"}]. Lấy product_service_id từ available_services của sản phẩm (hoặc truyền service_name:"in ly") khi có dịch vụ đi kèm. Nếu Chủ shop/Nhân viên đã chủ động chốt đơn giá riêng trong box chat (vd "giá 19.000đ/tờ"), BẮT BUỘC truyền thêm "unit_price":19000,"price_source":"owner_chat","price_override_reason":"Chủ shop chốt 19k/tờ trong chat". Khi không có giá riêng từ Chủ shop thì KHÔNG truyền price_source để server khóa giá DB.'),
                     'note' => $schema->string()
-                        ->description('Ghi chú chung của đơn nháp (tùy chọn).'),
+                        ->nullable()
+                        ->description('Ghi chú chung của đơn nháp (tùy chọn, để null nếu không có).'),
                     'expected_delivery_at' => $schema->string()
-                        ->description('Ngày giao dự kiến dạng YYYY-MM-DD (tùy chọn).'),
+                        ->nullable()
+                        ->description('Ngày giao dự kiến dạng YYYY-MM-DD (tùy chọn, để null nếu không có).'),
                     'shipping_method_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID phương thức vận chuyển (tùy chọn).'),
+                        ->min(0)
+                        ->nullable()
+                        ->description('ID phương thức vận chuyển (tùy chọn; để null hoặc 0 nếu dùng mặc định, không tự đoán số 1).'),
                     'customer_name' => $schema->string()
-                        ->description('Tên khách fallback khi contact chưa có tên hoặc chưa liên kết CRM (tùy chọn).'),
+                        ->nullable()
+                        ->description('Tên khách fallback khi contact chưa có tên hoặc chưa liên kết CRM (tùy chọn, để null nếu đã có customer_id).'),
                     'customer_phone' => $schema->string()
-                        ->description('SĐT khách fallback khi contact chưa có SĐT (tùy chọn).'),
+                        ->nullable()
+                        ->description('SĐT khách fallback khi contact chưa có SĐT (tùy chọn, để null nếu đã có customer_id).'),
                     'customer_address' => $schema->string()
-                        ->description('Địa chỉ khách fallback khi contact chưa có địa chỉ (tùy chọn).'),
+                        ->nullable()
+                        ->description('Địa chỉ khách fallback khi contact chưa có địa chỉ (tùy chọn, để null nếu đã có customer_id).'),
                 ];
             }
         };
@@ -160,11 +170,15 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
             $rawItems = is_array($decoded) ? $decoded : [];
         }
 
+        $explicitShippingMethodId = isset($args['shipping_method_id']) && is_numeric($args['shipping_method_id']) && (int) $args['shipping_method_id'] > 0
+            ? (int) $args['shipping_method_id']
+            : null;
+
         $payload = [
             'items'                => is_array($rawItems) ? $rawItems : [],
             'note'                 => $args['note'] ?? null,
             'expected_delivery_at' => $args['expected_delivery_at'] ?? null,
-            'shipping_method_id'   => $args['shipping_method_id'] ?? null,
+            'shipping_method_id'   => $explicitShippingMethodId,
             'customer_id'          => $explicitCustomerId > 0 ? $explicitCustomerId : null,
             'order_id'             => $explicitOrderId > 0 ? $explicitOrderId : null,
             'customer_name'        => $args['customer_name'] ?? null,

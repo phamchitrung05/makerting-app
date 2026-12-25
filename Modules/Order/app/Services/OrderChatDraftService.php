@@ -5,6 +5,7 @@ namespace Modules\Order\Services;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -396,8 +397,13 @@ class OrderChatDraftService
                 $priceOverrideNotes[] = 'Dòng #' . ($index + 1) . ': ' . $formattedPrice . ($reason !== null ? " ({$reason})" : ' (Chủ shop chốt trong chat)');
             }
 
-            if (! empty($row['product_service_id'])) {
+            if (! empty($row['product_service_id']) && is_numeric($row['product_service_id']) && (int) $row['product_service_id'] > 0) {
                 $item['product_service_id'] = (int) $row['product_service_id'];
+            } elseif (($serviceName = $this->nullableTrim($row['service_name'] ?? null)) !== null) {
+                $matchedServiceId = $this->resolveProductServiceIdByName($serviceName, $productId);
+                if ($matchedServiceId !== null) {
+                    $item['product_service_id'] = $matchedServiceId;
+                }
             }
             if (($note = $this->nullableTrim($row['note'] ?? null)) !== null) {
                 $item['note'] = $note;
@@ -476,5 +482,41 @@ class OrderChatDraftService
         $trimmed = trim((string) $value);
 
         return $trimmed !== '' ? $trimmed : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Tự khớp `product_service_id` từ tên dịch vụ (vd "in ly", "Dịch vụ in ly")
+     * trong phạm vi danh mục của sản phẩm khi AI truyền `service_name` thay vì ID số.
+     */
+    protected function resolveProductServiceIdByName(string $serviceName, ?int $productId): ?int
+    {
+        if (! interface_exists(ProductServiceDirectoryContract::class) || ! app()->bound(ProductServiceDirectoryContract::class)) {
+            return null;
+        }
+
+        $services = app(ProductServiceDirectoryContract::class)->serviceOptions(true);
+        if ($services === []) {
+            return null;
+        }
+
+        $productCatIds = [];
+        if ($productId !== null && class_exists(Product::class)) {
+            $product = Product::query()->with('categories:id')->find($productId);
+            $productCatIds = $product?->categories->pluck('id')->map(static fn ($id): int => (int) $id)->all() ?? [];
+        }
+
+        $needle = mb_strtolower($serviceName);
+        foreach ($services as $svc) {
+            $svcCatIds = array_map('intval', $svc['category_ids'] ?? []);
+            if ($productCatIds !== [] && $svcCatIds !== [] && array_intersect($productCatIds, $svcCatIds) === []) {
+                continue;
+            }
+            $name = mb_strtolower((string) ($svc['name'] ?? ''));
+            if ($name !== '' && (str_contains($name, $needle) || str_contains($needle, $name))) {
+                return (int) $svc['id'];
+            }
+        }
+
+        return null;
     }
 }

@@ -3,6 +3,7 @@
 namespace Modules\Product\Ai\Entities;
 
 use Illuminate\Database\Eloquent\Builder;
+use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
 use Modules\Product\Enums\ProductStatus;
@@ -142,7 +143,8 @@ class ProductQueryEntity implements QueryableEntityContract
     public function allowedIncludes(): array
     {
         return [
-            'variants'   => 'Danh sách biến thể đang mở bán kèm giá và SKU',
+            'variants'   => 'Danh sách biến thể đang mở bán kèm giá, SKU và dịch vụ đi kèm (`available_services`)',
+            'services'   => 'Danh sách dịch vụ đi kèm áp dụng cho sản phẩm (kèm `product_service_id` và đơn giá)',
             'categories' => 'Tên các danh mục của sản phẩm',
             'tags'       => 'Danh sách thẻ từ khóa sản phẩm',
             'gallery'    => 'Danh sách URL ảnh thư viện sản phẩm',
@@ -215,10 +217,16 @@ class ProductQueryEntity implements QueryableEntityContract
 
         $this->applySort($query, $request->sort);
 
+        $includeServices = $request->hasInclude('services') || $request->hasInclude('variants');
+        $serviceCatalog = [];
+        if ($includeServices && interface_exists(ProductServiceDirectoryContract::class) && app()->bound(ProductServiceDirectoryContract::class)) {
+            $serviceCatalog = app(ProductServiceDirectoryContract::class)->serviceOptions(true);
+        }
+
         return $query
             ->limit(max(1, $request->limit))
             ->get()
-            ->map(fn (Product $product): array => $this->mapRow($product, $request))
+            ->map(fn (Product $product): array => $this->mapRow($product, $request, $serviceCatalog))
             ->values()
             ->all();
     }
@@ -245,7 +253,7 @@ class ProductQueryEntity implements QueryableEntityContract
         if ($request->hasInclude('variants')) {
             $relations['variants'] = static fn ($q) => $q->where('is_active', true)->with('priceTiers')->orderBy('sort_order');
         }
-        if ($request->hasInclude('categories')) {
+        if ($request->hasInclude('categories') || $request->hasInclude('services') || $request->hasInclude('variants')) {
             $relations[] = 'categories';
         }
         if ($request->hasInclude('tags')) {
@@ -281,7 +289,11 @@ class ProductQueryEntity implements QueryableEntityContract
      *
      * @return array<string, mixed>
      */
-    protected function mapRow(Product $product, QueryEntityRequestDto $request): array
+    /**
+     * @param  list<array<string, mixed>>  $serviceCatalog
+     * @return array<string, mixed>
+     */
+    protected function mapRow(Product $product, QueryEntityRequestDto $request, array $serviceCatalog = []): array
     {
         $fields = array_flip($request->fields);
         $row = [];
@@ -343,6 +355,24 @@ class ProductQueryEntity implements QueryableEntityContract
                         'note'    => $t->note,
                     ])->values()->all(),
             ])->values()->all();
+        }
+        if (($request->hasInclude('services') || $request->hasInclude('variants')) && $serviceCatalog !== []) {
+            $productCatIds = $product->relationLoaded('categories')
+                ? $product->categories->pluck('id')->map(static fn ($id): int => (int) $id)->all()
+                : [];
+
+            $matchedServices = [];
+            foreach ($serviceCatalog as $svc) {
+                $svcCatIds = array_map('intval', $svc['category_ids'] ?? []);
+                if ($svcCatIds === [] || array_intersect($productCatIds, $svcCatIds) !== []) {
+                    $matchedServices[] = [
+                        'product_service_id' => (int) $svc['id'],
+                        'name'               => (string) $svc['name'],
+                        'price'              => (float) ($svc['price'] ?? 0),
+                    ];
+                }
+            }
+            $row['available_services'] = $matchedServices;
         }
         if ($request->hasInclude('categories')) {
             $row['categories'] = $product->categories->pluck('name')->values()->all();
