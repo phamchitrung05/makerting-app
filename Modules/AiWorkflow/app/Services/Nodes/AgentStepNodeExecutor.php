@@ -192,13 +192,15 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         $outputKey = trim((string) ($data['output_key'] ?? '')) ?: 'last_agent';
         $sendReply = ! $isBackgroundSpecialist && (array_key_exists('send_reply', $data) ? (bool) $data['send_reply'] : true);
         $ownAttachments = $this->personaResolver->extractAttachmentsFromTraces($result->toolTraces);
+        $replyPayload = $this->resolveReplyPayload($result);
+        $readableText = $replyPayload['text'] ?? $result->text;
 
         $statePatch = [
             $outputKey => [
                 'agent_code'         => $result->agentCode,
                 'execution_id'       => $result->executionId,
                 'collaboration_mode' => $isBackgroundSpecialist ? 'background_return' : 'reply_customer',
-                'text'               => $result->text,
+                'text'               => $readableText,
                 'structured'         => $result->structuredData,
                 'attachments'        => $ownAttachments,
             ],
@@ -227,14 +229,14 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             'agent_source'                => $this->resolveAgentSource($data),
             'collaboration_mode'          => $isBackgroundSpecialist ? 'background_return' : 'reply_customer',
             'execution_id'                => $result->executionId,
-            'text'                        => $result->text,
+            'text'                        => $readableText,
             'structured'                  => $result->structuredData,
             'usage'                       => $result->usage,
             'tools_called'                => count($result->toolTraces),
             'forwarded_attachments_count' => $forwardedCount,
         ];
 
-        $finalText = $sendReply ? $result->text : null;
+        $finalText = ($sendReply && $replyPayload['should_reply']) ? $replyPayload['text'] : null;
         $finalAttachments = $sendReply ? $outboundAttachments : [];
 
         return $waitForReply
@@ -296,10 +298,12 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
                 return WorkflowStepResultDto::failed('Lỗi trả lời câu hỏi phụ tại Agent Step: ' . $e->getMessage());
             }
 
+            $followReply = $this->resolveReplyPayload($followResult);
+
             return WorkflowStepResultDto::paused(
                 pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
-                output: ['resumed_route' => $chosen, 'stay_on_node' => true, 'execution_id' => $followResult->executionId, 'text' => $followResult->text],
-                replyText: $followResult->text,
+                output: ['resumed_route' => $chosen, 'stay_on_node' => true, 'execution_id' => $followResult->executionId, 'text' => $followReply['text'] ?? $followResult->text],
+                replyText: $followReply['should_reply'] ? $followReply['text'] : null,
                 attachments: $this->personaResolver->extractAttachmentsFromTraces($followResult->toolTraces),
                 timeoutSeconds: $timeoutSeconds,
                 timeoutHandle: 'timeout',
@@ -446,5 +450,48 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
     private function isBackgroundSpecialist(array $data): bool
     {
         return strtolower(trim((string) ($data['collaboration_mode'] ?? 'reply_customer'))) === 'background_return';
+    }
+
+    /**
+     * Trích nội dung nhắn khách tự nhiên từ kết quả Agent:
+     * khi Agent dùng structured output schema (vd `omni_inbox.sales_consultant*` có
+     * `should_reply` + `reply_text`), tuyệt đối không đẩy chuỗi JSON thô ra Sandbox/khách.
+     *
+     * @return array{should_reply: bool, text: ?string}
+     */
+    private function resolveReplyPayload(AgentRunResultDto $result): array
+    {
+        $structured = is_array($result->structuredData) && $result->structuredData !== []
+            ? $result->structuredData
+            : null;
+
+        if ($structured === null) {
+            $raw = trim($result->text);
+            if ($raw !== '' && str_starts_with($raw, '{')) {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded) && (array_key_exists('reply_text', $decoded) || array_key_exists('should_reply', $decoded))) {
+                    $structured = $decoded;
+                }
+            }
+        }
+
+        if ($structured !== null) {
+            if (array_key_exists('should_reply', $structured) && $structured['should_reply'] === false) {
+                return ['should_reply' => false, 'text' => null];
+            }
+
+            foreach (['reply_text', 'message', 'answer'] as $textKey) {
+                if (isset($structured[$textKey]) && is_string($structured[$textKey])) {
+                    $clean = trim($structured[$textKey]);
+                    if ($clean !== '') {
+                        return ['should_reply' => true, 'text' => $clean];
+                    }
+                }
+            }
+        }
+
+        $fallback = trim($result->text);
+
+        return ['should_reply' => $fallback !== '', 'text' => $fallback !== '' ? $fallback : null];
     }
 }
