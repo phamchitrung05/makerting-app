@@ -299,6 +299,43 @@ class OrderChatDraftServiceTest extends TestCase
         $this->assertSame(700000.0, (float) $quoteDoc['total']);
     }
 
+    public function test_upsert_honors_owner_chat_price_override_and_records_internal_note(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+        $service = app(OrderChatDraftService::class);
+
+        $created = $service->upsertDraftFromChat($conv->id, [
+            'items' => [
+                [
+                    'product_id'            => $product->id,
+                    'product_variant_id'    => $v6->id,
+                    'quantity'              => 11,
+                    'unit_price'            => 19000,
+                    'price_source'          => 'owner_chat',
+                    'price_override_reason' => 'Chủ shop chốt 19k/tờ cho 2 mẫu tổng 22 tờ',
+                    'note'                  => 'Mẫu muối mì 7x5cm',
+                ],
+                [
+                    'product_id'            => $product->id,
+                    'product_variant_id'    => $v6->id,
+                    'quantity'              => 11,
+                    'unit_price'            => 19000,
+                    'price_source'          => 'owner_chat',
+                    'price_override_reason' => 'Chủ shop chốt 19k/tờ cho 2 mẫu tổng 22 tờ',
+                    'note'                  => 'Mẫu caramel 7x5cm',
+                ],
+            ],
+            'note' => 'Khách báo cọc 200.000đ',
+        ]);
+
+        $this->assertSame('created', $created['action']);
+        $this->assertSame(OrderStatus::Draft->value, $created['status']);
+        $this->assertSame(418000.0, $created['total_amount']);
+        $this->assertStringContainsString('Ưu tiên giá Chủ shop chốt trong chat', (string) $created['order']->internal_note);
+        $this->assertStringContainsString('19.000đ', (string) $created['order']->internal_note);
+    }
+
     public function test_upsert_rejects_hallucinated_product_and_variant_ids(): void
     {
         ['product' => $product] = $this->seedTemProduct();

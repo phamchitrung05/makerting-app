@@ -61,9 +61,9 @@ class OrderChatDraftService
             ]);
         }
 
-        $sanitizedItems = $this->sanitizeAndValidateItems($payload['items'] ?? []);
+        [$sanitizedItems, $priceOverrideNotes] = $this->sanitizeAndValidateItems($payload['items'] ?? []);
 
-        return DB::transaction(function () use ($conversationId, $payload, $sanitizedItems, $userId): array {
+        return DB::transaction(function () use ($conversationId, $payload, $sanitizedItems, $priceOverrideNotes, $userId): array {
             $existing = Order::query()
                 ->where('conversation_id', $conversationId)
                 ->where('source', OrderSource::AiAgent->value)
@@ -112,6 +112,9 @@ class OrderChatDraftService
                 if ($shippingMethodId !== null) {
                     $updatePayload['shipping_method_id'] = $shippingMethodId;
                 }
+                if ($priceOverrideNotes !== []) {
+                    $updatePayload['internal_note'] = $this->buildInternalNote($conversationId, $priceOverrideNotes);
+                }
 
                 $order = $this->orderService->update($existing, $updatePayload, $userId);
                 $action = 'updated';
@@ -124,7 +127,7 @@ class OrderChatDraftService
                     'payment_status'       => OrderPaymentStatus::Unpaid->value,
                     'items'                => $sanitizedItems,
                     'note'                 => $note,
-                    'internal_note'        => "Đơn nháp tự động từ Trợ lý AI (hội thoại #{$conversationId}).",
+                    'internal_note'        => $this->buildInternalNote($conversationId, $priceOverrideNotes),
                     'expected_delivery_at' => $expectedDeliveryAt,
                     'shipping_method_id'   => $shippingMethodId,
                 ];
@@ -159,10 +162,13 @@ class OrderChatDraftService
     }
 
     /**
-     * CHỨC NĂNG: Lọc bỏ trường tiền/trạng thái do LLM gửi và xác thực sự tồn tại thật của sản phẩm/biến thể.
+     * CHỨC NĂNG: Chuẩn hóa danh sách dòng hàng, xác thực `product_id`/`product_variant_id` thật trong catalog.
+     * - Mặc định khóa giá 100% từ DB (bỏ qua `unit_price` tự do do LLM gửi).
+     * - Ngoại lệ có kiểm soát: chỉ chấp nhận `unit_price` khi có `price_source = 'owner_chat'`
+     *   (Chủ shop / Nhân viên đã chủ động chốt đơn giá riêng ngay trong box chat) kèm ghi nhận truy vết vào `internal_note`.
      *
      * @param  mixed  $rawItems
-     * @return list<array<string, mixed>>
+     * @return array{0: list<array<string, mixed>>, 1: list<string>}
      */
     protected function sanitizeAndValidateItems(mixed $rawItems): array
     {
@@ -174,6 +180,7 @@ class OrderChatDraftService
 
         $catalogLoaded = class_exists(Product::class) && class_exists(ProductVariant::class);
         $clean = [];
+        $priceOverrideNotes = [];
 
         foreach (array_values($rawItems) as $index => $row) {
             if (! is_array($row)) {
@@ -224,12 +231,27 @@ class OrderChatDraftService
                 }
             }
 
-            // Cố ý KHÔNG truyền `unit_price` / `service_unit_price` để OrderItemSnapshotResolver khóa giá từ DB.
             $item = [
                 'product_id'         => $productId,
                 'product_variant_id' => $variantId,
                 'quantity'           => $quantity,
             ];
+
+            // Ưu tiên đơn giá Chủ shop/Nhân viên chốt trực tiếp trong box chat (`price_source = 'owner_chat'`).
+            // Nếu không có cờ `owner_chat`, cố ý KHÔNG truyền `unit_price` để OrderItemSnapshotResolver khóa giá DB.
+            $priceSource = strtolower(trim((string) ($row['price_source'] ?? '')));
+            if (
+                $priceSource === 'owner_chat'
+                && array_key_exists('unit_price', $row)
+                && is_numeric($row['unit_price'])
+                && (float) $row['unit_price'] >= 0
+            ) {
+                $agreedPrice = round((float) $row['unit_price'], 2);
+                $item['unit_price'] = $agreedPrice;
+                $reason = $this->nullableTrim($row['price_override_reason'] ?? null);
+                $formattedPrice = number_format($agreedPrice, 0, ',', '.') . 'đ';
+                $priceOverrideNotes[] = 'Dòng #' . ($index + 1) . ': ' . $formattedPrice . ($reason !== null ? " ({$reason})" : ' (Chủ shop chốt trong chat)');
+            }
 
             if (! empty($row['product_service_id'])) {
                 $item['product_service_id'] = (int) $row['product_service_id'];
@@ -244,7 +266,20 @@ class OrderChatDraftService
             $clean[] = $item;
         }
 
-        return $clean;
+        return [$clean, $priceOverrideNotes];
+    }
+
+    /**
+     * @param  list<string>  $priceOverrideNotes
+     */
+    protected function buildInternalNote(int $conversationId, array $priceOverrideNotes): string
+    {
+        $base = "Đơn nháp tự động từ Trợ lý AI (hội thoại #{$conversationId}).";
+        if ($priceOverrideNotes === []) {
+            return $base;
+        }
+
+        return $base . ' [Ưu tiên giá Chủ shop chốt trong chat — ' . implode('; ', $priceOverrideNotes) . ']';
     }
 
     /**

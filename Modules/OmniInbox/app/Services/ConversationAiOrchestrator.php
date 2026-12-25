@@ -237,6 +237,9 @@ class ConversationAiOrchestrator
 
         // Nhánh W9: Nếu kênh có gắn AI Workflow đang xuất bản & kích hoạt -> ủy quyền qua `WorkflowDispatcherContract`.
         // Kênh không gắn workflow (hoặc chạy analysisOnly / chỉ thị Sếp / phòng nội bộ) giữ nguyên luồng Agent tự do 100%.
+        // Khi chủ shop @tag bổ sung thông số trong nhóm (`$hasPendingOwnerSummon`), vẫn đẩy cụm tin của chủ shop
+        // vào Workflow để `CollectBrief` bóc tách thông số thay khách và chạy tiếp quy trình (nếu không phải tín hiệu
+        // lên đơn, Entry Guard sẽ trả `declined_entry_guard` để rơi êm xuống Agent tự do xử lý CRM/yêu cầu lẻ).
         $assignedWorkflowId = (
             ! $analysisOnly
             && ! $hasBossDirective
@@ -262,6 +265,7 @@ class ConversationAiOrchestrator
                     actingUserId: $actingUserId ? (int) $actingUserId : null,
                     replyWindowOpen: $replyWindowOpen,
                     replyWindowReason: $replyWindowReason,
+                    hasPendingOwnerSummon: $hasPendingOwnerSummon,
                 );
             } else {
                 $workflowResult = $this->dispatchToWorkflow(
@@ -279,6 +283,7 @@ class ConversationAiOrchestrator
                     replyWindowOpen: $replyWindowOpen,
                     replyWindowReason: $replyWindowReason,
                     expectedDebounceToken: $expectedDebounceToken,
+                    hasPendingOwnerSummon: $hasPendingOwnerSummon,
                 );
 
                 // Nếu Entry Guard từ chối mở phiên (vd: khách chỉ nhắn "Alo em"), rơi êm xuống Agent kênh tự do bên dưới.
@@ -586,10 +591,11 @@ class ConversationAiOrchestrator
         ?int $actingUserId,
         bool $replyWindowOpen,
         ?string $replyWindowReason,
+        bool $hasPendingOwnerSummon = false,
     ): void {
         try {
-            $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle);
-            $hasCustomerAttachments = $this->hasCustomerInboundAttachments($windowBundle);
+            $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle, $hasPendingOwnerSummon);
+            $hasCustomerAttachments = $this->hasCustomerInboundAttachments($windowBundle, $hasPendingOwnerSummon);
             $channelAgentCode = $this->config->agentPresetKey($channel);
             $personaName = $this->config->aiPersonaName($channel);
 
@@ -602,6 +608,8 @@ class ConversationAiOrchestrator
                 messageText: $latestMessageText !== '' ? $latestMessageText : null,
                 payload: array_filter([
                     'force_draft_only'             => true,
+                    'is_owner_summon'              => $hasPendingOwnerSummon ? true : null,
+                    'speaker_role'                 => $hasPendingOwnerSummon ? 'owner_staff' : 'customer',
                     'has_customer_attachments'     => $hasCustomerAttachments,
                     'inbox_channel_id'             => (int) $channel->id,
                     'channel_name'                 => (string) $channel->name,
@@ -652,9 +660,10 @@ class ConversationAiOrchestrator
         bool $replyWindowOpen,
         ?string $replyWindowReason,
         ?string $expectedDebounceToken = null,
+        bool $hasPendingOwnerSummon = false,
     ): array {
-        $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle);
-        $hasCustomerAttachments = $this->hasCustomerInboundAttachments($windowBundle);
+        $latestMessageText = $this->extractLatestCustomerMessageText($windowBundle, $hasPendingOwnerSummon);
+        $hasCustomerAttachments = $this->hasCustomerInboundAttachments($windowBundle, $hasPendingOwnerSummon);
         $forceDraft = $forceDraftOnly
             || $conversation->ai_mode !== ConversationAiMode::AiAuto->value
             || ! $replyWindowOpen;
@@ -698,6 +707,8 @@ class ConversationAiOrchestrator
                 'initiated_manual_draft'       => $forceDraftOnly,
                 'expected_debounce_token'      => $expectedDebounceToken,
                 'double_check_after_llm'       => $this->config->doubleCheckAfterLlm(),
+                'is_owner_summon'              => $hasPendingOwnerSummon ? true : null,
+                'speaker_role'                 => $hasPendingOwnerSummon ? 'owner_staff' : 'customer',
                 'has_customer_attachments'     => $hasCustomerAttachments,
                 'inbox_channel_id'             => (int) $channel->id,
                 'channel_name'                 => (string) $channel->name,
@@ -796,12 +807,93 @@ class ConversationAiOrchestrator
     }
 
     /**
-     * CHỨC NĂNG: Trích nội dung tin nhắn khách mới nhất (kèm tóm tắt ảnh Vision nếu có) để truyền vào Workflow.
+     * CHỨC NĂNG: Trích nội dung cụm tin nhắn mới nhất để truyền vào Workflow:
+     * - Lượt khách bình thường (`$isOwnerSummon = false`): gom tin `inbound` chưa xem (fallback tin inbound mới nhất).
+     * - Lượt Chủ shop / Nhân viên `@tag` bổ sung thông số hoặc giao lên đơn (`$isOwnerSummon = true`):
+     *   gom toàn bộ tin mới phát sinh kể từ sau tin `ai_auto` gần nhất (gồm cả tin `staff` + ảnh thiết kế),
+     *   gắn nhãn rõ `[Chủ shop / Nhân viên bổ sung thông số & chỉ thị]` để `CollectBrief` bóc tách chính xác
+     *   thay vì lặp lại tin cũ của khách.
      *
      * @param  array<string, mixed>  $windowBundle
      */
-    protected function extractLatestCustomerMessageText(array $windowBundle): string
+    protected function extractLatestCustomerMessageText(array $windowBundle, bool $isOwnerSummon = false): string
     {
+        $messages = $this->collectWorkflowTurnMessages($windowBundle, $isOwnerSummon);
+
+        $parts = [];
+        foreach ($messages as $msg) {
+            $isStaff = (string) ($msg->direction ?? '') === 'outbound'
+                && (string) ($msg->sender_type ?? '') === MessageSenderType::Staff->value;
+            $text = trim((string) ($msg->content ?? ''));
+            if ($text !== '') {
+                $parts[] = $isOwnerSummon
+                    ? ($isStaff ? "[Chủ shop / Nhân viên bổ sung thông số & chỉ thị]: {$text}" : "[Khách hàng]: {$text}")
+                    : $text;
+            }
+
+            foreach ((array) ($msg->attachments_json ?? []) as $att) {
+                $vision = trim((string) ($att['ai_vision_summary'] ?? ''));
+                if ($vision !== '') {
+                    $label = $isStaff ? 'Ảnh thiết kế/mẫu Chủ shop gửi' : 'Ảnh khách gửi';
+                    $parts[] = "[{$label}: {$vision}]";
+                }
+            }
+        }
+
+        return trim(implode("\n", $parts));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra cụm tin nhắn lượt hiện tại có kèm ảnh/tệp mẫu hay không (phục vụ `Entry Guard`).
+     *
+     * @param  array<string, mixed>  $windowBundle
+     */
+    protected function hasCustomerInboundAttachments(array $windowBundle, bool $isOwnerSummon = false): bool
+    {
+        $messages = $this->collectWorkflowTurnMessages($windowBundle, $isOwnerSummon);
+
+        foreach ($messages as $msg) {
+            if (is_array($msg->attachments_json ?? null) && $msg->attachments_json !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * CHỨC NĂNG: Gom danh sách tin nhắn đại diện cho lượt kích hoạt Workflow hiện tại.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     * @return \Illuminate\Support\Collection<int, mixed>
+     */
+    protected function collectWorkflowTurnMessages(array $windowBundle, bool $isOwnerSummon = false): \Illuminate\Support\Collection
+    {
+        if ($isOwnerSummon) {
+            $all = $windowBundle['all'] ?? collect();
+            $turn = collect();
+
+            foreach ($all->reverse() as $msg) {
+                $senderType = (string) ($msg->sender_type ?? '');
+                if (in_array($senderType, [MessageSenderType::AiAuto->value, MessageSenderType::AiDraft->value, MessageSenderType::System->value], true)) {
+                    break;
+                }
+                $turn->push($msg);
+            }
+
+            if ($turn->isNotEmpty()) {
+                return $turn->reverse()->values();
+            }
+
+            $lastStaff = $all->reverse()->first(
+                static fn ($m): bool => (string) ($m->direction ?? '') === 'outbound'
+                    && (string) ($m->sender_type ?? '') === MessageSenderType::Staff->value,
+            );
+            if ($lastStaff !== null) {
+                return collect([$lastStaff]);
+            }
+        }
+
         $unseen = $windowBundle['unseen'] ?? collect();
         $inbound = $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound')->values();
 
@@ -813,47 +905,7 @@ class ConversationAiOrchestrator
             }
         }
 
-        $parts = [];
-        foreach ($inbound as $msg) {
-            $text = trim((string) ($msg->content ?? ''));
-            if ($text !== '') {
-                $parts[] = $text;
-            }
-
-            foreach ((array) ($msg->attachments_json ?? []) as $att) {
-                $vision = trim((string) ($att['ai_vision_summary'] ?? ''));
-                if ($vision !== '') {
-                    $parts[] = '[Ảnh khách gửi: ' . $vision . ']';
-                }
-            }
-        }
-
-        return trim(implode("\n", $parts));
-    }
-
-    /**
-     * CHỨC NĂNG: Kiểm tra cụm tin nhắn mới nhất của khách có kèm ảnh/tệp mẫu hay không (phục vụ `Entry Guard`).
-     *
-     * @param  array<string, mixed>  $windowBundle
-     */
-    protected function hasCustomerInboundAttachments(array $windowBundle): bool
-    {
-        $unseen = $windowBundle['unseen'] ?? collect();
-        $inbound = $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
-
-        if ($inbound->isEmpty()) {
-            $all = $windowBundle['all'] ?? collect();
-            $lastInbound = $all->reverse()->first(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
-            $inbound = $lastInbound !== null ? collect([$lastInbound]) : collect();
-        }
-
-        foreach ($inbound as $msg) {
-            if (is_array($msg->attachments_json ?? null) && $msg->attachments_json !== []) {
-                return true;
-            }
-        }
-
-        return false;
+        return $inbound;
     }
 
     /**

@@ -160,6 +160,8 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         $compactHistory = $this->personaResolver->extractConversationContext($input, compact: true);
         $knowledgeHits = $answerSideQuestions ? $this->personaResolver->searchRelevantKnowledge($channelAgent, $message, 3) : [];
 
+        $isOwnerSummon = (bool) ($input->payload['is_owner_summon'] ?? false);
+
         try {
             $llmResult = $this->extractAndComposeWithLlm(
                 slotSpecs: $slotSpecs,
@@ -174,6 +176,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 customInstruction: isset($data['instruction']) ? (string) $data['instruction'] : null,
                 providerKey: isset($data['provider_key']) && $data['provider_key'] !== '' ? (string) $data['provider_key'] : null,
                 modelId: isset($data['model_id']) && $data['model_id'] !== '' ? (string) $data['model_id'] : null,
+                isOwnerSummon: $isOwnerSummon,
             );
         } catch (Throwable $e) {
             return WorkflowStepResultDto::failed('Lỗi trích xuất thông số CollectBrief: ' . $e->getMessage());
@@ -305,6 +308,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         ?string $customInstruction,
         ?string $providerKey,
         ?string $modelId,
+        bool $isOwnerSummon = false,
     ): array {
         $slotProperties = [];
         $slotDescriptions = [];
@@ -361,15 +365,21 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         $systemParts = [
             'Bạn là nhân viên tư vấn đang thu thập thông số đặt hàng qua tin nhắn chat.',
             "QUY TẮC BÓC TÁCH DỮ LIỆU (`extracted_slots`) & Ý ĐỊNH (`intent`):\n"
-            . "- Chỉ điền giá trị mà khách hàng THỰC SỰ NÊU RÕ hoặc CẬP NHẬT trong tin nhắn mới; trường chưa nói tới trả `null`.\n"
-            . "- Nếu một thông số chỉ suy đoán từ ảnh khách gửi chứ khách chưa nói rõ, liệt kê tên khóa đó trong `inferred_slots`.\n"
+            . "- Nguồn thông số hợp lệ bao gồm CẢ tin nhắn của Khách hàng lẫn tin nhắn của **Chủ shop / Nhân viên bổ sung thông số thay cho khách** (có nhãn `[Chủ shop / Nhân viên...]` hoặc xuất hiện trong lịch sử ô chat gần đây). Khi Chủ shop / Nhân viên cung cấp chất liệu, kích thước, số lượng, giá, SĐT hoặc bảo 'lên đơn nháp': BẮT BUỘC bóc tách đầy đủ vào `extracted_slots` y như thông số chính thức.\n"
+            . "- Chỉ điền giá trị thực sự có trong tin nhắn mới hoặc được Chủ shop/Khách nêu rõ trong ngữ cảnh gần đây; trường chưa ai nói tới trả `null`.\n"
+            . "- Nếu trong ngữ cảnh gần đây đã có ảnh thiết kế / nhãn / poster sẵn (hoặc Chủ shop bảo 'lên đơn nháp' kèm mẫu đã gửi) và có trường enum tình trạng thiết kế (vd `need_design`), hãy điền giá trị tương ứng như `'Đã có file in'` thay vì hỏi lại.\n"
+            . "- Nếu ghi nhiều mẫu cùng quy cách kiểu 'mỗi loại 11 tờ, tổng 22 tờ' hoặc '2 loại mỗi loại 11 tờ', hãy điền tổng số lượng vào trường số lượng (`22`).\n"
+            . "- Nếu một thông số chỉ suy đoán từ ảnh chứ chưa ai nói rõ, liệt kê tên khóa đó trong `inferred_slots`.\n"
             . "- Đặt `intent = \"defer_or_opt_out\"` nếu khách bảo \"để suy nghĩ thêm\", \"để hỏi lại sếp/người nhà\", \"đừng nhắn nữa\", \"khi nào cần anh/chị tự liên hệ\"; lúc đó viết câu đáp lịch sự 1 câu, TUYỆT ĐỐI KHÔNG hỏi gặng thêm.\n"
             . "- Đặt `intent = \"escalate_human\"` nếu khách khiếu nại, yêu cầu gặp nhân viên thật hoặc đàm phán chiết khấu đặc biệt; ngược lại đặt `intent = \"provide_info\"`.",
             "QUY TẮC HỎI THÔNG SỐ CÒN THIẾU (`reply_text`):\n"
             . "- Nếu khách hỏi thắc mắc phụ, trả lời ngắn 1–2 câu dựa trên KHO TRI THỨC bên dưới rồi khéo léo hỏi tiếp thông số thiếu.\n"
+            . ($isOwnerSummon
+                ? "- Lượt này là **Chủ shop / Nhân viên đang bổ sung thông số thay cho khách**: nếu vẫn còn thiếu trường `[BẮT BUỘC]`, hỏi ngắn gọn 1 câu trực tiếp với Chủ shop/Nhân viên đúng phần còn thiếu (KHÔNG lặp lại lời chào cũ với khách).\n"
+                : '')
             . "- Hỏi TỐI ĐA {$maxQuestions} trường `[BẮT BUỘC]` còn thiếu (ưu tiên từ trên xuống, KHÔNG hỏi lại trường đã có).\n"
             . "- Giữ đúng 1 cặp đại từ xưng hô chuẩn tiếng Việt (`mình ↔ bạn` hoặc `em ↔ anh/chị`), không ghép lệch `em ↔ bạn`.\n"
-            . '- Nếu tin nhắn mới đã đủ tất cả trường `[BẮT BUỘC]`, để `reply_text = ""` để chuyển ngay sang bước tiếp theo.',
+            . '- Nếu sau lượt này đã đủ tất cả trường `[BẮT BUỘC]`, để `reply_text = ""` để chuyển ngay sang bước tiếp theo.',
             "DANH SÁCH TRƯỜNG CẦN THU THẬP:\n" . implode("\n", $slotDescriptions),
         ];
 

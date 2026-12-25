@@ -48,7 +48,7 @@ class OrderChatDraftAndQuoteSkill implements StudioSkillContract, HasSkillDepend
 
     public function description(): string
     {
-        return 'Điều phối linh hoạt 3 hình thức báo giá trong khung chat: báo giá bằng chữ (1 quy cách rõ), gửi ảnh bảng giá có sẵn từ thư mục "Ảnh Bảng Giá" (so sánh nhiều size/mốc SL), và lên Đơn nháp (status="draft", khóa giá DB) kèm xuất ảnh phiếu báo giá PNG gửi khách duyệt.';
+        return 'Điều phối linh hoạt 3 hình thức báo giá trong khung chat: báo giá bằng chữ (1 quy cách rõ), gửi ảnh bảng giá có sẵn từ thư mục "Ảnh Bảng Giá", và lên Đơn nháp (status="draft", ưu tiên giá Chủ shop chốt trong chat trước rồi mới tới giá DB) kèm xuất ảnh phiếu báo giá PNG gửi khách duyệt.';
     }
 
     public function instructions(): string
@@ -79,11 +79,14 @@ Dùng để nối mượt **4 công cụ**: `studio.query_data(entity="product" 
 - Gọi `studio.query_data(entity="product", includes=["variants"], ...)` lấy đúng đơn giá từ DB.
 - Gọi `order.render_quote_image(mode="quote", items_json=...)` để gửi ảnh phiếu tính tiền PNG (PHP tự tính tổng tiền).
 
-### Kịch bản B — Chủ shop `@tag` bảo "chốt đơn / lên đơn cho khách duyệt" hoặc khách xác nhận chốt rõ ràng
+### Kịch bản B — Chủ shop `@tag` bảo "chốt đơn / lên đơn nháp" hoặc khách xác nhận chốt rõ ràng
 Thực hiện tuần tự **đủ 3 bước**:
 1. Gọi `studio.query_data(entity="product", includes=["variants"], ...)` để lấy đúng `product_id`, `product_variant_id` (và `product_service_id` nếu có dịch vụ đi kèm).
-2. Gọi `order.upsert_draft_from_chat` truyền `items_json` (chỉ cần ID thật, `quantity`, `note` ghi nội dung in/thiết kế — **không cần truyền giá** vì server tự khóa giá DB và tạo **Đơn nháp `status = "draft"`**, chưa giữ chỗ tồn kho).
-3. Nếu bước 2 trả `ok: true` → gọi ngay `order.render_quote_image(order_id=<order_id vừa trả>, mode="quote")` để tự động đính kèm ảnh phiếu báo giá có mã `#ODR-...` + QR thanh toán gửi khách duyệt.
+2. **Áp dụng đúng thứ tự Ưu tiên Giá khi gọi `order.upsert_draft_from_chat`:**
+   - **Ưu tiên 1 — Giá Chủ shop / Nhân viên chốt trong box chat:** Nếu Chủ shop/Nhân viên đã nêu rõ đơn giá (vd *"giá 19.000/tờ"*, *"mỗi mẫu 11 tờ giá 19k"*, *"bán khách 300k"*), **BẮT BUỘC ưu tiên dùng đúng giá Chủ shop chốt** bằng cách truyền thêm `"unit_price": <giá>, "price_source": "owner_chat", "price_override_reason": "Chủ shop chốt trong chat"` trên từng dòng hàng → **lên đơn nháp NGAY, TUYỆT ĐỐI KHÔNG từ chối hay đùn nhân viên vì lệch giá DB**.
+   - **Ưu tiên 2 — Giá bảng sản phẩm trong DB:** Khi Chủ shop không chốt giá riêng (khách tự chốt với Agent) → không truyền `price_source`, để server tự khóa giá 100% từ DB (tuyệt đối không tự bịa hay tự giảm giá).
+   - Nếu Chủ shop bảo *"cứ lên đơn nháp chị chỉnh sau"* → lên đơn nháp NGAY lập tức và ghi rõ vào `note`. Nếu Chủ shop có nhắc tiền cọc (vd *"khách cọc 200k"*), ghi rõ *"Khách báo cọc 200.000đ"* vào `note` đơn nháp để nhân viên duyệt & tạo phiếu thu.
+3. Nếu bước 2 trả `ok: true` → gọi ngay `order.render_quote_image(order_id=<order_id vừa trả>, mode="quote")` để tự động đính kèm ảnh phiếu báo giá có mã `#ODR-...` + QR thanh toán gửi khách/chủ shop duyệt.
 
 ### Kịch bản C — Khách đổi số lượng / thêm bớt món trên đơn nháp đang mở
 - Gọi lại `order.upsert_draft_from_chat` với **toàn bộ danh sách món cập nhật** (hệ thống tự cập nhật đúng đơn nháp cũ, không tạo trùng).

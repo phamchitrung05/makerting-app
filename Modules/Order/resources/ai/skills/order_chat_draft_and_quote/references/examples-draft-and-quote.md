@@ -60,6 +60,18 @@ Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `Load
 ```
 - Câu trả lời gửi khách ngắn gọn, đúng xưng hô: báo mã đơn nháp `#ODR-...`, tổng tiền chính xác từ kết quả tool, và mời khách duyệt phiếu/mẫu trước khi shop chuyển in.
 
+## Kịch bản 2B: Chủ shop `@tag` chốt đơn giá riêng trong box chat (ƯU TIÊN GIÁ CHỦ SHOP TRƯỚC GIÁ DB)
+- Ví dụ Chủ shop nhắn: *"@In Ấn Malibu Print lên đơn nháp decal nhựa mẫu muối mì 11 tờ giá 19.000, mẫu caramel 11 tờ giá 19.000, khách cọc 200k"*.
+- **Bước 1:** Gọi `studio.query_data(entity="product", keyword="decal", includes=["variants"])` để lấy đúng `product_id` và `product_variant_id` của Decal nhựa theo tờ A3 (`DC-A3`).
+- **Bước 2:** Gọi `order.upsert_draft_from_chat` với **`unit_price`** + **`price_source: "owner_chat"`** + **`price_override_reason`** — server sẽ ghi đúng `19.000đ/tờ` (tổng `418.000đ`) thay vì giá bậc lẻ `11 tờ` trong DB:
+```json
+{
+  "items_json": "[{\"product_id\":37,\"product_variant_id\":25,\"quantity\":11,\"unit_price\":19000,\"price_source\":\"owner_chat\",\"price_override_reason\":\"Chủ shop chốt 19k/tờ trong nhóm\",\"note\":\"Mẫu muối mì - 7x5cm\"},{\"product_id\":37,\"product_variant_id\":25,\"quantity\":11,\"unit_price\":19000,\"price_source\":\"owner_chat\",\"price_override_reason\":\"Chủ shop chốt 19k/tờ trong nhóm\",\"note\":\"Mẫu caramel - 7x5cm\"}]",
+  "note": "Khách báo cọc 200.000đ"
+}
+```
+- **Bước 3:** Gọi ngay `order.render_quote_image(order_id=<order_id vừa trả>, mode="quote")` để xuất phiếu báo giá đúng tổng `418.000đ`.
+
 ## Kịch bản 3: Khách đổi số lượng hoặc thêm bớt món trên đơn nháp đang mở
 - Gọi lại `order.upsert_draft_from_chat` với **TOÀN BỘ danh sách món mới** (tool sẽ **cập nhật đúng đơn nháp cũ**, không tạo trùng).
 - Gọi lại `order.render_quote_image(order_id=<cùng order_id>, mode="quote")` — server tự băm lại nội dung đơn nên luôn xuất **ảnh phiếu mới nhất**, không dính cache cũ.

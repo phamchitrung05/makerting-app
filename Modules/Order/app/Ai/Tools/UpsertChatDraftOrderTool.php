@@ -54,7 +54,7 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
 
     public function description(): string
     {
-        return 'Tạo mới hoặc cập nhật 1 Đơn nháp (status="draft", source="ai_agent") cho hội thoại hiện tại khi chủ shop @tag giao việc lên đơn hoặc khách chốt rõ ràng. Không giữ chỗ tồn kho, server tự khóa đơn giá từ DB theo product_id/product_variant_id. Trả về order_id và order_code để gọi tiếp order.render_quote_image.';
+        return 'Tạo mới hoặc cập nhật 1 Đơn nháp (status="draft", source="ai_agent") cho hội thoại hiện tại khi chủ shop @tag giao việc lên đơn hoặc khách chốt rõ ràng. Không giữ chỗ tồn kho. Ưu tiên đơn giá Chủ shop/Nhân viên đã chốt trực tiếp trong box chat (truyền unit_price + price_source="owner_chat"); nếu Chủ shop không chốt giá riêng thì server tự khóa giá từ DB theo product_id/product_variant_id. Trả về order_id và order_code để gọi tiếp order.render_quote_image.';
     }
 
     public function requiredPermission(): ?string
@@ -100,7 +100,7 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
                         ->min(1)
                         ->description('ID hội thoại OmniInbox (tự động lấy từ ngữ cảnh nếu không truyền).'),
                     'items_json' => $schema->string()
-                        ->description('Chuỗi JSON danh sách sản phẩm lấy đúng ID thật từ studio.query_data(entity="product"): [{"product_id":32,"product_variant_id":18,"quantity":1,"product_service_id":null,"note":"Nội dung in / thiết kế"}]. KHÔNG cần truyền giá vì server tự khóa giá DB.'),
+                        ->description('Chuỗi JSON danh sách sản phẩm lấy đúng ID thật từ studio.query_data(entity="product"): [{"product_id":32,"product_variant_id":18,"quantity":1,"product_service_id":null,"note":"Nội dung in / thiết kế"}]. Nếu Chủ shop/Nhân viên đã chủ động chốt đơn giá riêng trong box chat (vd "giá 19.000đ/tờ"), BẮT BUỘC truyền thêm "unit_price":19000,"price_source":"owner_chat","price_override_reason":"Chủ shop chốt 19k/tờ trong chat". Khi khách tự chốt không có giá riêng từ Chủ shop thì KHÔNG truyền price_source để server khóa giá DB.'),
                     'note' => $schema->string()
                         ->description('Ghi chú chung của đơn nháp (tùy chọn).'),
                     'expected_delivery_at' => $schema->string()
