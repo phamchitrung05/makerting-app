@@ -20,7 +20,10 @@ from app.features.imposition.schemas.layout import (
     StrategyCandidateOut,
 )
 from app.features.imposition.services.nesting.circle_solver import generate_circle_candidates
-from app.features.imposition.services.nesting.freeform_solver import generate_freeform_candidates
+from app.features.imposition.services.nesting.freeform_solver import (
+    generate_freeform_candidates,
+    normalize_freeform_polygon,
+)
 from app.features.imposition.services.nesting.keepout import (
     compute_inscribed_inner_boxes,
     filter_placements_for_keepouts,
@@ -74,9 +77,20 @@ def resolve_effective_item_size(request: LayoutCalculateRequest) -> tuple[float,
     return round(w, 4), round(h, 4)
 
 
-def _single_item_area(shape: str, w: float, h: float) -> float:
+def _single_item_area(
+    shape: str,
+    w: float,
+    h: float,
+    freeform_poly: "np.ndarray | None" = None,
+) -> float:
     if shape in ("circle", "ellipse"):
         return math.pi * (w * 0.5) * (h * 0.5)
+    if shape == "freeform" and freeform_poly is not None and len(freeform_poly) >= 3:
+        x = freeform_poly[:, 0]
+        y = freeform_poly[:, 1]
+        poly_area = 0.5 * float(abs((x * y[[*range(1, len(y)), 0]]).sum() - (y * x[[*range(1, len(x)), 0]]).sum()))
+        if poly_area > 1e-4:
+            return min(poly_area, w * h)
     return w * h
 
 
@@ -147,6 +161,7 @@ def _evaluate_candidates_with_keepouts(
     shape: str,
     eff_w: float,
     eff_h: float,
+    freeform_poly=None,
 ) -> list[LayoutCandidate]:
     """
     Khi có `keepout_rects` (vd 4 góc dấu bon từ `Assist Layer`):
@@ -173,7 +188,7 @@ def _evaluate_candidates_with_keepouts(
         pls = cand.placements
         if request.center_block and pls:
             center_placements_in_box(pls, outer)
-        valid_pls = filter_placements_for_keepouts(pls, keepouts, shape)
+        valid_pls = filter_placements_for_keepouts(pls, keepouts, shape, polygon_mm=freeform_poly)
         dropped = len(pls) - len(valid_pls)
         _consider(
             LayoutCandidate(
@@ -204,8 +219,26 @@ def calculate_layout(request: LayoutCalculateRequest) -> LayoutCalculateResponse
     eff_w, eff_h = resolve_effective_item_size(request)
     shape = request.item.shape
 
+    freeform_poly = None
+    if shape == "freeform" and request.item.contour_polygon_mm:
+        norm = normalize_freeform_polygon(
+            request.item.contour_polygon_mm,
+            min_width_mm=eff_w,
+            min_height_mm=eff_h,
+        )
+        if norm is not None:
+            freeform_poly = norm[0]
+
     if keepouts:
-        candidates = _evaluate_candidates_with_keepouts(safe, keepouts, request, shape, eff_w, eff_h)
+        candidates = _evaluate_candidates_with_keepouts(
+            safe,
+            keepouts,
+            request,
+            shape,
+            eff_w,
+            eff_h,
+            freeform_poly=freeform_poly,
+        )
         winner = _pick_winner(candidates, request.layout_mode)
         placements = winner.placements
         # Đã căn giữa ở bước đánh giá trước khi lọc keepout để tránh dịch tem vào vùng bon
@@ -224,7 +257,7 @@ def calculate_layout(request: LayoutCalculateRequest) -> LayoutCalculateResponse
 
     sheet_area = request.sheet.width_mm * request.sheet.height_mm
     usable_safe_area = usable_area_without_keepouts(safe, keepouts)
-    item_area = _single_item_area(shape, eff_w, eff_h)
+    item_area = _single_item_area(shape, eff_w, eff_h, freeform_poly=freeform_poly)
 
     utilization_pct = round((len(ordered) * item_area / sheet_area) * 100.0, 2) if sheet_area > 0 else 0.0
     safe_util_pct = round((len(ordered) * item_area / usable_safe_area) * 100.0, 2) if usable_safe_area > 0 else 0.0

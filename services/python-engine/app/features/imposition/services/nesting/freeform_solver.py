@@ -34,14 +34,42 @@ def _bbox_size(pts: np.ndarray) -> tuple[float, float]:
     return float(pts[:, 0].max() - pts[:, 0].min()), float(pts[:, 1].max() - pts[:, 1].min())
 
 
-def _inflate_polygon(pts: np.ndarray, pad: float) -> list[list[int]]:
+def normalize_freeform_polygon(
+    polygon_mm: list[list[float]],
+    min_width_mm: float = 0.0,
+    min_height_mm: float = 0.0,
+) -> tuple[np.ndarray, float, float] | None:
+    """Chuẩn hóa đa giác về gốc `(0, 0)` và bảo đảm hộp bao tối thiểu bằng `(min_width_mm, min_height_mm)`."""
+    pts = np.asarray(polygon_mm, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3:
+        return None
+
+    pts = pts.copy()
+    pts[:, 0] -= float(pts[:, 0].min())
+    pts[:, 1] -= float(pts[:, 1].min())
+    w0, h0 = _bbox_size(pts)
+    if w0 <= 1e-3 or h0 <= 1e-3:
+        return None
+
+    if min_width_mm > w0 + 1e-3:
+        pts[:, 0] *= min_width_mm / w0
+        w0 = float(min_width_mm)
+    if min_height_mm > h0 + 1e-3:
+        pts[:, 1] *= min_height_mm / h0
+        h0 = float(min_height_mm)
+
+    return pts, w0, h0
+
+
+def _inflate_polygon(pts: np.ndarray, pad: float, *, join_round: bool = False) -> list[list[int]]:
     scaled = [[int(round(float(x) * CLIPPER_SCALE)), int(round(float(y) * CLIPPER_SCALE))] for x, y in pts]
     if pyclipper.Area(scaled) < 0:
         scaled.reverse()
     if pad <= 1e-4:
         return scaled
     pco = pyclipper.PyclipperOffset(arc_tolerance=0.1 * CLIPPER_SCALE)
-    pco.AddPath(scaled, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    join_type = pyclipper.JT_ROUND if join_round else pyclipper.JT_MITER
+    pco.AddPath(scaled, join_type, pyclipper.ET_CLOSEDPOLYGON)
     res = pco.Execute(pad * CLIPPER_SCALE)
     return res[0] if res else scaled
 
@@ -123,6 +151,181 @@ def _find_tightest_pair_180(
     return best_cfg
 
 
+def _stagger_pitch_freeform(
+    inf_even: list[list[int]],
+    inf_odd: list[list[int]],
+    pp: float,
+    ss: float,
+    *,
+    vertical_stagger: bool,
+    flip_odd_180: bool,
+) -> float | None:
+    """
+    Tìm bước hàng/cột so le nhỏ nhất `ps ∈ [ss/2, ss]` sao cho hàng/cột lẻ dịch `+pp/2`
+    tuyệt đối không chạm 2 hàng/cột chẵn kề bên (kiểm tra va chạm chính xác bằng `pyclipper`).
+    """
+    shift = pp * 0.5
+
+    def _collides(step_s: float) -> bool:
+        if not vertical_stagger:
+            if _polygons_overlap(inf_even, inf_odd, shift, step_s):
+                return True
+            if _polygons_overlap(inf_even, inf_odd, shift - pp, step_s):
+                return True
+            if flip_odd_180:
+                if _polygons_overlap(inf_odd, inf_even, -shift, step_s):
+                    return True
+                if _polygons_overlap(inf_odd, inf_even, pp - shift, step_s):
+                    return True
+            return False
+
+        if _polygons_overlap(inf_even, inf_odd, step_s, shift):
+            return True
+        if _polygons_overlap(inf_even, inf_odd, step_s, shift - pp):
+            return True
+        if flip_odd_180:
+            if _polygons_overlap(inf_odd, inf_even, step_s, -shift):
+                return True
+            if _polygons_overlap(inf_odd, inf_even, step_s, pp - shift):
+                return True
+        return False
+
+    lo = ss * 0.5
+    hi = ss
+    if _collides(hi):
+        return None
+    if not _collides(lo):
+        return lo + 0.02
+
+    for _ in range(13):
+        mid = (lo + hi) * 0.5
+        if _collides(mid):
+            lo = mid
+        else:
+            hi = mid
+
+    # Nếu không lồng được sâu hơn lưới vuông tối thiểu 0.05 mm thì bỏ qua
+    if hi >= ss - 0.05:
+        return None
+    return min(ss, hi + 0.02)
+
+
+def _solve_freeform_staggered(
+    safe: SafeBox,
+    poly_base: np.ndarray,
+    bw: float,
+    bh: float,
+    gap_x: float,
+    gap_y: float,
+    *,
+    vertical_stagger: bool,
+    base_angle: float,
+    flip_odd_180: bool,
+) -> list[Placement]:
+    """Xếp so le kiểu tổ ong (ngang hoặc dọc) cho đa giác bất kỳ (tròn, elip, mây, sao, mascot...)."""
+    if not vertical_stagger:
+        avail_p, avail_s = safe.width, safe.height
+        dp, ds = bw, bh
+        sp, ss = bw + gap_x, bh + gap_y
+    else:
+        avail_p, avail_s = safe.height, safe.width
+        dp, ds = bh, bw
+        sp, ss = bh + gap_y, bw + gap_x
+
+    eps = 1e-7
+    if avail_p + eps < dp or avail_s + eps < ds:
+        return []
+
+    max_k = int(math.floor((avail_p + (sp - dp) + eps) / sp))
+    if max_k <= 0:
+        return []
+
+    half_gap = max(gap_x, gap_y) * 0.5
+    inf_even = _inflate_polygon(poly_base, half_gap, join_round=True)
+    inf_odd = (
+        _inflate_polygon(_rotate_polygon(poly_base, 180.0), half_gap, join_round=True)
+        if flip_odd_180
+        else inf_even
+    )
+
+    best_count = 0
+    best_cfg: tuple[int, int, int, float, float] | None = None
+    pitch_cache: dict[int, float | None] = {}
+
+    def _get_ps(pp_val: float) -> float | None:
+        key = int(round(pp_val * 100.0))
+        if key not in pitch_cache:
+            pitch_cache[key] = _stagger_pitch_freeform(
+                inf_even,
+                inf_odd,
+                pp_val,
+                ss,
+                vertical_stagger=vertical_stagger,
+                flip_odd_180=flip_odd_180,
+            )
+        return pitch_cache[key]
+
+    even_options = [max_k, max_k - 1] if max_k > 1 else [1]
+    for k_even in even_options:
+        denom = (max_k - 0.5) if k_even == max_k else (max_k - 1.0)
+        pp_max = sp if denom <= 0 else (avail_p - dp) / denom
+        if pp_max + eps < sp:
+            continue
+
+        pp_candidates = [sp]
+        if pp_max > sp + 0.5:
+            pp_candidates.append(min(pp_max, sp * 1.35))
+
+        for pp in pp_candidates:
+            ps = _get_ps(pp)
+            if ps is None or ps <= eps:
+                continue
+            lines = 1 + int(math.floor((avail_s - ds + eps) / ps))
+            odd_lines = (lines + 1) // 2
+            even_lines = lines // 2
+            total = odd_lines * max_k + even_lines * k_even
+            if total > best_count:
+                best_count = total
+                best_cfg = (max_k, k_even, lines, pp, ps)
+
+    if best_cfg is None:
+        return []
+
+    k_odd, k_even, lines, pp, ps = best_cfg
+    odd_angle = (base_angle + 180.0) % 360.0 if flip_odd_180 else base_angle
+    placements: list[Placement] = []
+
+    for line_idx in range(lines):
+        is_shifted = (line_idx % 2) == 1
+        count_in_line = k_even if is_shifted else k_odd
+        shift = (pp * 0.5) if is_shifted else 0.0
+        s_pos = line_idx * ps
+        rot = odd_angle if is_shifted else base_angle
+
+        for pos_idx in range(count_in_line):
+            p_pos = shift + pos_idx * pp
+            if not vertical_stagger:
+                x, y = safe.x + p_pos, safe.y + s_pos
+                row, col = line_idx, pos_idx
+            else:
+                x, y = safe.x + s_pos, safe.y + p_pos
+                row, col = pos_idx, line_idx
+
+            placements.append(
+                Placement(
+                    x_mm=x,
+                    y_mm=y,
+                    width_mm=bw,
+                    height_mm=bh,
+                    rotation_deg=rot,
+                    row=row,
+                    col=col,
+                )
+            )
+
+    return placements
+
+
 def generate_freeform_candidates(
     safe: SafeBox,
     polygon_mm: list[list[float]],
@@ -134,29 +337,16 @@ def generate_freeform_candidates(
     min_height_mm: float = 0.0,
 ) -> list[LayoutCandidate]:
     """
-    Sinh ứng viên cho tem Die-cut tự do:
+    Sinh ứng viên cho tem Die-cut tự do (`Bế theo viền`):
     - `grid_0` / `grid_90` / `guillotine_2block` trên hộp bao chuẩn.
+    - `honeycomb_h` / `honeycomb_v`: xếp so le đa giác (hỗ trợ cả `0°`/`90°` & đảo đầu `180°` hàng lẻ).
     - `freeform_pair_180`: ghép cặp đối đầu `180°` rồi xếp lưới (hỗ trợ cả xoay cụm `90°`).
     - Luôn bảo đảm hộp bao đa giác không nhỏ hơn `(min_width_mm, min_height_mm)` (vỏ hình in khi offset âm).
     """
-    pts = np.asarray(polygon_mm, dtype=np.float64)
-    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3:
+    norm = normalize_freeform_polygon(polygon_mm, min_width_mm=min_width_mm, min_height_mm=min_height_mm)
+    if norm is None:
         return []
-
-    pts[:, 0] -= float(pts[:, 0].min())
-    pts[:, 1] -= float(pts[:, 1].min())
-    w0, h0 = _bbox_size(pts)
-    if w0 <= 1e-3 or h0 <= 1e-3:
-        return []
-
-    # Nếu đa giác truyền vào nhỏ hơn kích thước bao vật lý (vd đường bế offset âm nhỏ hơn hình in),
-    # mở rộng tỷ lệ đa giác về đúng kích thước bao vật lý để 2 hình in không bao giờ chồng đè lên nhau.
-    if min_width_mm > w0 + 1e-3:
-        pts[:, 0] *= min_width_mm / w0
-        w0 = float(min_width_mm)
-    if min_height_mm > h0 + 1e-3:
-        pts[:, 1] *= min_height_mm / h0
-        h0 = float(min_height_mm)
+    pts, w0, h0 = norm
 
     candidates = generate_rect_candidates(
         safe,
@@ -167,6 +357,39 @@ def generate_freeform_candidates(
         allow_rotation=allow_rotation,
         allow_guillotine=True,
     )
+
+    # Xếp so le đa giác (ngang & dọc) — giúp tem tròn/elip/bo tròn/mây/mascot ở chế độ `Bế theo viền`
+    # đạt tối ưu tương đương tổ ong mà không bao giờ chồng đè biên dạng thật.
+    angles = (0.0,) if (not allow_rotation or abs(w0 - h0) <= 1e-3) else (0.0, 90.0)
+    flip_modes = (False, True) if allow_rotation else (False,)
+
+    for strategy_name, v_stagger, prio in (("honeycomb_h", False, 1), ("honeycomb_v", True, 2)):
+        best_stagger: list[Placement] = []
+        for base_angle in angles:
+            poly_base = _rotate_polygon(pts, base_angle) if base_angle != 0.0 else pts
+            bw, bh = _bbox_size(poly_base)
+            for flip_odd in flip_modes:
+                pl = _solve_freeform_staggered(
+                    safe,
+                    poly_base,
+                    bw,
+                    bh,
+                    gap_x,
+                    gap_y,
+                    vertical_stagger=v_stagger,
+                    base_angle=base_angle,
+                    flip_odd_180=flip_odd,
+                )
+                if len(pl) > len(best_stagger):
+                    best_stagger = pl
+        if best_stagger:
+            candidates.append(
+                LayoutCandidate(
+                    strategy=strategy_name,
+                    placements=best_stagger,
+                    priority=prio,
+                )
+            )
 
     if not allow_rotation:
         return candidates

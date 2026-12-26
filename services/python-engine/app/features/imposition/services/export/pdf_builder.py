@@ -451,12 +451,12 @@ def build_production_pdf(
 
             page["/Contents"] = pdf.make_stream(stream_text.encode("latin1"))
 
-        # Nếu xuất 1 mẫu trên phôi Illustrator AI24 gốc: vá trực tiếp luồng AI24 để mở trong Illustrator
-        # giữ nguyên toàn bộ 6 layer gốc (ảnh tem vào `Layer 1`, đường bế vào `Cut Layer`, giữ nguyên bon).
-        # Nếu không phải phôi AI24 hoặc xuất nhiều trang: gỡ `/PieceInfo` để Illustrator đọc PDF chuẩn kèm ICC sRGB.
+        # Vá trực tiếp luồng AI24 của phôi Illustrator gốc (hỗ trợ cả 1 mẫu lẫn nhiều mẫu cùng kích thước:
+        # tách mỗi mẫu thành 1 Print Layer riêng biệt + chung Cut Layer + giữ nguyên toàn bộ layer bon gốc).
+        # Nếu phôi không có luồng AI24 (vd PDF tự dựng): gỡ `/PieceInfo` để Illustrator đọc PDF chuẩn kèm ICC sRGB.
         ai24_patched = False
-        if template_pdf_path is not None and len(sheets) == 1:
-            ai24_patched = patch_ai24_private_layers(pdf, sheets[0], cut_layer_config)
+        if template_pdf_path is not None and len(sheets) >= 1:
+            ai24_patched = patch_ai24_private_layers(pdf, sheets, cut_layer_config)
 
         if not ai24_patched:
             strip_illustrator_private_data(pdf)

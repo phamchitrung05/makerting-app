@@ -17,9 +17,10 @@ Mọi mã SKU chuẩn dùng chữ IN HOA, không dấu, nối bằng dấu `-`:
 
 | Khách thường nhắn | Từ khóa tra cứu gợi ý (`keyword`) | Lưu ý khớp |
 |---|---|---|
-| `500 tem 6cm tròn`, `500 tem vuông 6cm` | `CB-TEM-500` hoặc `combo 500` | Chọn biến thể `6x6cm` (`CB-TEM-500-6X6`), đơn vị 1 combo = 500 tem |
-| `1000 tem 4cm`, `1k tem tròn 4cm` | `CB-TEM-1000` hoặc `combo 1000` | Chọn biến thể `4x4cm` (`CB-TEM-1000-4X4`) |
-| `200 tem`, `300 tem`, `tem chữ nhật 4x6`, `tem elip`, `tem bế viền`, `decal chống nước`, `decal trong`, `decal giấy` | `DC-A3` hoặc `decal` | Sản phẩm tính **theo tờ A3**, đọc `price_tiers` theo số tờ + bảng số tem/tờ trong `description` |
+| `500 tem 6cm tròn`, `500 tem vuông 6cm`, `500 tem in màu 6cm` | `CB-TEM-500` hoặc `combo 500` | Chọn biến thể `6x6cm` (`CB-TEM-500-6X6`), đơn vị 1 combo = 500 tem (mặc định in màu, decal nhựa chống nước) |
+| `1000 tem 4cm`, `1k tem tròn 4cm`, `1000 tem in màu 4cm` | `CB-TEM-1000` hoặc `combo 1000` | Chọn biến thể `4x4cm` (`CB-TEM-1000-4X4`) |
+| `200 tem`, `300 tem`, `tem chữ nhật 4x6`, `tem elip`, `tem bế viền`, `tem in màu`, `decal chống nước`, `decal trong`, `decal giấy` | `DC-A3` hoặc `decal` | Sản phẩm tính **theo tờ A3**, đọc `price_tiers` theo số tờ; khớp chất liệu theo hậu tố `-NHUA` / `-TRONG` / `-GIAY` |
+| `tem giỏ quà 5x20`, `tem giỏ quà 7x35` | `tem giỏ quà` | **Chỉ dùng** khi khách yêu cầu rõ tem giỏ quà hoặc đúng kích thước `5x20` / `7x35`, không khớp cho tem nhãn thông thường |
 | `voucher`, `thẻ tích điểm`, `thẻ liệu trình`, `card visit`, `thẻ giấy` | `THE-C300` hoặc `voucher` | Đọc `price_tiers` trên từng biến thể kích thước (`5.5x9cm`...); MOQ thường từ 100 cái |
 | `ly giấy 250ml` / `8oz` | `LYG 8OZ` hoặc `ly giấy` | `8oz` ≈ 250–270ml (miệng 80) |
 | `ly giấy 360ml` / `12oz` | `LYG 12OZ` hoặc `ly giấy` | `12oz` ≈ 360ml (miệng 90) |
@@ -28,11 +29,19 @@ Mọi mã SKU chuẩn dùng chữ IN HOA, không dấu, nối bằng dấu `-`:
 | `ly PP 500 / 650 / 700 bầu / dày / thường / mờ` | `LYPP 650` hoặc `PP 700` | Kiểm tra rõ `thường vs dày`, `đáy bầu`, `miệng 90 vs 95`, hãng `UKP vs Đông Phương` |
 | `nắp cầu`, `nắp bật`, `nắp vuông`, `nắp uống trực tiếp` | `NAP` hoặc `nắp 95` | Phải khớp đúng đường kính miệng ly khách đang dùng (`M80`/`M90`/`M93`/`M95`) |
 
-## 3. Phân biệt Combo Tem vs Decal Theo Tờ A3
+## 3. Phân biệt Combo Tem vs Decal Theo Tờ A3, Màu in & Chất liệu
 1. Nếu khách đặt **tem tròn hoặc vuông**, kích thước thuộc **3×3, 4×4, 5×5, 6×6, 7×7cm** và số lượng đúng **500** hoặc **1000** cái:
    - Ưu tiên tra `CB-TEM-500` hoặc `CB-TEM-1000` (trọn gói combo theo biến thể kích thước).
 2. Nếu khách đặt **số lượng lẻ/khác** (100, 200, 300, 700...) hoặc **hình dáng khác** (chữ nhật, elip, bế viền theo hình) hoặc **kích thước ngoài bảng combo**:
    - Tra `DC-A3` (`Decal dán (tính theo tờ A3)`), chọn chất liệu phù hợp (`Nhựa chống nước` / `Trong` / `Giấy`), đối chiếu số tem/tờ trong `description` và đơn giá theo số tờ trong `price_tiers`.
+3. **Màu in tem (`In màu` vs `Trắng đen`):**
+   - **In màu (mặc định):** mọi yêu cầu `"tem"`, `"tem màu"`, `"tem in màu"`, `"tem logo"` hoặc khách gửi ảnh thiết kế có màu đều khớp dòng tem in màu chuẩn (`CB-TEM-*` hoặc `DC-A3-*`), **không hỏi lại màu in**.
+   - **Trắng đen (`trắng đen`, `in đen`, tem phụ/mã vạch):** chỉ hỏi làm rõ khi ngữ cảnh mơ hồ và khách chưa gửi mẫu; nếu bảng giá trắng đen khác in màu và không có mục riêng trong DB thì báo nhân viên xác nhận, không tự bịa giá.
+4. **Chất liệu decal theo hậu tố SKU:**
+   - `-NHUA`: Decal nhựa sữa chống nước (mặc định cho tem in màu, dán ly/chai đồ lạnh, đồ ăn, mỹ phẩm).
+   - `-TRONG`: Decal nhựa trong suốt (chỉ chọn khi khách yêu cầu decal trong).
+   - `-GIAY`: Decal giấy (chỉ chọn khi khách yêu cầu decal giấy hoặc dán hộp khô không tiếp xúc nước).
+5. **Sản phẩm đặc thù `TEM GIỎ QUÀ` (`5×20cm`, `7×35cm`):** chỉ chọn khi khách nhắc rõ tem giỏ quà hoặc kích thước `5x20` / `7x35`.
 
 ## 4. Ví dụ Gọi `studio.query_data` Đúng vs Sai
 

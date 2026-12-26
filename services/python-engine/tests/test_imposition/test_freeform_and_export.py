@@ -132,6 +132,78 @@ def test_negative_offset_packs_by_outer_artwork_without_overlapping_neighbors() 
             assert sep_x >= -0.02 or sep_y >= -0.02
 
 
+def test_freeform_staggered_nesting_matches_53_circles_51mm_with_keepouts() -> None:
+    """
+    Hồi quy đúng ca thực tế trên Studio: tem tròn Ø51mm (`offset = -0.5`, `gap = 0`) trên khổ 330×420
+    (Assist Layer 325×415mm + 4 góc bon khuyết):
+    - Ở chế độ `Tròn` (`circle`): `honeycomb_v` đạt 53 con/tờ.
+    - Ở chế độ `Bế theo viền` (`freeform`) với đa giác tròn 36 cạnh: PHẢI xếp so le (`honeycomb_v`)
+      đạt đúng 53 con/tờ như hình tròn, không bị rơi về 48 con `grid_0`, không chồng đè và không chạm 4 dấu bon!
+    """
+    import math
+
+    assist_outer = BoxMM(x=2.5, y=2.5, width=325.0, height=415.0)
+    keepouts = [
+        BoxMM(x=2.5, y=6.0, width=9.5, height=6.0),
+        BoxMM(x=318.0, y=6.0, width=9.5, height=6.0),
+        BoxMM(x=2.5, y=408.0, width=9.5, height=6.0),
+        BoxMM(x=318.0, y=408.0, width=9.5, height=6.0),
+    ]
+    sheet = SheetSpec(
+        width_mm=330.0,
+        height_mm=420.0,
+        safe_box_mm=assist_outer,
+        keepout_rects_mm=keepouts,
+    )
+
+    res_circle = calculate_layout(
+        LayoutCalculateRequest(
+            sheet=sheet,
+            item=ItemSpec(shape="circle", width_mm=51.0, offset_mm=-0.5, dimension_mode="artwork_size"),
+            gap_x_mm=0.0,
+            gap_y_mm=0.0,
+        )
+    )
+    assert res_circle.items_per_sheet == 53
+
+    # Đa giác tròn 36 cạnh Ø51mm mô phỏng đường viền trích từ ảnh thật
+    r = 25.5
+    circle_poly = [
+        [round(r + r * math.cos(2.0 * math.pi * k / 36), 3), round(r + r * math.sin(2.0 * math.pi * k / 36), 3)]
+        for k in range(36)
+    ]
+    res_free = calculate_layout(
+        LayoutCalculateRequest(
+            sheet=sheet,
+            item=ItemSpec(
+                shape="freeform",
+                width_mm=51.0,
+                height_mm=51.0,
+                offset_mm=-0.5,
+                dimension_mode="artwork_size",
+                contour_polygon_mm=circle_poly,
+            ),
+            gap_x_mm=0.0,
+            gap_y_mm=0.0,
+        )
+    )
+
+    assert res_free.items_per_sheet == 53
+    assert res_free.selected_strategy == "honeycomb_v"
+    assert abs(res_free.utilization_percent - res_circle.utilization_percent) <= 1.5
+    assert res_free.elapsed_ms < 50.0
+
+    # Kiểm tra từng cặp hình tròn không chồng đè và 0 con chạm 4 ô khuyết bon
+    for i, a in enumerate(res_free.placements):
+        for b in res_free.placements[i + 1 :]:
+            dist = math.hypot(a.center_x_mm - b.center_x_mm, a.center_y_mm - b.center_y_mm)
+            assert dist >= 51.0 - 0.15, f"Overlap #{i}-#{b.index}: dist={dist:.3f}"
+        for k in keepouts:
+            nx = min(max(a.center_x_mm, k.x), k.x + k.width)
+            ny = min(max(a.center_y_mm, k.y), k.y + k.height)
+            assert math.hypot(a.center_x_mm - nx, a.center_y_mm - ny) >= r - 0.15
+
+
 def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: Path) -> None:
     """
     Chạy trọn vòng đời: Analyze Mẫu A & Mẫu B → Layout 72 con/tờ (Ø42mm) → Export PDF 2 trang
@@ -246,9 +318,11 @@ def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: P
     with pikepdf.open(str(pdf_file)) as pdf:
         assert "/PieceInfo" not in pdf.Root
         assert "/Metadata" not in pdf.Root
+        # Trang 0 giữ luồng AI24 đã vá phân tách riêng từng Print Layer cho Mẫu 1 & Mẫu 2 + Cut/Mark/Assist/Extra Layer
+        assert "/PieceInfo" in pdf.pages[0].obj
+        assert "/PieceInfo" not in pdf.pages[1].obj
         for pno in range(2):
             page_obj = pdf.pages[pno].obj
-            assert "/PieceInfo" not in page_obj
             assert "/Thumb" not in page_obj
             xobjs = pdf.pages[pno]["/Resources"]["/XObject"]
             form_obj = xobjs[f"/FmItem{pno}"]
@@ -256,7 +330,32 @@ def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: P
             img_obj = form_obj["/Resources"]["/XObject"]["/Img0"]
             assert str(img_obj["/ColorSpace"][0]) == "/ICCBased"
 
-    assert b"AIPDFPrivateData" not in pdf_file.read_bytes()
+        import io
+        priv = pdf.pages[0].obj["/PieceInfo"]["/Illustrator"]["/Private"]
+        num_blocks = int(priv["/NumBlock"])
+        blob = b"".join(bytes(priv[f"/AIPDFPrivateData{i}"].read_bytes()) for i in range(1, num_blocks + 1))
+        with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(blob[len(b"%AI24_ZStandard_Data"):])) as reader:
+            raw_ai = reader.read()
+        for expected_layer in (
+            b"(Layer 1 - Mau 1) Ln",
+            b"(Layer 2 - Mau 2) Ln",
+            b"(Crease Layer) Ln",
+            b"(Cut Layer) Ln",
+            b"(Mark Layer) Ln",
+            b"(Assist Layer) Ln",
+            b"(Extra Layer) Ln",
+        ):
+            assert expected_layer in raw_ai, f"Missing multi-sheet Illustrator layer {expected_layer!r}"
+
+        # Mẫu 1 bật mắt (visible=1), Mẫu 2 tắt mắt (visible=0), mỗi layer chứa đủ 72 raster CMYK
+        l1_s = raw_ai.index(b"(Layer 1 - Mau 1) Ln")
+        l1_e = raw_ai.index(b"%AI5_EndLayer--", l1_s)
+        l2_s = raw_ai.index(b"(Layer 2 - Mau 2) Ln")
+        l2_e = raw_ai.index(b"%AI5_EndLayer--", l2_s)
+        assert b"1 1 1 1 0 0 1 0 79 128 255 0 50 0 Lb" in raw_ai[l1_s - 60 : l1_s]
+        assert b"1 1 1 0 0 0 1 6 255 128 0 0 50 0 Lb" in raw_ai[l2_s - 60 : l2_s]
+        assert raw_ai[l1_s:l1_e].count(b"%AI5_BeginRaster") == 72
+        assert raw_ai[l2_s:l2_e].count(b"%AI5_BeginRaster") == 72
 
     # 2. Kiểm định file .PLT: đúng header/footer Malibu Print & đủ 72 lệnh PD cắt
     plt_text = (export_env / body["plt_path"]).read_text(encoding="latin1")
@@ -446,3 +545,51 @@ def test_single_page_export_preserves_all_illustrator_layers_and_icc_cmyk_colors
         mark_start = raw_ai.index(b"(Mark Layer) Ln")
         mark_end = raw_ai.index(b"%AI5_EndLayer--", mark_start)
         assert raw_ai[mark_start:mark_end].count(b"\r\nf\r\n") == 4
+
+
+def test_ai_raster_matrix_keeps_artwork_upright_and_centered_for_all_rotations() -> None:
+    """
+    Hồi quy lỗi lật ngược & lệch khung trên Illustrator:
+    Toán tử `XI` của Illustrator dùng cục bộ `u ∈ [0..px_w], v ∈ [0..-px_h]` (hàng đầu = 0, hàng cuối = -px_h).
+    Kiểm chứng ma trận biến đổi có định thức dương (`det > 0`, không phản chiếu lật ngược)
+    và 4 góc ảnh rơi chính xác 100% vào khung placement ở mọi góc xoay `0°, 90°, 180°, 270°`.
+    """
+    from app.features.imposition.services.export.ai_private_builder import MM_TO_PT, _build_ai_raster_matrix
+
+    px_w, px_h = 1200, 400
+    draw_w, draw_h = 120.0, 40.0
+
+    def _apply(m: tuple[float, float, float, float, float, float], u: float, v: float) -> tuple[float, float]:
+        a, b, c, d, tx, ty = m
+        return a * u + c * v + tx, b * u + d * v + ty
+
+    for rot, box_w, box_h, expected_tl, expected_br in (
+        (0.0, 120.0, 40.0, (20.0, -30.0), (140.0, -70.0)),
+        (90.0, 40.0, 120.0, (60.0, -30.0), (20.0, -150.0)),
+        (180.0, 120.0, 40.0, (140.0, -70.0), (20.0, -30.0)),
+        (270.0, 40.0, 120.0, (20.0, -150.0), (60.0, -30.0)),
+    ):
+        mat = _build_ai_raster_matrix(
+            px_w=px_w,
+            px_h=px_h,
+            draw_width_mm=draw_w,
+            draw_height_mm=draw_h,
+            x_mm=20.0,
+            y_mm=30.0,
+            width_mm=box_w,
+            height_mm=box_h,
+            rotation_deg=rot,
+        )
+        a, b, c, d, _tx, _ty = mat
+        assert (a * d - b * c) > 0.0, f"Matrix flipped/mirrored at rot={rot}: det={a*d - b*c}"
+
+        tl = _apply(mat, 0.0, 0.0)
+        br = _apply(mat, float(px_w), -float(px_h))
+        center = _apply(mat, px_w * 0.5, -px_h * 0.5)
+
+        assert abs(tl[0] - expected_tl[0] * MM_TO_PT) <= 0.05
+        assert abs(tl[1] - expected_tl[1] * MM_TO_PT) <= 0.05
+        assert abs(br[0] - expected_br[0] * MM_TO_PT) <= 0.05
+        assert abs(br[1] - expected_br[1] * MM_TO_PT) <= 0.05
+        assert abs(center[0] - (20.0 + box_w * 0.5) * MM_TO_PT) <= 0.05
+        assert abs(center[1] - (-(30.0 + box_h * 0.5)) * MM_TO_PT) <= 0.05

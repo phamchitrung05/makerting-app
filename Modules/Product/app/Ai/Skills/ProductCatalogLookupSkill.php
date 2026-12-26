@@ -107,7 +107,15 @@ Khớp tuần tự theo **4 tầng ưu tiên** (phải khớp đồng thời cá
 1. **Nhóm hàng & hình thức bán:** phân biệt rõ **Combo trọn gói** (`CB-TEM-500` / `CB-TEM-1000` cho tem tròn/vuông đúng 500 hoặc 1000 cái) với **Decal tính theo tờ A3** (`DC-A3` cho số lượng lẻ hoặc hình dáng/kích thước khác); phân biệt **Ly giấy** (`LYG`) – **Ly PET** (`LYP`) – **Ly PP** (`LYPP`) – **Nắp ly** (`NAP`).
 2. **Số lượng / Combo:** khách báo `"500 tem"` → khớp `CB-TEM-500` (KHÔNG khớp nhầm sang `CB-TEM-1000`).
 3. **Kích thước / Dung tích:** quy đổi linh hoạt cách khách gọi (`"6cm tròn"` ↔ `6x6cm`, `"12oz"` ↔ `~360ml`, `"16oz"` ↔ `~500ml`, `"24oz"` ↔ `700ml`).
-4. **Thuộc tính phân biệt:** đường kính miệng (`M80`/`M90`/`M93`/`M95`/`M106`/`M117`/`M120`), độ dày (`thường`/`dày`/`đáy bầu`/`mờ`), hãng (`UKP`/`Đông Phương`), chất liệu decal (`nhựa chống nước`/`trong`/`giấy`).
+4. **Thuộc tính phân biệt:** đường kính miệng (`M80`/`M90`/`M93`/`M95`/`M106`/`M117`/`M120`), độ dày (`thường`/`dày`/`đáy bầu`/`mờ`), hãng (`UKP`/`Đông Phương`), **màu in & chất liệu tem/decal**:
+   - **Màu in tem (`In màu` vs `Trắng đen`):**
+     - **In màu (mặc định):** Khi khách gọi chung `"tem"`, `"tem màu"`, `"tem in màu"`, `"tem logo"`, hoặc đã gửi ảnh mẫu có màu → hiểu là **in màu** (áp dụng cho cả `CB-TEM-500`, `CB-TEM-1000` và `DC-A3`), **KHÔNG cần hỏi lại** màu in.
+     - **Trắng đen (`in đen`, `trắng đen`, tem phụ/tem mã vạch/tem thành phần):** chỉ hỏi làm rõ khi ngữ cảnh thật sự mơ hồ (khách không gửi mẫu và có khả năng làm tem phụ trắng đen). Nếu khách chốt in trắng đen mà DB không có bảng giá riêng khác giá in màu → tuân thủ nguyên tắc không bịa giá (báo đúng bảng giá nếu giống, hoặc nhờ nhân viên xác nhận nếu giá khác).
+   - **Chất liệu tem (đọc từ tên & hậu tố SKU biến thể):**
+     - **`-NHUA` (Decal nhựa sữa chống nước):** mặc định cho **tem in màu**, tem dán ly/chai đồ lạnh, đồ ăn, mỹ phẩm khi khách không chỉ định chất liệu khác.
+     - **`-TRONG` (Decal nhựa trong suốt):** chọn khi khách yêu cầu `"decal trong"`, `"tem trong suốt"`.
+     - **`-GIAY` (Decal giấy):** chọn khi khách yêu cầu `"decal giấy"`, dán hộp khô/bao bì khô không tiếp xúc nước.
+   - **Tránh nhầm sản phẩm đặc thù:** **`TEM GIỎ QUÀ`** (`5×20cm`, `7×35cm`) **CHỈ** dùng khi khách nêu rõ tem giỏ quà hoặc đúng kích thước `5x20` / `7x35`; tuyệt đối không chọn nhầm cho tem nhãn/tem logo thông thường.
 - **Tuyệt đối không** mặc định lấy biến thể `is_default = true` nếu khách đã nêu kích thước/chất liệu khác.
 
 ## 4. Đọc Giá, Bậc giá (`price_tiers`), MOQ & Ghi chú Tư vấn

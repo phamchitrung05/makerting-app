@@ -3,7 +3,7 @@
 namespace Modules\Product\Services;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Cache;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
@@ -143,11 +143,11 @@ class ProductCatalogMatcherService
     /**
      * CHỨC NĂNG: Tìm kiếm sản phẩm 2 bước (ưu tiên AND chặt -> fallback chấm điểm giữ thông số cứng).
      * INPUT: Builder $baseQuery (đã áp filter status/category...), string $rawKeyword, int $limit.
-     * OUTPUT: Collection<int, Product>.
+     * OUTPUT: EloquentCollection<int, Product>.
      *
-     * @return Collection<int, Product>
+     * @return EloquentCollection<int, Product>
      */
-    public function searchRanked(Builder $baseQuery, string $rawKeyword, int $limit = 10): Collection
+    public function searchRanked(Builder $baseQuery, string $rawKeyword, int $limit = 10): EloquentCollection
     {
         $limit = max(1, $limit);
         $parsed = $this->normalizeQuery($rawKeyword);
@@ -196,7 +196,7 @@ class ProductCatalogMatcherService
 
         $candidates = $candidateQuery->limit(250)->get();
         if ($candidates->isEmpty()) {
-            return collect();
+            return new EloquentCollection();
         }
 
         $scored = [];
@@ -211,7 +211,7 @@ class ProductCatalogMatcherService
         }
 
         if ($scored === []) {
-            return collect();
+            return new EloquentCollection();
         }
 
         usort($scored, static function (array $a, array $b): int {
@@ -235,7 +235,7 @@ class ProductCatalogMatcherService
             return (int) $pb->id <=> (int) $pa->id;
         });
 
-        return collect(array_slice(array_column($scored, 'product'), 0, $limit))->values();
+        return new EloquentCollection(array_slice(array_column($scored, 'product'), 0, $limit));
     }
 
     /**

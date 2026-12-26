@@ -22,6 +22,7 @@ from __future__ import annotations
 import io
 import math
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -182,8 +183,13 @@ def _build_ai_raster_matrix(
     rotation_deg: float,
 ) -> tuple[float, float, float, float, float, float]:
     """
-    Tính ma trận biến đổi `[a b c d tx ty]` ánh xạ tọa độ pixel ảnh `(0..W, 0..H)` (Y hướng xuống)
-    sang hệ tọa độ Adobe Illustrator `(0..sheet_w_pt, 0..-sheet_h_pt)` (Y hướng lên, gốc top-left = 0,0).
+    Tính ma trận biến đổi `[a b c d tx ty]` cho toán tử raster Illustrator (`Xh` / `XI`).
+
+    Hệ tọa độ cục bộ của `XI` trong Adobe Illustrator có:
+    - `u ∈ [0..px_w]` (trái → phải), `v ∈ [0..-px_h]` (hàng đầu = 0, hàng cuối = -px_h),
+      nên tâm ảnh cục bộ là `(px_w / 2, -px_h / 2)` và ảnh đứng thẳng (0°) có `a = +sx, d = +sy` (`det > 0`).
+    - Xoay thuận chiều kim đồng hồ `rotation_deg` trên màn hình tương ứng xoay `-rad` trong hệ Y hướng lên
+      của Artboard Illustrator `(0..sheet_w_pt, 0..-sheet_h_pt)`.
     """
     w_pt = draw_width_mm * MM_TO_PT
     h_pt = draw_height_mm * MM_TO_PT
@@ -199,10 +205,10 @@ def _build_ai_raster_matrix(
 
     a = sx * cos_r
     b = -sx * sin_r
-    c = -sy * sin_r
-    d = -sy * cos_r
-    tx = cx_pt - (a * (px_w * 0.5) + c * (px_h * 0.5))
-    ty = cy_ai - (b * (px_w * 0.5) + d * (px_h * 0.5))
+    c = sy * sin_r
+    d = sy * cos_r
+    tx = cx_pt - (a * (px_w * 0.5) + c * (-px_h * 0.5))
+    ty = cy_ai - (b * (px_w * 0.5) + d * (-px_h * 0.5))
     return a, b, c, d, tx, ty
 
 
@@ -318,7 +324,8 @@ def _extract_ai24_stream(page: pikepdf.Page) -> bytes | None:
         return None
 
     dctx = zstandard.ZstdDecompressor()
-    return dctx.decompress(joined[len(AI24_ZSTD_PREFIX):], max_output_size=128 * 1024 * 1024)
+    with dctx.stream_reader(io.BytesIO(joined[len(AI24_ZSTD_PREFIX):])) as reader:
+        return reader.read()
 
 
 def _write_ai24_chunks(pdf: pikepdf.Pdf, page: pikepdf.Page, compressed_payload: bytes) -> None:
@@ -386,21 +393,114 @@ def clean_ai24_template_layers(pdf: pikepdf.Pdf) -> bool:
     return True
 
 
+def _find_layer_block_span(raw_ai: bytes, layer_names: set[str]) -> tuple[int, int] | None:
+    """Tìm khoảng byte `(block_start, block_end)` trọn khối `%AI5_BeginLayer ... %AI5_EndLayer--` khớp tên layer."""
+    pattern = re.compile(rb"%AI5_BeginLayer\r?\n.*?%AI5_EndLayer--", re.S)
+    for match in pattern.finditer(raw_ai):
+        block = match.group(0)
+        ln_match = re.search(rb"\(([^)]+)\)\s+Ln\r?\n", block)
+        if not ln_match:
+            continue
+        name = ln_match.group(1).decode("latin1", errors="replace").strip().lower()
+        if name in layer_names:
+            return match.start(), match.end()
+    return None
+
+
+_AI_PRINT_LAYER_COLORS: tuple[tuple[int, int, int, int], ...] = (
+    (0, 79, 128, 255),   # Light Blue
+    (6, 255, 128, 0),    # Orange
+    (7, 79, 200, 128),   # Mint Green
+    (8, 255, 79, 150),   # Pink
+    (9, 160, 110, 255),  # Lavender
+)
+
+
+def _format_ai_print_layer_name(label: str, index_1based: int) -> str:
+    """Chuyển tên mẫu tiếng Việt sang ASCII sạch an toàn cho chuỗi PostScript `( ... ) Ln` của Illustrator."""
+    cleaned = label.replace("đ", "d").replace("Đ", "D")
+    normalized = unicodedata.normalize("NFKD", cleaned)
+    ascii_only = "".join(ch for ch in normalized if not unicodedata.combining(ch) and 32 <= ord(ch) <= 126)
+    ascii_only = re.sub(r"[()\\]+", " ", ascii_only)
+    ascii_only = re.sub(r"\s+", " ", ascii_only).strip()
+    if ascii_only:
+        prefix = f"Mau {index_1based} - "
+        # Tránh lặp "Mau 1 - Mau 1"
+        if ascii_only.lower() == f"mau {index_1based}":
+            name = f"Layer {index_1based} - {ascii_only}"
+        else:
+            name = f"{prefix}{ascii_only}"
+    else:
+        name = f"Layer {index_1based}"
+    return name[:64].strip()
+
+
+def _write_sheet_rasters(
+    writer: Any,
+    sheet: ExportSheetItemSpec,
+    raster_bundle: tuple[int, int, bytes, int, float, float] | None,
+) -> None:
+    if raster_bundle is None:
+        return
+    px_w, px_h, pixel_payload, begin_data_count, draw_w, draw_h = raster_bundle
+    for pl in sheet.placements:
+        a, b, c, d, tx, ty = _build_ai_raster_matrix(
+            px_w=px_w,
+            px_h=px_h,
+            draw_width_mm=draw_w,
+            draw_height_mm=draw_h,
+            x_mm=pl.x_mm,
+            y_mm=pl.y_mm,
+            width_mm=pl.width_mm,
+            height_mm=pl.height_mm,
+            rotation_deg=pl.rotation_deg,
+        )
+        mat = f"[ {a:.6f} {b:.6f} {c:.6f} {d:.6f} {tx:.4f} {ty:.4f} ]"
+        header = (
+            "0 A\r\n"
+            "0 Ap\r\n"
+            "0 1 0 0 0 Xy\r\n"
+            "%AI5_File:\r\n"
+            "%AI5_BeginRaster\r\n"
+            "() 1 XG\r\n"
+            "/DeviceCMYK XN\r\n"
+            f"{mat} {px_w} {px_h} 0 Xh\r\n"
+            f"{mat} 0 0 {px_w} {px_h} {px_w} {px_h} 8 4 1 18 1 0 4 4 0 0\r\n"
+            f"%%BeginData: {begin_data_count}\r\n"
+            "XI\n"
+        ).encode("latin1")
+        footer = (
+            "%%EndData\r\n"
+            "XH\r\n"
+            "%AI17_Begin_Content_if_version_gt:24 17\r\n"
+            "300 300 Xr\r\n"
+            "%AI17_End_Versioned_Content\r\n"
+            "%AI5_EndRaster\r\n"
+            "N\r\n"
+        ).encode("latin1")
+        writer.write(header)
+        writer.write(pixel_payload)
+        writer.write(footer)
+
+
 def patch_ai24_private_layers(
     pdf: pikepdf.Pdf,
-    sheet: ExportSheetItemSpec,
+    sheets: list[ExportSheetItemSpec] | ExportSheetItemSpec,
     cut_layer_config: dict[str, Any],
 ) -> bool:
     """
     Vá trực tiếp luồng native Adobe Illustrator (`%AI24_ZStandard_Data`) trên trang 1 của PDF:
-    - Đưa toàn bộ ảnh tem (300 DPI, CMYK chuẩn ICC + Alpha) vào **`Layer 1`**.
-    - Đưa toàn bộ đường bế Cubic Bezier vào **`Cut Layer`**.
-    - Giữ nguyên tuyệt đối `Mark Layer`, `Assist Layer`, `Extra Layer`, `Crease Layer`.
+    - Khi xuất **1 mẫu**: giữ nguyên 6 layer phôi bon gốc (`Layer 1` chứa ảnh CMYK 300 DPI,
+      `Cut Layer` chứa đường bế, giữ nguyên `Mark/Assist/Extra/Crease Layer`).
+    - Khi xuất **nhiều mẫu cùng kích thước** (`len(sheets) >= 2`): tách mỗi mẫu thành 1 Print Layer
+      riêng biệt (`Mau 1 - ...` bật mắt, `Mau 2 - ...` tắt mắt để thợ in bật/tắt nhanh từng mẫu),
+      dùng chung `Cut Layer` và giữ nguyên toàn bộ `Mark/Assist/Extra/Crease Layer`.
 
-    Dùng Zstandard streaming + Long Distance Matching (`enable_ldm=1`) nên dù bình 72 con tem
-    giống nhau, file nén vẫn siêu gọn (~1–3 MB) và RAM đỉnh trong Python chỉ tốn đúng 1 bản ảnh gốc.
+    Dùng Zstandard streaming + Long Distance Matching (`enable_ldm=1`) nên file nén siêu gọn
+    và RAM đỉnh trong Python chỉ tốn đúng 1 bản ảnh gốc mỗi mẫu.
     """
-    if len(pdf.pages) != 1 or zstandard is None:
+    sheet_list = [sheets] if isinstance(sheets, ExportSheetItemSpec) else list(sheets)
+    if not sheet_list or len(pdf.pages) < 1 or zstandard is None:
         return False
 
     page = pdf.pages[0]
@@ -416,21 +516,30 @@ def patch_ai24_private_layers(
         count=1,
     )
 
-    layer1_span = _find_layer_body_span(raw_ai, {"layer 1", "print layer"})
+    is_multi_sheet = len(sheet_list) > 1
+    layer1_span = (
+        _find_layer_block_span(raw_ai, {"layer 1", "print layer"})
+        if is_multi_sheet
+        else _find_layer_body_span(raw_ai, {"layer 1", "print layer"})
+    )
     cut_span = _find_layer_body_span(raw_ai, {"cut layer"})
     if layer1_span is None and cut_span is None:
         return False
 
-    # Chuẩn bị raster 1 lần duy nhất (chống trùng lặp RAM)
-    raster_bundle: tuple[int, int, bytes, int, float, float] | None = None
-    if layer1_span is not None and sheet.image_path and sheet.image_path.strip():
-        img_abs = resolve_safe_path(sheet.image_path, must_exist=True)
-        draw_w = round(sheet.artwork_width_mm + 2.0 * sheet.bleed_pad_mm, 4)
-        draw_h = round(sheet.artwork_height_mm + 2.0 * sheet.bleed_pad_mm, 4)
-        px_w, px_h, pixel_payload, begin_data_count = _prepare_ai_cmyka_raster(img_abs, draw_w, draw_h)
-        raster_bundle = (px_w, px_h, pixel_payload, begin_data_count, draw_w, draw_h)
+    # Chuẩn bị raster 1 lần duy nhất cho từng mẫu (chống trùng lặp RAM)
+    raster_bundles: list[tuple[int, int, bytes, int, float, float] | None] = []
+    if layer1_span is not None:
+        for sh in sheet_list:
+            if sh.image_path and sh.image_path.strip():
+                img_abs = resolve_safe_path(sh.image_path, must_exist=True)
+                draw_w = round(sh.artwork_width_mm + 2.0 * sh.bleed_pad_mm, 4)
+                draw_h = round(sh.artwork_height_mm + 2.0 * sh.bleed_pad_mm, 4)
+                px_w, px_h, pixel_payload, begin_data_count = _prepare_ai_cmyka_raster(img_abs, draw_w, draw_h)
+                raster_bundles.append((px_w, px_h, pixel_payload, begin_data_count, draw_w, draw_h))
+            else:
+                raster_bundles.append(None)
 
-    cut_bytes = _build_ai_cut_layer_bytes(sheet, cut_layer_config) if cut_span is not None else b""
+    cut_bytes = _build_ai_cut_layer_bytes(sheet_list[0], cut_layer_config) if cut_span is not None else b""
 
     # Sắp xếp các vị trí chèn theo thứ tự byte tăng dần và nén stream trực tiếp bằng Zstandard LDM
     operations: list[tuple[int, int, str]] = []
@@ -452,46 +561,33 @@ def patch_ai24_private_layers(
         cursor = 0
         for start, end, kind in operations:
             writer.write(raw_ai[cursor:start])
-            if kind == "layer1" and raster_bundle is not None:
-                px_w, px_h, pixel_payload, begin_data_count, draw_w, draw_h = raster_bundle
-                for pl in sheet.placements:
-                    a, b, c, d, tx, ty = _build_ai_raster_matrix(
-                        px_w=px_w,
-                        px_h=px_h,
-                        draw_width_mm=draw_w,
-                        draw_height_mm=draw_h,
-                        x_mm=pl.x_mm,
-                        y_mm=pl.y_mm,
-                        width_mm=pl.width_mm,
-                        height_mm=pl.height_mm,
-                        rotation_deg=pl.rotation_deg,
-                    )
-                    mat = f"[ {a:.6f} {b:.6f} {c:.6f} {d:.6f} {tx:.4f} {ty:.4f} ]"
-                    header = (
-                        "0 A\r\n"
-                        "0 Ap\r\n"
-                        "0 1 0 0 0 Xy\r\n"
-                        "%AI5_File:\r\n"
-                        "%AI5_BeginRaster\r\n"
-                        "() 1 XG\r\n"
-                        "/DeviceCMYK XN\r\n"
-                        f"{mat} {px_w} {px_h} 0 Xh\r\n"
-                        f"{mat} 0 0 {px_w} {px_h} {px_w} {px_h} 8 4 1 18 1 0 4 4 0 0\r\n"
-                        f"%%BeginData: {begin_data_count}\r\n"
-                        "XI\n"
-                    ).encode("latin1")
-                    footer = (
-                        "%%EndData\r\n"
-                        "XH\r\n"
-                        "%AI17_Begin_Content_if_version_gt:24 17\r\n"
-                        "300 300 Xr\r\n"
-                        "%AI17_End_Versioned_Content\r\n"
-                        "%AI5_EndRaster\r\n"
-                        "N\r\n"
-                    ).encode("latin1")
-                    writer.write(header)
-                    writer.write(pixel_payload)
-                    writer.write(footer)
+            if kind == "layer1":
+                if not is_multi_sheet:
+                    _write_sheet_rasters(writer, sheet_list[0], raster_bundles[0] if raster_bundles else None)
+                else:
+                    for idx, sh in enumerate(sheet_list):
+                        visible = 1 if idx == 0 else 0
+                        color_idx, cr, cg, cb = _AI_PRINT_LAYER_COLORS[idx % len(_AI_PRINT_LAYER_COLORS)]
+                        layer_name = _format_ai_print_layer_name(sh.label, idx + 1)
+                        xml_uid = "Layer_1" if idx == 0 else f"Layer_Print_{idx + 1}"
+                        layer_open = (
+                            "%AI5_BeginLayer\r\n"
+                            f"1 1 1 {visible} 0 0 1 {color_idx} {cr} {cg} {cb} 0 50 0 Lb\r\n"
+                            f"({layer_name}) Ln\r\n"
+                            "0 AE\r\n"
+                            "%_/ArtDictionary :\r\n"
+                            f"%_/XMLUID : ({xml_uid}) ; (AI10_ArtUID) ,\r\n"
+                            "%_;\r\n"
+                            "%_\r\n"
+                            "0 A\r\n"
+                            "0 Xw\r\n"
+                        ).encode("latin1")
+                        writer.write(layer_open)
+                        _write_sheet_rasters(writer, sh, raster_bundles[idx] if idx < len(raster_bundles) else None)
+                        layer_close = b"LB\r\n%AI5_EndLayer--"
+                        if idx < len(sheet_list) - 1:
+                            layer_close += b"\r\n"
+                        writer.write(layer_close)
             elif kind == "cut":
                 writer.write(cut_bytes)
             cursor = end
@@ -499,11 +595,15 @@ def patch_ai24_private_layers(
 
     _write_ai24_chunks(pdf, page, buf.getvalue())
 
-    # Gỡ thumbnail & XMP cũ (vẫn giữ nguyên /PieceInfo /Illustrator đã được vá sạch)
+    # Gỡ thumbnail & XMP cũ; trên các trang 2..N gỡ bản sao /PieceInfo cũ để chỉ trang 1 giữ luồng AI24 chuẩn
     if "/Metadata" in pdf.Root:
         del pdf.Root["/Metadata"]
-    for key in ("/Thumb", "/LastModified", "/Metadata"):
-        if key in page.obj:
-            del page.obj[key]
+    for p_idx, pg in enumerate(pdf.pages):
+        pg_obj = pg.obj
+        for key in ("/Thumb", "/LastModified", "/Metadata"):
+            if key in pg_obj:
+                del pg_obj[key]
+        if p_idx > 0 and "/PieceInfo" in pg_obj:
+            del pg_obj["/PieceInfo"]
 
     return True

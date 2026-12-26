@@ -3,6 +3,7 @@
 namespace Modules\Product\Ai\Entities;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\DTOs\QueryEntityRequestDto;
@@ -236,7 +237,10 @@ class ProductQueryEntity implements QueryableEntityContract
                 $products = app(ProductCatalogMatcherService::class)
                     ->searchRanked($baseForRanking, $keyword, max(1, $request->limit));
                 if ($eager !== [] && $products->isNotEmpty()) {
-                    $products->load($eager);
+                    $products = $products instanceof EloquentCollection
+                        ? $products
+                        : new EloquentCollection($products->all());
+                    $products->loadMissing($eager);
                 }
             }
         } else {

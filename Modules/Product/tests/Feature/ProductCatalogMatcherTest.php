@@ -13,6 +13,7 @@ use Modules\Product\Ai\Entities\ProductQueryEntity;
 use Modules\Product\Ai\Tools\MatchProductCatalogTool;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
+use Modules\Product\Models\ProductVariant;
 use Modules\Product\Services\ProductCatalogMatcherService;
 use RuntimeException;
 use Tests\TestCase;
@@ -149,5 +150,41 @@ class ProductCatalogMatcherTest extends TestCase
         $this->assertSame('php_fallback', $result['source']);
         $this->assertSame($cups['thuong']->id, $result['items']->first()->id);
         $this->assertNotContains($cups['cup700']->id, $result['candidate_ids']);
+    }
+
+    public function test_product_query_entity_ranked_fallback_supports_eager_loading_variants(): void
+    {
+        $combo = Product::query()->create([
+            'name'         => 'Combo 1000 tem tròn / vuông',
+            'sku'          => 'CB-TEM-1000',
+            'price'        => 150000,
+            'unit'         => 'combo',
+            'has_variants' => true,
+            'status'       => ProductStatus::Active->value,
+        ]);
+
+        ProductVariant::query()->create([
+            'product_id' => $combo->id,
+            'name'       => '4x4cm',
+            'sku'        => 'CB-TEM-1000-4X4',
+            'price'      => 250000,
+            'unit'       => 'combo',
+            'is_active'  => true,
+        ]);
+
+        $entity = new ProductQueryEntity();
+        $rows = $entity->executeQuery(new QueryEntityRequestDto(
+            entity: 'product',
+            keyword: 'Tem in màu',
+            fields: ['id', 'name', 'sku', 'price', 'has_variants'],
+            includes: ['variants'],
+            limit: 5,
+        ));
+
+        $this->assertNotEmpty($rows);
+        $this->assertSame($combo->id, $rows[0]['id']);
+        $this->assertArrayHasKey('variants', $rows[0]);
+        $this->assertCount(1, $rows[0]['variants']);
+        $this->assertSame('CB-TEM-1000-4X4', $rows[0]['variants'][0]['sku']);
     }
 }

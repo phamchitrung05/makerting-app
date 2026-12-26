@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+from shapely.geometry import Polygon, box as shapely_box
+
 from app.features.imposition.services.nesting.models import Placement, SafeBox
 
 
@@ -26,13 +29,43 @@ def _rect_intersects_rect(
     return not (ax1 <= bx0 + tol or ax0 >= bx1 - tol or ay1 <= by0 + tol or ay0 >= by1 - tol)
 
 
+def _placed_freeform_polygon(
+    polygon_mm: np.ndarray,
+    p: Placement,
+) -> Polygon | None:
+    """Đưa đa giác gốc `[0..w0, 0..h0]` về đúng vị trí và góc xoay của `Placement` trên tờ giấy."""
+    if polygon_mm.ndim != 2 or polygon_mm.shape[1] != 2 or len(polygon_mm) < 3:
+        return None
+    w0 = float(polygon_mm[:, 0].max() - polygon_mm[:, 0].min())
+    h0 = float(polygon_mm[:, 1].max() - polygon_mm[:, 1].min())
+    if w0 <= 1e-6 or h0 <= 1e-6:
+        return None
+
+    cx0 = float(polygon_mm[:, 0].min()) + w0 * 0.5
+    cy0 = float(polygon_mm[:, 1].min()) + h0 * 0.5
+    centered = polygon_mm - np.array([cx0, cy0], dtype=np.float64)
+
+    rad = math.radians(p.rotation_deg)
+    c, s = math.cos(rad), math.sin(rad)
+    rot = np.array([[c, -s], [s, c]], dtype=np.float64)
+    placed = centered @ rot.T + np.array([p.center_x_mm, p.center_y_mm], dtype=np.float64)
+    try:
+        poly = Polygon(placed)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        return None if poly.is_empty else poly
+    except Exception:
+        return None
+
+
 def placement_hits_keepout(
     p: Placement,
     keepout: SafeBox,
     shape: str,
     tol: float = 1e-3,
+    polygon_mm: np.ndarray | None = None,
 ) -> bool:
-    """Kiểm tra chính xác 1 con tem (hình tròn / elip / chữ nhật) có chạm vào ô khuyết `keepout` không."""
+    """Kiểm tra chính xác 1 con tem (tròn / elip / đa giác bế theo viền / chữ nhật) có chạm vào ô khuyết `keepout` không."""
     px0, py0 = p.x_mm, p.y_mm
     px1, py1 = p.x_mm + p.width_mm, p.y_mm + p.height_mm
     kx0, ky0 = keepout.x, keepout.y
@@ -61,6 +94,12 @@ def placement_hits_keepout(
         norm_tol = tol / max(rx, ry, 1.0)
         return math.hypot(nu, nv) < (1.0 - norm_tol)
 
+    if shape == "freeform" and polygon_mm is not None:
+        placed_poly = _placed_freeform_polygon(polygon_mm, p)
+        if placed_poly is not None:
+            k_box = shapely_box(kx0 + tol, ky0 + tol, kx1 - tol, ky1 - tol)
+            return bool(placed_poly.intersects(k_box))
+
     return True
 
 
@@ -68,11 +107,16 @@ def filter_placements_for_keepouts(
     placements: list[Placement],
     keepouts: list[SafeBox],
     shape: str,
+    polygon_mm: np.ndarray | None = None,
 ) -> list[Placement]:
     """Loại bỏ các vị trí tem chạm vào bất kỳ ô khuyết `keepouts` nào."""
     if not keepouts or not placements:
         return placements
-    return [p for p in placements if not any(placement_hits_keepout(p, k, shape) for k in keepouts)]
+    return [
+        p
+        for p in placements
+        if not any(placement_hits_keepout(p, k, shape, polygon_mm=polygon_mm) for k in keepouts)
+    ]
 
 
 def _box_clear_of_keepouts(box: SafeBox, keepouts: list[SafeBox]) -> bool:
