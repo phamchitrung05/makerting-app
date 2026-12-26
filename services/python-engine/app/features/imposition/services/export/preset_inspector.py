@@ -28,6 +28,7 @@ from app.features.imposition.schemas.preset import (
     RegistrationMarkOut,
 )
 from app.core.security import resolve_safe_path
+from app.features.imposition.services.export.ai_private_builder import clean_ai24_template_layers
 from app.features.imposition.services.export.pdf_builder import strip_illustrator_private_data
 
 PT_TO_MM = 25.4 / 72.0
@@ -650,7 +651,9 @@ def extract_clean_bon_pdf(source_pdf: Path, target_pdf: Path) -> Path:
                 if "/XObject" in resources:
                     del resources["/XObject"]
 
-        strip_illustrator_private_data(pdf)
+        # Bảo toàn nguyên vẹn 6 layer gốc trong luồng AI24 (chỉ dọn nội dung cũ của Layer 1 & Cut Layer)
+        if not clean_ai24_template_layers(pdf):
+            strip_illustrator_private_data(pdf)
 
         target_pdf.parent.mkdir(parents=True, exist_ok=True)
         pdf.save(str(target_pdf), compress_streams=True, object_stream_mode=pikepdf.ObjectStreamMode.disable)

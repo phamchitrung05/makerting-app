@@ -13,6 +13,7 @@ import numpy as np
 import pikepdf
 import pymupdf
 import pytest
+import zstandard
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -70,6 +71,65 @@ def test_freeform_180_pairwise_nesting_beats_single_bbox_grid() -> None:
     assert res.items_per_sheet > by_strategy["grid_0"]
     rotations = {p.rotation_deg for p in res.placements}
     assert any(r in (180.0, 270.0) for r in rotations)
+
+
+def test_negative_offset_packs_by_outer_artwork_without_overlapping_neighbors() -> None:
+    """
+    Hồi quy lỗi thực tế: tem 202 × 119.45 mm ở chế độ `freeform` với `offset_mm = -0.5`, `gap = 0`:
+    - Kể cả khi `contour_polygon_mm` cũ có kích thước đường bế đã thu nhỏ (201 × 118.45 mm),
+      solver PHẢI giữ khoảng xếp tối thiểu bằng đúng kích thước hình in `202 × 119.45 mm`
+      để các hình in sát cạnh nhau (không chồng đè) còn đường bế nằm lùi 0.5 mm vào trong.
+    - Đồng thời `artwork_size` với `offset_mm < 0` phải giữ `effective_item_mm == artwork_mm`.
+    """
+    shrunk_cut_poly = [[0.0, 0.0], [201.0, 0.0], [201.0, 118.45], [0.0, 118.45]]
+    req = LayoutCalculateRequest(
+        sheet=SheetSpec(
+            width_mm=330.0,
+            height_mm=420.0,
+            safe_box_mm=BoxMM(x=2.5, y=2.5, width=325.0, height=415.0),
+        ),
+        item=ItemSpec(
+            shape="freeform",
+            width_mm=202.0,
+            height_mm=119.45,
+            offset_mm=-0.5,
+            dimension_mode="artwork_size",
+            contour_polygon_mm=shrunk_cut_poly,
+        ),
+        gap_x_mm=0.0,
+        gap_y_mm=0.0,
+    )
+    res = calculate_layout(req)
+
+    assert res.effective_item_mm.width_mm == 202.0
+    assert res.effective_item_mm.height_mm == 119.45
+    assert res.items_per_sheet >= 4
+    for p in res.placements:
+        if p.rotation_deg in (90.0, 270.0):
+            assert abs(p.width_mm - 119.45) <= 0.01
+            assert abs(p.height_mm - 202.0) <= 0.01
+        else:
+            assert abs(p.width_mm - 202.0) <= 0.01
+            assert abs(p.height_mm - 119.45) <= 0.01
+
+    # Kiểm tra từng cặp con tem không bao giờ chồng đè hình in `202.0 × 119.45`
+    for i, a in enumerate(res.placements):
+        for b in res.placements[i + 1 :]:
+            sep_x = max(b.x_mm - (a.x_mm + a.width_mm), a.x_mm - (b.x_mm + b.width_mm))
+            sep_y = max(b.y_mm - (a.y_mm + a.height_mm), a.y_mm - (b.y_mm + b.height_mm))
+            assert sep_x >= -0.02 or sep_y >= -0.02
+
+    # Kiểm chứng riêng trường hợp `grid_90` (4 con/tờ như trên Studio): khoảng cách tâm đúng 119.45 × 202.0 mm
+    res_g90 = calculate_layout(req.model_copy(update={"layout_mode": "grid_90"}))
+    assert res_g90.items_per_sheet == 4
+    for p in res_g90.placements:
+        assert abs(p.width_mm - 119.45) <= 0.01
+        assert abs(p.height_mm - 202.0) <= 0.01
+    for i, a in enumerate(res_g90.placements):
+        for b in res_g90.placements[i + 1 :]:
+            sep_x = max(b.x_mm - (a.x_mm + a.width_mm), a.x_mm - (b.x_mm + b.width_mm))
+            sep_y = max(b.y_mm - (a.y_mm + a.height_mm), a.y_mm - (b.y_mm + b.height_mm))
+            assert sep_x >= -0.02 or sep_y >= -0.02
 
 
 def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: Path) -> None:
@@ -193,6 +253,8 @@ def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: P
             xobjs = pdf.pages[pno]["/Resources"]["/XObject"]
             form_obj = xobjs[f"/FmItem{pno}"]
             assert str(form_obj["/Subtype"]) == "/Form"
+            img_obj = form_obj["/Resources"]["/XObject"]["/Img0"]
+            assert str(img_obj["/ColorSpace"][0]) == "/ICCBased"
 
     assert b"AIPDFPrivateData" not in pdf_file.read_bytes()
 
@@ -258,3 +320,129 @@ def test_export_supports_spot_color_cutcontour_and_blocks_path_traversal(export_
 
     bad_payload = {**base_payload, "output_pdf_path": "../../evil.pdf"}
     assert client.post("/api/imposition/exports/generate", headers=headers, json=bad_payload).status_code == 403
+
+
+def test_single_page_export_preserves_all_illustrator_layers_and_icc_cmyk_colors(export_env: Path) -> None:
+    """Xác minh file PDF 1 trang dùng phôi bon Illustrator giữ đủ 6 layer gốc (Layer 1 có ảnh CMYK chuẩn ICC, Cut Layer có đường bế, Mark Layer giữ nguyên 4 bon)."""
+    client = TestClient(create_app())
+    headers = {"X-Internal-Token": "export-secret-token"}
+
+    # Tạo tem màu đỏ tươi sRGB (238, 41, 37) có nền trong suốt ở 4 góc
+    img_path = export_env / "uploads" / "red-oval.png"
+    rgba = np.zeros((320, 480, 4), dtype=np.uint8)
+    cv2.ellipse(rgba, (240, 160), (220, 140), 0, 0, 360, (238, 41, 37, 255), -1)
+    Image.fromarray(rgba).save(img_path)
+
+    analyze_res = client.post(
+        "/api/imposition/items/analyze",
+        headers=headers,
+        json={
+            "source_path": "uploads/red-oval.png",
+            "output_processed_path": "uploads/red-oval_processed.png",
+            "width_mm": 120.0,
+            "height_mm": 80.0,
+            "dimension_mode": "artwork_size",
+            "bg_removal_mode": "flood_fill",
+        },
+    )
+    assert analyze_res.status_code == 200
+    analyzed = analyze_res.json()
+
+    placements = [
+        {
+            "index": 1,
+            "cut_order": 1,
+            "x_mm": 35.0,
+            "y_mm": 35.0,
+            "center_x_mm": 95.0,
+            "center_y_mm": 75.0,
+            "width_mm": 120.0,
+            "height_mm": 80.0,
+            "rotation_deg": 0.0,
+            "row": 0,
+            "col": 0,
+        },
+        {
+            "index": 2,
+            "cut_order": 2,
+            "x_mm": 170.0,
+            "y_mm": 35.0,
+            "center_x_mm": 210.0,
+            "center_y_mm": 95.0,
+            "width_mm": 80.0,
+            "height_mm": 120.0,
+            "rotation_deg": 90.0,
+            "row": 0,
+            "col": 1,
+        },
+    ]
+
+    export_res = client.post(
+        "/api/imposition/exports/generate",
+        headers=headers,
+        json={
+            "sheet_width_mm": 330.0,
+            "sheet_height_mm": 420.0,
+            "template_pdf_path": "templates/bon-330x420-malibu.pdf",
+            "cut_layer_config": {
+                "stroke_width_pt": 0.283,
+                "stroke_cmyk": [0, 0, 0, 1],
+                "requires_spot_color": False,
+            },
+            "sheets": [
+                {
+                    "label": "Red Oval",
+                    "image_path": analyzed["processed_path"],
+                    "artwork_width_mm": 120.0,
+                    "artwork_height_mm": 80.0,
+                    "cut_width_mm": 120.0,
+                    "cut_height_mm": 80.0,
+                    "bleed_pad_mm": 0.0,
+                    "bezier_paths": analyzed["bezier_paths"],
+                    "placements": placements,
+                }
+            ],
+            "output_pdf_path": "exports/ai_layers/single.pdf",
+        },
+    )
+    assert export_res.status_code == 200
+    pdf_file = export_env / "exports" / "ai_layers" / "single.pdf"
+
+    with pikepdf.open(str(pdf_file)) as pdf:
+        page_obj = pdf.pages[0].obj
+        assert "/PieceInfo" in page_obj
+        assert "/Thumb" not in page_obj
+        assert "/Metadata" not in pdf.Root
+
+        # Kiểm tra PDF content stream gắn /ICCBased sRGB
+        img_obj = pdf.pages[0]["/Resources"]["/XObject"]["/FmItem0"]["/Resources"]["/XObject"]["/Img0"]
+        assert str(img_obj["/ColorSpace"][0]) == "/ICCBased"
+
+        # Giải nén luồng AI24 native Illustrator và kiểm tra đủ 6 layer + nội dung đúng tầng
+        private = page_obj["/PieceInfo"]["/Illustrator"]["/Private"]
+        num_blocks = int(private["/NumBlock"])
+        assert num_blocks >= 1
+        blob = b"".join(bytes(private[f"/AIPDFPrivateData{i}"].read_bytes()) for i in range(1, num_blocks + 1))
+        assert blob.startswith(b"%AI24_ZStandard_Data")
+        raw_ai = zstandard.ZstdDecompressor().decompress(blob[len(b"%AI24_ZStandard_Data"):], max_output_size=64 * 1024 * 1024)
+
+        for layer_name in (b"(Layer 1) Ln", b"(Crease Layer) Ln", b"(Cut Layer) Ln", b"(Mark Layer) Ln", b"(Assist Layer) Ln", b"(Extra Layer) Ln"):
+            assert layer_name in raw_ai, f"Missing native Illustrator layer {layer_name!r}"
+
+        # Kiểm tra Layer 1 chứa đúng 2 khối ảnh CMYK (%AI5_BeginRaster) và Cut Layer chứa đường bế
+        l1_start = raw_ai.index(b"(Layer 1) Ln")
+        l1_end = raw_ai.index(b"%AI5_EndLayer--", l1_start)
+        l1_block = raw_ai[l1_start:l1_end]
+        assert l1_block.count(b"%AI5_BeginRaster") == 2
+        assert l1_block.count(b"/DeviceCMYK XN") == 2
+        assert l1_block.count(b"%%EndData") == 2
+
+        cut_start = raw_ai.index(b"(Cut Layer) Ln")
+        cut_end = raw_ai.index(b"%AI5_EndLayer--", cut_start)
+        cut_block = raw_ai[cut_start:cut_end]
+        assert b"0.283 w" in cut_block
+        assert cut_block.count(b"\r\ns\r\n") >= 2
+
+        mark_start = raw_ai.index(b"(Mark Layer) Ln")
+        mark_end = raw_ai.index(b"%AI5_EndLayer--", mark_start)
+        assert raw_ai[mark_start:mark_end].count(b"\r\nf\r\n") == 4

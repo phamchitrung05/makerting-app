@@ -25,9 +25,26 @@ from PIL import Image
 from app.features.imposition.schemas.export import ExportSheetItemSpec
 from app.features.imposition.schemas.layout import PlacementOut
 from app.core.security import resolve_safe_path
+from app.features.imposition.services.export.ai_private_builder import (
+    get_srgb_icc_bytes,
+    patch_ai24_private_layers,
+)
 from app.features.imposition.services.export.plt_svg_builder import _fallback_rect_subpaths, transform_local_point_mm
 
 MM_TO_PT = 72.0 / 25.4
+
+
+def _create_rgb_icc_colorspace(pdf: pikepdf.Pdf, source_icc_bytes: bytes | None = None) -> pikepdf.Array:
+    """Tạo không gian màu `/ICCBased` sRGB chuẩn (thay cho `/DeviceRGB` trần) để chống lệch/nhạt màu khi mở trong Illustrator & RIP."""
+    icc_bytes = source_icc_bytes if source_icc_bytes else get_srgb_icc_bytes()
+    icc_stream = pikepdf.Stream(
+        pdf,
+        zlib.compress(icc_bytes, level=6),
+        N=3,
+        Alternate=pikepdf.Name("/DeviceRGB"),
+        Filter=pikepdf.Name("/FlateDecode"),
+    )
+    return pikepdf.Array([pikepdf.Name("/ICCBased"), pdf.make_indirect(icc_stream)])
 
 
 def _create_image_form_xobject(
@@ -36,8 +53,9 @@ def _create_image_form_xobject(
     draw_width_mm: float,
     draw_height_mm: float,
 ) -> pikepdf.Stream:
-    """Nhúng ảnh RGBA/RGB 1 lần duy nhất thành Image XObject (+ SMask nếu có alpha) bọc trong Form XObject."""
+    """Nhúng ảnh RGBA/RGB 1 lần duy nhất thành Image XObject gắn ICC sRGB (+ SMask nếu có alpha) bọc trong Form XObject."""
     with Image.open(image_path) as raw_img:
+        source_icc = raw_img.info.get("icc_profile") if raw_img.mode in {"RGB", "RGBA"} else None
         rgba = raw_img.convert("RGBA")
         px_w, px_h = rgba.size
         rgb_bytes = rgba.convert("RGB").tobytes()
@@ -46,6 +64,8 @@ def _create_image_form_xobject(
         has_transparency = alpha_min < 255
         alpha_bytes = alpha_band.tobytes() if has_transparency else None
 
+    icc_cs = _create_rgb_icc_colorspace(pdf, source_icc_bytes=source_icc)
+
     img_stream = pikepdf.Stream(
         pdf,
         zlib.compress(rgb_bytes, level=6),
@@ -53,7 +73,7 @@ def _create_image_form_xobject(
         Subtype=pikepdf.Name("/Image"),
         Width=px_w,
         Height=px_h,
-        ColorSpace=pikepdf.Name("/DeviceRGB"),
+        ColorSpace=icc_cs,
         BitsPerComponent=8,
         Filter=pikepdf.Name("/FlateDecode"),
     )
@@ -78,18 +98,25 @@ def _create_image_form_xobject(
     h_pt = draw_height_mm * MM_TO_PT
     form_content = f"q {w_pt:.4f} 0 0 {h_pt:.4f} 0 0 cm /Img0 Do Q\n".encode("latin1")
 
-    form_stream = pikepdf.Stream(
-        pdf,
-        form_content,
-        Type=pikepdf.Name("/XObject"),
-        Subtype=pikepdf.Name("/Form"),
-        FormType=1,
-        Matrix=pikepdf.Array([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
-        BBox=pikepdf.Array([0.0, 0.0, round(w_pt, 4), round(h_pt, 4)]),
-        Resources=pikepdf.Dictionary(
+    form_kwargs: dict[str, Any] = {
+        "Type": pikepdf.Name("/XObject"),
+        "Subtype": pikepdf.Name("/Form"),
+        "FormType": 1,
+        "Matrix": pikepdf.Array([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+        "BBox": pikepdf.Array([0.0, 0.0, round(w_pt, 4), round(h_pt, 4)]),
+        "Resources": pikepdf.Dictionary(
             XObject=pikepdf.Dictionary(Img0=img_ref),
         ),
-    )
+    }
+    if alpha_bytes is not None:
+        form_kwargs["Group"] = pikepdf.Dictionary(
+            Type=pikepdf.Name("/Group"),
+            S=pikepdf.Name("/Transparency"),
+            CS=icc_cs,
+            I=True,
+        )
+
+    form_stream = pikepdf.Stream(pdf, form_content, **form_kwargs)
     return pdf.make_indirect(form_stream)
 
 
@@ -424,8 +451,15 @@ def build_production_pdf(
 
             page["/Contents"] = pdf.make_stream(stream_text.encode("latin1"))
 
-        # Gỡ Illustrator Private Data (`/PieceInfo`) & thumbnail cũ để mở bằng Adobe Illustrator thấy đủ tem + đường bế
-        strip_illustrator_private_data(pdf)
+        # Nếu xuất 1 mẫu trên phôi Illustrator AI24 gốc: vá trực tiếp luồng AI24 để mở trong Illustrator
+        # giữ nguyên toàn bộ 6 layer gốc (ảnh tem vào `Layer 1`, đường bế vào `Cut Layer`, giữ nguyên bon).
+        # Nếu không phải phôi AI24 hoặc xuất nhiều trang: gỡ `/PieceInfo` để Illustrator đọc PDF chuẩn kèm ICC sRGB.
+        ai24_patched = False
+        if template_pdf_path is not None and len(sheets) == 1:
+            ai24_patched = patch_ai24_private_layers(pdf, sheets[0], cut_layer_config)
+
+        if not ai24_patched:
+            strip_illustrator_private_data(pdf)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         pdf.save(str(output_path), compress_streams=True)

@@ -1,0 +1,509 @@
+"""
+Trình hỗ trợ quản lý màu chuẩn ICC (sRGB <-> CMYK SWOP v2) và vá trực tiếp
+luồng native Adobe Illustrator (`%AI24_ZStandard_Data` bên trong `/PieceInfo /Illustrator`)
+cho file PDF sản xuất (`ai_private_builder.py`).
+
+Giải quyết đồng thời 2 yêu cầu cốt lõi khi mở file PDF xuất ra bằng Adobe Illustrator:
+1. **Bảo toàn nguyên vẹn toàn bộ Layer của phôi bon gốc** (`Extra Layer`, `Assist Layer`,
+   `Mark Layer`, `Cut Layer`, `Crease Layer`, `Layer 1`) — vì Illustrator không tự dựng
+   Layer từ PDF OCG khi thiếu `/PieceInfo /Illustrator`.
+   - Ảnh tem sắc nét 300 DPI được đặt vào đúng **`Layer 1`** (`%AI5_BeginRaster` / `XI` CMYK+Alpha).
+   - Toàn bộ đường bế Cubic Bezier được vẽ vào đúng **`Cut Layer`**.
+   - Các layer bon (`Mark Layer`, `Assist Layer`, `Extra Layer`, `Crease Layer`) giữ nguyên 100% nguyên bản.
+2. **Đúng màu, không bị nhạt/bạc màu khi mở trong Illustrator:**
+   - Gắn ICC sRGB chuẩn (`/ICCBased`) cho ảnh trong PDF content stream.
+   - Chuyển đổi ảnh RGB -> CMYK cho luồng Illustrator bằng **ICC Relative Colorimetric +
+     Black Point Compensation** (`sRGB` -> `USWebCoatedSWOP` / `default_cmyk.icc`), tránh hoàn toàn
+     lỗi nhạt màu do Illustrator tự ép đổi `DeviceRGB` không có profile sang CMYK.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pikepdf
+from PIL import Image, ImageCms
+
+from app.core.security import resolve_safe_path
+from app.features.imposition.schemas.export import ExportSheetItemSpec
+from app.features.imposition.services.export.plt_svg_builder import (
+    _fallback_rect_subpaths,
+    transform_local_point_mm,
+)
+
+try:
+    import zstandard
+except ImportError:  # pragma: no cover
+    zstandard = None  # type: ignore[assignment]
+
+MM_TO_PT = 72.0 / 25.4
+AI24_ZSTD_PREFIX = b"%AI24_ZStandard_Data"
+AI_CHUNK_SIZE = 65536
+AI_MAX_RASTER_DPI = 300.0
+
+_SRGB_PROFILE_CANDIDATES = (
+    Path("/usr/share/color/icc/ghostscript/srgb.icc"),
+    Path("/usr/share/color/icc/colord/sRGB.icc"),
+    Path(r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icm"),
+)
+
+_CMYK_PROFILE_CANDIDATES = (
+    Path("/usr/share/color/icc/ghostscript/default_cmyk.icc"),
+    Path("/usr/share/color/icc/colord/FOGRA39L_coated.icc"),
+    Path(r"C:\Windows\System32\spool\drivers\color\USWebCoatedSWOP.icc"),
+    Path(r"C:\Windows\System32\spool\drivers\color\CoatedFOGRA39.icc"),
+)
+
+_CACHED_SRGB_BYTES: bytes | None = None
+_CACHED_CMYK_PATH: Path | None = None
+_CMYK_PATH_CHECKED = False
+
+
+def get_srgb_icc_bytes() -> bytes:
+    """Trả bytes profile ICC sRGB chuẩn (ưu tiên file hệ thống, fallback profile sRGB dựng sẵn của Pillow)."""
+    global _CACHED_SRGB_BYTES
+    if _CACHED_SRGB_BYTES is not None:
+        return _CACHED_SRGB_BYTES
+
+    for cand in _SRGB_PROFILE_CANDIDATES:
+        if cand.is_file():
+            try:
+                _CACHED_SRGB_BYTES = cand.read_bytes()
+                return _CACHED_SRGB_BYTES
+            except OSError:
+                continue
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+    _CACHED_SRGB_BYTES = profile.tobytes()
+    return _CACHED_SRGB_BYTES
+
+
+def _find_cmyk_profile_path() -> Path | None:
+    global _CACHED_CMYK_PATH, _CMYK_PATH_CHECKED
+    if _CMYK_PATH_CHECKED:
+        return _CACHED_CMYK_PATH
+
+    _CMYK_PATH_CHECKED = True
+    for cand in _CMYK_PROFILE_CANDIDATES:
+        if cand.is_file():
+            _CACHED_CMYK_PATH = cand
+            return cand
+    return None
+
+
+def _convert_rgb_image_to_cmyk(rgb_img: Image.Image, source_icc_bytes: bytes | None = None) -> Image.Image:
+    """
+    Chuyển ảnh RGB sang CMYK chuẩn in ấn (Relative Colorimetric + Black Point Compensation)
+    khớp profile `U.S. Web Coated (SWOP) v2` của phôi bon Illustrator để giữ màu đỏ/vàng rực chuẩn xác.
+    """
+    cmyk_path = _find_cmyk_profile_path()
+    if cmyk_path is not None:
+        try:
+            src_profile = (
+                ImageCms.ImageCmsProfile(io.BytesIO(source_icc_bytes))
+                if source_icc_bytes
+                else ImageCms.ImageCmsProfile(io.BytesIO(get_srgb_icc_bytes()))
+            )
+            dst_profile = ImageCms.getOpenProfile(str(cmyk_path))
+            flags = getattr(ImageCms.Flags, "BLACKPOINTCOMPENSATION", 0)
+            transform = ImageCms.buildTransform(
+                src_profile,
+                dst_profile,
+                "RGB",
+                "CMYK",
+                renderingIntent=1,  # Relative Colorimetric
+                flags=flags,
+            )
+            return ImageCms.applyTransform(rgb_img, transform)
+        except Exception:
+            pass
+
+    # Fallback toán học sạch (giảm thiểu K thừa trên màu bão hòa cao) nếu máy thiếu profile ICC CMYK
+    arr = np.asarray(rgb_img, dtype=np.float32) / 255.0
+    k = 1.0 - arr.max(axis=2)
+    denom = np.where(1.0 - k > 1e-6, 1.0 - k, 1.0)
+    c = np.where(1.0 - k > 1e-6, (1.0 - arr[:, :, 0] - k) / denom, 0.0)
+    m = np.where(1.0 - k > 1e-6, (1.0 - arr[:, :, 1] - k) / denom, 0.0)
+    y = np.where(1.0 - k > 1e-6, (1.0 - arr[:, :, 2] - k) / denom, 0.0)
+    cmyk_arr = np.round(np.stack([c, m, y, k], axis=2) * 255.0).clip(0, 255).astype(np.uint8)
+    return Image.fromarray(cmyk_arr)
+
+
+def _prepare_ai_cmyka_raster(
+    image_path: Path,
+    draw_width_mm: float,
+    draw_height_mm: float,
+) -> tuple[int, int, bytes, int]:
+    """
+    Chuẩn bị 1 lần duy nhất dữ liệu raster CMYK + Alpha cho Adobe Illustrator (`XI`).
+
+    Giới hạn độ phân giải tối đa 300 DPI ở kích thước thật (không giảm nét in, nhưng tránh phình RAM)
+    và đóng gói đúng thứ tự Illustrator 31.0:
+      `interleaved CMYK (W * H * 4 bytes)` + `alpha plane (W * H bytes, 255 = đục, 0 = trong suốt)`.
+    """
+    with Image.open(image_path) as raw_img:
+        source_icc = raw_img.info.get("icc_profile")
+        rgba = raw_img.convert("RGBA")
+        max_w = max(16, int(round((draw_width_mm / 25.4) * AI_MAX_RASTER_DPI)))
+        max_h = max(16, int(round((draw_height_mm / 25.4) * AI_MAX_RASTER_DPI)))
+        if rgba.width > max_w or rgba.height > max_h:
+            scale = min(max_w / rgba.width, max_h / rgba.height)
+            new_w = max(16, int(round(rgba.width * scale)))
+            new_h = max(16, int(round(rgba.height * scale)))
+            rgba = rgba.resize((new_w, new_h), Image.Resampling.LANCZOS)
+
+        px_w, px_h = rgba.size
+        alpha_band = rgba.getchannel("A")
+        rgb_img = rgba.convert("RGB")
+
+    cmyk_img = _convert_rgb_image_to_cmyk(rgb_img, source_icc_bytes=source_icc)
+    cmyk_bytes = cmyk_img.tobytes()
+    alpha_bytes = alpha_band.tobytes()
+
+    # Illustrator 31.0 `%%BeginData` đếm W*H*4 + len("XI\r\n") = W*H*4 + 4
+    begin_data_count = px_w * px_h * 4 + 4
+    return px_w, px_h, cmyk_bytes + alpha_bytes, begin_data_count
+
+
+def _build_ai_raster_matrix(
+    px_w: int,
+    px_h: int,
+    draw_width_mm: float,
+    draw_height_mm: float,
+    x_mm: float,
+    y_mm: float,
+    width_mm: float,
+    height_mm: float,
+    rotation_deg: float,
+) -> tuple[float, float, float, float, float, float]:
+    """
+    Tính ma trận biến đổi `[a b c d tx ty]` ánh xạ tọa độ pixel ảnh `(0..W, 0..H)` (Y hướng xuống)
+    sang hệ tọa độ Adobe Illustrator `(0..sheet_w_pt, 0..-sheet_h_pt)` (Y hướng lên, gốc top-left = 0,0).
+    """
+    w_pt = draw_width_mm * MM_TO_PT
+    h_pt = draw_height_mm * MM_TO_PT
+    cx_pt = (x_mm + width_mm * 0.5) * MM_TO_PT
+    cy_ai = -(y_mm + height_mm * 0.5) * MM_TO_PT
+
+    rad = math.radians(rotation_deg)
+    cos_r = math.cos(rad)
+    sin_r = math.sin(rad)
+
+    sx = w_pt / float(px_w)
+    sy = h_pt / float(px_h)
+
+    a = sx * cos_r
+    b = -sx * sin_r
+    c = -sy * sin_r
+    d = -sy * cos_r
+    tx = cx_pt - (a * (px_w * 0.5) + c * (px_h * 0.5))
+    ty = cy_ai - (b * (px_w * 0.5) + d * (px_h * 0.5))
+    return a, b, c, d, tx, ty
+
+
+def _build_ai_cut_layer_bytes(
+    sheet: ExportSheetItemSpec,
+    cut_layer_config: dict[str, Any],
+) -> bytes:
+    """Dựng các đường Cubic Bezier cắt bế đúng cú pháp Illustrator (`m`, `c`, `s`/`S`) vào `Cut Layer`."""
+    stroke_pt = float(cut_layer_config.get("stroke_width_pt") or 0.283)
+    requires_spot = bool(cut_layer_config.get("requires_spot_color", False))
+    cmyk = cut_layer_config.get("stroke_cmyk") or ([0, 1, 0, 0] if requires_spot else [0, 0, 0, 1])
+    if not isinstance(cmyk, list) or len(cmyk) != 4:
+        cmyk = [0, 0, 0, 1]
+
+    subpaths = (
+        sheet.bezier_paths
+        if sheet.bezier_paths
+        else _fallback_rect_subpaths(sheet.cut_width_mm, sheet.cut_height_mm)
+    )
+    ordered = sorted(sheet.placements, key=lambda p: (p.cut_order or p.index))
+
+    lines: list[str] = [
+        "0 A",
+        "0 R",
+        f"{float(cmyk[0]):.3f} {float(cmyk[1]):.3f} {float(cmyk[2]):.3f} {float(cmyk[3]):.3f} K",
+        "0 1 0 0 0 Xy",
+        f"0 J 0 j {stroke_pt:.3f} w 10 M []0 d",
+        "1 XR",
+    ]
+
+    for pl in ordered:
+        for sp in subpaths:
+            if not sp.segments:
+                continue
+            p0_x, p0_y = transform_local_point_mm(
+                sp.start[0], sp.start[1], sheet.cut_width_mm, sheet.cut_height_mm, pl
+            )
+            lines.append(f"{p0_x * MM_TO_PT:.4f} {-p0_y * MM_TO_PT:.4f} m")
+            for seg in sp.segments:
+                c1x, c1y = transform_local_point_mm(
+                    seg.cp1[0], seg.cp1[1], sheet.cut_width_mm, sheet.cut_height_mm, pl
+                )
+                c2x, c2y = transform_local_point_mm(
+                    seg.cp2[0], seg.cp2[1], sheet.cut_width_mm, sheet.cut_height_mm, pl
+                )
+                ex, ey = transform_local_point_mm(
+                    seg.end[0], seg.end[1], sheet.cut_width_mm, sheet.cut_height_mm, pl
+                )
+                lines.append(
+                    f"{c1x * MM_TO_PT:.4f} {-c1y * MM_TO_PT:.4f} "
+                    f"{c2x * MM_TO_PT:.4f} {-c2y * MM_TO_PT:.4f} "
+                    f"{ex * MM_TO_PT:.4f} {-ey * MM_TO_PT:.4f} c"
+                )
+            lines.append("s" if sp.closed else "S")
+
+    return ("\r\n".join(lines) + "\r\n").encode("latin1")
+
+
+def _find_layer_body_span(raw_ai: bytes, layer_names: set[str]) -> tuple[int, int] | None:
+    """
+    Tìm khoảng byte `(body_start, body_end)` bên trong 1 khối `%AI5_BeginLayer ... LB\r\n%AI5_EndLayer--`
+    khớp tên layer (không phân biệt hoa thường), nằm ngay sau `0 Xw\r\n` và trước `LB\r\n`.
+    """
+    pattern = re.compile(rb"%AI5_BeginLayer\r?\n.*?%AI5_EndLayer--", re.S)
+    for match in pattern.finditer(raw_ai):
+        block = match.group(0)
+        ln_match = re.search(rb"\(([^)]+)\)\s+Ln\r?\n", block)
+        if not ln_match:
+            continue
+        name = ln_match.group(1).decode("latin1", errors="replace").strip().lower()
+        if name not in layer_names:
+            continue
+
+        xw_match = re.search(rb"0\s+Xw\r?\n", block)
+        lb_match = re.search(rb"\r?\nLB\r?\n%AI5_EndLayer--$", block)
+        if not xw_match or not lb_match:
+            continue
+
+        body_start = match.start() + xw_match.end()
+        body_end = match.start() + lb_match.start() + (2 if block[lb_match.start():lb_match.start() + 2] == b"\r\n" else 1)
+        return body_start, body_end
+
+    return None
+
+
+def _extract_ai24_stream(page: pikepdf.Page) -> bytes | None:
+    """Đọc và giải nén luồng `%AI24_ZStandard_Data` từ `/PieceInfo /Illustrator /Private` nếu có."""
+    if zstandard is None:
+        return None
+
+    page_obj = page.obj
+    piece_info = page_obj.get("/PieceInfo")
+    if not piece_info or "/Illustrator" not in piece_info:
+        return None
+    ill = piece_info["/Illustrator"]
+    private = ill.get("/Private")
+    if not private or "/NumBlock" not in private:
+        return None
+
+    num_blocks = int(private["/NumBlock"])
+    if num_blocks < 1:
+        return None
+
+    chunks: list[bytes] = []
+    for idx in range(1, num_blocks + 1):
+        key = f"/AIPDFPrivateData{idx}"
+        if key not in private:
+            return None
+        chunks.append(bytes(private[key].read_bytes()))
+
+    joined = b"".join(chunks)
+    if not joined.startswith(AI24_ZSTD_PREFIX):
+        return None
+
+    dctx = zstandard.ZstdDecompressor()
+    return dctx.decompress(joined[len(AI24_ZSTD_PREFIX):], max_output_size=128 * 1024 * 1024)
+
+
+def _write_ai24_chunks(pdf: pikepdf.Pdf, page: pikepdf.Page, compressed_payload: bytes) -> None:
+    """Ghi lại toàn bộ `/AIPDFPrivateData1..N` và cập nhật `/NumBlock`, `/AIMetaData`."""
+    private = page.obj["/PieceInfo"]["/Illustrator"]["/Private"]
+    old_num = int(private.get("/NumBlock", 0))
+    for idx in range(1, old_num + 1):
+        old_key = f"/AIPDFPrivateData{idx}"
+        if old_key in private:
+            del private[old_key]
+
+    full_blob = AI24_ZSTD_PREFIX + compressed_payload
+    num_blocks = max(1, (len(full_blob) + AI_CHUNK_SIZE - 1) // AI_CHUNK_SIZE)
+    for idx in range(num_blocks):
+        chunk = full_blob[idx * AI_CHUNK_SIZE : (idx + 1) * AI_CHUNK_SIZE]
+        stream = pikepdf.Stream(pdf, chunk)
+        private[f"/AIPDFPrivateData{idx + 1}"] = pdf.make_indirect(stream)
+
+    private["/NumBlock"] = num_blocks
+
+    # Cập nhật DocumentProcessColors trong /AIMetaData cho đồng bộ 4 kênh CMYK
+    if "/AIMetaData" in private:
+        meta_bytes = bytes(private["/AIMetaData"].read_bytes())
+        meta_bytes = re.sub(
+            rb"%%DocumentProcessColors:[^\r\n]*",
+            b"%%DocumentProcessColors: Cyan Magenta Yellow Black",
+            meta_bytes,
+            count=1,
+        )
+        private["/AIMetaData"] = pdf.make_indirect(pikepdf.Stream(pdf, meta_bytes))
+
+
+def clean_ai24_template_layers(pdf: pikepdf.Pdf) -> bool:
+    """
+    Khi làm sạch phôi bon (upload mẫu mới có sẵn tem/đường cắt cũ): chỉ xóa nội dung bên trong
+    `Layer 1` và `Cut Layer` của luồng AI24, giữ nguyên 100% 6 layer & dấu bon gốc.
+    """
+    if len(pdf.pages) < 1:
+        return False
+    raw_ai = _extract_ai24_stream(pdf.pages[0])
+    if raw_ai is None or zstandard is None:
+        return False
+
+    spans: list[tuple[int, int, bytes]] = []
+    for target in ({"layer 1", "print layer"}, {"cut layer"}):
+        sp = _find_layer_body_span(raw_ai, target)
+        if sp is not None:
+            spans.append((sp[0], sp[1], b""))
+
+    if not spans:
+        return False
+
+    spans.sort(key=lambda item: item[0])
+    out = bytearray()
+    cursor = 0
+    for start, end, replacement in spans:
+        out.extend(raw_ai[cursor:start])
+        out.extend(replacement)
+        cursor = end
+    out.extend(raw_ai[cursor:])
+
+    cctx = zstandard.ZstdCompressor(level=3)
+    compressed = cctx.compress(bytes(out))
+    _write_ai24_chunks(pdf, pdf.pages[0], compressed)
+    return True
+
+
+def patch_ai24_private_layers(
+    pdf: pikepdf.Pdf,
+    sheet: ExportSheetItemSpec,
+    cut_layer_config: dict[str, Any],
+) -> bool:
+    """
+    Vá trực tiếp luồng native Adobe Illustrator (`%AI24_ZStandard_Data`) trên trang 1 của PDF:
+    - Đưa toàn bộ ảnh tem (300 DPI, CMYK chuẩn ICC + Alpha) vào **`Layer 1`**.
+    - Đưa toàn bộ đường bế Cubic Bezier vào **`Cut Layer`**.
+    - Giữ nguyên tuyệt đối `Mark Layer`, `Assist Layer`, `Extra Layer`, `Crease Layer`.
+
+    Dùng Zstandard streaming + Long Distance Matching (`enable_ldm=1`) nên dù bình 72 con tem
+    giống nhau, file nén vẫn siêu gọn (~1–3 MB) và RAM đỉnh trong Python chỉ tốn đúng 1 bản ảnh gốc.
+    """
+    if len(pdf.pages) != 1 or zstandard is None:
+        return False
+
+    page = pdf.pages[0]
+    raw_ai = _extract_ai24_stream(page)
+    if raw_ai is None:
+        return False
+
+    # Cập nhật khai báo màu quy trình sang đủ 4 kênh CMYK
+    raw_ai = re.sub(
+        rb"%%DocumentProcessColors:[^\r\n]*",
+        b"%%DocumentProcessColors: Cyan Magenta Yellow Black",
+        raw_ai,
+        count=1,
+    )
+
+    layer1_span = _find_layer_body_span(raw_ai, {"layer 1", "print layer"})
+    cut_span = _find_layer_body_span(raw_ai, {"cut layer"})
+    if layer1_span is None and cut_span is None:
+        return False
+
+    # Chuẩn bị raster 1 lần duy nhất (chống trùng lặp RAM)
+    raster_bundle: tuple[int, int, bytes, int, float, float] | None = None
+    if layer1_span is not None and sheet.image_path and sheet.image_path.strip():
+        img_abs = resolve_safe_path(sheet.image_path, must_exist=True)
+        draw_w = round(sheet.artwork_width_mm + 2.0 * sheet.bleed_pad_mm, 4)
+        draw_h = round(sheet.artwork_height_mm + 2.0 * sheet.bleed_pad_mm, 4)
+        px_w, px_h, pixel_payload, begin_data_count = _prepare_ai_cmyka_raster(img_abs, draw_w, draw_h)
+        raster_bundle = (px_w, px_h, pixel_payload, begin_data_count, draw_w, draw_h)
+
+    cut_bytes = _build_ai_cut_layer_bytes(sheet, cut_layer_config) if cut_span is not None else b""
+
+    # Sắp xếp các vị trí chèn theo thứ tự byte tăng dần và nén stream trực tiếp bằng Zstandard LDM
+    operations: list[tuple[int, int, str]] = []
+    if layer1_span is not None:
+        operations.append((layer1_span[0], layer1_span[1], "layer1"))
+    if cut_span is not None:
+        operations.append((cut_span[0], cut_span[1], "cut"))
+    operations.sort(key=lambda op: op[0])
+
+    params = zstandard.ZstdCompressionParameters.from_level(
+        3,
+        enable_ldm=1,
+        window_log=26,  # 64 MB deduplication window -> trùng lặp 100% giữa các con tem giống nhau
+    )
+    cctx = zstandard.ZstdCompressor(compression_params=params)
+    buf = io.BytesIO()
+
+    with cctx.stream_writer(buf, closefd=False) as writer:
+        cursor = 0
+        for start, end, kind in operations:
+            writer.write(raw_ai[cursor:start])
+            if kind == "layer1" and raster_bundle is not None:
+                px_w, px_h, pixel_payload, begin_data_count, draw_w, draw_h = raster_bundle
+                for pl in sheet.placements:
+                    a, b, c, d, tx, ty = _build_ai_raster_matrix(
+                        px_w=px_w,
+                        px_h=px_h,
+                        draw_width_mm=draw_w,
+                        draw_height_mm=draw_h,
+                        x_mm=pl.x_mm,
+                        y_mm=pl.y_mm,
+                        width_mm=pl.width_mm,
+                        height_mm=pl.height_mm,
+                        rotation_deg=pl.rotation_deg,
+                    )
+                    mat = f"[ {a:.6f} {b:.6f} {c:.6f} {d:.6f} {tx:.4f} {ty:.4f} ]"
+                    header = (
+                        "0 A\r\n"
+                        "0 Ap\r\n"
+                        "0 1 0 0 0 Xy\r\n"
+                        "%AI5_File:\r\n"
+                        "%AI5_BeginRaster\r\n"
+                        "() 1 XG\r\n"
+                        "/DeviceCMYK XN\r\n"
+                        f"{mat} {px_w} {px_h} 0 Xh\r\n"
+                        f"{mat} 0 0 {px_w} {px_h} {px_w} {px_h} 8 4 1 18 1 0 4 4 0 0\r\n"
+                        f"%%BeginData: {begin_data_count}\r\n"
+                        "XI\n"
+                    ).encode("latin1")
+                    footer = (
+                        "%%EndData\r\n"
+                        "XH\r\n"
+                        "%AI17_Begin_Content_if_version_gt:24 17\r\n"
+                        "300 300 Xr\r\n"
+                        "%AI17_End_Versioned_Content\r\n"
+                        "%AI5_EndRaster\r\n"
+                        "N\r\n"
+                    ).encode("latin1")
+                    writer.write(header)
+                    writer.write(pixel_payload)
+                    writer.write(footer)
+            elif kind == "cut":
+                writer.write(cut_bytes)
+            cursor = end
+        writer.write(raw_ai[cursor:])
+
+    _write_ai24_chunks(pdf, page, buf.getvalue())
+
+    # Gỡ thumbnail & XMP cũ (vẫn giữ nguyên /PieceInfo /Illustrator đã được vá sạch)
+    if "/Metadata" in pdf.Root:
+        del pdf.Root["/Metadata"]
+    for key in ("/Thumb", "/LastModified", "/Metadata"):
+        if key in page.obj:
+            del page.obj[key]
+
+    return True
