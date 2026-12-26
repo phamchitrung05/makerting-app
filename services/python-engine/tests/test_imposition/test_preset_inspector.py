@@ -26,8 +26,8 @@ def preset_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     shutil.copyfile(REPO_BON_PDF, tpl_dir / "bon-330x420.pdf")
     (tpl_dir / "sample-330x420.plt").write_text(SAMPLE_PLT, encoding="latin1")
 
-    monkeypatch.setenv("IMPOSITION_ALLOWED_BASE_DIR", str(jail))
-    monkeypatch.setenv("IMPOSITION_ENGINE_TOKEN", "preset-token-001")
+    monkeypatch.delenv("IMPOSITION_ALLOWED_BASE_DIR", raising=False); monkeypatch.setenv("PYTHON_ENGINE_ALLOWED_BASE_DIRS", str(jail))
+    monkeypatch.delenv("IMPOSITION_ENGINE_TOKEN", raising=False); monkeypatch.setenv("PYTHON_ENGINE_TOKEN", "preset-token-001")
     return jail
 
 

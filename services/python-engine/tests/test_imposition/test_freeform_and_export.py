@@ -40,8 +40,8 @@ def export_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         cv2.circle(img, (300, 300), 80, (255, 255, 255), thickness=-1)
         Image.fromarray(img).save(jail / "uploads" / name, format="PNG")
 
-    monkeypatch.setenv("IMPOSITION_ALLOWED_BASE_DIR", str(jail))
-    monkeypatch.setenv("IMPOSITION_ENGINE_TOKEN", "export-secret-token")
+    monkeypatch.delenv("IMPOSITION_ALLOWED_BASE_DIR", raising=False); monkeypatch.setenv("PYTHON_ENGINE_ALLOWED_BASE_DIRS", str(jail))
+    monkeypatch.delenv("IMPOSITION_ENGINE_TOKEN", raising=False); monkeypatch.setenv("PYTHON_ENGINE_TOKEN", "export-secret-token")
     return jail
 
 

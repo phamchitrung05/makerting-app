@@ -23,8 +23,8 @@ def item_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     uploads = jail / "uploads"
     uploads.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setenv("IMPOSITION_ALLOWED_BASE_DIR", str(jail))
-    monkeypatch.setenv("IMPOSITION_ENGINE_TOKEN", "item-analyze-token")
+    monkeypatch.delenv("IMPOSITION_ALLOWED_BASE_DIR", raising=False); monkeypatch.setenv("PYTHON_ENGINE_ALLOWED_BASE_DIRS", str(jail))
+    monkeypatch.delenv("IMPOSITION_ENGINE_TOKEN", raising=False); monkeypatch.setenv("PYTHON_ENGINE_TOKEN", "item-analyze-token")
     return jail
 
 

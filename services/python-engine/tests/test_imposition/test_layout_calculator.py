@@ -257,7 +257,7 @@ def test_centering_and_snake_path_reduces_travel_distance() -> None:
 
 
 def test_http_layout_calculate_endpoint_auth_and_fast_quote(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("IMPOSITION_ENGINE_TOKEN", "layout-token-xyz")
+    monkeypatch.delenv("IMPOSITION_ENGINE_TOKEN", raising=False); monkeypatch.setenv("PYTHON_ENGINE_TOKEN", "layout-token-xyz")
     client = TestClient(create_app())
 
     payload = {
