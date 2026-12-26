@@ -13,8 +13,13 @@ from app.features.imposition.schemas.layout import PlacementOut
 class ExportSheetItemSpec(BaseModel):
     """Mô tả 1 trang bình sản xuất (1 mẫu tem lặp lại trên tờ giấy kèm đường bế Bezier)."""
 
+    item_id: int | None = Field(default=None, description="ID mẫu tem trong Laravel để ánh xạ file PDF xuất riêng.")
     label: str = Field(default="Mẫu 1", max_length=150)
     copies: int = Field(default=1, ge=1, le=10000)
+    output_pdf_path: str | None = Field(
+        default=None,
+        description="Nếu truyền, xuất mẫu này thành 1 file PDF 1-Artboard 6-layer Illustrator độc lập (không gộp).",
+    )
     image_path: str | None = Field(
         default=None,
         description="Đường dẫn ảnh PNG đã xử lý (hoặc ảnh tràn lề Outward Bleed) trong path-jail.",
@@ -23,6 +28,12 @@ class ExportSheetItemSpec(BaseModel):
     artwork_height_mm: float = Field(..., gt=0)
     cut_width_mm: float = Field(..., gt=0)
     cut_height_mm: float = Field(..., gt=0)
+    bleed_mm: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=20.0,
+        description="Thông số tràn lề mục tiêu (mm); nếu > 0 mà chưa có ảnh bleed sẵn, exporter tự sinh on-demand và lưu cache.",
+    )
     bleed_pad_mm: float = Field(default=0.0, ge=0.0, le=20.0)
     bezier_paths: list[BezierSubpathOut] = Field(default_factory=list)
     placements: list[PlacementOut] = Field(default_factory=list)
@@ -44,11 +55,21 @@ class ExportGenerateRequest(BaseModel):
     output_svg_path: str | None = None
 
 
+class SheetPdfExportOut(BaseModel):
+    item_id: int | None = None
+    label: str
+    copies: int = 1
+    pdf_path: str
+    pdf_size_bytes: int
+    total_cut_paths: int = 0
+
+
 class ExportGenerateResponse(BaseModel):
     ok: bool = True
     elapsed_ms: float
     pdf_path: str
     pdf_size_bytes: int
+    sheet_pdfs: list[SheetPdfExportOut] = Field(default_factory=list)
     plt_path: str | None = None
     plt_size_bytes: int | None = None
     svg_path: str | None = None

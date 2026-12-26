@@ -3,6 +3,8 @@
   CHỨC NĂNG FILE: Tab Cài đặt "Bình file & Phôi in" nhúng trong trang
   Cài đặt hệ thống (`Modules/Settings`).
   =====================================================================
+  - Quản lý cấu hình tự động dọn file bình bài quá N ngày (`group = 'imposition'`)
+    qua `useSettingsGroup('imposition')`.
   - Quản lý danh sách phôi khổ giấy (33×42, 33×48...): mỗi khổ có file
     `.pdf` bon & `.plt` máy bế riêng, vùng làm việc an toàn `safe_box`,
     4 tọa độ bon và nút đặt mặc định / sửa / xóa.
@@ -12,6 +14,7 @@
 -->
 <script setup>
 import { onMounted, shallowRef } from 'vue'
+import { useSettingsGroup } from '@modules/Settings/resources/js/composables/useSettingsGroup'
 import { firstErrorMessage } from '@/utils/api'
 import { deletePreset, setDefaultPreset } from '../../services/impositionApi'
 import { useImpositionStore } from '../../stores/imposition'
@@ -21,13 +24,36 @@ const store = useImpositionStore()
 const snackbar = useSnackbar()
 const router = useRouter()
 
+const {
+  form: retentionForm,
+  loading: loadingRetention,
+  saving: savingRetention,
+  conflict: retentionConflict,
+  errors: retentionErrors,
+  snack: retentionSnack,
+  load: loadRetentionSettings,
+  save: saveRetentionSettings,
+} = useSettingsGroup('imposition')
+
 const dialogOpen = shallowRef(false)
 const editingPreset = shallowRef(null)
 const busyId = shallowRef(null)
 
 onMounted(async () => {
-  await store.fetchPresets(false)
+  await Promise.all([
+    store.fetchPresets(false),
+    loadRetentionSettings(),
+  ])
 })
+
+async function saveSettings() {
+  const days = Number(retentionForm.value.file_retention_days)
+  retentionForm.value.file_retention_days = Number.isFinite(days) ? Math.max(0, Math.min(365, Math.trunc(days))) : 7
+
+  return await saveRetentionSettings()
+}
+
+defineExpose({ saveSettings })
 
 function openCreateDialog() {
   editingPreset.value = null
@@ -89,6 +115,89 @@ function formatSafeBox(preset) {
 
 <template>
   <div class="d-flex flex-column gap-5">
+    <!-- Cấu hình dọn file bình bài quá N ngày -->
+    <VCard :loading="loadingRetention">
+      <VCardTitle class="d-flex flex-wrap align-center justify-space-between gap-3 pa-5 pb-3">
+        <div>
+          <div class="text-h6 font-weight-medium">
+            Tự động dọn file bình bài quá hạn
+          </div>
+          <div class="text-body-2 text-medium-emphasis">
+            Cấu hình số ngày giữ file xuất (PDF/PLT/SVG) và phiên nháp chưa gắn đơn hàng để tránh đầy dung lượng VPS.
+          </div>
+        </div>
+        <VBtn
+          color="primary"
+          prepend-icon="tabler-device-floppy"
+          :loading="savingRetention"
+          :disabled="loadingRetention"
+          @click="saveSettings"
+        >
+          Lưu cấu hình
+        </VBtn>
+      </VCardTitle>
+
+      <VDivider />
+
+      <VCardText class="pa-5">
+        <VAlert
+          v-if="retentionConflict"
+          type="warning"
+          variant="tonal"
+          class="mb-4"
+        >
+          Cấu hình Bình file vừa được cập nhật từ phiên khác.
+          <template #append>
+            <VBtn
+              size="small"
+              variant="tonal"
+              @click="loadRetentionSettings"
+            >
+              Tải lại
+            </VBtn>
+          </template>
+        </VAlert>
+
+        <VRow align="center">
+          <VCol
+            cols="12"
+            md="5"
+          >
+            <AppTextField
+              v-model.number="retentionForm.file_retention_days"
+              type="number"
+              min="0"
+              max="365"
+              step="1"
+              label="Số ngày giữ file bình bài (N ngày)"
+              suffix="ngày"
+              hint="Nhập 0 để tạm tắt tự động xóa. Mặc định: 7 ngày."
+              persistent-hint
+              :error-messages="retentionErrors.file_retention_days"
+            />
+          </VCol>
+          <VCol
+            cols="12"
+            md="7"
+          >
+            <VAlert
+              type="info"
+              variant="tonal"
+              density="compact"
+              icon="tabler-terminal-2"
+              class="mb-0"
+            >
+              <div class="text-body-2">
+                Lệnh <code>php artisan imposition:cleanup-temp</code> tự động chạy mỗi ngày lúc <strong>03:30</strong>:
+                xóa các file xuất nặng (PDF/PLT/SVG) quá <strong>{{ retentionForm.file_retention_days ?? 7 }} ngày</strong> (vẫn giữ lịch sử &amp; đơn hàng),
+                dọn phiên nháp/lỗi chưa gắn đơn và thư mục tạm mồ côi.
+              </div>
+            </VAlert>
+          </VCol>
+        </VRow>
+      </VCardText>
+    </VCard>
+
     <!-- Danh sách phôi khổ giấy & Bon máy bế -->
     <VCard>
       <VCardTitle class="d-flex flex-wrap align-center justify-space-between gap-3 pa-5 pb-3">
@@ -284,5 +393,14 @@ function formatSafeBox(preset) {
       :preset="editingPreset"
       @saved="onPresetSaved"
     />
+
+    <VSnackbar
+      v-model="retentionSnack.show"
+      :color="retentionSnack.color"
+      location="bottom end"
+      timeout="3000"
+    >
+      {{ retentionSnack.text }}
+    </VSnackbar>
   </div>
 </template>

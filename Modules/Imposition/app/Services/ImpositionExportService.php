@@ -119,10 +119,23 @@ class ImpositionExportService
         }
 
         try {
-            $preview = $this->projectService->previewLayout($project);
-            $project = $preview['project'];
-            $layout = $preview['layout'];
-            $placements = is_array($layout['placements'] ?? null) ? $layout['placements'] : [];
+            $cachedLayout = is_array(data_get($project->layout_result_json, 'last_layout'))
+                ? data_get($project->layout_result_json, 'last_layout')
+                : [];
+            $cachedPlacements = is_array($cachedLayout['placements'] ?? null) ? $cachedLayout['placements'] : [];
+            $savedSig = (string) data_get($project->layout_result_json, 'layout_signature', '');
+            $currentSig = $this->projectService->computeLayoutSignature($project);
+
+            if ($cachedPlacements !== [] && $savedSig !== '' && hash_equals($savedSig, $currentSig)) {
+                $layout = $cachedLayout;
+                $placements = $cachedPlacements;
+            } else {
+                $preview = $this->projectService->previewLayout($project);
+                $project = $preview['project'];
+                $layout = $preview['layout'];
+                $placements = is_array($layout['placements'] ?? null) ? $layout['placements'] : [];
+            }
+
             if ($placements === []) {
                 throw new RuntimeException('Không xếp được con tem nào trên khổ giấy hiện tại.');
             }
@@ -135,7 +148,7 @@ class ImpositionExportService
             $exportsSubdir = trim((string) config('imposition.storage.exports_subdir', 'exports'), '/\\');
             $outBase = "{$exportsSubdir}/{$project->code}";
 
-            $sheetsPayload = $this->buildSheetsPayload($project, $placements, $layout);
+            $sheetsPayload = $this->buildSheetsPayload($project, $placements, $layout, $outBase);
 
             $exportRes = $this->engineClient->generateExport([
                 'sheet_width_mm'    => (float) $preset->width_mm,
@@ -150,12 +163,36 @@ class ImpositionExportService
                 'output_svg_path'   => "{$outBase}/{$project->code}.svg",
             ]);
 
+            $layoutJson = is_array($project->layout_result_json) ? $project->layout_result_json : [];
+            $sheetPdfs = is_array($exportRes['sheet_pdfs'] ?? null) ? $exportRes['sheet_pdfs'] : [];
+            $itemExports = [];
+            foreach ($sheetPdfs as $idx => $sp) {
+                if (! is_array($sp) || empty($sp['pdf_path'])) {
+                    continue;
+                }
+                $label = (string) ($sp['label'] ?? ('Mẫu ' . ($idx + 1)));
+                $copies = max(1, (int) ($sp['copies'] ?? 1));
+                $slug = Str::slug($label) ?: ('mau-' . ($idx + 1));
+                $itemExports[] = [
+                    'item_id'    => isset($sp['item_id']) && is_numeric($sp['item_id']) ? (int) $sp['item_id'] : null,
+                    'label'      => $label,
+                    'copies'     => $copies,
+                    'pdf_path'   => (string) $sp['pdf_path'],
+                    'size_bytes' => (int) ($sp['pdf_size_bytes'] ?? 0),
+                    'filename'   => count($sheetPdfs) > 1
+                        ? "{$project->code}-{$slug}-{$copies}to.pdf"
+                        : "{$project->code}.pdf",
+                ];
+            }
+            $layoutJson['item_exports'] = $itemExports;
+
             $project->update([
-                'export_pdf_path' => (string) ($exportRes['pdf_path'] ?? "{$outBase}/{$project->code}.pdf"),
-                'export_plt_path' => isset($exportRes['plt_path']) ? (string) $exportRes['plt_path'] : null,
-                'export_svg_path' => isset($exportRes['svg_path']) ? (string) $exportRes['svg_path'] : null,
-                'status'          => ImpositionProjectStatus::Exported->value,
-                'last_error'      => null,
+                'export_pdf_path'    => (string) ($exportRes['pdf_path'] ?? "{$outBase}/{$project->code}.pdf"),
+                'export_plt_path'    => isset($exportRes['plt_path']) ? (string) $exportRes['plt_path'] : null,
+                'export_svg_path'    => isset($exportRes['svg_path']) ? (string) $exportRes['svg_path'] : null,
+                'layout_result_json' => $layoutJson,
+                'status'             => ImpositionProjectStatus::Exported->value,
+                'last_error'         => null,
             ]);
 
             if ($tracker !== null && $taskRunId !== null) {
@@ -192,7 +229,7 @@ class ImpositionExportService
      * @param  array<string, mixed>  $layout
      * @return list<array<string, mixed>>
      */
-    private function buildSheetsPayload(ImpositionProject $project, array $placements, array $layout): array
+    private function buildSheetsPayload(ImpositionProject $project, array $placements, array $layout, string $outBase = ''): array
     {
         $itemsMeta = is_array(data_get($project->layout_result_json, 'items_meta'))
             ? data_get($project->layout_result_json, 'items_meta')
@@ -214,21 +251,39 @@ class ImpositionExportService
             ]];
         }
 
-        return $project->items->map(static function (ImpositionItem $it) use ($itemsMeta, $itemsPerSheet, $placements, $project): array {
+        $totalItems = $project->items->count();
+
+        return $project->items->values()->map(static function (ImpositionItem $it, int $idx) use ($itemsMeta, $itemsPerSheet, $placements, $project, $outBase, $totalItems): array {
             $meta = is_array($itemsMeta[(string) $it->id] ?? null) ? $itemsMeta[(string) $it->id] : [];
             $bleedPath = isset($meta['print_bleed_path']) && trim((string) $meta['print_bleed_path']) !== ''
                 ? (string) $meta['print_bleed_path']
                 : null;
             $imagePath = $bleedPath ?: ($it->processed_path ?: $it->original_path);
+            $copies = (int) ceil(max(1, (int) $it->quantity) / $itemsPerSheet);
+
+            // Khi có từ 2 mẫu trở lên: tách mỗi mẫu thành 1 file PDF 1-Artboard 6-layer độc lập (không gộp)
+            $itemPdfPath = null;
+            if ($outBase !== '') {
+                if ($totalItems === 1) {
+                    $itemPdfPath = "{$outBase}/{$project->code}.pdf";
+                } else {
+                    $slug = Str::slug((string) $it->label) ?: ('mau-' . ($idx + 1));
+                    $slug = Str::limit($slug, 48, '');
+                    $itemPdfPath = "{$outBase}/{$project->code}-item{$it->id}-{$slug}.pdf";
+                }
+            }
 
             return [
+                'item_id'           => (int) $it->id,
                 'label'             => (string) $it->label,
-                'copies'            => (int) ceil(max(1, (int) $it->quantity) / $itemsPerSheet),
+                'copies'            => $copies,
+                'output_pdf_path'   => $itemPdfPath,
                 'image_path'        => $imagePath,
                 'artwork_width_mm'  => (float) ($meta['artwork_width_mm'] ?? $project->width_mm),
                 'artwork_height_mm' => (float) ($meta['artwork_height_mm'] ?? $project->height_mm),
                 'cut_width_mm'      => (float) ($meta['cut_width_mm'] ?? $project->width_mm),
                 'cut_height_mm'     => (float) ($meta['cut_height_mm'] ?? $project->height_mm),
+                'bleed_mm'          => $bleedPath === null ? (float) $project->bleed_mm : 0.0,
                 'bleed_pad_mm'      => $bleedPath !== null ? (float) ($meta['bleed_pad_mm'] ?? 0.0) : 0.0,
                 'bezier_paths'      => is_array($meta['bezier_paths'] ?? null) ? $meta['bezier_paths'] : [],
                 'placements'        => $placements,

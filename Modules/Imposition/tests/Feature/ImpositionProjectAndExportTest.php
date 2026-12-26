@@ -401,11 +401,26 @@ class ImpositionProjectAndExportTest extends TestCase
         $this->assertSame('completed', $taskRun->status);
         $this->assertSame(100, (int) $taskRun->progress);
 
-        // 4. Tải PDF / PLT / SVG với đúng quyền
+        // 4. Tải PDF / PLT / SVG với đúng quyền + kiểm thử Signed Download URL cho trình duyệt native
         $this->withHeaders($this->authHeaders($exporter))
             ->get("/api/v1/admin/imposition/projects/{$project->id}/download/pdf")
             ->assertStatus(200)
             ->assertHeader('content-type', 'application/pdf');
+
+        $ticketRes = $this->withHeaders($this->authHeaders($exporter))
+            ->postJson("/api/v1/admin/imposition/projects/{$project->id}/download-link/pdf");
+        $ticketRes->assertStatus(200)
+            ->assertJsonPath('data.filename', 'IMP-251226-009.pdf');
+        $signedUrl = (string) $ticketRes->json('data.url');
+        $this->assertStringStartsWith('/api/v1/admin/imposition/signed-download/', $signedUrl);
+
+        // Không cần Bearer token vẫn tải được bằng chữ ký HMAC hợp lệ, nhưng sửa chữ ký là 403 ngay
+        $this->app['auth']->forgetGuards();
+        $this->get($signedUrl)
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+        $this->get($signedUrl . 'tampered')
+            ->assertStatus(403);
 
         $this->withHeaders($this->authHeaders($exporter))
             ->get("/api/v1/admin/imposition/projects/{$project->id}/download/plt")
@@ -415,10 +430,13 @@ class ImpositionProjectAndExportTest extends TestCase
             ->get("/api/v1/admin/imposition/projects/{$project->id}/download/svg")
             ->assertStatus(200);
 
-        // Viewer không có `imposition.export` -> 403
+        // Viewer không có `imposition.export` -> 403 cả tải trực tiếp lẫn xin signed link
         $this->app['auth']->forgetGuards();
         $this->withHeaders($this->authHeaders($viewer))
             ->get("/api/v1/admin/imposition/projects/{$project->id}/download/pdf")
+            ->assertStatus(403);
+        $this->withHeaders($this->authHeaders($viewer))
+            ->postJson("/api/v1/admin/imposition/projects/{$project->id}/download-link/pdf")
             ->assertStatus(403);
     }
 
@@ -504,6 +522,7 @@ class ImpositionProjectAndExportTest extends TestCase
             'width_mm'        => 42.0,
             'height_mm'       => 42.0,
             'status'          => ImpositionProjectStatus::Draft->value,
+            'is_saved'        => true,
         ]);
         ImpositionProject::query()->whereKey($recentDraft->id)->update(['updated_at' => now()->subDays(2)]);
 
@@ -776,5 +795,388 @@ class ImpositionProjectAndExportTest extends TestCase
         $this->assertSame('rectangle', $recordedPayloads[2]['cut_shape'] ?? null);
         $this->assertEquals(40.0, (float) ($recordedPayloads[2]['height_mm'] ?? 0));
         $this->assertNotEmpty($recordedPayloads[2]['cached_mask_path'] ?? null);
+    }
+
+    public function test_multi_item_export_generates_separate_pdf_per_item_and_signed_downloads(): void
+    {
+        $exporter = $this->makeUser(['imposition.view', 'imposition.create', 'imposition.export']);
+        $headers = $this->authHeaders($exporter);
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $project = ImpositionProject::query()->create([
+            'code'            => 'IMP-261226-105',
+            'title'           => 'Tem Yogurt 2 Vị',
+            'sheet_preset_id' => $preset->id,
+            'shape'           => 'circle',
+            'width_mm'        => 51.0,
+            'height_mm'       => 51.0,
+            'status'          => ImpositionProjectStatus::LayoutReady->value,
+        ]);
+
+        $this->writeTinyPng("uploads/project_{$project->id}/a.png");
+        $this->writeTinyPng("uploads/project_{$project->id}/b.png");
+
+        $itemA = $project->items()->create([
+            'sort_order'     => 1,
+            'label'          => 'Tròn Xanh Dương',
+            'quantity'       => 100,
+            'original_path'  => "uploads/project_{$project->id}/a.png",
+            'processed_path' => "uploads/project_{$project->id}/a.png",
+        ]);
+        $itemB = $project->items()->create([
+            'sort_order'     => 2,
+            'label'          => 'Tròn Xanh Lá',
+            'quantity'       => 150,
+            'original_path'  => "uploads/project_{$project->id}/b.png",
+            'processed_path' => "uploads/project_{$project->id}/b.png",
+        ]);
+
+        $capturedExportPayload = null;
+        Http::fake([
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => Http::response([
+                'items_per_sheet' => 53,
+                'strategy'        => 'honeycomb_v',
+                'placements'      => [
+                    ['index' => 0, 'x' => 10.0, 'y' => 10.0, 'rotation' => 0, 'width_mm' => 51.0, 'height_mm' => 51.0],
+                ],
+                'plan'            => ['policy' => 'separate_sheets', 'total_sheets' => 5],
+            ], 200),
+            'http://127.0.0.1:8001/api/imposition/exports/generate' => function (HttpClientRequest $req) use (&$capturedExportPayload) {
+                $d = $req->data();
+                $capturedExportPayload = $d;
+                $sheetPdfs = [];
+                foreach ($d['sheets'] as $s) {
+                    $pdfRel = (string) $s['output_pdf_path'];
+                    $abs = $this->tempStorageRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $pdfRel);
+                    File::ensureDirectoryExists(dirname($abs));
+                    $content = "%PDF-1.7 item={$s['item_id']}";
+                    File::put($abs, $content);
+                    $sheetPdfs[] = [
+                        'item_id'         => $s['item_id'],
+                        'label'           => $s['label'],
+                        'copies'          => $s['copies'],
+                        'pdf_path'        => $pdfRel,
+                        'pdf_size_bytes'  => strlen($content),
+                        'total_cut_paths' => 53,
+                    ];
+                }
+                foreach (['output_plt_path' => 'IN;PA;PU;!PG;', 'output_svg_path' => '<svg/>'] as $k => $c) {
+                    $abs = $this->tempStorageRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, (string) $d[$k]);
+                    File::ensureDirectoryExists(dirname($abs));
+                    File::put($abs, $c);
+                }
+
+                return Http::response([
+                    'pdf_path'        => $sheetPdfs[0]['pdf_path'],
+                    'pdf_size_bytes'  => array_sum(array_column($sheetPdfs, 'pdf_size_bytes')),
+                    'sheet_pdfs'      => $sheetPdfs,
+                    'plt_path'        => $d['output_plt_path'],
+                    'svg_path'        => $d['output_svg_path'],
+                    'page_count'      => 2,
+                    'total_cut_paths' => 106,
+                ], 200);
+            },
+        ]);
+
+        app(ImpositionExportService::class)->executeExport((int) $project->id, null);
+
+        $this->assertCount(2, $capturedExportPayload['sheets']);
+        $this->assertNotSame(
+            $capturedExportPayload['sheets'][0]['output_pdf_path'],
+            $capturedExportPayload['sheets'][1]['output_pdf_path'],
+        );
+
+        // Kiểm tra API trả đủ danh sách 2 file PDF riêng từng mẫu
+        $showRes = $this->withHeaders($headers)->getJson("/api/v1/admin/imposition/projects/{$project->id}");
+        $showRes->assertStatus(200)
+            ->assertJsonCount(2, 'data.exports.item_pdfs')
+            ->assertJsonPath('data.exports.item_pdfs.0.item_id', $itemA->id)
+            ->assertJsonPath('data.exports.item_pdfs.1.item_id', $itemB->id);
+
+        // Tải riêng PDF mẫu B qua signed download link -> đúng nội dung mẫu B!
+        $linkB = $this->withHeaders($headers)
+            ->postJson("/api/v1/admin/imposition/projects/{$project->id}/download-link/pdf?item_id={$itemB->id}");
+        $linkB->assertStatus(200);
+        $this->assertStringContainsString('tron-xanh-la', (string) $linkB->json('data.filename'));
+
+        $this->app['auth']->forgetGuards();
+        $dlB = $this->get((string) $linkB->json('data.url'));
+        $dlB->assertStatus(200)->assertHeader('content-type', 'application/pdf');
+        $this->assertSame("%PDF-1.7 item={$itemB->id}", $dlB->streamedContent() ?: $dlB->getContent());
+    }
+
+    public function test_settings_retention_days_controls_export_cleanup_and_defaults_are_zero(): void
+    {
+        $user = $this->makeUser([
+            'imposition.view',
+            'imposition.create',
+            'settings.imposition.view',
+            'settings.imposition.manage',
+        ]);
+        $headers = $this->authHeaders($user);
+
+        // 1. Tạo project mới không truyền bleed/gap -> mặc định phải là 0
+        $createRes = $this->withHeaders($headers)->postJson('/api/v1/admin/imposition/projects', [
+            'title'    => 'Kiểm tra mặc định 0',
+            'shape'    => 'rectangle',
+            'width_mm' => 50,
+            'height_mm'=> 30,
+        ]);
+        $createRes->assertStatus(201);
+        $this->assertEquals(0.0, (float) $createRes->json('data.bleed_mm'));
+        $this->assertEquals(0.0, (float) $createRes->json('data.gap_x_mm'));
+        $this->assertEquals(0.0, (float) $createRes->json('data.gap_y_mm'));
+
+        // 2. Đọc & cập nhật số ngày giữ file N qua API Settings chuẩn (`group = imposition`)
+        $getSettings = $this->withHeaders($headers)->getJson('/api/v1/admin/settings/imposition');
+        $getSettings->assertStatus(200)
+            ->assertJsonPath('data.values.file_retention_days', 7);
+        $version = (int) $getSettings->json('data.version');
+
+        $putSettings = $this->withHeaders($headers)->putJson('/api/v1/admin/settings/imposition', [
+            'expected_version' => $version,
+            'values'           => ['file_retention_days' => 5],
+        ]);
+        $putSettings->assertStatus(200)
+            ->assertJsonPath('data.values.file_retention_days', 5);
+
+        // 3. Tạo 2 phiên đã xuất: 1 phiên quá 6 ngày (gắn đơn #88) và 1 phiên mới 2 ngày
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $oldExported = ImpositionProject::query()->create([
+            'code'            => 'IMP-010126-701',
+            'title'           => 'Đơn cũ quá hạn file xuất',
+            'order_id'        => 88,
+            'sheet_preset_id' => $preset->id,
+            'width_mm'        => 42.0,
+            'height_mm'       => 42.0,
+            'export_pdf_path' => 'exports/IMP-010126-701/IMP-010126-701.pdf',
+            'export_plt_path' => 'exports/IMP-010126-701/IMP-010126-701.plt',
+            'export_svg_path' => 'exports/IMP-010126-701/IMP-010126-701.svg',
+            'layout_result_json' => [
+                'item_exports' => [['item_id' => 1, 'pdf_path' => 'exports/IMP-010126-701/IMP-010126-701.pdf']],
+            ],
+            'status'          => ImpositionProjectStatus::Exported->value,
+        ]);
+        ImpositionProject::query()->whereKey($oldExported->id)->update(['updated_at' => now()->subDays(6)]);
+
+        $oldExportDir = $this->tempStorageRoot . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'IMP-010126-701';
+        File::ensureDirectoryExists($oldExportDir);
+        File::put($oldExportDir . DIRECTORY_SEPARATOR . 'IMP-010126-701.pdf', '%PDF-1.7 old');
+
+        $freshExported = ImpositionProject::query()->create([
+            'code'            => 'IMP-241226-702',
+            'title'           => 'Đơn mới 2 ngày',
+            'order_id'        => 89,
+            'sheet_preset_id' => $preset->id,
+            'width_mm'        => 42.0,
+            'height_mm'       => 42.0,
+            'export_pdf_path' => 'exports/IMP-241226-702/IMP-241226-702.pdf',
+            'status'          => ImpositionProjectStatus::Exported->value,
+        ]);
+        ImpositionProject::query()->whereKey($freshExported->id)->update(['updated_at' => now()->subDays(2)]);
+
+        $freshExportDir = $this->tempStorageRoot . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'IMP-241226-702';
+        File::ensureDirectoryExists($freshExportDir);
+        File::put($freshExportDir . DIRECTORY_SEPARATOR . 'IMP-241226-702.pdf', '%PDF-1.7 fresh');
+
+        // 4. Chạy command KHÔNG truyền `--days` -> phải đọc N = 5 từ Settings DB!
+        Artisan::call('imposition:cleanup-temp');
+
+        // Phiên cũ: xóa sạch file xuất trên đĩa & clear path, nhưng VẪN GIỮ bản ghi DB & order_id #88
+        $this->assertDatabaseHas('imposition_projects', ['id' => $oldExported->id, 'order_id' => 88]);
+        $oldExported->refresh();
+        $this->assertNull($oldExported->export_pdf_path);
+        $this->assertNull($oldExported->export_plt_path);
+        $this->assertNull($oldExported->export_svg_path);
+        $this->assertDirectoryDoesNotExist($oldExportDir);
+
+        // Phiên mới (2 ngày < 5 ngày): còn nguyên vẹn
+        $freshExported->refresh();
+        $this->assertSame('exports/IMP-241226-702/IMP-241226-702.pdf', $freshExported->export_pdf_path);
+        $this->assertDirectoryExists($freshExportDir);
+
+        // 5. Khi chỉnh N = 0 trong Settings -> command tạm tắt, không xóa gì
+        $this->withHeaders($headers)->putJson('/api/v1/admin/settings/imposition', [
+            'expected_version' => (int) $putSettings->json('data.version'),
+            'values'           => ['file_retention_days' => 0],
+        ])->assertStatus(200);
+
+        ImpositionProject::query()->whereKey($freshExported->id)->update(['updated_at' => now()->subDays(30)]);
+        Artisan::call('imposition:cleanup-temp');
+        $this->assertDirectoryExists($freshExportDir);
+
+        // 6. Command xuất hiện trong AutomationCatalogService của tab Tự động hóa
+        $catalog = app(\Modules\Settings\Services\AutomationCatalogService::class)->getCatalog();
+        $impositionEntry = collect($catalog['modules'] ?? [])->firstWhere('module', 'Imposition');
+        $this->assertNotNull($impositionEntry);
+        $cmdNames = array_column($impositionEntry['commands'] ?? [], 'name');
+        $this->assertContains('imposition:cleanup-temp', $cmdNames);
+    }
+
+    public function test_explicit_save_button_flow_hides_unsaved_sessions_until_saved(): void
+    {
+        $user = $this->makeUser(['imposition.view', 'imposition.create']);
+        $headers = $this->authHeaders($user);
+
+        // 1. Tạo phiên làm việc tạm mặc định (`is_saved = false`) -> KHÔNG xuất hiện trong Danh sách
+        $createRes = $this->withHeaders($headers)->postJson('/api/v1/admin/imposition/projects', [
+            'title'    => 'Bài bình chưa bấm lưu',
+            'shape'    => 'circle',
+            'width_mm' => 42,
+        ]);
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.is_saved', false);
+        $projectId = (int) $createRes->json('data.id');
+
+        $this->withHeaders($headers)->getJson('/api/v1/admin/imposition/projects')
+            ->assertStatus(200)
+            ->assertJsonPath('data.pagination.total', 0);
+
+        // 2. Chỉ khi bấm nút Lưu (`POST /projects/{id}/save`) -> mới hiện trong Danh sách
+        $saveRes = $this->withHeaders($headers)->postJson("/api/v1/admin/imposition/projects/{$projectId}/save", [
+            'title' => 'Tem Trà Sữa Đã Lưu',
+        ]);
+        $saveRes->assertStatus(200)
+            ->assertJsonPath('data.is_saved', true)
+            ->assertJsonPath('data.title', 'Tem Trà Sữa Đã Lưu');
+
+        $this->withHeaders($headers)->getJson('/api/v1/admin/imposition/projects')
+            ->assertStatus(200)
+            ->assertJsonPath('data.pagination.total', 1)
+            ->assertJsonPath('data.items.0.id', $projectId)
+            ->assertJsonPath('data.items.0.is_saved', true);
+
+        // 3. Phiên tạm chưa lưu bị bỏ quên > 24h sẽ được command cleanup tự dọn dù status là layout_ready
+        $abandoned = $this->withHeaders($headers)->postJson('/api/v1/admin/imposition/projects', [
+            'title'    => 'Phiên tạm bỏ quên',
+            'shape'    => 'circle',
+            'width_mm' => 42,
+        ])->json('data.id');
+        ImpositionProject::query()->whereKey($abandoned)->update([
+            'status'     => ImpositionProjectStatus::LayoutReady->value,
+            'updated_at' => now()->subHours(30),
+        ]);
+
+        Artisan::call('imposition:cleanup-temp', ['--days' => 7]);
+        $this->assertDatabaseMissing('imposition_projects', ['id' => $abandoned]);
+        $this->assertDatabaseHas('imposition_projects', ['id' => $projectId]);
+    }
+
+    public function test_combined_auto_preview_lightweight_status_poll_and_export_layout_reuse(): void
+    {
+        $user = $this->makeUser(['imposition.view', 'imposition.create', 'imposition.export']);
+        $headers = $this->authHeaders($user);
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $project = ImpositionProject::query()->create([
+            'code'            => 'IMP-261226-301',
+            'title'           => 'Tối ưu 1 Request & Reuse Layout',
+            'sheet_preset_id' => $preset->id,
+            'shape'           => 'circle',
+            'width_mm'        => 45.0,
+            'height_mm'       => 45.0,
+            'bleed_mm'        => 1.5,
+            'status'          => ImpositionProjectStatus::Draft->value,
+        ]);
+
+        $layoutCalls = 0;
+        $capturedExport = null;
+        Http::fake([
+            'http://127.0.0.1:8001/api/imposition/items/analyze' => function (HttpClientRequest $req) {
+                $body = $req->data();
+                $procRel = (string) ($body['cached_processed_path'] ?? $body['output_processed_path']);
+
+                return Http::response([
+                    'trim_width_px'      => 1000,
+                    'trim_height_px'     => 1000,
+                    'artwork_width_mm'   => 50.0,
+                    'artwork_height_mm'  => 50.0,
+                    'cut_width_mm'       => 50.0,
+                    'cut_height_mm'      => 50.0,
+                    'effective_dpi'      => 508.0,
+                    'dpi_status'         => 'good',
+                    'detected_shape'     => 'circle',
+                    'processed_path'     => $procRel,
+                    'used_cached_mask'   => true,
+                    'print_bleed_path'   => null,
+                    'bleed_pad_mm'       => 0.0,
+                    'contour_svg_path'   => 'M 0 0 L 50 0 Z',
+                    'contour_viewbox_mm' => ['width' => 50.0, 'height' => 50.0],
+                    'bezier_paths'       => [],
+                ], 200);
+            },
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => function () use (&$layoutCalls) {
+                $layoutCalls++;
+
+                return Http::response([
+                    'items_per_sheet' => 60,
+                    'strategy'        => 'honeycomb_h',
+                    'placements'      => [
+                        ['index' => 0, 'x' => 12.0, 'y' => 12.0, 'rotation' => 0, 'width_mm' => 50.0, 'height_mm' => 50.0],
+                    ],
+                    'plan'            => ['policy' => 'separate_sheets', 'total_sheets' => 2],
+                ], 200);
+            },
+            'http://127.0.0.1:8001/api/imposition/exports/generate' => function (HttpClientRequest $req) use (&$capturedExport) {
+                $capturedExport = $req->data();
+                $pdfRel = (string) $capturedExport['output_pdf_path'];
+                $abs = $this->tempStorageRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $pdfRel);
+                File::ensureDirectoryExists(dirname($abs));
+                File::put($abs, '%PDF-1.7 fast');
+
+                return Http::response([
+                    'pdf_path'        => $pdfRel,
+                    'pdf_size_bytes'  => 13,
+                    'sheet_pdfs'      => [[
+                        'item_id'        => 1,
+                        'label'          => 'Mẫu Nhanh',
+                        'copies'         => 2,
+                        'pdf_path'       => $pdfRel,
+                        'pdf_size_bytes' => 13,
+                    ]],
+                    'page_count'      => 1,
+                    'total_cut_paths' => 60,
+                ], 200);
+            },
+        ]);
+
+        $this->writeTinyPng("uploads/project_{$project->id}/fast.png");
+        $project->items()->create([
+            'sort_order'     => 1,
+            'label'          => 'Mẫu Nhanh',
+            'quantity'       => 100,
+            'original_path'  => "uploads/project_{$project->id}/fast.png",
+            'processed_path' => "uploads/project_{$project->id}/fast.png",
+        ]);
+
+        // 1. Gộp PATCH + auto_preview=true trả luôn last_layout & last_pricing trong 1 request duy nhất
+        $patchRes = $this->withHeaders($headers)->patchJson("/api/v1/admin/imposition/projects/{$project->id}", [
+            'width_mm'     => 50.0,
+            'auto_preview' => true,
+            'material'     => 'NHUA',
+        ]);
+        $patchRes->assertStatus(200)
+            ->assertJsonPath('data.width_mm', 50)
+            ->assertJsonPath('data.last_layout.items_per_sheet', 60);
+        $this->assertSame(1, $layoutCalls);
+
+        // 2. Poll nhẹ `?view=status` khi đang exporting chỉ trả payload tối giản (~60B, không kèm last_layout)
+        $project->update(['status' => ImpositionProjectStatus::Exporting->value]);
+        $pollRes = $this->withHeaders($headers)->getJson("/api/v1/admin/imposition/projects/{$project->id}?view=status");
+        $pollRes->assertStatus(200)
+            ->assertJsonPath('data.status', 'exporting')
+            ->assertJsonMissingPath('data.last_layout');
+
+        // 3. executeExport tái sử dụng thẳng last_layout khi layout_signature khớp (layoutCalls vẫn = 1!) và truyền bleed_mm=1.5
+        app(ImpositionExportService::class)->executeExport((int) $project->id, null);
+        $this->assertSame(1, $layoutCalls);
+        $this->assertEquals(1.5, (float) ($capturedExport['sheets'][0]['bleed_mm'] ?? 0));
+
+        // Khi đã exported, `?view=status` tự động trả đầy đủ dữ liệu project & danh sách file xuất
+        $donePoll = $this->withHeaders($headers)->getJson("/api/v1/admin/imposition/projects/{$project->id}?view=status");
+        $donePoll->assertStatus(200)
+            ->assertJsonPath('data.status', 'exported')
+            ->assertJsonPath('data.exports.has_pdf', true);
     }
 }

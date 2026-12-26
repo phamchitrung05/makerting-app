@@ -297,41 +297,47 @@ def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: P
     body = export_res.json()
     assert body["ok"] is True
     assert body["page_count"] == 2
-    assert body["total_cut_paths"] == 144  # 72 con × 2 trang
-    assert body["form_xobject_count"] == 2  # Chỉ nhúng 2 Form XObject cho 144 con tem!
+    assert body["total_cut_paths"] == 72  # 1 Artboard dùng chung Cut Layer 72 con cho cả 2 Print Layer
+    assert body["form_xobject_count"] == 2  # Chỉ nhúng 2 Form XObject cho 2 mẫu (144 con tem)!
 
-    # 1. Kiểm định PDF bằng PyMuPDF & pikepdf: kích thước chuẩn ±0.01 mm, đủ 6 OCG layers, có Form XObject
+    # 1. Kiểm định PDF bằng PyMuPDF & pikepdf:
+    # Giữ đúng 1 trang PDF khớp 1 Artboard của phôi AI24 để Illustrator mở nguyên vẹn đủ 7 layer (2 Print Layer + 5 Layer bon/cắt)!
     pdf_file = export_env / body["pdf_path"]
     doc = pymupdf.open(str(pdf_file))
     try:
-        assert doc.page_count == 2
-        for pno in range(2):
-            rect = doc[pno].rect
-            assert abs(rect.width * PT_TO_MM - 330.0) <= 0.01
-            assert abs(rect.height * PT_TO_MM - 420.0) <= 0.01
+        assert doc.page_count == 1
+        rect = doc[0].rect
+        assert abs(rect.width * PT_TO_MM - 330.0) <= 0.01
+        assert abs(rect.height * PT_TO_MM - 420.0) <= 0.01
         ocgs = doc.get_ocgs()
         layer_names = {info["name"] for info in ocgs.values()}
-        assert {"Layer 1", "Cut Layer", "Mark Layer", "Assist Layer", "Extra Layer"}.issubset(layer_names)
+        assert {
+            "Layer 1 - Mau 1",
+            "Layer 2 - Mau 2",
+            "Cut Layer",
+            "Mark Layer",
+            "Assist Layer",
+            "Extra Layer",
+        }.issubset(layer_names)
     finally:
         doc.close()
 
     with pikepdf.open(str(pdf_file)) as pdf:
+        assert len(pdf.pages) == 1
         assert "/PieceInfo" not in pdf.Root
         assert "/Metadata" not in pdf.Root
-        # Trang 0 giữ luồng AI24 đã vá phân tách riêng từng Print Layer cho Mẫu 1 & Mẫu 2 + Cut/Mark/Assist/Extra Layer
-        assert "/PieceInfo" in pdf.pages[0].obj
-        assert "/PieceInfo" not in pdf.pages[1].obj
-        for pno in range(2):
-            page_obj = pdf.pages[pno].obj
-            assert "/Thumb" not in page_obj
-            xobjs = pdf.pages[pno]["/Resources"]["/XObject"]
-            form_obj = xobjs[f"/FmItem{pno}"]
+        page_obj = pdf.pages[0].obj
+        assert "/PieceInfo" in page_obj
+        assert "/Thumb" not in page_obj
+        xobjs = pdf.pages[0]["/Resources"]["/XObject"]
+        for idx in range(2):
+            form_obj = xobjs[f"/FmItem{idx}"]
             assert str(form_obj["/Subtype"]) == "/Form"
             img_obj = form_obj["/Resources"]["/XObject"]["/Img0"]
             assert str(img_obj["/ColorSpace"][0]) == "/ICCBased"
 
         import io
-        priv = pdf.pages[0].obj["/PieceInfo"]["/Illustrator"]["/Private"]
+        priv = page_obj["/PieceInfo"]["/Illustrator"]["/Private"]
         num_blocks = int(priv["/NumBlock"])
         blob = b"".join(bytes(priv[f"/AIPDFPrivateData{i}"].read_bytes()) for i in range(1, num_blocks + 1))
         with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(blob[len(b"%AI24_ZStandard_Data"):])) as reader:
@@ -593,3 +599,214 @@ def test_ai_raster_matrix_keeps_artwork_upright_and_centered_for_all_rotations()
         assert abs(br[1] - expected_br[1] * MM_TO_PT) <= 0.05
         assert abs(center[0] - (20.0 + box_w * 0.5) * MM_TO_PT) <= 0.05
         assert abs(center[1] - (-(30.0 + box_h * 0.5)) * MM_TO_PT) <= 0.05
+
+
+def test_separate_pdf_per_item_generates_independent_6layer_ai24_pdfs(export_env: Path) -> None:
+    """
+    Khi truyền `output_pdf_path` riêng cho từng mẫu (Mẫu A & Mẫu B cùng kích thước):
+    - Xuất ra 2 file PDF HOÀN TOÀN ĐỘC LẬP (không gộp chung, không 2 artboard).
+    - Mỗi file PDF chỉ có đúng 1 trang = 1 Artboard và giữ nguyên đủ 6 layer native Illustrator (`Layer 1`, `Crease`, `Cut`, `Mark`, `Assist`, `Extra`).
+    - Xuất 1 file `.PLT` & `.SVG` dùng chung cho cả 2 mẫu.
+    """
+    import io
+
+    client = TestClient(create_app())
+    headers = {"X-Internal-Token": "export-secret-token"}
+
+    pl = {
+        "index": 1,
+        "cut_order": 1,
+        "x_mm": 30.0,
+        "y_mm": 30.0,
+        "center_x_mm": 55.5,
+        "center_y_mm": 55.5,
+        "width_mm": 51.0,
+        "height_mm": 51.0,
+        "rotation_deg": 0.0,
+        "row": 0,
+        "col": 0,
+    }
+    res = client.post(
+        "/api/imposition/exports/generate",
+        headers=headers,
+        json={
+            "sheet_width_mm": 330.0,
+            "sheet_height_mm": 420.0,
+            "template_pdf_path": "templates/bon-330x420-malibu.pdf",
+            "cut_layer_config": {"stroke_width_pt": 0.283, "stroke_cmyk": [0, 0, 0, 1]},
+            "sheets": [
+                {
+                    "item_id": 101,
+                    "label": "Xanh Dương",
+                    "copies": 2,
+                    "output_pdf_path": "exports/sep/IMP-item101-xanh-duong.pdf",
+                    "image_path": "uploads/mau_a.png",
+                    "artwork_width_mm": 51.0,
+                    "artwork_height_mm": 51.0,
+                    "cut_width_mm": 50.0,
+                    "cut_height_mm": 50.0,
+                    "placements": [pl],
+                },
+                {
+                    "item_id": 102,
+                    "label": "Xanh Lá",
+                    "copies": 3,
+                    "output_pdf_path": "exports/sep/IMP-item102-xanh-la.pdf",
+                    "image_path": "uploads/mau_b.png",
+                    "artwork_width_mm": 51.0,
+                    "artwork_height_mm": 51.0,
+                    "cut_width_mm": 50.0,
+                    "cut_height_mm": 50.0,
+                    "placements": [pl],
+                },
+            ],
+            "output_pdf_path": "exports/sep/IMP.pdf",
+            "output_plt_path": "exports/sep/IMP.plt",
+            "output_svg_path": "exports/sep/IMP.svg",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["sheet_pdfs"]) == 2
+    assert body["sheet_pdfs"][0]["item_id"] == 101
+    assert body["sheet_pdfs"][1]["item_id"] == 102
+    assert body["sheet_pdfs"][0]["pdf_path"] == "exports/sep/IMP-item101-xanh-duong.pdf"
+    assert body["sheet_pdfs"][1]["pdf_path"] == "exports/sep/IMP-item102-xanh-la.pdf"
+
+    for entry in body["sheet_pdfs"]:
+        fpath = export_env / entry["pdf_path"]
+        assert fpath.is_file()
+        with pikepdf.open(str(fpath)) as pdf:
+            assert len(pdf.pages) == 1
+            priv = pdf.pages[0].obj["/PieceInfo"]["/Illustrator"]["/Private"]
+            nb = int(priv["/NumBlock"])
+            blob = b"".join(bytes(priv[f"/AIPDFPrivateData{i}"].read_bytes()) for i in range(1, nb + 1))
+            with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(blob[len(b"%AI24_ZStandard_Data"):])) as reader:
+                raw_ai = reader.read()
+            for layer_name in (b"(Layer 1) Ln", b"(Crease Layer) Ln", b"(Cut Layer) Ln", b"(Mark Layer) Ln", b"(Assist Layer) Ln", b"(Extra Layer) Ln"):
+                assert layer_name in raw_ai
+            l1_s = raw_ai.index(b"(Layer 1) Ln")
+            l1_e = raw_ai.index(b"%AI5_EndLayer--", l1_s)
+            assert raw_ai[l1_s:l1_e].count(b"%AI5_BeginRaster") == 1
+
+
+def test_lazy_bleed_and_max_working_dpi_and_layout_lru_cache(export_env: Path) -> None:
+    """
+    Kiểm định bộ tối ưu tốc độ:
+    1. `generate_bleed=False` bỏ qua việc ghi ảnh bleed khi chỉnh thông số Studio, và `max_working_dpi`
+       thu mượt ảnh quá lớn nhưng vẫn báo đúng `original_width_px` / `original_height_px`.
+    2. `/api/imposition/exports/generate` tự sinh ảnh Outward Bleed on-demand khi `bleed_mm > 0`
+       và tái sử dụng cache file bleed ở lần xuất tiếp theo.
+    3. `calculate_layout` dùng `@lru_cache` trả về bố cục độc lập, chính xác khi đổi `layout_mode` / `quantity`.
+    """
+    client = TestClient(create_app())
+    headers = {"X-Internal-Token": "export-secret-token"}
+
+    huge_src = export_env / "uploads" / "huge_3200.png"
+    canvas = np.full((3200, 3200, 3), 255, dtype=np.uint8)
+    cv2.circle(canvas, (1600, 1600), 1400, (210, 50, 45), thickness=-1)
+    Image.fromarray(canvas).save(huge_src)
+
+    res_analyze = client.post(
+        "/api/imposition/items/analyze",
+        headers=headers,
+        json={
+            "source_path": "uploads/huge_3200.png",
+            "output_processed_path": "uploads/huge_proc.png",
+            "output_mask_path": "uploads/huge_mask.png",
+            "output_bleed_path": "uploads/huge_bleed_skipped.png",
+            "generate_bleed": False,
+            "max_working_dpi": 400.0,
+            "width_mm": 50.0,
+            "height_mm": 50.0,
+            "dimension_mode": "artwork_size",
+            "bleed_mm": 1.5,
+            "bg_removal_mode": "flood_fill",
+        },
+    )
+    assert res_analyze.status_code == 200
+    ab = res_analyze.json()
+    assert ab["original_width_px"] == 3200
+    assert ab["original_height_px"] == 3200
+    assert ab["trim_width_px"] <= 2400
+    assert ab["print_bleed_path"] is None
+    assert not (export_env / "uploads" / "huge_bleed_skipped.png").exists()
+
+    # Xuất PDF lần 1 với bleed_mm=1.5 -> exporter tự sinh file bleed cache trên đĩa
+    pl = {
+        "index": 1,
+        "cut_order": 1,
+        "x_mm": 25.0,
+        "y_mm": 25.0,
+        "center_x_mm": 50.0,
+        "center_y_mm": 50.0,
+        "width_mm": 50.0,
+        "height_mm": 50.0,
+        "rotation_deg": 0.0,
+        "row": 0,
+        "col": 0,
+    }
+    exp_payload = {
+        "sheet_width_mm": 330.0,
+        "sheet_height_mm": 420.0,
+        "sheets": [
+            {
+                "item_id": 201,
+                "label": "Lazy Bleed",
+                "copies": 1,
+                "image_path": ab["processed_path"],
+                "artwork_width_mm": 50.0,
+                "artwork_height_mm": 50.0,
+                "cut_width_mm": 50.0,
+                "cut_height_mm": 50.0,
+                "bleed_mm": 1.5,
+                "bleed_pad_mm": 0.0,
+                "bezier_paths": ab["bezier_paths"],
+                "placements": [pl],
+            }
+        ],
+        "output_pdf_path": "exports/lazy/out1.pdf",
+    }
+    exp1 = client.post("/api/imposition/exports/generate", headers=headers, json=exp_payload)
+    assert exp1.status_code == 200
+    lazy_bleed_file = export_env / "uploads" / "huge_proc_bleed_1p50mm.png"
+    assert lazy_bleed_file.is_file()
+    mtime_1 = lazy_bleed_file.stat().st_mtime_ns
+
+    # Xuất PDF lần 2 -> tái sử dụng nguyên file bleed cache (mtime không đổi)
+    exp2 = client.post(
+        "/api/imposition/exports/generate",
+        headers=headers,
+        json={**exp_payload, "output_pdf_path": "exports/lazy/out2.pdf"},
+    )
+    assert exp2.status_code == 200
+    assert lazy_bleed_file.stat().st_mtime_ns == mtime_1
+
+    # Cache bình bài: gọi liên tiếp cùng hình học nhưng khác layout_mode & quantity vẫn chính xác
+    calc_auto = client.post(
+        "/api/imposition/layout/calculate",
+        headers=headers,
+        json={
+            "sheet": {"width_mm": 330, "height_mm": 420},
+            "item": {"shape": "circle", "width_mm": 50, "height_mm": 50},
+            "gap_x_mm": 2.0,
+            "gap_y_mm": 2.0,
+            "layout_mode": "auto",
+            "quantity": 100,
+        },
+    ).json()
+    calc_grid = client.post(
+        "/api/imposition/layout/calculate",
+        headers=headers,
+        json={
+            "sheet": {"width_mm": 330, "height_mm": 420},
+            "item": {"shape": "circle", "width_mm": 50, "height_mm": 50},
+            "gap_x_mm": 2.0,
+            "gap_y_mm": 2.0,
+            "layout_mode": "circle_grid",
+            "quantity": 500,
+        },
+    ).json()
+    assert calc_auto["items_per_sheet"] >= calc_grid["items_per_sheet"]
+    assert calc_grid["selected_strategy"] == "circle_grid"
+    assert calc_grid["plan"]["total_requested_items"] == 500

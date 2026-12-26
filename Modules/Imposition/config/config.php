@@ -3,10 +3,11 @@
 return [
     'name' => 'Imposition',
 
-    // Timeout riêng theo nghiệp vụ Imposition (URL & X-Internal-Token dùng chung tại `config('core.python_engine')`).
+    // Timeout & giới hạn điểm ảnh làm việc cho nghiệp vụ Imposition
     'engine' => [
         'preview_timeout' => (int) env('IMPOSITION_ENGINE_PREVIEW_TIMEOUT', 30),
         'export_timeout'  => (int) env('IMPOSITION_ENGINE_EXPORT_TIMEOUT', 180),
+        'max_working_dpi' => (float) env('IMPOSITION_MAX_WORKING_DPI', 450),
     ],
 
     // Thư mục gốc nằm trong path-jail mà cả Laravel & Python cùng đọc/ghi
@@ -18,12 +19,12 @@ return [
         'cleanup_days'      => (int) env('IMPOSITION_TEMP_CLEANUP_DAYS', 7),
     ],
 
-    // Thông số mặc định toàn xưởng Malibu Print (đã hiệu chuẩn ở Task I0)
+    // Thông số mặc định toàn xưởng Malibu Print
     'defaults' => [
-        'gap_x_mm'           => 2.0,
-        'gap_y_mm'           => 2.0,
+        'gap_x_mm'           => 0.0,
+        'gap_y_mm'           => 0.0,
         'offset_mm'          => 0.0,
-        'bleed_mm'           => 1.5,
+        'bleed_mm'           => 0.0,
         'multi_item_policy'  => 'separate_sheets',
         'dpi_good_threshold' => 250,
         'dpi_warn_threshold' => 150,

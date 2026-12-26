@@ -35,9 +35,11 @@ class UpdateImpositionItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'label'      => ['sometimes', 'string', 'max:120'],
-            'quantity'   => ['sometimes', 'integer', 'min:1', 'max:1000000'],
-            'sort_order' => ['sometimes', 'integer', 'min:0', 'max:10000'],
+            'label'        => ['sometimes', 'string', 'max:120'],
+            'quantity'     => ['sometimes', 'integer', 'min:1', 'max:1000000'],
+            'sort_order'   => ['sometimes', 'integer', 'min:0', 'max:10000'],
+            'auto_preview' => ['sometimes', 'boolean'],
+            'material'     => ['sometimes', 'nullable', 'string', 'max:32'],
         ];
     }
 }

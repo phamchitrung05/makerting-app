@@ -16,6 +16,7 @@ const props = defineProps({
   activeItemId: { type: Number, default: null },
   itemsPerSheet: { type: Number, default: 0 },
   analyzing: { type: Boolean, default: false },
+  downloadingProof: { type: String, default: null },
   aiBgAvailable: { type: Boolean, default: false },
   getPreviewUrl: { type: Function, required: true },
 })
@@ -269,7 +270,7 @@ function applyBgSettings() {
         v-if="!items.length"
         class="pa-4 text-center text-caption text-medium-emphasis"
       >
-        Chưa tải ảnh nào. Bạn vẫn có thể thử thông số kích thước bên phải để xem sơ đồ bình bài ngay trên Artboard.
+        Chưa có mẫu ảnh nào. Kéo thả ảnh lên trên để bắt đầu bình file, hoặc chuyển sang chế độ <strong>Bình đường bế</strong> ở cột phải nếu chỉ cần tính khuôn không ảnh.
       </div>
 
       <div
@@ -653,6 +654,8 @@ function applyBgSettings() {
           color="success"
           prepend-icon="tabler-photo-check"
           class="flex-grow-1"
+          :loading="downloadingProof === 'client_preview'"
+          :disabled="Boolean(downloadingProof)"
           title="Tải bản PNG sạch (không đường dao) gửi khách duyệt"
           @click="emit('downloadProof', { item: activeItem, variant: 'client_preview' })"
         >
@@ -664,6 +667,8 @@ function applyBgSettings() {
           color="info"
           prepend-icon="tabler-vector-bezier-2"
           class="flex-grow-1"
+          :loading="downloadingProof === 'tech_proof'"
+          :disabled="Boolean(downloadingProof)"
           title="Tải bản PNG kỹ thuật (có đường bế hồng + kích thước mm)"
           @click="emit('downloadProof', { item: activeItem, variant: 'tech_proof' })"
         >

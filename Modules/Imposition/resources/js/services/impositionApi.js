@@ -88,8 +88,12 @@ export function listProjects(params = {}) {
  * CHỨC NĂNG: Lấy chi tiết 1 phiên bình file kèm phôi giấy & danh sách mẫu tem.
  * INPUT : number|string projectId. OUTPUT: Promise<Project>.
  */
-export function getProject(projectId) {
-  return $api(`${BASE}/projects/${projectId}`, { method: 'GET' })
+export function getProject(projectId, { view = null, signal } = {}) {
+  return $api(`${BASE}/projects/${projectId}`, {
+    method: 'GET',
+    query: view ? { view } : undefined,
+    signal,
+  })
 }
 
 /**
@@ -104,8 +108,16 @@ export function createProject(payload = {}) {
  * CHỨC NĂNG: Cập nhật thông số hình học / khổ giấy / chính sách của phiên bình.
  * INPUT : number|string projectId, Record<string, any> payload. OUTPUT: Promise<Project>.
  */
-export function updateProject(projectId, payload) {
-  return $api(`${BASE}/projects/${projectId}`, { method: 'PATCH', body: payload })
+export function updateProject(projectId, payload, { signal } = {}) {
+  return $api(`${BASE}/projects/${projectId}`, { method: 'PATCH', body: payload, signal })
+}
+
+/**
+ * CHỨC NĂNG: Lưu chính thức bài bình vào danh sách đã lưu (`is_saved = true`).
+ * INPUT : number|string projectId, Record<string, any> payload. OUTPUT: Promise<Project>.
+ */
+export function saveProject(projectId, payload = {}) {
+  return $api(`${BASE}/projects/${projectId}/save`, { method: 'POST', body: payload })
 }
 
 /**
@@ -114,6 +126,14 @@ export function updateProject(projectId, payload) {
  */
 export function deleteProject(projectId) {
   return $api(`${BASE}/projects/${projectId}`, { method: 'DELETE' })
+}
+
+/**
+ * CHỨC NĂNG: Hủy phiên tạm chưa lưu bằng `keepalive` khi người dùng đóng tab hoặc rời trang.
+ * INPUT : number|string projectId. OUTPUT: Promise<null>.
+ */
+export function deleteProjectKeepalive(projectId) {
+  return $api(`${BASE}/projects/${projectId}`, { method: 'DELETE', keepalive: true })
 }
 
 /**
@@ -145,10 +165,11 @@ export function analyzeItem(projectId, payload, { signal } = {}) {
  * INPUT : number|string projectId, number|string itemId, Record<string, any> payload.
  * OUTPUT: Promise<Item>.
  */
-export function updateItem(projectId, itemId, payload) {
+export function updateItem(projectId, itemId, payload, { signal } = {}) {
   return $api(`${BASE}/projects/${projectId}/items/${itemId}`, {
     method: 'PATCH',
     body: payload,
+    signal,
   })
 }
 
@@ -165,10 +186,10 @@ export function deleteItem(projectId, itemId) {
  * INPUT : number|string projectId, number|string itemId, 'processed'|'bleed'|'original' variant.
  * OUTPUT: Promise<Blob>.
  */
-export function fetchItemPreviewBlob(projectId, itemId, variant = 'processed') {
+export function fetchItemPreviewBlob(projectId, itemId, variant = 'processed', version = null) {
   return $api(`${BASE}/projects/${projectId}/items/${itemId}/preview`, {
     method: 'GET',
-    query: { variant },
+    query: version ? { variant, v: version } : { variant },
     responseType: 'blob',
   })
 }
@@ -178,8 +199,28 @@ export function fetchItemPreviewBlob(projectId, itemId, variant = 'processed') {
  * INPUT : number|string projectId, number|string itemId, 'client_preview'|'tech_proof' variant, string filePrefix.
  * OUTPUT: Promise<void>. SIDE EFFECT: kích hoạt tải file PNG trên trình duyệt.
  */
+async function unwrapBlobError(error) {
+  const raw = error?.response?._data ?? error?.data
+  if (raw instanceof Blob) {
+    try {
+      const text = await raw.text()
+      const parsed = JSON.parse(text)
+      if (parsed?.message)
+        return new Error(parsed.message)
+    } catch {
+      // Giữ lỗi gốc nếu không phải JSON
+    }
+  }
+  return error
+}
+
 export async function downloadItemProofPng(projectId, itemId, variant = 'client_preview', filePrefix = 'proof') {
-  const blob = await fetchItemPreviewBlob(projectId, itemId, variant)
+  let blob
+  try {
+    blob = await fetchItemPreviewBlob(projectId, itemId, variant)
+  } catch (e) {
+    throw await unwrapBlobError(e)
+  }
   const url = URL.createObjectURL(blob)
   try {
     const link = document.createElement('a')
@@ -189,7 +230,7 @@ export async function downloadItemProofPng(projectId, itemId, variant = 'client_
     link.click()
     document.body.removeChild(link)
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
   }
 }
 
@@ -219,22 +260,45 @@ export function exportProject(projectId) {
  * INPUT : number|string projectId, 'pdf'|'plt'|'svg' format, string fileCode.
  * OUTPUT: Promise<void>. SIDE EFFECT: kích hoạt tải file trên trình duyệt.
  */
-export async function downloadExportFile(projectId, format, fileCode = 'imposition') {
-  const blob = await $api(`${BASE}/projects/${projectId}/download/${format}`, {
-    method: 'GET',
-    responseType: 'blob',
+export async function downloadExportFile(projectId, format, fileCode = 'imposition', { itemId = null, filename = null } = {}) {
+  const query = itemId ? { item_id: itemId } : undefined
+  const ticket = await $api(`${BASE}/projects/${projectId}/download-link/${format}`, {
+    method: 'POST',
+    query,
   })
+
+  if (ticket?.url) {
+    const link = document.createElement('a')
+    link.href = ticket.url
+    link.download = ticket.filename || filename || `${fileCode}.${format}`
+    link.rel = 'noopener'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    return
+  }
+
+  let blob
+  try {
+    blob = await $api(`${BASE}/projects/${projectId}/download/${format}`, {
+      method: 'GET',
+      query,
+      responseType: 'blob',
+    })
+  } catch (e) {
+    throw await unwrapBlobError(e)
+  }
 
   const url = URL.createObjectURL(blob)
   try {
     const link = document.createElement('a')
     link.href = url
-    link.download = `${fileCode}.${format}`
+    link.download = filename || `${fileCode}.${format}`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
   }
 }
 

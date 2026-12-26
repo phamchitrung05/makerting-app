@@ -5,6 +5,7 @@ namespace Modules\Imposition\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use InvalidArgumentException;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Imposition\Exceptions\ImpositionEngineException;
@@ -63,12 +64,16 @@ class ImpositionProjectController extends Controller
             ->select([
                 'id', 'code', 'title', 'order_id', 'sheet_preset_id', 'shape',
                 'width_mm', 'height_mm', 'offset_mm', 'bleed_mm', 'gap_x_mm', 'gap_y_mm',
-                'layout_mode', 'multi_item_policy', 'status', 'last_error',
+                'layout_mode', 'multi_item_policy', 'status', 'is_saved', 'saved_at', 'last_error',
                 'export_pdf_path', 'export_plt_path', 'export_svg_path',
                 'created_by', 'created_at', 'updated_at',
             ])
             ->withCount('items')
             ->latest('id');
+
+        if (! $request->boolean('include_unsaved')) {
+            $query->where('is_saved', true);
+        }
 
         if ($request->filled('status')) {
             $query->where('status', (string) $request->string('status'));
@@ -118,18 +123,43 @@ class ImpositionProjectController extends Controller
      */
     public function show(Request $request, ImpositionProject $project): JsonResponse
     {
+        $statusVal = $project->status?->value ?? (string) $project->status;
+        if ($request->query('view') === 'status' && ! in_array($statusVal, ['exported', 'failed'], true)) {
+            return BaseResponse::success([
+                'id'         => (int) $project->id,
+                'status'     => $statusVal ?: 'draft',
+                'last_error' => $project->last_error,
+            ]);
+        }
+
         $project->load(['sheetPreset', 'items']);
 
         return BaseResponse::success((new ImpositionProjectResource($project))->resolve($request));
     }
 
     /**
-     * CHỨC NĂNG: Cập nhật thông số kích thước, phôi khổ giấy, khe bế hoặc chính sách ghép mẫu.
+     * CHỨC NĂNG: Cập nhật thông số kích thước, phôi khổ giấy, khe bế hoặc chính sách ghép mẫu
+     *            (hỗ trợ `auto_preview=true` để tính luôn bố cục & báo giá trong cùng 1 request).
      * INPUT : UpdateImpositionProjectRequest $request, ImpositionProject $project. OUTPUT: JsonResponse. SIDE EFFECT: ghi DB.
      */
     public function update(UpdateImpositionProjectRequest $request, ImpositionProject $project): JsonResponse
     {
-        $updated = $this->projectService->updateProject($project, $request->validated());
+        $validated = $request->validated();
+        $autoPreview = $request->boolean('auto_preview');
+        $material = (string) ($validated['material'] ?? 'NHUA');
+        unset($validated['auto_preview'], $validated['material']);
+
+        try {
+            $updated = $this->projectService->updateProject($project, $validated);
+            if ($autoPreview) {
+                $preview = $this->projectService->previewLayout($updated, ['material' => $material]);
+                $updated = $preview['project'];
+            }
+        } catch (ImpositionEngineException $e) {
+            return BaseResponse::error($e->getMessage(), $e->statusCode);
+        } catch (RuntimeException $e) {
+            return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         return BaseResponse::success((new ImpositionProjectResource($updated))->resolve($request), 'Đã cập nhật phiên bình file.');
     }
@@ -143,6 +173,21 @@ class ImpositionProjectController extends Controller
         $this->projectService->deleteProject($project);
 
         return BaseResponse::success(null, 'Đã xóa phiên bình file.');
+    }
+
+    /**
+     * CHỨC NĂNG: Lưu chính thức bài bình vào danh sách đã lưu (`is_saved = true`).
+     * INPUT : Request $request, ImpositionProject $project. OUTPUT: JsonResponse. SIDE EFFECT: cập nhật DB.
+     */
+    public function save(Request $request, ImpositionProject $project): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $saved = $this->projectService->saveProject($project, $validated['title'] ?? null);
+
+        return BaseResponse::success((new ImpositionProjectResource($saved))->resolve($request), 'Đã lưu bài bình vào danh sách.');
     }
 
     /**
@@ -165,7 +210,9 @@ class ImpositionProjectController extends Controller
     public function analyzeItem(AnalyzeImpositionItemRequest $request, ImpositionProject $project): JsonResponse
     {
         $params = $request->validated();
-        unset($params['image'], $params['mask_image']);
+        $autoPreview = $request->boolean('auto_preview');
+        $material = (string) ($params['material'] ?? 'NHUA');
+        unset($params['image'], $params['mask_image'], $params['auto_preview'], $params['material']);
 
         try {
             $result = $this->projectService->analyzeItem(
@@ -174,7 +221,12 @@ class ImpositionProjectController extends Controller
                 $request->file('image'),
                 $request->file('mask_image'),
             );
-        } catch (InvalidArgumentException $e) {
+            $finalProject = $result['project'];
+            if ($autoPreview) {
+                $preview = $this->projectService->previewLayout($finalProject, ['material' => $material]);
+                $finalProject = $preview['project'];
+            }
+        } catch (InvalidArgumentException|RuntimeException $e) {
             return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (ImpositionEngineException $e) {
             return BaseResponse::error($e->getMessage(), $e->statusCode);
@@ -185,7 +237,7 @@ class ImpositionProjectController extends Controller
         return BaseResponse::success([
             'item'     => (new ImpositionItemResource($result['item']))->resolve($request),
             'analyzed' => $result['analyzed']->toArray(),
-            'project'  => (new ImpositionProjectResource($result['project']))->resolve($request),
+            'project'  => (new ImpositionProjectResource($finalProject))->resolve($request),
         ], 'Đã phân tích mẫu tem thành công.');
     }
 
@@ -200,10 +252,27 @@ class ImpositionProjectController extends Controller
             return BaseResponse::error('Mẫu tem không thuộc phiên bình này.', Response::HTTP_NOT_FOUND);
         }
 
-        $updated = $this->projectService->updateItem($item, $request->validated());
-        $updated->setRelation('project', $project);
+        $validated = $request->validated();
+        $autoPreview = $request->boolean('auto_preview');
+        $material = (string) ($validated['material'] ?? 'NHUA');
+        unset($validated['auto_preview'], $validated['material']);
 
-        return BaseResponse::success((new ImpositionItemResource($updated))->resolve($request), 'Đã cập nhật mẫu tem.');
+        try {
+            $updated = $this->projectService->updateItem($item, $validated);
+            $updated->setRelation('project', $project);
+            $payload = (new ImpositionItemResource($updated))->resolve($request);
+
+            if ($autoPreview) {
+                $preview = $this->projectService->previewLayout($project->fresh(['sheetPreset', 'items']), ['material' => $material]);
+                $payload['_project'] = (new ImpositionProjectResource($preview['project']))->resolve($request);
+            }
+        } catch (ImpositionEngineException $e) {
+            return BaseResponse::error($e->getMessage(), $e->statusCode);
+        } catch (RuntimeException $e) {
+            return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return BaseResponse::success($payload, 'Đã cập nhật mẫu tem.');
     }
 
     /**
@@ -236,7 +305,7 @@ class ImpositionProjectController extends Controller
         $meta = data_get($project->layout_result_json, 'items_meta.' . $item->id, []);
         $metaArr = is_array($meta) ? $meta : [];
 
-        // Sinh on-demand 2 bản PNG duyệt khách/kỹ thuật chỉ khi người dùng thực sự bấm tải
+        // Sinh on-demand 2 bản PNG duyệt khách/kỹ thuật hoặc ảnh tràn lề chỉ khi người dùng thực sự mở xem/tải
         if (
             in_array($variant, ['client_preview', 'tech_proof'], true)
             && empty($metaArr["{$variant}_path"])
@@ -244,6 +313,17 @@ class ImpositionProjectController extends Controller
         ) {
             try {
                 $metaArr = $this->projectService->ensureItemProofs($project, $item);
+            } catch (Throwable $e) {
+                return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        } elseif (
+            $variant === 'bleed'
+            && empty($metaArr['print_bleed_path'])
+            && (float) $project->bleed_mm > 0.01
+            && ! empty($item->processed_path)
+        ) {
+            try {
+                $metaArr = $this->projectService->ensureItemBleed($project, $item);
             } catch (Throwable $e) {
                 return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
             }
@@ -270,7 +350,9 @@ class ImpositionProjectController extends Controller
         }
 
         return response()->file($absPath, [
-            'Cache-Control' => 'private, max-age=86400',
+            'Cache-Control' => $request->filled('v')
+                ? 'private, max-age=604800, immutable'
+                : 'private, max-age=86400',
         ]);
     }
 
@@ -316,19 +398,111 @@ class ImpositionProjectController extends Controller
     }
 
     /**
-     * CHỨC NĂNG: Tải tệp sản xuất đã xuất (`pdf`, `plt` hoặc `svg`) qua kiểm tra path-jail và phân quyền.
-     * INPUT : ImpositionProject $project, string $format (quyền `imposition.export`).
+     * CHỨC NĂNG: Cấp URL ký HMAC tạm thời (5 phút) để trình duyệt tải thẳng file PDF/PLT/SVG
+     *            (hỗ trợ `?item_id=` tải PDF riêng từng mẫu, hiện thanh tiến trình tức thì, 0 MB đệm Blob).
+     * INPUT : Request $request, ImpositionProject $project, string $format (quyền `imposition.export`).
+     * OUTPUT: JsonResponse `{url, filename, size_bytes}` hoặc 404/422. SIDE EFFECT: chỉ đọc metadata tệp.
+     */
+    public function issueDownloadLink(Request $request, ImpositionProject $project, string $format): JsonResponse
+    {
+        $itemId = $request->filled('item_id') ? (int) $request->integer('item_id') : null;
+        $resolved = $this->resolveExportDownloadTarget($project, $format, $itemId);
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        ['abs_path' => $absPath, 'fmt' => $fmt, 'filename' => $filename] = $resolved;
+        $version = @filemtime($absPath) ?: time();
+        $routeParams = [
+            'project' => $project->id,
+            'format'  => $fmt,
+            'v'       => $version,
+        ];
+        if ($itemId !== null && $itemId > 0) {
+            $routeParams['item_id'] = $itemId;
+        }
+
+        $signedUrl = URL::temporarySignedRoute(
+            'api.imposition.projects.signed_download',
+            now()->addMinutes(5),
+            $routeParams,
+            absolute: false,
+        );
+
+        return BaseResponse::success([
+            'url'        => $signedUrl,
+            'filename'   => $filename,
+            'size_bytes' => (int) (@filesize($absPath) ?: 0),
+        ]);
+    }
+
+    /**
+     * CHỨC NĂNG: Tải trực tiếp tệp sản xuất qua URL đã ký HMAC (middleware `signed:relative`, chống cache bản cũ).
+     * INPUT : Request $request, ImpositionProject $project, string $format.
      * OUTPUT: BinaryFileResponse hoặc JsonResponse 404/422. SIDE EFFECT: chỉ đọc tệp cục bộ.
      */
-    public function download(ImpositionProject $project, string $format): BinaryFileResponse|JsonResponse
+    public function signedDownload(Request $request, ImpositionProject $project, string $format): BinaryFileResponse|JsonResponse
+    {
+        return $this->download($request, $project, $format);
+    }
+
+    /**
+     * CHỨC NĂNG: Tải tệp sản xuất đã xuất (`pdf`, `plt` hoặc `svg`; hỗ trợ `?item_id=` tải PDF riêng từng mẫu).
+     * INPUT : Request $request, ImpositionProject $project, string $format (quyền `imposition.export`).
+     * OUTPUT: BinaryFileResponse hoặc JsonResponse 404/422. SIDE EFFECT: chỉ đọc tệp cục bộ.
+     */
+    public function download(Request $request, ImpositionProject $project, string $format): BinaryFileResponse|JsonResponse
+    {
+        $itemId = $request->filled('item_id') ? (int) $request->integer('item_id') : null;
+        $resolved = $this->resolveExportDownloadTarget($project, $format, $itemId);
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        ['abs_path' => $absPath, 'filename' => $filename, 'mime' => $mime] = $resolved;
+
+        return response()->download($absPath, $filename, [
+            'Content-Type'      => $mime,
+            'Cache-Control'     => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma'            => 'no-cache',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    /**
+     * CHỨC NĂNG: Xác thực định dạng, mẫu tem (`item_id`) và path-jail của tệp sản xuất trước khi cấp link/stream.
+     * INPUT : ImpositionProject $project, string $format, ?int $itemId.
+     * OUTPUT: array{abs_path: string, fmt: string, filename: string, mime: string}|JsonResponse. SIDE EFFECT: chỉ đọc đĩa.
+     *
+     * @return array{abs_path: string, fmt: string, filename: string, mime: string}|JsonResponse
+     */
+    private function resolveExportDownloadTarget(ImpositionProject $project, string $format, ?int $itemId = null): array|JsonResponse
     {
         $fmt = strtolower($format);
-        $relPath = match ($fmt) {
-            'pdf'   => (string) ($project->export_pdf_path ?? ''),
-            'plt'   => (string) ($project->export_plt_path ?? ''),
-            'svg'   => (string) ($project->export_svg_path ?? ''),
-            default => null,
-        };
+        $filename = "{$project->code}.{$fmt}";
+
+        if ($fmt === 'pdf' && $itemId !== null && $itemId > 0) {
+            $itemExports = (array) data_get($project->layout_result_json, 'item_exports', []);
+            $matched = null;
+            foreach ($itemExports as $row) {
+                if (is_array($row) && (int) ($row['item_id'] ?? 0) === $itemId && ! empty($row['pdf_path'])) {
+                    $matched = $row;
+                    break;
+                }
+            }
+            if ($matched === null) {
+                return BaseResponse::error('Chưa có tệp PDF riêng cho mẫu tem này. Hãy bấm Xuất file lại.', Response::HTTP_NOT_FOUND);
+            }
+            $relPath = (string) $matched['pdf_path'];
+            $filename = (string) ($matched['filename'] ?? "{$project->code}-item{$itemId}.pdf");
+        } else {
+            $relPath = match ($fmt) {
+                'pdf'   => (string) ($project->export_pdf_path ?? ''),
+                'plt'   => (string) ($project->export_plt_path ?? ''),
+                'svg'   => (string) ($project->export_svg_path ?? ''),
+                default => null,
+            };
+        }
 
         if ($relPath === null) {
             return BaseResponse::error('Định dạng tải xuống không hỗ trợ (chỉ nhận pdf, plt, svg).', Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -344,11 +518,11 @@ class ImpositionProjectController extends Controller
         }
 
         $mime = match ($fmt) {
-            'pdf' => 'application/pdf',
-            'svg' => 'image/svg+xml',
+            'pdf'   => 'application/pdf',
+            'svg'   => 'image/svg+xml',
             default => 'application/octet-stream',
         };
 
-        return response()->download($absPath, "{$project->code}.{$fmt}", ['Content-Type' => $mime]);
+        return ['abs_path' => $absPath, 'fmt' => $fmt, 'filename' => $filename, 'mime' => $mime];
     }
 }

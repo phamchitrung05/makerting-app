@@ -13,16 +13,20 @@ import { computed, reactive, shallowRef, watch } from 'vue'
 
 const props = defineProps({
   project: { type: Object, default: null },
+  draftParams: { type: Object, default: null },
+  studioMode: { type: String, default: 'artwork' },
   presets: { type: Array, default: () => [] },
   layout: { type: Object, default: null },
   pricing: { type: Object, default: null },
   selectedMaterial: { type: String, default: 'NHUA' },
   loadingLayout: { type: Boolean, default: false },
   exporting: { type: Boolean, default: false },
+  downloadingFormat: { type: String, default: null },
   hasBlockingErrors: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
+  'changeStudioMode',
   'applyParams',
   'changeMaterial',
   'openLinkOrder',
@@ -39,9 +43,9 @@ const form = reactive({
   width_mm: 42,
   height_mm: 42,
   offset_mm: 0,
-  bleed_mm: 1.5,
-  gap_x_mm: 2,
-  gap_y_mm: 2,
+  bleed_mm: 0,
+  gap_x_mm: 0,
+  gap_y_mm: 0,
   layout_mode: 'auto',
   multi_item_policy: 'separate_sheets',
 })
@@ -79,27 +83,31 @@ const materialOptions = [
 ]
 
 watch(
-  () => props.project,
-  p => {
-    if (!p)
+  [() => props.project, () => props.draftParams],
+  ([p, draft]) => {
+    const src = p || draft
+    if (!src)
       return
 
-    form.sheet_preset_id = p.sheet_preset_id
-    form.shape = p.shape || 'circle'
-    form.width_mm = Number(p.width_mm ?? 42)
-    form.height_mm = Number(p.height_mm ?? 42)
-    form.offset_mm = Number(p.offset_mm ?? 0)
-    form.bleed_mm = Number(p.bleed_mm ?? 1.5)
-    form.gap_x_mm = Number(p.gap_x_mm ?? 2)
-    form.gap_y_mm = Number(p.gap_y_mm ?? 2)
-    form.layout_mode = p.layout_mode || 'auto'
-    form.multi_item_policy = p.multi_item_policy || 'separate_sheets'
+    form.sheet_preset_id = src.sheet_preset_id
+    form.shape = src.shape || 'circle'
+    form.width_mm = Number(src.width_mm ?? 42)
+    form.height_mm = Number(src.height_mm ?? 42)
+    form.offset_mm = Number(src.offset_mm ?? 0)
+    form.bleed_mm = Number(src.bleed_mm ?? 0)
+    form.gap_x_mm = Number(src.gap_x_mm ?? 0)
+    form.gap_y_mm = Number(src.gap_y_mm ?? 0)
+    form.layout_mode = src.layout_mode || 'auto'
+    form.multi_item_policy = src.multi_item_policy || 'separate_sheets'
   },
   { immediate: true },
 )
 
 const isCircle = computed(() => form.shape === 'circle')
-const itemsPerSheet = computed(() => Number(props.layout?.items_per_sheet) || 0)
+const isBlankArtworkDraft = computed(() =>
+  props.studioMode === 'artwork' && (!props.project || !(props.project.items?.length > 0)),
+)
+const itemsPerSheet = computed(() => (isBlankArtworkDraft.value ? 0 : (Number(props.layout?.items_per_sheet) || 0)))
 const totalSheets = computed(() => Number(props.layout?.plan?.total_sheets) || (itemsPerSheet.value > 0 ? 1 : 0))
 const strategyLabel = computed(() => props.layout?.selected_strategy || props.layout?.strategy || '')
 const efficiencyPct = computed(() => {
@@ -108,7 +116,23 @@ const efficiencyPct = computed(() => {
 })
 const breakdown = computed(() => props.layout?.plan?.breakdown ?? [])
 
-const exportsState = computed(() => props.project?.exports ?? { has_pdf: false, has_plt: false, has_svg: false })
+const exportsState = computed(() => props.project?.exports ?? { has_pdf: false, has_plt: false, has_svg: false, item_pdfs: [] })
+const itemPdfExports = computed(() => Array.isArray(exportsState.value?.item_pdfs) ? exportsState.value.item_pdfs : [])
+const hasMultiItemPdfs = computed(() => itemPdfExports.value.length > 1)
+
+function onHeightChange(val) {
+  const h = Number(val)
+  if (!Number.isFinite(h) || h <= 0)
+    return
+
+  if (isCircle.value) {
+    form.width_mm = h
+  } else if (lockRatio.value && form.width_mm > 0 && form.height_mm > 0) {
+    const ratio = form.width_mm / form.height_mm
+    form.width_mm = Math.round(h * ratio * 10) / 10
+  }
+  form.height_mm = h
+}
 
 function onWidthChange(val) {
   const w = Number(val)
@@ -184,6 +208,37 @@ function formatVnd(amount) {
         @update:model-value="applyParams"
       />
 
+      <!-- Chế độ làm việc: Bình ảnh (trang trắng tới khi tải ảnh) vs Chỉ bình đường bế -->
+      <div class="text-caption text-medium-emphasis mb-1">
+        Chế độ bình file
+      </div>
+      <VBtnToggle
+        :model-value="studioMode"
+        mandatory
+        density="compact"
+        color="primary"
+        variant="outlined"
+        class="w-100 mb-3"
+        @update:model-value="emit('changeStudioMode', $event)"
+      >
+        <VBtn
+          value="artwork"
+          size="x-small"
+          prepend-icon="tabler-photo"
+          class="flex-grow-1"
+        >
+          Bình ảnh
+        </VBtn>
+        <VBtn
+          value="cutline_only"
+          size="x-small"
+          prepend-icon="tabler-cut"
+          class="flex-grow-1"
+        >
+          Bình đường bế
+        </VBtn>
+      </VBtnToggle>
+
       <!-- Chọn hình dạng -->
       <div class="text-caption text-medium-emphasis mb-1">
         Hình dạng con tem
@@ -204,22 +259,22 @@ function formatVnd(amount) {
         </VBtn>
       </div>
 
-      <!-- Kích thước Rộng × Cao -->
+      <!-- Kích thước Cao × Rộng -->
       <VRow
         dense
         class="mb-1"
       >
         <VCol cols="5">
           <VTextField
-            :model-value="form.width_mm"
+            :model-value="form.height_mm"
             type="number"
             step="1"
             min="5"
-            :label="isCircle ? 'Đường kính (mm)' : 'Rộng (mm)'"
+            :label="isCircle ? 'Đường kính (mm)' : 'Cao (mm)'"
             density="compact"
             variant="outlined"
             hide-details
-            @update:model-value="onWidthChange"
+            @update:model-value="onHeightChange"
             @keydown.enter="applyParams"
           />
         </VCol>
@@ -238,15 +293,16 @@ function formatVnd(amount) {
         </VCol>
         <VCol cols="5">
           <VTextField
-            v-model.number="form.height_mm"
+            :model-value="form.width_mm"
             type="number"
             step="1"
             min="5"
-            label="Cao (mm)"
+            label="Rộng (mm)"
             :disabled="isCircle"
             density="compact"
             variant="outlined"
             hide-details
+            @update:model-value="onWidthChange"
             @keydown.enter="applyParams"
           />
         </VCol>
@@ -337,10 +393,11 @@ function formatVnd(amount) {
         size="small"
         prepend-icon="tabler-calculator"
         :loading="loadingLayout"
+        :disabled="isBlankArtworkDraft"
         class="mt-3"
         @click="applyParams"
       >
-        Cập nhật & Tính lại bố cục
+        {{ isBlankArtworkDraft ? 'Tải ảnh mẫu để tính bố cục' : 'Cập nhật & Tính lại bố cục' }}
       </VBtn>
     </div>
 
@@ -505,6 +562,7 @@ function formatVnd(amount) {
         color="secondary"
         size="small"
         prepend-icon="tabler-shopping-cart-plus"
+        :disabled="!project?.id"
         class="mb-2"
         @click="emit('openLinkOrder')"
       >
@@ -533,15 +591,42 @@ function formatVnd(amount) {
         {{ exporting || project?.status === 'exporting' ? 'Đang dựng PDF & PLT...' : 'Xuất PDF In & Bế + PLT' }}
       </VBtn>
 
+      <!-- Khi có từ 2 mẫu trở lên: mỗi mẫu tải 1 file PDF 1-Artboard 6-layer độc lập (không gộp) -->
+      <div
+        v-if="hasMultiItemPdfs"
+        class="d-flex flex-column gap-1 mb-2"
+      >
+        <div class="text-caption text-medium-emphasis">
+          Tải PDF riêng từng mẫu (6 layer Illustrator):
+        </div>
+        <VBtn
+          v-for="(pdfItem, idx) in itemPdfExports"
+          :key="pdfItem.item_id ?? idx"
+          block
+          size="small"
+          color="error"
+          variant="tonal"
+          prepend-icon="tabler-file-type-pdf"
+          class="justify-start text-none"
+          :loading="downloadingFormat === `pdf:${pdfItem.item_id}`"
+          :disabled="exporting || project?.status === 'exporting' || Boolean(downloadingFormat)"
+          @click="emit('downloadFile', { format: 'pdf', itemId: pdfItem.item_id, filename: pdfItem.filename })"
+        >
+          <span class="text-truncate">{{ idx + 1 }}. {{ pdfItem.label }} ({{ pdfItem.copies }} tờ)</span>
+        </VBtn>
+      </div>
+
       <div class="d-flex gap-1">
         <VBtn
+          v-if="!hasMultiItemPdfs"
           size="small"
           color="error"
           variant="tonal"
           class="flex-grow-1"
           prepend-icon="tabler-file-type-pdf"
-          :disabled="!exportsState.has_pdf"
-          @click="emit('downloadFile', 'pdf')"
+          :loading="downloadingFormat === 'pdf'"
+          :disabled="!exportsState.has_pdf || exporting || project?.status === 'exporting' || Boolean(downloadingFormat)"
+          @click="emit('downloadFile', { format: 'pdf' })"
         >
           PDF
         </VBtn>
@@ -551,10 +636,11 @@ function formatVnd(amount) {
           variant="tonal"
           class="flex-grow-1"
           prepend-icon="tabler-cut"
-          :disabled="!exportsState.has_plt"
-          @click="emit('downloadFile', 'plt')"
+          :loading="downloadingFormat === 'plt'"
+          :disabled="!exportsState.has_plt || exporting || project?.status === 'exporting' || Boolean(downloadingFormat)"
+          @click="emit('downloadFile', { format: 'plt' })"
         >
-          PLT
+          {{ hasMultiItemPdfs ? 'PLT cắt chung' : 'PLT' }}
         </VBtn>
         <VBtn
           size="small"
@@ -562,8 +648,9 @@ function formatVnd(amount) {
           variant="tonal"
           class="flex-grow-1"
           prepend-icon="tabler-vector"
-          :disabled="!exportsState.has_svg"
-          @click="emit('downloadFile', 'svg')"
+          :loading="downloadingFormat === 'svg'"
+          :disabled="!exportsState.has_svg || exporting || project?.status === 'exporting' || Boolean(downloadingFormat)"
+          @click="emit('downloadFile', { format: 'svg' })"
         >
           SVG
         </VBtn>

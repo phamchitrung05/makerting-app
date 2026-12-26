@@ -64,26 +64,32 @@ class ImpositionProjectService
             throw new RuntimeException('Chưa có phôi khổ giấy hoạt động. Hãy tạo ít nhất 1 phôi trong Cài đặt.');
         }
 
-        $defaultGap = (float) ($preset->default_gap_mm ?: config('imposition.defaults.gap_x_mm', 2.0));
+        $defaultGapX = (float) config('imposition.defaults.gap_x_mm', 0.0);
+        $defaultGapY = (float) config('imposition.defaults.gap_y_mm', 0.0);
         $widthMm = (float) ($data['width_mm'] ?? 50.0);
         $shape = (string) ($data['shape'] ?? ImpositionShape::Circle->value);
         $heightMm = $shape === ImpositionShape::Circle->value ? $widthMm : (float) ($data['height_mm'] ?? $widthMm);
 
+        $orderId = isset($data['order_id']) && is_numeric($data['order_id']) ? (int) $data['order_id'] : null;
+        $isSaved = (bool) ($data['is_saved'] ?? false) || ($orderId !== null && $orderId > 0);
+
         $project = ImpositionProject::query()->create([
             'code'              => $this->generateUniqueCode(),
             'title'             => trim((string) ($data['title'] ?? '')) ?: ('Phiên bình ' . now()->format('d/m H:i')),
-            'order_id'          => isset($data['order_id']) && is_numeric($data['order_id']) ? (int) $data['order_id'] : null,
+            'order_id'          => $orderId,
             'sheet_preset_id'   => $preset->id,
             'shape'             => $shape,
             'width_mm'          => $widthMm,
             'height_mm'         => $heightMm,
             'offset_mm'         => (float) ($data['offset_mm'] ?? config('imposition.defaults.offset_mm', 0.0)),
-            'bleed_mm'          => (float) ($data['bleed_mm'] ?? config('imposition.defaults.bleed_mm', 1.5)),
-            'gap_x_mm'          => (float) ($data['gap_x_mm'] ?? $defaultGap),
-            'gap_y_mm'          => (float) ($data['gap_y_mm'] ?? $defaultGap),
+            'bleed_mm'          => (float) ($data['bleed_mm'] ?? config('imposition.defaults.bleed_mm', 0.0)),
+            'gap_x_mm'          => (float) ($data['gap_x_mm'] ?? $defaultGapX),
+            'gap_y_mm'          => (float) ($data['gap_y_mm'] ?? $defaultGapY),
             'layout_mode'       => (string) ($data['layout_mode'] ?? 'auto'),
             'multi_item_policy' => (string) ($data['multi_item_policy'] ?? config('imposition.defaults.multi_item_policy', 'separate_sheets')),
             'status'            => ImpositionProjectStatus::Draft->value,
+            'is_saved'          => $isSaved,
+            'saved_at'          => $isSaved ? now() : null,
             'created_by'        => $userId,
         ]);
 
@@ -108,6 +114,10 @@ class ImpositionProjectService
         $oldH = (float) $project->height_mm;
         $oldOff = (float) $project->offset_mm;
         $oldBleed = (float) $project->bleed_mm;
+
+        if (array_key_exists('is_saved', $data) && (bool) $data['is_saved'] && ! $project->is_saved) {
+            $data['saved_at'] = now();
+        }
 
         $project->fill($data);
         $project->save();
@@ -171,14 +181,38 @@ class ImpositionProjectService
     }
 
     /**
+     * CHỨC NĂNG: Lưu chính thức bài bình vào danh sách đã lưu (đánh dấu `is_saved = true`, `saved_at = now()`).
+     * INPUT : ImpositionProject $project, ?string $title. OUTPUT: ImpositionProject. SIDE EFFECT: cập nhật DB.
+     */
+    public function saveProject(ImpositionProject $project, ?string $title = null): ImpositionProject
+    {
+        $patch = [
+            'is_saved' => true,
+            'saved_at' => now(),
+        ];
+        if ($title !== null && trim($title) !== '') {
+            $patch['title'] = trim($title);
+        }
+
+        $project->update($patch);
+
+        return $project->fresh(['sheetPreset', 'items']);
+    }
+
+    /**
      * CHỨC NĂNG: Gắn hoặc gỡ liên kết lỏng (`order_id`) giữa phiên bình và Đơn hàng.
      * INPUT : ImpositionProject $project, ?int $orderId. OUTPUT: ImpositionProject. SIDE EFFECT: cập nhật DB.
      */
     public function linkOrder(ImpositionProject $project, ?int $orderId): ImpositionProject
     {
-        $project->update([
-            'order_id' => ($orderId !== null && $orderId > 0) ? $orderId : null,
-        ]);
+        $validOrderId = ($orderId !== null && $orderId > 0) ? $orderId : null;
+        $patch = ['order_id' => $validOrderId];
+        if ($validOrderId !== null) {
+            $patch['is_saved'] = true;
+            $patch['saved_at'] = $project->saved_at ?? now();
+        }
+
+        $project->update($patch);
 
         return $project->fresh(['sheetPreset', 'items']);
     }
@@ -234,6 +268,44 @@ class ImpositionProjectService
             'offset_mm'          => (float) $project->offset_mm,
             'bleed_mm'           => (float) $project->bleed_mm,
             'generate_proofs'    => true,
+        ];
+        if ($dimMode === 'fit_box' || in_array($shape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)) {
+            $params['height_mm'] = (float) $project->height_mm;
+        }
+
+        $res = $this->analyzeItem($project, $params);
+
+        return $res['analyzed']->toArray();
+    }
+
+    /**
+     * CHỨC NĂNG: Sinh on-demand ảnh tràn lề `print_bleed_path` khi người dùng chủ động mở xem `?variant=bleed`.
+     * INPUT : ImpositionProject $project, ImpositionItem $item.
+     * OUTPUT: array<string, mixed>.
+     *
+     * @return array<string, mixed>
+     */
+    public function ensureItemBleed(ImpositionProject $project, ImpositionItem $item): array
+    {
+        $itemsMeta = (array) data_get($project->layout_result_json, 'items_meta', []);
+        $itemMeta = is_array($itemsMeta[(string) $item->id] ?? null) ? $itemsMeta[(string) $item->id] : [];
+        $dimMode = (string) ($itemMeta['dimension_mode'] ?? 'artwork_size');
+        $shape = (string) ($project->shape?->value ?? 'freeform');
+
+        $params = [
+            'item_id'            => (int) $item->id,
+            'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value,
+            'bg_tolerance'       => (int) $item->bg_tolerance,
+            'remove_inner_holes' => (bool) $item->remove_inner_holes,
+            'dimension_mode'     => $dimMode,
+            'cut_shape'          => $shape,
+            'cut_mode'           => (string) ($item->cut_mode ?: 'single_outer'),
+            'close_gap_mm'       => (float) ($item->close_gap_mm ?? 0.0),
+            'bezier_error_mm'    => (float) ($item->bezier_error_mm ?? 0.18),
+            'width_mm'           => (float) $project->width_mm,
+            'offset_mm'          => (float) $project->offset_mm,
+            'bleed_mm'           => (float) $project->bleed_mm,
+            'generate_bleed'     => true,
         ];
         if ($dimMode === 'fit_box' || in_array($shape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)) {
             $params['height_mm'] = (float) $project->height_mm;
@@ -364,10 +436,49 @@ class ImpositionProjectService
         $existingJson = is_array($project->layout_result_json) ? $project->layout_result_json : [];
         $existingJson['last_layout'] = $layout;
         $existingJson['last_pricing'] = $pricing;
+        $existingJson['layout_signature'] = $this->computeLayoutSignature($project);
         $nextStatus = in_array($project->status, [ImpositionProjectStatus::Draft, ImpositionProjectStatus::Analyzed], true) ? ImpositionProjectStatus::LayoutReady->value : $project->status->value;
         $project->update(['layout_result_json' => $existingJson, 'status' => $nextStatus, 'last_error' => null]);
 
         return ['layout' => $layout, 'pricing' => $pricing, 'project' => $project->fresh(['sheetPreset', 'items'])];
+    }
+
+    /**
+     * CHỨC NĂNG: Tính chữ ký hình học của phiên bình để Job Xuất PDF tái sử dụng ngay `last_layout`
+     *            nếu thông số khổ giấy, kích thước, khe bế và số lượng mẫu không hề thay đổi.
+     */
+    public function computeLayoutSignature(ImpositionProject $project): string
+    {
+        $project->loadMissing(['sheetPreset', 'items']);
+        $itemsMeta = (array) data_get($project->layout_result_json, 'items_meta', []);
+
+        $itemSig = $project->items->map(static function (ImpositionItem $it) use ($itemsMeta): array {
+            $meta = is_array($itemsMeta[(string) $it->id] ?? null) ? $itemsMeta[(string) $it->id] : [];
+
+            return [
+                'id'   => (int) $it->id,
+                'qty'  => (int) $it->quantity,
+                'cw'   => round((float) ($meta['cut_width_mm'] ?? 0.0), 3),
+                'ch'   => round((float) ($meta['cut_height_mm'] ?? 0.0), 3),
+                'aw'   => round((float) ($meta['artwork_width_mm'] ?? 0.0), 3),
+                'ah'   => round((float) ($meta['artwork_height_mm'] ?? 0.0), 3),
+                'poly' => isset($meta['contour_polygon_mm']) ? count((array) $meta['contour_polygon_mm']) : 0,
+            ];
+        })->values()->all();
+
+        return md5((string) json_encode([
+            'preset_id'  => (int) $project->sheet_preset_id,
+            'preset_ver' => (string) ($project->sheetPreset?->updated_at?->toIso8601String() ?? ''),
+            'shape'      => (string) ($project->shape?->value ?? $project->shape),
+            'w'          => round((float) $project->width_mm, 3),
+            'h'          => round((float) $project->height_mm, 3),
+            'off'        => round((float) $project->offset_mm, 3),
+            'gx'         => round((float) $project->gap_x_mm, 3),
+            'gy'         => round((float) $project->gap_y_mm, 3),
+            'mode'       => (string) $project->layout_mode,
+            'policy'     => (string) $project->multi_item_policy,
+            'items'      => $itemSig,
+        ]));
     }
 
     /**

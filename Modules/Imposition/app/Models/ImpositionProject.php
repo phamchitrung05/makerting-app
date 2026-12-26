@@ -45,6 +45,8 @@ class ImpositionProject extends Model
         'export_plt_path',
         'export_svg_path',
         'status',
+        'is_saved',
+        'saved_at',
         'last_error',
         'created_by',
     ];
@@ -68,6 +70,8 @@ class ImpositionProject extends Model
             'created_by'         => 'integer',
             'shape'              => ImpositionShape::class,
             'status'             => ImpositionProjectStatus::class,
+            'is_saved'           => 'boolean',
+            'saved_at'           => 'datetime',
         ];
     }
 

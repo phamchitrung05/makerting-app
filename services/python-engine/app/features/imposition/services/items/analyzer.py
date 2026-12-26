@@ -50,17 +50,39 @@ from app.features.imposition.services.contour.validator import (
 from app.features.imposition.services.export.proof_renderer import render_proof_pngs
 
 
-def _load_rgba_image(source_path: Path, max_pixels: int) -> np.ndarray:
+def _fast_save_png(arr: np.ndarray, target_path: Path) -> None:
+    """Ghi PNG lossless tốc độ cao qua libpng C++ (`cv2.imencode`), an toàn đường dẫn UTF-8 trên cả Windows & Linux."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    to_encode = arr
+    if arr.ndim == 3 and arr.shape[2] == 4:
+        to_encode = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGRA)
+    elif arr.ndim == 3 and arr.shape[2] == 3:
+        to_encode = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+    ok, encoded = cv2.imencode(".png", to_encode, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    if ok:
+        target_path.write_bytes(encoded.tobytes())
+    else:
+        Image.fromarray(arr).save(target_path, format="PNG", compress_level=1)
+
+
+def _load_rgba_image(
+    source_path: Path,
+    max_pixels: int,
+    *,
+    max_working_dim_px: int = 0,
+) -> tuple[np.ndarray, int, int]:
     Image.MAX_IMAGE_PIXELS = max(max_pixels, 1_000_000)
     with Image.open(source_path) as img:
         img = ImageOps.exif_transpose(img)
-        w, h = img.size
-        if w * h > max_pixels:
+        orig_w, orig_h = img.size
+        if orig_w * orig_h > max_pixels:
             raise ValueError(
-                f"Ảnh vượt quá giới hạn an toàn ({w}×{h} = {w * h:,} px > {max_pixels:,} px)."
+                f"Ảnh vượt quá giới hạn an toàn ({orig_w}×{orig_h} = {orig_w * orig_h:,} px > {max_pixels:,} px)."
             )
         rgba_img = img.convert("RGBA")
-        return np.array(rgba_img, dtype=np.uint8)
+        if max_working_dim_px > 0 and max(orig_w, orig_h) > max_working_dim_px:
+            rgba_img.thumbnail((max_working_dim_px, max_working_dim_px), Image.Resampling.LANCZOS)
+        return np.array(rgba_img, dtype=np.uint8), orig_w, orig_h
 
 
 def _resolve_dimensions_mm(
@@ -304,8 +326,16 @@ def analyze_item_image(
             else None
         )
     else:
-        rgba = _load_rgba_image(source_path, settings.max_image_pixels)
-        orig_h, orig_w = rgba.shape[:2]
+        max_working_dim_px = 0
+        if request.max_working_dpi > 0.0:
+            target_mm = max(float(request.width_mm), float(request.height_mm or request.width_mm)) + 2.0 * max(0.0, float(request.bleed_mm))
+            dpi_px = int(round((target_mm / 25.4) * float(request.max_working_dpi)))
+            max_working_dim_px = max(2400, dpi_px)
+        rgba, orig_w, orig_h = _load_rgba_image(
+            source_path,
+            settings.max_image_pixels,
+            max_working_dim_px=max_working_dim_px,
+        )
 
         # 1. Tách nền Tầng 1 (`flood_fill` + Color Picker) hoặc Tầng 2 (`ai_rembg`) & Auto-Trim
         if request.bg_removal_mode == "flood_fill":
@@ -370,9 +400,7 @@ def analyze_item_image(
         cut_mask = np.where(trimmed[:, :, 3] > 127, 255, 0).astype(np.uint8)
 
         processed_target = _resolve_output_path(source_path, request.output_processed_path, "_processed")
-        processed_target.parent.mkdir(parents=True, exist_ok=True)
-        # compress_level=1 giữ nguyên 100% lossless RGBA nhưng lưu nhanh gấp 3–4× trên VPS CPU thấp
-        Image.fromarray(trimmed).save(processed_target, format="PNG", compress_level=1)
+        _fast_save_png(trimmed, processed_target)
         processed_rel = processed_target.relative_to(settings.allowed_base_dir).as_posix()
 
         # Tạo thêm ảnh preview gọn nhẹ (<= 640px WebP, ~30–60KB) cho Artboard/Sidebar Studio
@@ -391,8 +419,7 @@ def analyze_item_image(
         studio_preview_rel = studio_preview_target.relative_to(settings.allowed_base_dir).as_posix()
 
         mask_target = _resolve_output_path(source_path, request.output_mask_path, "_mask")
-        mask_target.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(cut_mask).save(mask_target, format="PNG", compress_level=1)
+        _fast_save_png(cut_mask, mask_target)
         mask_rel = mask_target.relative_to(settings.allowed_base_dir).as_posix()
 
     # 2. Xác định hình dạng đường bế mục tiêu (`circle` / `rectangle` / `ellipse` vs bám viền `freeform`)
@@ -515,18 +542,19 @@ def analyze_item_image(
         if sp.segments
     ]
 
-    # 5. Ảnh Outward Bleed & 2 bản PNG duyệt khách (bản sạch + bản kỹ thuật có đường bế)
+    # 5. Ảnh Outward Bleed (trì hoãn khi `generate_bleed=False`) & 2 bản PNG duyệt khách
     bleed_rel: str | None = None
     bleed_pad_mm = 0.0
+    want_bleed = bool(request.generate_bleed and request.bleed_mm > 0.01)
     want_proofs = bool(
         request.generate_proofs
         or (request.output_client_preview_path and request.output_client_preview_path.strip())
         or (request.output_tech_proof_path and request.output_tech_proof_path.strip())
     )
-    if (request.bleed_mm > 0.01 or want_proofs) and trimmed is None and cached_proc_abs is not None:
-        trimmed = _load_rgba_image(cached_proc_abs, settings.max_image_pixels)
+    if (want_bleed or want_proofs) and trimmed is None and cached_proc_abs is not None:
+        trimmed, _, _ = _load_rgba_image(cached_proc_abs, settings.max_image_pixels)
 
-    if request.bleed_mm > 0.01 and trimmed is not None:
+    if want_bleed and trimmed is not None:
         bleed_rgba, bleed_pad_mm = generate_outward_bleed_rgba(
             trimmed,
             artwork_w_mm,
@@ -534,8 +562,7 @@ def analyze_item_image(
             request.bleed_mm,
         )
         bleed_target = _resolve_output_path(source_path, request.output_bleed_path, "_bleed")
-        bleed_target.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(bleed_rgba).save(bleed_target, format="PNG", compress_level=1)
+        _fast_save_png(bleed_rgba, bleed_target)
         bleed_rel = bleed_target.relative_to(settings.allowed_base_dir).as_posix()
 
     client_preview_rel: str | None = None

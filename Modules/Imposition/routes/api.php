@@ -60,6 +60,9 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/imposition')->name('imposi
     Route::delete('projects/{project}', [ImpositionProjectController::class, 'destroy'])
         ->middleware('permission:imposition.create')
         ->name('projects.destroy');
+    Route::post('projects/{project}/save', [ImpositionProjectController::class, 'save'])
+        ->middleware('permission:imposition.create')
+        ->name('projects.save');
     Route::post('projects/{project}/link-order', [ImpositionProjectController::class, 'linkOrder'])
         ->middleware('permission:imposition.create')
         ->name('projects.link_order');
@@ -83,8 +86,19 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/imposition')->name('imposi
     Route::post('projects/{project}/export', [ImpositionProjectController::class, 'export'])
         ->middleware('permission:imposition.export')
         ->name('projects.export');
+    Route::post('projects/{project}/download-link/{format}', [ImpositionProjectController::class, 'issueDownloadLink'])
+        ->whereIn('format', ['pdf', 'plt', 'svg'])
+        ->middleware('permission:imposition.export')
+        ->name('projects.download_link');
     Route::get('projects/{project}/download/{format}', [ImpositionProjectController::class, 'download'])
         ->whereIn('format', ['pdf', 'plt', 'svg'])
         ->middleware('permission:imposition.export')
         ->name('projects.download');
+});
+
+// Tải thẳng qua trình quản lý download native của trình duyệt (URL tương đối ký HMAC 5 phút, an toàn qua mọi proxy HTTPS/Nginx)
+Route::middleware(['signed:relative'])->prefix('v1/admin/imposition')->name('imposition.')->group(function () {
+    Route::get('signed-download/{project}/{format}', [ImpositionProjectController::class, 'signedDownload'])
+        ->whereIn('format', ['pdf', 'plt', 'svg'])
+        ->name('projects.signed_download');
 });

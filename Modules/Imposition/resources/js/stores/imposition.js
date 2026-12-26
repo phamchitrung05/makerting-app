@@ -27,6 +27,28 @@ export const useImpositionStore = defineStore('imposition', () => {
   const activeItemId = shallowRef(null)
   const selectedMaterial = shallowRef('NHUA')
 
+  // Chế độ làm việc: 'artwork' (Bình ảnh — mặc định trang trắng sạch, chỉ bình khi có ảnh)
+  // | 'cutline_only' (Chỉ bình đường bế — hiện hình xanh + đường bế để tính khuôn / xuất PLT không cần ảnh)
+  const studioMode = shallowRef('artwork')
+
+  // Thông số nháp cục bộ trên trình duyệt khi chưa lưu DB (không tạo bản ghi rác trong DB!)
+  function createDefaultDraftParams() {
+    const defPreset = presets.value.find(p => p.is_default) ?? presets.value[0] ?? null
+    return {
+      sheet_preset_id: defPreset?.id ?? null,
+      shape: 'circle',
+      width_mm: 42,
+      height_mm: 42,
+      offset_mm: 0,
+      bleed_mm: 0,
+      gap_x_mm: 0,
+      gap_y_mm: 0,
+      layout_mode: 'auto',
+      multi_item_policy: 'separate_sheets',
+    }
+  }
+  const draftParams = ref(createDefaultDraftParams())
+
   // Cache Object URL cho ảnh preview: key = `${itemId}:${variant}:${version}` -> blobUrl
   const previewUrls = ref({})
   const previewVersions = ref({})
@@ -34,6 +56,7 @@ export const useImpositionStore = defineStore('imposition', () => {
   const loadingPresets = shallowRef(false)
   const loadingProject = shallowRef(false)
   const loadingLayout = shallowRef(false)
+  const savingProject = shallowRef(false)
   const analyzingItem = shallowRef(false)
   const exporting = shallowRef(false)
   const lastTaskRunId = shallowRef(null)
@@ -43,6 +66,10 @@ export const useImpositionStore = defineStore('imposition', () => {
   let analyzeAbortCtrl = null
   let layoutSeq = 0
   let layoutAbortCtrl = null
+  let paramsSeq = 0
+  let paramsAbortCtrl = null
+  let itemPatchSeq = 0
+  let itemPatchAbortCtrl = null
 
   const aiBgAvailable = computed(() => Boolean(engineHealth.value?.ai_bg_available))
 
@@ -50,7 +77,8 @@ export const useImpositionStore = defineStore('imposition', () => {
     if (currentProject.value?.sheet_preset)
       return currentProject.value.sheet_preset
 
-    return presets.value.find(p => p.id === currentProject.value?.sheet_preset_id)
+    const targetPresetId = currentProject.value?.sheet_preset_id ?? draftParams.value.sheet_preset_id
+    return presets.value.find(p => p.id === targetPresetId)
       ?? presets.value.find(p => p.is_default)
       ?? presets.value[0]
       ?? null
@@ -118,7 +146,7 @@ export const useImpositionStore = defineStore('imposition', () => {
       return previewUrls.value[key]
 
     try {
-      const blob = await api.fetchItemPreviewBlob(projectId, item.id, variant)
+      const blob = await api.fetchItemPreviewBlob(projectId, item.id, variant, ver)
       revokePreviewUrlKey(key)
       const objectUrl = URL.createObjectURL(blob)
       previewUrls.value = { ...previewUrls.value, [key]: objectUrl }
@@ -159,6 +187,13 @@ export const useImpositionStore = defineStore('imposition', () => {
     try {
       const res = await api.listPresets({ onlyActive })
       presets.value = res?.items ?? []
+      if (!draftParams.value.sheet_preset_id && presets.value.length > 0) {
+        const def = presets.value.find(p => p.is_default) ?? presets.value[0]
+        draftParams.value = {
+          ...draftParams.value,
+          sheet_preset_id: def.id,
+        }
+      }
 
       return presets.value
     } finally {
@@ -175,6 +210,23 @@ export const useImpositionStore = defineStore('imposition', () => {
     return projects.value
   }
 
+  function startBlankDraft(mode = 'artwork') {
+    stopExportPolling()
+    analyzeAbortCtrl?.abort()
+    layoutAbortCtrl?.abort()
+    paramsAbortCtrl?.abort()
+    itemPatchAbortCtrl?.abort()
+    clearPreviewCache()
+    currentProject.value = null
+    activeItemId.value = null
+    studioMode.value = mode
+    draftParams.value = createDefaultDraftParams()
+  }
+
+  function updateDraftParams(patch = {}) {
+    draftParams.value = { ...draftParams.value, ...patch }
+  }
+
   async function openProject(projectId) {
     stopExportPolling()
     loadingProject.value = true
@@ -182,8 +234,12 @@ export const useImpositionStore = defineStore('imposition', () => {
       const project = await api.getProject(projectId)
       currentProject.value = project
       syncActiveItem(project)
-      await preloadAllItemPreviews(project)
-      if (!project.last_layout)
+      // Phiên đã có ảnh -> chế độ Bình ảnh; phiên chưa có ảnh nhưng đã có bố cục -> Chỉ bình đường bế
+      const hasItems = Array.isArray(project.items) && project.items.length > 0
+      studioMode.value = hasItems ? 'artwork' : (project.last_layout?.items_per_sheet > 0 ? 'cutline_only' : 'artwork')
+      if (hasItems)
+        await preloadAllItemPreviews(project)
+      if (!project.last_layout && (hasItems || studioMode.value === 'cutline_only'))
         await runPreviewLayout()
 
       return project
@@ -192,19 +248,67 @@ export const useImpositionStore = defineStore('imposition', () => {
     }
   }
 
-  async function createNewProject(payload = {}) {
+  async function createNewProject(payload = {}, { autoPreview = false } = {}) {
     stopExportPolling()
     loadingProject.value = true
     try {
-      const project = await api.createProject(payload)
+      const merged = {
+        ...draftParams.value,
+        is_saved: false,
+        ...payload,
+      }
+      const project = await api.createProject(merged)
       currentProject.value = project
       syncActiveItem(project)
-      await runPreviewLayout()
-      await fetchProjects()
+      if (autoPreview)
+        await runPreviewLayout()
+      if (project.is_saved)
+        await fetchProjects()
 
       return project
     } finally {
       loadingProject.value = false
+    }
+  }
+
+  async function saveCurrentProject(title = null) {
+    if (!currentProject.value?.id)
+      return null
+
+    savingProject.value = true
+    try {
+      const payload = title && title.trim() ? { title: title.trim() } : {}
+      const saved = await api.saveProject(currentProject.value.id, payload)
+      currentProject.value = saved
+      syncActiveItem(saved)
+      await fetchProjects()
+
+      return saved
+    } finally {
+      savingProject.value = false
+    }
+  }
+
+  async function discardUnsavedProject({ keepalive = false } = {}) {
+    const proj = currentProject.value
+    if (!proj?.id || proj.is_saved)
+      return
+
+    const id = proj.id
+    stopExportPolling()
+    analyzeAbortCtrl?.abort()
+    layoutAbortCtrl?.abort()
+    clearPreviewCache()
+    currentProject.value = null
+    activeItemId.value = null
+
+    try {
+      if (keepalive)
+        await api.deleteProjectKeepalive(id)
+      else
+        await api.deleteProject(id)
+    } catch {
+      // Bỏ qua nếu phiên tạm đã bị xóa trước đó
     }
   }
 
@@ -222,21 +326,43 @@ export const useImpositionStore = defineStore('imposition', () => {
     if (!currentProject.value?.id)
       return null
 
-    const updated = await api.updateProject(currentProject.value.id, patch)
-    currentProject.value = updated
-    syncActiveItem(updated)
-    await preloadAllItemPreviews(updated)
+    paramsAbortCtrl?.abort()
+    if (autoPreview)
+      layoutAbortCtrl?.abort()
+    paramsAbortCtrl = new AbortController()
+    const seq = ++paramsSeq
 
     if (autoPreview)
-      await runPreviewLayout()
+      loadingLayout.value = true
 
-    return currentProject.value
+    try {
+      const body = autoPreview
+        ? { ...patch, auto_preview: true, material: selectedMaterial.value }
+        : patch
+      const updated = await api.updateProject(currentProject.value.id, body, { signal: paramsAbortCtrl.signal })
+      if (seq !== paramsSeq)
+        return null
+
+      currentProject.value = updated
+      syncActiveItem(updated)
+      await preloadAllItemPreviews(updated)
+
+      return currentProject.value
+    } catch (e) {
+      if (e?.name === 'AbortError' || e?.cause?.name === 'AbortError')
+        return null
+      throw e
+    } finally {
+      if (autoPreview && seq === paramsSeq)
+        loadingLayout.value = false
+    }
   }
 
   async function uploadItemFile(file, options = {}) {
     if (!currentProject.value?.id)
       return null
 
+    const shouldAutoPreview = options.autoPreview !== false
     analyzingItem.value = true
     try {
       const fd = new FormData()
@@ -250,12 +376,15 @@ export const useImpositionStore = defineStore('imposition', () => {
       fd.append('remove_inner_holes', options.remove_inner_holes ? '1' : '0')
       if (options.dimension_mode)
         fd.append('dimension_mode', options.dimension_mode)
+      if (shouldAutoPreview) {
+        fd.append('auto_preview', '1')
+        fd.append('material', selectedMaterial.value)
+      }
 
       const res = await api.analyzeItem(currentProject.value.id, fd)
       currentProject.value = res.project
       activeItemId.value = res.item.id
-      await preloadAllItemPreviews(res.project, true)
-      await runPreviewLayout()
+      await ensureItemPreviewUrl(res.project.id, res.item, 'preview', true)
 
       return res
     } finally {
@@ -269,6 +398,7 @@ export const useImpositionStore = defineStore('imposition', () => {
 
     // Chống race-condition (T10): hủy request cũ và bỏ qua kết quả đến muộn
     analyzeAbortCtrl?.abort()
+    layoutAbortCtrl?.abort()
     analyzeAbortCtrl = new AbortController()
     const seq = ++analyzeSeq
 
@@ -284,6 +414,8 @@ export const useImpositionStore = defineStore('imposition', () => {
         cut_mode: options.cut_mode ?? 'single_outer',
         close_gap_mm: Number(options.close_gap_mm ?? 0),
         bezier_error_mm: Number(options.bezier_error_mm ?? 0.18),
+        auto_preview: true,
+        material: selectedMaterial.value,
       }
       if (options.bg_seed_color)
         payload.bg_seed_color = options.bg_seed_color
@@ -298,7 +430,6 @@ export const useImpositionStore = defineStore('imposition', () => {
       activeItemId.value = res.item.id
       if (!res.item.used_cached_mask)
         await ensureItemPreviewUrl(currentProject.value.id, res.item, 'preview', true)
-      await runPreviewLayout()
 
       return res
     } catch (e) {
@@ -316,6 +447,7 @@ export const useImpositionStore = defineStore('imposition', () => {
       return null
 
     analyzeAbortCtrl?.abort()
+    layoutAbortCtrl?.abort()
     analyzeAbortCtrl = new AbortController()
     const seq = ++analyzeSeq
 
@@ -334,6 +466,8 @@ export const useImpositionStore = defineStore('imposition', () => {
         fd.append('close_gap_mm', String(options.close_gap_mm))
       if (options.bezier_error_mm !== undefined)
         fd.append('bezier_error_mm', String(options.bezier_error_mm))
+      fd.append('auto_preview', '1')
+      fd.append('material', selectedMaterial.value)
 
       const res = await api.analyzeItem(currentProject.value.id, fd, { signal: analyzeAbortCtrl.signal })
       if (seq !== analyzeSeq)
@@ -342,7 +476,6 @@ export const useImpositionStore = defineStore('imposition', () => {
       currentProject.value = res.project
       activeItemId.value = res.item.id
       await ensureItemPreviewUrl(currentProject.value.id, res.item, 'mask', true)
-      await runPreviewLayout()
 
       return res
     } catch (e) {
@@ -359,16 +492,43 @@ export const useImpositionStore = defineStore('imposition', () => {
     if (!currentProject.value?.id)
       return null
 
-    const updatedItem = await api.updateItem(currentProject.value.id, itemId, patch)
-    if (Array.isArray(currentProject.value.items)) {
-      currentProject.value = {
-        ...currentProject.value,
-        items: currentProject.value.items.map(i => (i.id === itemId ? { ...i, ...updatedItem } : i)),
-      }
-    }
-    await runPreviewLayout()
+    itemPatchAbortCtrl?.abort()
+    layoutAbortCtrl?.abort()
+    itemPatchAbortCtrl = new AbortController()
+    const seq = ++itemPatchSeq
 
-    return updatedItem
+    try {
+      const res = await api.updateItem(
+        currentProject.value.id,
+        itemId,
+        { ...patch, auto_preview: true, material: selectedMaterial.value },
+        { signal: itemPatchAbortCtrl.signal },
+      )
+      if (seq !== itemPatchSeq)
+        return null
+
+      if (res?._project) {
+        const { _project, ...cleanItem } = res
+        currentProject.value = _project
+        syncActiveItem(_project)
+
+        return cleanItem
+      }
+
+      if (Array.isArray(currentProject.value.items)) {
+        currentProject.value = {
+          ...currentProject.value,
+          items: currentProject.value.items.map(i => (i.id === itemId ? { ...i, ...res } : i)),
+        }
+      }
+      await runPreviewLayout()
+
+      return res
+    } catch (e) {
+      if (e?.name === 'AbortError' || e?.cause?.name === 'AbortError')
+        return null
+      throw e
+    }
   }
 
   async function removeItem(itemId) {
@@ -383,7 +543,8 @@ export const useImpositionStore = defineStore('imposition', () => {
     const fresh = await api.getProject(currentProject.value.id)
     currentProject.value = fresh
     syncActiveItem(fresh)
-    await runPreviewLayout()
+    if (fresh.items?.length > 0 || studioMode.value === 'cutline_only')
+      await runPreviewLayout()
   }
 
   async function runPreviewLayout(overrides = {}) {
@@ -423,6 +584,7 @@ export const useImpositionStore = defineStore('imposition', () => {
 
     const updated = await api.linkOrder(currentProject.value.id, orderId)
     currentProject.value = updated
+    await fetchProjects()
 
     return updated
   }
@@ -445,19 +607,28 @@ export const useImpositionStore = defineStore('imposition', () => {
       currentProject.value = res.project
       lastTaskRunId.value = res.task_run_id
 
-      // Theo dõi trạng thái project mỗi 2s tối đa 90s cho đến khi xuất xong/lỗi
+      // Theo dõi trạng thái nhẹ (`view=status` ~60B, chống chồng chéo request) mỗi 1.5s tối đa 120s
       let attempts = 0
+      let pollInFlight = false
       exportPollTimer = setInterval(async () => {
+        if (pollInFlight)
+          return
+
         attempts++
-        if (!currentProject.value?.id || attempts > 45) {
+        if (!currentProject.value?.id || attempts > 80) {
           stopExportPolling()
           exporting.value = false
+          onFinished?.({
+            status: 'timeout',
+            last_error: 'Quá thời gian chờ phản hồi xuất file (120s). Hãy kiểm tra tiến trình trên TaskCenter hoặc worker queue.',
+          })
           return
         }
+        pollInFlight = true
         try {
-          const fresh = await api.getProject(currentProject.value.id)
-          currentProject.value = fresh
-          if (fresh.status === 'exported' || fresh.status === 'failed') {
+          const fresh = await api.getProject(currentProject.value.id, { view: 'status' })
+          if (fresh?.status === 'exported' || fresh?.status === 'failed') {
+            currentProject.value = fresh
             stopExportPolling()
             exporting.value = false
             onFinished?.(fresh)
@@ -465,8 +636,10 @@ export const useImpositionStore = defineStore('imposition', () => {
         } catch {
           stopExportPolling()
           exporting.value = false
+        } finally {
+          pollInFlight = false
         }
-      }, 2000)
+      }, 1500)
 
       return res
     } catch (e) {
@@ -483,10 +656,13 @@ export const useImpositionStore = defineStore('imposition', () => {
     currentProject,
     activeItemId,
     selectedMaterial,
+    studioMode,
+    draftParams,
     previewUrls,
     loadingPresets,
     loadingProject,
     loadingLayout,
+    savingProject,
     analyzingItem,
     exporting,
     lastTaskRunId,
@@ -504,7 +680,11 @@ export const useImpositionStore = defineStore('imposition', () => {
     fetchPresets,
     fetchProjects,
     openProject,
+    startBlankDraft,
+    updateDraftParams,
     createNewProject,
+    saveCurrentProject,
+    discardUnsavedProject,
     deleteProjectById,
     saveProjectParams,
     uploadItemFile,

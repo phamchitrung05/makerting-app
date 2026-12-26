@@ -60,6 +60,8 @@ class AnalyzeImpositionItemRequest extends FormRequest
             'bezier_error_mm'     => ['nullable', 'numeric', 'min:0.03', 'max:2'],
             'min_island_area_mm2' => ['nullable', 'numeric', 'min:0', 'max:25'],
             'min_neck_mm'         => ['nullable', 'numeric', 'min:0', 'max:10'],
+            'auto_preview'        => ['nullable', 'boolean'],
+            'material'            => ['nullable', 'string', 'max:32'],
         ];
     }
 }

@@ -19,10 +19,11 @@ const props = defineProps({
   activeItem: { type: Object, default: null },
   activeArtworkUrl: { type: String, default: null },
   layout: { type: Object, default: null },
+  studioMode: { type: String, default: 'artwork' },
   loading: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['selectItem'])
+const emit = defineEmits(['selectItem', 'switchMode'])
 
 const stageRef = useTemplateRef('stageEl')
 
@@ -160,8 +161,11 @@ function focusItemPoint(issue) {
   focusSheetPoint(sheetX, sheetY, 2.8)
 }
 
-const placements = computed(() => props.layout?.placements ?? [])
-const itemsPerSheet = computed(() => Number(props.layout?.items_per_sheet) || placements.value.length || 0)
+const showPlacements = computed(() =>
+  props.studioMode === 'cutline_only' || Boolean(props.activeItem),
+)
+const placements = computed(() => (showPlacements.value ? (props.layout?.placements ?? []) : []))
+const itemsPerSheet = computed(() => (showPlacements.value ? (Number(props.layout?.items_per_sheet) || placements.value.length || 0) : 0))
 
 const bonMarks = computed(() => {
   const marks = props.preset?.marks_json
@@ -593,7 +597,7 @@ defineExpose({ fitToContainer, focusItemPoint })
             <!-- 1 mẫu ảnh duy nhất tái sử dụng qua <use> giúp zoom 400% vẫn mượt -->
             <g id="imp-artwork-symbol">
               <image
-                v-if="activeArtworkUrl"
+                v-if="studioMode !== 'cutline_only' && activeArtworkUrl"
                 :href="activeArtworkUrl"
                 :x="fittedArtX"
                 :y="fittedArtY"
@@ -601,7 +605,7 @@ defineExpose({ fitToContainer, focusItemPoint })
                 :height="fittedArtH"
                 preserveAspectRatio="none"
               />
-              <template v-else>
+              <template v-else-if="studioMode === 'cutline_only'">
                 <circle
                   v-if="shape === 'circle'"
                   :cx="effectiveW / 2"
@@ -632,7 +636,7 @@ defineExpose({ fitToContainer, focusItemPoint })
             <!-- 1 đường bế duy nhất tái sử dụng qua <use> -->
             <g id="imp-cut-symbol">
               <path
-                v-if="activeItem?.contour_svg_path"
+                v-if="studioMode !== 'cutline_only' && activeItem?.contour_svg_path"
                 :d="activeItem.contour_svg_path"
                 :transform="contourTransform"
                 fill="none"
@@ -862,6 +866,35 @@ defineExpose({ fitToContainer, focusItemPoint })
         </svg>
       </div>
 
+      <!-- Gợi ý nhẹ giữa tờ giấy trắng khi đang ở chế độ Bình ảnh và chưa tải ảnh mẫu -->
+      <div
+        v-if="!showPlacements && !loading"
+        class="blank-sheet-hint rounded-lg px-4 py-3 elevation-1 text-center"
+      >
+        <VIcon
+          icon="tabler-photo-plus"
+          size="26"
+          color="primary"
+          class="mb-1"
+        />
+        <div class="text-body-2 font-weight-medium">
+          Trang phôi trắng sẵn sàng ({{ sheetW }} × {{ sheetH }} mm)
+        </div>
+        <div class="text-caption text-medium-emphasis mt-1">
+          Tải ảnh ở cột trái để bình file in, hoặc chuyển sang bình khuôn không cần ảnh:
+        </div>
+        <VBtn
+          size="x-small"
+          variant="tonal"
+          color="primary"
+          prepend-icon="tabler-cut"
+          class="mt-2"
+          @click="emit('switchMode', 'cutline_only')"
+        >
+          Chỉ bình đường bế
+        </VBtn>
+      </div>
+
       <!-- Loading overlay nhẹ -->
       <div
         v-if="loading"
@@ -1047,6 +1080,17 @@ defineExpose({ fitToContainer, focusItemPoint })
   transform: translateX(-50%);
   z-index: 8;
   background: rgb(var(--v-theme-surface));
+}
+
+.blank-sheet-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  max-width: 310px;
+  background: rgba(var(--v-theme-surface), 0.94);
+  border: 1px dashed rgba(var(--v-theme-primary), 0.35);
 }
 
 .artboard-footer {

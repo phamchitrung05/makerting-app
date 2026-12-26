@@ -87,6 +87,7 @@ class ImpositionDraftQuoteService
                 'gap_x_mm'          => $gapMm ?? ($preset?->default_gap_mm ?? 2.0),
                 'gap_y_mm'          => $gapMm ?? ($preset?->default_gap_mm ?? 2.0),
                 'multi_item_policy' => (string) ($params['multi_item_policy'] ?? 'separate_sheets'),
+                'is_saved'          => true,
             ], $userId);
         } else {
             $patch = [

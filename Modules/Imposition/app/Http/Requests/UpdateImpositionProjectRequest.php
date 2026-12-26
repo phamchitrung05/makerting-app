@@ -49,6 +49,9 @@ class UpdateImpositionProjectRequest extends FormRequest
             'gap_y_mm'          => ['sometimes', 'numeric', 'min:0', 'max:50'],
             'layout_mode'       => ['sometimes', 'string', Rule::in(['auto', 'grid_0', 'grid_90', 'guillotine_2block', 'circle_grid', 'honeycomb_h', 'honeycomb_v', 'honeycomb_var_h', 'honeycomb_var_v', 'freeform_pair_180'])],
             'multi_item_policy' => ['sometimes', 'string', Rule::in(['separate_sheets', 'combined_sheets'])],
+            'auto_preview'      => ['sometimes', 'boolean'],
+            'material'          => ['sometimes', 'nullable', 'string', 'max:32'],
+            'is_saved'          => ['sometimes', 'boolean'],
         ];
     }
 }

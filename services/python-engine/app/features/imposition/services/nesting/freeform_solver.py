@@ -9,6 +9,7 @@ xoay 1 con `180°` lồng vào khoảng khuyết của con kia bằng kiểm tra
 
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 
 import numpy as np
@@ -87,20 +88,16 @@ def _polygons_overlap(poly_a: list[list[int]], poly_b: list[list[int]], dx_mm: f
     return any(abs(pyclipper.Area(path)) > (0.01 * CLIPPER_SCALE * CLIPPER_SCALE) for path in inter)
 
 
-def _find_tightest_pair_180(
-    poly_0: np.ndarray,
+@lru_cache(maxsize=256)
+def _find_tightest_pair_180_cached(
+    poly_key: tuple[tuple[float, float], ...],
     gap_x: float,
     gap_y: float,
 ) -> tuple[float, float, float, float]:
-    """
-    Tìm vị trí `(dx, dy)` lồng sát nhất của bản xoay `180°` so với bản `0°` mà vẫn giữ
-    tối thiểu khoảng hở `gap`, sao cho diện tích hộp bao cặp `(pair_w, pair_h)` nhỏ nhất.
-    Trả về `(dx, dy, pair_w, pair_h)`.
-    """
+    poly_0 = np.asarray(poly_key, dtype=np.float64)
     w0, h0 = _bbox_size(poly_0)
     poly_180 = _rotate_polygon(poly_0, 180.0)
 
-    # Dùng nửa khe hở đệm cho mỗi đa giác để bảo đảm khoảng cách tối thiểu >= gap
     half_gap = max(gap_x, gap_y) * 0.5
     inflated_0 = _inflate_polygon(poly_0, half_gap)
     inflated_180 = _inflate_polygon(poly_180, half_gap)
@@ -108,11 +105,10 @@ def _find_tightest_pair_180(
     best_area = (2.0 * w0 + gap_x) * h0
     best_cfg = (w0 + gap_x, 0.0, 2.0 * w0 + gap_x, h0)
 
-    # 1) Thử trượt lồng theo trục X (với 3 độ lệch Y: 0, +0.15h, -0.15h)
     for y_shift in (0.0, h0 * 0.12, -h0 * 0.12):
         lo, hi = 0.0, w0 + gap_x
         if not _polygons_overlap(inflated_0, inflated_180, hi, y_shift):
-            for _ in range(12):
+            for _ in range(11):
                 mid = (lo + hi) * 0.5
                 if _polygons_overlap(inflated_0, inflated_180, mid, y_shift):
                     lo = mid
@@ -128,11 +124,10 @@ def _find_tightest_pair_180(
                 best_area = pw * ph
                 best_cfg = (dx - min_x, y_shift - min_y, pw, ph)
 
-    # 2) Thử trượt lồng theo trục Y (với 3 độ lệch X)
     for x_shift in (0.0, w0 * 0.12, -w0 * 0.12):
         lo, hi = 0.0, h0 + gap_y
         if not _polygons_overlap(inflated_0, inflated_180, x_shift, hi):
-            for _ in range(12):
+            for _ in range(11):
                 mid = (lo + hi) * 0.5
                 if _polygons_overlap(inflated_0, inflated_180, x_shift, mid):
                     lo = mid
@@ -149,6 +144,19 @@ def _find_tightest_pair_180(
                 best_cfg = (x_shift - min_x, dy - min_y, pw, ph)
 
     return best_cfg
+
+
+def _find_tightest_pair_180(
+    poly_0: np.ndarray,
+    gap_x: float,
+    gap_y: float,
+) -> tuple[float, float, float, float]:
+    """
+    Tìm vị trí `(dx, dy)` lồng sát nhất của bản xoay `180°` so với bản `0°` mà vẫn giữ
+    tối thiểu khoảng hở `gap` (có cache theo biên dạng để tái sử dụng tức thì giữa `outer` & `inner_boxes`).
+    """
+    poly_key = tuple((round(float(x), 3), round(float(y), 3)) for x, y in poly_0)
+    return _find_tightest_pair_180_cached(poly_key, round(gap_x, 4), round(gap_y, 4))
 
 
 def _stagger_pitch_freeform(
@@ -210,6 +218,42 @@ def _stagger_pitch_freeform(
     return min(ss, hi + 0.02)
 
 
+@lru_cache(maxsize=512)
+def _inflated_pair_cached(
+    poly_key: tuple[tuple[float, float], ...],
+    half_gap: float,
+    flip_odd_180: bool,
+) -> tuple[list[list[int]], list[list[int]]]:
+    poly_base = np.asarray(poly_key, dtype=np.float64)
+    inf_even = _inflate_polygon(poly_base, half_gap, join_round=True)
+    inf_odd = (
+        _inflate_polygon(_rotate_polygon(poly_base, 180.0), half_gap, join_round=True)
+        if flip_odd_180
+        else inf_even
+    )
+    return inf_even, inf_odd
+
+
+@lru_cache(maxsize=1024)
+def _stagger_pitch_cached(
+    poly_key: tuple[tuple[float, float], ...],
+    half_gap: float,
+    pp_centi: int,
+    ss_centi: int,
+    vertical_stagger: bool,
+    flip_odd_180: bool,
+) -> float | None:
+    inf_even, inf_odd = _inflated_pair_cached(poly_key, half_gap, flip_odd_180)
+    return _stagger_pitch_freeform(
+        inf_even,
+        inf_odd,
+        pp_centi * 0.01,
+        ss_centi * 0.01,
+        vertical_stagger=vertical_stagger,
+        flip_odd_180=flip_odd_180,
+    )
+
+
 def _solve_freeform_staggered(
     safe: SafeBox,
     poly_base: np.ndarray,
@@ -240,30 +284,22 @@ def _solve_freeform_staggered(
     if max_k <= 0:
         return []
 
-    half_gap = max(gap_x, gap_y) * 0.5
-    inf_even = _inflate_polygon(poly_base, half_gap, join_round=True)
-    inf_odd = (
-        _inflate_polygon(_rotate_polygon(poly_base, 180.0), half_gap, join_round=True)
-        if flip_odd_180
-        else inf_even
-    )
+    half_gap = round(max(gap_x, gap_y) * 0.5, 4)
+    poly_key = tuple((round(float(x), 3), round(float(y), 3)) for x, y in poly_base)
+    ss_centi = int(round(ss * 100.0))
 
     best_count = 0
     best_cfg: tuple[int, int, int, float, float] | None = None
-    pitch_cache: dict[int, float | None] = {}
 
     def _get_ps(pp_val: float) -> float | None:
-        key = int(round(pp_val * 100.0))
-        if key not in pitch_cache:
-            pitch_cache[key] = _stagger_pitch_freeform(
-                inf_even,
-                inf_odd,
-                pp_val,
-                ss,
-                vertical_stagger=vertical_stagger,
-                flip_odd_180=flip_odd_180,
-            )
-        return pitch_cache[key]
+        return _stagger_pitch_cached(
+            poly_key,
+            half_gap,
+            int(round(pp_val * 100.0)),
+            ss_centi,
+            vertical_stagger,
+            flip_odd_180,
+        )
 
     even_options = [max_k, max_k - 1] if max_k > 1 else [1]
     for k_even in even_options:

@@ -8,9 +8,20 @@
 
 from __future__ import annotations
 
+import os
+
+# Khóa số luồng OpenMP/BLAS/OpenCV về 1 trên mỗi worker Uvicorn để tránh tranh chấp CPU trên VPS 1–2 vCPU
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
 from contextlib import asynccontextmanager
 
+import cv2
 from fastapi import FastAPI
+
+cv2.setNumThreads(1)
 
 from app import __version__
 from app.core.config import get_settings

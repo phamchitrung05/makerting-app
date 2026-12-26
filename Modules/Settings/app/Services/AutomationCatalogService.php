@@ -34,6 +34,7 @@ class AutomationCatalogService
         'SocialPublisher' => 'Social Publisher',
         'ContentPlanner'=> 'Content Planner',
         'Blog'          => 'Blog & SEO Content',
+        'Imposition'    => 'Bình File In Ấn (Imposition)',
     ];
 
     /**

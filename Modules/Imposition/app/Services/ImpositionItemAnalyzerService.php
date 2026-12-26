@@ -95,9 +95,13 @@ class ImpositionItemAnalyzerService
             || $bgTolerance !== (int) $existingItem->bg_tolerance
             || $removeInnerHoles !== (bool) $existingItem->remove_inner_holes;
 
-        // Mặc định TẮT sinh 2 PNG duyệt khi thao tác trên Studio để giữ tốc độ cache mask < 30ms;
-        // AI Agent (`ImpositionDraftQuoteService`) truyền `generate_proofs=true`, còn Studio sinh on-demand khi bấm tải PNG.
+        // Mặc định TẮT sinh ảnh tràn lề (`generate_bleed=false`) & 2 PNG duyệt (`generate_proofs=false`) khi thao tác trên Studio
+        // để giữ tốc độ cache mask < 80ms; ảnh tràn lề được sinh tự động đúng 1 lần lúc Xuất PDF (hoặc on-demand khi xem preview bleed).
+        $generateBleed = array_key_exists('generate_bleed', $params) ? (bool) $params['generate_bleed'] : false;
         $generateProofs = array_key_exists('generate_proofs', $params) ? (bool) $params['generate_proofs'] : false;
+        $maxWorkingDpi = isset($params['max_working_dpi']) && is_numeric($params['max_working_dpi'])
+            ? (float) $params['max_working_dpi']
+            : (float) config('imposition.engine.max_working_dpi', 450);
 
         $explicitHeightMm = isset($params['height_mm']) && is_numeric($params['height_mm'])
             ? (float) $params['height_mm']
@@ -116,6 +120,8 @@ class ImpositionItemAnalyzerService
             'output_studio_preview_path' => "{$dirRel}/{$baseStem}_proc_{$stamp}_preview.webp",
             'output_mask_path'           => "{$dirRel}/{$baseStem}_mask_{$stamp}.png",
             'output_bleed_path'          => $bleedMm > 0.01 ? "{$dirRel}/{$baseStem}_bleed_{$stamp}.png" : null,
+            'generate_bleed'             => $generateBleed,
+            'max_working_dpi'            => max(0.0, $maxWorkingDpi),
             'output_client_preview_path' => $generateProofs ? "{$dirRel}/{$baseStem}_client_{$stamp}.png" : null,
             'output_tech_proof_path'     => $generateProofs ? "{$dirRel}/{$baseStem}_tech_{$stamp}.png" : null,
             'generate_proofs'            => $generateProofs,

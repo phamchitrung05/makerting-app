@@ -45,6 +45,19 @@ class ImpositionProjectResource extends JsonResource
         $hasPdf = ! empty($this->export_pdf_path);
         $hasPlt = ! empty($this->export_plt_path);
         $hasSvg = ! empty($this->export_svg_path);
+        $rawItemExports = is_array($layoutJson['item_exports'] ?? null) ? $layoutJson['item_exports'] : [];
+        $itemPdfs = array_values(array_map(static function (array $row) use ($downloadBase): array {
+            $itemId = isset($row['item_id']) && is_numeric($row['item_id']) ? (int) $row['item_id'] : null;
+
+            return [
+                'item_id'      => $itemId,
+                'label'        => (string) ($row['label'] ?? 'Mẫu'),
+                'copies'       => max(1, (int) ($row['copies'] ?? 1)),
+                'filename'     => (string) ($row['filename'] ?? 'export.pdf'),
+                'size_bytes'   => (int) ($row['size_bytes'] ?? 0),
+                'download_url' => $itemId !== null ? "{$downloadBase}/pdf?item_id={$itemId}" : "{$downloadBase}/pdf",
+            ];
+        }, array_filter($rawItemExports, static fn ($r): bool => is_array($r) && ! empty($r['pdf_path']))));
 
         return [
             'id'                => (int) $this->id,
@@ -65,6 +78,8 @@ class ImpositionProjectResource extends JsonResource
             'multi_item_policy' => (string) $this->multi_item_policy,
             'status'            => $this->status?->value ?? 'draft',
             'status_label'      => $this->status?->label() ?? '',
+            'is_saved'          => (bool) $this->is_saved,
+            'saved_at'          => $this->saved_at?->toIso8601String(),
             'last_error'        => $this->last_error,
             'items_count'       => $this->items_count !== null
                 ? (int) $this->items_count
@@ -73,12 +88,13 @@ class ImpositionProjectResource extends JsonResource
             'last_layout'       => $layoutJson['last_layout'] ?? null,
             'last_pricing'      => $layoutJson['last_pricing'] ?? null,
             'exports'           => [
-                'has_pdf' => $hasPdf,
-                'has_plt' => $hasPlt,
-                'has_svg' => $hasSvg,
-                'pdf_url' => $hasPdf ? "{$downloadBase}/pdf" : null,
-                'plt_url' => $hasPlt ? "{$downloadBase}/plt" : null,
-                'svg_url' => $hasSvg ? "{$downloadBase}/svg" : null,
+                'has_pdf'   => $hasPdf || $itemPdfs !== [],
+                'has_plt'   => $hasPlt,
+                'has_svg'   => $hasSvg,
+                'pdf_url'   => $hasPdf ? "{$downloadBase}/pdf" : null,
+                'plt_url'   => $hasPlt ? "{$downloadBase}/plt" : null,
+                'svg_url'   => $hasSvg ? "{$downloadBase}/svg" : null,
+                'item_pdfs' => $itemPdfs,
             ],
             'created_by'        => $this->created_by !== null ? (int) $this->created_by : null,
             'created_at'        => $this->created_at?->toIso8601String(),

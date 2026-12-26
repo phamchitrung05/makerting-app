@@ -26,7 +26,9 @@ from app.features.imposition.schemas.export import ExportSheetItemSpec
 from app.features.imposition.schemas.layout import PlacementOut
 from app.core.security import resolve_safe_path
 from app.features.imposition.services.export.ai_private_builder import (
+    format_ai_print_layer_name,
     get_srgb_icc_bytes,
+    has_ai24_private_stream,
     patch_ai24_private_layers,
 )
 from app.features.imposition.services.export.plt_svg_builder import _fallback_rect_subpaths, transform_local_point_mm
@@ -355,6 +357,45 @@ def _inject_oc_block(stream_text: str, mc_tag: str, inner_ops: str) -> str:
     return stream_text + f"\n/OC /{mc_tag} BDC\n{inner_ops}\nEMC\n"
 
 
+def _inject_oc_block_raw(stream_text: str, mc_tag: str, replacement_block: str) -> str:
+    pattern = re.compile(rf"(/OC\s+/{re.escape(mc_tag)}\s+BDC)(.*?)(EMC)", re.S)
+    if pattern.search(stream_text):
+        return pattern.sub(lambda _m: replacement_block, stream_text, count=1)
+    return stream_text + "\n" + replacement_block + "\n"
+
+
+def _register_extra_print_ocg(
+    pdf: pikepdf.Pdf,
+    page: pikepdf.Page,
+    layer_name: str,
+    mc_tag: str,
+) -> None:
+    """Đăng ký thêm 1 PDF OCG Layer (tắt mắt mặc định) cho mẫu in thứ 2..N trên cùng 1 Artboard phôi bon."""
+    ocg = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name("/OCG"), Name=layer_name))
+    resources = page.get("/Resources")
+    if resources is None:
+        resources = pikepdf.Dictionary()
+        page["/Resources"] = resources
+    props = resources.get("/Properties")
+    if props is None:
+        props = pikepdf.Dictionary()
+        resources["/Properties"] = props
+    props[f"/{mc_tag}"] = ocg
+
+    oc_props = pdf.Root.get("/OCProperties")
+    if oc_props is not None:
+        if "/OCGs" in oc_props:
+            oc_props["/OCGs"].append(ocg)
+        d_cfg = oc_props.get("/D")
+        if d_cfg is not None:
+            if "/OFF" in d_cfg:
+                d_cfg["/OFF"].append(ocg)
+            else:
+                d_cfg["/OFF"] = pikepdf.Array([ocg])
+            if "/Order" in d_cfg:
+                d_cfg["/Order"].append(ocg)
+
+
 def build_production_pdf(
     sheets: list[ExportSheetItemSpec],
     sheet_width_mm: float,
@@ -365,7 +406,13 @@ def build_production_pdf(
     output_path: Path,
 ) -> tuple[int, int, int]:
     """
-    Xuất PDF sản xuất đa Layer (mỗi mẫu 1 trang, tái sử dụng phôi bon chuẩn & Form XObject).
+    Xuất PDF sản xuất đa Layer (tái sử dụng phôi bon chuẩn & Form XObject 300 DPI).
+    - Khi có phôi Illustrator AI24 gốc (`bon-clean.pdf` / `bon-330x420-malibu.pdf`):
+      giữ đúng **1 trang Artboard** (`len(pdf.pages) == 1 == len(ArtboardArray)`) để Adobe Illustrator
+      luôn nạp nguyên vẹn `/PieceInfo /Illustrator` (không bị rơi về chế độ nhập PDF phẳng gộp vào 1 Layer 1!),
+      đồng thời tách mỗi mẫu cùng kích thước thành **1 Print Layer riêng** (cả trong PDF OCG lẫn AI24 native)
+      dùng chung `Cut Layer` và giữ nguyên 100% `Mark / Assist / Extra / Crease Layer`.
+    - Khi không có phôi AI24 gốc (PDF trắng tự dựng): tách mỗi mẫu thành 1 trang PDF riêng.
     Trả về `(size_bytes, total_cut_paths, form_xobject_count)`.
     """
     if template_pdf_path is not None:
@@ -379,8 +426,14 @@ def build_production_pdf(
         pdf = _create_blank_ocg_pdf(sheet_width_mm, sheet_height_mm, marks)
 
     try:
-        # Nhân bản trang phôi bon cho các mẫu bổ sung (mẫu 2, 3...)
-        if len(sheets) > 1:
+        use_ai24_single_artboard = (
+            template_pdf_path is not None
+            and len(sheets) >= 1
+            and has_ai24_private_stream(pdf)
+        )
+
+        # Chỉ nhân bản nhiều trang PDF khi KHÔNG phải phôi Illustrator AI24 1 Artboard
+        if len(sheets) > 1 and not use_ai24_single_artboard:
             template_copy_src = pikepdf.open(str(template_pdf_path)) if template_pdf_path else _create_blank_ocg_pdf(
                 sheet_width_mm, sheet_height_mm, marks
             )
@@ -398,8 +451,8 @@ def build_production_pdf(
         form_cache: dict[tuple[str, float, float], pikepdf.Stream] = {}
         total_cut_paths = 0
 
-        for page_idx, sheet in enumerate(sheets):
-            page = pdf.pages[page_idx]
+        if use_ai24_single_artboard:
+            page = pdf.pages[0]
             resources = page.get("/Resources")
             if resources is None:
                 resources = pikepdf.Dictionary()
@@ -408,7 +461,6 @@ def build_production_pdf(
             print_tag = _find_mc_tag_by_layer_name(page, {"layer 1", "print layer"}, "MC0")
             cut_tag = _find_mc_tag_by_layer_name(page, {"cut layer"}, "MC2")
 
-            # Đọc content stream hiện tại của trang phôi bon (giữ nguyên Mark/Assist/Extra Layer)
             contents = page.get("/Contents")
             if contents is None:
                 stream_text = ""
@@ -417,34 +469,47 @@ def build_production_pdf(
             else:
                 stream_text = bytes(contents.read_bytes()).decode("latin1", errors="replace")
 
-            # 1. Nhúng Form XObject cho ảnh tem & ghi vào Layer 1 (Print)
-            print_ops = ""
-            if sheet.image_path and sheet.image_path.strip():
-                img_abs = resolve_safe_path(sheet.image_path, must_exist=True)
-                draw_w = round(sheet.artwork_width_mm + 2.0 * sheet.bleed_pad_mm, 4)
-                draw_h = round(sheet.artwork_height_mm + 2.0 * sheet.bleed_pad_mm, 4)
-                cache_key = (str(img_abs), draw_w, draw_h)
+            xobjects = resources.get("/XObject")
+            if xobjects is None:
+                xobjects = pikepdf.Dictionary()
+                resources["/XObject"] = xobjects
 
-                if cache_key not in form_cache:
-                    form_cache[cache_key] = _create_image_form_xobject(pdf, img_abs, draw_w, draw_h)
+            is_multi = len(sheets) > 1
+            print_blocks: list[str] = []
 
-                xobjects = resources.get("/XObject")
-                if xobjects is None:
-                    xobjects = pikepdf.Dictionary()
-                    resources["/XObject"] = xobjects
+            for idx, sheet in enumerate(sheets):
+                layer_tag = print_tag if idx == 0 else f"MCPrint{idx + 1}"
+                if is_multi:
+                    layer_name = format_ai_print_layer_name(sheet.label, idx + 1)
+                    if idx == 0:
+                        props = resources.get("/Properties")
+                        if props is not None and f"/{print_tag}" in props:
+                            props[f"/{print_tag}"]["/Name"] = layer_name
+                    else:
+                        _register_extra_print_ocg(pdf, page, layer_name, layer_tag)
 
-                form_name = f"FmItem{page_idx}"
-                xobjects[f"/{form_name}"] = form_cache[cache_key]
+                print_ops = ""
+                if sheet.image_path and sheet.image_path.strip():
+                    img_abs = resolve_safe_path(sheet.image_path, must_exist=True)
+                    draw_w = round(sheet.artwork_width_mm + 2.0 * sheet.bleed_pad_mm, 4)
+                    draw_h = round(sheet.artwork_height_mm + 2.0 * sheet.bleed_pad_mm, 4)
+                    cache_key = (str(img_abs), draw_w, draw_h)
 
-                print_ops = _build_print_layer_ops(
-                    sheet.placements,
-                    form_name,
-                    draw_w,
-                    draw_h,
-                    sheet_height_mm,
-                )
+                    if cache_key not in form_cache:
+                        form_cache[cache_key] = _create_image_form_xobject(pdf, img_abs, draw_w, draw_h)
 
-            # 2. Vẽ đường bế Cubic Bezier vào Cut Layer (OFF mặc định)
+                    form_name = f"FmItem{idx}"
+                    xobjects[f"/{form_name}"] = form_cache[cache_key]
+                    print_ops = _build_print_layer_ops(
+                        sheet.placements,
+                        form_name,
+                        draw_w,
+                        draw_h,
+                        sheet_height_mm,
+                    )
+
+                print_blocks.append(f"/OC /{layer_tag} BDC\n{print_ops}\nEMC")
+
             if spot_cs is not None:
                 cs_dict = resources.get("/ColorSpace")
                 if cs_dict is None:
@@ -452,23 +517,77 @@ def build_production_pdf(
                     resources["/ColorSpace"] = cs_dict
                 cs_dict["/CSCut"] = spot_cs
 
-            cut_ops, page_cuts = _build_cut_layer_ops(sheet, sheet_height_mm, cut_layer_config, spot_cs is not None)
-            total_cut_paths += page_cuts
+            cut_ops, page_cuts = _build_cut_layer_ops(sheets[0], sheet_height_mm, cut_layer_config, spot_cs is not None)
+            total_cut_paths = page_cuts
 
-            if print_ops:
-                stream_text = _inject_oc_block(stream_text, print_tag, print_ops)
+            stream_text = _inject_oc_block_raw(stream_text, print_tag, "\n".join(print_blocks))
             stream_text = _inject_oc_block(stream_text, cut_tag, cut_ops)
-
             page["/Contents"] = pdf.make_stream(stream_text.encode("latin1"))
 
-        # Vá trực tiếp luồng AI24 của phôi Illustrator gốc (hỗ trợ cả 1 mẫu lẫn nhiều mẫu cùng kích thước:
-        # tách mỗi mẫu thành 1 Print Layer riêng biệt + chung Cut Layer + giữ nguyên toàn bộ layer bon gốc).
-        # Nếu phôi không có luồng AI24 (vd PDF tự dựng): gỡ `/PieceInfo` để Illustrator đọc PDF chuẩn kèm ICC sRGB.
-        ai24_patched = False
-        if template_pdf_path is not None and len(sheets) >= 1:
             ai24_patched = patch_ai24_private_layers(pdf, sheets, cut_layer_config)
+            if not ai24_patched:
+                strip_illustrator_private_data(pdf)
+        else:
+            for page_idx, sheet in enumerate(sheets):
+                page = pdf.pages[page_idx]
+                resources = page.get("/Resources")
+                if resources is None:
+                    resources = pikepdf.Dictionary()
+                    page["/Resources"] = resources
 
-        if not ai24_patched:
+                print_tag = _find_mc_tag_by_layer_name(page, {"layer 1", "print layer"}, "MC0")
+                cut_tag = _find_mc_tag_by_layer_name(page, {"cut layer"}, "MC2")
+
+                contents = page.get("/Contents")
+                if contents is None:
+                    stream_text = ""
+                elif isinstance(contents, pikepdf.Array):
+                    stream_text = b"\n".join(bytes(s.read_bytes()) for s in contents).decode("latin1", errors="replace")
+                else:
+                    stream_text = bytes(contents.read_bytes()).decode("latin1", errors="replace")
+
+                print_ops = ""
+                if sheet.image_path and sheet.image_path.strip():
+                    img_abs = resolve_safe_path(sheet.image_path, must_exist=True)
+                    draw_w = round(sheet.artwork_width_mm + 2.0 * sheet.bleed_pad_mm, 4)
+                    draw_h = round(sheet.artwork_height_mm + 2.0 * sheet.bleed_pad_mm, 4)
+                    cache_key = (str(img_abs), draw_w, draw_h)
+
+                    if cache_key not in form_cache:
+                        form_cache[cache_key] = _create_image_form_xobject(pdf, img_abs, draw_w, draw_h)
+
+                    xobjects = resources.get("/XObject")
+                    if xobjects is None:
+                        xobjects = pikepdf.Dictionary()
+                        resources["/XObject"] = xobjects
+
+                    form_name = f"FmItem{page_idx}"
+                    xobjects[f"/{form_name}"] = form_cache[cache_key]
+
+                    print_ops = _build_print_layer_ops(
+                        sheet.placements,
+                        form_name,
+                        draw_w,
+                        draw_h,
+                        sheet_height_mm,
+                    )
+
+                if spot_cs is not None:
+                    cs_dict = resources.get("/ColorSpace")
+                    if cs_dict is None:
+                        cs_dict = pikepdf.Dictionary()
+                        resources["/ColorSpace"] = cs_dict
+                    cs_dict["/CSCut"] = spot_cs
+
+                cut_ops, page_cuts = _build_cut_layer_ops(sheet, sheet_height_mm, cut_layer_config, spot_cs is not None)
+                total_cut_paths += page_cuts
+
+                if print_ops:
+                    stream_text = _inject_oc_block(stream_text, print_tag, print_ops)
+                stream_text = _inject_oc_block(stream_text, cut_tag, cut_ops)
+
+                page["/Contents"] = pdf.make_stream(stream_text.encode("latin1"))
+
             strip_illustrator_private_data(pdf)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)

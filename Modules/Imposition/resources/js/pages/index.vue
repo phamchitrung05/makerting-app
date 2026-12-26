@@ -40,6 +40,8 @@ const linkOrderOpen = shallowRef(false)
 const maskDialogOpen = shallowRef(false)
 const editingTitle = shallowRef(false)
 const titleDraft = shallowRef('')
+const downloadingFormat = shallowRef(null)
+const downloadingProof = shallowRef(null)
 
 const engineOnline = computed(() =>
   Boolean(store.engineHealth?.reachable || store.engineHealth?.ok || store.engineHealth?.status === 'ok'),
@@ -70,7 +72,14 @@ const activeMaskUrl = computed(() => {
   return store.getItemPreviewUrl(item.id, 'mask')
 })
 
+function handlePageHide() {
+  if (store.currentProject && !store.currentProject.is_saved && !store.exporting)
+    store.discardUnsavedProject({ keepalive: true })
+}
+
 onMounted(async () => {
+  window.addEventListener('pagehide', handlePageHide)
+
   await Promise.all([
     store.fetchEngineHealth(),
     store.fetchPresets(true),
@@ -83,40 +92,67 @@ onMounted(async () => {
       await store.openProject(queryProjectId)
       return
     } catch {
-      // Fallback xuống dự án gần nhất hoặc tạo mới
+      // Fallback về trang trắng sạch
     }
   }
 
-  if (store.projects.length > 0) {
-    await store.openProject(store.projects[0].id)
-  } else if (store.presets.length > 0) {
-    await handleCreateProject()
-  }
+  // Mặc định mở trang giấy trắng sạch (không tự mở dự án cũ nặng và không tạo bản ghi nháp rác trong DB)
+  store.startBlankDraft('artwork')
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', handlePageHide)
+  if (store.currentProject && !store.currentProject.is_saved && !store.exporting)
+    store.discardUnsavedProject({ keepalive: true })
   store.stopExportPolling()
   store.clearPreviewCache()
 })
 
 async function handleCreateProject() {
+  // Nếu phiên đang mở chưa bấm Lưu -> dọn phiên tạm ngay trước khi mở trang trắng mới
+  await store.discardUnsavedProject()
+  store.startBlankDraft('artwork')
+  projectsDrawerOpen.value = false
+}
+
+async function handleSaveProject() {
+  if (!store.currentProject)
+    return
+
+  if (editingTitle.value)
+    editingTitle.value = false
+
+  const pendingTitle = titleDraft.value.trim()
   try {
-    await store.createNewProject({
-      title: `Phiên bình ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`,
-      shape: 'circle',
-      width_mm: 42,
-      height_mm: 42,
-      bleed_mm: 1.5,
-    })
-    projectsDrawerOpen.value = false
-    snackbar.success('Đã tạo phiên bình file mới.')
+    await store.saveCurrentProject(pendingTitle && pendingTitle !== store.currentProject.title ? pendingTitle : null)
+    snackbar.success('Đã lưu bài bình vào danh sách.')
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
   }
 }
 
+async function handleChangeStudioMode(mode) {
+  store.studioMode = mode
+  if (mode === 'cutline_only') {
+    try {
+      if (!store.currentProject) {
+        await store.createNewProject({
+          title: `Bình đường bế ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`,
+          ...store.draftParams,
+        }, { autoPreview: true })
+      } else if (!store.lastLayout?.items_per_sheet) {
+        await store.runPreviewLayout()
+      }
+    } catch (e) {
+      snackbar.error(firstErrorMessage(e))
+    }
+  }
+}
+
 async function handleSelectProject(projectId) {
   try {
+    if (store.currentProject?.id !== projectId)
+      await store.discardUnsavedProject()
     await store.openProject(projectId)
     projectsDrawerOpen.value = false
   } catch (e) {
@@ -132,8 +168,8 @@ async function handleDeleteProject(proj) {
   try {
     await store.deleteProjectById(proj.id)
     snackbar.success('Đã xóa phiên bình file.')
-    if (!store.currentProject && store.projects.length > 0)
-      await store.openProject(store.projects[0].id)
+    if (!store.currentProject)
+      store.startBlankDraft('artwork')
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
   }
@@ -161,16 +197,25 @@ async function commitTitle() {
 }
 
 async function handleUploadFiles(files) {
+  store.studioMode = 'artwork'
   if (!store.currentProject) {
-    await handleCreateProject()
+    const firstName = files[0]?.name?.replace(/\.[^.]+$/, '')?.slice(0, 60)
+    await store.createNewProject({
+      title: firstName ? `Bình ${firstName}` : `Phiên bình ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`,
+      ...store.draftParams,
+    }, { autoPreview: false })
   }
-  for (const file of files) {
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
+    const isLast = i === files.length - 1
     try {
       const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 60)
-      await store.uploadItemFile(file, { label: cleanName, quantity: 100 })
+      await store.uploadItemFile(file, { label: cleanName, quantity: 100, autoPreview: isLast })
       snackbar.success(`Đã phân tích mẫu "${cleanName}".`)
     } catch (e) {
       snackbar.error(`Lỗi phân tích "${file.name}": ${firstErrorMessage(e)}`)
+      if (isLast && store.items.length > 0)
+        await store.runPreviewLayout()
     }
   }
 }
@@ -239,19 +284,41 @@ function handleFocusIssue(issue) {
 }
 
 async function handleDownloadProof({ item, variant }) {
-  if (!store.currentProject || !item?.id)
+  if (!store.currentProject || !item?.id || downloadingProof.value)
     return
 
+  downloadingProof.value = variant
   try {
     await downloadItemProofPng(store.currentProject.id, item.id, variant, `${store.currentProject.code}-item${item.id}`)
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
+  } finally {
+    downloadingProof.value = null
   }
 }
 
 async function handleApplyParams(patch) {
+  store.updateDraftParams(patch)
+
+  // Chế độ Bình ảnh khi chưa có ảnh -> chỉ giữ thông số nháp trên trình duyệt, không tạo DB và không vẽ hình xanh!
+  if (!store.currentProject) {
+    if (store.studioMode !== 'cutline_only')
+      return
+
+    try {
+      await store.createNewProject({
+        title: `Bình đường bế ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`,
+        ...store.draftParams,
+      }, { autoPreview: true })
+    } catch (e) {
+      snackbar.error(firstErrorMessage(e))
+    }
+    return
+  }
+
+  const shouldPreview = store.items.length > 0 || store.studioMode === 'cutline_only'
   try {
-    await store.saveProjectParams(patch, true)
+    await store.saveProjectParams(patch, shouldPreview)
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
   }
@@ -280,7 +347,7 @@ async function handleTriggerExport() {
     await store.startExport(finishedProject => {
       if (finishedProject.status === 'exported')
         snackbar.success('Xuất trọn bộ PDF đa Layer + PLT + SVG thành công! Bạn có thể tải ngay.')
-      else if (finishedProject.status === 'failed')
+      else if (finishedProject.status === 'failed' || finishedProject.status === 'timeout')
         snackbar.error(finishedProject.last_error || 'Xuất file gặp lỗi.')
     })
     snackbar.info('Đã đưa yêu cầu xuất file vào hàng đợi TaskCenter...')
@@ -289,14 +356,24 @@ async function handleTriggerExport() {
   }
 }
 
-async function handleDownloadFile(format) {
-  if (!store.currentProject)
+async function handleDownloadFile(payload) {
+  if (!store.currentProject || downloadingFormat.value)
     return
 
+  const format = typeof payload === 'string' ? payload : payload?.format
+  const itemId = typeof payload === 'object' ? (payload?.itemId ?? null) : null
+  const filename = typeof payload === 'object' ? (payload?.filename ?? null) : null
+  if (!format)
+    return
+
+  const key = itemId ? `${format}:${itemId}` : format
+  downloadingFormat.value = key
   try {
-    await downloadExportFile(store.currentProject.id, format, store.currentProject.code)
+    await downloadExportFile(store.currentProject.id, format, store.currentProject.code, { itemId, filename })
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
+  } finally {
+    downloadingFormat.value = null
   }
 }
 
@@ -328,6 +405,23 @@ function goToPresetSettings() {
         >
           Phiên mới
         </VBtn>
+
+        <VTooltip :text="store.currentProject ? (store.currentProject.is_saved ? 'Lưu cập nhật bài bình' : 'Lưu bài bình này vào Danh sách để mở lại sau') : 'Tải ảnh mẫu hoặc chọn Bình đường bế để có thể lưu bài bình'">
+          <template #activator="{ props: tip }">
+            <VBtn
+              v-bind="tip"
+              :color="store.currentProject?.is_saved ? 'success' : 'success'"
+              :variant="store.currentProject && !store.currentProject.is_saved ? 'flat' : 'tonal'"
+              size="small"
+              prepend-icon="tabler-device-floppy"
+              :loading="store.savingProject"
+              :disabled="!store.currentProject"
+              @click="handleSaveProject"
+            >
+              {{ store.currentProject?.is_saved ? 'Đã lưu' : 'Lưu bài bình' }}
+            </VBtn>
+          </template>
+        </VTooltip>
 
         <VDivider
           vertical
@@ -365,7 +459,21 @@ function goToPresetSettings() {
           >
             {{ store.currentProject.code }}
           </VChip>
+          <VChip
+            size="x-small"
+            variant="tonal"
+            :color="store.currentProject.is_saved ? 'success' : 'warning'"
+            :prepend-icon="store.currentProject.is_saved ? 'tabler-check' : 'tabler-clock-edit'"
+          >
+            {{ store.currentProject.is_saved ? 'Đã lưu' : 'Chưa lưu' }}
+          </VChip>
         </template>
+        <span
+          v-else
+          class="text-body-2 text-medium-emphasis"
+        >
+          Trang mới chưa lưu · {{ store.studioMode === 'cutline_only' ? 'Chỉ bình đường bế' : 'Sẵn sàng bình ảnh' }}
+        </span>
       </div>
 
       <div class="d-flex align-center gap-2">
@@ -412,6 +520,7 @@ function goToPresetSettings() {
         :active-item-id="store.activeItemId"
         :items-per-sheet="itemsPerSheet"
         :analyzing="store.analyzingItem"
+        :downloading-proof="downloadingProof"
         :ai-bg-available="store.aiBgAvailable"
         :get-preview-url="store.getItemPreviewUrl"
         @select-item="store.activeItemId = $event"
@@ -434,21 +543,27 @@ function goToPresetSettings() {
         :active-item="store.activeItem"
         :active-artwork-url="activeArtworkUrl"
         :layout="store.lastLayout"
+        :studio-mode="store.studioMode"
         :loading="store.loadingLayout || store.loadingProject"
         @select-item="store.activeItemId = $event"
+        @switch-mode="handleChangeStudioMode"
       />
 
       <!-- Cột phải: Properties, Kết quả bình bài, Giá DC-A3 & Xuất file -->
       <ImpositionPropertiesPanel
         class="studio-col-right"
         :project="store.currentProject"
+        :draft-params="store.draftParams"
+        :studio-mode="store.studioMode"
         :presets="store.presets"
         :layout="store.lastLayout"
         :pricing="store.lastPricing"
         :selected-material="store.selectedMaterial"
         :loading-layout="store.loadingLayout"
         :exporting="store.exporting"
+        :downloading-format="downloadingFormat"
         :has-blocking-errors="store.hasBlockingCutlineErrors"
+        @change-studio-mode="handleChangeStudioMode"
         @apply-params="handleApplyParams"
         @change-material="handleChangeMaterial"
         @open-link-order="linkOrderOpen = true"

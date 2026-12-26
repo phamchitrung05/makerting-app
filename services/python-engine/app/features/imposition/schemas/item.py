@@ -41,6 +41,16 @@ class ItemAnalyzeRequest(BaseModel):
         default=None,
         description="Đường dẫn lưu ảnh PNG đã bù tràn lề Outward Bleed phục vụ in (nếu bleed_mm > 0).",
     )
+    generate_bleed: bool = Field(
+        default=True,
+        description="Tắt khi chỉnh thông số trên Studio để tính đường bế tức thì (< 80ms); ảnh tràn lề sẽ sinh tự động lúc Xuất PDF.",
+    )
+    max_working_dpi: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1200.0,
+        description="Giới hạn DPI làm việc thông minh cho ảnh quá lớn (0 = giữ nguyên pixel gốc; >0 = thu mượt về max(2400px, kích_thước_in * DPI)).",
+    )
     output_client_preview_path: str | None = Field(
         default=None,
         description="Đường dẫn lưu ảnh PNG duyệt khách (bản sạch không đường dao).",

@@ -4,7 +4,7 @@ namespace Modules\Imposition\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ModuleRegistrarContract;
-use Modules\Imposition\Console\CleanupImpositionTempFilesCommand;
+use Modules\Imposition\Console\Commands\CleanupImpositionTempFilesCommand;
 use Modules\Imposition\Register\RegisterAiStudio;
 use Modules\Imposition\Register\RegisterIdentity;
 use Modules\Imposition\Register\RegisterTaskCenter;
@@ -62,6 +62,8 @@ class ImpositionServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         parent::register();
+
+        $this->mergeConfigFrom(__DIR__ . '/../../config/setting.php', 'settings_schemas.imposition');
 
         $this->app->singleton(ImpositionEngineClient::class);
         $this->app->singleton(ImpositionStorageService::class);

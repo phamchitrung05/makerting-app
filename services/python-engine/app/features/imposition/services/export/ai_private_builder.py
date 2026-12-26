@@ -19,6 +19,7 @@ Giải quyết đồng thời 2 yêu cầu cốt lõi khi mở file PDF xuất r
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import io
 import math
 import re
@@ -63,6 +64,12 @@ _CMYK_PROFILE_CANDIDATES = (
 _CACHED_SRGB_BYTES: bytes | None = None
 _CACHED_CMYK_PATH: Path | None = None
 _CMYK_PATH_CHECKED = False
+
+# Cache LRU có giới hạn dung lượng (~36 MB) cho raster CMYK+Alpha 300 DPI để bấm xuất lại không phải convert ICC lại
+_CMYKA_CACHE: OrderedDict[tuple[str, int, int, int, int], tuple[int, int, bytes, int]] = OrderedDict()
+_CMYKA_CACHE_MAX_ITEMS = 6
+_CMYKA_CACHE_MAX_BYTES = 36 * 1024 * 1024
+_CMYKA_CACHE_BYTES = 0
 
 
 def get_srgb_icc_bytes() -> bytes:
@@ -143,15 +150,25 @@ def _prepare_ai_cmyka_raster(
     """
     Chuẩn bị 1 lần duy nhất dữ liệu raster CMYK + Alpha cho Adobe Illustrator (`XI`).
 
-    Giới hạn độ phân giải tối đa 300 DPI ở kích thước thật (không giảm nét in, nhưng tránh phình RAM)
+    Giới hạn độ phân giải tối đa 300 DPI ở kích thước thật (không giảm nét in, nhưng tránh phình RAM),
+    lưu cache LRU theo `(path, mtime_ns, size, max_w, max_h)` cho các lần xuất lại,
     và đóng gói đúng thứ tự Illustrator 31.0:
       `interleaved CMYK (W * H * 4 bytes)` + `alpha plane (W * H bytes, 255 = đục, 0 = trong suốt)`.
     """
+    global _CMYKA_CACHE_BYTES
+    max_w = max(16, int(round((draw_width_mm / 25.4) * AI_MAX_RASTER_DPI)))
+    max_h = max(16, int(round((draw_height_mm / 25.4) * AI_MAX_RASTER_DPI)))
+
+    st = image_path.stat()
+    cache_key = (str(image_path), st.st_mtime_ns, st.st_size, max_w, max_h)
+    cached = _CMYKA_CACHE.get(cache_key)
+    if cached is not None:
+        _CMYKA_CACHE.move_to_end(cache_key)
+        return cached
+
     with Image.open(image_path) as raw_img:
         source_icc = raw_img.info.get("icc_profile")
         rgba = raw_img.convert("RGBA")
-        max_w = max(16, int(round((draw_width_mm / 25.4) * AI_MAX_RASTER_DPI)))
-        max_h = max(16, int(round((draw_height_mm / 25.4) * AI_MAX_RASTER_DPI)))
         if rgba.width > max_w or rgba.height > max_h:
             scale = min(max_w / rgba.width, max_h / rgba.height)
             new_w = max(16, int(round(rgba.width * scale)))
@@ -163,12 +180,24 @@ def _prepare_ai_cmyka_raster(
         rgb_img = rgba.convert("RGB")
 
     cmyk_img = _convert_rgb_image_to_cmyk(rgb_img, source_icc_bytes=source_icc)
-    cmyk_bytes = cmyk_img.tobytes()
-    alpha_bytes = alpha_band.tobytes()
+    payload = cmyk_img.tobytes() + alpha_band.tobytes()
 
     # Illustrator 31.0 `%%BeginData` đếm W*H*4 + len("XI\r\n") = W*H*4 + 4
     begin_data_count = px_w * px_h * 4 + 4
-    return px_w, px_h, cmyk_bytes + alpha_bytes, begin_data_count
+    result = (px_w, px_h, payload, begin_data_count)
+
+    payload_len = len(payload)
+    if payload_len <= 16 * 1024 * 1024:
+        while _CMYKA_CACHE and (
+            len(_CMYKA_CACHE) >= _CMYKA_CACHE_MAX_ITEMS
+            or (_CMYKA_CACHE_BYTES + payload_len) > _CMYKA_CACHE_MAX_BYTES
+        ):
+            _, evicted = _CMYKA_CACHE.popitem(last=False)
+            _CMYKA_CACHE_BYTES = max(0, _CMYKA_CACHE_BYTES - len(evicted[2]))
+        _CMYKA_CACHE[cache_key] = result
+        _CMYKA_CACHE_BYTES += payload_len
+
+    return result
 
 
 def _build_ai_raster_matrix(
@@ -416,7 +445,22 @@ _AI_PRINT_LAYER_COLORS: tuple[tuple[int, int, int, int], ...] = (
 )
 
 
-def _format_ai_print_layer_name(label: str, index_1based: int) -> str:
+def has_ai24_private_stream(pdf: pikepdf.Pdf) -> bool:
+    """Kiểm tra nhanh PDF phôi có chứa luồng native Illustrator `%AI24_ZStandard_Data` hay không."""
+    if zstandard is None or len(pdf.pages) < 1:
+        return False
+    page_obj = pdf.pages[0].obj
+    piece_info = page_obj.get("/PieceInfo")
+    if not piece_info or "/Illustrator" not in piece_info:
+        return False
+    private = piece_info["/Illustrator"].get("/Private")
+    if not private or int(private.get("/NumBlock", 0)) < 1 or "/AIPDFPrivateData1" not in private:
+        return False
+    first_chunk = bytes(private["/AIPDFPrivateData1"].read_bytes())
+    return first_chunk.startswith(AI24_ZSTD_PREFIX)
+
+
+def format_ai_print_layer_name(label: str, index_1based: int) -> str:
     """Chuyển tên mẫu tiếng Việt sang ASCII sạch an toàn cho chuỗi PostScript `( ... ) Ln` của Illustrator."""
     cleaned = label.replace("đ", "d").replace("Đ", "D")
     normalized = unicodedata.normalize("NFKD", cleaned)
@@ -573,7 +617,7 @@ def patch_ai24_private_layers(
                     for idx, sh in enumerate(sheet_list):
                         visible = 1 if idx == 0 else 0
                         color_idx, cr, cg, cb = _AI_PRINT_LAYER_COLORS[idx % len(_AI_PRINT_LAYER_COLORS)]
-                        layer_name = _format_ai_print_layer_name(sh.label, idx + 1)
+                        layer_name = format_ai_print_layer_name(sh.label, idx + 1)
                         xml_uid = "Layer_1" if idx == 0 else f"Layer_Print_{idx + 1}"
                         layer_open = (
                             "%AI5_BeginLayer\r\n"
@@ -602,12 +646,12 @@ def patch_ai24_private_layers(
 
     _write_ai24_chunks(pdf, page, buf.getvalue())
 
-    # Gỡ thumbnail & XMP cũ; trên các trang 2..N gỡ bản sao /PieceInfo cũ để chỉ trang 1 giữ luồng AI24 chuẩn
+    # Gỡ thumbnail & XMP cũ nhưng GIỮ nguyên `/LastModified` để khớp `/PieceInfo /Illustrator /LastModified`
     if "/Metadata" in pdf.Root:
         del pdf.Root["/Metadata"]
     for p_idx, pg in enumerate(pdf.pages):
         pg_obj = pg.obj
-        for key in ("/Thumb", "/LastModified", "/Metadata"):
+        for key in ("/Thumb", "/Metadata"):
             if key in pg_obj:
                 del pg_obj[key]
         if p_idx > 0 and "/PieceInfo" in pg_obj:
