@@ -10,6 +10,7 @@ use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Enums\MessageType;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Jobs\RunShadowWorkflowJob;
 use Modules\OmniInbox\Models\InboxChannel;
@@ -136,6 +137,10 @@ class WorkflowDispatchBridge
         bool $hasPendingOwnerSummon = false,
     ): void {
         try {
+            if ($this->isStickerOnlyCustomerTurn($windowBundle, $hasPendingOwnerSummon)) {
+                return;
+            }
+
             $base = $this->buildBasePayload(
                 channel: $channel,
                 conversation: $conversation,
@@ -194,6 +199,16 @@ class WorkflowDispatchBridge
         $forceDraft = $forceDraftOnly
             || $conversation->ai_mode !== ConversationAiMode::AiAuto->value
             || ! $replyWindowOpen;
+
+        // Khách chỉ thả Sticker (không chữ, không ảnh/tệp thật) và không có lệnh chủ shop:
+        // bỏ qua êm để không đánh thức / đẩy phiên Workflow đang chờ sang nhánh `escalate` oan.
+        if (! $forceDraftOnly && $this->isStickerOnlyCustomerTurn($windowBundle, $hasPendingOwnerSummon)) {
+            return [
+                'status'      => 'skipped',
+                'reason'      => 'sticker_only_turn',
+                'workflow_id' => $workflowId,
+            ];
+        }
 
         $base = $this->buildBasePayload(
             channel: $channel,
@@ -456,7 +471,8 @@ class WorkflowDispatchBridge
     }
 
     /**
-     * CHỨC NĂNG: Kiểm tra cụm tin nhắn lượt hiện tại có kèm ảnh/tệp mẫu hay không (phục vụ `Entry Guard`).
+     * CHỨC NĂNG: Kiểm tra cụm tin nhắn lượt hiện tại có kèm ảnh/tệp mẫu thật hay không
+     * (loại trừ `sticker` để tránh khách chỉ thả icon bị hiểu nhầm là gửi ảnh thiết kế).
      *
      * @param  array<string, mixed>  $windowBundle
      */
@@ -465,8 +481,10 @@ class WorkflowDispatchBridge
         $messages = $this->collectWorkflowTurnMessages($windowBundle, $isOwnerSummon);
 
         foreach ($messages as $msg) {
-            if (is_array($msg->attachments_json ?? null) && $msg->attachments_json !== []) {
-                return true;
+            foreach ((array) ($msg->attachments_json ?? []) as $att) {
+                if ($this->isNonStickerAttachment($att, $msg)) {
+                    return true;
+                }
             }
         }
 
@@ -474,15 +492,59 @@ class WorkflowDispatchBridge
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra cụm tin mới nhất của khách có phải thuần Sticker
+     * (không văn bản, không ảnh/tệp thật) để bỏ qua êm không kích hoạt/resume Workflow.
+     *
+     * @param  array<string, mixed>  $windowBundle
+     */
+    public function isStickerOnlyCustomerTurn(array $windowBundle, bool $isOwnerSummon = false): bool
+    {
+        if ($isOwnerSummon) {
+            return false;
+        }
+
+        $messages = $this->collectWorkflowTurnMessages($windowBundle, false);
+        if ($messages->isEmpty()) {
+            return false;
+        }
+
+        $hasAnySticker = false;
+        foreach ($messages as $msg) {
+            if (trim((string) ($msg->content ?? '')) !== '') {
+                return false;
+            }
+
+            $attachments = (array) ($msg->attachments_json ?? []);
+            foreach ($attachments as $att) {
+                if ($this->isNonStickerAttachment($att, $msg)) {
+                    return false;
+                }
+                $hasAnySticker = true;
+            }
+
+            if ((string) ($msg->message_type ?? '') === MessageType::Sticker->value) {
+                $hasAnySticker = true;
+            }
+        }
+
+        return $hasAnySticker;
+    }
+
+    /**
      * CHỨC NĂNG: Gom danh sách tin nhắn đại diện cho lượt kích hoạt Workflow hiện tại.
+     *
+     * - Lượt khách bình thường (`$isOwnerSummon = false`): duyệt ngược từ tin mới nhất lên trên
+     *   `$windowBundle['all']` và dừng ngay khi gặp tin `ai_auto`, `staff` hoặc `system` để
+     *   TUYỆT ĐỐI không lôi lại tin khách cũ đã được AI trả lời trước đó (dù nhân viên chưa mở xem).
      *
      * @param  array<string, mixed>  $windowBundle
      * @return Collection<int, mixed>
      */
     public function collectWorkflowTurnMessages(array $windowBundle, bool $isOwnerSummon = false): Collection
     {
+        $all = $windowBundle['all'] ?? collect();
+
         if ($isOwnerSummon) {
-            $all = $windowBundle['all'] ?? collect();
             $turn = collect();
 
             foreach ($all->reverse() as $msg) {
@@ -506,17 +568,58 @@ class WorkflowDispatchBridge
             }
         }
 
-        $unseen = $windowBundle['unseen'] ?? collect();
-        $inbound = $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound')->values();
+        if ($all instanceof Collection && $all->isNotEmpty()) {
+            $turn = collect();
+            foreach ($all->reverse() as $msg) {
+                $direction = (string) ($msg->direction ?? '');
+                $senderType = (string) ($msg->sender_type ?? '');
 
-        if ($inbound->isEmpty()) {
-            $all = $windowBundle['all'] ?? collect();
-            $lastInbound = $all->reverse()->first(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
-            if ($lastInbound !== null) {
-                $inbound = collect([$lastInbound]);
+                if (
+                    $direction !== 'inbound'
+                    || in_array($senderType, [
+                        MessageSenderType::AiAuto->value,
+                        MessageSenderType::Staff->value,
+                        MessageSenderType::System->value,
+                    ], true)
+                ) {
+                    break;
+                }
+
+                $turn->push($msg);
             }
+
+            if ($turn->isNotEmpty()) {
+                return $turn->reverse()->values();
+            }
+
+            $lastInbound = $all->reverse()->first(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
+
+            return $lastInbound !== null ? collect([$lastInbound]) : collect();
         }
 
-        return $inbound;
+        $unseen = $windowBundle['unseen'] ?? collect();
+
+        return $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound')->values();
+    }
+
+    /**
+     * CHỨC NĂNG: Phân biệt tệp đính kèm thật (ảnh/PDF/file) với Sticker/biểu cảm Zalo/Messenger.
+     */
+    protected function isNonStickerAttachment(mixed $attachment, mixed $message): bool
+    {
+        if (! is_array($attachment)) {
+            return false;
+        }
+
+        $type = strtolower(trim((string) ($attachment['type'] ?? '')));
+        if ($type === MessageType::Sticker->value || ! empty($attachment['sticker_id'])) {
+            return false;
+        }
+
+        if ((string) ($message->message_type ?? '') === MessageType::Sticker->value && $type === '') {
+            return false;
+        }
+
+        return true;
     }
 }
