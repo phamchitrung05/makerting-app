@@ -37,8 +37,8 @@ class ImpositionEngineClientAndPresetTest extends TestCase
         $this->tempStorageRoot = storage_path('framework/testing/imposition_' . uniqid('', true));
         File::ensureDirectoryExists($this->tempStorageRoot);
         config()->set('imposition.storage.root', $this->tempStorageRoot);
-        config()->set('imposition.engine.url', 'http://127.0.0.1:8001');
-        config()->set('imposition.engine.token', 'secret-imposition-token');
+        config()->set('core.python_engine.url', 'http://127.0.0.1:8001');
+        config()->set('core.python_engine.token', 'secret-imposition-token');
     }
 
     protected function tearDown(): void
@@ -104,7 +104,9 @@ class ImpositionEngineClientAndPresetTest extends TestCase
         $this->assertSame(2, ImpositionSheetPreset::query()->count());
         $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
         $this->assertTrue($preset->is_default);
-        $this->assertSame(306.0, (float) $preset->toEngineSheetSpec()['safe_box_mm']['width']);
+        $engineSpec = $preset->toEngineSheetSpec();
+        $this->assertSame(325.0, (float) $engineSpec['safe_box_mm']['width']);
+        $this->assertCount(4, $engineSpec['keepout_rects_mm'] ?? []);
 
         $project = ImpositionProject::query()->create([
             'code'            => 'IMP-2026-0001',
@@ -141,12 +143,12 @@ class ImpositionEngineClientAndPresetTest extends TestCase
                 'storage_ready'    => true,
                 'token_configured' => true,
             ], 200),
-            'http://127.0.0.1:8001/layout/calculate' => Http::response([
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => Http::response([
                 'ok'              => true,
                 'items_per_sheet' => 72,
                 'elapsed_ms'      => 0.45,
             ], 200),
-            'http://127.0.0.1:8001/presets/inspect' => Http::response([
+            'http://127.0.0.1:8001/api/imposition/presets/inspect' => Http::response([
                 'ok'    => false,
                 'error' => 'X-Internal-Token không hợp lệ hoặc bị thiếu.',
             ], 401),
@@ -162,7 +164,7 @@ class ImpositionEngineClientAndPresetTest extends TestCase
         $this->assertSame(72, $layout['items_per_sheet']);
 
         Http::assertSent(static function (HttpClientRequest $req): bool {
-            return $req->url() === 'http://127.0.0.1:8001/layout/calculate'
+            return $req->url() === 'http://127.0.0.1:8001/api/imposition/layout/calculate'
                 && $req->hasHeader('X-Internal-Token', 'secret-imposition-token');
         });
 
@@ -175,17 +177,23 @@ class ImpositionEngineClientAndPresetTest extends TestCase
     {
         Http::fake([
             'http://127.0.0.1:8001/health' => Http::response(['status' => 'ok', 'storage_ready' => true, 'token_configured' => true], 200),
-            'http://127.0.0.1:8001/presets/inspect' => Http::response([
+            'http://127.0.0.1:8001/api/imposition/presets/inspect' => Http::response([
                 'ok'        => true,
                 'width_mm'  => 330.0,
                 'height_mm' => 420.0,
                 'margins_mm' => [
                     'top_mm'    => 2.5,
-                    'right_mm'  => 12.0,
+                    'right_mm'  => 2.5,
                     'bottom_mm' => 2.5,
-                    'left_mm'   => 12.0,
+                    'left_mm'   => 2.5,
                 ],
-                'safe_box_mm' => ['x' => 12.0, 'y' => 2.5, 'width' => 306.0, 'height' => 415.0],
+                'safe_box_mm' => ['x' => 2.5, 'y' => 2.5, 'width' => 325.0, 'height' => 415.0],
+                'keepout_rects_mm' => [
+                    ['x' => 2.5, 'y' => 6.0, 'width' => 9.5, 'height' => 6.0],
+                    ['x' => 318.0, 'y' => 6.0, 'width' => 9.5, 'height' => 6.0],
+                    ['x' => 2.5, 'y' => 408.0, 'width' => 9.5, 'height' => 6.0],
+                    ['x' => 318.0, 'y' => 408.0, 'width' => 9.5, 'height' => 6.0],
+                ],
                 'marks' => [
                     ['corner' => 'top_left', 'x_mm' => 9.0, 'y_mm' => 9.0, 'diameter_mm' => 5.0],
                     ['corner' => 'top_right', 'x_mm' => 321.0, 'y_mm' => 9.0, 'diameter_mm' => 5.0],
@@ -235,7 +243,8 @@ class ImpositionEngineClientAndPresetTest extends TestCase
             ->assertJsonPath('data.preset.code', 'kh_33x42')
             ->assertJsonPath('data.preset.width_mm', 330)
             ->assertJsonPath('data.preset.height_mm', 420)
-            ->assertJsonPath('data.preset.safe_box_json.width', 306)
+            ->assertJsonPath('data.preset.safe_box_json.width', 325)
+            ->assertJsonCount(4, 'data.preset.safe_box_json.keepout_rects')
             ->assertJsonPath('data.preset.template_pdf_path', 'presets/kh_33x42/bon-clean.pdf')
             ->assertJsonPath('data.preset.is_default', true);
 

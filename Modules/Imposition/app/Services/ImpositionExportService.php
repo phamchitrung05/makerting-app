@@ -55,6 +55,15 @@ class ImpositionExportService
             throw new RuntimeException('Phiên bình chưa gắn phôi khổ giấy.');
         }
 
+        // Chốt chặn Preflight phía server: không cho xuất PDF/PLT khi mẫu còn lỗi chặn xuất
+        foreach ($project->items as $item) {
+            $val = is_array($item->cutline_validation_json) ? $item->cutline_validation_json : null;
+            if ($val !== null && (($val['valid'] ?? true) === false || ! empty($val['blocking_errors']))) {
+                $firstMsg = (string) ($val['blocking_errors'][0]['message'] ?? 'Đường bế không hợp lệ.');
+                throw new RuntimeException("Mẫu \"{$item->label}\" đang có lỗi Preflight chặn xuất: {$firstMsg}");
+            }
+        }
+
         $taskRunId = null;
         if (interface_exists(TaskTrackerContract::class) && app()->bound(TaskTrackerContract::class)) {
             /** @var TaskTrackerContract $tracker */

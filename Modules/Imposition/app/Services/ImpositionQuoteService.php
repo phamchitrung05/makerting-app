@@ -79,10 +79,16 @@ class ImpositionQuoteService
                 'width_mm'         => 330.0,
                 'height_mm'        => 420.0,
                 'margin_top_mm'    => 2.5,
-                'margin_right_mm'  => 12.0,
+                'margin_right_mm'  => 2.5,
                 'margin_bottom_mm' => 2.5,
-                'margin_left_mm'   => 12.0,
-                'safe_box_mm'      => ['x' => 12.0, 'y' => 2.5, 'width' => 306.0, 'height' => 415.0],
+                'margin_left_mm'   => 2.5,
+                'safe_box_mm'      => ['x' => 2.5, 'y' => 2.5, 'width' => 325.0, 'height' => 415.0],
+                'keepout_rects_mm' => [
+                    ['x' => 2.5, 'y' => 6.0, 'width' => 9.5, 'height' => 6.0],
+                    ['x' => 318.0, 'y' => 6.0, 'width' => 9.5, 'height' => 6.0],
+                    ['x' => 2.5, 'y' => 408.0, 'width' => 9.5, 'height' => 6.0],
+                    ['x' => 318.0, 'y' => 408.0, 'width' => 9.5, 'height' => 6.0],
+                ],
             ];
 
         $defaultGap = $preset !== null ? (float) $preset->default_gap_mm : (float) config('imposition.defaults.gap_x_mm', 2.0);
@@ -99,7 +105,7 @@ class ImpositionQuoteService
         }
 
         $dimensionMode = (string) ($params['dimension_mode'] ?? 'cut_size');
-        if (! in_array($dimensionMode, ['cut_size', 'artwork_size'], true)) {
+        if (! in_array($dimensionMode, ['cut_size', 'artwork_size', 'fit_box'], true)) {
             $dimensionMode = 'cut_size';
         }
 

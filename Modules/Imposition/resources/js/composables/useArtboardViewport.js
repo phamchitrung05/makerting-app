@@ -87,6 +87,20 @@ export function useArtboardViewport(containerRef, sheetWidthMmRef, sheetHeightMm
     setZoom(zoom.value - 0.2)
   }
 
+  function focusSheetPoint(sheetXMm, sheetYMm, targetZoom = 2.6) {
+    const el = containerRef.value
+    if (!el)
+      return
+
+    const nextZoom = clampZoom(targetZoom)
+    zoom.value = nextZoom
+    const scale = BASE_PX_PER_MM * nextZoom
+    const viewW = el.clientWidth - RULER_SIZE_PX
+    const viewH = el.clientHeight - RULER_SIZE_PX
+    panX.value = Math.round(viewW * 0.5 - sheetXMm * scale)
+    panY.value = Math.round(viewH * 0.5 - sheetYMm * scale)
+  }
+
   function onWheel(event) {
     const el = containerRef.value
     if (!el)
@@ -174,6 +188,7 @@ export function useArtboardViewport(containerRef, sheetWidthMmRef, sheetHeightMm
     setZoom,
     zoomIn,
     zoomOut,
+    focusSheetPoint,
     onWheel,
     onPointerDown,
     onPointerMove,

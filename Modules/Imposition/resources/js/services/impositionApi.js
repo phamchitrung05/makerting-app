@@ -20,11 +20,11 @@ import { $api } from '@/utils/api'
 const BASE = '/v1/admin/imposition'
 
 /**
- * CHỨC NĂNG: Kiểm tra trạng thái hoạt động của Python Graphics Engine.
+ * CHỨC NĂNG: Kiểm tra trạng thái hoạt động của Python Engine dùng chung (`Modules/Core`).
  * INPUT : không. OUTPUT: Promise<{ok, status, ...}>. SIDE EFFECT: gọi HTTP GET.
  */
 export function getEngineHealth() {
-  return $api(`${BASE}/engine-health`, { method: 'GET' })
+  return $api('/v1/admin/core/python-engine/health', { method: 'GET' })
 }
 
 /**
@@ -132,10 +132,11 @@ export function linkOrder(projectId, orderId) {
  * INPUT : number|string projectId, FormData | Record<string, any> payload.
  * OUTPUT: Promise<{item, analyzed, project}>.
  */
-export function analyzeItem(projectId, payload) {
+export function analyzeItem(projectId, payload, { signal } = {}) {
   return $api(`${BASE}/projects/${projectId}/items/analyze`, {
     method: 'POST',
     body: payload,
+    signal,
   })
 }
 
@@ -173,14 +174,35 @@ export function fetchItemPreviewBlob(projectId, itemId, variant = 'processed') {
 }
 
 /**
+ * CHỨC NĂNG: Tải ảnh PNG duyệt khách (`client_preview` bản sạch hoặc `tech_proof` bản có đường bế) về máy.
+ * INPUT : number|string projectId, number|string itemId, 'client_preview'|'tech_proof' variant, string filePrefix.
+ * OUTPUT: Promise<void>. SIDE EFFECT: kích hoạt tải file PNG trên trình duyệt.
+ */
+export async function downloadItemProofPng(projectId, itemId, variant = 'client_preview', filePrefix = 'proof') {
+  const blob = await fetchItemPreviewBlob(projectId, itemId, variant)
+  const url = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${filePrefix}-${variant}.png`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
+/**
  * CHỨC NĂNG: Tính bố cục bình bài (`include_placements=true`) và tạm tính giá `DC-A3`.
  * INPUT : number|string projectId, Record<string, any> overrides.
  * OUTPUT: Promise<{layout, pricing, project}>.
  */
-export function previewLayout(projectId, overrides = {}) {
+export function previewLayout(projectId, overrides = {}, { signal } = {}) {
   return $api(`${BASE}/projects/${projectId}/preview-layout`, {
     method: 'POST',
     body: overrides,
+    signal,
   })
 }
 

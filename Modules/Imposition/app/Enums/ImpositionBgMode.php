@@ -16,6 +16,7 @@ enum ImpositionBgMode: string
 {
     case None = 'none';
     case FloodFill = 'flood_fill';
+    case AiRembg = 'ai_rembg';
 
     /**
      * CHỨC NĂNG: Trả tên tiếng Việt của chế độ tách nền.
@@ -25,7 +26,8 @@ enum ImpositionBgMode: string
     {
         return match ($this) {
             self::None      => 'Giữ nguyên ảnh gốc (đã trong suốt / full nền)',
-            self::FloodFill => 'Tách nền trắng ngoài biên (OpenCV Flood-Fill)',
+            self::FloodFill => 'Tách nền phẳng ngoài biên (OpenCV Flood-Fill)',
+            self::AiRembg   => 'Tách nền thông minh AI (ảnh chụp / nền phức tạp)',
         };
     }
 

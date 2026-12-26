@@ -12,17 +12,19 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { firstErrorMessage } from '@/utils/api'
-import { downloadExportFile } from '../services/impositionApi'
+import { downloadExportFile, downloadItemProofPng } from '../services/impositionApi'
 import { useImpositionStore } from '../stores/imposition'
 import ImpositionItemsSidebar from '../components/studio/ImpositionItemsSidebar.vue'
 import ImpositionArtboardCanvas from '../components/studio/ImpositionArtboardCanvas.vue'
 import ImpositionPropertiesPanel from '../components/studio/ImpositionPropertiesPanel.vue'
 import ImpositionProjectsDrawer from '../components/dialogs/ImpositionProjectsDrawer.vue'
 import LinkOrderDialog from '../components/dialogs/LinkOrderDialog.vue'
+import MaskBrushDialog from '../components/dialogs/MaskBrushDialog.vue'
 
 definePage({
   meta: {
     layout: 'default',
+    layoutWrapperClasses: 'layout-content-height-fixed',
     contentWidth: 'fluid',
   },
 })
@@ -35,6 +37,7 @@ const router = useRouter()
 const artboardRef = useTemplateRef('artboard')
 const projectsDrawerOpen = shallowRef(false)
 const linkOrderOpen = shallowRef(false)
+const maskDialogOpen = shallowRef(false)
 const editingTitle = shallowRef(false)
 const titleDraft = shallowRef('')
 
@@ -49,6 +52,14 @@ const activeArtworkUrl = computed(() => {
     return null
 
   return store.getItemPreviewUrl(item.id, 'processed')
+})
+
+const activeMaskUrl = computed(() => {
+  const item = store.activeItem
+  if (!item)
+    return null
+
+  return store.getItemPreviewUrl(item.id, 'mask')
 })
 
 onMounted(async () => {
@@ -175,8 +186,52 @@ async function handleDeleteItem(itemId) {
 
 async function handleReanalyzeItem({ itemId, options }) {
   try {
-    await store.reanalyzeItem(itemId, options)
-    snackbar.success('Đã áp dụng tách nền & cập nhật đường bế.')
+    const res = await store.reanalyzeItem(itemId, options)
+    if (res)
+      snackbar.success(res.item?.used_cached_mask ? 'Đã tính lại đường bế tức thì (Cache Mask).' : 'Đã áp dụng tách nền & cập nhật đường bế.')
+  } catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+async function handleOpenMaskEditor() {
+  if (!store.activeItem || !store.currentProject)
+    return
+
+  if (store.activeItem.has_mask_image)
+    await store.ensureItemPreviewUrl(store.currentProject.id, store.activeItem, 'mask')
+  maskDialogOpen.value = true
+}
+
+async function handleSaveCustomMask(maskBlob) {
+  if (!store.activeItem)
+    return
+
+  try {
+    const res = await store.saveCustomMask(store.activeItem.id, maskBlob, {
+      cut_mode: store.activeItem.cut_mode || 'single_outer',
+      close_gap_mm: store.activeItem.close_gap_mm ?? 0,
+      bezier_error_mm: store.activeItem.bezier_error_mm ?? 0.18,
+    })
+    if (res) {
+      maskDialogOpen.value = false
+      snackbar.success('Đã cập nhật Mask thủ công & dựng lại đường bế.')
+    }
+  } catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+function handleFocusIssue(issue) {
+  artboardRef.value?.focusItemPoint?.(issue)
+}
+
+async function handleDownloadProof({ item, variant }) {
+  if (!store.currentProject || !item?.id)
+    return
+
+  try {
+    await downloadItemProofPng(store.currentProject.id, item.id, variant, `${store.currentProject.code}-item${item.id}`)
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
   }
@@ -333,24 +388,28 @@ function goToPresetSettings() {
       density="compact"
       class="rounded-0 border-x"
     >
-      <strong>Python Graphics Engine chưa khởi động:</strong> Hãy chạy <code>python-engine/run-dev.ps1</code> (cổng <code>127.0.0.1:8001</code>) rồi bấm lại vào nút trạng thái Engine ở góc phải để tính bình bài và tách nền.
+      <strong>Python Graphics Engine chưa khởi động:</strong> Hãy chạy <code>services/python-engine/run-dev.ps1</code> (cổng <code>127.0.0.1:8001</code>) rồi bấm lại vào nút trạng thái Engine ở góc phải để tính bình bài và tách nền.
     </VAlert>
 
     <!-- Khung làm việc 3 vùng kiểu Adobe Illustrator -->
     <div class="studio-workspace border border-t-0 rounded-b overflow-hidden flex-grow-1">
-      <!-- Cột trái: Danh sách mẫu & Tách nền Flood-Fill -->
+      <!-- Cột trái: Danh sách mẫu & Tách nền Flood-Fill / AI + Preflight -->
       <ImpositionItemsSidebar
         class="studio-col-left"
         :items="store.items"
         :active-item-id="store.activeItemId"
         :items-per-sheet="itemsPerSheet"
         :analyzing="store.analyzingItem"
+        :ai-bg-available="store.aiBgAvailable"
         :get-preview-url="store.getItemPreviewUrl"
         @select-item="store.activeItemId = $event"
         @upload-files="handleUploadFiles"
         @update-item="handleUpdateItem"
         @delete-item="handleDeleteItem"
         @reanalyze-item="handleReanalyzeItem"
+        @open-mask-editor="handleOpenMaskEditor"
+        @focus-issue="handleFocusIssue"
+        @download-proof="handleDownloadProof"
       />
 
       <!-- Vùng giữa: Artboard thước mm + 4 dấu bon + Zoom/Pan -->
@@ -377,6 +436,7 @@ function goToPresetSettings() {
         :selected-material="store.selectedMaterial"
         :loading-layout="store.loadingLayout"
         :exporting="store.exporting"
+        :has-blocking-errors="store.hasBlockingCutlineErrors"
         @apply-params="handleApplyParams"
         @change-material="handleChangeMaterial"
         @open-link-order="linkOrderOpen = true"
@@ -403,42 +463,73 @@ function goToPresetSettings() {
       :current-order-id="store.currentProject?.order_id ?? null"
       @save="handleSaveLinkOrder"
     />
+
+    <!-- Dialog cọ sửa Mask thủ công -->
+    <MaskBrushDialog
+      v-model="maskDialogOpen"
+      :item="store.activeItem"
+      :processed-url="activeArtworkUrl"
+      :mask-url="activeMaskUrl"
+      :saving="store.analyzingItem"
+      @save-mask="handleSaveCustomMask"
+    />
   </div>
 </template>
 
 <style scoped>
 .imposition-studio-page {
-  height: calc(100vh - 116px);
-  min-height: 620px;
+  block-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
 }
 
 .studio-topbar {
   background: rgb(var(--v-theme-surface));
+  flex-shrink: 0;
 }
 
 .studio-workspace {
   display: grid;
+  flex: 1 1 0;
   grid-template-columns: 290px minmax(0, 1fr) 310px;
-  min-height: 0;
+  block-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
 }
 
 .studio-col-left,
-.studio-col-center,
 .studio-col-right {
-  min-height: 0;
+  block-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+.studio-col-center {
+  block-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
 }
 
 @media (max-width: 1200px) {
   .imposition-studio-page {
-    height: auto;
+    block-size: auto;
+    max-block-size: none;
+    overflow: visible;
   }
 
   .studio-workspace {
     grid-template-columns: 1fr;
+    block-size: auto;
+    max-block-size: none;
+    overflow: visible;
   }
 
   .studio-col-center {
-    min-height: 540px;
+    min-block-size: 540px;
   }
 }
 </style>

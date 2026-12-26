@@ -23,4 +23,18 @@ return [
         'lock_seconds' => env('CORE_IDEMPOTENCY_LOCK', 60),
         'ttl_seconds' => env('CORE_IDEMPOTENCY_TTL', 86400),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Python Engine — dịch vụ Python nội bộ dùng chung (`services/python-engine`)
+    |--------------------------------------------------------------------------
+    | Ưu tiên biến chuẩn `PYTHON_ENGINE_*`, tự fallback sang `IMPOSITION_ENGINE_*`
+    | để tương thích ngược với cấu hình `.env` cũ.
+    */
+    'python_engine' => [
+        'url'             => env('PYTHON_ENGINE_URL', env('IMPOSITION_ENGINE_URL', 'http://127.0.0.1:8001')),
+        'token'           => env('PYTHON_ENGINE_TOKEN', env('IMPOSITION_ENGINE_TOKEN', '')),
+        'connect_timeout' => (int) env('PYTHON_ENGINE_CONNECT_TIMEOUT', env('IMPOSITION_ENGINE_CONNECT_TIMEOUT', 3)),
+        'default_timeout' => (int) env('PYTHON_ENGINE_TIMEOUT', env('IMPOSITION_ENGINE_PREVIEW_TIMEOUT', 30)),
+    ],
 ];

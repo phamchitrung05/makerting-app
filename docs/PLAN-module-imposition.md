@@ -37,13 +37,14 @@
                                 │ HTTP 127.0.0.1:8001 (Pass-by-path + Token)
                                 ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│             PYTHON GRAPHICS ENGINE (`python-engine/`)                   │
+│             PYTHON ENGINE (`services/python-engine/`)                   │
 │  FastAPI + Uvicorn (user: malibuprint, ~100–150 MB RAM)                 │
-│  ├── POST /health                                                       │
-│  ├── POST /presets/inspect   (Đọc kích thước, bon, header từ PDF & PLT) │
-│  ├── POST /layout/calculate  (Thuần toán học < 20ms — cho Agent & UI)   │
-│  ├── POST /items/analyze     (OpenCV Flood-Fill, Trim, DPI, Bezier)     │
-│  └── POST /exports/generate  (PDF đa Layer trên phôi bon + .PLT + .SVG) │
+│  ├── GET  /health                          (Core system health)         │
+│  ├── POST /internal/verify-path            (Core path-jail verify)      │
+│  ├── POST /api/imposition/presets/inspect  (Đọc PDF bon & PLT mẫu)      │
+│  ├── POST /api/imposition/layout/calculate (Thuần toán học < 20ms)      │
+│  ├── POST /api/imposition/items/analyze    (Flood-Fill, Trim, Bezier)   │
+│  └── POST /api/imposition/exports/generate (PDF đa Layer + .PLT + .SVG) │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -57,36 +58,32 @@
 
 ## 2. Cấu trúc Thư mục Dự kiến
 
-### 2.1. Python Engine (`d:\web\makerting-app\python-engine\`)
+### 2.1. Python Engine (`services/python-engine/`, tuân thủ [PYTHON_ENGINE_GUIDE.md](architecture/PYTHON_ENGINE_GUIDE.md))
 ```text
-python-engine/
-├── .venv/                          # Môi trường ảo (không commit Git)
-├── requirements.txt                # fastapi, uvicorn, opencv-python-headless, numpy, Pillow, pyclipper, PyMuPDF, pikepdf, pytest
+services/python-engine/
+├── .venv/                              # Môi trường ảo (không commit Git)
+├── requirements.txt                    # fastapi, uvicorn, opencv-python-headless, numpy, Pillow, pyclipper, PyMuPDF, pikepdf, pytest
+├── requirements-ai.txt                 # Tùy chọn Tầng 2 tách nền AI (rembg + onnxruntime)
+├── deploy/supervisor-python-engine.conf
 ├── app/
-│   ├── main.py                     # FastAPI app, X-Internal-Token middleware, /health
-│   ├── config.py                   # ALLOWED_BASE_DIR, INTERNAL_TOKEN, limits
-│   ├── security.py                 # Path-jail validator (realpath allowlist)
-│   ├── schemas/                    # Pydantic request/response DTOs
-│   ├── services/
-│   │   ├── background/
-│   │   │   ├── base.py             # BackgroundRemoverStrategy (mở sẵn cổng cho Tầng 2 sau này)
-│   │   │   └── flood_fill.py       # Tầng 1: OpenCV Edge Flood-Fill + De-fringing + Auto-Trim
-│   │   ├── contour/
-│   │   │   ├── extractor.py        # cv2.findContours + lọc đốm nhiễu < 0.5mm²
-│   │   │   ├── offset_bleed.py     # PyclipperOffset (+/0/-) + Outward Bleed (+1..2mm)
-│   │   │   ├── bezier_fit.py       # RDP + Cubic Bezier Fitting thuần Python (Schneider + numpy)
-│   │   │   └── classifier.py       # Nhận diện RECTANGLE / CIRCLE_ELLIPSE / FREEFORM
-│   │   ├── nesting/
-│   │   │   ├── rect_solver.py      # 0°/90° + 2-Block Guillotine
-│   │   │   ├── circle_solver.py    # 4 chế độ (Grid, Honeycomb ngang/dọc, Variable-Pitch)
-│   │   │   ├── freeform_solver.py  # Min-bbox + 180° Pairwise Complementary (NFP)
-│   │   │   ├── set_planner.py      # Bình bộ N mẫu bằng nhau & Mixed-Quantity tính tổng tờ
-│   │   │   └── path_sorter.py      # Snake Path Sorting + căn giữa khối bình
-│   │   └── export/
-│   │       ├── preset_inspector.py # Đọc kích thước trang, vùng Assist/Bon từ PDF & header PLT
-│   │       ├── pdf_builder.py      # Overlay lên phôi PDF bon + Form XObject 300 DPI + OCG/Spot Cut Layer
-│   │       └── plt_svg_builder.py  # Xuất .PLT đúng header/tọa độ mẫu & .SVG
-└── tests/                          # pytest cho từng solver & contour
+│   ├── main.py                         # FastAPI app, InternalTokenMiddleware, gắn core & feature routers
+│   ├── core/                           # Dùng chung toàn Python Engine
+│   │   ├── config.py                   # PYTHON_ENGINE_* (fallback IMPOSITION_ENGINE_*), ALLOWED_BASE_DIRS
+│   │   ├── security.py                 # InternalTokenMiddleware + Path-Jail đa thư mục (realpath)
+│   │   └── health.py                   # GET /health & POST /internal/verify-path
+│   └── features/
+│       └── imposition/                 # Feature Bình bài In ấn (`/api/imposition/*`)
+│           ├── router.py               # APIRouter: /layout/calculate, /presets/inspect, /items/analyze, /exports/generate
+│           ├── schemas/                # Pydantic request/response DTOs
+│           └── services/
+│               ├── background/         # base.py, flood_fill.py, ai_rembg.py
+│               ├── contour/            # extractor.py, offset_bleed.py, bezier_fit.py, classifier.py, validator.py
+│               ├── items/              # analyzer.py
+│               ├── nesting/            # calculator.py, rect_solver.py, circle_solver.py, freeform_solver.py, keepout.py, set_planner.py, path_sorter.py
+│               └── export/             # preset_inspector.py, pdf_builder.py, plt_svg_builder.py, proof_renderer.py, exporter.py
+└── tests/
+    ├── test_core_health_and_security.py
+    └── test_imposition/                # pytest cho từng solver, contour, analyzer & export
 ```
 
 ### 2.2. Backend Laravel (`Modules/Imposition/`)

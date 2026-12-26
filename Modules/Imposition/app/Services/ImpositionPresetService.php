@@ -277,7 +277,11 @@ class ImpositionPresetService
         }
 
         if (is_array($inspected['safe_box_mm'] ?? null)) {
-            $attributes['safe_box_json'] = $inspected['safe_box_mm'];
+            $safeBox = $inspected['safe_box_mm'];
+            if (is_array($inspected['keepout_rects_mm'] ?? null) && $inspected['keepout_rects_mm'] !== []) {
+                $safeBox['keepout_rects'] = $inspected['keepout_rects_mm'];
+            }
+            $attributes['safe_box_json'] = $safeBox;
         }
         if (is_array($inspected['marks'] ?? null)) {
             $attributes['marks_json'] = $inspected['marks'];

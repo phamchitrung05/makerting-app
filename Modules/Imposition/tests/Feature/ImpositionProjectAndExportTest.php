@@ -48,8 +48,8 @@ class ImpositionProjectAndExportTest extends TestCase
         $this->tempStorageRoot = storage_path('framework/testing/imposition_i7_' . uniqid('', true));
         File::ensureDirectoryExists($this->tempStorageRoot);
         config()->set('imposition.storage.root', $this->tempStorageRoot);
-        config()->set('imposition.engine.url', 'http://127.0.0.1:8001');
-        config()->set('imposition.engine.token', 'secret-imposition-token');
+        config()->set('core.python_engine.url', 'http://127.0.0.1:8001');
+        config()->set('core.python_engine.token', 'secret-imposition-token');
 
         (new ImpositionSheetPresetSeeder())->run();
     }
@@ -181,7 +181,7 @@ class ImpositionProjectAndExportTest extends TestCase
 
         // 2. Fake Python Engine `/items/analyze` và `/layout/calculate`
         Http::fake([
-            'http://127.0.0.1:8001/items/analyze' => function (HttpClientRequest $request) {
+            'http://127.0.0.1:8001/api/imposition/items/analyze' => function (HttpClientRequest $request) {
                 $body = $request->data();
                 $procRel = (string) $body['output_processed_path'];
                 $bleedRel = $body['output_bleed_path'] ?? null;
@@ -214,7 +214,7 @@ class ImpositionProjectAndExportTest extends TestCase
                     'anchor_count'       => 4,
                 ], 200);
             },
-            'http://127.0.0.1:8001/layout/calculate' => Http::response([
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => Http::response([
                 'items_per_sheet'   => 72,
                 'strategy'          => 'honeycomb_h',
                 'efficiency_pct'    => 68.4,
@@ -299,7 +299,7 @@ class ImpositionProjectAndExportTest extends TestCase
             ->assertJsonPath('data.project.status', 'layout_ready');
 
         Http::assertSent(static function (HttpClientRequest $req): bool {
-            if (! str_ends_with($req->url(), '/layout/calculate')) {
+            if (! str_ends_with($req->url(), '/api/imposition/layout/calculate')) {
                 return false;
             }
             $data = $req->data();
@@ -363,7 +363,7 @@ class ImpositionProjectAndExportTest extends TestCase
 
         // 3. Chạy thực tế Job `handle()` với Http::fake sinh 3 file thật
         Http::fake([
-            'http://127.0.0.1:8001/layout/calculate' => Http::response([
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => Http::response([
                 'items_per_sheet' => 72,
                 'strategy'        => 'honeycomb_h',
                 'placements'      => [
@@ -371,7 +371,7 @@ class ImpositionProjectAndExportTest extends TestCase
                 ],
                 'plan'            => ['policy' => 'separate_sheets', 'total_sheets' => 1],
             ], 200),
-            'http://127.0.0.1:8001/exports/generate' => function (HttpClientRequest $req) {
+            'http://127.0.0.1:8001/api/imposition/exports/generate' => function (HttpClientRequest $req) {
                 $d = $req->data();
                 foreach (['output_pdf_path' => '%PDF-1.7 fake', 'output_plt_path' => 'IN;PA;SP1;PU;!PG;', 'output_svg_path' => '<svg></svg>'] as $k => $content) {
                     $abs = $this->tempStorageRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, (string) $d[$k]);
@@ -440,7 +440,7 @@ class ImpositionProjectAndExportTest extends TestCase
         $taskRunId = (string) $dispatched['task_run_id'];
 
         Http::fake([
-            'http://127.0.0.1:8001/layout/calculate' => Http::response([
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => Http::response([
                 'items_per_sheet' => 0,
                 'placements'      => [],
                 'plan'            => ['total_sheets' => 0],
@@ -529,5 +529,252 @@ class ImpositionProjectAndExportTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->tempStorageRoot . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'project_' . $staleDraft->id);
         $this->assertDirectoryDoesNotExist($this->tempStorageRoot . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'project_999999');
         $this->assertDirectoryDoesNotExist($orphanExport);
+    }
+
+    public function test_analyze_reuses_cached_mask_when_only_cutline_params_change(): void
+    {
+        $user = $this->makeUser(['imposition.view', 'imposition.create']);
+        $headers = $this->authHeaders($user);
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $project = ImpositionProject::query()->create([
+            'code'            => 'IMP-261226-088',
+            'title'           => 'Tem Cache Mask',
+            'sheet_preset_id' => $preset->id,
+            'shape'           => 'freeform',
+            'width_mm'        => 50.0,
+            'height_mm'       => 50.0,
+            'offset_mm'       => 1.0,
+            'bleed_mm'        => 0.0,
+            'status'          => ImpositionProjectStatus::Draft->value,
+        ]);
+
+        $recordedPayloads = [];
+        Http::fake([
+            'http://127.0.0.1:8001/api/imposition/items/analyze' => function (HttpClientRequest $req) use (&$recordedPayloads) {
+                $body = $req->data();
+                $recordedPayloads[] = $body;
+
+                $usedCache = ! empty($body['cached_mask_path']) && ! empty($body['cached_processed_path']);
+                $procRel = $usedCache ? (string) $body['cached_processed_path'] : (string) $body['output_processed_path'];
+                $maskRel = $usedCache ? (string) $body['cached_mask_path'] : (string) $body['output_mask_path'];
+                if (! $usedCache) {
+                    $this->writeTinyPng($procRel);
+                    $this->writeTinyPng($maskRel);
+                }
+
+                return Http::response([
+                    'trim_width_px'      => 1000,
+                    'trim_height_px'     => 1000,
+                    'dimension_mode'     => (string) ($body['dimension_mode'] ?? 'artwork_size'),
+                    'cut_mode'           => (string) ($body['cut_mode'] ?? 'single_outer'),
+                    'mm_per_px'          => 0.05,
+                    'artwork_width_mm'   => 50.0,
+                    'artwork_height_mm'  => 50.0,
+                    'cut_width_mm'       => 50.0 + 2.0 * (float) ($body['offset_mm'] ?? 0.0),
+                    'cut_height_mm'      => 50.0 + 2.0 * (float) ($body['offset_mm'] ?? 0.0),
+                    'effective_dpi'      => 508.0,
+                    'dpi_status'         => 'good',
+                    'dpi_warning'        => null,
+                    'detected_shape'     => 'freeform',
+                    'processed_path'     => $procRel,
+                    'mask_path'          => $maskRel,
+                    'used_cached_mask'   => $usedCache,
+                    'print_bleed_path'   => null,
+                    'bleed_pad_mm'       => 0.0,
+                    'contour_svg_path'   => 'M 0 0 C 16 0 34 0 50 0 Z',
+                    'contour_viewbox_mm' => ['width' => 52.0, 'height' => 52.0],
+                    'bezier_paths'       => [],
+                    'path_count'         => 1,
+                    'outer_path_count'   => 1,
+                    'hole_path_count'    => 0,
+                    'anchor_count'       => 4,
+                    'validation'         => [
+                        'valid'                   => true,
+                        'path_count'              => 1,
+                        'outer_path_count'        => 1,
+                        'hole_path_count'         => 0,
+                        'max_hausdorff_mm'        => 0.04,
+                        'bezier_fallback_applied' => false,
+                        'touches_image_edge'      => false,
+                        'warnings'                => [],
+                        'blocking_errors'         => [],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        // 1. Lần đầu upload ảnh -> chạy tách nền thật, lưu mask_path + validation
+        $first = $this->withHeaders($headers)->post("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'image'           => UploadedFile::fake()->image('logo.png', 200, 200),
+            'label'           => 'Logo Chính',
+            'bg_removal_mode' => 'flood_fill',
+            'bg_tolerance'    => 15,
+            'offset_mm'       => 1.0,
+        ]);
+
+        $first->assertStatus(200)
+            ->assertJsonPath('data.item.has_mask_image', true)
+            ->assertJsonPath('data.item.used_cached_mask', false)
+            ->assertJsonPath('data.item.validation.valid', true);
+
+        $itemId = (int) $first->json('data.item.id');
+        $this->assertArrayNotHasKey('cached_mask_path', $recordedPayloads[0]);
+
+        // Stream ảnh mask qua preview?variant=mask
+        $this->withHeaders($headers)
+            ->get("/api/v1/admin/imposition/projects/{$project->id}/items/{$itemId}/preview?variant=mask")
+            ->assertStatus(200);
+
+        // 2. Chỉ đổi offset_mm / cut_mode / close_gap_mm / bezier_error_mm -> PHẢI tái dùng cached_mask_path
+        $second = $this->withHeaders($headers)->postJson("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'item_id'         => $itemId,
+            'offset_mm'       => 2.5,
+            'cut_mode'        => 'split_objects',
+            'close_gap_mm'    => 1.2,
+            'bezier_error_mm' => 0.12,
+            'dimension_mode'  => 'fit_box',
+        ]);
+
+        $second->assertStatus(200)
+            ->assertJsonPath('data.item.used_cached_mask', true)
+            ->assertJsonPath('data.item.cut_mode', 'split_objects')
+            ->assertJsonPath('data.item.close_gap_mm', 1.2);
+
+        $this->assertNotEmpty($recordedPayloads[1]['cached_mask_path'] ?? null);
+        $this->assertNotEmpty($recordedPayloads[1]['cached_processed_path'] ?? null);
+
+        // 3. Đổi bg_tolerance -> PHẢI chạy lại tách nền (KHÔNG gửi cached_mask_path)
+        $third = $this->withHeaders($headers)->postJson("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'item_id'      => $itemId,
+            'bg_tolerance' => 30,
+        ]);
+
+        $third->assertStatus(200)
+            ->assertJsonPath('data.item.used_cached_mask', false)
+            ->assertJsonPath('data.item.bg_tolerance', 30);
+
+        $this->assertArrayNotHasKey('cached_mask_path', $recordedPayloads[2]);
+
+        // 4. Chọn Color Picker (`bg_seed_color` + `bg_seed_point`) hoặc `ai_rembg` -> chuyển thẳng sang Engine & không dùng cache cũ
+        $fourth = $this->withHeaders($headers)->postJson("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'item_id'         => $itemId,
+            'bg_removal_mode' => 'ai_rembg',
+            'bg_seed_color'   => '#00c850',
+            'bg_seed_point'   => [0.1, 0.5],
+        ]);
+
+        $fourth->assertStatus(200)
+            ->assertJsonPath('data.item.bg_removal_mode', 'ai_rembg')
+            ->assertJsonPath('data.item.used_cached_mask', false);
+
+        $this->assertSame('ai_rembg', $recordedPayloads[3]['bg_removal_mode'] ?? null);
+        $this->assertSame('#00c850', $recordedPayloads[3]['bg_seed_color'] ?? null);
+        $this->assertSame([0.1, 0.5], $recordedPayloads[3]['bg_seed_point'] ?? null);
+        $this->assertArrayNotHasKey('cached_mask_path', $recordedPayloads[3]);
+    }
+
+    public function test_updating_project_shape_reanalyzes_items_with_cut_shape_using_cached_mask(): void
+    {
+        $user = $this->makeUser(['imposition.view', 'imposition.create']);
+        $headers = $this->authHeaders($user);
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $project = ImpositionProject::query()->create([
+            'code'            => 'IMP-261226-099',
+            'title'           => 'Tem Đổi Hình Dạng',
+            'sheet_preset_id' => $preset->id,
+            'shape'           => 'freeform',
+            'width_mm'        => 50.0,
+            'height_mm'       => 50.0,
+            'offset_mm'       => 1.0,
+            'bleed_mm'        => 0.0,
+            'status'          => ImpositionProjectStatus::Draft->value,
+        ]);
+
+        $recordedPayloads = [];
+        Http::fake([
+            'http://127.0.0.1:8001/api/imposition/items/analyze' => function (HttpClientRequest $req) use (&$recordedPayloads) {
+                $body = $req->data();
+                $recordedPayloads[] = $body;
+
+                $usedCache = ! empty($body['cached_mask_path']) && ! empty($body['cached_processed_path']);
+                $procRel = $usedCache ? (string) $body['cached_processed_path'] : (string) $body['output_processed_path'];
+                $maskRel = $usedCache ? (string) $body['cached_mask_path'] : (string) $body['output_mask_path'];
+                if (! $usedCache) {
+                    $this->writeTinyPng($procRel);
+                    $this->writeTinyPng($maskRel);
+                }
+
+                $cutShape = (string) ($body['cut_shape'] ?? 'freeform');
+                $w = (float) ($body['width_mm'] ?? 50.0);
+                $h = (float) ($body['height_mm'] ?? $w);
+
+                return Http::response([
+                    'trim_width_px'      => 1000,
+                    'trim_height_px'     => 1000,
+                    'dimension_mode'     => (string) ($body['dimension_mode'] ?? 'artwork_size'),
+                    'cut_shape'          => $cutShape,
+                    'cut_mode'           => (string) ($body['cut_mode'] ?? 'single_outer'),
+                    'mm_per_px'          => 0.05,
+                    'artwork_width_mm'   => $w,
+                    'artwork_height_mm'  => $h,
+                    'cut_width_mm'       => $w,
+                    'cut_height_mm'      => $h,
+                    'effective_dpi'      => 508.0,
+                    'dpi_status'         => 'good',
+                    'dpi_warning'        => null,
+                    'detected_shape'     => 'freeform',
+                    'processed_path'     => $procRel,
+                    'mask_path'          => $maskRel,
+                    'used_cached_mask'   => $usedCache,
+                    'print_bleed_path'   => null,
+                    'bleed_pad_mm'       => 0.0,
+                    'contour_svg_path'   => 'M 0 0 C 16 0 34 0 50 0 Z',
+                    'contour_viewbox_mm' => ['width' => $w, 'height' => $h],
+                    'contour_origin_mm'  => ['x' => 0.0, 'y' => 0.0],
+                    'bezier_paths'       => [],
+                    'path_count'         => 1,
+                    'outer_path_count'   => 1,
+                    'hole_path_count'    => 0,
+                    'anchor_count'       => 4,
+                    'validation'         => ['valid' => true, 'warnings' => [], 'blocking_errors' => []],
+                ], 200);
+            },
+        ]);
+
+        // 1. Upload ban đầu khi project đang là `freeform` (Bế theo viền)
+        $this->withHeaders($headers)->post("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'image' => UploadedFile::fake()->image('mascot.png', 200, 200),
+            'label' => 'Mascot',
+        ])->assertStatus(200)->assertJsonPath('data.item.cut_shape', 'freeform');
+
+        $this->assertSame('freeform', $recordedPayloads[0]['cut_shape'] ?? null);
+
+        // 2. Đổi hình dạng sang `circle` (Tròn) -> tự tính lại đường bế tức thì dùng cached_mask_path
+        $resCircle = $this->withHeaders($headers)->patchJson("/api/v1/admin/imposition/projects/{$project->id}", [
+            'shape'    => 'circle',
+            'width_mm' => 50.0,
+        ]);
+        $resCircle->assertStatus(200)
+            ->assertJsonPath('data.shape', 'circle')
+            ->assertJsonPath('data.items.0.cut_shape', 'circle');
+
+        $this->assertSame('circle', $recordedPayloads[1]['cut_shape'] ?? null);
+        $this->assertNotEmpty($recordedPayloads[1]['cached_mask_path'] ?? null);
+
+        // 3. Đổi hình dạng sang `rectangle` (Vuông/CN 60×40mm) -> truyền cả `cut_shape=rectangle` & `height_mm=40`
+        $resRect = $this->withHeaders($headers)->patchJson("/api/v1/admin/imposition/projects/{$project->id}", [
+            'shape'     => 'rectangle',
+            'width_mm'  => 60.0,
+            'height_mm' => 40.0,
+        ]);
+        $resRect->assertStatus(200)
+            ->assertJsonPath('data.shape', 'rectangle')
+            ->assertJsonPath('data.items.0.cut_shape', 'rectangle');
+
+        $this->assertSame('rectangle', $recordedPayloads[2]['cut_shape'] ?? null);
+        $this->assertEquals(40.0, (float) ($recordedPayloads[2]['height_mm'] ?? 0));
+        $this->assertNotEmpty($recordedPayloads[2]['cached_mask_path'] ?? null);
     }
 }

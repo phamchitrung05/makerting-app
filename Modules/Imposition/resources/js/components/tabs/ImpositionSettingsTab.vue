@@ -3,14 +3,15 @@
   CHỨC NĂNG FILE: Tab Cài đặt "Bình file & Phôi in" nhúng trong trang
   Cài đặt hệ thống (`Modules/Settings`).
   =====================================================================
-  - Hiển thị trạng thái kết nối thời gian thực của Python Graphics Engine.
   - Quản lý danh sách phôi khổ giấy (33×42, 33×48...): mỗi khổ có file
     `.pdf` bon & `.plt` máy bế riêng, vùng làm việc an toàn `safe_box`,
     4 tọa độ bon và nút đặt mặc định / sửa / xóa.
+  - Trạng thái hạ tầng Python Engine dùng chung được quản lý riêng tại
+    tab "API & Tích hợp" (`Modules/Settings`).
   =====================================================================
 -->
 <script setup>
-import { computed, onMounted, shallowRef } from 'vue'
+import { onMounted, shallowRef } from 'vue'
 import { firstErrorMessage } from '@/utils/api'
 import { deletePreset, setDefaultPreset } from '../../services/impositionApi'
 import { useImpositionStore } from '../../stores/imposition'
@@ -23,27 +24,10 @@ const router = useRouter()
 const dialogOpen = shallowRef(false)
 const editingPreset = shallowRef(null)
 const busyId = shallowRef(null)
-const checkingHealth = shallowRef(false)
-
-const engineOnline = computed(() =>
-  Boolean(store.engineHealth?.reachable || store.engineHealth?.ok || store.engineHealth?.status === 'ok'),
-)
 
 onMounted(async () => {
-  await Promise.all([
-    refreshHealth(),
-    store.fetchPresets(false),
-  ])
+  await store.fetchPresets(false)
 })
-
-async function refreshHealth() {
-  checkingHealth.value = true
-  try {
-    await store.fetchEngineHealth()
-  } finally {
-    checkingHealth.value = false
-  }
-}
 
 function openCreateDialog() {
   editingPreset.value = null
@@ -96,72 +80,15 @@ function formatSafeBox(preset) {
   if (!sb)
     return 'Tự tính theo lề'
 
-  return `${sb.width} × ${sb.height} mm (gốc ${sb.x}, ${sb.y})`
+  const base = `${sb.width} × ${sb.height} mm (gốc ${sb.x}, ${sb.y})`
+  const keepoutCount = Array.isArray(sb.keepout_rects) ? sb.keepout_rects.length : 0
+
+  return keepoutCount > 0 ? `${base} · né ${keepoutCount} góc bon` : base
 }
 </script>
 
 <template>
   <div class="d-flex flex-column gap-5">
-    <!-- Trạng thái Python Graphics Engine -->
-    <VCard>
-      <VCardText class="d-flex flex-wrap align-center justify-space-between gap-4">
-        <div class="d-flex align-center gap-3">
-          <VAvatar
-            :color="engineOnline ? 'success' : 'error'"
-            variant="tonal"
-            size="44"
-            rounded
-          >
-            <VIcon
-              :icon="engineOnline ? 'tabler-cpu' : 'tabler-cpu-off'"
-              size="24"
-            />
-          </VAvatar>
-          <div>
-            <div class="d-flex align-center gap-2">
-              <span class="text-subtitle-1 font-weight-semibold">Python Graphics Engine (OpenCV + PyMuPDF)</span>
-              <VChip
-                :color="engineOnline ? 'success' : 'error'"
-                size="x-small"
-                variant="tonal"
-              >
-                {{ engineOnline ? 'Đang hoạt động' : 'Chưa kết nối' }}
-              </VChip>
-            </div>
-            <div class="text-body-2 text-medium-emphasis">
-              <template v-if="engineOnline">
-                Phiên bản {{ store.engineHealth?.version || '1.0' }} · Dịch vụ nội bộ sẵn sàng bình bài, tách nền Flood-Fill & xuất PDF/PLT.
-              </template>
-              <template v-else>
-                {{ store.engineHealth?.error || 'Hãy khởi động python-engine tại 127.0.0.1:8001 (run-dev.ps1).' }}
-              </template>
-            </div>
-          </div>
-        </div>
-
-        <div class="d-flex align-center gap-2">
-          <VBtn
-            variant="tonal"
-            color="secondary"
-            size="small"
-            prepend-icon="tabler-refresh"
-            :loading="checkingHealth"
-            @click="refreshHealth"
-          >
-            Kiểm tra lại
-          </VBtn>
-          <VBtn
-            color="primary"
-            size="small"
-            prepend-icon="tabler-layout-grid-add"
-            @click="router.push({ name: 'admin-imposition' })"
-          >
-            Mở Bình File Studio
-          </VBtn>
-        </div>
-      </VCardText>
-    </VCard>
-
     <!-- Danh sách phôi khổ giấy & Bon máy bế -->
     <VCard>
       <VCardTitle class="d-flex flex-wrap align-center justify-space-between gap-3 pa-5 pb-3">
@@ -173,13 +100,23 @@ function formatSafeBox(preset) {
             Mỗi khổ giấy (33×42, 33×48...) lưu riêng file `.PDF` chứa 4 dấu bon và `.PLT` mẫu để xuất file in-bế khớp 100%.
           </div>
         </div>
-        <VBtn
-          color="primary"
-          prepend-icon="tabler-plus"
-          @click="openCreateDialog"
-        >
-          Thêm khổ giấy
-        </VBtn>
+        <div class="d-flex align-center gap-2">
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            prepend-icon="tabler-layout-grid-add"
+            @click="router.push({ name: 'admin-imposition' })"
+          >
+            Mở Bình File Studio
+          </VBtn>
+          <VBtn
+            color="primary"
+            prepend-icon="tabler-plus"
+            @click="openCreateDialog"
+          >
+            Thêm khổ giấy
+          </VBtn>
+        </div>
       </VCardTitle>
 
       <VDivider />

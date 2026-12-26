@@ -29,7 +29,7 @@ enum ImpositionShape: string
             self::Rectangle => 'Vuông / Chữ nhật',
             self::Circle    => 'Hình tròn',
             self::Ellipse   => 'Hình Elip / Oval',
-            self::Freeform  => 'Cắt bế theo hình (Die-cut)',
+            self::Freeform  => 'Bế theo viền (Die-cut)',
         };
     }
 

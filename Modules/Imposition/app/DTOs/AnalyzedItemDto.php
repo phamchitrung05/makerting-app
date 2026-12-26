@@ -44,6 +44,19 @@ readonly class AnalyzedItemDto
         public array $bezierPaths,
         public int $anchorCount,
         public array $contourOriginMm = ['x' => 0.0, 'y' => 0.0],
+        public ?string $maskPath = null,
+        public bool $usedCachedMask = false,
+        public string $dimensionMode = 'cut_size',
+        public string $cutShape = 'freeform',
+        public string $cutMode = 'single_outer',
+        public float $mmPerPx = 0.0,
+        public int $pathCount = 0,
+        public int $outerPathCount = 0,
+        public int $holePathCount = 0,
+        public array $validation = [],
+        public ?string $clientPreviewPath = null,
+        public ?string $techProofPath = null,
+        public ?array $contourPolygonMm = null,
     ) {}
 
     /**
@@ -84,6 +97,27 @@ readonly class AnalyzedItemDto
                 'x' => (float) ($origin['x'] ?? 0.0),
                 'y' => (float) ($origin['y'] ?? 0.0),
             ],
+            maskPath: isset($response['mask_path']) && $response['mask_path'] !== ''
+                ? (string) $response['mask_path']
+                : null,
+            usedCachedMask: (bool) ($response['used_cached_mask'] ?? false),
+            dimensionMode: (string) ($response['dimension_mode'] ?? 'cut_size'),
+            cutShape: (string) ($response['cut_shape'] ?? 'freeform'),
+            cutMode: (string) ($response['cut_mode'] ?? 'single_outer'),
+            mmPerPx: (float) ($response['mm_per_px'] ?? 0.0),
+            pathCount: (int) ($response['path_count'] ?? count(is_array($response['bezier_paths'] ?? null) ? $response['bezier_paths'] : [])),
+            outerPathCount: (int) ($response['outer_path_count'] ?? 0),
+            holePathCount: (int) ($response['hole_path_count'] ?? 0),
+            validation: is_array($response['validation'] ?? null) ? $response['validation'] : [],
+            clientPreviewPath: isset($response['client_preview_path']) && $response['client_preview_path'] !== ''
+                ? (string) $response['client_preview_path']
+                : null,
+            techProofPath: isset($response['tech_proof_path']) && $response['tech_proof_path'] !== ''
+                ? (string) $response['tech_proof_path']
+                : null,
+            contourPolygonMm: is_array($response['contour_polygon_mm'] ?? null)
+                ? array_values($response['contour_polygon_mm'])
+                : null,
         );
     }
 
@@ -107,13 +141,26 @@ readonly class AnalyzedItemDto
             'dpi_warning'        => $this->dpiWarning,
             'detected_shape'     => $this->detectedShape,
             'processed_path'     => $this->processedPath,
+            'mask_path'          => $this->maskPath,
+            'used_cached_mask'   => $this->usedCachedMask,
+            'dimension_mode'     => $this->dimensionMode,
+            'cut_shape'          => $this->cutShape,
+            'cut_mode'           => $this->cutMode,
+            'mm_per_px'          => $this->mmPerPx,
             'print_bleed_path'   => $this->printBleedPath,
             'bleed_pad_mm'       => $this->bleedPadMm,
             'contour_svg_path'   => $this->contourSvgPath,
             'contour_viewbox_mm' => $this->contourViewboxMm,
             'contour_origin_mm'  => $this->contourOriginMm,
             'bezier_paths'       => $this->bezierPaths,
-            'anchor_count'       => $this->anchorCount,
+            'path_count'         => $this->pathCount,
+            'outer_path_count'   => $this->outerPathCount,
+            'hole_path_count'    => $this->holePathCount,
+            'anchor_count'        => $this->anchorCount,
+            'validation'          => $this->validation,
+            'client_preview_path' => $this->clientPreviewPath,
+            'tech_proof_path'     => $this->techProofPath,
+            'contour_polygon_mm'  => $this->contourPolygonMm,
         ];
     }
 }

@@ -9,8 +9,11 @@ use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\SheetPricingDirectoryContract;
 use Modules\Identity\Models\User;
+use Modules\Imposition\Ai\Tools\ImpositionAnalyzeAndQuoteTool;
 use Modules\Imposition\Ai\Tools\ImpositionQuoteTool;
 use Modules\Imposition\Database\Seeders\ImpositionSheetPresetSeeder;
+use Modules\Imposition\Enums\ImpositionProjectStatus;
+use Modules\Imposition\Models\ImpositionProject;
 use Modules\OmniInbox\Ai\Presets\SalesConsultantPreset;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
@@ -28,8 +31,8 @@ class ImpositionQuoteAndToolTest extends TestCase
     {
         parent::setUp();
 
-        config()->set('imposition.engine.url', 'http://127.0.0.1:8001');
-        config()->set('imposition.engine.token', 'quote-test-token');
+        config()->set('core.python_engine.url', 'http://127.0.0.1:8001');
+        config()->set('core.python_engine.token', 'quote-test-token');
         (new ImpositionSheetPresetSeeder())->run();
     }
 
@@ -304,5 +307,130 @@ class ImpositionQuoteAndToolTest extends TestCase
             ->assertJsonPath('data.sheets_plan.total_sheets', 7)
             ->assertJsonPath('data.pricing.unit_price_per_sheet', 18000)
             ->assertJsonPath('data.pricing.total_amount', 126000);
+    }
+
+    public function test_analyze_and_quote_image_tool_creates_and_reuses_draft_project_without_exporting_pdf(): void
+    {
+        $this->seedDcA3Catalog();
+
+        $tempRoot = storage_path('framework/testing/imposition_t6_' . uniqid('', true));
+        \Illuminate\Support\Facades\File::ensureDirectoryExists($tempRoot);
+        config()->set('imposition.storage.root', $tempRoot);
+
+        $sampleImgAbs = $tempRoot . DIRECTORY_SEPARATOR . 'customer_logo.png';
+        \Illuminate\Support\Facades\File::put(
+            $sampleImgAbs,
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
+        );
+
+        try {
+            $registry = app(AgentToolRegistryContract::class);
+            $this->assertTrue($registry->has(ImpositionAnalyzeAndQuoteTool::KEY));
+
+            Http::fake([
+                'http://127.0.0.1:8001/api/imposition/items/analyze' => function ($req) use ($tempRoot) {
+                    $b = $req->data();
+                    $usedCache = ! empty($b['cached_mask_path']);
+                    $proc = $usedCache ? (string) $b['cached_processed_path'] : (string) $b['output_processed_path'];
+                    $mask = $usedCache ? (string) $b['cached_mask_path'] : (string) $b['output_mask_path'];
+                    $clientPrev = (string) ($b['output_client_preview_path'] ?? '');
+                    $techProof = (string) ($b['output_tech_proof_path'] ?? '');
+
+                    foreach ([$proc, $mask, $clientPrev, $techProof] as $rel) {
+                        if ($rel !== '') {
+                            $abs = $tempRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+                            \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($abs));
+                            \Illuminate\Support\Facades\File::put($abs, 'png-bytes');
+                        }
+                    }
+
+                    $w = (float) ($b['width_mm'] ?? 42.0);
+
+                    return Http::response([
+                        'trim_width_px'       => 840,
+                        'trim_height_px'      => 840,
+                        'artwork_width_mm'    => $w - 2.0,
+                        'artwork_height_mm'   => $w - 2.0,
+                        'cut_width_mm'        => $w,
+                        'cut_height_mm'       => $w,
+                        'effective_dpi'       => 533.4,
+                        'dpi_status'          => 'good',
+                        'dpi_warning'         => null,
+                        'detected_shape'      => 'circle',
+                        'processed_path'      => $proc,
+                        'mask_path'           => $mask,
+                        'used_cached_mask'    => $usedCache,
+                        'client_preview_path' => $clientPrev ?: null,
+                        'tech_proof_path'     => $techProof ?: null,
+                        'contour_polygon_mm'  => [[0, 0], [$w, 0], [$w, $w], [0, $w]],
+                        'contour_svg_path'    => 'M 0 0 C 10 0 20 0 42 0 Z',
+                        'contour_viewbox_mm'  => ['width' => $w, 'height' => $w],
+                        'bezier_paths'        => [],
+                        'anchor_count'        => 4,
+                        'validation'          => ['valid' => true, 'warnings' => [], 'blocking_errors' => []],
+                    ], 200);
+                },
+                'http://127.0.0.1:8001/api/imposition/layout/calculate' => Http::response([
+                    'ok'                  => true,
+                    'elapsed_ms'          => 1.2,
+                    'effective_item_mm'   => ['shape' => 'circle', 'width_mm' => 42.0, 'height_mm' => 42.0],
+                    'selected_strategy'   => 'honeycomb_h',
+                    'items_per_sheet'     => 77,
+                    'utilization_percent' => 76.97,
+                    'plan' => [
+                        'mode'                  => 'single',
+                        'multi_item_policy'     => 'separate_sheets',
+                        'total_requested_items' => 500,
+                        'total_sheets'          => 7,
+                        'total_actual_items'    => 539,
+                        'total_surplus_items'   => 39,
+                        'breakdown'             => [],
+                    ],
+                    'placements' => [],
+                ], 200),
+            ]);
+
+            $tool = $registry->get(ImpositionAnalyzeAndQuoteTool::KEY);
+            $ctx = new AgentExecutionContext(userId: 1);
+
+            // Lần 1: tạo phiên bình nháp từ ảnh mẫu
+            $res1 = json_decode($tool->execute([
+                'image_path' => 'customer_logo.png',
+                'width_mm'   => 42,
+                'offset_mm'  => 1,
+                'quantity'   => 500,
+                'material'   => 'NHUA',
+                'title'      => 'Tem Bánh Bò Khách Gửi',
+            ], $ctx), true);
+
+            $this->assertTrue($res1['ok'], (string) ($res1['error'] ?? json_encode($res1)));
+            $this->assertSame(77, $res1['layout']['items_per_sheet']);
+            $this->assertSame(7, $res1['sheets_plan']['total_sheets']);
+            $this->assertSame(175000, (int) $res1['pricing']['total_amount']);
+            $this->assertNotEmpty($res1['proof_images']['client_preview_url']);
+            $this->assertNotEmpty($res1['proof_images']['tech_proof_url']);
+
+            $project = ImpositionProject::query()->findOrFail($res1['project_id']);
+            $this->assertSame(ImpositionProjectStatus::LayoutReady, $project->status);
+            // Cam kết KHÔNG tự xuất file PDF/PLT sản xuất trong bước báo giá
+            $this->assertNull($project->export_pdf_path);
+            $this->assertNull($project->export_plt_path);
+
+            // Lần 2: khách đổi kích thước 45mm với đúng project_id cũ -> cập nhật lại đúng phiên nháp đó, dùng cache mask!
+            $res2 = json_decode($tool->execute([
+                'project_id' => $project->id,
+                'width_mm'   => 45,
+                'offset_mm'  => 1,
+                'quantity'   => 500,
+                'material'   => 'NHUA',
+            ], $ctx), true);
+
+            $this->assertTrue($res2['ok']);
+            $this->assertSame($project->id, $res2['project_id']);
+            $this->assertTrue($res2['item_analysis']['used_cached_mask']);
+            $this->assertSame(1, ImpositionProject::query()->count());
+        } finally {
+            \Illuminate\Support\Facades\File::deleteDirectory($tempRoot);
+        }
     }
 }

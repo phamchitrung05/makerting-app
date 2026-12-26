@@ -43,7 +43,7 @@ class UpdateImpositionProjectRequest extends FormRequest
             'shape'             => ['sometimes', 'string', Rule::in(ImpositionShape::values())],
             'width_mm'          => ['sometimes', 'numeric', 'min:5', 'max:1000'],
             'height_mm'         => ['sometimes', 'numeric', 'min:5', 'max:1000'],
-            'offset_mm'         => ['sometimes', 'numeric', 'min:-5', 'max:15'],
+            'offset_mm'         => ['sometimes', 'numeric', 'min:-5', 'max:20'],
             'bleed_mm'          => ['sometimes', 'numeric', 'min:0', 'max:10'],
             'gap_x_mm'          => ['sometimes', 'numeric', 'min:0', 'max:50'],
             'gap_y_mm'          => ['sometimes', 'numeric', 'min:0', 'max:50'],

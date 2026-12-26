@@ -1,0 +1,6 @@
+# Tùy chọn Tầng 2 — Tách nền AI cục bộ (chỉ cài trên máy đủ RAM >= 2 GB trống, KHÔNG cài trên VPS RAM thấp).
+# Kích hoạt bằng biến môi trường: IMPOSITION_ENABLE_AI_BG=true
+# Model thương mại an toàn mặc định: isnet-general-use (Apache-2.0) hoặc birefnet-general-lite (MIT).
+
+rembg>=2.0.59,<3.0.0
+onnxruntime>=1.19.0,<2.0.0

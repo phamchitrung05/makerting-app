@@ -9,7 +9,7 @@
   =====================================================================
 -->
 <script setup>
-import { computed, nextTick, onMounted, reactive, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import { RULER_SIZE_PX, useArtboardViewport } from '../../composables/useArtboardViewport'
 
 const props = defineProps({
@@ -42,6 +42,7 @@ const {
   setZoom,
   zoomIn,
   zoomOut,
+  focusSheetPoint,
   onWheel,
   onPointerDown,
   onPointerMove,
@@ -54,6 +55,110 @@ const layers = reactive({
   bleed: true,
   snake: false,
 })
+
+// Chế độ nền tờ giấy ('light' | 'dark' | 'checker') & công cụ đo khoảng cách mm
+const sheetBackdrop = shallowRef('light')
+const measureMode = shallowRef(false)
+const measureStart = shallowRef(null)
+const measureEnd = shallowRef(null)
+const highlightedIssue = shallowRef(null)
+let isMeasuring = false
+
+const measureInfo = computed(() => {
+  if (!measureStart.value || !measureEnd.value)
+    return null
+
+  const dx = measureEnd.value.x - measureStart.value.x
+  const dy = measureEnd.value.y - measureStart.value.y
+  const dist = Math.hypot(dx, dy)
+
+  return {
+    dx: Math.abs(dx).toFixed(2),
+    dy: Math.abs(dy).toFixed(2),
+    dist: dist.toFixed(2),
+    midX: (measureStart.value.x + measureEnd.value.x) * 0.5,
+    midY: (measureStart.value.y + measureEnd.value.y) * 0.5,
+  }
+})
+
+function toggleMeasureMode() {
+  measureMode.value = !measureMode.value
+  if (!measureMode.value) {
+    measureStart.value = null
+    measureEnd.value = null
+    isMeasuring = false
+  }
+}
+
+function sheetCoordsFromPointer(event) {
+  const el = stageRef.value
+  if (!el)
+    return null
+
+  const rect = el.getBoundingClientRect()
+  const localX = event.clientX - rect.left - RULER_SIZE_PX - panX.value
+  const localY = event.clientY - rect.top - RULER_SIZE_PX - panY.value
+
+  return {
+    x: Math.round((localX / pxPerMm.value) * 100) / 100,
+    y: Math.round((localY / pxPerMm.value) * 100) / 100,
+  }
+}
+
+function handleStagePointerDown(event) {
+  if (measureMode.value && event.button === 0 && !spacePressed.value) {
+    const pt = sheetCoordsFromPointer(event)
+    if (pt) {
+      isMeasuring = true
+      measureStart.value = pt
+      measureEnd.value = pt
+      event.preventDefault()
+      return
+    }
+  }
+  onPointerDown(event)
+}
+
+function handleStagePointerMove(event) {
+  if (isMeasuring && measureMode.value) {
+    const pt = sheetCoordsFromPointer(event)
+    if (pt)
+      measureEnd.value = pt
+  }
+  onPointerMove(event)
+}
+
+function handleStagePointerUp() {
+  if (isMeasuring)
+    isMeasuring = false
+}
+
+function focusItemPoint(issue) {
+  if (!issue || !Number.isFinite(Number(issue.x_mm)) || !Number.isFinite(Number(issue.y_mm)))
+    return
+
+  const first = placements.value[0]
+  const { cutTx, cutTy, scale } = itemFitLayout.value
+  const localX = cutTx + Number(issue.x_mm) * scale
+  const localY = cutTy + Number(issue.y_mm) * scale
+
+  let sheetX = sheetW.value * 0.5
+  let sheetY = sheetH.value * 0.5
+  if (first) {
+    const baseX = Number(first.x_mm ?? first.x) || 0
+    const baseY = Number(first.y_mm ?? first.y) || 0
+    sheetX = baseX + localX
+    sheetY = baseY + localY
+  }
+
+  highlightedIssue.value = {
+    x: sheetX,
+    y: sheetY,
+    severity: issue.severity || 'warning',
+    message: issue.message || '',
+  }
+  focusSheetPoint(sheetX, sheetY, 2.8)
+}
 
 const placements = computed(() => props.layout?.placements ?? [])
 const itemsPerSheet = computed(() => Number(props.layout?.items_per_sheet) || placements.value.length || 0)
@@ -233,6 +338,8 @@ const pasteboardCursor = computed(() => {
     return 'grabbing'
   if (spacePressed.value)
     return 'grab'
+  if (measureMode.value)
+    return 'crosshair'
 
   return 'default'
 })
@@ -270,7 +377,7 @@ watch([sheetW, sheetH], async () => {
   fitToContainer()
 })
 
-defineExpose({ fitToContainer })
+defineExpose({ fitToContainer, focusItemPoint })
 </script>
 
 <template>
@@ -282,8 +389,9 @@ defineExpose({ fitToContainer })
       :style="{ cursor: pasteboardCursor }"
       data-pasteboard="1"
       @wheel="onWheel"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
+      @pointerdown="handleStagePointerDown"
+      @pointermove="handleStagePointerMove"
+      @pointerup="handleStagePointerUp"
     >
       <!-- Ô góc thước (mm) -->
       <div
@@ -383,6 +491,27 @@ defineExpose({ fitToContainer })
         >
           Chạy dao
         </VChip>
+        <VDivider
+          vertical
+          class="mx-1"
+        />
+        <VChip
+          size="x-small"
+          :color="measureMode ? 'warning' : 'secondary'"
+          :variant="measureMode ? 'flat' : 'tonal'"
+          prepend-icon="tabler-ruler-measure"
+          class="cursor-pointer"
+          @click="toggleMeasureMode"
+        >
+          Đo mm
+        </VChip>
+        <VBtn
+          size="x-small"
+          variant="text"
+          :icon="sheetBackdrop === 'dark' ? 'tabler-moon' : (sheetBackdrop === 'checker' ? 'tabler-grid-dots' : 'tabler-sun')"
+          :title="`Đổi nền xem thử (hiện tại: ${sheetBackdrop === 'dark' ? 'Tối' : (sheetBackdrop === 'checker' ? 'Ô cờ' : 'Giấy trắng')})`"
+          @click="sheetBackdrop = sheetBackdrop === 'light' ? 'checker' : (sheetBackdrop === 'checker' ? 'dark' : 'light')"
+        />
       </div>
 
       <!-- Thanh Zoom nổi góc trên-phải -->
@@ -436,6 +565,31 @@ defineExpose({ fitToContainer })
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
+            <pattern
+              id="imp-checker-pattern"
+              width="8"
+              height="8"
+              patternUnits="userSpaceOnUse"
+            >
+              <rect
+                width="8"
+                height="8"
+                fill="#f1f5f9"
+              />
+              <rect
+                width="4"
+                height="4"
+                fill="#cbd5e1"
+              />
+              <rect
+                x="4"
+                y="4"
+                width="4"
+                height="4"
+                fill="#cbd5e1"
+              />
+            </pattern>
+
             <!-- 1 mẫu ảnh duy nhất tái sử dụng qua <use> giúp zoom 400% vẫn mượt -->
             <g id="imp-artwork-symbol">
               <image
@@ -521,13 +675,13 @@ defineExpose({ fitToContainer })
             </g>
           </defs>
 
-          <!-- Nền giấy in trắng -->
+          <!-- Nền giấy in (Trắng / Ô cờ / Tối để soi viền trắng) -->
           <rect
             x="0"
             y="0"
             :width="sheetW"
             :height="sheetH"
-            fill="#ffffff"
+            :fill="sheetBackdrop === 'dark' ? '#0f172a' : (sheetBackdrop === 'checker' ? 'url(#imp-checker-pattern)' : '#ffffff')"
           />
 
           <!-- Layer 1: Vector trích xuất nguyên bản 100% từ các OCG Layer trong file PDF phôi -->
@@ -638,6 +792,71 @@ defineExpose({ fitToContainer })
               :cy="placementCenter(placements[placements.length - 1]).cy"
               r="2.2"
               fill="#ef4444"
+            />
+          </g>
+
+          <!-- Layer 6: Công cụ đo khoảng cách trực tiếp (mm) -->
+          <g v-if="measureStart && measureEnd && measureInfo">
+            <line
+              :x1="measureStart.x"
+              :y1="measureStart.y"
+              :x2="measureEnd.x"
+              :y2="measureEnd.y"
+              stroke="#f59e0b"
+              stroke-width="0.6"
+              stroke-dasharray="1.8 1.2"
+            />
+            <circle
+              :cx="measureStart.x"
+              :cy="measureStart.y"
+              r="1.4"
+              fill="#f59e0b"
+            />
+            <circle
+              :cx="measureEnd.x"
+              :cy="measureEnd.y"
+              r="1.4"
+              fill="#f59e0b"
+            />
+            <g :transform="`translate(${measureInfo.midX} ${measureInfo.midY - 3})`">
+              <rect
+                x="-19"
+                y="-5"
+                width="38"
+                height="7.5"
+                rx="1.5"
+                fill="#0f172a"
+                opacity="0.88"
+              />
+              <text
+                x="0"
+                y="0.5"
+                text-anchor="middle"
+                fill="#fde68a"
+                font-size="4.2"
+                font-weight="700"
+              >
+                {{ measureInfo.dist }} mm
+              </text>
+            </g>
+          </g>
+
+          <!-- Layer 7: Vòng định vị lỗi Preflight khi bấm "Phóng tới" -->
+          <g v-if="highlightedIssue">
+            <circle
+              :cx="highlightedIssue.x"
+              :cy="highlightedIssue.y"
+              r="5.5"
+              fill="none"
+              :stroke="highlightedIssue.severity === 'blocking' ? '#ef4444' : '#f59e0b'"
+              stroke-width="0.9"
+              stroke-dasharray="2 1.2"
+            />
+            <circle
+              :cx="highlightedIssue.x"
+              :cy="highlightedIssue.y"
+              r="1.4"
+              :fill="highlightedIssue.severity === 'blocking' ? '#ef4444' : '#f59e0b'"
             />
           </g>
         </svg>

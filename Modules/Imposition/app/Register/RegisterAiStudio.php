@@ -5,6 +5,7 @@ namespace Modules\Imposition\Register;
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Imposition\Ai\Tools\ImpositionAnalyzeAndQuoteTool;
 use Modules\Imposition\Ai\Tools\ImpositionQuoteTool;
 
 /**
@@ -29,6 +30,7 @@ class RegisterAiStudio implements ModuleRegistrarContract
             /** @var AgentToolRegistryContract $toolRegistry */
             $toolRegistry = $app->make(AgentToolRegistryContract::class);
             $toolRegistry->register(new ImpositionQuoteTool());
+            $toolRegistry->register(new ImpositionAnalyzeAndQuoteTool());
         }
     }
 }

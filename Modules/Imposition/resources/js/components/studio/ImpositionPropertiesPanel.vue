@@ -19,6 +19,7 @@ const props = defineProps({
   selectedMaterial: { type: String, default: 'NHUA' },
   loadingLayout: { type: Boolean, default: false },
   exporting: { type: Boolean, default: false },
+  hasBlockingErrors: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -46,10 +47,10 @@ const form = reactive({
 })
 
 const shapeOptions = [
-  { value: 'circle', label: 'Tròn', icon: 'tabler-circle' },
-  { value: 'rectangle', label: 'Vuông/CN', icon: 'tabler-square' },
-  { value: 'ellipse', label: 'Elip', icon: 'tabler-oval-vertical' },
-  { value: 'freeform', label: 'Die-cut', icon: 'tabler-shape' },
+  { value: 'circle', label: 'Tròn', icon: 'tabler-circle', tip: 'Khuôn bế hình tròn chuẩn đồng tâm' },
+  { value: 'rectangle', label: 'Vuông/CN', icon: 'tabler-square', tip: 'Khuôn bế hình vuông hoặc chữ nhật chuẩn' },
+  { value: 'ellipse', label: 'Elip', icon: 'tabler-oval-vertical', tip: 'Khuôn bế hình Elip / Oval chuẩn đồng tâm' },
+  { value: 'freeform', label: 'Bế theo viền', icon: 'tabler-vector-bezier-2', tip: 'Tự động bế bám sát viền đối tượng sau khi tách nền (Die-cut)' },
 ]
 
 const layoutModes = [
@@ -187,7 +188,7 @@ function formatVnd(amount) {
       <div class="text-caption text-medium-emphasis mb-1">
         Hình dạng con tem
       </div>
-      <div class="d-grid shape-grid gap-1 mb-3">
+      <div class="shape-grid gap-1 mb-3">
         <VBtn
           v-for="opt in shapeOptions"
           :key="opt.value"
@@ -195,6 +196,8 @@ function formatVnd(amount) {
           :color="form.shape === opt.value ? 'primary' : 'secondary'"
           :variant="form.shape === opt.value ? 'flat' : 'tonal'"
           :prepend-icon="opt.icon"
+          :title="opt.tip"
+          class="shape-btn"
           @click="onShapeChange(opt.value)"
         >
           {{ opt.label }}
@@ -355,7 +358,7 @@ function formatVnd(amount) {
         </VChip>
       </div>
 
-      <div class="d-grid kpi-grid gap-2 mb-3">
+      <div class="kpi-grid gap-2 mb-3">
         <div class="kpi-box rounded pa-2 text-center">
           <div class="text-h5 font-weight-bold text-primary">
             {{ itemsPerSheet }}
@@ -508,12 +511,22 @@ function formatVnd(amount) {
         {{ project?.order_id ? `Đổi / Gỡ Đơn #${project.order_id}` : 'Gắn vào Đơn hàng' }}
       </VBtn>
 
+      <VAlert
+        v-if="hasBlockingErrors"
+        type="error"
+        variant="tonal"
+        density="compact"
+        class="mb-2 text-caption"
+      >
+        Đường bế đang có lỗi nghiêm trọng (Preflight). Hãy kiểm tra cột bên trái trước khi xuất file sản xuất.
+      </VAlert>
+
       <VBtn
         block
         color="primary"
         prepend-icon="tabler-file-export"
         :loading="exporting || project?.status === 'exporting'"
-        :disabled="itemsPerSheet <= 0"
+        :disabled="itemsPerSheet <= 0 || hasBlockingErrors"
         class="mb-2"
         @click="emit('triggerExport')"
       >
@@ -561,16 +574,25 @@ function formatVnd(amount) {
 
 <style scoped>
 .imposition-properties {
+  min-block-size: 0;
+  overflow-y: auto;
   background: rgb(var(--v-theme-surface));
   border-inline-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .shape-grid {
-  grid-template-columns: repeat(2, 1fr);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.shape-btn {
+  width: 100%;
+  min-width: 0;
 }
 
 .kpi-grid {
-  grid-template-columns: repeat(3, 1fr);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .kpi-box {

@@ -113,6 +113,24 @@ class ImpositionSheetPreset extends Model
                 'width'  => (float) $this->safe_box_json['width'],
                 'height' => (float) $this->safe_box_json['height'],
             ];
+
+            $rawKeepouts = $this->safe_box_json['keepout_rects'] ?? null;
+            if (is_array($rawKeepouts) && $rawKeepouts !== []) {
+                $keepouts = [];
+                foreach ($rawKeepouts as $rect) {
+                    if (is_array($rect) && isset($rect['x'], $rect['y'], $rect['width'], $rect['height'])) {
+                        $keepouts[] = [
+                            'x'      => (float) $rect['x'],
+                            'y'      => (float) $rect['y'],
+                            'width'  => (float) $rect['width'],
+                            'height' => (float) $rect['height'],
+                        ];
+                    }
+                }
+                if ($keepouts !== []) {
+                    $spec['keepout_rects_mm'] = $keepouts;
+                }
+            }
         }
 
         return $spec;

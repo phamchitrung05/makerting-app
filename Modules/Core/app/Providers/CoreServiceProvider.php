@@ -5,6 +5,7 @@ namespace Modules\Core\Providers;
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\BulkActionRegistryContract;
 use Modules\Core\Contracts\CodeSequenceServiceContract;
+use Modules\Core\Contracts\PythonEngineClientContract;
 use Modules\Core\Contracts\SafeRemoteFetcherContract;
 use Modules\Core\Contracts\SlugServiceContract;
 use Modules\Core\Contracts\TableSchemaRegistryContract;
@@ -15,6 +16,7 @@ use Modules\Core\Services\AccountRateLimiter;
 use Modules\Core\Services\CodeSequenceService;
 use Modules\Core\Services\CredentialVault;
 use Modules\Core\Services\JitterScheduler;
+use Modules\Core\Services\PythonEngineClient;
 use Modules\Core\Services\QuietHoursCalculator;
 use Modules\Core\Services\SafeRemoteFetcher;
 use Modules\Core\Services\SlugService;
@@ -68,6 +70,8 @@ class CoreServiceProvider extends ModuleServiceProvider
         $this->app->singleton(AccountRateLimiter::class, fn () => new AccountRateLimiter());
         $this->app->singleton(JitterScheduler::class, fn () => new JitterScheduler());
         $this->app->singleton(QuietHoursCalculator::class, fn () => new QuietHoursCalculator());
+        $this->app->singleton(PythonEngineClient::class, fn () => new PythonEngineClient());
+        $this->app->alias(PythonEngineClient::class, PythonEngineClientContract::class);
     }
 
     /**

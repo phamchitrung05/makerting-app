@@ -39,6 +39,12 @@ export const useImpositionStore = defineStore('imposition', () => {
   const lastTaskRunId = shallowRef(null)
 
   let exportPollTimer = null
+  let analyzeSeq = 0
+  let analyzeAbortCtrl = null
+  let layoutSeq = 0
+  let layoutAbortCtrl = null
+
+  const aiBgAvailable = computed(() => Boolean(engineHealth.value?.ai_bg_available))
 
   const activePreset = computed(() => {
     if (currentProject.value?.sheet_preset)
@@ -61,6 +67,12 @@ export const useImpositionStore = defineStore('imposition', () => {
 
   const lastLayout = computed(() => currentProject.value?.last_layout ?? null)
   const lastPricing = computed(() => currentProject.value?.last_pricing ?? null)
+  const hasBlockingCutlineErrors = computed(() =>
+    items.value.some(it =>
+      it?.validation?.valid === false
+      || (Array.isArray(it?.validation?.blocking_errors) && it.validation.blocking_errors.length > 0),
+    ),
+  )
 
   function syncActiveItem(project) {
     const list = project?.items ?? []
@@ -93,6 +105,8 @@ export const useImpositionStore = defineStore('imposition', () => {
 
     if (variant === 'bleed' && !item.has_bleed_image)
       return null
+    if (variant === 'mask' && !item.has_mask_image)
+      return null
 
     const key = `${item.id}:${variant}`
     const ver = item.updated_at || String(Date.now())
@@ -122,6 +136,8 @@ export const useImpositionStore = defineStore('imposition', () => {
         await ensureItemPreviewUrl(project.id, item, 'processed', force)
         if (item.has_bleed_image)
           await ensureItemPreviewUrl(project.id, item, 'bleed', force)
+        if (item.has_mask_image)
+          await ensureItemPreviewUrl(project.id, item, 'mask', force)
       }),
     )
   }
@@ -253,25 +269,94 @@ export const useImpositionStore = defineStore('imposition', () => {
     if (!currentProject.value?.id || !itemId)
       return null
 
+    // Chống race-condition (T10): hủy request cũ và bỏ qua kết quả đến muộn
+    analyzeAbortCtrl?.abort()
+    analyzeAbortCtrl = new AbortController()
+    const seq = ++analyzeSeq
+
     analyzingItem.value = true
     try {
-      const res = await api.analyzeItem(currentProject.value.id, {
+      const payload = {
         item_id: itemId,
         bg_removal_mode: options.bg_removal_mode,
         bg_tolerance: options.bg_tolerance,
         remove_inner_holes: Boolean(options.remove_inner_holes),
-        dimension_mode: options.dimension_mode ?? 'cut_size',
-      })
+        dimension_mode: options.dimension_mode ?? 'artwork_size',
+        cut_shape: options.cut_shape ?? currentProject.value?.shape ?? 'auto',
+        cut_mode: options.cut_mode ?? 'single_outer',
+        close_gap_mm: Number(options.close_gap_mm ?? 0),
+        bezier_error_mm: Number(options.bezier_error_mm ?? 0.18),
+      }
+      if (options.bg_seed_color)
+        payload.bg_seed_color = options.bg_seed_color
+      if (Array.isArray(options.bg_seed_point) && options.bg_seed_point.length === 2)
+        payload.bg_seed_point = options.bg_seed_point
+
+      const res = await api.analyzeItem(currentProject.value.id, payload, { signal: analyzeAbortCtrl.signal })
+      if (seq !== analyzeSeq)
+        return null
+
       currentProject.value = res.project
       activeItemId.value = res.item.id
       await ensureItemPreviewUrl(currentProject.value.id, res.item, 'processed', true)
+      if (res.item.has_mask_image)
+        await ensureItemPreviewUrl(currentProject.value.id, res.item, 'mask', true)
       if (res.item.has_bleed_image)
         await ensureItemPreviewUrl(currentProject.value.id, res.item, 'bleed', true)
       await runPreviewLayout()
 
       return res
+    } catch (e) {
+      if (e?.name === 'AbortError' || e?.cause?.name === 'AbortError')
+        return null
+      throw e
     } finally {
-      analyzingItem.value = false
+      if (seq === analyzeSeq)
+        analyzingItem.value = false
+    }
+  }
+
+  async function saveCustomMask(itemId, maskBlob, options = {}) {
+    if (!currentProject.value?.id || !itemId || !maskBlob)
+      return null
+
+    analyzeAbortCtrl?.abort()
+    analyzeAbortCtrl = new AbortController()
+    const seq = ++analyzeSeq
+
+    analyzingItem.value = true
+    try {
+      const fd = new FormData()
+      fd.append('item_id', String(itemId))
+      fd.append('mask_image', maskBlob, `mask_${itemId}.png`)
+      if (options.dimension_mode)
+        fd.append('dimension_mode', options.dimension_mode)
+      if (options.cut_shape || currentProject.value?.shape)
+        fd.append('cut_shape', options.cut_shape || currentProject.value.shape)
+      if (options.cut_mode)
+        fd.append('cut_mode', options.cut_mode)
+      if (options.close_gap_mm !== undefined)
+        fd.append('close_gap_mm', String(options.close_gap_mm))
+      if (options.bezier_error_mm !== undefined)
+        fd.append('bezier_error_mm', String(options.bezier_error_mm))
+
+      const res = await api.analyzeItem(currentProject.value.id, fd, { signal: analyzeAbortCtrl.signal })
+      if (seq !== analyzeSeq)
+        return null
+
+      currentProject.value = res.project
+      activeItemId.value = res.item.id
+      await ensureItemPreviewUrl(currentProject.value.id, res.item, 'mask', true)
+      await runPreviewLayout()
+
+      return res
+    } catch (e) {
+      if (e?.name === 'AbortError' || e?.cause?.name === 'AbortError')
+        return null
+      throw e
+    } finally {
+      if (seq === analyzeSeq)
+        analyzingItem.value = false
     }
   }
 
@@ -308,18 +393,30 @@ export const useImpositionStore = defineStore('imposition', () => {
     if (!currentProject.value?.id)
       return null
 
+    layoutAbortCtrl?.abort()
+    layoutAbortCtrl = new AbortController()
+    const seq = ++layoutSeq
+
     loadingLayout.value = true
     try {
       const res = await api.previewLayout(currentProject.value.id, {
         material: selectedMaterial.value,
         ...overrides,
-      })
+      }, { signal: layoutAbortCtrl.signal })
+      if (seq !== layoutSeq)
+        return null
+
       currentProject.value = res.project
       syncActiveItem(res.project)
 
       return res
+    } catch (e) {
+      if (e?.name === 'AbortError' || e?.cause?.name === 'AbortError')
+        return null
+      throw e
     } finally {
-      loadingLayout.value = false
+      if (seq === layoutSeq)
+        loadingLayout.value = false
     }
   }
 
@@ -401,6 +498,8 @@ export const useImpositionStore = defineStore('imposition', () => {
     activeItem,
     lastLayout,
     lastPricing,
+    aiBgAvailable,
+    hasBlockingCutlineErrors,
     getItemPreviewUrl,
     ensureItemPreviewUrl,
     clearPreviewCache,
@@ -413,6 +512,7 @@ export const useImpositionStore = defineStore('imposition', () => {
     saveProjectParams,
     uploadItemFile,
     reanalyzeItem,
+    saveCustomMask,
     patchItem,
     removeItem,
     runPreviewLayout,

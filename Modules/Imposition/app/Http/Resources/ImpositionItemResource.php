@@ -31,6 +31,8 @@ class ImpositionItemResource extends JsonResource
     {
         $meta = $this->resolveMeta();
         $hasBleed = ! empty($meta['print_bleed_path']);
+        $hasClientPreview = ! empty($meta['client_preview_path']);
+        $hasTechProof = ! empty($meta['tech_proof_path']);
         $previewBase = "/api/v1/admin/imposition/projects/{$this->project_id}/items/{$this->id}/preview";
 
         return [
@@ -43,9 +45,15 @@ class ImpositionItemResource extends JsonResource
             'bg_removal_mode_label' => $this->bg_removal_mode?->label() ?? '',
             'bg_tolerance'          => (int) $this->bg_tolerance,
             'remove_inner_holes'    => (bool) $this->remove_inner_holes,
+            'dimension_mode'        => (string) ($meta['dimension_mode'] ?? 'artwork_size'),
+            'cut_shape'             => (string) ($meta['cut_shape'] ?? 'freeform'),
+            'cut_mode'              => (string) ($this->cut_mode ?: ($meta['cut_mode'] ?? 'single_outer')),
+            'close_gap_mm'          => (float) ($this->close_gap_mm ?? 0.0),
+            'bezier_error_mm'       => (float) ($this->bezier_error_mm ?? 0.18),
             'trim_width_px'         => $this->trim_width_px !== null ? (int) $this->trim_width_px : null,
             'trim_height_px'        => $this->trim_height_px !== null ? (int) $this->trim_height_px : null,
             'effective_dpi'         => $this->effective_dpi !== null ? (float) $this->effective_dpi : null,
+            'mm_per_px'             => isset($meta['mm_per_px']) ? (float) $meta['mm_per_px'] : null,
             'dpi_status'            => $meta['dpi_status'] ?? null,
             'dpi_warning'           => $meta['dpi_warning'] ?? null,
             'detected_shape'        => $this->detected_shape,
@@ -57,11 +65,22 @@ class ImpositionItemResource extends JsonResource
             'cut_width_mm'          => isset($meta['cut_width_mm']) ? (float) $meta['cut_width_mm'] : null,
             'cut_height_mm'         => isset($meta['cut_height_mm']) ? (float) $meta['cut_height_mm'] : null,
             'bleed_pad_mm'          => isset($meta['bleed_pad_mm']) ? (float) $meta['bleed_pad_mm'] : 0.0,
+            'path_count'            => isset($meta['path_count']) ? (int) $meta['path_count'] : null,
+            'outer_path_count'      => isset($meta['outer_path_count']) ? (int) $meta['outer_path_count'] : null,
+            'hole_path_count'       => isset($meta['hole_path_count']) ? (int) $meta['hole_path_count'] : null,
             'anchor_count'          => isset($meta['anchor_count']) ? (int) $meta['anchor_count'] : null,
+            'used_cached_mask'      => (bool) ($meta['used_cached_mask'] ?? false),
+            'validation'            => $this->cutline_validation_json ?? ($meta['validation'] ?? null),
             'has_processed_image'   => ! empty($this->processed_path),
+            'has_mask_image'        => ! empty($this->mask_path),
             'has_bleed_image'       => $hasBleed,
+            'has_client_preview'    => $hasClientPreview,
+            'has_tech_proof'        => $hasTechProof,
             'preview_url'           => $previewBase,
+            'mask_preview_url'      => ! empty($this->mask_path) ? "{$previewBase}?variant=mask" : null,
             'bleed_preview_url'     => $hasBleed ? "{$previewBase}?variant=bleed" : null,
+            'client_preview_url'    => $hasClientPreview ? "{$previewBase}?variant=client_preview" : null,
+            'tech_proof_url'        => $hasTechProof ? "{$previewBase}?variant=tech_proof" : null,
             'original_preview_url'  => ! empty($this->original_path) ? "{$previewBase}?variant=original" : null,
             'created_at'            => $this->created_at?->toIso8601String(),
             'updated_at'            => $this->updated_at?->toIso8601String(),

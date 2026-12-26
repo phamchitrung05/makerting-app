@@ -154,10 +154,15 @@ class ImpositionProjectController extends Controller
     public function analyzeItem(AnalyzeImpositionItemRequest $request, ImpositionProject $project): JsonResponse
     {
         $params = $request->validated();
-        unset($params['image']);
+        unset($params['image'], $params['mask_image']);
 
         try {
-            $result = $this->projectService->analyzeItem($project, $params, $request->file('image'));
+            $result = $this->projectService->analyzeItem(
+                $project,
+                $params,
+                $request->file('image'),
+                $request->file('mask_image'),
+            );
         } catch (InvalidArgumentException $e) {
             return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (ImpositionEngineException $e) {
@@ -220,15 +225,22 @@ class ImpositionProjectController extends Controller
         $meta = data_get($project->layout_result_json, 'items_meta.' . $item->id, []);
 
         $relPath = match ($variant) {
-            'bleed'    => is_array($meta) ? (string) ($meta['print_bleed_path'] ?? '') : '',
-            'original' => (string) ($item->original_path ?? ''),
-            default    => (string) ($item->processed_path ?: $item->original_path),
+            'bleed'          => is_array($meta) ? (string) ($meta['print_bleed_path'] ?? '') : '',
+            'client_preview' => is_array($meta) ? (string) ($meta['client_preview_path'] ?? '') : '',
+            'tech_proof'     => is_array($meta) ? (string) ($meta['tech_proof_path'] ?? '') : '',
+            'mask'           => (string) ($item->mask_path ?? ''),
+            'original'       => (string) ($item->original_path ?? ''),
+            default          => (string) ($item->processed_path ?: $item->original_path),
         };
 
         try {
             $absPath = $this->projectService->resolveStoredFilePath($relPath);
         } catch (RuntimeException $e) {
             return BaseResponse::error($e->getMessage(), Response::HTTP_NOT_FOUND);
+        }
+
+        if ($request->boolean('download')) {
+            return response()->download($absPath, "{$project->code}-item{$item->id}-{$variant}.png", ['Content-Type' => 'image/png']);
         }
 
         return response()->file($absPath);

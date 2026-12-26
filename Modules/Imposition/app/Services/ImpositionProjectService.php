@@ -4,8 +4,6 @@ namespace Modules\Imposition\Services;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
-use InvalidArgumentException;
 use Modules\Core\Contracts\SheetPricingDirectoryContract;
 use Modules\Imposition\DTOs\AnalyzedItemDto;
 use Modules\Imposition\Enums\ImpositionBgMode;
@@ -47,6 +45,7 @@ class ImpositionProjectService
         private readonly ImpositionPresetService $presetService,
         private readonly ImpositionStorageService $storageService = new ImpositionStorageService(),
         private readonly ?SheetPricingDirectoryContract $sheetPricing = null,
+        private readonly ?ImpositionItemAnalyzerService $itemAnalyzer = null,
     ) {}
 
     /**
@@ -104,30 +103,51 @@ class ImpositionProjectService
             $data['height_mm'] = (float) $data['width_mm'];
         }
 
+        $oldShape = (string) ($project->shape?->value ?? '');
         $oldW = (float) $project->width_mm;
+        $oldH = (float) $project->height_mm;
         $oldOff = (float) $project->offset_mm;
         $oldBleed = (float) $project->bleed_mm;
 
         $project->fill($data);
         $project->save();
 
-        // Khi thay đổi Rộng, Offset bế hoặc Tràn lề trên phiên đã có ảnh mẫu -> tự phân tích lại đường bế ngay
-        $needReanalyze = abs((float) $project->width_mm - $oldW) > 0.001
+        $newShape = (string) ($project->shape?->value ?? 'freeform');
+        $shapeChanged = $newShape !== $oldShape;
+        $heightChanged = abs((float) $project->height_mm - $oldH) > 0.001;
+        $usesExplicitHeight = in_array($newShape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true);
+
+        // Khi thay đổi Hình dạng, Rộng/Cao, Offset bế hoặc Tràn lề trên phiên đã có ảnh mẫu -> tự tính lại đường bế tức thì (Cache Mask)
+        $needReanalyze = $shapeChanged
+            || abs((float) $project->width_mm - $oldW) > 0.001
+            || ($heightChanged && $usesExplicitHeight)
             || abs((float) $project->offset_mm - $oldOff) > 0.001
             || abs((float) $project->bleed_mm - $oldBleed) > 0.001;
 
         if ($needReanalyze) {
             $project->loadMissing('items');
+            $itemsMeta = (array) data_get($project->layout_result_json, 'items_meta', []);
             foreach ($project->items as $item) {
-                $this->analyzeItem($project, [
+                $itemMeta = is_array($itemsMeta[(string) $item->id] ?? null) ? $itemsMeta[(string) $item->id] : [];
+                $dimMode = (string) ($itemMeta['dimension_mode'] ?? 'artwork_size');
+                $reanalyzeParams = [
                     'item_id'            => (int) $item->id,
                     'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value,
                     'bg_tolerance'       => (int) $item->bg_tolerance,
                     'remove_inner_holes' => (bool) $item->remove_inner_holes,
+                    'dimension_mode'     => $dimMode,
+                    'cut_shape'          => $newShape,
+                    'cut_mode'           => (string) ($item->cut_mode ?: 'single_outer'),
+                    'close_gap_mm'       => (float) ($item->close_gap_mm ?? 0.0),
+                    'bezier_error_mm'    => (float) ($item->bezier_error_mm ?? 0.18),
                     'width_mm'           => (float) $project->width_mm,
                     'offset_mm'          => (float) $project->offset_mm,
                     'bleed_mm'           => (float) $project->bleed_mm,
-                ]);
+                ];
+                if ($dimMode === 'fit_box' || $usesExplicitHeight) {
+                    $reanalyzeParams['height_mm'] = (float) $project->height_mm;
+                }
+                $this->analyzeItem($project, $reanalyzeParams);
             }
         }
 
@@ -173,101 +193,15 @@ class ImpositionProjectService
      * @param  array<string, mixed>  $params
      * @return array{item: ImpositionItem, analyzed: AnalyzedItemDto, project: ImpositionProject}
      */
-    public function analyzeItem(ImpositionProject $project, array $params, ?UploadedFile $imageFile = null): array
-    {
-        $existingItem = isset($params['item_id']) && is_numeric($params['item_id'])
-            ? $project->items()->find((int) $params['item_id'])
-            : null;
-        if (isset($params['item_id']) && $existingItem === null) {
-            throw new InvalidArgumentException('Không tìm thấy mẫu tem thuộc phiên bình này.');
-        }
-        if ($existingItem === null && $imageFile === null) {
-            throw new InvalidArgumentException('Cần tải lên tệp ảnh mẫu hoặc truyền `item_id` để phân tích lại.');
-        }
+    public function analyzeItem(
+        ImpositionProject $project,
+        array $params,
+        ?UploadedFile $imageFile = null,
+        ?UploadedFile $maskFile = null,
+    ): array {
+        $analyzer = $this->itemAnalyzer ?? new ImpositionItemAnalyzerService($this->engineClient, $this->storageService);
 
-        $sourceRelPath = $imageFile !== null
-            ? $this->storageService->storeProjectUpload((int) $project->id, $imageFile)
-            : (string) $existingItem->original_path;
-        $bgMode = (string) ($params['bg_removal_mode'] ?? ($existingItem?->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value));
-        $bgTolerance = (int) ($params['bg_tolerance'] ?? ($existingItem?->bg_tolerance ?? 15));
-        $removeInnerHoles = array_key_exists('remove_inner_holes', $params)
-            ? (bool) $params['remove_inner_holes']
-            : (bool) ($existingItem?->remove_inner_holes ?? false);
-
-        $baseStem = pathinfo($sourceRelPath, PATHINFO_FILENAME);
-        $dirRel = dirname($sourceRelPath);
-        $stamp = now()->format('YmdHis') . '_' . Str::lower(Str::random(4));
-        $bleedMm = (float) ($params['bleed_mm'] ?? $project->bleed_mm);
-
-        $engineRes = $this->engineClient->analyzeItem([
-            'source_path'           => $sourceRelPath,
-            'output_processed_path' => "{$dirRel}/{$baseStem}_proc_{$stamp}.png",
-            'output_bleed_path'     => $bleedMm > 0.01 ? "{$dirRel}/{$baseStem}_bleed_{$stamp}.png" : null,
-            'bg_removal_mode'       => $bgMode,
-            'bg_tolerance'          => max(0, min(80, $bgTolerance)),
-            'remove_inner_holes'    => $removeInnerHoles,
-            'width_mm'              => (float) ($params['width_mm'] ?? $project->width_mm),
-            // Để null khi không truyền height_mm tường minh để Python giữ đúng tỷ lệ gốc ảnh (không kéo giãn đường bế)
-            'height_mm'             => isset($params['height_mm']) && is_numeric($params['height_mm']) ? (float) $params['height_mm'] : null,
-            'keep_aspect_ratio'     => true,
-            'dimension_mode'        => (string) ($params['dimension_mode'] ?? 'artwork_size'),
-            'offset_mm'             => (float) ($params['offset_mm'] ?? $project->offset_mm),
-            'bleed_mm'              => $bleedMm,
-        ]);
-
-        $analyzed = AnalyzedItemDto::fromEngineResponse($engineRes);
-        $item = DB::transaction(function () use ($project, $existingItem, $params, $sourceRelPath, $bgMode, $bgTolerance, $removeInnerHoles, $analyzed): ImpositionItem {
-            $attrs = [
-                'original_path'      => $sourceRelPath,
-                'processed_path'     => $analyzed->processedPath,
-                'bg_removal_mode'    => $bgMode,
-                'bg_tolerance'       => $bgTolerance,
-                'remove_inner_holes' => $removeInnerHoles,
-                'trim_width_px'      => $analyzed->trimWidthPx,
-                'trim_height_px'     => $analyzed->trimHeightPx,
-                'effective_dpi'      => $analyzed->effectiveDpi,
-                'contour_svg_path'   => $analyzed->contourSvgPath,
-                'detected_shape'     => $analyzed->detectedShape,
-            ];
-
-            if ($existingItem !== null) {
-                if (isset($params['label']) && trim((string) $params['label']) !== '') {
-                    $attrs['label'] = trim((string) $params['label']);
-                }
-                if (isset($params['quantity']) && is_numeric($params['quantity'])) {
-                    $attrs['quantity'] = max(1, (int) $params['quantity']);
-                }
-                $existingItem->update($attrs);
-                $saved = $existingItem->fresh();
-            } else {
-                $nextOrder = ((int) $project->items()->max('sort_order')) + 1;
-                $saved = $project->items()->create(array_merge($attrs, [
-                    'sort_order' => $nextOrder,
-                    'label'      => trim((string) ($params['label'] ?? '')) ?: ('Mẫu ' . $nextOrder),
-                    'quantity'   => max(1, (int) ($params['quantity'] ?? 100)),
-                ]));
-            }
-
-            $this->mergeItemMeta($project, (int) $saved->id, $analyzed->toArray());
-            $projectPatch = [];
-            if ($project->status === ImpositionProjectStatus::Draft) {
-                $projectPatch['status'] = ImpositionProjectStatus::Analyzed->value;
-            }
-            if ($project->shape !== ImpositionShape::Circle && $analyzed->artworkHeightMm > 0.5 && ! isset($params['height_mm'])) {
-                $projectPatch['height_mm'] = round($analyzed->artworkHeightMm, 2);
-            }
-            if ($projectPatch !== []) {
-                $project->update($projectPatch);
-            }
-
-            return $saved;
-        });
-
-        return [
-            'item'     => $item,
-            'analyzed' => $analyzed,
-            'project'  => $project->fresh(['sheetPreset', 'items']),
-        ];
+        return $analyzer->analyze($project, $params, $imageFile, $maskFile);
     }
 
     /**
@@ -338,16 +272,32 @@ class ImpositionProjectService
             }
         }
 
+        $effectiveShape = (string) ($overrides['shape'] ?? $project->shape->value);
+        $contourPoly = null;
+        if ($effectiveShape === ImpositionShape::Freeform->value && $itemsMeta !== []) {
+            foreach ($itemsMeta as $meta) {
+                if (is_array($meta['contour_polygon_mm'] ?? null) && count($meta['contour_polygon_mm']) >= 3) {
+                    $contourPoly = $meta['contour_polygon_mm'];
+                    break;
+                }
+            }
+        }
+
+        $itemSpec = [
+            'shape'          => $effectiveShape,
+            'width_mm'       => $packWidthMm,
+            'height_mm'      => $packHeightMm,
+            'offset_mm'      => (float) ($overrides['offset_mm'] ?? $project->offset_mm),
+            'bleed_mm'       => (float) ($overrides['bleed_mm'] ?? $project->bleed_mm),
+            'dimension_mode' => $dimensionMode,
+        ];
+        if ($contourPoly !== null) {
+            $itemSpec['contour_polygon_mm'] = $contourPoly;
+        }
+
         $enginePayload = [
-            'sheet' => $preset->toEngineSheetSpec(),
-            'item'  => [
-                'shape'          => (string) ($overrides['shape'] ?? $project->shape->value),
-                'width_mm'       => $packWidthMm,
-                'height_mm'      => $packHeightMm,
-                'offset_mm'      => (float) ($overrides['offset_mm'] ?? $project->offset_mm),
-                'bleed_mm'       => (float) ($overrides['bleed_mm'] ?? $project->bleed_mm),
-                'dimension_mode' => $dimensionMode,
-            ],
+            'sheet'              => $preset->toEngineSheetSpec(),
+            'item'               => $itemSpec,
             'gap_x_mm'           => (float) ($overrides['gap_x_mm'] ?? $project->gap_x_mm),
             'gap_y_mm'           => (float) ($overrides['gap_y_mm'] ?? $project->gap_y_mm),
             'layout_mode'        => (string) ($overrides['layout_mode'] ?? $project->layout_mode),
@@ -404,20 +354,5 @@ class ImpositionProjectService
         }
 
         return $prefix . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
-    }
-
-    /**
-     * CHỨC NĂNG: Lưu cache `AnalyzedItemDto` (gồm `bezier_paths`, `print_bleed_path`, `dpi_status`) vào `layout_result_json`.
-     * INPUT : ImpositionProject $project, int $itemId, array<string, mixed> $meta. OUTPUT: void. SIDE EFFECT: cập nhật DB.
-     *
-     * @param  array<string, mixed>  $meta
-     */
-    private function mergeItemMeta(ImpositionProject $project, int $itemId, array $meta): void
-    {
-        $json = is_array($project->layout_result_json) ? $project->layout_result_json : [];
-        $itemsMeta = is_array($json['items_meta'] ?? null) ? $json['items_meta'] : [];
-        $itemsMeta[(string) $itemId] = $meta;
-        $json['items_meta'] = $itemsMeta;
-        $project->update(['layout_result_json' => $json]);
     }
 }

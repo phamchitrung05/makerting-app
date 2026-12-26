@@ -9,12 +9,14 @@
 -->
 <script setup>
 import { computed, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import CutlinePreflightCard from './CutlinePreflightCard.vue'
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
   activeItemId: { type: Number, default: null },
   itemsPerSheet: { type: Number, default: 0 },
   analyzing: { type: Boolean, default: false },
+  aiBgAvailable: { type: Boolean, default: false },
   getPreviewUrl: { type: Function, required: true },
 })
 
@@ -24,10 +26,15 @@ const emit = defineEmits([
   'updateItem',
   'deleteItem',
   'reanalyzeItem',
+  'openMaskEditor',
+  'focusIssue',
+  'downloadProof',
 ])
 
 const fileInputRef = useTemplateRef('fileInput')
 const isDraggingOver = shallowRef(false)
+const previewBackdrop = shallowRef('checker') // 'checker' | 'light' | 'dark'
+const showAdvancedCutline = shallowRef(false)
 
 const activeItem = computed(() =>
   props.items.find(i => i.id === props.activeItemId) ?? props.items[0] ?? null,
@@ -36,9 +43,24 @@ const activeItem = computed(() =>
 const bgForm = reactive({
   bg_removal_mode: 'flood_fill',
   bg_tolerance: 15,
+  bg_seed_color: '',
   remove_inner_holes: false,
-  dimension_mode: 'cut_size',
+  dimension_mode: 'artwork_size',
+  cut_mode: 'single_outer',
+  close_gap_mm: 0,
+  bezier_error_mm: 0.18,
 })
+
+const dimensionModeOptions = [
+  { title: 'Khóa hình in (Artwork)', value: 'artwork_size' },
+  { title: 'Khóa thành phẩm (Cut)', value: 'cut_size' },
+  { title: 'Gọn trong khung (Fit Box)', value: 'fit_box' },
+]
+
+const cutModeOptions = [
+  { title: '1 tem liền (Single Outer)', value: 'single_outer' },
+  { title: 'Bế rời từng đối tượng', value: 'split_objects' },
+]
 
 watch(
   activeItem,
@@ -49,9 +71,22 @@ watch(
     bgForm.bg_removal_mode = item.bg_removal_mode || 'flood_fill'
     bgForm.bg_tolerance = Number(item.bg_tolerance ?? 15)
     bgForm.remove_inner_holes = Boolean(item.remove_inner_holes)
+    bgForm.dimension_mode = item.dimension_mode || 'artwork_size'
+    bgForm.cut_mode = item.cut_mode || 'single_outer'
+    bgForm.close_gap_mm = Number(item.close_gap_mm ?? 0)
+    bgForm.bezier_error_mm = Number(item.bezier_error_mm ?? 0.18)
   },
   { immediate: true },
 )
+
+const previewBackdropClass = computed(() => {
+  if (previewBackdrop.value === 'dark')
+    return 'preview-bg--dark'
+  if (previewBackdrop.value === 'light')
+    return 'preview-bg--light'
+
+  return 'checkerboard'
+})
 
 const activePreviewUrl = computed(() =>
   activeItem.value ? props.getPreviewUrl(activeItem.value.id, 'processed') : null,
@@ -61,10 +96,31 @@ const activeViewBox = computed(() => {
   const it = activeItem.value
   const aw = Number(it?.artwork_width_mm) || Number(it?.contour_viewbox_mm?.width) || 100
   const ah = Number(it?.artwork_height_mm) || Number(it?.contour_viewbox_mm?.height) || 100
-  const pad = Math.max(aw, ah) * 0.12
+  const cw = Number(it?.contour_viewbox_mm?.width) || aw
+  const ch = Number(it?.contour_viewbox_mm?.height) || ah
+  const ox = Number(it?.contour_origin_mm?.x ?? 0)
+  const oy = Number(it?.contour_origin_mm?.y ?? 0)
+  const minX = Math.min(0, ox)
+  const minY = Math.min(0, oy)
+  const maxX = Math.max(aw, ox + cw)
+  const maxY = Math.max(ah, oy + ch)
+  const spanW = Math.max(0.5, maxX - minX)
+  const spanH = Math.max(0.5, maxY - minY)
+  const pad = Math.max(spanW, spanH) * 0.12
 
-  return `${(-pad).toFixed(2)} ${(-pad).toFixed(2)} ${(aw + pad * 2).toFixed(2)} ${(ah + pad * 2).toFixed(2)}`
+  return `${(minX - pad).toFixed(2)} ${(minY - pad).toFixed(2)} ${(spanW + pad * 2).toFixed(2)} ${(spanH + pad * 2).toFixed(2)}`
 })
+
+const SHAPE_LABELS = {
+  circle: 'Tròn',
+  rectangle: 'Vuông/CN',
+  ellipse: 'Elip',
+  freeform: 'Bế theo viền',
+}
+
+function shapeLabel(code) {
+  return SHAPE_LABELS[code] || code || ''
+}
 
 const activeContourTransform = computed(() => {
   const ox = Number(activeItem.value?.contour_origin_mm?.x ?? 0)
@@ -140,17 +196,21 @@ function applyBgSettings() {
     options: {
       bg_removal_mode: bgForm.bg_removal_mode,
       bg_tolerance: bgForm.bg_tolerance,
+      bg_seed_color: bgForm.bg_seed_color || undefined,
       remove_inner_holes: bgForm.remove_inner_holes,
       dimension_mode: bgForm.dimension_mode,
+      cut_mode: bgForm.cut_mode,
+      close_gap_mm: bgForm.close_gap_mm,
+      bezier_error_mm: bgForm.bezier_error_mm,
     },
   })
 }
 </script>
 
 <template>
-  <div class="imposition-sidebar d-flex flex-column h-100">
+  <div class="imposition-sidebar d-flex flex-column h-100 min-h-0 overflow-y-auto">
     <!-- Vùng kéo thả ảnh mẫu -->
-    <div class="pa-3 border-b">
+    <div class="pa-3 border-b flex-shrink-0">
       <div class="d-flex align-center justify-space-between mb-2">
         <span class="text-subtitle-2 font-weight-semibold">Mẫu tem ({{ items.length }})</span>
         <VChip
@@ -204,7 +264,7 @@ function applyBgSettings() {
     </div>
 
     <!-- Danh sách mẫu tem -->
-    <div class="sidebar-scroll flex-grow-1 overflow-y-auto pa-2">
+    <div class="sidebar-scroll flex-grow-1 flex-shrink-0 pa-2">
       <div
         v-if="!items.length"
         class="pa-4 text-center text-caption text-medium-emphasis"
@@ -297,22 +357,71 @@ function applyBgSettings() {
     <!-- Bộ chỉnh tách nền Flood-Fill cho mẫu đang chọn -->
     <div
       v-if="activeItem"
-      class="pa-3 border-t bg-surface"
+      class="pa-3 border-t bg-surface flex-shrink-0"
     >
       <div class="d-flex align-center justify-space-between mb-2">
         <span class="text-caption font-weight-semibold text-uppercase">Tách nền & Đường bế · {{ activeItem.label }}</span>
         <VChip
-          v-if="activeItem.detected_shape"
+          v-if="activeItem.cut_shape || activeItem.detected_shape"
           size="x-small"
           variant="tonal"
-          color="secondary"
+          :color="(activeItem.cut_shape || activeItem.detected_shape) === 'freeform' ? 'primary' : 'secondary'"
+          :title="activeItem.detected_shape ? `Hình ảnh gốc nhận diện: ${shapeLabel(activeItem.detected_shape)}` : ''"
         >
-          {{ activeItem.detected_shape }}
+          {{ shapeLabel(activeItem.cut_shape || activeItem.detected_shape) }}
         </VChip>
       </div>
 
       <!-- Preview lớn hơn với đường bế màu hồng phủ trùng khớp theo tọa độ mm thật -->
-      <div class="inspector-preview checkerboard rounded mb-2 d-flex align-center justify-center position-relative overflow-hidden">
+      <div
+        class="inspector-preview rounded mb-2 d-flex align-center justify-center position-relative overflow-hidden"
+        :class="previewBackdropClass"
+      >
+        <div class="preview-bg-switcher d-flex gap-1">
+          <VBtn
+            size="x-small"
+            :variant="previewBackdrop === 'checker' ? 'flat' : 'tonal'"
+            :color="previewBackdrop === 'checker' ? 'primary' : 'secondary'"
+            class="px-1"
+            style="min-width: 22px; height: 20px;"
+            title="Nền ô cờ"
+            @click="previewBackdrop = 'checker'"
+          >
+            <VIcon
+              icon="tabler-grid-dots"
+              size="12"
+            />
+          </VBtn>
+          <VBtn
+            size="x-small"
+            :variant="previewBackdrop === 'light' ? 'flat' : 'tonal'"
+            :color="previewBackdrop === 'light' ? 'primary' : 'secondary'"
+            class="px-1"
+            style="min-width: 22px; height: 20px;"
+            title="Nền sáng"
+            @click="previewBackdrop = 'light'"
+          >
+            <VIcon
+              icon="tabler-sun"
+              size="12"
+            />
+          </VBtn>
+          <VBtn
+            size="x-small"
+            :variant="previewBackdrop === 'dark' ? 'flat' : 'tonal'"
+            :color="previewBackdrop === 'dark' ? 'primary' : 'secondary'"
+            class="px-1"
+            style="min-width: 22px; height: 20px;"
+            title="Nền tối"
+            @click="previewBackdrop = 'dark'"
+          >
+            <VIcon
+              icon="tabler-moon"
+              size="12"
+            />
+          </VBtn>
+        </div>
+
         <svg
           v-if="activePreviewUrl || activeItem.contour_svg_path"
           :viewBox="activeViewBox"
@@ -363,23 +472,32 @@ function applyBgSettings() {
           size="x-small"
           class="flex-grow-1"
         >
-          Tách nền biên
+          Tách biên
+        </VBtn>
+        <VBtn
+          value="ai_rembg"
+          size="x-small"
+          class="flex-grow-1"
+          :disabled="!aiBgAvailable"
+          :title="aiBgAvailable ? 'Tách nền thông minh AI' : 'Bật IMPOSITION_ENABLE_AI_BG=true và cài requirements-ai.txt để dùng AI'"
+        >
+          AI
         </VBtn>
         <VBtn
           value="none"
           size="x-small"
           class="flex-grow-1"
         >
-          Giữ nguyên gốc
+          Giữ gốc
         </VBtn>
       </VBtnToggle>
 
       <div
-        v-if="bgForm.bg_removal_mode === 'flood_fill'"
+        v-if="bgForm.bg_removal_mode === 'flood_fill' || bgForm.bg_removal_mode === 'ai_rembg'"
         class="mb-2"
       >
         <div class="d-flex justify-space-between text-caption">
-          <span>Ngưỡng tách trắng</span>
+          <span>{{ bgForm.bg_removal_mode === 'ai_rembg' ? 'Độ lọc bóng mờ AI' : 'Ngưỡng tách màu nền' }}</span>
           <strong>{{ bgForm.bg_tolerance }}</strong>
         </div>
         <VSlider
@@ -391,6 +509,32 @@ function applyBgSettings() {
           hide-details
           color="primary"
         />
+
+        <!-- Color Picker chọn màu nền cho Flood-Fill -->
+        <div
+          v-if="bgForm.bg_removal_mode === 'flood_fill'"
+          class="d-flex align-center justify-space-between gap-2 mt-1"
+        >
+          <span class="text-caption text-medium-emphasis">Màu nền (Color Picker):</span>
+          <div class="d-flex align-center gap-1">
+            <input
+              type="color"
+              :value="bgForm.bg_seed_color || '#ffffff'"
+              class="color-picker-input"
+              title="Chọn màu nền cần tách"
+              @input="bgForm.bg_seed_color = $event.target.value"
+            >
+            <VBtn
+              v-if="bgForm.bg_seed_color"
+              icon="tabler-x"
+              size="x-small"
+              variant="text"
+              title="Quay về tự nhận diện 4 biên"
+              @click="bgForm.bg_seed_color = ''"
+            />
+          </div>
+        </div>
+
         <VSwitch
           v-model="bgForm.remove_inner_holes"
           label="Tách lỗ trắng bên trong"
@@ -401,23 +545,141 @@ function applyBgSettings() {
         />
       </div>
 
-      <VBtn
-        block
-        size="small"
-        color="primary"
-        variant="tonal"
-        prepend-icon="tabler-wand"
-        :loading="analyzing"
-        @click="applyBgSettings"
+      <!-- Tùy chọn nâng cao đường bế (Khóa kích thước / Chế độ bế / Đóng khe / Độ mượt) -->
+      <div class="mb-2">
+        <VBtn
+          block
+          size="x-small"
+          variant="text"
+          color="secondary"
+          :append-icon="showAdvancedCutline ? 'tabler-chevron-up' : 'tabler-chevron-down'"
+          class="justify-space-between px-1"
+          @click="showAdvancedCutline = !showAdvancedCutline"
+        >
+          Tùy chỉnh đường bế (Đóng khe, Độ mượt)
+        </VBtn>
+
+        <div
+          v-if="showAdvancedCutline"
+          class="d-flex flex-column gap-2 pt-2"
+        >
+          <VSelect
+            v-model="bgForm.dimension_mode"
+            :items="dimensionModeOptions"
+            label="Chế độ khóa kích thước"
+            density="compact"
+            variant="outlined"
+            hide-details
+          />
+          <VSelect
+            v-model="bgForm.cut_mode"
+            :items="cutModeOptions"
+            label="Chế độ đường bế"
+            density="compact"
+            variant="outlined"
+            hide-details
+          />
+          <div>
+            <div class="d-flex justify-space-between text-caption">
+              <span>Đóng khe mask (mm)</span>
+              <strong>{{ bgForm.close_gap_mm }} mm</strong>
+            </div>
+            <VSlider
+              v-model="bgForm.close_gap_mm"
+              :min="0"
+              :max="5"
+              :step="0.2"
+              density="compact"
+              hide-details
+              color="primary"
+            />
+          </div>
+          <div>
+            <div class="d-flex justify-space-between text-caption">
+              <span>Độ mượt Bezier (mm)</span>
+              <strong>{{ bgForm.bezier_error_mm }} mm</strong>
+            </div>
+            <VSlider
+              v-model="bgForm.bezier_error_mm"
+              :min="0.05"
+              :max="0.8"
+              :step="0.05"
+              density="compact"
+              hide-details
+              color="primary"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex gap-1">
+        <VBtn
+          size="small"
+          color="primary"
+          variant="tonal"
+          prepend-icon="tabler-wand"
+          class="flex-grow-1"
+          :loading="analyzing"
+          @click="applyBgSettings"
+        >
+          Áp dụng
+        </VBtn>
+        <VBtn
+          size="small"
+          color="secondary"
+          variant="outlined"
+          prepend-icon="tabler-brush"
+          :disabled="!activePreviewUrl"
+          title="Mở cọ sửa Mask thủ công (Tô giữ / Tô xóa)"
+          @click="emit('openMaskEditor')"
+        >
+          Cọ Mask
+        </VBtn>
+      </div>
+
+      <CutlinePreflightCard
+        :item="activeItem"
+        @focus-issue="emit('focusIssue', $event)"
+      />
+
+      <!-- Nút tải 2 bản PNG duyệt khách (Bản sạch không đường dao & Bản kỹ thuật có đường bế) -->
+      <div
+        v-if="activeItem.has_client_preview || activeItem.has_tech_proof"
+        class="d-flex gap-1 mt-2"
       >
-        Áp dụng tách nền
-      </VBtn>
+        <VBtn
+          size="x-small"
+          variant="tonal"
+          color="success"
+          prepend-icon="tabler-photo-check"
+          class="flex-grow-1"
+          :disabled="!activeItem.has_client_preview"
+          title="Tải bản PNG sạch (không đường dao) gửi khách duyệt"
+          @click="emit('downloadProof', { item: activeItem, variant: 'client_preview' })"
+        >
+          PNG sạch
+        </VBtn>
+        <VBtn
+          size="x-small"
+          variant="tonal"
+          color="info"
+          prepend-icon="tabler-vector-bezier-2"
+          class="flex-grow-1"
+          :disabled="!activeItem.has_tech_proof"
+          title="Tải bản PNG kỹ thuật (có đường bế hồng + kích thước mm)"
+          @click="emit('downloadProof', { item: activeItem, variant: 'tech_proof' })"
+        >
+          PNG đường bế
+        </VBtn>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 .imposition-sidebar {
+  min-block-size: 0;
+  overflow-y: auto;
   background: rgb(var(--v-theme-surface));
   border-inline-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
@@ -463,6 +725,31 @@ function applyBgSettings() {
 .inspector-preview {
   height: 112px;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.preview-bg-switcher {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+}
+
+.preview-bg--light {
+  background-color: #ffffff;
+}
+
+.preview-bg--dark {
+  background-color: #0f172a;
+}
+
+.color-picker-input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 4px;
+  cursor: pointer;
+  background: transparent;
 }
 
 .inspector-preview-img {

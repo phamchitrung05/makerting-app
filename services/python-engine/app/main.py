@@ -1,0 +1,54 @@
+"""
+Điểm khởi chạy FastAPI cho Python Engine (`services/python-engine`).
+
+- Chỉ lắng nghe nội bộ tại `127.0.0.1:8001` (không public Internet).
+- Mọi API nghiệp vụ đều đi qua `InternalTokenMiddleware` (`X-Internal-Token`) và `resolve_safe_path`.
+- Mỗi app con Python được gắn độc lập qua `APIRouter` với prefix `/api/<feature>`.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app import __version__
+from app.core.config import get_settings
+from app.core.health import router as health_router
+from app.core.security import InternalTokenMiddleware
+from app.features.imposition.router import router as imposition_router
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    for allowed_dir in settings.allowed_base_dirs:
+        allowed_dir.mkdir(parents=True, exist_ok=True)
+    yield
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Malibu Print Python Engine",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(InternalTokenMiddleware)
+
+    # Core endpoints: GET /health, POST /internal/verify-path
+    app.include_router(health_router)
+
+    # Feature routers (chuẩn đa app: /api/<feature>/*)
+    app.include_router(imposition_router, prefix="/api/imposition")
+
+    # Tương thích ngược các đường dẫn gốc cũ (/layout/calculate, /presets/inspect, /items/analyze, /exports/generate)
+    app.include_router(imposition_router, include_in_schema=False)
+
+    return app
+
+
+app = create_app()

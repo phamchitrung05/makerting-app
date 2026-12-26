@@ -16,6 +16,7 @@ Thư mục `docs/` lưu trữ toàn bộ thiết kế kiến trúc, kế hoạch
 | **[PLAN-module-imposition.md](PLAN-module-imposition.md)** | **Kế hoạch Module Bình file In ấn Tự động (`Modules/Imposition`):** Tích hợp `Laravel 12` + `Vue 3 / Vuetify 3` + `Python FastAPI Graphics Engine` (`127.0.0.1:8001`), tách nền Tầng 1 OpenCV Flood-Fill, dùng phôi `.pdf` bon & `.plt` thật của xưởng, và dùng chung 1 bộ tính layout cho cả báo giá nhanh Agent Hoa / `AiWorkflow` lẫn xuất file sản xuất. |
 | **[architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md)** | **Đặc tả kiến trúc 4 tầng:** Nguyên tắc phụ thuộc 1 chiều, chuẩn giao tiếp Module (Traits, DTOs, Contracts, Events), kiến trúc Media 2 lớp, mô hình đa kênh và hạ tầng 5 nhóm Queue Workers. |
 | **[architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md](architecture/VUEXY_LARAVEL_ARCHITECTURE_GUIDE.md)** | **Chuẩn kiến trúc UI/UX & Backend nền tảng:** thang chữ Typography, bố cục trang Thêm/Sửa 2 cột (`8/4`), khung Dialog 3 vùng `AppDialogLayout`, viewport `PerfectScrollbar`, chuẩn `BaseResponse` và mẫu comment tiếng Việt bắt buộc cho PHP/Vue. |
+| **[architecture/PYTHON_ENGINE_GUIDE.md](architecture/PYTHON_ENGINE_GUIDE.md)** | **Quy chuẩn tích hợp & mở rộng dịch vụ Python (`services/python-engine`):** quy tắc gộp chung vs tách service riêng, cấu trúc thư mục `app/features/<name>`, bảo mật `X-Internal-Token` + `realpath` path-jail và quy trình 5 bước thêm app Python mới. |
 
 ---
 

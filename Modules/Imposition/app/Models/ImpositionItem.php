@@ -30,14 +30,19 @@ class ImpositionItem extends Model
         'quantity',
         'original_path',
         'processed_path',
+        'mask_path',
         'bg_removal_mode',
         'bg_tolerance',
         'remove_inner_holes',
+        'cut_mode',
+        'close_gap_mm',
+        'bezier_error_mm',
         'trim_width_px',
         'trim_height_px',
         'effective_dpi',
         'contour_svg_path',
         'detected_shape',
+        'cutline_validation_json',
     ];
 
     /**
@@ -50,12 +55,15 @@ class ImpositionItem extends Model
             'project_id'         => 'integer',
             'sort_order'         => 'integer',
             'quantity'           => 'integer',
-            'bg_tolerance'       => 'integer',
-            'remove_inner_holes' => 'boolean',
-            'trim_width_px'      => 'integer',
-            'trim_height_px'     => 'integer',
-            'effective_dpi'      => 'float',
-            'bg_removal_mode'    => ImpositionBgMode::class,
+            'bg_tolerance'            => 'integer',
+            'remove_inner_holes'      => 'boolean',
+            'close_gap_mm'            => 'float',
+            'bezier_error_mm'         => 'float',
+            'trim_width_px'           => 'integer',
+            'trim_height_px'          => 'integer',
+            'effective_dpi'           => 'float',
+            'bg_removal_mode'         => ImpositionBgMode::class,
+            'cutline_validation_json' => 'array',
         ];
     }
 
