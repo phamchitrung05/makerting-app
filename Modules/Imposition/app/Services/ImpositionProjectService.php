@@ -81,7 +81,7 @@ class ImpositionProjectService
             'shape'             => $shape,
             'width_mm'          => $widthMm,
             'height_mm'         => $heightMm,
-            'offset_mm'         => (float) ($data['offset_mm'] ?? config('imposition.defaults.offset_mm', 0.0)),
+            'offset_mm'         => (float) ($data['offset_mm'] ?? config('imposition.defaults.offset_mm', -0.5)),
             'bleed_mm'          => (float) ($data['bleed_mm'] ?? config('imposition.defaults.bleed_mm', 0.0)),
             'gap_x_mm'          => (float) ($data['gap_x_mm'] ?? $defaultGapX),
             'gap_y_mm'          => (float) ($data['gap_y_mm'] ?? $defaultGapY),
@@ -142,7 +142,7 @@ class ImpositionProjectService
                 $dimMode = (string) ($itemMeta['dimension_mode'] ?? 'artwork_size');
                 $reanalyzeParams = [
                     'item_id'            => (int) $item->id,
-                    'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value,
+                    'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::None->value,
                     'bg_tolerance'       => (int) $item->bg_tolerance,
                     'remove_inner_holes' => (bool) $item->remove_inner_holes,
                     'dimension_mode'     => $dimMode,
@@ -256,7 +256,7 @@ class ImpositionProjectService
 
         $params = [
             'item_id'            => (int) $item->id,
-            'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value,
+            'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::None->value,
             'bg_tolerance'       => (int) $item->bg_tolerance,
             'remove_inner_holes' => (bool) $item->remove_inner_holes,
             'dimension_mode'     => $dimMode,
@@ -294,7 +294,7 @@ class ImpositionProjectService
 
         $params = [
             'item_id'            => (int) $item->id,
-            'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value,
+            'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::None->value,
             'bg_tolerance'       => (int) $item->bg_tolerance,
             'remove_inner_holes' => (bool) $item->remove_inner_holes,
             'dimension_mode'     => $dimMode,

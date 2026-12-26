@@ -67,7 +67,7 @@ class ImpositionItemAnalyzerService
         } else {
             $sourceRelPath = (string) $existingItem->original_path;
         }
-        $bgMode = (string) ($params['bg_removal_mode'] ?? ($existingItem?->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value));
+        $bgMode = (string) ($params['bg_removal_mode'] ?? ($existingItem?->bg_removal_mode?->value ?? ImpositionBgMode::None->value));
         $bgTolerance = (int) ($params['bg_tolerance'] ?? ($existingItem?->bg_tolerance ?? 15));
         $removeInnerHoles = array_key_exists('remove_inner_holes', $params)
             ? (bool) $params['remove_inner_holes']
@@ -91,7 +91,7 @@ class ImpositionItemAnalyzerService
             || $hasExplicitSeed
             || empty($existingItem->processed_path)
             || ($customMaskRel === null && empty($existingItem->mask_path))
-            || $bgMode !== ($existingItem->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value)
+            || $bgMode !== ($existingItem->bg_removal_mode?->value ?? ImpositionBgMode::None->value)
             || $bgTolerance !== (int) $existingItem->bg_tolerance
             || $removeInnerHoles !== (bool) $existingItem->remove_inner_holes;
 

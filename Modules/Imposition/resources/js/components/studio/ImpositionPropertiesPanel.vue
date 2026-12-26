@@ -42,7 +42,7 @@ const form = reactive({
   shape: 'circle',
   width_mm: 42,
   height_mm: 42,
-  offset_mm: 0,
+  offset_mm: -0.5,
   bleed_mm: 0,
   gap_x_mm: 0,
   gap_y_mm: 0,
@@ -93,7 +93,7 @@ watch(
     form.shape = src.shape || 'circle'
     form.width_mm = Number(src.width_mm ?? 42)
     form.height_mm = Number(src.height_mm ?? 42)
-    form.offset_mm = Number(src.offset_mm ?? 0)
+    form.offset_mm = Number(src.offset_mm ?? -0.5)
     form.bleed_mm = Number(src.bleed_mm ?? 0)
     form.gap_x_mm = Number(src.gap_x_mm ?? 0)
     form.gap_y_mm = Number(src.gap_y_mm ?? 0)

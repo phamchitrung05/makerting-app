@@ -41,7 +41,7 @@ class ImpositionItemResource extends JsonResource
             'sort_order'            => (int) $this->sort_order,
             'label'                 => (string) $this->label,
             'quantity'              => (int) $this->quantity,
-            'bg_removal_mode'       => $this->bg_removal_mode?->value ?? 'flood_fill',
+            'bg_removal_mode'       => $this->bg_removal_mode?->value ?? 'none',
             'bg_removal_mode_label' => $this->bg_removal_mode?->label() ?? '',
             'bg_tolerance'          => (int) $this->bg_tolerance,
             'remove_inner_holes'    => (bool) $this->remove_inner_holes,

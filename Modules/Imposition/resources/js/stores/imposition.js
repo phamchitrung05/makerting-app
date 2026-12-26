@@ -39,7 +39,7 @@ export const useImpositionStore = defineStore('imposition', () => {
       shape: 'circle',
       width_mm: 42,
       height_mm: 42,
-      offset_mm: 0,
+      offset_mm: -0.5,
       bleed_mm: 0,
       gap_x_mm: 0,
       gap_y_mm: 0,
@@ -371,7 +371,7 @@ export const useImpositionStore = defineStore('imposition', () => {
         fd.append('label', options.label)
       if (options.quantity)
         fd.append('quantity', String(options.quantity))
-      fd.append('bg_removal_mode', options.bg_removal_mode ?? 'flood_fill')
+      fd.append('bg_removal_mode', options.bg_removal_mode ?? 'none')
       fd.append('bg_tolerance', String(options.bg_tolerance ?? 15))
       fd.append('remove_inner_holes', options.remove_inner_holes ? '1' : '0')
       if (options.dimension_mode)

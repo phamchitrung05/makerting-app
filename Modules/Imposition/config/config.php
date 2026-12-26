@@ -23,7 +23,7 @@ return [
     'defaults' => [
         'gap_x_mm'           => 0.0,
         'gap_y_mm'           => 0.0,
-        'offset_mm'          => 0.0,
+        'offset_mm'          => -0.5,
         'bleed_mm'           => 0.0,
         'multi_item_policy'  => 'separate_sheets',
         'dpi_good_threshold' => 250,

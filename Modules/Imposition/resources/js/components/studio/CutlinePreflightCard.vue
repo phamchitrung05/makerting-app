@@ -63,12 +63,13 @@ function handleFocus(issue) {
     v-if="validation"
     class="preflight-box rounded pa-2 mt-2"
   >
-    <div class="d-flex flex-wrap align-center justify-space-between gap-1">
-      <div class="d-flex align-center gap-1">
+    <div class="d-flex flex-wrap align-center justify-space-between gap-1 min-w-0">
+      <div class="d-flex flex-wrap align-center gap-1 min-w-0">
         <VChip
           size="x-small"
           :color="summaryColor"
           variant="tonal"
+          class="preflight-chip"
           :prepend-icon="blockingErrors.length ? 'tabler-alert-octagon' : (warnings.length ? 'tabler-alert-triangle' : 'tabler-shield-check')"
         >
           {{ summaryLabel }}
@@ -78,13 +79,14 @@ function handleFocus(issue) {
           size="x-small"
           color="info"
           variant="tonal"
+          class="preflight-chip"
           prepend-icon="tabler-bolt"
         >
           Cache Mask
         </VChip>
       </div>
 
-      <span class="text-caption text-medium-emphasis">
+      <span class="text-caption text-medium-emphasis flex-shrink-0">
         {{ validation.outer_path_count ?? item?.outer_path_count ?? 0 }} vòng
         <template v-if="validation.hole_path_count">
           · {{ validation.hole_path_count }} lỗ
@@ -94,20 +96,21 @@ function handleFocus(issue) {
 
     <div
       v-if="hasIssues"
-      class="d-flex flex-column gap-1 mt-2"
+      class="d-flex flex-column gap-1 mt-2 min-w-0"
     >
       <div
         v-for="(err, idx) in blockingErrors"
         :key="`err-${idx}`"
-        class="preflight-row preflight-row--error rounded px-2 py-1 d-flex align-start justify-space-between gap-1"
+        class="preflight-row preflight-row--error rounded px-2 py-1 d-flex align-start justify-space-between gap-1 min-w-0"
       >
-        <span class="text-caption">{{ err.message }}</span>
+        <span class="text-caption preflight-msg flex-grow-1 min-w-0">{{ err.message }}</span>
         <VBtn
           v-if="hasCoords(err)"
           icon="tabler-focus-2"
           size="x-small"
           variant="text"
           color="error"
+          class="flex-shrink-0"
           title="Phóng tới tọa độ lỗi trên Artboard"
           @click="handleFocus(err)"
         />
@@ -116,15 +119,16 @@ function handleFocus(issue) {
       <div
         v-for="(warn, idx) in warnings"
         :key="`warn-${idx}`"
-        class="preflight-row preflight-row--warning rounded px-2 py-1 d-flex align-start justify-space-between gap-1"
+        class="preflight-row preflight-row--warning rounded px-2 py-1 d-flex align-start justify-space-between gap-1 min-w-0"
       >
-        <span class="text-caption">{{ warn.message }}</span>
+        <span class="text-caption preflight-msg flex-grow-1 min-w-0">{{ warn.message }}</span>
         <VBtn
           v-if="hasCoords(warn)"
           icon="tabler-focus-2"
           size="x-small"
           variant="text"
           color="warning"
+          class="flex-shrink-0"
           title="Phóng tới vị trí cảnh báo trên Artboard"
           @click="handleFocus(warn)"
         />
@@ -135,8 +139,27 @@ function handleFocus(issue) {
 
 <style scoped>
 .preflight-box {
+  max-inline-size: 100%;
+  overflow: hidden;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.preflight-chip {
+  max-inline-size: 100%;
+}
+
+.preflight-chip :deep(.v-chip__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preflight-msg {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .preflight-row--error {

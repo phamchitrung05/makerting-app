@@ -619,7 +619,7 @@ function goToPresetSettings() {
 .studio-workspace {
   display: grid;
   flex: 1 1 0;
-  grid-template-columns: 290px minmax(0, 1fr) 310px;
+  grid-template-columns: 300px minmax(0, 1fr) 310px;
   block-size: 100%;
   max-block-size: 100%;
   min-block-size: 0;
@@ -631,6 +631,8 @@ function goToPresetSettings() {
   block-size: 100%;
   max-block-size: 100%;
   min-block-size: 0;
+  min-inline-size: 0;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 

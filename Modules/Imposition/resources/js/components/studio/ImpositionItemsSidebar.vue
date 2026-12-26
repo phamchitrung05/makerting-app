@@ -42,7 +42,7 @@ const activeItem = computed(() =>
 )
 
 const bgForm = reactive({
-  bg_removal_mode: 'flood_fill',
+  bg_removal_mode: 'none',
   bg_tolerance: 15,
   bg_seed_color: '',
   remove_inner_holes: false,
@@ -69,7 +69,7 @@ watch(
     if (!item)
       return
 
-    bgForm.bg_removal_mode = item.bg_removal_mode || 'flood_fill'
+    bgForm.bg_removal_mode = item.bg_removal_mode || 'none'
     bgForm.bg_tolerance = Number(item.bg_tolerance ?? 15)
     bgForm.remove_inner_holes = Boolean(item.remove_inner_holes)
     bgForm.dimension_mode = item.dimension_mode || 'artwork_size'
@@ -209,15 +209,16 @@ function applyBgSettings() {
 </script>
 
 <template>
-  <div class="imposition-sidebar d-flex flex-column h-100 min-h-0 overflow-y-auto">
+  <div class="imposition-sidebar d-flex flex-column h-100 min-h-0 overflow-y-auto overflow-x-hidden">
     <!-- Vùng kéo thả ảnh mẫu -->
-    <div class="pa-3 border-b flex-shrink-0">
-      <div class="d-flex align-center justify-space-between mb-2">
-        <span class="text-subtitle-2 font-weight-semibold">Mẫu tem ({{ items.length }})</span>
+    <div class="sidebar-section pa-3 border-b flex-shrink-0">
+      <div class="d-flex flex-wrap align-center justify-space-between gap-1 mb-2">
+        <span class="text-subtitle-2 font-weight-semibold text-truncate min-w-0">Mẫu tem ({{ items.length }})</span>
         <VChip
           size="x-small"
           color="primary"
           variant="tonal"
+          class="sidebar-chip flex-shrink-0"
         >
           Tách tờ riêng
         </VChip>
@@ -298,10 +299,11 @@ function applyBgSettings() {
           </div>
 
           <div class="flex-grow-1 min-w-0">
-            <div class="d-flex align-center justify-space-between gap-1">
+            <div class="d-flex align-center justify-space-between gap-1 min-w-0">
               <input
                 :value="item.label"
-                class="inline-label-input text-body-2 font-weight-medium"
+                :title="item.label"
+                class="inline-label-input flex-grow-1 min-w-0 text-body-2 font-weight-medium"
                 aria-label="Tên mẫu"
                 @click.stop
                 @blur="commitItemLabel(item, $event.target.value)"
@@ -312,13 +314,14 @@ function applyBgSettings() {
                 size="x-small"
                 variant="text"
                 color="error"
+                class="flex-shrink-0"
                 @click.stop="emit('deleteItem', item.id)"
               />
             </div>
 
-            <div class="d-flex align-center gap-2 mt-1">
+            <div class="d-flex flex-wrap align-center gap-1 mt-1 min-w-0">
               <div
-                class="d-flex align-center gap-1"
+                class="d-flex align-center gap-1 flex-shrink-0"
                 @click.stop
               >
                 <span class="text-caption text-medium-emphasis">SL:</span>
@@ -338,6 +341,7 @@ function applyBgSettings() {
                 size="x-small"
                 color="info"
                 variant="tonal"
+                class="sidebar-chip"
               >
                 {{ calcItemSheets(item.quantity) }} tờ
               </VChip>
@@ -346,6 +350,7 @@ function applyBgSettings() {
                 size="x-small"
                 :color="dpiColor(item.dpi_status)"
                 variant="tonal"
+                class="sidebar-chip"
               >
                 {{ dpiLabel(item) }}
               </VChip>
@@ -358,19 +363,28 @@ function applyBgSettings() {
     <!-- Bộ chỉnh tách nền Flood-Fill cho mẫu đang chọn -->
     <div
       v-if="activeItem"
-      class="pa-3 border-t bg-surface flex-shrink-0"
+      class="sidebar-section pa-3 border-t bg-surface flex-shrink-0"
     >
-      <div class="d-flex align-center justify-space-between mb-2">
-        <span class="text-caption font-weight-semibold text-uppercase">Tách nền & Đường bế · {{ activeItem.label }}</span>
+      <div class="d-flex align-center justify-space-between gap-2 mb-1 min-w-0">
+        <span class="text-caption font-weight-semibold text-uppercase text-truncate min-w-0">
+          Tách nền &amp; Đường bế
+        </span>
         <VChip
           v-if="activeItem.cut_shape || activeItem.detected_shape"
           size="x-small"
           variant="tonal"
+          class="sidebar-chip flex-shrink-0"
           :color="(activeItem.cut_shape || activeItem.detected_shape) === 'freeform' ? 'primary' : 'secondary'"
           :title="activeItem.detected_shape ? `Hình ảnh gốc nhận diện: ${shapeLabel(activeItem.detected_shape)}` : ''"
         >
           {{ shapeLabel(activeItem.cut_shape || activeItem.detected_shape) }}
         </VChip>
+      </div>
+      <div
+        class="text-caption text-medium-emphasis text-truncate mb-2"
+        :title="activeItem.label"
+      >
+        Mẫu: <strong class="text-high-emphasis">{{ activeItem.label }}</strong>
       </div>
 
       <!-- Preview lớn hơn với đường bế màu hồng phủ trùng khớp theo tọa độ mm thật -->
@@ -455,51 +469,54 @@ function applyBgSettings() {
         :type="activeItem.dpi_status === 'low' ? 'error' : 'warning'"
         variant="tonal"
         density="compact"
-        class="mb-2 text-caption"
+        class="sidebar-alert mb-2 text-caption"
       >
         {{ activeItem.dpi_warning }}
       </VAlert>
 
-      <VBtnToggle
-        v-model="bgForm.bg_removal_mode"
-        mandatory
-        density="compact"
-        color="primary"
-        variant="outlined"
-        class="w-100 mb-2"
+      <div
+        class="bg-mode-grid mb-2"
+        role="group"
+        aria-label="Chế độ tách nền"
       >
         <VBtn
-          value="flood_fill"
           size="x-small"
-          class="flex-grow-1"
+          :color="bgForm.bg_removal_mode === 'none' ? 'primary' : 'secondary'"
+          :variant="bgForm.bg_removal_mode === 'none' ? 'flat' : 'tonal'"
+          class="bg-mode-btn text-none"
+          @click="bgForm.bg_removal_mode = 'none'"
+        >
+          Giữ gốc
+        </VBtn>
+        <VBtn
+          size="x-small"
+          :color="bgForm.bg_removal_mode === 'flood_fill' ? 'primary' : 'secondary'"
+          :variant="bgForm.bg_removal_mode === 'flood_fill' ? 'flat' : 'tonal'"
+          class="bg-mode-btn text-none"
+          @click="bgForm.bg_removal_mode = 'flood_fill'"
         >
           Tách biên
         </VBtn>
         <VBtn
-          value="ai_rembg"
           size="x-small"
-          class="flex-grow-1"
+          :color="bgForm.bg_removal_mode === 'ai_rembg' ? 'primary' : 'secondary'"
+          :variant="bgForm.bg_removal_mode === 'ai_rembg' ? 'flat' : 'tonal'"
+          class="bg-mode-btn text-none"
           :disabled="!aiBgAvailable"
           :title="aiBgAvailable ? 'Tách nền thông minh AI' : 'Bật IMPOSITION_ENABLE_AI_BG=true và cài requirements-ai.txt để dùng AI'"
+          @click="bgForm.bg_removal_mode = 'ai_rembg'"
         >
           AI
         </VBtn>
-        <VBtn
-          value="none"
-          size="x-small"
-          class="flex-grow-1"
-        >
-          Giữ gốc
-        </VBtn>
-      </VBtnToggle>
+      </div>
 
       <div
         v-if="bgForm.bg_removal_mode === 'flood_fill' || bgForm.bg_removal_mode === 'ai_rembg'"
         class="mb-2"
       >
-        <div class="d-flex justify-space-between text-caption">
-          <span>{{ bgForm.bg_removal_mode === 'ai_rembg' ? 'Độ lọc bóng mờ AI' : 'Ngưỡng tách màu nền' }}</span>
-          <strong>{{ bgForm.bg_tolerance }}</strong>
+        <div class="d-flex justify-space-between align-center gap-2 text-caption min-w-0">
+          <span class="text-truncate min-w-0">{{ bgForm.bg_removal_mode === 'ai_rembg' ? 'Độ lọc bóng mờ AI' : 'Ngưỡng tách màu nền' }}</span>
+          <strong class="flex-shrink-0">{{ bgForm.bg_tolerance }}</strong>
         </div>
         <VSlider
           v-model="bgForm.bg_tolerance"
@@ -514,10 +531,10 @@ function applyBgSettings() {
         <!-- Color Picker chọn màu nền cho Flood-Fill -->
         <div
           v-if="bgForm.bg_removal_mode === 'flood_fill'"
-          class="d-flex align-center justify-space-between gap-2 mt-1"
+          class="d-flex flex-wrap align-center justify-space-between gap-2 mt-1 min-w-0"
         >
-          <span class="text-caption text-medium-emphasis">Màu nền (Color Picker):</span>
-          <div class="d-flex align-center gap-1">
+          <span class="text-caption text-medium-emphasis text-truncate min-w-0">Màu nền (Color Picker):</span>
+          <div class="d-flex align-center gap-1 flex-shrink-0">
             <input
               type="color"
               :value="bgForm.bg_seed_color || '#ffffff'"
@@ -542,7 +559,7 @@ function applyBgSettings() {
           density="compact"
           color="primary"
           hide-details
-          class="mt-1"
+          class="sidebar-switch mt-1"
         />
       </div>
 
@@ -554,10 +571,10 @@ function applyBgSettings() {
           variant="text"
           color="secondary"
           :append-icon="showAdvancedCutline ? 'tabler-chevron-up' : 'tabler-chevron-down'"
-          class="justify-space-between px-1"
+          class="advanced-toggle-btn justify-space-between px-1 text-none"
           @click="showAdvancedCutline = !showAdvancedCutline"
         >
-          Tùy chỉnh đường bế (Đóng khe, Độ mượt)
+          <span class="text-truncate">Tùy chỉnh đường bế (Đóng khe, Độ mượt)</span>
         </VBtn>
 
         <div
@@ -581,9 +598,9 @@ function applyBgSettings() {
             hide-details
           />
           <div>
-            <div class="d-flex justify-space-between text-caption">
-              <span>Đóng khe mask (mm)</span>
-              <strong>{{ bgForm.close_gap_mm }} mm</strong>
+            <div class="d-flex justify-space-between align-center gap-2 text-caption min-w-0">
+              <span class="text-truncate min-w-0">Đóng khe mask (mm)</span>
+              <strong class="flex-shrink-0">{{ bgForm.close_gap_mm }} mm</strong>
             </div>
             <VSlider
               v-model="bgForm.close_gap_mm"
@@ -596,9 +613,9 @@ function applyBgSettings() {
             />
           </div>
           <div>
-            <div class="d-flex justify-space-between text-caption">
-              <span>Độ mượt Bezier (mm)</span>
-              <strong>{{ bgForm.bezier_error_mm }} mm</strong>
+            <div class="d-flex justify-space-between align-center gap-2 text-caption min-w-0">
+              <span class="text-truncate min-w-0">Độ mượt Bezier (mm)</span>
+              <strong class="flex-shrink-0">{{ bgForm.bezier_error_mm }} mm</strong>
             </div>
             <VSlider
               v-model="bgForm.bezier_error_mm"
@@ -613,28 +630,29 @@ function applyBgSettings() {
         </div>
       </div>
 
-      <div class="d-flex gap-1">
+      <div class="sidebar-btn-grid">
         <VBtn
           size="small"
           color="primary"
           variant="tonal"
           prepend-icon="tabler-wand"
-          class="flex-grow-1"
+          class="sidebar-action-btn text-none"
           :loading="analyzing"
           @click="applyBgSettings"
         >
-          Áp dụng
+          <span class="text-truncate">Áp dụng</span>
         </VBtn>
         <VBtn
           size="small"
           color="secondary"
           variant="outlined"
           prepend-icon="tabler-brush"
+          class="sidebar-action-btn text-none"
           :disabled="!activePreviewUrl"
           title="Mở cọ sửa Mask thủ công (Tô giữ / Tô xóa)"
           @click="emit('openMaskEditor')"
         >
-          Cọ Mask
+          <span class="text-truncate">Cọ Mask</span>
         </VBtn>
       </div>
 
@@ -646,33 +664,33 @@ function applyBgSettings() {
       <!-- Nút tải 2 bản PNG duyệt khách (sinh on-demand khi bấm tải để không làm chậm thao tác Studio) -->
       <div
         v-if="activeItem.has_processed_image || activeItem.has_client_preview || activeItem.has_tech_proof"
-        class="d-flex gap-1 mt-2"
+        class="sidebar-btn-grid mt-2"
       >
         <VBtn
           size="x-small"
           variant="tonal"
           color="success"
           prepend-icon="tabler-photo-check"
-          class="flex-grow-1"
+          class="sidebar-action-btn text-none"
           :loading="downloadingProof === 'client_preview'"
           :disabled="Boolean(downloadingProof)"
           title="Tải bản PNG sạch (không đường dao) gửi khách duyệt"
           @click="emit('downloadProof', { item: activeItem, variant: 'client_preview' })"
         >
-          PNG sạch
+          <span class="text-truncate">PNG sạch</span>
         </VBtn>
         <VBtn
           size="x-small"
           variant="tonal"
           color="info"
           prepend-icon="tabler-vector-bezier-2"
-          class="flex-grow-1"
+          class="sidebar-action-btn text-none"
           :loading="downloadingProof === 'tech_proof'"
           :disabled="Boolean(downloadingProof)"
           title="Tải bản PNG kỹ thuật (có đường bế hồng + kích thước mm)"
           @click="emit('downloadProof', { item: activeItem, variant: 'tech_proof' })"
         >
-          PNG đường bế
+          <span class="text-truncate">PNG đường bế</span>
         </VBtn>
       </div>
     </div>
@@ -682,14 +700,97 @@ function applyBgSettings() {
 <style scoped>
 .imposition-sidebar {
   min-block-size: 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
   background: rgb(var(--v-theme-surface));
   border-inline-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
+.sidebar-section,
+.sidebar-scroll {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sidebar-chip {
+  max-inline-size: 100%;
+}
+
+.sidebar-chip :deep(.v-chip__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-alert {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.bg-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+
+.bg-mode-btn {
+  inline-size: 100%;
+  min-inline-size: 0 !important;
+  block-size: 30px !important;
+  padding-inline: 6px !important;
+  letter-spacing: 0;
+}
+
+.bg-mode-btn :deep(.v-btn__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-switch :deep(.v-label) {
+  font-size: 0.78rem;
+  line-height: 1.3;
+  white-space: normal;
+}
+
+.advanced-toggle-btn {
+  min-inline-size: 0 !important;
+  max-inline-size: 100%;
+}
+
+.advanced-toggle-btn :deep(.v-btn__content) {
+  min-inline-size: 0;
+  overflow: hidden;
+  justify-content: flex-start;
+}
+
+.sidebar-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+
+.sidebar-action-btn {
+  inline-size: 100%;
+  min-inline-size: 0 !important;
+  padding-inline: 8px !important;
+}
+
+.sidebar-action-btn :deep(.v-btn__content) {
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
 .upload-dropzone {
   border: 1.5px dashed rgba(var(--v-theme-primary), 0.45);
   background: rgba(var(--v-theme-primary), 0.04);
+  overflow-wrap: anywhere;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -782,12 +883,14 @@ function applyBgSettings() {
 
 .inline-label-input {
   width: 100%;
+  min-width: 0;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
   padding: 1px 4px;
   color: inherit;
   outline: none;
+  text-overflow: ellipsis;
 }
 
 .inline-label-input:focus {
@@ -796,7 +899,7 @@ function applyBgSettings() {
 }
 
 .inline-qty-input {
-  width: 58px;
+  width: 52px;
   padding: 1px 5px;
   border-radius: 4px;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
