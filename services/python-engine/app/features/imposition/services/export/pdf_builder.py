@@ -84,6 +84,7 @@ def _create_image_form_xobject(
         Type=pikepdf.Name("/XObject"),
         Subtype=pikepdf.Name("/Form"),
         FormType=1,
+        Matrix=pikepdf.Array([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
         BBox=pikepdf.Array([0.0, 0.0, round(w_pt, 4), round(h_pt, 4)]),
         Resources=pikepdf.Dictionary(
             XObject=pikepdf.Dictionary(Img0=img_ref),
@@ -283,6 +284,33 @@ def _find_mc_tag_by_layer_name(page: pikepdf.Page, target_names: set[str], defau
     return default_tag
 
 
+def strip_illustrator_private_data(pdf: pikepdf.Pdf) -> None:
+    """
+    Gỡ bỏ toàn bộ Private Data nhúng sẵn của Adobe Illustrator (`/PieceInfo`, `/AIPDFPrivateData*`,
+    `/Thumb`, `/Metadata` XMP cũ) khỏi phôi PDF bon.
+
+    Lý do bắt buộc: File PDF lưu từ Illustrator (bật "Preserve Illustrator Editing Capabilities")
+    chứa bản sao `.ai` gốc bên trong `/PieceInfo /Illustrator`. Khi mở PDF xuất ra bằng
+    Adobe Illustrator, phần mềm sẽ bỏ qua hoàn toàn nội dung PDF chuẩn (`/Contents` có hình tem
+    và đường bế mới ghép) để mở lại đúng stream `.ai` rỗng chỉ có dấu bon! Gỡ `/PieceInfo` ép
+    Illustrator đọc trực tiếp đồ họa PDF thật (đủ `Layer 1`, `Cut Layer`, `Mark Layer`, 4 dấu bon).
+    """
+    for root_key in ("/PieceInfo", "/Metadata"):
+        if root_key in pdf.Root:
+            del pdf.Root[root_key]
+
+    for page in pdf.pages:
+        page_obj = page.obj
+        for page_key in ("/PieceInfo", "/Thumb", "/LastModified", "/Metadata"):
+            if page_key in page_obj:
+                del page_obj[page_key]
+
+    pdf.docinfo["/Creator"] = "Malibu Print Imposition Engine"
+    pdf.docinfo["/Producer"] = "Malibu Print Python Engine (pikepdf)"
+    if "/Title" in pdf.docinfo and str(pdf.docinfo["/Title"]).strip().lower() == "bon":
+        del pdf.docinfo["/Title"]
+
+
 def _inject_oc_block(stream_text: str, mc_tag: str, inner_ops: str) -> str:
     pattern = re.compile(rf"(/OC\s+/{re.escape(mc_tag)}\s+BDC)(.*?)(EMC)", re.S)
     if pattern.search(stream_text):
@@ -395,6 +423,9 @@ def build_production_pdf(
             stream_text = _inject_oc_block(stream_text, cut_tag, cut_ops)
 
             page["/Contents"] = pdf.make_stream(stream_text.encode("latin1"))
+
+        # Gỡ Illustrator Private Data (`/PieceInfo`) & thumbnail cũ để mở bằng Adobe Illustrator thấy đủ tem + đường bế
+        strip_illustrator_private_data(pdf)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         pdf.save(str(output_path), compress_streams=True)

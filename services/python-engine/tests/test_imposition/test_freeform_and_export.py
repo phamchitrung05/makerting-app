@@ -184,10 +184,17 @@ def test_end_to_end_export_pdf_multilayer_form_xobject_plt_and_svg(export_env: P
         doc.close()
 
     with pikepdf.open(str(pdf_file)) as pdf:
+        assert "/PieceInfo" not in pdf.Root
+        assert "/Metadata" not in pdf.Root
         for pno in range(2):
+            page_obj = pdf.pages[pno].obj
+            assert "/PieceInfo" not in page_obj
+            assert "/Thumb" not in page_obj
             xobjs = pdf.pages[pno]["/Resources"]["/XObject"]
             form_obj = xobjs[f"/FmItem{pno}"]
             assert str(form_obj["/Subtype"]) == "/Form"
+
+    assert b"AIPDFPrivateData" not in pdf_file.read_bytes()
 
     # 2. Kiểm định file .PLT: đúng header/footer Malibu Print & đủ 72 lệnh PD cắt
     plt_text = (export_env / body["plt_path"]).read_text(encoding="latin1")

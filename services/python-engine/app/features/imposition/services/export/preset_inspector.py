@@ -28,6 +28,7 @@ from app.features.imposition.schemas.preset import (
     RegistrationMarkOut,
 )
 from app.core.security import resolve_safe_path
+from app.features.imposition.services.export.pdf_builder import strip_illustrator_private_data
 
 PT_TO_MM = 25.4 / 72.0
 _SKIP_PREVIEW_LAYERS = {"layer 1", "print layer", "cut layer"}
@@ -648,6 +649,8 @@ def extract_clean_bon_pdf(source_pdf: Path, target_pdf: Path) -> Path:
                 # Xóa ảnh tem cũ không còn dùng trong XObject
                 if "/XObject" in resources:
                     del resources["/XObject"]
+
+        strip_illustrator_private_data(pdf)
 
         target_pdf.parent.mkdir(parents=True, exist_ok=True)
         pdf.save(str(target_pdf), compress_streams=True, object_stream_mode=pikepdf.ObjectStreamMode.disable)
