@@ -1014,3 +1014,28 @@ def test_cut_shape_modes_generate_exact_geometric_and_freeform_cutlines_on_same_
     assert be["tech_proof_path"] is not None
     assert (item_env / be["tech_proof_path"]).exists()
     assert be["validation"]["valid"] is True
+
+    # 5. Freeform với offset âm (-0.5mm): đường bế thu nhỏ 1mm nhưng `contour_polygon_mm` dùng bình bài
+    # phải giữ nguyên kích thước vỏ ngoài hình in (50×50mm) để không gây chồng đè hình khi bình khe 0!
+    res_neg = client.post(
+        "/api/imposition/items/analyze",
+        headers={"X-Internal-Token": "item-analyze-token"},
+        json={
+            "source_path": "uploads/l_mascot_shapes.png",
+            "cached_processed_path": bf["processed_path"],
+            "cached_mask_path": bf["mask_path"],
+            "dimension_mode": "artwork_size",
+            "cut_shape": "freeform",
+            "width_mm": 50.0,
+            "offset_mm": -0.5,
+        },
+    )
+    assert res_neg.status_code == 200
+    bn = res_neg.json()
+    assert abs(bn["artwork_width_mm"] - 50.0) <= 0.05
+    assert abs(bn["cut_width_mm"] - 49.0) <= 0.1
+    poly = np.asarray(bn["contour_polygon_mm"], dtype=np.float64)
+    poly_w = float(poly[:, 0].max() - poly[:, 0].min())
+    poly_h = float(poly[:, 1].max() - poly[:, 1].min())
+    assert abs(poly_w - 50.0) <= 0.15
+    assert abs(poly_h - 50.0) <= 0.15

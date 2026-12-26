@@ -56,18 +56,20 @@ def resolve_safe_box(request: LayoutCalculateRequest) -> SafeBox:
 
 def resolve_effective_item_size(request: LayoutCalculateRequest) -> tuple[float, float]:
     """
-    Tính kích thước thành phẩm đường bế thực tế:
-    - `cut_size`: kích thước khách nhập đã là kích thước đường bế.
-    - `artwork_size`: kích thước khách nhập là phần hình in ⇒ cộng thêm `2 * offset_mm`
-      (để có viền trắng bao quanh, vd hình 40mm + offset 1mm → bế 42mm).
+    Tính kích thước vỏ bao vật lý thực tế để bình bài không chồng đè:
+    - `cut_size`: kích thước truyền vào đã là vỏ bao thành phẩm.
+    - `artwork_size`: kích thước truyền vào là hình in; khi `offset_mm > 0` cộng thêm `2 * offset_mm`
+      (viền trắng ngoài hình); khi `offset_mm < 0` đường bế thụt vào trong nên vỏ bao vật lý vẫn giữ
+      nguyên bằng kích thước hình in để các hình không đè lên nhau.
     """
     item = request.item
     w = item.width_mm
     h = item.height_mm if item.height_mm is not None else item.width_mm
 
     if item.dimension_mode == "artwork_size":
-        w = max(1.0, w + 2.0 * item.offset_mm)
-        h = max(1.0, h + 2.0 * item.offset_mm)
+        outward_offset = max(0.0, item.offset_mm)
+        w = max(1.0, w + 2.0 * outward_offset)
+        h = max(1.0, h + 2.0 * outward_offset)
 
     return round(w, 4), round(h, 4)
 
@@ -124,6 +126,8 @@ def _generate_candidates_for_box(
             request.gap_x_mm,
             request.gap_y_mm,
             allow_rotation=request.allow_rotation,
+            min_width_mm=eff_w,
+            min_height_mm=eff_h,
         )
     return generate_rect_candidates(
         box,

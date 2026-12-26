@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -547,10 +548,28 @@ def analyze_item_image(
         if saved_t and tech_target is not None:
             tech_proof_rel = tech_target.relative_to(settings.allowed_base_dir).as_posix()
 
-    # Đa giác biên ngoài tối giản phục vụ bình bài freeform đảo đầu 180°
+    # Đa giác biên ngoài tối giản phục vụ bình bài freeform đảo đầu 180°.
+    # Quan trọng: khi `offset_mm < 0` (đường bế thụt VÀO TRONG hình in), vỏ va chạm vật lý để bình bài
+    # PHẢI là biên ngoài của hình in (`artwork`), tuyệt đối không dùng đường bế đã thu nhỏ (tránh chồng đè hình in!).
     contour_polygon_mm: list[list[float]] | None = None
-    if normalized_contours:
-        simp = simplify_closed_polygon(normalized_contours[0], epsilon=0.35)
+    packing_source: np.ndarray | None = None
+    if not is_geometric_cut and request.offset_mm < 0.0 and contour_groups:
+        if len(contour_groups) == 1:
+            art_pts = contour_groups[0].outer_mm
+        else:
+            all_art = np.vstack([g.outer_mm for g in contour_groups]).astype(np.float32)
+            art_pts = cv2.convexHull(all_art).reshape(-1, 2).astype(np.float64)
+        packing_source = art_pts - np.array([float(art_pts[:, 0].min()), float(art_pts[:, 1].min())], dtype=np.float64)
+    elif normalized_contours:
+        if len(normalized_contours) == 1:
+            packing_source = normalized_contours[0]
+        else:
+            all_cut = np.vstack(normalized_contours).astype(np.float32)
+            cut_hull = cv2.convexHull(all_cut).reshape(-1, 2).astype(np.float64)
+            packing_source = cut_hull - np.array([float(cut_hull[:, 0].min()), float(cut_hull[:, 1].min())], dtype=np.float64)
+
+    if packing_source is not None and len(packing_source) >= 3:
+        simp = simplify_closed_polygon(packing_source, epsilon=0.35)
         contour_polygon_mm = [[round(float(pt[0]), 3), round(float(pt[1]), 3)] for pt in simp]
 
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)

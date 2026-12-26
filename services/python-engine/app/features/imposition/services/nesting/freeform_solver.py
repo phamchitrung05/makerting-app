@@ -130,11 +130,14 @@ def generate_freeform_candidates(
     gap_y: float,
     *,
     allow_rotation: bool = True,
+    min_width_mm: float = 0.0,
+    min_height_mm: float = 0.0,
 ) -> list[LayoutCandidate]:
     """
     Sinh ứng viên cho tem Die-cut tự do:
     - `grid_0` / `grid_90` / `guillotine_2block` trên hộp bao chuẩn.
     - `freeform_pair_180`: ghép cặp đối đầu `180°` rồi xếp lưới (hỗ trợ cả xoay cụm `90°`).
+    - Luôn bảo đảm hộp bao đa giác không nhỏ hơn `(min_width_mm, min_height_mm)` (vỏ hình in khi offset âm).
     """
     pts = np.asarray(polygon_mm, dtype=np.float64)
     if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3:
@@ -145,6 +148,15 @@ def generate_freeform_candidates(
     w0, h0 = _bbox_size(pts)
     if w0 <= 1e-3 or h0 <= 1e-3:
         return []
+
+    # Nếu đa giác truyền vào nhỏ hơn kích thước bao vật lý (vd đường bế offset âm nhỏ hơn hình in),
+    # mở rộng tỷ lệ đa giác về đúng kích thước bao vật lý để 2 hình in không bao giờ chồng đè lên nhau.
+    if min_width_mm > w0 + 1e-3:
+        pts[:, 0] *= min_width_mm / w0
+        w0 = float(min_width_mm)
+    if min_height_mm > h0 + 1e-3:
+        pts[:, 1] *= min_height_mm / h0
+        h0 = float(min_height_mm)
 
     candidates = generate_rect_candidates(
         safe,
