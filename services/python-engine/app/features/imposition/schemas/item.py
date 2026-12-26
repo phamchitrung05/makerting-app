@@ -21,6 +21,10 @@ class ItemAnalyzeRequest(BaseModel):
         default=None,
         description="Đường dẫn lưu ảnh PNG đã tách nền & cắt sát (trong path-jail).",
     )
+    output_studio_preview_path: str | None = Field(
+        default=None,
+        description="Đường dẫn lưu ảnh preview gọn nhẹ (WebP <= 640px) phục vụ hiển thị nhanh trên Studio.",
+    )
     output_mask_path: str | None = Field(
         default=None,
         description="Đường dẫn lưu mask nhị phân 1-kênh (PNG) phục vụ tính đường bế & sửa cọ tay.",
@@ -157,6 +161,7 @@ class ItemAnalyzeResponse(BaseModel):
     dpi_warning: str | None = None
     detected_shape: DetectedShape
     processed_path: str
+    studio_preview_path: str | None = None
     mask_path: str | None = None
     used_cached_mask: bool = False
     print_bleed_path: str | None = None

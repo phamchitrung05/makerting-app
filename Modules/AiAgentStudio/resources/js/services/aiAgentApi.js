@@ -89,4 +89,9 @@ export const aiAgentApi = {
   executions(id, params = {}, opts = {}) {
     return $api(`${BASE}/agents/${id}/executions`, { params, ...opts })
   },
+
+  /** Chi tiết 1 lượt chạy kèm `compiled_prompt_json` đầy đủ. */
+  executionDetail(identifier, opts = {}) {
+    return $api(`${BASE}/executions/${encodeURIComponent(identifier)}`, opts)
+  },
 }

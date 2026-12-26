@@ -5,6 +5,8 @@ namespace Modules\AiAgentStudio\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Modules\AiAgentStudio\Http\Resources\AiAgentExecutionResource;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Models\AiAgentExecution;
@@ -32,10 +34,37 @@ class AiAgentExecutionController extends Controller
         $perPage = max(1, min(100, (int) $request->integer('itemsPerPage', $request->integer('per_page', 15))));
         $status = trim((string) $request->query('status', ''));
 
+        $hasPromptCol = Schema::hasColumn('ai_agent_executions', 'compiled_prompt_json');
+        $selectColumns = [
+            'id',
+            'ai_agent_id',
+            'conversation_id',
+            'ai_run_id',
+            'task_run_id',
+            'initiated_by',
+            'channel_group_id',
+            'status',
+            'input_summary',
+            'output_text',
+            'output_data_json',
+            'tool_trace_json',
+            'error_code',
+            'error_message',
+            'started_at',
+            'completed_at',
+            'created_at',
+            'updated_at',
+        ];
+        if ($hasPromptCol) {
+            $selectColumns[] = DB::raw('CASE WHEN compiled_prompt_json IS NOT NULL THEN 1 ELSE 0 END as has_compiled_prompt');
+        }
+
         $query = $aiAgent->executions()
+            ->select($selectColumns)
             ->with(['agent', 'usageLog'])
             ->when($status !== '', fn ($q) => $q->where('status', $status))
-            ->latest('created_at');
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         $paginator = $query->paginate($perPage)->appends($request->query());
 

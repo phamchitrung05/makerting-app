@@ -7,6 +7,7 @@
 <script setup>
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
+import AiAgentExecutionsPanel from '../components/AiAgentExecutionsPanel.vue'
 import AiAgentFormFields from '../components/AiAgentFormFields.vue'
 import AiAgentSandboxPanel from '../components/AiAgentSandboxPanel.vue'
 import AiSkillImpactDialog from '../components/dialogs/AiSkillImpactDialog.vue'
@@ -20,7 +21,7 @@ const store = useAiAgentsStore()
 const snackbar = useSnackbar()
 
 const agentId = computed(() => String(route.params.id ?? ''))
-const activeTab = ref(route.query.tab === 'sandbox' ? 'sandbox' : 'config')
+const activeTab = ref(['sandbox', 'executions'].includes(route.query.tab) ? route.query.tab : 'config')
 
 /* eslint-disable camelcase -- schema fields match UpdateAiAgentRequest */
 const blankForm = () => ({
@@ -203,7 +204,7 @@ watch(agentId, loadAgent)
 watch(
   () => route.query.tab,
   tab => {
-    if (tab === 'sandbox' || tab === 'config')
+    if (tab === 'sandbox' || tab === 'config' || tab === 'executions')
       activeTab.value = tab
   },
 )
@@ -270,6 +271,12 @@ onMounted(loadAgent)
         prepend-icon="tabler-flask"
       >
         Sandbox Test &amp; Train
+      </VTab>
+      <VTab
+        value="executions"
+        prepend-icon="tabler-history"
+      >
+        Nhật ký chạy &amp; Soi Prompt
       </VTab>
     </VTabs>
 
@@ -412,6 +419,10 @@ onMounted(loadAgent)
 
       <VWindowItem value="sandbox">
         <AiAgentSandboxPanel :locked-agent="store.currentAgent" />
+      </VWindowItem>
+
+      <VWindowItem value="executions">
+        <AiAgentExecutionsPanel :agent-id="agentId" />
       </VWindowItem>
     </VWindow>
 

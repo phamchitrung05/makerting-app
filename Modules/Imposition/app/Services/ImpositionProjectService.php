@@ -205,6 +205,46 @@ class ImpositionProjectService
     }
 
     /**
+     * CHỨC NĂNG: Sinh on-demand 2 ảnh PNG duyệt (`client_preview` + `tech_proof`) dùng `cached_mask_path`
+     *            chỉ khi nhân viên thực sự bấm tải PNG duyệt (không làm chậm thao tác chỉnh thông số Studio).
+     * INPUT : ImpositionProject $project, ImpositionItem $item.
+     * OUTPUT: array<string, mixed> (metadata mới của item chứa `client_preview_path` & `tech_proof_path`).
+     * SIDE EFFECT: gọi Python Engine sinh 2 PNG duyệt và cập nhật `items_meta`.
+     *
+     * @return array<string, mixed>
+     */
+    public function ensureItemProofs(ImpositionProject $project, ImpositionItem $item): array
+    {
+        $itemsMeta = (array) data_get($project->layout_result_json, 'items_meta', []);
+        $itemMeta = is_array($itemsMeta[(string) $item->id] ?? null) ? $itemsMeta[(string) $item->id] : [];
+        $dimMode = (string) ($itemMeta['dimension_mode'] ?? 'artwork_size');
+        $shape = (string) ($project->shape?->value ?? 'freeform');
+
+        $params = [
+            'item_id'            => (int) $item->id,
+            'bg_removal_mode'    => $item->bg_removal_mode?->value ?? ImpositionBgMode::FloodFill->value,
+            'bg_tolerance'       => (int) $item->bg_tolerance,
+            'remove_inner_holes' => (bool) $item->remove_inner_holes,
+            'dimension_mode'     => $dimMode,
+            'cut_shape'          => $shape,
+            'cut_mode'           => (string) ($item->cut_mode ?: 'single_outer'),
+            'close_gap_mm'       => (float) ($item->close_gap_mm ?? 0.0),
+            'bezier_error_mm'    => (float) ($item->bezier_error_mm ?? 0.18),
+            'width_mm'           => (float) $project->width_mm,
+            'offset_mm'          => (float) $project->offset_mm,
+            'bleed_mm'           => (float) $project->bleed_mm,
+            'generate_proofs'    => true,
+        ];
+        if ($dimMode === 'fit_box' || in_array($shape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)) {
+            $params['height_mm'] = (float) $project->height_mm;
+        }
+
+        $res = $this->analyzeItem($project, $params);
+
+        return $res['analyzed']->toArray();
+    }
+
+    /**
      * CHỨC NĂNG: Cập nhật nhanh nhãn, số lượng hoặc thứ tự hiển thị của 1 mẫu tem.
      * INPUT : ImpositionItem $item, array<string, mixed> $data. OUTPUT: ImpositionItem. SIDE EFFECT: cập nhật DB.
      *

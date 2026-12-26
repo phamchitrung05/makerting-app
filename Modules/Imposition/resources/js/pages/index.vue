@@ -51,7 +51,15 @@ const activeArtworkUrl = computed(() => {
   if (!item)
     return null
 
-  return store.getItemPreviewUrl(item.id, 'processed')
+  return store.getItemPreviewUrl(item.id, 'preview')
+})
+
+const activeMaskEditorArtworkUrl = computed(() => {
+  const item = store.activeItem
+  if (!item)
+    return null
+
+  return store.getItemPreviewUrl(item.id, 'processed') || store.getItemPreviewUrl(item.id, 'preview')
 })
 
 const activeMaskUrl = computed(() => {
@@ -198,8 +206,12 @@ async function handleOpenMaskEditor() {
   if (!store.activeItem || !store.currentProject)
     return
 
-  if (store.activeItem.has_mask_image)
-    await store.ensureItemPreviewUrl(store.currentProject.id, store.activeItem, 'mask')
+  await Promise.all([
+    store.ensureItemPreviewUrl(store.currentProject.id, store.activeItem, 'processed'),
+    store.activeItem.has_mask_image
+      ? store.ensureItemPreviewUrl(store.currentProject.id, store.activeItem, 'mask')
+      : Promise.resolve(null),
+  ])
   maskDialogOpen.value = true
 }
 
@@ -468,7 +480,7 @@ function goToPresetSettings() {
     <MaskBrushDialog
       v-model="maskDialogOpen"
       :item="store.activeItem"
-      :processed-url="activeArtworkUrl"
+      :processed-url="activeMaskEditorArtworkUrl"
       :mask-url="activeMaskUrl"
       :saving="store.analyzingItem"
       @save-mask="handleSaveCustomMask"

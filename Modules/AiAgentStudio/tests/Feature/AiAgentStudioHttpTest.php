@@ -342,12 +342,18 @@ class AiAgentStudioHttpTest extends TestCase
         $syncExecId = $syncResp->json('data.execution_id');
         $this->assertNotEmpty($syncExecId);
 
-        // Xem chi tiết execution theo execution_id -> 200 kèm usage.
-        $this->getJson(self::BASE . "/executions/{$syncExecId}", $headers)
+        // Xem chi tiết execution theo execution_id -> 200 kèm usage và compiled_prompt_json đầy đủ.
+        $detailResp = $this->getJson(self::BASE . "/executions/{$syncExecId}", $headers)
             ->assertStatus(200)
             ->assertJsonPath('data.id', $syncExecId)
             ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.has_compiled_prompt', true)
+            ->assertJsonPath('data.compiled_prompt_json.user_prompt', 'Viết caption ra mắt tính năng mới')
             ->assertJsonPath('data.usage.provider', 'openai-run-http');
+        $this->assertStringContainsString(
+            'Viết caption mạng xã hội.',
+            (string) $detailResp->json('data.compiled_prompt_json.system_instructions'),
+        );
 
         // 2. Chạy async qua TaskCenter -> 202 Accepted.
         DynamicStudioAgent::fake(['Caption async từ Queue Job!']);
@@ -368,10 +374,12 @@ class AiAgentStudioHttpTest extends TestCase
             ->assertJsonPath('data.task_run_id', $taskRunId)
             ->assertJsonPath('data.output_text', 'Caption async từ Queue Job!');
 
-        // Danh sách executions của Agent -> có đủ 2 lượt chạy.
-        $this->getJson(self::BASE . "/agents/{$agent->id}/executions", $headers)
+        // Danh sách executions của Agent -> có đủ 2 lượt chạy, có cờ has_compiled_prompt và không phình payload list.
+        $listResp = $this->getJson(self::BASE . "/agents/{$agent->id}/executions", $headers)
             ->assertStatus(200)
-            ->assertJsonPath('data.itemsLength', 2);
+            ->assertJsonPath('data.itemsLength', 2)
+            ->assertJsonPath('data.items.0.has_compiled_prompt', true);
+        $this->assertArrayNotHasKey('compiled_prompt_json', $listResp->json('data.items.0'));
 
         // Execution không tồn tại -> 404.
         $this->getJson(self::BASE . '/executions/00000000-0000-0000-0000-000000000000', $headers)

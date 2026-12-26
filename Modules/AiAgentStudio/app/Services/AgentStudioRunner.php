@@ -2,6 +2,7 @@
 
 namespace Modules\AiAgentStudio\Services;
 
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 use Laravel\Ai\Skills\Skill as SdkSkill;
@@ -218,11 +219,24 @@ class AgentStudioRunner
 
         $providerKey = $input->overrideProviderKey ?? $agent->provider?->key;
         $modelId = $input->overrideModelId ?? $agent->model?->remote_model_id;
+        $operation = $input->operation ?: ('agent:' . $agent->code);
+
+        $this->persistCompiledPromptSnapshot(
+            execution: $execution,
+            agent: $agent,
+            sdkAgent: $sdkAgent,
+            input: $input,
+            sdkSkills: $sdkSkills,
+            providerKey: $providerKey,
+            modelId: $modelId,
+            operation: $operation,
+            hasStructuredOutput: $hasStructuredOutput,
+        );
 
         try {
             $response = $this->bridge->promptAgent($sdkAgent, $input->prompt, [
                 'module' => $agent->module_scope ?: 'ai_agent_studio',
-                'operation' => $input->operation ?: ('agent:' . $agent->code),
+                'operation' => $operation,
                 'providerKey' => $providerKey,
                 'modelId' => $modelId,
                 'structured' => $hasStructuredOutput,
@@ -431,6 +445,61 @@ class AgentStudioRunner
 
         if ($conversationId !== null) {
             $sdkAgent->continue($conversationId);
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Ghi lại bản chụp đầy đủ System Instructions + User Prompt + Skills/Tools
+     * trước khi gọi LLM để Admin có thể soi trọn vẹn 7 tầng prompt kể cả khi lượt chạy bị lỗi.
+     *
+     * @param  list<SdkSkill>  $sdkSkills
+     */
+    protected function persistCompiledPromptSnapshot(
+        AiAgentExecution $execution,
+        AiAgent $agent,
+        DynamicStudioAgent $sdkAgent,
+        AgentRunInputDto $input,
+        array $sdkSkills,
+        ?string $providerKey,
+        ?string $modelId,
+        string $operation,
+        bool $hasStructuredOutput,
+    ): void {
+        static $hasColumn = null;
+        if ($hasColumn !== true) {
+            $hasColumn = Schema::hasColumn('ai_agent_executions', 'compiled_prompt_json');
+        }
+        if (! $hasColumn) {
+            return;
+        }
+
+        try {
+            $systemInstructions = (string) $sdkAgent->instructions();
+            $skillSummaries = array_values(array_map(
+                static fn (SdkSkill $skill): array => [
+                    'code'         => $skill->name,
+                    'chars_length' => mb_strlen((string) $skill->instructions, 'UTF-8'),
+                ],
+                $sdkSkills,
+            ));
+
+            $execution->forceFill([
+                'compiled_prompt_json' => [
+                    'provider_key'        => $providerKey,
+                    'model_id'            => $modelId,
+                    'operation'           => $operation,
+                    'structured'          => $hasStructuredOutput,
+                    'temperature'         => $sdkAgent->temperature(),
+                    'max_steps'           => $sdkAgent->maxSteps(),
+                    'max_tokens'          => $sdkAgent->maxTokens(),
+                    'active_skills'       => $skillSummaries,
+                    'enabled_tools'       => $agent->enabledTools(),
+                    'system_instructions' => Str::limit($systemInstructions, 120000, "\n...[TRUNCATED]"),
+                    'user_prompt'         => Str::limit($input->prompt, 120000, "\n...[TRUNCATED]"),
+                ],
+            ])->save();
+        } catch (Throwable) {
+            // Không để việc ghi snapshot debug cản trở luồng chạy chính của Agent.
         }
     }
 }

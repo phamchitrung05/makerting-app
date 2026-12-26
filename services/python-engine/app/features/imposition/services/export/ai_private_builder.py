@@ -549,10 +549,13 @@ def patch_ai24_private_layers(
         operations.append((cut_span[0], cut_span[1], "cut"))
     operations.sort(key=lambda op: op[0])
 
+    # Chọn cửa sổ LDM vừa đủ theo kích thước 1 raster để tối ưu RAM trên VPS (16 MB cho tem thường, 32 MB cho tem khổ lớn)
+    max_raster_bytes = max((len(b[2]) for b in raster_bundles if b is not None), default=0)
+    win_log = 25 if max_raster_bytes > 6 * 1024 * 1024 else 24
     params = zstandard.ZstdCompressionParameters.from_level(
-        3,
+        1,
         enable_ldm=1,
-        window_log=26,  # 64 MB deduplication window -> trùng lặp 100% giữa các con tem giống nhau
+        window_log=win_log,
     )
     cctx = zstandard.ZstdCompressor(compression_params=params)
     buf = io.BytesIO()
@@ -564,6 +567,8 @@ def patch_ai24_private_layers(
             if kind == "layer1":
                 if not is_multi_sheet:
                     _write_sheet_rasters(writer, sheet_list[0], raster_bundles[0] if raster_bundles else None)
+                    if raster_bundles:
+                        raster_bundles[0] = None
                 else:
                     for idx, sh in enumerate(sheet_list):
                         visible = 1 if idx == 0 else 0
@@ -584,6 +589,8 @@ def patch_ai24_private_layers(
                         ).encode("latin1")
                         writer.write(layer_open)
                         _write_sheet_rasters(writer, sh, raster_bundles[idx] if idx < len(raster_bundles) else None)
+                        if idx < len(raster_bundles):
+                            raster_bundles[idx] = None
                         layer_close = b"LB\r\n%AI5_EndLayer--"
                         if idx < len(sheet_list) - 1:
                             layer_close += b"\r\n"

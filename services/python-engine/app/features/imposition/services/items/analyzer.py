@@ -297,6 +297,12 @@ def analyze_item_image(
         trim_x0, trim_y0, trim_x1, trim_y1 = 0, 0, trim_w, trim_h
         processed_rel = cached_proc_abs.relative_to(settings.allowed_base_dir).as_posix()
         mask_rel = cached_mask_abs.relative_to(settings.allowed_base_dir).as_posix()
+        existing_preview = cached_proc_abs.with_name(f"{cached_proc_abs.stem}_preview.webp")
+        studio_preview_rel: str | None = (
+            existing_preview.relative_to(settings.allowed_base_dir).as_posix()
+            if existing_preview.is_file()
+            else None
+        )
     else:
         rgba = _load_rgba_image(source_path, settings.max_image_pixels)
         orig_h, orig_w = rgba.shape[:2]
@@ -365,12 +371,28 @@ def analyze_item_image(
 
         processed_target = _resolve_output_path(source_path, request.output_processed_path, "_processed")
         processed_target.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(trimmed).save(processed_target, format="PNG", compress_level=6)
+        # compress_level=1 giữ nguyên 100% lossless RGBA nhưng lưu nhanh gấp 3–4× trên VPS CPU thấp
+        Image.fromarray(trimmed).save(processed_target, format="PNG", compress_level=1)
         processed_rel = processed_target.relative_to(settings.allowed_base_dir).as_posix()
+
+        # Tạo thêm ảnh preview gọn nhẹ (<= 640px WebP, ~30–60KB) cho Artboard/Sidebar Studio
+        studio_preview_target = _resolve_output_path(
+            source_path,
+            request.output_studio_preview_path,
+            "_preview",
+        )
+        if not request.output_studio_preview_path:
+            studio_preview_target = processed_target.with_name(f"{processed_target.stem}_preview.webp")
+        studio_preview_target.parent.mkdir(parents=True, exist_ok=True)
+        preview_pil = Image.fromarray(trimmed)
+        if max(trim_w, trim_h) > 640:
+            preview_pil.thumbnail((640, 640), Image.Resampling.LANCZOS)
+        preview_pil.save(studio_preview_target, format="WEBP", quality=85, method=0)
+        studio_preview_rel = studio_preview_target.relative_to(settings.allowed_base_dir).as_posix()
 
         mask_target = _resolve_output_path(source_path, request.output_mask_path, "_mask")
         mask_target.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(cut_mask).save(mask_target, format="PNG", compress_level=6)
+        Image.fromarray(cut_mask).save(mask_target, format="PNG", compress_level=1)
         mask_rel = mask_target.relative_to(settings.allowed_base_dir).as_posix()
 
     # 2. Xác định hình dạng đường bế mục tiêu (`circle` / `rectangle` / `ellipse` vs bám viền `freeform`)
@@ -513,7 +535,7 @@ def analyze_item_image(
         )
         bleed_target = _resolve_output_path(source_path, request.output_bleed_path, "_bleed")
         bleed_target.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(bleed_rgba).save(bleed_target, format="PNG", compress_level=6)
+        Image.fromarray(bleed_rgba).save(bleed_target, format="PNG", compress_level=1)
         bleed_rel = bleed_target.relative_to(settings.allowed_base_dir).as_posix()
 
     client_preview_rel: str | None = None
@@ -600,6 +622,7 @@ def analyze_item_image(
         dpi_warning=dpi_warning,
         detected_shape=detected_shape,  # type: ignore[arg-type]
         processed_path=processed_rel,
+        studio_preview_path=studio_preview_rel,
         mask_path=mask_rel,
         used_cached_mask=use_cache,
         print_bleed_path=bleed_rel,

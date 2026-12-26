@@ -57,6 +57,7 @@ readonly class AnalyzedItemDto
         public ?string $clientPreviewPath = null,
         public ?string $techProofPath = null,
         public ?array $contourPolygonMm = null,
+        public ?string $studioPreviewPath = null,
     ) {}
 
     /**
@@ -118,6 +119,9 @@ readonly class AnalyzedItemDto
             contourPolygonMm: is_array($response['contour_polygon_mm'] ?? null)
                 ? array_values($response['contour_polygon_mm'])
                 : null,
+            studioPreviewPath: isset($response['studio_preview_path']) && $response['studio_preview_path'] !== ''
+                ? (string) $response['studio_preview_path']
+                : null,
         );
     }
 
@@ -161,6 +165,7 @@ readonly class AnalyzedItemDto
             'client_preview_path' => $this->clientPreviewPath,
             'tech_proof_path'     => $this->techProofPath,
             'contour_polygon_mm'  => $this->contourPolygonMm,
+            'studio_preview_path' => $this->studioPreviewPath,
         ];
     }
 }

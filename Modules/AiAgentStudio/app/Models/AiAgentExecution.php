@@ -68,6 +68,7 @@ class AiAgentExecution extends Model
         'channel_group_id',
         'status',
         'input_summary',
+        'compiled_prompt_json',
         'output_text',
         'output_data_json',
         'tool_trace_json',
@@ -84,6 +85,7 @@ class AiAgentExecution extends Model
     protected function casts(): array
     {
         return [
+            'compiled_prompt_json' => 'array',
             'output_data_json' => 'array',
             'tool_trace_json' => 'array',
             'started_at' => 'datetime',

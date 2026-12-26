@@ -133,7 +133,7 @@ def render_proof_pngs(
         composited = _alpha_composite_on_bg(bg, resized, int(round(ox)), int(round(oy)))
 
         client_preview_path.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(composited).save(client_preview_path, format="PNG", optimize=True)
+        Image.fromarray(composited).save(client_preview_path, format="PNG", compress_level=1)
         saved_client = True
 
     if tech_proof_path is not None:
@@ -194,7 +194,7 @@ def render_proof_pngs(
         )
 
         tech_proof_path.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(composited).save(tech_proof_path, format="PNG", optimize=True)
+        Image.fromarray(composited).save(tech_proof_path, format="PNG", compress_level=1)
         saved_tech = True
 
     return saved_client, saved_tech

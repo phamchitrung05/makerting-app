@@ -99,7 +99,7 @@ export const useImpositionStore = defineStore('imposition', () => {
     previewVersions.value = {}
   }
 
-  async function ensureItemPreviewUrl(projectId, item, variant = 'processed', force = false) {
+  async function ensureItemPreviewUrl(projectId, item, variant = 'preview', force = false) {
     if (!projectId || !item?.id)
       return null
 
@@ -109,7 +109,10 @@ export const useImpositionStore = defineStore('imposition', () => {
       return null
 
     const key = `${item.id}:${variant}`
-    const ver = item.updated_at || String(Date.now())
+    // Dùng preview_version (hash processed_path) cho ảnh in để đổi shape/size/offset (cache mask) KHÔNG tải lại ảnh
+    const ver = (variant === 'preview' || variant === 'processed')
+      ? (item.preview_version || item.updated_at || String(Date.now()))
+      : (item.updated_at || String(Date.now()))
 
     if (!force && previewUrls.value[key] && previewVersions.value[key] === ver)
       return previewUrls.value[key]
@@ -131,19 +134,14 @@ export const useImpositionStore = defineStore('imposition', () => {
     if (!project?.id || !Array.isArray(project.items))
       return
 
+    // Chỉ tải bản preview nhẹ (<= 640px WebP ~40KB); mask & full processed chỉ tải lazy khi mở Cọ Mask
     await Promise.all(
-      project.items.map(async item => {
-        await ensureItemPreviewUrl(project.id, item, 'processed', force)
-        if (item.has_bleed_image)
-          await ensureItemPreviewUrl(project.id, item, 'bleed', force)
-        if (item.has_mask_image)
-          await ensureItemPreviewUrl(project.id, item, 'mask', force)
-      }),
+      project.items.map(item => ensureItemPreviewUrl(project.id, item, 'preview', force)),
     )
   }
 
-  function getItemPreviewUrl(itemId, variant = 'processed') {
-    return previewUrls.value[`${itemId}:${variant}`] ?? null
+  function getItemPreviewUrl(itemId, variant = 'preview') {
+    return previewUrls.value[`${itemId}:${variant}`] ?? previewUrls.value[`${itemId}:processed`] ?? null
   }
 
   async function fetchEngineHealth() {
@@ -298,11 +296,8 @@ export const useImpositionStore = defineStore('imposition', () => {
 
       currentProject.value = res.project
       activeItemId.value = res.item.id
-      await ensureItemPreviewUrl(currentProject.value.id, res.item, 'processed', true)
-      if (res.item.has_mask_image)
-        await ensureItemPreviewUrl(currentProject.value.id, res.item, 'mask', true)
-      if (res.item.has_bleed_image)
-        await ensureItemPreviewUrl(currentProject.value.id, res.item, 'bleed', true)
+      if (!res.item.used_cached_mask)
+        await ensureItemPreviewUrl(currentProject.value.id, res.item, 'preview', true)
       await runPreviewLayout()
 
       return res
@@ -381,7 +376,9 @@ export const useImpositionStore = defineStore('imposition', () => {
       return
 
     await api.deleteItem(currentProject.value.id, itemId)
+    revokePreviewUrlKey(`${itemId}:preview`)
     revokePreviewUrlKey(`${itemId}:processed`)
+    revokePreviewUrlKey(`${itemId}:mask`)
     revokePreviewUrlKey(`${itemId}:bleed`)
     const fresh = await api.getProject(currentProject.value.id)
     currentProject.value = fresh

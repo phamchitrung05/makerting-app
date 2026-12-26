@@ -32,6 +32,7 @@ from app.features.imposition.services.export.ai_private_builder import (
 from app.features.imposition.services.export.plt_svg_builder import _fallback_rect_subpaths, transform_local_point_mm
 
 MM_TO_PT = 72.0 / 25.4
+PDF_MAX_RASTER_DPI = 300.0
 
 
 def _create_rgb_icc_colorspace(pdf: pikepdf.Pdf, source_icc_bytes: bytes | None = None) -> pikepdf.Array:
@@ -53,10 +54,19 @@ def _create_image_form_xobject(
     draw_width_mm: float,
     draw_height_mm: float,
 ) -> pikepdf.Stream:
-    """Nhúng ảnh RGBA/RGB 1 lần duy nhất thành Image XObject gắn ICC sRGB (+ SMask nếu có alpha) bọc trong Form XObject."""
+    """Nhúng ảnh RGBA/RGB 1 lần duy nhất thành Image XObject chuẩn in 300 DPI gắn ICC sRGB (+ SMask nếu có alpha)."""
     with Image.open(image_path) as raw_img:
         source_icc = raw_img.info.get("icc_profile") if raw_img.mode in {"RGB", "RGBA"} else None
         rgba = raw_img.convert("RGBA")
+        # Giới hạn độ phân giải tối đa 300 DPI theo kích thước in thật -> tránh phình PDF 30-50MB từ ảnh 1000 DPI
+        max_w = max(16, int(round((draw_width_mm / 25.4) * PDF_MAX_RASTER_DPI)))
+        max_h = max(16, int(round((draw_height_mm / 25.4) * PDF_MAX_RASTER_DPI)))
+        if rgba.width > max_w or rgba.height > max_h:
+            scale = min(max_w / rgba.width, max_h / rgba.height)
+            rgba = rgba.resize(
+                (max(16, int(round(rgba.width * scale))), max(16, int(round(rgba.height * scale)))),
+                Image.Resampling.LANCZOS,
+            )
         px_w, px_h = rgba.size
         rgb_bytes = rgba.convert("RGB").tobytes()
         alpha_band = rgba.getchannel("A")
@@ -68,7 +78,7 @@ def _create_image_form_xobject(
 
     img_stream = pikepdf.Stream(
         pdf,
-        zlib.compress(rgb_bytes, level=6),
+        zlib.compress(rgb_bytes, level=3),
         Type=pikepdf.Name("/XObject"),
         Subtype=pikepdf.Name("/Image"),
         Width=px_w,
@@ -81,7 +91,7 @@ def _create_image_form_xobject(
     if alpha_bytes is not None:
         smask_stream = pikepdf.Stream(
             pdf,
-            zlib.compress(alpha_bytes, level=6),
+            zlib.compress(alpha_bytes, level=3),
             Type=pikepdf.Name("/XObject"),
             Subtype=pikepdf.Name("/Image"),
             Width=px_w,

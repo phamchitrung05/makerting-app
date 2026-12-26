@@ -95,7 +95,9 @@ class ImpositionItemAnalyzerService
             || $bgTolerance !== (int) $existingItem->bg_tolerance
             || $removeInnerHoles !== (bool) $existingItem->remove_inner_holes;
 
-        $generateProofs = array_key_exists('generate_proofs', $params) ? (bool) $params['generate_proofs'] : true;
+        // Mặc định TẮT sinh 2 PNG duyệt khi thao tác trên Studio để giữ tốc độ cache mask < 30ms;
+        // AI Agent (`ImpositionDraftQuoteService`) truyền `generate_proofs=true`, còn Studio sinh on-demand khi bấm tải PNG.
+        $generateProofs = array_key_exists('generate_proofs', $params) ? (bool) $params['generate_proofs'] : false;
 
         $explicitHeightMm = isset($params['height_mm']) && is_numeric($params['height_mm'])
             ? (float) $params['height_mm']
@@ -111,6 +113,7 @@ class ImpositionItemAnalyzerService
         $payload = [
             'source_path'                => $sourceRelPath,
             'output_processed_path'      => "{$dirRel}/{$baseStem}_proc_{$stamp}.png",
+            'output_studio_preview_path' => "{$dirRel}/{$baseStem}_proc_{$stamp}_preview.webp",
             'output_mask_path'           => "{$dirRel}/{$baseStem}_mask_{$stamp}.png",
             'output_bleed_path'          => $bleedMm > 0.01 ? "{$dirRel}/{$baseStem}_bleed_{$stamp}.png" : null,
             'output_client_preview_path' => $generateProofs ? "{$dirRel}/{$baseStem}_client_{$stamp}.png" : null,
@@ -185,7 +188,14 @@ class ImpositionItemAnalyzerService
                 ]));
             }
 
-            $this->mergeItemMeta($project, (int) $saved->id, $analyzed->toArray());
+            $metaPayload = $analyzed->toArray();
+            if (empty($metaPayload['studio_preview_path']) && $existingItem !== null && $analyzed->usedCachedMask) {
+                $prevStudioPreview = data_get($project->layout_result_json, "items_meta.{$existingItem->id}.studio_preview_path");
+                if (is_string($prevStudioPreview) && $prevStudioPreview !== '') {
+                    $metaPayload['studio_preview_path'] = $prevStudioPreview;
+                }
+            }
+            $this->mergeItemMeta($project, (int) $saved->id, $metaPayload);
             $projectPatch = [];
             if ($project->status === ImpositionProjectStatus::Draft) {
                 $projectPatch['status'] = ImpositionProjectStatus::Analyzed->value;

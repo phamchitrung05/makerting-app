@@ -9,6 +9,7 @@ use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\OmniInboxConfigService;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
 use Modules\WritingStyle\DTOs\WritingProfileSnapshotDto;
@@ -51,6 +52,9 @@ class AgentMemoryAssembler
         protected readonly ConversationInsightMemory $insightMemory,
         protected readonly ConversationWindowMemory $windowMemory,
         protected readonly ?AgentRuleAssembler $ruleAssembler = null,
+        protected readonly ?OmniInboxConfigService $config = null,
+        protected readonly ?WritingProfileSnapshotService $writingSnapshotService = null,
+        protected readonly ?VisualStyleSnapshotService $visualSnapshotService = null,
     ) {}
 
     /**
@@ -73,25 +77,18 @@ class AgentMemoryAssembler
         bool $forceDraftOnly = false,
         ?string $bossDirective = null,
     ): string {
-        $sections = [
-            $this->customerProfileMemory->formatSection($channel, $conversation),
-        ];
-
-        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly, $forceDraftOnly, $bossDirective);
-        $ruleAssembler = $this->ruleAssembler ?? app(AgentRuleAssembler::class);
-        $rulesSection = $ruleAssembler->formatSection($ruleContext);
-        $includeMessageIds = in_array('reply_quote', $ruleAssembler->activeRuleKeys($ruleContext), true);
-        if ($rulesSection !== null) {
-            $sections[] = $rulesSection;
-        }
-
-        if ($writingProfile !== null) {
-            $sections[] = $this->formatWritingStyleSection($writingProfile, $writingSnapshot);
-        }
-
-        $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
-        $sections[] = $this->insightMemory->formatChecklistSection($conversation);
-        $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: $includeMessageIds);
+        $sections = $this->assembleContextSections(
+            channel: $channel,
+            conversation: $conversation,
+            writingProfile: $writingProfile,
+            visualStyle: $visualStyle,
+            autoImageAllowed: $autoImageAllowed,
+            windowBundle: $windowBundle,
+            analysisOnly: $analysisOnly,
+            writingSnapshot: $writingSnapshot,
+            forceDraftOnly: $forceDraftOnly,
+            bossDirective: $bossDirective,
+        );
         $sections[] = $this->buildTaskRequirementSection($analysisOnly, $forceDraftOnly, $bossDirective);
 
         return implode("\n\n", $sections);
@@ -114,16 +111,52 @@ class AgentMemoryAssembler
         ?WritingProfileSnapshotDto $writingSnapshot = null,
         bool $forceDraftOnly = false,
     ): string {
+        $sections = $this->assembleContextSections(
+            channel: $channel,
+            conversation: $conversation,
+            writingProfile: $writingProfile,
+            visualStyle: $visualStyle,
+            autoImageAllowed: $autoImageAllowed,
+            windowBundle: $windowBundle,
+            analysisOnly: false,
+            writingSnapshot: $writingSnapshot,
+            forceDraftOnly: $forceDraftOnly,
+            bossDirective: null,
+        );
+
+        return implode("\n\n", $sections);
+    }
+
+    /**
+     * CHỨC NĂNG: Lõi lắp ghép 6 khối ngữ cảnh dùng chung cho cả chế độ Agent tự do và `AiWorkflow`,
+     * chỉ biên dịch `AgentRuleAssembler` đúng 1 lần duy nhất cho mỗi lượt chat.
+     *
+     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
+     * @return list<string>
+     */
+    protected function assembleContextSections(
+        InboxChannel $channel,
+        InboxConversation $conversation,
+        ?WritingProfile $writingProfile,
+        ?VisualStyle $visualStyle,
+        bool $autoImageAllowed,
+        array $windowBundle,
+        bool $analysisOnly,
+        ?WritingProfileSnapshotDto $writingSnapshot,
+        bool $forceDraftOnly,
+        ?string $bossDirective,
+    ): array {
         $sections = [
             $this->customerProfileMemory->formatSection($channel, $conversation),
         ];
 
-        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, false, $forceDraftOnly, null);
+        $ruleContext = $this->buildRuleContext($channel, $conversation, $windowBundle, $analysisOnly, $forceDraftOnly, $bossDirective);
         $ruleAssembler = $this->ruleAssembler ?? app(AgentRuleAssembler::class);
-        $rulesSection = $ruleAssembler->formatSection($ruleContext);
-        $includeMessageIds = in_array('reply_quote', $ruleAssembler->activeRuleKeys($ruleContext), true);
-        if ($rulesSection !== null) {
-            $sections[] = $rulesSection;
+        $compiledRules = $ruleAssembler->compile($ruleContext);
+        $includeMessageIds = in_array('reply_quote', $compiledRules['active_keys'], true);
+
+        if ($compiledRules['section'] !== null) {
+            $sections[] = $compiledRules['section'];
         }
 
         if ($writingProfile !== null) {
@@ -134,7 +167,7 @@ class AgentMemoryAssembler
         $sections[] = $this->insightMemory->formatChecklistSection($conversation);
         $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: $includeMessageIds);
 
-        return implode("\n\n", $sections);
+        return $sections;
     }
 
     /**
@@ -182,7 +215,7 @@ class AgentMemoryAssembler
 
         $hasPendingOwnerSummon = ! $analysisOnly
             && $isGroup
-            && app(\Modules\OmniInbox\Services\OmniInboxConfigService::class)
+            && ($this->config ?? app(OmniInboxConfigService::class))
                 ->hasPendingOwnerSummon($channel, $conversation, $windowBundle['all']);
 
         return new AgentRuleContextDto(
@@ -209,7 +242,7 @@ class AgentMemoryAssembler
         ?WritingProfileSnapshotDto $writingSnapshot = null,
     ): string {
         try {
-            $snapshot = $writingSnapshot ?? app(WritingProfileSnapshotService::class)->snapshot($writingProfile);
+            $snapshot = $writingSnapshot ?? ($this->writingSnapshotService ?? app(WritingProfileSnapshotService::class))->snapshot($writingProfile);
             $voiceLines = [
                 "## 3. HỒ SƠ GIỌNG VĂN ÁP DỤNG (WritingStyle #{$writingProfile->id}: {$writingProfile->name})",
                 $snapshot->compiledSystemPrompt,
@@ -239,7 +272,7 @@ class AgentMemoryAssembler
     {
         if ($visualStyle !== null) {
             try {
-                $vSnap = app(VisualStyleSnapshotService::class)->snapshot($visualStyle);
+                $vSnap = ($this->visualSnapshotService ?? app(VisualStyleSnapshotService::class))->snapshot($visualStyle);
 
                 return implode("\n", [
                     "## 4. PHONG CÁCH HÌNH ẢNH MẶC ĐỊNH (VisualStyle #{$visualStyle->id}: {$visualStyle->name})",

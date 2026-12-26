@@ -89,7 +89,7 @@ const previewBackdropClass = computed(() => {
 })
 
 const activePreviewUrl = computed(() =>
-  activeItem.value ? props.getPreviewUrl(activeItem.value.id, 'processed') : null,
+  activeItem.value ? props.getPreviewUrl(activeItem.value.id, 'preview') : null,
 )
 
 const activeViewBox = computed(() => {
@@ -283,8 +283,8 @@ function applyBgSettings() {
           <!-- Thumbnail trên nền caro -->
           <div class="item-thumb checkerboard rounded flex-shrink-0 d-flex align-center justify-center overflow-hidden">
             <img
-              v-if="getPreviewUrl(item.id, 'processed')"
-              :src="getPreviewUrl(item.id, 'processed')"
+              v-if="getPreviewUrl(item.id, 'preview')"
+              :src="getPreviewUrl(item.id, 'preview')"
               :alt="item.label"
               class="item-thumb-img"
             >
@@ -642,9 +642,9 @@ function applyBgSettings() {
         @focus-issue="emit('focusIssue', $event)"
       />
 
-      <!-- Nút tải 2 bản PNG duyệt khách (Bản sạch không đường dao & Bản kỹ thuật có đường bế) -->
+      <!-- Nút tải 2 bản PNG duyệt khách (sinh on-demand khi bấm tải để không làm chậm thao tác Studio) -->
       <div
-        v-if="activeItem.has_client_preview || activeItem.has_tech_proof"
+        v-if="activeItem.has_processed_image || activeItem.has_client_preview || activeItem.has_tech_proof"
         class="d-flex gap-1 mt-2"
       >
         <VBtn
@@ -653,7 +653,6 @@ function applyBgSettings() {
           color="success"
           prepend-icon="tabler-photo-check"
           class="flex-grow-1"
-          :disabled="!activeItem.has_client_preview"
           title="Tải bản PNG sạch (không đường dao) gửi khách duyệt"
           @click="emit('downloadProof', { item: activeItem, variant: 'client_preview' })"
         >
@@ -665,7 +664,6 @@ function applyBgSettings() {
           color="info"
           prepend-icon="tabler-vector-bezier-2"
           class="flex-grow-1"
-          :disabled="!activeItem.has_tech_proof"
           title="Tải bản PNG kỹ thuật (có đường bế hồng + kích thước mm)"
           @click="emit('downloadProof', { item: activeItem, variant: 'tech_proof' })"
         >

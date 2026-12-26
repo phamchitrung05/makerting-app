@@ -43,6 +43,13 @@ class AiAgentExecutionResource extends JsonResource
             'channel_group_id' => $this->channel_group_id,
             'status' => $this->status,
             'input_summary' => $this->input_summary,
+            'has_compiled_prompt' => array_key_exists('has_compiled_prompt', $this->resource->getAttributes())
+                ? (bool) $this->resource->getAttribute('has_compiled_prompt')
+                : ! empty($this->compiled_prompt_json),
+            'compiled_prompt_json' => $this->when(
+                array_key_exists('compiled_prompt_json', $this->resource->getAttributes()),
+                fn () => $this->compiled_prompt_json,
+            ),
             'output_text' => $this->output_text,
             'output_data_json' => $this->output_data_json,
             'tool_trace_json' => $this->tool_trace_json ?? [],

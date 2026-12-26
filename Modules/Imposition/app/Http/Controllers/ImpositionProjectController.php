@@ -23,6 +23,7 @@ use Modules\Imposition\Services\ImpositionProjectService;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
  * =====================================================================
@@ -57,7 +58,17 @@ class ImpositionProjectController extends Controller
     public function index(Request $request): JsonResponse
     {
         $perPage = max(1, min(100, (int) $request->integer('per_page', 20)));
-        $query = ImpositionProject::query()->with(['sheetPreset'])->withCount('items')->latest('id');
+        // Danh sách rút gọn không tải cột `layout_result_json` nặng (77 placements) và không join `sheetPreset` SVG
+        $query = ImpositionProject::query()
+            ->select([
+                'id', 'code', 'title', 'order_id', 'sheet_preset_id', 'shape',
+                'width_mm', 'height_mm', 'offset_mm', 'bleed_mm', 'gap_x_mm', 'gap_y_mm',
+                'layout_mode', 'multi_item_policy', 'status', 'last_error',
+                'export_pdf_path', 'export_plt_path', 'export_svg_path',
+                'created_by', 'created_at', 'updated_at',
+            ])
+            ->withCount('items')
+            ->latest('id');
 
         if ($request->filled('status')) {
             $query->where('status', (string) $request->string('status'));
@@ -223,11 +234,26 @@ class ImpositionProjectController extends Controller
 
         $variant = (string) $request->query('variant', 'processed');
         $meta = data_get($project->layout_result_json, 'items_meta.' . $item->id, []);
+        $metaArr = is_array($meta) ? $meta : [];
+
+        // Sinh on-demand 2 bản PNG duyệt khách/kỹ thuật chỉ khi người dùng thực sự bấm tải
+        if (
+            in_array($variant, ['client_preview', 'tech_proof'], true)
+            && empty($metaArr["{$variant}_path"])
+            && ! empty($item->processed_path)
+        ) {
+            try {
+                $metaArr = $this->projectService->ensureItemProofs($project, $item);
+            } catch (Throwable $e) {
+                return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
 
         $relPath = match ($variant) {
-            'bleed'          => is_array($meta) ? (string) ($meta['print_bleed_path'] ?? '') : '',
-            'client_preview' => is_array($meta) ? (string) ($meta['client_preview_path'] ?? '') : '',
-            'tech_proof'     => is_array($meta) ? (string) ($meta['tech_proof_path'] ?? '') : '',
+            'preview'        => (string) (($metaArr['studio_preview_path'] ?? '') ?: ($item->processed_path ?: $item->original_path)),
+            'bleed'          => (string) ($metaArr['print_bleed_path'] ?? ''),
+            'client_preview' => (string) ($metaArr['client_preview_path'] ?? ''),
+            'tech_proof'     => (string) ($metaArr['tech_proof_path'] ?? ''),
             'mask'           => (string) ($item->mask_path ?? ''),
             'original'       => (string) ($item->original_path ?? ''),
             default          => (string) ($item->processed_path ?: $item->original_path),
@@ -243,7 +269,9 @@ class ImpositionProjectController extends Controller
             return response()->download($absPath, "{$project->code}-item{$item->id}-{$variant}.png", ['Content-Type' => 'image/png']);
         }
 
-        return response()->file($absPath);
+        return response()->file($absPath, [
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
     }
 
     /**

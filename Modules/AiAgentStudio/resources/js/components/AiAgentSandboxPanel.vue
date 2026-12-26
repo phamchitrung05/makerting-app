@@ -11,11 +11,12 @@
   =====================================================================
 -->
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { getKnowledgeDomainMeta } from '../data/aiKnowledgeStaticData'
 import { useAiAgentsStore } from '../stores/aiAgents'
 import { useAiKnowledgeStore } from '../stores/aiKnowledge'
+import AiExecutionPromptDialog from './dialogs/AiExecutionPromptDialog.vue'
 import AiKnowledgeEditorDialog from './dialogs/AiKnowledgeEditorDialog.vue'
 
 const props = defineProps({
@@ -37,6 +38,16 @@ const expandedTraces = ref({})
 
 const knowledgeDialogOpen = ref(false)
 const prefillKnowledge = ref(null)
+const promptInspectorOpen = shallowRef(false)
+const inspectingExecutionId = shallowRef(null)
+
+function openPromptInspector(executionId) {
+  if (!executionId)
+    return
+
+  inspectingExecutionId.value = String(executionId)
+  promptInspectorOpen.value = true
+}
 
 const activeAgent = computed(() => {
   if (props.lockedAgent?.id)
@@ -366,6 +377,17 @@ onMounted(() => {
                   >
                     Tool Trace ({{ msg.toolTraces.length }})
                   </VBtn>
+
+                  <VBtn
+                    v-if="msg.executionId"
+                    size="x-small"
+                    variant="tonal"
+                    color="primary"
+                    prepend-icon="tabler-file-code-2"
+                    @click="openPromptInspector(msg.executionId)"
+                  >
+                    Soi Prompt
+                  </VBtn>
                 </div>
 
                 <div class="d-flex flex-wrap gap-1">
@@ -450,6 +472,11 @@ onMounted(() => {
       v-model="knowledgeDialogOpen"
       :editing-item="prefillKnowledge"
       @saved="onSavedKnowledge"
+    />
+
+    <AiExecutionPromptDialog
+      v-model="promptInspectorOpen"
+      :execution-id="inspectingExecutionId"
     />
   </div>
 </template>

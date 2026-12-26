@@ -72,33 +72,17 @@ class AgentRuleAssembler
     }
 
     /**
-     * CHỨC NĂNG: Trả về danh sách `key()` của các quy tắc thực sự được kích hoạt trong ngữ cảnh hiện tại.
-     * INPUT: AgentRuleContextDto $context. OUTPUT: list<string>.
+     * CHỨC NĂNG: Biên dịch 1 lượt duy nhất toàn bộ quy tắc phù hợp ngữ cảnh, trả đồng thời
+     * khối Markdown mục `## 2` và danh sách `active_keys` (tránh chạy `render()` 2 lần mỗi lượt chat).
+     * INPUT: AgentRuleContextDto $context.
+     * OUTPUT: array{section: ?string, active_keys: list<string>}.
      *
-     * @return list<string>
+     * @return array{section: ?string, active_keys: list<string>}
      */
-    public function activeRuleKeys(AgentRuleContextDto $context): array
-    {
-        $active = [];
-        foreach ($this->rules() as $rule) {
-            if ($rule->appliesTo($context)) {
-                $rendered = $rule->render($context);
-                if (is_string($rendered) && trim($rendered) !== '') {
-                    $active[] = $rule->key();
-                }
-            }
-        }
-
-        return $active;
-    }
-
-    /**
-     * CHỨC NĂNG: Biên dịch toàn bộ quy tắc phù hợp ngữ cảnh thành mục `## 2. QUY TẮC & CHỈ DẪN HÀNH VI BOX CHAT`.
-     * INPUT: AgentRuleContextDto $context. OUTPUT: ?string (null nếu không có rule nào phát sinh nội dung).
-     */
-    public function formatSection(AgentRuleContextDto $context): ?string
+    public function compile(AgentRuleContextDto $context): array
     {
         $blocks = [];
+        $activeKeys = [];
 
         foreach ($this->rules() as $rule) {
             if (! $rule->appliesTo($context)) {
@@ -108,13 +92,37 @@ class AgentRuleAssembler
             $rendered = $rule->render($context);
             if (is_string($rendered) && trim($rendered) !== '') {
                 $blocks[] = trim($rendered);
+                $activeKeys[] = $rule->key();
             }
         }
 
-        if ($blocks === []) {
-            return null;
-        }
+        $section = $blocks !== []
+            ? "## 2. QUY TẮC & CHỈ DẪN HÀNH VI BOX CHAT\n\n" . implode("\n\n", $blocks)
+            : null;
 
-        return "## 2. QUY TẮC & CHỈ DẪN HÀNH VI BOX CHAT\n\n" . implode("\n\n", $blocks);
+        return [
+            'section'     => $section,
+            'active_keys' => $activeKeys,
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Trả về danh sách `key()` của các quy tắc thực sự được kích hoạt trong ngữ cảnh hiện tại.
+     * INPUT: AgentRuleContextDto $context. OUTPUT: list<string>.
+     *
+     * @return list<string>
+     */
+    public function activeRuleKeys(AgentRuleContextDto $context): array
+    {
+        return $this->compile($context)['active_keys'];
+    }
+
+    /**
+     * CHỨC NĂNG: Biên dịch toàn bộ quy tắc phù hợp ngữ cảnh thành mục `## 2. QUY TẮC & CHỈ DẪN HÀNH VI BOX CHAT`.
+     * INPUT: AgentRuleContextDto $context. OUTPUT: ?string (null nếu không có rule nào phát sinh nội dung).
+     */
+    public function formatSection(AgentRuleContextDto $context): ?string
+    {
+        return $this->compile($context)['section'];
     }
 }
