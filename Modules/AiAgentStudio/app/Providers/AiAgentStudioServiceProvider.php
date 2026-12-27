@@ -2,8 +2,11 @@
 
 namespace Modules\AiAgentStudio\Providers;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Modules\AiAgentStudio\Ai\Presets\CentralAssistantPreset;
 use Modules\AiAgentStudio\Ai\Skills\CentralAssistantSkill;
+use Modules\AiAgentStudio\Console\Commands\DiscoverLearningScenariosCommand;
+use Modules\AiAgentStudio\Console\Commands\RunLearningReplayCommand;
 use Modules\AiAgentStudio\Ai\Tools\AggregateDataTool;
 use Modules\AiAgentStudio\Ai\Tools\DelegateToAgentTool;
 use Modules\AiAgentStudio\Ai\Tools\DescribeResourceTool;
@@ -17,8 +20,12 @@ use Modules\AiAgentStudio\Ai\Train\StudioKnowledgeExtractor;
 use Modules\AiAgentStudio\Ai\Train\StudioNaturalTrainer;
 use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandExecutor;
 use Modules\AiAgentStudio\Ai\Train\StudioTrainCommandParser;
+use Modules\AiAgentStudio\Contracts\ScenarioMatcherContract;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
 use Modules\AiAgentStudio\Contracts\StudioTrainerContract;
+use Modules\AiAgentStudio\Contracts\VectorIndexContract;
+use Modules\Core\Contracts\PythonEngineClientContract;
+use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\AiAgentStudio\Register\RegisterCore;
 use Modules\AiAgentStudio\Register\RegisterTaskCenter;
@@ -43,6 +50,18 @@ use Modules\AiAgentStudio\Services\GenericTools\ResourceCatalogService;
 use Modules\AiAgentStudio\Services\GenericTools\TypedQueryExecutor;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgePayloadHydrator;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
+use Modules\AiAgentStudio\Services\Learning\DatabaseVectorIndexService;
+use Modules\AiAgentStudio\Services\Learning\EpisodeIngestionService;
+use Modules\AiAgentStudio\Services\Learning\KnowledgeVectorSyncService;
+use Modules\AiAgentStudio\Services\Learning\LearningEngineClient;
+use Modules\AiAgentStudio\Services\Learning\LearningHealthDiagnosticsService;
+use Modules\AiAgentStudio\Services\Learning\LearningReplayEvaluatorService;
+use Modules\AiAgentStudio\Services\Learning\PgvectorVectorIndexService;
+use Modules\AiAgentStudio\Services\Learning\QaCandidateAnalyzerService;
+use Modules\AiAgentStudio\Services\Learning\QaCandidateReviewService;
+use Modules\AiAgentStudio\Services\Learning\ScenarioDiscoveryService;
+use Modules\AiAgentStudio\Services\Learning\ScenarioLifecycleService;
+use Modules\AiAgentStudio\Services\Learning\ScenarioMatcherService;
 use Modules\AiAgentStudio\Services\Query\StudioDataQueryExecutor;
 use Modules\AiAgentStudio\Services\Report\ExecutiveSummaryExecutor;
 use Modules\AiAgentStudio\Services\Skills\SkillDependencyValidator;
@@ -101,6 +120,12 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
     protected array $providers = [
         EventServiceProvider::class,
         RouteServiceProvider::class,
+    ];
+
+    /** @var list<class-string> */
+    protected array $commands = [
+        DiscoverLearningScenariosCommand::class,
+        RunLearningReplayCommand::class,
     ];
 
     /**
@@ -259,6 +284,37 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
         $this->app->singleton(StudioPiiAnonymizer::class, fn () => new StudioPiiAnonymizer());
         $this->app->singleton(StudioKnowledgeScorer::class, fn () => new StudioKnowledgeScorer());
         $this->app->singleton(
+            LearningEngineClient::class,
+            fn ($app) => new LearningEngineClient(
+                $app->make(PythonEngineClientContract::class),
+            )
+        );
+        $this->app->singleton(
+            DatabaseVectorIndexService::class,
+            fn ($app) => new DatabaseVectorIndexService(
+                $app->bound(PythonEngineClientContract::class) ? $app->make(LearningEngineClient::class) : null,
+            )
+        );
+        $this->app->singleton(
+            PgvectorVectorIndexService::class,
+            fn ($app) => new PgvectorVectorIndexService(
+                $app->make(DatabaseVectorIndexService::class),
+                (string) config('aiagentstudio.learning.pgvector_connection', 'pgsql'),
+                (string) config('aiagentstudio.learning.pgvector_table', 'ai_learning_pgvectors'),
+            )
+        );
+        $this->app->singleton(VectorIndexContract::class, function ($app) {
+            return config('aiagentstudio.learning.vector_driver', 'database') === 'pgvector'
+                ? $app->make(PgvectorVectorIndexService::class)
+                : $app->make(DatabaseVectorIndexService::class);
+        });
+        $this->app->singleton(
+            KnowledgeVectorSyncService::class,
+            fn ($app) => new KnowledgeVectorSyncService(
+                $app->make(VectorIndexContract::class),
+            )
+        );
+        $this->app->singleton(
             StudioKnowledgePayloadHydrator::class,
             fn ($app) => new StudioKnowledgePayloadHydrator(
                 $app->make(StudioPiiAnonymizer::class),
@@ -271,9 +327,77 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
                 $app->make(StudioPiiAnonymizer::class),
                 $app->make(StudioKnowledgeScorer::class),
                 $app->make(StudioKnowledgePayloadHydrator::class),
+                $app->make(VectorIndexContract::class),
+                $app->make(KnowledgeVectorSyncService::class),
             )
         );
         $this->app->alias(StudioKnowledgeRepository::class, StudioKnowledgeRepositoryContract::class);
+        $this->app->singleton(
+            QaCandidateAnalyzerService::class,
+            fn ($app) => new QaCandidateAnalyzerService(
+                $app->make(StudioPiiAnonymizer::class),
+                $app->make(StudioKnowledgeScorer::class),
+                $app->make(VectorIndexContract::class),
+                $app->make(KnowledgeVectorSyncService::class),
+                $app->bound(PythonEngineClientContract::class) ? $app->make(LearningEngineClient::class) : null,
+            )
+        );
+        $this->app->singleton(
+            QaCandidateReviewService::class,
+            fn ($app) => new QaCandidateReviewService(
+                $app->make(StudioKnowledgeRepositoryContract::class),
+                $app->make(KnowledgeVectorSyncService::class),
+                $app->make(QaCandidateAnalyzerService::class),
+                $app->bound(PythonEngineClientContract::class) ? $app->make(LearningEngineClient::class) : null,
+            )
+        );
+        $this->app->singleton(
+            EpisodeIngestionService::class,
+            fn ($app) => new EpisodeIngestionService(
+                $app->make(StudioPiiAnonymizer::class),
+                $app->make(VectorIndexContract::class),
+                $app->make(KnowledgeVectorSyncService::class),
+            )
+        );
+        $this->app->singleton(
+            ScenarioLifecycleService::class,
+            fn ($app) => new ScenarioLifecycleService(
+                $app->make(VectorIndexContract::class),
+                $app->make(KnowledgeVectorSyncService::class),
+                $app->make(QaCandidateAnalyzerService::class),
+            )
+        );
+        $this->app->singleton(
+            ScenarioDiscoveryService::class,
+            fn ($app) => new ScenarioDiscoveryService(
+                $app->make(LearningEngineClient::class),
+                $app->make(ScenarioLifecycleService::class),
+                $app->bound(CoreAiGatewayContract::class) ? $app->make(CoreAiGatewayContract::class) : null,
+            )
+        );
+        $this->app->singleton(
+            ScenarioMatcherService::class,
+            fn ($app) => new ScenarioMatcherService(
+                $app->make(VectorIndexContract::class),
+                $app->make(KnowledgeVectorSyncService::class),
+                $app->make(StudioKnowledgeScorer::class),
+            )
+        );
+        $this->app->alias(ScenarioMatcherService::class, ScenarioMatcherContract::class);
+        $this->app->singleton(
+            LearningHealthDiagnosticsService::class,
+            fn ($app) => new LearningHealthDiagnosticsService(
+                $app->bound(PythonEngineClientContract::class) ? $app->make(PythonEngineClientContract::class) : null,
+            )
+        );
+        $this->app->singleton(
+            LearningReplayEvaluatorService::class,
+            fn ($app) => new LearningReplayEvaluatorService(
+                $app->make(StudioKnowledgeRepositoryContract::class),
+                $app->make(ScenarioMatcherService::class),
+                $app->make(QaCandidateAnalyzerService::class),
+            )
+        );
         $this->app->singleton(AiAgentLifecycleService::class, fn () => new AiAgentLifecycleService());
 
         $this->app->singleton(
@@ -383,5 +507,15 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             $registrar = new $registrarClass();
             $registrar->register($this->app);
         }
+    }
+
+    /**
+     * CHỨC NĂNG: Lập lịch hằng đêm lúc 03:45 chạy phân cụm HDBSCAN phát hiện Tình huống mới (ngoài giờ cao điểm).
+     */
+    protected function configureSchedules(Schedule $schedule): void
+    {
+        $schedule->command('ai-learning:discover-scenarios')
+            ->dailyAt('03:45')
+            ->withoutOverlapping();
     }
 }

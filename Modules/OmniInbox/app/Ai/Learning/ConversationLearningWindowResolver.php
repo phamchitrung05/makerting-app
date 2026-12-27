@@ -88,8 +88,9 @@ class ConversationLearningWindowResolver
                 $hasCustomerText = true;
             } elseif (
                 $m->direction === MessageDirection::Outbound->value
-                && in_array($m->sender_type, [MessageSenderType::Staff->value, MessageSenderType::AiAuto->value], true)
+                && $m->sender_type === MessageSenderType::Staff->value
             ) {
+                // Chỉ tính câu trả lời do Nhân viên / Chủ shop xác nhận — không dùng phản hồi AiAuto làm bằng chứng độc lập
                 $hasStaffOrOwnerText = true;
             }
         }
@@ -125,6 +126,32 @@ class ConversationLearningWindowResolver
         }
 
         return array_values(array_filter($rawExamples, static fn ($item): bool => is_array($item)));
+    }
+
+    /**
+     * CHỨC NĂNG: Trích xuất danh sách mảnh tình huống `episodes` từ dữ liệu structured hoặc JSON fallback.
+     *
+     * @param  ?array<string, mixed>  $data
+     * @return list<array<string, mixed>>
+     */
+    public function extractEpisodesFromResponse(?array $data, string $text): array
+    {
+        $payload = $data;
+        if (! is_array($payload)) {
+            $trimmed = trim($text);
+            if (preg_match('/```(?:json)?\s*(\{.*\})\s*```/s', $trimmed, $m) === 1) {
+                $trimmed = trim($m[1]);
+            }
+            $decoded = json_decode($trimmed, true);
+            $payload = is_array($decoded) ? $decoded : [];
+        }
+
+        $rawEpisodes = $payload['episodes'] ?? [];
+        if (! is_array($rawEpisodes)) {
+            return [];
+        }
+
+        return array_values(array_filter($rawEpisodes, static fn ($item): bool => is_array($item)));
     }
 
     /**

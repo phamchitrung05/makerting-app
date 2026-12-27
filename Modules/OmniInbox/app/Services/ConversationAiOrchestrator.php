@@ -275,6 +275,7 @@ class ConversationAiOrchestrator
             writingSnapshot: $writingSnapshot,
             forceDraftOnly: $forceDraftOnly,
             bossDirective: $hasBossDirective ? $cleanDirective : null,
+            agentCodeOrId: $presetCode,
         );
 
         $textModelTarget = $this->config->resolveAiModelTarget(analysisOnly: $analysisOnly);

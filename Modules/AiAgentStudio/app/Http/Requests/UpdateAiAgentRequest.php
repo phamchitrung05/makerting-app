@@ -68,6 +68,7 @@ class UpdateAiAgentRequest extends FormRequest
             'allowed_query_entities_json.*' => $this->queryEntityItemRules(),
             'output_schema_json' => ['sometimes', 'nullable', 'array'],
             'is_active' => ['sometimes', 'boolean'],
+            'scenarios_enabled' => ['sometimes', 'boolean'],
         ];
     }
 

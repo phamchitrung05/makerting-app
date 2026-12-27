@@ -179,10 +179,13 @@ class OmniInboxAiLearningPipelineTest extends TestCase
         $this->assertSame(1, $res['created_count']);
         $this->assertNotNull($conv->fresh()->last_learned_message_id);
 
-        $example = AiAgentKnowledgeItem::query()->firstOrFail();
-        $this->assertFalse($example->is_approved);
-        $this->assertSame(QaExampleSourceType::OwnerShadow->value, $example->source_type);
-        $this->assertSame('bao_gia', $example->category);
+        // Pha 1: Q&A rút từ Zalo đi vào Phòng chờ (`ai_knowledge_candidates`), KHÔNG đổ thẳng vào Kho Tri thức chung!
+        $candidate = \Modules\AiAgentStudio\Models\AiKnowledgeCandidate::query()->firstOrFail();
+        $this->assertSame('pending', $candidate->status->value);
+        $this->assertSame(QaExampleSourceType::OwnerShadow->value, $candidate->source_type);
+        $this->assertSame('bao_gia', $candidate->category);
+        $this->assertTrue($candidate->dynamic_price_risk);
+        $this->assertSame(0, AiAgentKnowledgeItem::query()->count());
 
         Event::assertDispatched(ConversationUpdated::class, static fn (ConversationUpdated $e): bool => $e->reason === 'ai_learning_updated');
     }
@@ -279,7 +282,7 @@ class OmniInboxAiLearningPipelineTest extends TestCase
         $jobSuccess->handle(app(ConversationLearningService::class), app(TaskTrackerContract::class));
 
         $this->assertSame(SystemTaskRun::STATUS_COMPLETED, $taskRun->fresh()->status);
-        $this->assertSame(1, AiAgentKnowledgeItem::query()->forSourceRef('omni_inbox', 'inbox_conversation', $conv->id)->count());
+        $this->assertSame(1, \Modules\AiAgentStudio\Models\AiKnowledgeCandidate::query()->where('source_conversation_id', $conv->id)->count());
 
         $activeAfterSuccess = $this->getJson('/api/v1/admin/task-center/tasks/active', $headers)->assertOk();
         $this->assertSame(0, $activeAfterSuccess->json('data.failed_learning_count'));
@@ -505,5 +508,73 @@ class OmniInboxAiLearningPipelineTest extends TestCase
         $createdRun = SystemTaskRun::query()->where('task_type', InboxLearningTaskCenterAdapter::TASK_TYPE)->first();
         $this->assertNotNull($createdRun);
         $this->assertSame(SystemTaskRun::STATUS_COMPLETED, $createdRun->status);
+    }
+
+    public function test_chat_learning_tab_returns_waiting_room_candidates_episodes_and_reviews_in_place(): void
+    {
+        ['conversation' => $conv] = $this->seedConversationWithChat('sync-tab');
+        $admin = User::query()->create([
+            'name'     => 'Chat Sync Admin',
+            'email'    => 'chat-sync-admin@example.test',
+            'password' => Hash::make('secret123'),
+        ]);
+        $headers = ['Authorization' => 'Bearer ' . $admin->createToken('t')->plainTextToken];
+
+        // Nạp 1 Q&A bền vững và 1 Q&A giá động vào Phòng chờ + 1 Episode cho đúng hội thoại này
+        $analyzer = app(\Modules\AiAgentStudio\Services\Learning\QaCandidateAnalyzerService::class);
+        $cleanCand = $analyzer->ingestCandidate([
+            'question'               => 'Decal nhựa PVC dán ly trà sữa có bị bong không?',
+            'answer'                 => 'Decal nhựa PVC chống nước 100%, dán ly đá lạnh không bong tróc.',
+            'source_conversation_id' => $conv->id,
+            'source_module'          => 'omni_inbox',
+            'answer_actor'           => 'staff',
+        ])['candidate'];
+
+        $priceCand = $analyzer->ingestCandidate([
+            'question'               => 'Tem này giảm còn bao nhiêu?',
+            'answer'                 => 'Anh giảm riêng còn 22k và miễn phí thiết kế cho đơn này nhé.',
+            'source_conversation_id' => $conv->id,
+            'source_module'          => 'omni_inbox',
+            'answer_actor'           => 'staff',
+        ])['candidate'];
+
+        app(\Modules\AiAgentStudio\Services\Learning\EpisodeIngestionService::class)->ingestEpisode([
+            'conversation_id'     => $conv->id,
+            'context_before'      => 'Khách hỏi cần in gấp 300 tem tròn lấy ngay trong buổi chiều.',
+            'signals'             => ['in gấp', 'lấy chiều nay'],
+            'observed_action'     => 'Hỏi kích thước và xác nhận file thiết kế sẵn trước khi nhận ca gấp.',
+            'was_staff_corrected' => true,
+        ]);
+
+        // 1. API của Tab "AI Học" trong ô chat phải trả đủ candidates (kèm cờ giá động), episodes & counts
+        $indexRes = $this->getJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/qa-examples", $headers)
+            ->assertOk()
+            ->assertJsonPath('data.counts.candidates', 2)
+            ->assertJsonPath('data.counts.pending', 2)
+            ->assertJsonPath('data.counts.episodes', 1);
+
+        $cands = collect($indexRes->json('data.candidates'));
+        $this->assertTrue((bool) $cands->firstWhere('id', $priceCand->id)['dynamic_price_risk']);
+        $this->assertFalse((bool) $cands->firstWhere('id', $cleanCand->id)['dynamic_price_risk']);
+        $this->assertCount(1, $indexRes->json('data.episodes'));
+
+        // 2. Từ chối ứng viên giá động ngay trong ô chat
+        $this->postJson("/api/v1/admin/omni-inbox/qa-candidates/{$priceCand->id}/review", [
+            'action' => 'reject',
+        ], $headers)->assertOk();
+
+        // 3. Duyệt ứng viên sạch ngay trong ô chat -> tự động chuyển sang mục Đã duyệt của chính hội thoại đó!
+        $this->postJson("/api/v1/admin/omni-inbox/qa-candidates/{$cleanCand->id}/review", [
+            'action' => 'approve_new',
+        ], $headers)->assertOk();
+
+        $afterRes = $this->getJson("/api/v1/admin/omni-inbox/conversations/{$conv->id}/qa-examples", $headers)
+            ->assertOk()
+            ->assertJsonPath('data.counts.candidates', 0)
+            ->assertJsonPath('data.counts.pending', 0)
+            ->assertJsonPath('data.counts.approved', 1)
+            ->assertJsonPath('data.counts.episodes', 1);
+
+        $this->assertCount(1, $afterRes->json('data.items'));
     }
 }

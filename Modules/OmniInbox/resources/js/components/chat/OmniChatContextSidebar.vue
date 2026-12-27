@@ -99,9 +99,17 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  qaCandidates: {
+    type: Array,
+    default: () => [],
+  },
+  qaEpisodes: {
+    type: Array,
+    default: () => [],
+  },
   qaCounts: {
     type: Object,
-    default: () => ({ all: 0, pending: 0, approved: 0 }),
+    default: () => ({ all: 0, pending: 0, approved: 0, candidates: 0, episodes: 0 }),
   },
   qaLoading: {
     type: Boolean,
@@ -112,6 +120,10 @@ const props = defineProps({
     default: false,
   },
   qaBusyId: {
+    type: Number,
+    default: null,
+  },
+  qaCandidateBusyId: {
     type: Number,
     default: null,
   },
@@ -184,6 +196,7 @@ const emit = defineEmits([
   'approveQa',
   'unapproveQa',
   'deleteQa',
+  'reviewQaCandidate',
 ])
 
 const rightMainTab = ref('info')
@@ -214,6 +227,8 @@ watch(
     props.conversation?.isGroup,
     props.mediaItems.length,
     props.qaExamples.length,
+    props.qaCandidates.length,
+    props.qaEpisodes.length,
     props.groupMembers?.members?.length || 0,
   ],
   async ([, , newConvId, newIsGroup], [, , oldConvId]) => {
@@ -404,10 +419,13 @@ watch(
           <OmniChatContextLearningTab
             ref="learningTabRef"
             :items="qaExamples"
+            :candidates="qaCandidates"
+            :episodes="qaEpisodes"
             :counts="qaCounts"
             :loading="qaLoading"
             :distilling="qaDistilling"
             :busy-id="qaBusyId"
+            :candidate-busy-id="qaCandidateBusyId"
             @distill="emit('distillQa')"
             @refresh="emit('refreshQa')"
             @create-example="val => emit('createQa', val)"
@@ -415,6 +433,7 @@ watch(
             @approve-example="val => emit('approveQa', val)"
             @unapprove-example="val => emit('unapproveQa', val)"
             @delete-example="val => emit('deleteQa', val)"
+            @review-candidate="val => emit('reviewQaCandidate', val)"
           />
         </VWindowItem>
 

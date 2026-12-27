@@ -6,6 +6,9 @@ use Modules\AiAgentStudio\Http\Controllers\AiAgentController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentExecutionController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentKnowledgeController;
 use Modules\AiAgentStudio\Http\Controllers\AiAgentSkillController;
+use Modules\AiAgentStudio\Http\Controllers\AiKnowledgeCandidateController;
+use Modules\AiAgentStudio\Http\Controllers\AiLearningEvalController;
+use Modules\AiAgentStudio\Http\Controllers\AiScenarioController;
 use Modules\AiAgentStudio\Http\Controllers\AiResourcePreviewController;
 use Modules\AiAgentStudio\Http\Controllers\AiSkillReadinessController;
 use Modules\AiAgentStudio\Http\Controllers\AiSkillVersionController;
@@ -88,6 +91,61 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-agent-studio')->name('a
         ->middlewareFor('store', 'permission:agent.create')
         ->middlewareFor('update', 'permission:agent.manage')
         ->middlewareFor('destroy', 'permission:agent.manage');
+
+    // Phòng chờ duyệt Q&A & Quét rà soát kho cũ (Pha 1 AI Learning).
+    Route::get('knowledge-candidates', [AiKnowledgeCandidateController::class, 'index'])
+        ->middleware('permission:agent.view')->name('knowledge-candidates.index');
+    Route::post('knowledge-candidates/ingest', [AiKnowledgeCandidateController::class, 'ingest'])
+        ->middleware('permission:agent.create')->name('knowledge-candidates.ingest');
+    Route::post('knowledge-candidates/audit-legacy', [AiKnowledgeCandidateController::class, 'auditLegacy'])
+        ->middleware('permission:agent.view')->name('knowledge-candidates.audit-legacy');
+    Route::post('knowledge-candidates/bulk-unapprove-legacy', [AiKnowledgeCandidateController::class, 'bulkUnapproveLegacy'])
+        ->middleware('permission:agent.manage')->name('knowledge-candidates.bulk-unapprove-legacy');
+    Route::post('knowledge-candidates/{candidate}/review', [AiKnowledgeCandidateController::class, 'review'])
+        ->middleware('permission:agent.manage')->name('knowledge-candidates.review');
+
+    // Thẻ Kinh nghiệm Tình huống & Khám phá cụm HDBSCAN (Pha 2 AI Learning).
+    Route::get('scenarios', [AiScenarioController::class, 'index'])
+        ->middleware('permission:agent.view')->name('scenarios.index');
+    Route::post('scenarios', [AiScenarioController::class, 'store'])
+        ->middleware('permission:agent.create')->name('scenarios.store');
+    Route::post('scenarios/discover', [AiScenarioController::class, 'discover'])
+        ->middleware('permission:agent.manage')->name('scenarios.discover');
+    Route::match(['put', 'patch'], 'scenarios/{scenario}', [AiScenarioController::class, 'update'])
+        ->middleware('permission:agent.manage')->name('scenarios.update');
+    Route::post('scenarios/{scenario}/approve', [AiScenarioController::class, 'approve'])
+        ->middleware('permission:agent.manage')->name('scenarios.approve');
+    Route::post('scenarios/{scenario}/disable', [AiScenarioController::class, 'disable'])
+        ->middleware('permission:agent.manage')->name('scenarios.disable');
+    Route::post('scenarios/{scenario}/rollback/{version}', [AiScenarioController::class, 'rollback'])
+        ->whereNumber('version')
+        ->middleware('permission:agent.manage')->name('scenarios.rollback');
+    Route::delete('scenarios/{scenario}', [AiScenarioController::class, 'destroy'])
+        ->middleware('permission:agent.manage')->name('scenarios.destroy');
+
+    // Kiểm chứng Replay A/B, Chấm điểm Mù, Rollback 1 chạm & Cổng pgvector (Pha 3 AI Learning).
+    Route::get('learning-eval/health', [AiLearningEvalController::class, 'health'])
+        ->middleware('permission:agent.view')->name('learning-eval.health');
+    Route::get('learning-eval/cases', [AiLearningEvalController::class, 'listCases'])
+        ->middleware('permission:agent.view')->name('learning-eval.cases.index');
+    Route::post('learning-eval/cases', [AiLearningEvalController::class, 'storeCase'])
+        ->middleware('permission:agent.create')->name('learning-eval.cases.store');
+    Route::post('learning-eval/cases/seed-from-episodes', [AiLearningEvalController::class, 'seedCases'])
+        ->middleware('permission:agent.manage')->name('learning-eval.cases.seed');
+    Route::match(['put', 'patch'], 'learning-eval/cases/{case}', [AiLearningEvalController::class, 'updateCase'])
+        ->middleware('permission:agent.manage')->name('learning-eval.cases.update');
+    Route::delete('learning-eval/cases/{case}', [AiLearningEvalController::class, 'destroyCase'])
+        ->middleware('permission:agent.manage')->name('learning-eval.cases.destroy');
+    Route::get('learning-eval/runs', [AiLearningEvalController::class, 'listRuns'])
+        ->middleware('permission:agent.view')->name('learning-eval.runs.index');
+    Route::post('learning-eval/runs', [AiLearningEvalController::class, 'startRun'])
+        ->middleware('permission:agent.manage')->name('learning-eval.runs.store');
+    Route::get('learning-eval/runs/{run}', [AiLearningEvalController::class, 'showRun'])
+        ->middleware('permission:agent.view')->name('learning-eval.runs.show');
+    Route::post('learning-eval/results/{result}/verdict', [AiLearningEvalController::class, 'submitVerdict'])
+        ->middleware('permission:agent.manage')->name('learning-eval.results.verdict');
+    Route::post('learning-eval/scenarios/{scenario}/quick-rollback', [AiLearningEvalController::class, 'quickRollbackScenario'])
+        ->middleware('permission:agent.manage')->name('learning-eval.scenarios.quick-rollback');
 
     // Tra cứu chi tiết execution theo execution_id hoặc task_run_id.
     Route::get('executions/{identifier}', [AiAgentExecutionController::class, 'show'])

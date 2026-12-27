@@ -2,7 +2,10 @@
 
 namespace Modules\CoreAi\Services;
 
+use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
+use Modules\CoreAi\DTOs\AiEmbeddingRequest;
+use Modules\CoreAi\DTOs\AiEmbeddingResponse;
 use Modules\CoreAi\DTOs\AiImageRequest;
 use Modules\CoreAi\DTOs\AiImageResponse;
 use Modules\CoreAi\DTOs\AiResolvedModelDto;
@@ -51,7 +54,7 @@ use Modules\TaskCenter\Models\AiUsageLog;
  * - OUTPUT: Response DTO; side effect = ai_runs/ai_run_steps/ai_usage_logs.
  * =====================================================================
  */
-class CoreAiGateway implements CoreAiGatewayContract
+class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
 {
     /** AiRun của lệnh gọi gần nhất — cho caller liên kết provenance/audit. */
     protected ?AiRun $lastRun = null;
@@ -127,6 +130,28 @@ class CoreAiGateway implements CoreAiGatewayContract
             $req->requiredCapability(),
             'transcribe',
             fn ($driver, $resolved) => $driver->transcribe($resolved, $req),
+            fn ($res) => $res->toRunOutput(),
+        );
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lệnh tạo vector Embedding theo lô (embedding capability).
+     * =====================================================================
+     */
+    public function embed(AiEmbeddingRequest $req): AiEmbeddingResponse
+    {
+        return $this->run(
+            $req,
+            $req->requiredCapability(),
+            'embed',
+            function ($driver, $resolved) use ($req) {
+                if (! method_exists($driver, 'embed')) {
+                    throw AiGatewayException::unsupported("driver '{$driver->key()}' không hỗ trợ 'embed'");
+                }
+
+                return $driver->embed($resolved, $req);
+            },
             fn ($res) => $res->toRunOutput(),
         );
     }

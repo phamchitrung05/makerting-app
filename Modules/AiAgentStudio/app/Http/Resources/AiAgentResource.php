@@ -44,6 +44,7 @@ class AiAgentResource extends JsonResource
             'has_structured_output' => $this->hasStructuredOutput(),
             'is_system' => (bool) $this->is_system,
             'is_active' => (bool) $this->is_active,
+            'scenarios_enabled' => (bool) $this->scenarios_enabled,
             'version' => (int) $this->version,
             'executions_count' => $this->whenCounted('executions'),
             'provider' => $this->whenLoaded('provider', fn () => $this->provider ? [

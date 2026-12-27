@@ -76,7 +76,7 @@ class DistillConversationLearningJob implements ShouldQueue
         $this->tries = max(1, (int) config('omniinbox.learning.retry_tries', 4));
         $this->timeout = max(30, (int) config('omniinbox.learning.timeout_seconds', 60) + 30);
         $this->afterCommit();
-        $this->onQueue((string) config('omniinbox.learning.queue', 'ai-agent'));
+        $this->onQueue((string) config('omniinbox.learning.queue', 'ai_learning'));
     }
 
     /**

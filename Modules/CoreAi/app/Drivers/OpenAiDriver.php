@@ -2,6 +2,8 @@
 
 namespace Modules\CoreAi\Drivers;
 
+use Modules\CoreAi\DTOs\AiEmbeddingRequest;
+use Modules\CoreAi\DTOs\AiEmbeddingResponse;
 use Modules\CoreAi\DTOs\AiImageRequest;
 use Modules\CoreAi\DTOs\AiImageResponse;
 use Modules\CoreAi\DTOs\AiResolvedModelDto;
@@ -59,10 +61,10 @@ class OpenAiDriver extends AbstractAiDriver
         return 'openai';
     }
 
-    /** INPUT: không. OUTPUT: đủ 4 op. */
+    /** INPUT: không. OUTPUT: đủ 5 op (gồm embed). */
     protected function ops(): array
     {
-        return ['structured', 'image', 'speech', 'transcribe'];
+        return ['structured', 'image', 'speech', 'transcribe', 'embed'];
     }
 
     /** INPUT: apiKey. OUTPUT: headers Bearer + optional organization. */
@@ -613,6 +615,76 @@ class OpenAiDriver extends AbstractAiDriver
             '1:1' => '1024x1024',
             default => '1024x1024',
         };
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tạo vector ngữ nghĩa theo lô qua OpenAI POST `/embeddings`.
+     * INPUT: resolved + AiEmbeddingRequest. OUTPUT: AiEmbeddingResponse.
+     * =====================================================================
+     */
+    public function embed(AiResolvedModelDto $resolved, AiEmbeddingRequest $request): AiEmbeddingResponse
+    {
+        if ($request->texts === []) {
+            throw AiGatewayException::invalidRequest('Danh sách văn bản cần tạo embedding không được rỗng.');
+        }
+
+        return $this->withKeyRotation($resolved, function (AiResolvedModelDto $r) use ($request) {
+            $start = microtime(true);
+            $payload = [
+                'model'           => $r->model->remote_model_id,
+                'input'           => array_values($request->texts),
+                'encoding_format' => 'float',
+            ];
+            if ($request->dimensions !== null && $request->dimensions > 0) {
+                $payload['dimensions'] = $request->dimensions;
+            }
+
+            $res = $this->client()->request(
+                $r->provider,
+                'POST',
+                $this->url($r->provider, 'embeddings'),
+                $this->headers($r->apiKey),
+                $payload,
+                ['timeout' => max(15, (int) ($request->options['timeout'] ?? 30))]
+            );
+
+            $data = json_decode($res->body, true);
+            $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
+            usort($rows, static fn (array $a, array $b): int => ((int) ($a['index'] ?? 0)) <=> ((int) ($b['index'] ?? 0)));
+
+            if (count($rows) !== count($request->texts)) {
+                throw AiGatewayException::providerError(
+                    'OpenAI /embeddings trả thiếu số lượng vector.',
+                    ['expected' => count($request->texts), 'actual' => count($rows)]
+                );
+            }
+
+            $vectors = [];
+            $dims = 0;
+            foreach ($rows as $row) {
+                $vals = is_array($row['embedding'] ?? null) ? $row['embedding'] : [];
+                $norm = AiEmbeddingResponse::l2Normalize($vals);
+                $dims = $dims > 0 ? $dims : count($norm);
+                $vectors[] = $norm;
+            }
+
+            $usageArr = is_array($data['usage'] ?? null) ? $data['usage'] : [];
+            $ms = (int) round((microtime(true) - $start) * 1000);
+
+            return new AiEmbeddingResponse(
+                vectors: $vectors,
+                dimensions: $dims,
+                usage: new AiUsageDto(
+                    inputUnits: (int) ($usageArr['prompt_tokens'] ?? $usageArr['total_tokens'] ?? 0),
+                    outputUnits: 0,
+                    capability: 'embedding',
+                ),
+                providerKey: $r->provider->key,
+                modelId: $r->model->remote_model_id,
+                latencyMs: $ms,
+            );
+        });
     }
 
     /**

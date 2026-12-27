@@ -11,10 +11,15 @@
   =====================================================================
 -->
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import AiKnowledgeDeleteDialog from '../components/dialogs/AiKnowledgeDeleteDialog.vue'
 import AiKnowledgeEditorDialog from '../components/dialogs/AiKnowledgeEditorDialog.vue'
+import AiKnowledgeCandidatesTab from '../components/knowledge/AiKnowledgeCandidatesTab.vue'
+import AiLearningEvalTab from '../components/knowledge/AiLearningEvalTab.vue'
+import AiScenariosTab from '../components/knowledge/AiScenariosTab.vue'
+import { listKnowledgeCandidates } from '../services/aiKnowledgeCandidateApi'
+import { listScenarios } from '../services/aiScenarioApi'
 import {
   APPROVAL_STATUS_OPTIONS,
   getKnowledgeDomainMeta,
@@ -25,6 +30,11 @@ import { useAiKnowledgeStore } from '../stores/aiKnowledge'
 
 const store = useAiKnowledgeStore()
 const snackbar = useSnackbar()
+
+const activeTab = shallowRef('approved')
+const pendingCandidatesCount = shallowRef(0)
+const draftScenariosCount = shallowRef(0)
+const candidatesTabRef = ref(null)
 
 const searchQuery = ref('')
 const domainFilter = ref('')
@@ -177,8 +187,28 @@ watch(searchQuery, () => {
 
 watch([domainFilter, typeFilter, approvedFilter, sourceFilter], reloadFromFirstPage)
 
+async function fetchPendingCandidatesCount() {
+  try {
+    const res = await listKnowledgeCandidates({ status: 'pending', per_page: 1 })
+    pendingCandidatesCount.value = Number(res?.summary?.pending_total ?? 0)
+  } catch {
+    // Bỏ qua nếu chưa có quyền hoặc bảng chưa sẵn sàng
+  }
+}
+
+async function fetchDraftScenariosCount() {
+  try {
+    const res = await listScenarios({ status: 'draft', per_page: 1 })
+    draftScenariosCount.value = Number(res?.summary?.draft ?? 0)
+  } catch {
+    // Bỏ qua nếu chưa có quyền hoặc bảng chưa sẵn sàng
+  }
+}
+
 onMounted(() => {
   store.fetchOptions()
+  fetchPendingCandidatesCount()
+  fetchDraftScenariosCount()
 })
 
 onBeforeUnmount(() => {
@@ -220,6 +250,72 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Tab chuyển đổi: Kho Tri thức chuẩn vs Phòng chờ duyệt Q&A -->
+    <VTabs
+      v-model="activeTab"
+      class="mb-5"
+    >
+      <VTab
+        value="approved"
+        prepend-icon="tabler-book-2"
+      >
+        Kho Tri thức chuẩn ({{ store.summary.total ?? 0 }})
+      </VTab>
+      <VTab
+        value="candidates"
+        prepend-icon="tabler-inbox"
+      >
+        <span>Phòng chờ duyệt Q&amp;A</span>
+        <VChip
+          v-if="pendingCandidatesCount > 0"
+          size="x-small"
+          color="warning"
+          variant="flat"
+          class="ms-2"
+        >
+          {{ pendingCandidatesCount }}
+        </VChip>
+      </VTab>
+      <VTab
+        value="scenarios"
+        prepend-icon="tabler-compass"
+      >
+        <span>Tình huống (Scenarios)</span>
+        <VChip
+          v-if="draftScenariosCount > 0"
+          size="x-small"
+          color="info"
+          variant="flat"
+          class="ms-2"
+        >
+          {{ draftScenariosCount }}
+        </VChip>
+      </VTab>
+      <VTab
+        value="eval"
+        prepend-icon="tabler-flask-2"
+      >
+        <span>Kiểm chứng A/B &amp; Sức khỏe</span>
+      </VTab>
+    </VTabs>
+
+    <AiKnowledgeCandidatesTab
+      v-if="activeTab === 'candidates'"
+      ref="candidatesTabRef"
+      @published="() => { store.fetchOptions(true); loadItems() }"
+      @summary-updated="s => { pendingCandidatesCount = Number(s?.pending_total ?? 0) }"
+    />
+
+    <AiScenariosTab
+      v-else-if="activeTab === 'scenarios'"
+      @summary-updated="s => { draftScenariosCount = Number(s?.draft ?? 0) }"
+    />
+
+    <AiLearningEvalTab
+      v-else-if="activeTab === 'eval'"
+    />
+
+    <template v-else>
     <!-- KPI Cards -->
     <VRow class="mb-5">
       <VCol
@@ -569,6 +665,7 @@ onBeforeUnmount(() => {
         </template>
       </VDataTableServer>
     </VCard>
+    </template>
 
     <AiKnowledgeEditorDialog
       v-model="editorOpen"

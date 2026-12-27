@@ -5,6 +5,13 @@ namespace Modules\OmniInbox\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
+use Modules\AiAgentStudio\Enums\CandidateStatus;
+use Modules\AiAgentStudio\Models\AiKnowledgeCandidate;
+use Modules\AiAgentStudio\Models\AiLearningEpisode;
+use Modules\AiAgentStudio\Services\Learning\KnowledgeVectorSyncService;
+use Modules\AiAgentStudio\Services\Learning\QaCandidateReviewService;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\OmniInbox\Ai\Learning\ApprovedQaRepository;
 use Modules\OmniInbox\Ai\Learning\ConversationLearningService;
@@ -39,25 +46,143 @@ class QaExampleController extends Controller
     ) {}
 
     /**
-     * CHỨC NĂNG: Trả danh sách mẫu Q&A từ `ai_agent_knowledge_items` của hội thoại kèm counts.
+     * CHỨC NĂNG: Trả danh sách đồng bộ cho Tab "AI Học" trong ô chat:
+     * - `items`      : các mục Q&A đã nằm trong Kho Tri thức (`ai_agent_knowledge_items`).
+     * - `candidates` : các ứng viên Q&A đang chờ duyệt trong Phòng chờ (`ai_knowledge_candidates`).
+     * - `episodes`   : các mảnh tình huống (`ai_learning_episodes`) AI vừa ghi nhận từ hội thoại này.
      */
     public function indexByConversation(Request $request, InboxConversation $conversation): JsonResponse
     {
         $items = $this->repository->forConversationKnowledge((int) $conversation->id);
         $approvedCount = $items->where('is_approved', true)->count();
-        $pendingCount = $items->where('is_approved', false)->count();
+        $legacyPendingCount = $items->where('is_approved', false)->count();
+
+        $candidates = [];
+        if (Schema::hasTable('ai_knowledge_candidates')) {
+            $candidates = AiKnowledgeCandidate::query()
+                ->with('matchedKnowledge:id,title_or_question,content_or_answer')
+                ->where('source_conversation_id', (int) $conversation->id)
+                ->where('status', CandidateStatus::Pending->value)
+                ->orderByDesc('dynamic_price_risk')
+                ->orderByDesc('id')
+                ->limit(30)
+                ->get()
+                ->map(static fn (AiKnowledgeCandidate $c): array => [
+                    'id'                   => (int) $c->id,
+                    'record_kind'          => 'candidate',
+                    'source_type'          => (string) ($c->source_type ?: 'manual'),
+                    'knowledge_domain'     => (string) $c->knowledge_domain,
+                    'knowledge_type'       => (string) ($c->knowledge_type ?: 'qa'),
+                    'category'             => $c->category,
+                    'customer_question'    => (string) $c->question,
+                    'staff_answer'         => (string) $c->answer,
+                    'tags'                 => is_array($c->tags_json) ? array_values($c->tags_json) : [],
+                    'relation_type'        => $c->relation_type?->value ?? 'new',
+                    'relation_label'       => $c->relation_type?->label() ?? 'Mới',
+                    'relation_color'       => $c->relation_type?->color() ?? 'primary',
+                    'similarity_score'     => $c->similarity_score !== null ? round((float) $c->similarity_score, 3) : null,
+                    'matched_knowledge_id' => $c->matched_knowledge_id ? (int) $c->matched_knowledge_id : null,
+                    'matched_knowledge'    => $c->matchedKnowledge ? [
+                        'id'                => (int) $c->matchedKnowledge->id,
+                        'title_or_question' => (string) $c->matchedKnowledge->title_or_question,
+                        'content_or_answer' => (string) $c->matchedKnowledge->content_or_answer,
+                    ] : null,
+                    'dynamic_price_risk'   => (bool) $c->dynamic_price_risk,
+                    'price_risk_reasons'   => is_array($c->price_risk_reasons_json) ? array_values($c->price_risk_reasons_json) : [],
+                    'evidence_count'       => (int) $c->evidence_count,
+                    'distinct_box_count'   => (int) $c->distinct_box_count,
+                    'is_approved'          => false,
+                    'created_at'           => $c->created_at?->toIso8601String(),
+                ])
+                ->values()
+                ->all();
+        }
+
+        $episodes = [];
+        if (Schema::hasTable('ai_learning_episodes')) {
+            $episodes = AiLearningEpisode::query()
+                ->with('scenario:id,code,title,status')
+                ->where('conversation_id', (int) $conversation->id)
+                ->latest('id')
+                ->limit(15)
+                ->get()
+                ->map(static fn (AiLearningEpisode $ep): array => [
+                    'id'                     => (int) $ep->id,
+                    'context_before'         => (string) $ep->context_before,
+                    'signals'                => is_array($ep->signals_json) ? array_values($ep->signals_json) : [],
+                    'observed_action'        => $ep->observed_action,
+                    'staff_response_excerpt' => $ep->staff_response_excerpt,
+                    'outcome'                => (string) ($ep->outcome ?: 'unknown'),
+                    'was_staff_corrected'    => (bool) $ep->was_staff_corrected,
+                    'status'                 => $ep->status?->value ?? 'unassigned',
+                    'status_label'           => $ep->status?->label() ?? 'Chờ gom cụm',
+                    'assigned_scenario'      => $ep->scenario ? [
+                        'id'    => (int) $ep->scenario->id,
+                        'code'  => (string) $ep->scenario->code,
+                        'title' => (string) $ep->scenario->title,
+                    ] : null,
+                    'created_at'             => $ep->created_at?->toIso8601String(),
+                ])
+                ->values()
+                ->all();
+        }
+
+        $candidatesCount = count($candidates);
+        $episodesCount = count($episodes);
 
         return BaseResponse::success([
             'items'                   => InboxQaExampleResource::collection($items)->resolve($request),
+            'candidates'              => $candidates,
+            'episodes'                => $episodes,
             'counts'                  => [
-                'all'      => $items->count(),
-                'pending'  => $pendingCount,
-                'approved' => $approvedCount,
+                'all'        => $items->count() + $candidatesCount,
+                'pending'    => $legacyPendingCount + $candidatesCount,
+                'approved'   => $approvedCount,
+                'candidates' => $candidatesCount,
+                'episodes'   => $episodesCount,
             ],
             'last_learned_message_id' => $conversation->last_learned_message_id
                 ? (int) $conversation->last_learned_message_id
                 : null,
         ]);
+    }
+
+    /**
+     * CHỨC NĂNG: Duyệt / Gộp biến thể / Cập nhật bản chuẩn / Từ chối ứng viên Q&A
+     * ngay tại Tab "AI Học" trong ô chat (ủy quyền qua `QaCandidateReviewService`).
+     */
+    public function reviewCandidate(Request $request, AiKnowledgeCandidate $candidate): JsonResponse
+    {
+        if (! app()->bound(QaCandidateReviewService::class)) {
+            return BaseResponse::error('Dịch vụ duyệt Phòng chờ Q&A chưa sẵn sàng.', 503);
+        }
+
+        $validated = $request->validate([
+            'action'              => ['required', 'string', 'in:approve_new,merge_variant,update_existing,replace_existing,keep_existing,reject'],
+            'question'            => ['nullable', 'string', 'max:2000'],
+            'answer'              => ['nullable', 'string', 'max:8000'],
+            'target_knowledge_id' => ['nullable', 'integer'],
+            'review_note'         => ['nullable', 'string', 'max:500'],
+        ]);
+
+        try {
+            /** @var QaCandidateReviewService $reviewer */
+            $reviewer = app(QaCandidateReviewService::class);
+            $res = $reviewer->review(
+                candidate: $candidate,
+                action: (string) $validated['action'],
+                data: $validated,
+                reviewerId: $request->user()?->id ? (int) $request->user()->id : null,
+            );
+        } catch (InvalidArgumentException $e) {
+            return BaseResponse::error($e->getMessage(), 422);
+        }
+
+        return BaseResponse::success([
+            'action'         => (string) $validated['action'],
+            'candidate_id'   => (int) $candidate->id,
+            'knowledge_item' => $res['knowledge_item'] ? (new InboxQaExampleResource($res['knowledge_item']))->resolve($request) : null,
+        ], 'Đã xử lý ứng viên Q&A từ phòng chờ');
     }
 
     /**
@@ -116,6 +241,10 @@ class QaExampleController extends Controller
             'approved_by'            => $isApproved ? $request->user()?->id : null,
             'approved_at'            => $isApproved ? now() : null,
         ], $conversation->contact, anonymize: true);
+
+        if ($isApproved && app()->bound(KnowledgeVectorSyncService::class)) {
+            app(KnowledgeVectorSyncService::class)->syncKnowledgeItem($created);
+        }
 
         return BaseResponse::created(
             (new InboxQaExampleResource($created))->resolve($request),

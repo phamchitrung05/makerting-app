@@ -542,4 +542,15 @@ export const omniInboxApi = {
       method: 'DELETE',
     })
   },
+
+  /**
+   * CHỨC NĂNG: Duyệt / Gộp biến thể / Cập nhật / Từ chối ứng viên Q&A từ Phòng chờ ngay tại ô chat.
+   * INPUT: candidateId (number), payload ({ action, question?, answer?, target_knowledge_id?, review_note? }).
+   */
+  reviewQaCandidate(candidateId, payload) {
+    return $api(`${BASE}/qa-candidates/${candidateId}/review`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
 }

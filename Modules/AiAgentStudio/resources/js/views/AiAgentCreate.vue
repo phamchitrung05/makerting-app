@@ -31,6 +31,7 @@ const form = ref({
   allowed_knowledge_domains_json: ['chung_toan_shop'],
   allowed_query_entities_json: [],
   is_active: true,
+  scenarios_enabled: false,
 })
 /* eslint-enable camelcase */
 

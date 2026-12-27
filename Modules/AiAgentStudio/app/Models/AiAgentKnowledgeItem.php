@@ -4,6 +4,7 @@ namespace Modules\AiAgentStudio\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * =====================================================================
@@ -149,6 +150,11 @@ class AiAgentKnowledgeItem extends Model
         return $query->where('source_module', $module)
             ->where('source_ref_type', $refType)
             ->where('source_ref_id', $refId);
+    }
+
+    public function variants(): HasMany
+    {
+        return $this->hasMany(AiKnowledgeVariant::class, 'knowledge_item_id')->orderBy('id');
     }
 
     /**

@@ -343,6 +343,17 @@ onMounted(() => {
             </VCol>
 
             <VCol cols="12">
+              <VSwitch
+                v-model="form.scenarios_enabled"
+                label="Bật Kinh nghiệm Tình huống (Scenarios)"
+                color="info"
+                inset
+                hint="Kẹp tối đa 1–2 hướng dẫn ứng xử mềm đã duyệt vào ngữ cảnh tư vấn (tách biệt với Q&A và không bao giờ ghi đè Skill / giá Product / thỏa thuận riêng trong phiên)."
+                persistent-hint
+              />
+            </VCol>
+
+            <VCol cols="12">
               <AppSelect
                 v-model="form.writing_profile_id"
                 :items="writingProfileOptions"

@@ -103,6 +103,7 @@ const {
   approveConversationQaExample,
   unapproveConversationQaExample,
   deleteConversationQaExample,
+  reviewConversationQaCandidate,
 } = useOmniChatWorkspace({ mediaPickerRef })
 </script>
 
@@ -189,10 +190,13 @@ const {
             :media-counts="store.conversationMedia.counts"
             :media-loading="store.conversationMediaLoading"
             :qa-examples="store.conversationQaExamples.items"
+            :qa-candidates="store.conversationQaExamples.candidates"
+            :qa-episodes="store.conversationQaExamples.episodes"
             :qa-counts="store.conversationQaExamples.counts"
             :qa-loading="store.conversationQaLoading"
             :qa-distilling="store.conversationQaDistilling"
             :qa-busy-id="store.qaExampleBusyId"
+            :qa-candidate-busy-id="store.qaCandidateBusyId"
             :group-members="store.conversationMembers"
             :group-members-loading="store.conversationMembersLoading"
             :saving-media-key="store.savingInboundMediaKey"
@@ -229,6 +233,7 @@ const {
             @approve-qa="approveConversationQaExample"
             @unapprove-qa="unapproveConversationQaExample"
             @delete-qa="deleteConversationQaExample"
+            @review-qa-candidate="reviewConversationQaCandidate"
           />
         </VRow>
       </VCard>

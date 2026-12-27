@@ -43,6 +43,7 @@ class AiModel extends Model
     public const CAP_IMAGE_GENERATION = 'image_generation';
     public const CAP_TTS = 'tts';
     public const CAP_STT = 'stt';
+    public const CAP_EMBEDDING = 'embedding';
     public const CAPABILITIES = [
         self::CAP_TEXT_GENERATION,
         self::CAP_STRUCTURED_OUTPUT,
@@ -51,6 +52,7 @@ class AiModel extends Model
         self::CAP_IMAGE_GENERATION,
         self::CAP_TTS,
         self::CAP_STT,
+        self::CAP_EMBEDDING,
     ];
 
     protected $fillable = [

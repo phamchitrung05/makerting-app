@@ -66,7 +66,7 @@ class QaDistillationPromptBuilder
                         'properties'           => [
                             'category'          => [
                                 'type'        => 'string',
-                                'description' => 'Mã chủ đề ngắn không dấu hoặc snake_case (vd: bao_gia, chat_lieu, quy_cach, thiet_ke, giao_hang, xu_ly_tu_choi, chinh_sach).',
+                                'description' => 'Mã chủ đề ngắn không dấu hoặc snake_case (vd: chat_lieu, quy_cach, thiet_ke, giao_hang, xu_ly_tu_choi, chinh_sach, quy_trinh_bao_gia).',
                             ],
                             'customer_question' => [
                                 'type'        => 'string',
@@ -85,6 +85,24 @@ class QaDistillationPromptBuilder
                         'required'             => ['category', 'customer_question', 'staff_answer', 'tags'],
                     ],
                 ],
+                'episodes'        => [
+                    'type'        => 'array',
+                    'maxItems'    => 3,
+                    'description' => 'Danh sách 0-3 mảnh tình huống ứng xử (Episode) đáng học từ hội thoại: tách rõ bối cảnh TRƯỚC khi shop trả lời và hành động nhân viên đã làm.',
+                    'items'       => [
+                        'type'                 => 'object',
+                        'additionalProperties' => false,
+                        'properties'           => [
+                            'case_key'               => ['type' => 'string', 'description' => 'Mã nhánh việc/đơn ngắn trong hội thoại (vd: label-1, box-2).'],
+                            'context_before'         => ['type' => 'string', 'description' => 'Mô tả ngắn bối cảnh & trạng thái khách hàng TRƯỚC khi shop trả lời (KHÔNG gồm câu trả lời của shop hay kết quả sau đó, KHÔNG chứa PII).'],
+                            'signals'                => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '2-5 tín hiệu ngắn (vd: khach_moi, chua_co_logo, hoi_do_gia, gui_anh_mo, do_du).'],
+                            'observed_action'        => ['type' => 'string', 'description' => 'Cách nhân viên/chủ shop đã xử lý trong tình huống này (không chứa con số giá tiền cụ thể).'],
+                            'staff_response_excerpt' => ['type' => 'string', 'description' => 'Trích đoạn cách diễn đạt khéo của nhân viên (ẩn danh PII, không chứa giá tiền riêng).'],
+                            'outcome'                => ['type' => 'string', 'description' => 'Kết quả quan sát được nếu rõ: won | lost | pending | resolved | unknown.'],
+                        ],
+                        'required'             => ['context_before', 'signals', 'observed_action'],
+                    ],
+                ],
             ],
             'required'             => ['has_valuable_qa', 'examples'],
         ];
@@ -101,16 +119,22 @@ Bạn là Chuyên gia Biên tập Kho Tri thức Tư vấn Bán hàng (AI Self-L
 Nhiệm vụ của bạn là đọc đoạn hội thoại chăm sóc khách hàng thực tế và rút trích tối đa {$maxExamples} cặp Hỏi–Đáp (Q&A) CHUẨN HÓA để trợ lý AI học lại cho các khách hàng tương lai.
 
 NGUYÊN TẮC BẮT BUỘC:
-1. CHỈ GIỮ LẠI BÀI HỌC CÓ GIÁ TRỊ THỰC TẾ:
-   - Ưu tiên: báo giá theo số lượng/quy cách, giải thích chất liệu/kỹ thuật, thời gian sản xuất/giao hàng, điều kiện thiết kế/đặt cọc, cách xử lý từ chối khéo léo, hoặc chỗ Nhân viên đã sửa lại câu AI từng gợi ý sai.
-   - BỎ QUA hoàn toàn: câu chào hỏi xã giao ("alo", "shop ơi", "ok", "dạ vâng", "cảm ơn"), nhắc lịch giao 1 đơn cụ thể, hoặc thỏa thuận giảm giá/ưu đãi đặc biệt chỉ dành riêng cho 1 khách thân quen.
+1. CHỈ GIỮ LẠI BÀI HỌC BỀN VỮNG CÓ GIÁ TRỊ DÙNG CHUNG:
+   - Ưu tiên: giải thích chất liệu/chống nước/kỹ thuật in bế, quy cách sản phẩm, thời gian sản xuất/giao hàng tiêu chuẩn, quy trình đặt cọc/duyệt mẫu, cách xử lý từ chối khéo léo, hoặc chỗ Nhân viên/Chủ shop đã sửa lại câu AI gợi ý sai.
+   - TUYỆT ĐỐI KHÔNG LƯU GIÁ CỤ THỂ / DEAL GIÁ RIÊNG: Bỏ qua các mức giá theo số lượng cụ thể ("500 tem giá 220k", "giảm còn 22k"), chiết khấu riêng từng khách, cam kết "miễn phí thiết kế / free ship" theo đơn lẻ (giá luôn tra từ bảng Product/Tool để không mâu thuẫn). Chỉ được giữ nguyên tắc chung không chứa con số tiền (vd: "Tem nhỏ tính theo tờ A3, in nhiều tờ đơn giá giảm dần").
+   - TUYỆT ĐỐI KHÔNG HỌC TỪ CÂU TRẢ LỜI CỦA CHÍNH AI: Chỉ lấy kiến thức do Chủ shop hoặc Nhân viên xác nhận, không dùng phản hồi tự động của AI làm bằng chứng đúng độc lập.
+   - BỎ QUA hoàn toàn: câu chào hỏi xã giao ("alo", "shop ơi", "ok", "dạ vâng", "cảm ơn"), nhắc lịch giao 1 đơn cụ thể.
    - Nếu đoạn chat chưa hình thành đủ 1 cặp hỏi-đáp có ích, trả về `has_valuable_qa: false` và `examples: []`.
 2. GOM ĐẦY ĐỦ NGỮ CẢNH:
    - Nếu khách nhắn lắt nhắt nhiều tin (hoặc hỏi-đáp đan xen để chốt quy cách/kích thước/số lượng), hãy biên tập `customer_question` thành 1 câu hỏi gọn, rõ ràng, đầy đủ ngữ cảnh để đứng độc lập vẫn hiểu được.
    - `staff_answer` bám sát thông số, mức giá, chính sách mà Chủ shop/Nhân viên đã trả lời; tuyệt đối KHÔNG tự bịa thêm giá hay cam kết không có trong hội thoại.
 3. AN TOÀN DỮ LIỆU CÁ NHÂN (PII):
    - Tuyệt đối KHÔNG giữ lại SĐT, email, địa chỉ cụ thể, link trang cá nhân hay tên riêng của khách hàng trong kết quả.
-4. TRẢ VỀ ĐÚNG CẤU TRÚC JSON THUẦN (không bọc trong markdown ```json```, không thêm văn bản giải thích ngoài JSON). Mỗi phần tử trong `examples` BẮT BUỘC có đủ cả 4 trường `category`, `customer_question`, `staff_answer`, `tags`:
+4. RÚT MẢNH TÌNH HUỐNG (`episodes` — TÙY CHỌN 0–3 MẢNH):
+   - Ngoài `examples` (Q&A kiến thức), nếu hội thoại có tình huống ứng xử đáng học (VD: khách mới chưa có logo, khách gửi ảnh mờ, khách do dự xin suy nghĩ, khách chê đắt, nhân viên vừa sửa câu AI), hãy điền thêm mảng `episodes`.
+   - `context_before` CHỈ mô tả bối cảnh TRƯỚC lúc shop trả lời (tuyệt đối không tiết lộ cách shop trả lời hay kết quả chốt đơn).
+   - `observed_action` & `staff_response_excerpt` KHÔNG chứa số tiền giá cụ thể hay PII.
+5. TRẢ VỀ ĐÚNG CẤU TRÚC JSON THUẦN (không bọc trong markdown ```json```, không thêm văn bản giải thích ngoài JSON). Mỗi phần tử trong `examples` BẮT BUỘC có đủ cả 4 trường `category`, `customer_question`, `staff_answer`, `tags`:
 {
   "has_valuable_qa": true,
   "examples": [

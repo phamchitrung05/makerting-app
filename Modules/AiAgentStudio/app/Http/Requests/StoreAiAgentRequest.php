@@ -64,6 +64,7 @@ class StoreAiAgentRequest extends FormRequest
             'allowed_query_entities_json.*' => $this->queryEntityItemRules(),
             'output_schema_json' => ['nullable', 'array'],
             'is_active' => ['nullable', 'boolean'],
+            'scenarios_enabled' => ['nullable', 'boolean'],
         ];
     }
 

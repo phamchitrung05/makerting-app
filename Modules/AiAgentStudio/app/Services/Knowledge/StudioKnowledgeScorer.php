@@ -26,11 +26,11 @@ use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
  */
 class StudioKnowledgeScorer
 {
-    /** Các từ đệm tiếng Việt phổ biến bỏ qua khi chấm điểm từ khóa. */
+    /** Các từ đệm tiếng Việt phổ biến bỏ qua khi chấm điểm từ khóa (GIỮ NGUYÊN từ phủ định có/không/ko/k/chưa). */
     private const STOPWORDS = [
         'cho', 'em', 'anh', 'chị', 'chi', 'bạn', 'ban', 'mình', 'minh', 'shop',
         'ơi', 'oi', 'ạ', 'a', 'nhé', 'nhe', 'nha', 'với', 'voi', 'của', 'cua',
-        'có', 'co', 'không', 'khong', 'ko', 'k', 'là', 'la', 'được', 'duoc',
+        'là', 'la', 'được', 'duoc',
         'đc', 'dc', 'thì', 'thi', 'mà', 'ma', 'này', 'nay', 'kia', 'đó', 'do',
         'như', 'nhu', 'thế', 'the', 'nào', 'nao', 'bao', 'nhiêu', 'nhieu',
         'hỏi', 'hoi', 'tư', 'tu', 'vấn', 'van', 'giúp', 'giup', 'một', 'mot',
@@ -143,6 +143,21 @@ class StudioKnowledgeScorer
                 $score += 2.0;
             } elseif ($tokenAscii !== '' && str_contains($contentAscii, $tokenAscii)) {
                 $score += 1.5;
+            }
+        }
+
+        if ($item->relationLoaded('variants')) {
+            foreach ($item->variants as $variant) {
+                $vLower = mb_strtolower((string) $variant->question_variant, 'UTF-8');
+                $vAscii = Str::ascii($vLower);
+                if ($vLower !== '' && str_contains($vLower, $queryLower)) {
+                    $score += 11.0;
+                    break;
+                }
+                if ($queryAscii !== '' && $vAscii !== '' && str_contains($vAscii, $queryAscii)) {
+                    $score += 8.5;
+                    break;
+                }
             }
         }
 

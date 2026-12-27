@@ -85,6 +85,7 @@ class AiAgent extends Model
         'output_schema_json',
         'is_system',
         'is_active',
+        'scenarios_enabled',
         'version',
         'created_by',
         'updated_by',
@@ -108,6 +109,7 @@ class AiAgent extends Model
             'output_schema_json' => 'array',
             'is_system' => 'boolean',
             'is_active' => 'boolean',
+            'scenarios_enabled' => 'boolean',
             'version' => 'integer',
         ];
     }

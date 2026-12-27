@@ -41,6 +41,7 @@ const blankForm = () => ({
   allowed_knowledge_domains_json: ['chung_toan_shop'],
   allowed_query_entities_json: [],
   is_active: true,
+  scenarios_enabled: false,
 })
 /* eslint-enable camelcase */
 
@@ -89,6 +90,7 @@ function hydrateForm(agent) {
       ? [...agent.allowed_query_entities_json]
       : [],
     is_active: agent.is_active !== false,
+    scenarios_enabled: Boolean(agent.scenarios_enabled),
   }
   originalTools.value = Array.isArray(agent.enabled_tools_json) ? [...agent.enabled_tools_json] : []
   originalEntities.value = Array.isArray(agent.allowed_query_entities_json) ? [...agent.allowed_query_entities_json] : []

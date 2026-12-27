@@ -31,9 +31,17 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  candidates: {
+    type: Array,
+    default: () => [],
+  },
+  episodes: {
+    type: Array,
+    default: () => [],
+  },
   counts: {
     type: Object,
-    default: () => ({ all: 0, pending: 0, approved: 0 }),
+    default: () => ({ all: 0, pending: 0, approved: 0, candidates: 0, episodes: 0 }),
   },
   loading: {
     type: Boolean,
@@ -47,6 +55,10 @@ const props = defineProps({
     type: Number,
     default: null,
   },
+  candidateBusyId: {
+    type: Number,
+    default: null,
+  },
 })
 
 const emit = defineEmits([
@@ -57,6 +69,7 @@ const emit = defineEmits([
   'approveExample',
   'unapproveExample',
   'deleteExample',
+  'reviewCandidate',
 ])
 
 defineOptions({ name: 'OmniChatContextLearningTab' })
@@ -65,6 +78,12 @@ const scrollRef = ref(null)
 const statusFilter = shallowRef('all')
 const showCreateForm = shallowRef(false)
 const editingId = shallowRef(null)
+const editingCandidateId = shallowRef(null)
+
+const candidateEditForm = reactive({
+  question: '',
+  answer: '',
+})
 
 const createForm = reactive({
   customer_question: '',
@@ -84,9 +103,27 @@ const filterChips = computed(() => [
   { key: 'all', label: 'Tất cả', count: Number(props.counts?.all || 0) },
   { key: 'pending', label: 'Chờ duyệt', count: Number(props.counts?.pending || 0) },
   { key: 'approved', label: 'Đã duyệt', count: Number(props.counts?.approved || 0) },
+  { key: 'episodes', label: 'Tình huống', count: Number(props.counts?.episodes ?? props.episodes?.length ?? 0) },
 ])
 
+const visibleCandidates = computed(() => {
+  if (statusFilter.value === 'approved' || statusFilter.value === 'episodes')
+    return []
+
+  return Array.isArray(props.candidates) ? props.candidates : []
+})
+
+const visibleEpisodes = computed(() => {
+  if (statusFilter.value !== 'episodes')
+    return []
+
+  return Array.isArray(props.episodes) ? props.episodes : []
+})
+
 const filteredItems = computed(() => {
+  if (statusFilter.value === 'episodes')
+    return []
+
   const list = Array.isArray(props.items) ? props.items : []
   if (statusFilter.value === 'pending')
     return list.filter(i => !i.is_approved)
@@ -95,6 +132,39 @@ const filteredItems = computed(() => {
 
   return list
 })
+
+const hasAnyVisibleContent = computed(() =>
+  visibleCandidates.value.length > 0
+  || filteredItems.value.length > 0
+  || visibleEpisodes.value.length > 0,
+)
+
+function startCandidateEdit(candidate) {
+  editingCandidateId.value = candidate.id
+  editingId.value = null
+  showCreateForm.value = false
+  candidateEditForm.question = candidate.customer_question || ''
+  candidateEditForm.answer = candidate.staff_answer || ''
+}
+
+function cancelCandidateEdit() {
+  editingCandidateId.value = null
+}
+
+function submitCandidateReview(candidate, action) {
+  const payload = {}
+  if (editingCandidateId.value === candidate.id) {
+    if (candidateEditForm.question.trim())
+      payload.question = candidateEditForm.question.trim()
+    if (candidateEditForm.answer.trim())
+      payload.answer = candidateEditForm.answer.trim()
+  }
+  if (candidate.matched_knowledge_id && ['merge_variant', 'replace_existing', 'update_existing'].includes(action))
+    payload.target_knowledge_id = candidate.matched_knowledge_id
+
+  emit('reviewCandidate', { candidate, action, payload })
+  editingCandidateId.value = null
+}
 
 function sourceBadgeColor(sourceType) {
   if (sourceType === 'owner_training')
@@ -196,6 +266,7 @@ function submitEdit(item) {
 
 function resetTransientForms() {
   editingId.value = null
+  editingCandidateId.value = null
   showCreateForm.value = false
   statusFilter.value = 'all'
 }
@@ -336,7 +407,7 @@ defineExpose({ updateScroll, resetTransientForms })
       class="omni-chat-scroll-full flex-grow-1 pa-4"
     >
       <div
-        v-if="loading && !filteredItems.length"
+        v-if="loading && !hasAnyVisibleContent"
         class="text-center py-8 text-medium-emphasis text-body-2"
       >
         <VProgressCircular
@@ -349,22 +420,291 @@ defineExpose({ updateScroll, resetTransientForms })
       </div>
 
       <div
-        v-else-if="!filteredItems.length"
+        v-else-if="!hasAnyVisibleContent"
         class="text-center py-8 text-medium-emphasis"
       >
         <VIcon
-          icon="tabler-brain"
+          :icon="statusFilter === 'episodes' ? 'tabler-compass' : 'tabler-brain'"
           size="38"
           color="secondary"
           class="mb-2"
         />
         <div class="text-body-2 font-weight-medium mb-1">
-          Chưa có mẫu Q&amp;A nào từ hội thoại này
+          {{ statusFilter === 'episodes' ? 'Chưa có mảnh tình huống nào từ hội thoại này' : 'Chưa có mẫu Q&A nào từ hội thoại này' }}
         </div>
         <div class="text-caption">
-          Bấm "Lọc bài học ngay" để AI đọc đoạn chat và rút trích Q&amp;A vào hàng đợi.
+          Bấm "Lọc bài học ngay" để AI đọc đoạn chat, rút Q&amp;A vào phòng chờ và ghi nhận tình huống ứng xử.
         </div>
       </div>
+
+      <!-- 1. Ứng viên Phòng chờ duyệt Q&A (từ ai_knowledge_candidates) -->
+      <div
+        v-for="cand in visibleCandidates"
+        :key="`cand-${cand.id}`"
+        class="omni-qa-card border rounded-lg pa-3 mb-3"
+        :class="cand.dynamic_price_risk ? 'omni-qa-price-risk-card' : 'omni-qa-candidate-card'"
+      >
+        <div class="d-flex align-center justify-space-between flex-wrap gap-1 mb-2">
+          <div class="d-flex align-center flex-wrap gap-1">
+            <VChip
+              size="x-small"
+              color="warning"
+              variant="flat"
+              label
+            >
+              Phòng chờ Q&amp;A
+            </VChip>
+            <VChip
+              size="x-small"
+              :color="cand.relation_color || 'primary'"
+              variant="tonal"
+              label
+            >
+              {{ cand.relation_label }}
+              <template v-if="cand.similarity_score">
+                ({{ Math.round(cand.similarity_score * 100) }}%)
+              </template>
+            </VChip>
+            <VChip
+              v-if="cand.dynamic_price_risk"
+              size="x-small"
+              color="error"
+              variant="flat"
+              prepend-icon="tabler-alert-triangle"
+              label
+            >
+              Giá động / Deal riêng
+            </VChip>
+          </div>
+          <span
+            v-if="cand.evidence_count > 1"
+            class="text-caption text-medium-emphasis"
+          >
+            {{ cand.evidence_count }} bằng chứng
+          </span>
+        </div>
+
+        <VAlert
+          v-if="cand.dynamic_price_risk"
+          color="error"
+          variant="tonal"
+          density="compact"
+          class="mb-2 text-caption"
+        >
+          Phát hiện dấu hiệu giá / ưu đãi riêng{{ cand.price_risk_reasons?.length ? `: ${cand.price_risk_reasons.join(', ')}` : '' }}. Khuyên <strong>Từ chối</strong> để AI luôn lấy giá sống từ bảng Product/Tool.
+        </VAlert>
+
+        <div
+          v-if="cand.matched_knowledge"
+          class="omni-qa-original-draft pa-2 rounded mb-2 text-caption"
+        >
+          <div class="font-weight-medium mb-1">
+            Khớp với Q&amp;A chuẩn #{{ cand.matched_knowledge.id }}:
+          </div>
+          <div class="text-medium-emphasis">
+            <strong>Hỏi:</strong> {{ cand.matched_knowledge.title_or_question }}
+          </div>
+          <div class="text-medium-emphasis">
+            <strong>Đáp:</strong> {{ cand.matched_knowledge.content_or_answer }}
+          </div>
+        </div>
+
+        <template v-if="editingCandidateId === cand.id">
+          <AppTextarea
+            v-model="candidateEditForm.question"
+            label="Câu hỏi trước khi duyệt"
+            rows="2"
+            auto-grow
+            density="compact"
+            class="mb-2"
+          />
+          <AppTextarea
+            v-model="candidateEditForm.answer"
+            label="Câu trả lời trước khi duyệt"
+            rows="3"
+            auto-grow
+            density="compact"
+            class="mb-2"
+          />
+          <div class="d-flex justify-end gap-2 mb-2">
+            <VBtn
+              size="x-small"
+              variant="text"
+              color="secondary"
+              @click="cancelCandidateEdit"
+            >
+              Hủy sửa
+            </VBtn>
+            <VBtn
+              size="x-small"
+              variant="flat"
+              color="success"
+              :loading="candidateBusyId === cand.id"
+              @click="submitCandidateReview(cand, 'approve_new')"
+            >
+              Lưu &amp; Duyệt mới
+            </VBtn>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="text-caption text-medium-emphasis font-weight-medium">
+            Khách hỏi:
+          </div>
+          <div class="text-body-2 mb-2 whitespace-pre-line">
+            {{ cand.customer_question }}
+          </div>
+
+          <div class="text-caption text-primary font-weight-medium">
+            Shop trả lời (đề xuất):
+          </div>
+          <div class="text-body-2 mb-2 whitespace-pre-line">
+            {{ cand.staff_answer }}
+          </div>
+        </template>
+
+        <VDivider class="my-2" />
+
+        <div class="d-flex align-center justify-space-between flex-wrap gap-1">
+          <div class="d-flex align-center flex-wrap gap-1">
+            <VBtn
+              v-if="cand.matched_knowledge_id && cand.relation_type !== 'conflict'"
+              size="x-small"
+              variant="flat"
+              color="info"
+              prepend-icon="tabler-git-merge"
+              :loading="candidateBusyId === cand.id"
+              @click="submitCandidateReview(cand, 'merge_variant')"
+            >
+              Gộp biến thể
+            </VBtn>
+            <VBtn
+              v-if="cand.matched_knowledge_id && cand.relation_type === 'conflict'"
+              size="x-small"
+              variant="flat"
+              color="warning"
+              prepend-icon="tabler-replace"
+              :loading="candidateBusyId === cand.id"
+              @click="submitCandidateReview(cand, 'replace_existing')"
+            >
+              Cập nhật bản chuẩn
+            </VBtn>
+            <VBtn
+              size="x-small"
+              :variant="cand.dynamic_price_risk ? 'tonal' : 'flat'"
+              color="success"
+              prepend-icon="tabler-check"
+              :loading="candidateBusyId === cand.id"
+              @click="submitCandidateReview(cand, 'approve_new')"
+            >
+              Duyệt mới
+            </VBtn>
+          </div>
+
+          <div class="d-flex align-center gap-1">
+            <VBtn
+              v-if="editingCandidateId !== cand.id"
+              size="x-small"
+              variant="text"
+              color="secondary"
+              prepend-icon="tabler-edit"
+              :disabled="candidateBusyId === cand.id"
+              @click="startCandidateEdit(cand)"
+            >
+              Sửa
+            </VBtn>
+            <VBtn
+              size="x-small"
+              variant="tonal"
+              color="error"
+              prepend-icon="tabler-x"
+              :loading="candidateBusyId === cand.id"
+              @click="submitCandidateReview(cand, 'reject')"
+            >
+              Từ chối
+            </VBtn>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Mảnh tình huống đã ghi nhận (Tab lọc "Tình huống") -->
+      <div
+        v-for="ep in visibleEpisodes"
+        :key="`ep-${ep.id}`"
+        class="omni-qa-card border rounded-lg pa-3 mb-3"
+      >
+        <div class="d-flex align-center justify-space-between flex-wrap gap-1 mb-2">
+          <div class="d-flex align-center flex-wrap gap-1">
+            <VChip
+              size="x-small"
+              color="info"
+              variant="tonal"
+              prepend-icon="tabler-compass"
+              label
+            >
+              {{ ep.status_label }}
+            </VChip>
+            <VChip
+              v-if="ep.was_staff_corrected"
+              size="x-small"
+              color="warning"
+              variant="flat"
+              label
+            >
+              NV từng sửa AI
+            </VChip>
+            <VChip
+              v-if="ep.assigned_scenario"
+              size="x-small"
+              color="success"
+              variant="outlined"
+              label
+            >
+              {{ ep.assigned_scenario.code }}
+            </VChip>
+          </div>
+          <span class="text-caption text-medium-emphasis">
+            #{{ ep.id }}
+          </span>
+        </div>
+
+        <div class="text-caption text-medium-emphasis font-weight-medium">
+          Bối cảnh trước khi trả lời:
+        </div>
+        <div class="text-body-2 mb-2 whitespace-pre-line">
+          {{ ep.context_before }}
+        </div>
+
+        <div
+          v-if="ep.observed_action"
+          class="text-caption text-primary font-weight-medium"
+        >
+          Cách nhân viên xử lý:
+        </div>
+        <div
+          v-if="ep.observed_action"
+          class="text-body-2 mb-2 whitespace-pre-line"
+        >
+          {{ ep.observed_action }}
+        </div>
+
+        <div
+          v-if="Array.isArray(ep.signals) && ep.signals.length"
+          class="d-flex flex-wrap gap-1"
+        >
+          <VChip
+            v-for="sig in ep.signals"
+            :key="sig"
+            size="x-small"
+            variant="tonal"
+            color="secondary"
+          >
+            {{ sig }}
+          </VChip>
+        </div>
+      </div>
+
+      <!-- 3. Các mục Q&A đã nằm trong Kho Tri thức (ai_agent_knowledge_items) -->
 
       <div
         v-for="item in filteredItems"
@@ -593,6 +933,14 @@ defineExpose({ updateScroll, resetTransientForms })
 .omni-qa-original-draft {
   background-color: rgba(var(--v-theme-warning), 0.08);
   border-inline-start: 2px solid rgb(var(--v-theme-warning));
+}
+
+.omni-qa-candidate-card {
+  border-inline-start: 3px solid rgb(var(--v-theme-warning)) !important;
+}
+
+.omni-qa-price-risk-card {
+  border-inline-start: 3px solid rgb(var(--v-theme-error)) !important;
 }
 
 .whitespace-pre-line {

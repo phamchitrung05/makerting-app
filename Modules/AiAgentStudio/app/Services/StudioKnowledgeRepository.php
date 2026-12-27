@@ -7,12 +7,17 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Modules\AiAgentStudio\Contracts\StudioKnowledgeRepositoryContract;
+use Modules\AiAgentStudio\Contracts\VectorIndexContract;
 use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Enums\KnowledgeSourceType;
 use Modules\AiAgentStudio\Enums\KnowledgeType;
 use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
+use Modules\AiAgentStudio\Models\AiKnowledgeVariant;
+use Modules\AiAgentStudio\Models\AiLearningVector;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgePayloadHydrator;
 use Modules\AiAgentStudio\Services\Knowledge\StudioKnowledgeScorer;
+use Modules\AiAgentStudio\Services\Learning\KnowledgeVectorSyncService;
+use Throwable;
 
 /**
  * =====================================================================
@@ -48,6 +53,8 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         protected readonly StudioPiiAnonymizer $anonymizer,
         protected readonly StudioKnowledgeScorer $scorer,
         ?StudioKnowledgePayloadHydrator $hydrator = null,
+        protected readonly ?VectorIndexContract $vectorIndex = null,
+        protected readonly ?KnowledgeVectorSyncService $vectorSync = null,
     ) {
         $this->hydrator = $hydrator ?? new StudioKnowledgePayloadHydrator($anonymizer, $scorer);
     }
@@ -84,6 +91,10 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
             ->ofType($cleanTypes)
             ->forChannelScope($channelScopeId);
 
+        if (Schema::hasTable('ai_knowledge_variants')) {
+            $baseQuery->with('variants');
+        }
+
         // Lọc sơ bộ bằng SQL LIKE trong phạm vi domain để bảng lớn không bị cắt hụt tại limit(250).
         $candidates = (clone $baseQuery)
             ->tap(fn (Builder $q) => $this->hydrator->applyKeywordLikeFilter($q, $trimmed, $queryAscii, $tokens))
@@ -101,6 +112,16 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
                 ->get();
         }
 
+        // Hybrid Vector Search (bổ sung điểm ngữ nghĩa cosine từ câu hỏi & biến thể; tự fallback khi tắt/lỗi)
+        $vectorScoresById = $this->resolveHybridVectorScores($trimmed, $cleanDomains, $channelScopeId, $limit * 3);
+        if ($vectorScoresById !== []) {
+            $missingIds = array_values(array_diff(array_keys($vectorScoresById), $candidates->pluck('id')->map(static fn ($v): int => (int) $v)->all()));
+            if ($missingIds !== []) {
+                $extra = (clone $baseQuery)->whereIn('id', $missingIds)->get();
+                $candidates = $candidates->concat($extra);
+            }
+        }
+
         if ($candidates->isEmpty()) {
             return [];
         }
@@ -108,6 +129,10 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         $scored = [];
         foreach ($candidates as $item) {
             $score = $this->scorer->scoreItem($item, $queryLower, $queryAscii, $tokens);
+            $vecSim = (float) ($vectorScoresById[(int) $item->id] ?? 0.0);
+            if ($vecSim >= 0.55) {
+                $score += $vecSim * 18.0;
+            }
             if ($score <= 0.0) {
                 continue;
             }
@@ -352,7 +377,10 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         $item->approved_at = now();
         $item->save();
 
-        return $item->refresh();
+        $fresh = $item->refresh();
+        $this->syncItemVectorSafely($fresh);
+
+        return $fresh;
     }
 
     /**
@@ -370,6 +398,8 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         $item->approved_by = null;
         $item->approved_at = null;
         $item->save();
+
+        $this->deleteItemVectorSafely((int) $item->id);
 
         return $item->refresh();
     }
@@ -422,5 +452,82 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         }
 
         return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Tra cứu điểm tương đồng vector ngữ nghĩa theo domain (tự fallback mảng rỗng nếu tắt/lỗi).
+     *
+     * @param  list<string>  $domains
+     * @return array<int, float>
+     */
+    protected function resolveHybridVectorScores(string $query, array $domains, ?int $channelScopeId, int $topK): array
+    {
+        if ($this->vectorIndex === null || $this->vectorSync === null || ! $this->vectorSync->isEnabled()) {
+            return [];
+        }
+        if (! Schema::hasTable('ai_learning_vectors')) {
+            return [];
+        }
+
+        try {
+            $embedded = $this->vectorSync->embedText($query, 'RETRIEVAL_QUERY');
+            if ($embedded === null) {
+                return [];
+            }
+
+            $hits = $this->vectorIndex->searchTopK(
+                queryVector: $embedded['vector'],
+                entityTypes: [AiLearningVector::TYPE_KNOWLEDGE_Q, AiLearningVector::TYPE_VARIANT],
+                domains: $domains,
+                channelScopeId: $channelScopeId,
+                topK: max(5, min(30, $topK)),
+                minScore: 0.55,
+                profileKey: $embedded['profile_key'],
+            );
+
+            $scores = [];
+            $variantIds = [];
+            foreach ($hits as $hit) {
+                if ($hit['entity_type'] === AiLearningVector::TYPE_KNOWLEDGE_Q) {
+                    $id = (int) $hit['entity_id'];
+                    $scores[$id] = max($scores[$id] ?? 0.0, (float) $hit['score']);
+                } elseif ($hit['entity_type'] === AiLearningVector::TYPE_VARIANT) {
+                    $variantIds[(int) $hit['entity_id']] = (float) $hit['score'];
+                }
+            }
+
+            if ($variantIds !== [] && Schema::hasTable('ai_knowledge_variants')) {
+                $variants = AiKnowledgeVariant::query()
+                    ->whereIn('id', array_keys($variantIds))
+                    ->get(['id', 'knowledge_item_id']);
+                foreach ($variants as $v) {
+                    $kid = (int) $v->knowledge_item_id;
+                    $vScore = $variantIds[(int) $v->id] ?? 0.0;
+                    $scores[$kid] = max($scores[$kid] ?? 0.0, $vScore);
+                }
+            }
+
+            return $scores;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    protected function syncItemVectorSafely(AiAgentKnowledgeItem $item): void
+    {
+        try {
+            $this->vectorSync?->syncKnowledgeItem($item);
+        } catch (Throwable) {
+            // Không chặn thao tác lưu/duyệt khi dịch vụ vector tạm gián đoạn
+        }
+    }
+
+    protected function deleteItemVectorSafely(int $id): void
+    {
+        try {
+            $this->vectorSync?->deleteKnowledgeItemVectors($id);
+        } catch (Throwable) {
+            // Bỏ qua lỗi hạ tầng vector
+        }
     }
 }

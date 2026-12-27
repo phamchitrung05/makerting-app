@@ -3,6 +3,7 @@
 namespace Modules\CoreAi\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\Drivers\AnthropicCompatibleDriver;
 use Modules\CoreAi\Drivers\AnthropicDriver;
@@ -101,6 +102,10 @@ class CoreAiServiceProvider extends ModuleServiceProvider
             )
         );
         $this->app->alias(CoreAiGatewayContract::class, CoreAiGateway::class);
+        $this->app->singleton(
+            CoreAiEmbeddingContract::class,
+            fn ($app) => $app->make(CoreAiGateway::class),
+        );
     }
 
     /**

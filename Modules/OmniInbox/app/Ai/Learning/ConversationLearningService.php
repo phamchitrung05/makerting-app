@@ -4,6 +4,9 @@ namespace Modules\OmniInbox\Ai\Learning;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Services\Learning\EpisodeIngestionService;
+use Modules\AiAgentStudio\Services\Learning\QaCandidateAnalyzerService;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
 use Modules\OmniInbox\Enums\QaExampleSourceType;
@@ -338,12 +341,51 @@ class ConversationLearningService
 
         $response = $this->aiGateway->executeStructured($request);
         $parsed = $this->windowResolver->extractExamplesFromResponse($response->data, $response->text);
+        $parsedEpisodes = $this->windowResolver->extractEpisodesFromResponse($response->data, $response->text);
+
+        $sourceMessageIds = $messages->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all();
+        $piiContext = $conversation->contact ? [
+            'display_name' => $conversation->contact->display_name,
+            'phone'        => $conversation->contact->phone,
+            'email'        => $conversation->contact->email,
+            'address'      => $conversation->contact->address,
+        ] : [];
+
+        $useWaitingRoom = Schema::hasTable('ai_knowledge_candidates')
+            && app()->bound(QaCandidateAnalyzerService::class);
+        $candidateAnalyzer = $useWaitingRoom ? app(QaCandidateAnalyzerService::class) : null;
 
         $createdIds = [];
+        $mergedCount = 0;
         foreach (array_slice($parsed, 0, $maxExamples) as $item) {
             $question = trim((string) ($item['customer_question'] ?? ''));
             $answer = trim((string) ($item['staff_answer'] ?? ''));
             if ($question === '' || $answer === '') {
+                continue;
+            }
+
+            if ($candidateAnalyzer !== null) {
+                $ingest = $candidateAnalyzer->ingestCandidate([
+                    'knowledge_domain'       => 'chuyen_mon_tu_van',
+                    'knowledge_type'         => 'qa',
+                    'source_type'            => $sourceType,
+                    'category'               => $item['category'] ?? null,
+                    'question'               => $question,
+                    'answer'                 => $answer,
+                    'tags'                   => is_array($item['tags'] ?? null) ? $item['tags'] : [],
+                    'source_module'          => ApprovedQaRepository::SOURCE_MODULE,
+                    'source_conversation_id' => $conversation->id,
+                    'source_message_ids'     => $sourceMessageId ? [$sourceMessageId] : $sourceMessageIds,
+                    'answer_actor'           => (string) ($item['answer_actor'] ?? 'staff'),
+                    'channel_scope_id'       => $conversation->inbox_channel_id,
+                ], $piiContext);
+
+                if ($ingest['candidate'] !== null && $ingest['action'] === 'created_candidate') {
+                    $createdIds[] = (int) $ingest['candidate']->id;
+                } elseif (in_array($ingest['action'], ['merged_duplicate_evidence', 'merged_pending_candidate'], true)) {
+                    $mergedCount++;
+                }
+
                 continue;
             }
 
@@ -367,15 +409,50 @@ class ConversationLearningService
             $createdIds[] = (int) $created->id;
         }
 
+        // Pha 2: Song song nạp các mảnh tình huống (`episodes`) tách biệt khỏi Q&A
+        $episodesCount = 0;
+        if (
+            $parsedEpisodes !== []
+            && Schema::hasTable('ai_learning_episodes')
+            && app()->bound(EpisodeIngestionService::class)
+        ) {
+            /** @var EpisodeIngestionService $episodeIngester */
+            $episodeIngester = app(EpisodeIngestionService::class);
+            $wasCorrected = $sourceType === QaExampleSourceType::DraftEdit->value;
+            foreach (array_slice($parsedEpisodes, 0, 3) as $ep) {
+                $epRes = $episodeIngester->ingestEpisode([
+                    'knowledge_domain'       => 'chuyen_mon_tu_van',
+                    'channel_scope_id'       => $conversation->inbox_channel_id,
+                    'source_module'          => ApprovedQaRepository::SOURCE_MODULE,
+                    'conversation_id'        => $conversation->id,
+                    'case_key'               => $ep['case_key'] ?? null,
+                    'decision_message_id'    => $sourceMessageId ?? $maxMessageId,
+                    'source_message_ids'     => $sourceMessageId ? [$sourceMessageId] : $sourceMessageIds,
+                    'context_before'         => (string) ($ep['context_before'] ?? ''),
+                    'signals'                => is_array($ep['signals'] ?? null) ? $ep['signals'] : [],
+                    'observed_action'        => (string) ($ep['observed_action'] ?? ''),
+                    'staff_response_excerpt' => (string) ($ep['staff_response_excerpt'] ?? ''),
+                    'outcome'                => (string) ($ep['outcome'] ?? ($conversation->outcome ?: 'unknown')),
+                    'actor_type'             => 'staff',
+                    'was_staff_corrected'    => $wasCorrected,
+                ], $piiContext);
+                if ($epRes['episode'] !== null) {
+                    $episodesCount++;
+                }
+            }
+        }
+
         $this->advanceLastLearnedMessageId($conversation, $maxMessageId);
 
-        if ($createdIds !== []) {
+        if ($createdIds !== [] || $mergedCount > 0 || $episodesCount > 0) {
             ConversationUpdated::dispatch($conversation, null, 'ai_learning_updated');
         }
 
         return [
-            'status'          => $createdIds !== [] ? 'extracted' : 'no_valuable_qa',
+            'status'          => ($createdIds !== [] || $mergedCount > 0 || $episodesCount > 0) ? 'extracted' : 'no_valuable_qa',
             'created_count'   => count($createdIds),
+            'merged_count'    => $mergedCount,
+            'episodes_count'  => $episodesCount,
             'example_ids'     => $createdIds,
             'max_message_id'  => $maxMessageId,
             'provider_key'    => $response->providerKey,

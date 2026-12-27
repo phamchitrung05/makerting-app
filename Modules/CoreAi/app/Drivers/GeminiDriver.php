@@ -2,6 +2,8 @@
 
 namespace Modules\CoreAi\Drivers;
 
+use Modules\CoreAi\DTOs\AiEmbeddingRequest;
+use Modules\CoreAi\DTOs\AiEmbeddingResponse;
 use Modules\CoreAi\DTOs\AiImageRequest;
 use Modules\CoreAi\DTOs\AiImageResponse;
 use Modules\CoreAi\DTOs\AiResolvedModelDto;
@@ -52,10 +54,10 @@ class GeminiDriver extends AbstractAiDriver
         return 'gemini';
     }
 
-    /** INPUT: không. OUTPUT: structured + image. */
+    /** INPUT: không. OUTPUT: structured + image + embed. */
     protected function ops(): array
     {
-        return ['structured', 'image'];
+        return ['structured', 'image', 'embed'];
     }
 
     /** INPUT: apiKey. OUTPUT: header x-goog-api-key. */
@@ -362,5 +364,78 @@ class GeminiDriver extends AbstractAiDriver
     public function transcribe(AiResolvedModelDto $resolved, AiTranscribeRequest $request): AiTranscribeResponse
     {
         $this->unsupported('transcribe');
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tạo vector ngữ nghĩa theo lô qua Gemini `:batchEmbedContents`.
+     * INPUT: resolved + AiEmbeddingRequest. OUTPUT: AiEmbeddingResponse.
+     * =====================================================================
+     */
+    public function embed(AiResolvedModelDto $resolved, AiEmbeddingRequest $request): AiEmbeddingResponse
+    {
+        if ($request->texts === []) {
+            throw AiGatewayException::invalidRequest('Danh sách văn bản cần tạo embedding không được rỗng.');
+        }
+
+        return $this->withKeyRotation($resolved, function (AiResolvedModelDto $r) use ($request) {
+            $start = microtime(true);
+            $bareModel = $this->bareModelId($r->model->remote_model_id);
+            $modelRef = "models/{$bareModel}";
+
+            $requestsPayload = [];
+            foreach (array_values($request->texts) as $text) {
+                $item = [
+                    'model'   => $modelRef,
+                    'content' => ['parts' => [['text' => (string) $text]]],
+                ];
+                if ($request->taskType !== null && $request->taskType !== '') {
+                    $item['taskType'] = $request->taskType;
+                }
+                if ($request->dimensions !== null && $request->dimensions > 0) {
+                    $item['outputDimensionality'] = $request->dimensions;
+                }
+                $requestsPayload[] = $item;
+            }
+
+            $res = $this->client()->request(
+                $r->provider,
+                'POST',
+                $this->url($r->provider, "v1beta/{$modelRef}:batchEmbedContents"),
+                $this->headers($r->apiKey),
+                ['requests' => $requestsPayload],
+                ['timeout' => max(15, (int) ($request->options['timeout'] ?? 30))]
+            );
+
+            $data = json_decode($res->body, true);
+            $rawList = is_array($data['embeddings'] ?? null) ? $data['embeddings'] : [];
+            if (count($rawList) !== count($request->texts)) {
+                throw AiGatewayException::providerError(
+                    'Gemini batchEmbedContents trả thiếu số lượng vector.',
+                    ['expected' => count($request->texts), 'actual' => count($rawList)]
+                );
+            }
+
+            $vectors = [];
+            $dims = 0;
+            foreach ($rawList as $entry) {
+                $vals = is_array($entry['values'] ?? null) ? $entry['values'] : [];
+                $norm = AiEmbeddingResponse::l2Normalize($vals);
+                $dims = $dims > 0 ? $dims : count($norm);
+                $vectors[] = $norm;
+            }
+
+            $ms = (int) round((microtime(true) - $start) * 1000);
+            $estTokens = (int) ceil(array_sum(array_map(static fn (string $t): int => mb_strlen($t, 'UTF-8'), $request->texts)) / 4);
+
+            return new AiEmbeddingResponse(
+                vectors: $vectors,
+                dimensions: $dims,
+                usage: new \Modules\CoreAi\DTOs\AiUsageDto(inputUnits: $estTokens, outputUnits: 0, capability: 'embedding'),
+                providerKey: $r->provider->key,
+                modelId: $r->model->remote_model_id,
+                latencyMs: $ms,
+            );
+        });
     }
 }

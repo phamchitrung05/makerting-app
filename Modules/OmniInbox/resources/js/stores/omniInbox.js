@@ -57,7 +57,13 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   }
 
   function emptyConversationQaExamples() {
-    return { items: [], counts: { all: 0, pending: 0, approved: 0 }, last_learned_message_id: null }
+    return {
+      items: [],
+      candidates: [],
+      episodes: [],
+      counts: { all: 0, pending: 0, approved: 0, candidates: 0, episodes: 0 },
+      last_learned_message_id: null,
+    }
   }
 
   const conversationsLoading = ref(false)
@@ -91,6 +97,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
   const conversationQaLoading = ref(false)
   const conversationQaDistilling = ref(false)
   const qaExampleBusyId = ref(null)
+  const qaCandidateBusyId = ref(null)
 
   function resetConversationMedia() {
     mediaRequestSeq++
@@ -1228,14 +1235,18 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
-  function recomputeQaCounts(items) {
+  function recomputeQaCounts(items, candidates = null, episodes = null) {
     const list = Array.isArray(items) ? items : []
+    const cands = Array.isArray(candidates) ? candidates : (conversationQaExamples.value.candidates || [])
+    const eps = Array.isArray(episodes) ? episodes : (conversationQaExamples.value.episodes || [])
     const approved = list.filter(i => Boolean(i.is_approved)).length
 
     return {
-      all: list.length,
+      all: list.length + cands.length,
       approved,
-      pending: list.length - approved,
+      pending: (list.length - approved) + cands.length,
+      candidates: cands.length,
+      episodes: eps.length,
     }
   }
 
@@ -1263,10 +1274,14 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
       const res = await omniInboxApi.listConversationQaExamples(targetId, { signal: opts.signal })
       if (reqSeq === qaRequestSeq && activeQaConversationId.value === targetId) {
         const items = Array.isArray(res?.items) ? res.items : []
+        const candidates = Array.isArray(res?.candidates) ? res.candidates : []
+        const episodes = Array.isArray(res?.episodes) ? res.episodes : []
 
         conversationQaExamples.value = {
           items,
-          counts: res?.counts || recomputeQaCounts(items),
+          candidates,
+          episodes,
+          counts: res?.counts || recomputeQaCounts(items, candidates, episodes),
           last_learned_message_id: res?.last_learned_message_id ?? null,
         }
       }
@@ -1334,6 +1349,21 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  async function reviewQaCandidate(candidateId, payload) {
+    const targetCandidateId = Number(candidateId)
+    qaCandidateBusyId.value = targetCandidateId
+    try {
+      const res = await omniInboxApi.reviewQaCandidate(targetCandidateId, payload)
+      if (activeQaConversationId.value)
+        await fetchConversationQaExamples(activeQaConversationId.value, { silent: true })
+
+      return res
+    } finally {
+      if (qaCandidateBusyId.value === targetCandidateId)
+        qaCandidateBusyId.value = null
+    }
+  }
+
   async function approveQaExample(id) {
     qaExampleBusyId.value = Number(id)
     try {
@@ -1348,6 +1378,21 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     }
   }
 
+  async function reviewQaCandidate(candidateId, payload) {
+    const targetCandidateId = Number(candidateId)
+    qaCandidateBusyId.value = targetCandidateId
+    try {
+      const res = await omniInboxApi.reviewQaCandidate(targetCandidateId, payload)
+      if (activeQaConversationId.value)
+        await fetchConversationQaExamples(activeQaConversationId.value, { silent: true })
+
+      return res
+    } finally {
+      if (qaCandidateBusyId.value === targetCandidateId)
+        qaCandidateBusyId.value = null
+    }
+  }
+
   async function unapproveQaExample(id) {
     qaExampleBusyId.value = Number(id)
     try {
@@ -1359,6 +1404,21 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     } finally {
       if (qaExampleBusyId.value === Number(id))
         qaExampleBusyId.value = null
+    }
+  }
+
+  async function reviewQaCandidate(candidateId, payload) {
+    const targetCandidateId = Number(candidateId)
+    qaCandidateBusyId.value = targetCandidateId
+    try {
+      const res = await omniInboxApi.reviewQaCandidate(targetCandidateId, payload)
+      if (activeQaConversationId.value)
+        await fetchConversationQaExamples(activeQaConversationId.value, { silent: true })
+
+      return res
+    } finally {
+      if (qaCandidateBusyId.value === targetCandidateId)
+        qaCandidateBusyId.value = null
     }
   }
 
@@ -1377,6 +1437,21 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     } finally {
       if (qaExampleBusyId.value === Number(id))
         qaExampleBusyId.value = null
+    }
+  }
+
+  async function reviewQaCandidate(candidateId, payload) {
+    const targetCandidateId = Number(candidateId)
+    qaCandidateBusyId.value = targetCandidateId
+    try {
+      const res = await omniInboxApi.reviewQaCandidate(targetCandidateId, payload)
+      if (activeQaConversationId.value)
+        await fetchConversationQaExamples(activeQaConversationId.value, { silent: true })
+
+      return res
+    } finally {
+      if (qaCandidateBusyId.value === targetCandidateId)
+        qaCandidateBusyId.value = null
     }
   }
 
@@ -1412,6 +1487,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     conversationQaLoading,
     conversationQaDistilling,
     qaExampleBusyId,
+    qaCandidateBusyId,
     fetchOptions,
     fetchChannels,
     setSelectedChannelId,
@@ -1461,6 +1537,7 @@ export const useOmniInboxStore = defineStore('omniInbox', () => {
     approveQaExample,
     unapproveQaExample,
     deleteQaExample,
+    reviewQaCandidate,
     attachConversationMedia,
     saveInboundConversationMedia,
     applyRealtimeEvent,

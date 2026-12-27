@@ -1142,6 +1142,29 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   }
 
+  async function reviewConversationQaCandidate({ candidate, action, payload = {} }) {
+    if (!candidate?.id || !action)
+      return
+
+    try {
+      await store.reviewQaCandidate(candidate.id, {
+        action,
+        ...payload,
+      })
+
+      const msgMap = {
+        approve_new: 'Đã duyệt Q&A mới vào Kho Tri thức chung.',
+        merge_variant: 'Đã gộp làm biến thể câu hỏi vào Q&A chuẩn (không trùng dòng).',
+        replace_existing: 'Đã cập nhật Q&A chuẩn bằng nội dung mới.',
+        update_existing: 'Đã cập nhật Q&A chuẩn.',
+        reject: 'Đã từ chối ứng viên Q&A khỏi phòng chờ.',
+      }
+      snackbar.success(msgMap[action] || 'Đã xử lý ứng viên Q&A.')
+    } catch (err) {
+      snackbar.error(firstErrorMessage(err) || 'Không xử lý được ứng viên Q&A.')
+    }
+  }
+
   watch(
     () => route.query.conversation_id,
     async newId => {
@@ -1282,5 +1305,6 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     approveConversationQaExample,
     unapproveConversationQaExample,
     deleteConversationQaExample,
+    reviewConversationQaCandidate,
   }
 }

@@ -3,6 +3,9 @@
 namespace Modules\OmniInbox\Ai\Memory;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
+use Modules\AiAgentStudio\Contracts\ScenarioMatcherContract;
+use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
 use Modules\OmniInbox\DTOs\AgentRuleContextDto;
 use Modules\OmniInbox\Enums\MessageDirection;
@@ -76,6 +79,7 @@ class AgentMemoryAssembler
         ?WritingProfileSnapshotDto $writingSnapshot = null,
         bool $forceDraftOnly = false,
         ?string $bossDirective = null,
+        int|string|null $agentCodeOrId = null,
     ): string {
         $sections = $this->assembleContextSections(
             channel: $channel,
@@ -88,6 +92,7 @@ class AgentMemoryAssembler
             writingSnapshot: $writingSnapshot,
             forceDraftOnly: $forceDraftOnly,
             bossDirective: $bossDirective,
+            agentCodeOrId: $agentCodeOrId,
         );
         $sections[] = $this->buildTaskRequirementSection($analysisOnly, $forceDraftOnly, $bossDirective);
 
@@ -145,6 +150,7 @@ class AgentMemoryAssembler
         ?WritingProfileSnapshotDto $writingSnapshot,
         bool $forceDraftOnly,
         ?string $bossDirective,
+        int|string|null $agentCodeOrId = null,
     ): array {
         $sections = [
             $this->customerProfileMemory->formatSection($channel, $conversation),
@@ -165,9 +171,65 @@ class AgentMemoryAssembler
 
         $sections[] = $this->buildVisualStyleSection($visualStyle, $autoImageAllowed);
         $sections[] = $this->insightMemory->formatChecklistSection($conversation);
+
+        if (! $analysisOnly) {
+            $scenarioSection = $this->buildScenarioGuidanceSection($agentCodeOrId, $conversation, $windowBundle);
+            if ($scenarioSection !== null) {
+                $sections[] = $scenarioSection;
+            }
+        }
+
         $sections[] = $this->windowMemory->formatSection($conversation, $windowBundle, includeMessageIds: $includeMessageIds);
 
         return $sections;
+    }
+
+    /**
+     * CHỨC NĂNG: Kẹp tối đa 1–2 Thẻ Kinh nghiệm Tình huống (Pha 2) nếu Agent đang bật `scenarios_enabled`.
+     *
+     * @param  array{seen: Collection<int, InboxMessage>, unseen: Collection<int, InboxMessage>, all: Collection<int, InboxMessage>, meta: array<string, mixed>}  $windowBundle
+     */
+    protected function buildScenarioGuidanceSection(
+        int|string|null $agentCodeOrId,
+        InboxConversation $conversation,
+        array $windowBundle,
+    ): ?string {
+        if ($agentCodeOrId === null || ! app()->bound(ScenarioMatcherContract::class) || ! Schema::hasTable('ai_scenarios')) {
+            return null;
+        }
+
+        try {
+            $agentId = is_numeric($agentCodeOrId)
+                ? (int) $agentCodeOrId
+                : (int) (AiAgent::query()->where('code', (string) $agentCodeOrId)->value('id') ?? 0);
+
+            if ($agentId <= 0) {
+                return null;
+            }
+
+            $recentTexts = [];
+            $summary = trim((string) ($conversation->rolling_summary_text ?? ''));
+            if ($summary !== '') {
+                $recentTexts[] = mb_substr($summary, 0, 500, 'UTF-8');
+            }
+            foreach ($windowBundle['all']->take(-6) as $msg) {
+                if ($msg instanceof InboxMessage && trim((string) $msg->content) !== '') {
+                    $recentTexts[] = trim((string) $msg->content);
+                }
+            }
+            $contextText = trim(implode("\n", $recentTexts));
+            if ($contextText === '') {
+                return null;
+            }
+
+            /** @var ScenarioMatcherContract $matcher */
+            $matcher = app(ScenarioMatcherContract::class);
+            $matched = $matcher->matchForAgent($agentId, $contextText, ['chuyen_mon_tu_van', 'chung_toan_shop'], 2);
+
+            return $matcher->formatPromptSection($matched);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

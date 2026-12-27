@@ -3,6 +3,8 @@
 namespace Modules\CoreAi\Drivers;
 
 use Modules\CoreAi\Contracts\AiProviderDriverContract;
+use Modules\CoreAi\DTOs\AiEmbeddingRequest;
+use Modules\CoreAi\DTOs\AiEmbeddingResponse;
 use Modules\CoreAi\DTOs\AiResolvedModelDto;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\CoreAi\Models\AiProvider;
@@ -471,6 +473,15 @@ abstract class AbstractAiDriver implements AiProviderDriverContract
         }
 
         return null;
+    }
+
+    /**
+     * Mặc định driver chưa hỗ trợ embedding sẽ ném unsupported() —
+     * các driver hỗ trợ (Gemini, OpenAI, OpenAI-compatible) override hàm này.
+     */
+    public function embed(AiResolvedModelDto $resolved, AiEmbeddingRequest $request): AiEmbeddingResponse
+    {
+        $this->unsupported('embed');
     }
 
     /**

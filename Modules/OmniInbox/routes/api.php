@@ -125,6 +125,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/omni-inbox')->name('omni-i
         ->name('qa-examples.unapprove');
     Route::delete('qa-examples/{qaExample}', [QaExampleController::class, 'destroy'])
         ->name('qa-examples.destroy');
+    Route::post('qa-candidates/{candidate}/review', [QaExampleController::class, 'reviewCandidate'])
+        ->name('qa-candidates.review');
     Route::post('conversations/{conversation}/media/attach', [ConversationMediaController::class, 'attachMedia'])
         ->name('conversations.media.attach');
     Route::post('conversations/{conversation}/media/save-inbound', [ConversationMediaController::class, 'saveInboundMedia'])
