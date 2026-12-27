@@ -77,27 +77,42 @@ class GeminiDriver extends AbstractAiDriver
     {
         $start = microtime(true);
         try {
-            $res = $this->client()->request(
-                $resolved->provider,
-                'GET',
-                $this->url($resolved->provider, 'v1beta/models'),
-                $this->headers($resolved->apiKey),
-                null,
-                ['timeout' => 15]
-            );
-            $data = json_decode($res->body, true);
-            $count = is_array($data['models'] ?? null) ? count($data['models']) : null;
+            $allModels = [];
+            $pageToken = null;
+            for ($page = 0; $page < 5; $page++) {
+                $path = 'v1beta/models?pageSize=200' . ($pageToken !== null ? '&pageToken=' . urlencode($pageToken) : '');
+                $res = $this->client()->request(
+                    $resolved->provider,
+                    'GET',
+                    $this->url($resolved->provider, $path),
+                    $this->headers($resolved->apiKey),
+                    null,
+                    ['timeout' => 15]
+                );
+                $data = json_decode($res->body, true);
+                $batch = is_array($data['models'] ?? null) ? $data['models'] : [];
+                $allModels = array_merge($allModels, $batch);
+                $next = isset($data['nextPageToken']) && is_string($data['nextPageToken']) && $data['nextPageToken'] !== ''
+                    ? $data['nextPageToken']
+                    : null;
+                if ($next === null) {
+                    break;
+                }
+                $pageToken = $next;
+            }
+            $count = count($allModels);
             $ms = (int) round((microtime(true) - $start) * 1000);
 
             return [
                 'ok' => true,
                 'latency_ms' => $ms,
-                'message' => 'Kết nối thành công' . ($count !== null ? " — {$count} models" : ''),
+                'message' => 'Kết nối thành công' . ($count > 0 ? " — {$count} models" : ''),
                 // Gemini trả name dạng 'models/<id>' — strip tiền tố để
                 // remote_model_id sạch, tránh 'models/models/<id>' khi ghép URL.
-                'models' => is_array($data['models'] ?? null)
-                    ? array_map(static fn ($m) => preg_replace('#^models/#', '', (string) ($m['name'] ?? '')), $data['models'])
-                    : [],
+                'models' => array_values(array_unique(array_filter(array_map(
+                    static fn ($m) => preg_replace('#^models/#', '', (string) ($m['name'] ?? '')),
+                    $allModels
+                )))),
             ];
         } catch (AiGatewayException $e) {
             $ms = (int) round((microtime(true) - $start) * 1000);

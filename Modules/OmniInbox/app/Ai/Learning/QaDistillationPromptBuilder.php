@@ -100,11 +100,18 @@ class QaDistillationPromptBuilder
                             'staff_response_excerpt' => ['type' => 'string', 'description' => 'Trích đoạn cách diễn đạt khéo của nhân viên (ẩn danh PII, không chứa giá tiền riêng).'],
                             'outcome'                => ['type' => 'string', 'description' => 'Kết quả quan sát được nếu rõ: won | lost | pending | resolved | unknown.'],
                         ],
-                        'required'             => ['context_before', 'signals', 'observed_action'],
+                        'required'             => [
+                            'case_key',
+                            'context_before',
+                            'signals',
+                            'observed_action',
+                            'staff_response_excerpt',
+                            'outcome',
+                        ],
                     ],
                 ],
             ],
-            'required'             => ['has_valuable_qa', 'examples'],
+            'required'             => ['has_valuable_qa', 'examples', 'episodes'],
         ];
     }
 
@@ -134,7 +141,7 @@ NGUYÊN TẮC BẮT BUỘC:
    - Ngoài `examples` (Q&A kiến thức), nếu hội thoại có tình huống ứng xử đáng học (VD: khách mới chưa có logo, khách gửi ảnh mờ, khách do dự xin suy nghĩ, khách chê đắt, nhân viên vừa sửa câu AI), hãy điền thêm mảng `episodes`.
    - `context_before` CHỈ mô tả bối cảnh TRƯỚC lúc shop trả lời (tuyệt đối không tiết lộ cách shop trả lời hay kết quả chốt đơn).
    - `observed_action` & `staff_response_excerpt` KHÔNG chứa số tiền giá cụ thể hay PII.
-5. TRẢ VỀ ĐÚNG CẤU TRÚC JSON THUẦN (không bọc trong markdown ```json```, không thêm văn bản giải thích ngoài JSON). Mỗi phần tử trong `examples` BẮT BUỘC có đủ cả 4 trường `category`, `customer_question`, `staff_answer`, `tags`:
+5. TRẢ VỀ ĐÚNG CẤU TRÚC JSON THUẦN (không bọc trong markdown ```json```, không thêm văn bản giải thích ngoài JSON). Luôn trả đủ 3 khóa gốc `has_valuable_qa`, `examples`, `episodes` (nếu không có thì để mảng rỗng `[]`):
 {
   "has_valuable_qa": true,
   "examples": [
@@ -144,7 +151,8 @@ NGUYÊN TẮC BẮT BUỘC:
       "staff_answer": "Câu trả lời / cách xử lý chuẩn của Chủ shop hoặc Nhân viên (không chứa PII)",
       "tags": ["tu khoa 1", "tu khoa 2", "tu khoa 3"]
     }
-  ]
+  ],
+  "episodes": []
 }
 (Các giá trị `category` gợi ý: `bao_gia`, `chat_lieu`, `quy_cach`, `thiet_ke`, `giao_hang`, `xu_ly_tu_choi`, `chinh_sach`; `tags` gồm 3–6 từ khóa tiếng Việt ngắn.)
 PROMPT;
