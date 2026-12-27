@@ -3,26 +3,30 @@
   CHỨC NĂNG FILE: Tab "Phòng chờ duyệt Q&A & Rà soát kho cũ"
   (`AiKnowledgeCandidatesTab.vue`) nhúng trong `AiKnowledgeList.vue`.
   =====================================================================
-  - Hiển thị các ứng viên Q&A mới rút từ Zalo đã qua Python chuẩn hóa &
-    phân loại 6 quan hệ + gắn cờ `DYNAMIC_PRICE_RISK` (giá động/deal riêng).
-  - So sánh 2 cột (Câu mới vs Q&A chuẩn đang có trong kho), duyệt 1 chạm:
-    Duyệt tạo mới | Gom biến thể | Bổ sung | Thay bản cũ | Giữ bản cũ | Từ chối.
+  - Trình bày đồng bộ dạng bảng `VDataTableServer` giống Tab Kho Tri thức
+    chuẩn (4 thẻ KPI tổng quan + thanh bộ lọc + bảng dữ liệu phân trang).
+  - Hỗ trợ duyệt nhanh / từ chối 1 chạm ngay trên dòng, hoặc mở dialog
+    `AiKnowledgeCandidateReviewDialog` để đối chiếu 2 cột & chỉnh nội dung.
   - Công cụ Quét rà soát kho cũ (chỉ đọc) & gỡ duyệt hàng loạt Q&A giá cũ.
   =====================================================================
 -->
 <script setup>
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
+import { getKnowledgeDomainMeta } from '../../data/aiKnowledgeStaticData'
 import {
   auditLegacyKnowledge,
   bulkUnapproveLegacyKnowledge,
   listKnowledgeCandidates,
   reviewKnowledgeCandidate,
 } from '../../services/aiKnowledgeCandidateApi'
+import { useAiKnowledgeStore } from '../../stores/aiKnowledge'
+import AiKnowledgeCandidateReviewDialog from '../dialogs/AiKnowledgeCandidateReviewDialog.vue'
 
 const emit = defineEmits(['published', 'summaryUpdated'])
 
+const store = useAiKnowledgeStore()
 const snackbar = useSnackbar()
 
 const loading = shallowRef(false)
@@ -31,6 +35,7 @@ const busyId = shallowRef(null)
 const bulkBusy = shallowRef(false)
 
 const items = ref([])
+const totalItems = shallowRef(0)
 const summary = ref({
   pending_total: 0,
   price_risk: 0,
@@ -40,62 +45,114 @@ const summary = ref({
   new: 0,
   related: 0,
 })
-const pagination = ref({ current_page: 1, last_page: 1, per_page: 15, total: 0 })
 
-const statusFilter = shallowRef('pending')
-const relationFilter = shallowRef('')
-const onlyPriceRisk = shallowRef(false)
 const searchQuery = shallowRef('')
+const domainFilter = shallowRef('')
+const relationFilter = shallowRef('')
+const statusFilter = shallowRef('pending')
+const onlyPriceRisk = shallowRef(false)
 
+const tableOptions = ref({
+  page: 1,
+  itemsPerPage: 15,
+})
+
+const reviewDialogOpen = shallowRef(false)
+const activeCandidate = ref(null)
 const legacyReport = ref(null)
-const edits = ref({})
 
-const statusOptions = [
-  { title: 'Đang chờ duyệt', value: 'pending' },
-  { title: 'Đã duyệt vào kho', value: 'approved' },
-  { title: 'Đã gộp / Cập nhật', value: 'merged' },
-  { title: 'Đã từ chối', value: 'rejected' },
-  { title: 'Tất cả', value: 'all' },
+let searchTimer = null
+
+const headers = [
+  { title: 'Câu hỏi & Câu trả lời đề xuất', key: 'question', sortable: false },
+  { title: 'Nhóm Domain', key: 'knowledge_domain', sortable: false, width: '185px' },
+  { title: 'Phân loại & Khớp', key: 'relation_type', sortable: false, width: '175px' },
+  { title: 'Nguồn', key: 'source_conversation_id', sortable: false, width: '150px' },
+  { title: 'Trạng thái', key: 'status', sortable: false, width: '135px' },
+  { title: 'Thao tác', key: 'actions', sortable: false, align: 'end', width: '140px' },
 ]
 
-const relationChips = computed(() => [
-  { value: '', label: `Tất cả (${summary.value.pending_total})`, color: 'secondary' },
-  { value: 'conflict', label: `Mâu thuẫn (${summary.value.conflict})`, color: 'error' },
-  { value: 'paraphrase', label: `Biến thể (${summary.value.paraphrase})`, color: 'info' },
-  { value: 'complementary', label: `Bổ sung (${summary.value.complementary})`, color: 'success' },
-  { value: 'new', label: `Mới (${summary.value.new})`, color: 'primary' },
-  { value: 'related', label: `Liên quan (${summary.value.related})`, color: 'warning' },
+const statusOptions = [
+  { label: 'Đang chờ duyệt', value: 'pending' },
+  { label: 'Đã duyệt vào kho', value: 'approved' },
+  { label: 'Đã gộp / Cập nhật', value: 'merged' },
+  { label: 'Đã từ chối', value: 'rejected' },
+  { label: 'Tất cả trạng thái', value: 'all' },
+]
+
+const relationOptions = computed(() => [
+  { label: `Tất cả quan hệ (${summary.value.pending_total})`, value: '' },
+  { label: `Mâu thuẫn (${summary.value.conflict})`, value: 'conflict' },
+  { label: `Biến thể (${summary.value.paraphrase})`, value: 'paraphrase' },
+  { label: `Bổ sung (${summary.value.complementary})`, value: 'complementary' },
+  { label: `Mới (${summary.value.new})`, value: 'new' },
+  { label: `Liên quan (${summary.value.related})`, value: 'related' },
 ])
 
-function getDraft(cand) {
-  if (!edits.value[cand.id]) {
-    edits.value[cand.id] = {
-      question: cand.question,
-      answer: cand.answer,
+const domainFilterOptions = computed(() => [
+  { value: '', label: 'Tất cả nhóm Domain' },
+  ...store.domains,
+])
+
+const hasFilters = computed(() =>
+  Boolean(
+    searchQuery.value.trim()
+    || domainFilter.value
+    || relationFilter.value
+    || statusFilter.value !== 'pending'
+    || onlyPriceRisk.value,
+  ),
+)
+
+function statusMeta(status) {
+  switch (status) {
+    case 'approved':
+      return { color: 'success', icon: 'tabler-circle-check', label: 'Đã duyệt' }
+    case 'merged':
+      return { color: 'info', icon: 'tabler-git-merge', label: 'Đã gộp' }
+    case 'rejected':
+      return { color: 'secondary', icon: 'tabler-circle-x', label: 'Từ chối' }
+    default:
+      return { color: 'warning', icon: 'tabler-clock', label: 'Chờ duyệt' }
+  }
+}
+
+function canQuickApprove(cand) {
+  return cand?.status === 'pending'
+    && !cand.dynamic_price_risk
+    && cand.relation_type !== 'conflict'
+    && !cand.matched_knowledge
+}
+
+async function loadCandidates(optionsOverride = null) {
+  if (optionsOverride) {
+    tableOptions.value = {
+      ...tableOptions.value,
+      page: optionsOverride.page ?? tableOptions.value.page,
+      itemsPerPage: optionsOverride.itemsPerPage ?? tableOptions.value.itemsPerPage,
     }
   }
 
-  return edits.value[cand.id]
-}
-
-async function loadCandidates(page = 1) {
   loading.value = true
   try {
+    /* eslint-disable camelcase -- query params backend AiKnowledgeCandidateController */
     const res = await listKnowledgeCandidates({
-      page,
-      per_page: pagination.value.per_page,
+      page: tableOptions.value.page,
+      per_page: tableOptions.value.itemsPerPage,
       status: statusFilter.value,
+      knowledge_domain: domainFilter.value || undefined,
       relation_type: relationFilter.value || undefined,
       only_price_risk: onlyPriceRisk.value ? 1 : undefined,
       search: searchQuery.value.trim() || undefined,
     })
+    /* eslint-enable camelcase */
+
     items.value = Array.isArray(res?.items) ? res.items : []
+    totalItems.value = Number(res?.pagination?.total ?? items.value.length)
     if (res?.summary) {
       summary.value = res.summary
       emit('summaryUpdated', res.summary)
     }
-    if (res?.pagination)
-      pagination.value = res.pagination
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
   } finally {
@@ -103,19 +160,55 @@ async function loadCandidates(page = 1) {
   }
 }
 
-async function handleReview(cand, action) {
-  busyId.value = cand.id
+function reloadFromFirstPage() {
+  tableOptions.value.page = 1
+  loadCandidates()
+}
+
+function resetFilters() {
+  const dirty = hasFilters.value
+  searchQuery.value = ''
+  domainFilter.value = ''
+  relationFilter.value = ''
+  statusFilter.value = 'pending'
+  onlyPriceRisk.value = false
+  if (!dirty)
+    reloadFromFirstPage()
+}
+
+function togglePriceRiskCard() {
+  onlyPriceRisk.value = !onlyPriceRisk.value
+  if (onlyPriceRisk.value)
+    statusFilter.value = 'pending'
+}
+
+function toggleConflictCard() {
+  relationFilter.value = relationFilter.value === 'conflict' ? '' : 'conflict'
+  if (relationFilter.value === 'conflict')
+    statusFilter.value = 'pending'
+}
+
+function openReviewDialog(cand) {
+  activeCandidate.value = cand
+  reviewDialogOpen.value = true
+}
+
+async function submitReview({ candidate, action, question, answer }) {
+  busyId.value = candidate.id
   try {
-    const draft = getDraft(cand)
-    await reviewKnowledgeCandidate(cand.id, {
+    /* eslint-disable camelcase -- payload backend ReviewKnowledgeCandidateRequest */
+    await reviewKnowledgeCandidate(candidate.id, {
       action,
-      question: draft.question,
-      answer: draft.answer,
-      target_knowledge_id: cand.matched_knowledge_id || undefined,
+      question: question ?? candidate.question,
+      answer: answer ?? candidate.answer,
+      target_knowledge_id: candidate.matched_knowledge_id || undefined,
     })
+    /* eslint-enable camelcase */
+
     snackbar.success(action === 'reject' ? 'Đã từ chối ứng viên Q&A.' : 'Đã xử lý & đồng bộ vào Kho Tri thức chuẩn.')
-    delete edits.value[cand.id]
-    await loadCandidates(pagination.value.current_page)
+    if (activeCandidate.value?.id === candidate.id)
+      reviewDialogOpen.value = false
+    await loadCandidates()
     if (action !== 'reject')
       emit('published')
   } catch (e) {
@@ -123,6 +216,29 @@ async function handleReview(cand, action) {
   } finally {
     busyId.value = null
   }
+}
+
+function handleQuickApprove(cand) {
+  if (!canQuickApprove(cand)) {
+    openReviewDialog(cand)
+    return
+  }
+
+  submitReview({
+    candidate: cand,
+    action: 'approve_new',
+    question: cand.question,
+    answer: cand.answer,
+  })
+}
+
+function handleQuickReject(cand) {
+  submitReview({
+    candidate: cand,
+    action: 'reject',
+    question: cand.question,
+    answer: cand.answer,
+  })
 }
 
 async function handleRunLegacyAudit() {
@@ -178,106 +294,157 @@ async function handleUnapproveSingleLegacy(id) {
   }
 }
 
-onMounted(() => {
-  loadCandidates(1)
+watch(searchQuery, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(reloadFromFirstPage, 300)
 })
 
-defineExpose({ reload: () => loadCandidates(1) })
+watch([domainFilter, relationFilter, statusFilter, onlyPriceRisk], reloadFromFirstPage)
+
+onMounted(() => {
+  if (!store.domains.length)
+    store.fetchOptions()
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+})
+
+defineExpose({ reload: reloadFromFirstPage })
 </script>
 
 <template>
-  <div class="d-flex flex-column gap-5">
-    <!-- Thanh lọc nhanh & nút Quét kho cũ -->
-    <VCard>
-      <VCardText class="d-flex flex-column gap-4">
-        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
-          <div class="d-flex flex-wrap align-center gap-2">
-            <VChip
-              v-for="chip in relationChips"
-              :key="chip.value"
-              :color="relationFilter === chip.value ? chip.color : 'default'"
-              :variant="relationFilter === chip.value ? 'flat' : 'tonal'"
-              size="small"
-              class="cursor-pointer"
-              @click="relationFilter = chip.value; loadCandidates(1)"
-            >
-              {{ chip.label }}
-            </VChip>
-
-            <VChip
-              :color="onlyPriceRisk ? 'error' : 'warning'"
-              :variant="onlyPriceRisk ? 'flat' : 'tonal'"
-              size="small"
-              prepend-icon="tabler-coin-off"
-              class="cursor-pointer"
-              @click="onlyPriceRisk = !onlyPriceRisk; loadCandidates(1)"
-            >
-              Rủi ro giá động ({{ summary.price_risk }})
-            </VChip>
-          </div>
-
-          <VBtn
-            color="warning"
-            variant="tonal"
-            prepend-icon="tabler-radar-2"
-            :loading="auditing"
-            @click="handleRunLegacyAudit"
-          >
-            Quét trùng &amp; giá cũ kho hiện có
-          </VBtn>
-        </div>
-
-        <VRow dense>
-          <VCol
-            cols="12"
-            md="6"
-          >
-            <AppTextField
-              v-model="searchQuery"
-              placeholder="Tìm trong câu hỏi hoặc câu trả lời chờ duyệt..."
-              prepend-inner-icon="tabler-search"
-              hide-details
-              @keydown.enter="loadCandidates(1)"
-            />
-          </VCol>
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <AppSelect
-              v-model="statusFilter"
-              :items="statusOptions"
-              hide-details
-              @update:model-value="loadCandidates(1)"
-            />
-          </VCol>
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-            class="d-flex align-center gap-2"
-          >
-            <VBtn
-              block
+  <div>
+    <!-- 4 thẻ KPI tổng quan đồng bộ với Tab Kho Tri thức chuẩn -->
+    <VRow class="mb-5">
+      <VCol
+        cols="12"
+        sm="6"
+        md="3"
+      >
+        <VCard
+          class="cursor-pointer"
+          @click="resetFilters"
+        >
+          <VCardText class="d-flex align-center justify-space-between">
+            <div>
+              <div class="text-caption text-medium-emphasis">
+                Đang chờ duyệt
+              </div>
+              <div class="text-h4 font-weight-semibold text-warning mt-1">
+                {{ summary.pending_total ?? 0 }}
+              </div>
+            </div>
+            <VAvatar
+              color="warning"
               variant="tonal"
-              color="primary"
-              prepend-icon="tabler-refresh"
-              :loading="loading"
-              @click="loadCandidates(1)"
+              rounded
+              size="44"
             >
-              Tải lại
-            </VBtn>
-          </VCol>
-        </VRow>
-      </VCardText>
-    </VCard>
+              <VIcon icon="tabler-inbox" />
+            </VAvatar>
+          </VCardText>
+        </VCard>
+      </VCol>
 
-    <!-- Báo cáo quét rà soát kho cũ (chỉ đọc) -->
+      <VCol
+        cols="12"
+        sm="6"
+        md="3"
+      >
+        <VCard
+          class="cursor-pointer"
+          :variant="onlyPriceRisk ? 'outlined' : 'elevated'"
+          :color="onlyPriceRisk ? 'error' : undefined"
+          @click="togglePriceRiskCard"
+        >
+          <VCardText class="d-flex align-center justify-space-between">
+            <div>
+              <div class="text-caption text-medium-emphasis">
+                Rủi ro giá động
+              </div>
+              <div class="text-h4 font-weight-semibold text-error mt-1">
+                {{ summary.price_risk ?? 0 }}
+              </div>
+            </div>
+            <VAvatar
+              color="error"
+              variant="tonal"
+              rounded
+              size="44"
+            >
+              <VIcon icon="tabler-coin-off" />
+            </VAvatar>
+          </VCardText>
+        </VCard>
+      </VCol>
+
+      <VCol
+        cols="12"
+        sm="6"
+        md="3"
+      >
+        <VCard
+          class="cursor-pointer"
+          :variant="relationFilter === 'conflict' ? 'outlined' : 'elevated'"
+          :color="relationFilter === 'conflict' ? 'error' : undefined"
+          @click="toggleConflictCard"
+        >
+          <VCardText class="d-flex align-center justify-space-between">
+            <div>
+              <div class="text-caption text-medium-emphasis">
+                Mâu thuẫn (Conflict)
+              </div>
+              <div class="text-h4 font-weight-semibold text-error mt-1">
+                {{ summary.conflict ?? 0 }}
+              </div>
+            </div>
+            <VAvatar
+              color="error"
+              variant="tonal"
+              rounded
+              size="44"
+            >
+              <VIcon icon="tabler-alert-triangle" />
+            </VAvatar>
+          </VCardText>
+        </VCard>
+      </VCol>
+
+      <VCol
+        cols="12"
+        sm="6"
+        md="3"
+      >
+        <VCard>
+          <VCardText class="d-flex align-center justify-space-between">
+            <div>
+              <div class="text-caption text-medium-emphasis">
+                Mới / Liên quan / Bổ sung
+              </div>
+              <div class="text-h6 font-weight-semibold mt-1">
+                {{ summary.new ?? 0 }} / {{ summary.related ?? 0 }} / {{ (summary.complementary ?? 0) + (summary.paraphrase ?? 0) }}
+              </div>
+            </div>
+            <VAvatar
+              color="info"
+              variant="tonal"
+              rounded
+              size="44"
+            >
+              <VIcon icon="tabler-sparkles" />
+            </VAvatar>
+          </VCardText>
+        </VCard>
+      </VCol>
+    </VRow>
+
+    <!-- Báo cáo quét rà soát kho cũ (chỉ hiện khi người dùng bấm Quét) -->
     <VCard
       v-if="legacyReport"
       variant="outlined"
       color="warning"
+      class="mb-5"
     >
       <VCardTitle class="d-flex flex-wrap align-center justify-space-between gap-2 pa-4 pb-2">
         <div class="d-flex align-center gap-2">
@@ -463,217 +630,295 @@ defineExpose({ reload: () => loadCandidates(1) })
       </VCardText>
     </VCard>
 
-    <!-- Danh sách thẻ ứng viên Phòng chờ -->
-    <VProgressLinear
-      v-if="loading"
-      indeterminate
-      color="primary"
-    />
-
-    <VAlert
-      v-if="!loading && !items.length"
-      type="info"
-      variant="tonal"
-    >
-      Không có ứng viên Q&amp;A nào khớp bộ lọc hiện tại. Mọi bài học mới rút từ Zalo sẽ vào Phòng chờ này để Python lọc trùng &amp; mâu thuẫn trước khi bạn duyệt.
-    </VAlert>
-
-    <VCard
-      v-for="cand in items"
-      :key="cand.id"
-      :variant="cand.relation_type === 'conflict' || cand.dynamic_price_risk ? 'outlined' : 'elevated'"
-    >
-      <VCardTitle class="d-flex flex-wrap align-center justify-space-between gap-2 pa-4 pb-2">
-        <div class="d-flex flex-wrap align-center gap-2">
-          <VChip
-            size="small"
-            :color="cand.relation_color || 'primary'"
-            variant="flat"
-          >
-            {{ cand.relation_label || cand.relation_type }}
-          </VChip>
-          <VChip
-            v-if="cand.similarity_score > 0"
-            size="small"
-            variant="tonal"
-            color="secondary"
-          >
-            Khớp {{ Math.round(cand.similarity_score * 100) }}%
-          </VChip>
-          <VChip
-            v-if="cand.dynamic_price_risk"
-            size="small"
-            color="error"
-            variant="tonal"
-            prepend-icon="tabler-alert-triangle"
-          >
-            Chứa giá / ưu đãi động
-          </VChip>
-          <VChip
-            size="x-small"
-            variant="tonal"
-          >
-            {{ cand.evidence_count }} bằng chứng · {{ cand.answer_actor }}
-          </VChip>
-          <VChip
-            v-if="cand.source_conversation_id"
-            size="x-small"
-            color="info"
-            variant="tonal"
-          >
-            Box Zalo #{{ cand.source_conversation_id }}
-          </VChip>
-        </div>
-        <span class="text-caption text-medium-emphasis">#{{ cand.id }} · {{ cand.status_label }}</span>
-      </VCardTitle>
-
-      <VDivider />
-
-      <VCardText class="pa-4 d-flex flex-column gap-3">
-        <VAlert
-          v-if="cand.dynamic_price_risk"
-          type="error"
-          variant="tonal"
-          density="compact"
-        >
-          <strong>Cảnh báo giá động:</strong> {{ (cand.price_risk_reasons || []).join(' · ') }}.
-          Không nên duyệt mức giá cụ thể vào Kho Tri thức chung để tránh mâu thuẫn bảng giá <code>Product</code>.
-        </VAlert>
-
-        <div
-          v-if="cand.relation_reason"
-          class="text-caption text-medium-emphasis"
-        >
-          <strong>Nhận định hệ thống:</strong> {{ cand.relation_reason }}
-        </div>
-
-        <!-- So sánh 2 cột khi có bản đối chiếu trong kho -->
-        <VRow dense>
+    <!-- Bộ lọc + Bảng VDataTableServer giống Tab Kho Tri thức chuẩn -->
+    <VCard>
+      <VCardText>
+        <VRow align="center">
           <VCol
             cols="12"
-            :md="cand.matched_knowledge ? 6 : 12"
+            md="3"
           >
-            <div class="text-caption font-weight-semibold text-primary mb-2">
-              Đề xuất mới từ hội thoại (có thể chỉnh trước khi duyệt)
-            </div>
             <AppTextField
-              v-model="getDraft(cand).question"
-              label="Câu hỏi"
-              density="compact"
-              :disabled="cand.status !== 'pending'"
-              class="mb-2"
-            />
-            <AppTextarea
-              v-model="getDraft(cand).answer"
-              label="Câu trả lời"
-              rows="3"
-              density="compact"
-              :disabled="cand.status !== 'pending'"
+              v-model="searchQuery"
+              placeholder="Tìm câu hỏi, câu trả lời..."
+              prepend-inner-icon="tabler-search"
+              clearable
             />
           </VCol>
 
           <VCol
-            v-if="cand.matched_knowledge"
             cols="12"
-            md="6"
+            sm="6"
+            md="2"
           >
-            <div class="pa-3 rounded border h-100 bg-var-theme-background">
-              <div class="d-flex align-center justify-space-between mb-2">
-                <span class="text-caption font-weight-semibold text-secondary">
-                  Bản chuẩn đang có trong Kho Tri thức (#{{ cand.matched_knowledge.id }})
-                </span>
-                <VChip
-                  size="x-small"
-                  color="success"
-                  variant="tonal"
-                >
-                  {{ cand.matched_knowledge.usage_count }} lượt dùng
-                </VChip>
-              </div>
-              <div class="text-body-2 font-weight-medium mb-2">
-                {{ cand.matched_knowledge.title_or_question }}
-              </div>
-              <div class="text-body-2 text-medium-emphasis" style="white-space: pre-line;">
-                {{ cand.matched_knowledge.content_or_answer }}
-              </div>
-            </div>
+            <AppSelect
+              v-model="domainFilter"
+              :items="domainFilterOptions"
+              item-title="label"
+              item-value="value"
+              placeholder="Nhóm Domain"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            sm="6"
+            md="2"
+          >
+            <AppSelect
+              v-model="relationFilter"
+              :items="relationOptions"
+              item-title="label"
+              item-value="value"
+              placeholder="Phân loại"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            sm="6"
+            md="2"
+          >
+            <AppSelect
+              v-model="statusFilter"
+              :items="statusOptions"
+              item-title="label"
+              item-value="value"
+              placeholder="Trạng thái"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            sm="6"
+            md="3"
+            class="d-flex align-center justify-end gap-2 flex-wrap"
+          >
+            <VChip
+              :color="onlyPriceRisk ? 'error' : 'warning'"
+              :variant="onlyPriceRisk ? 'flat' : 'tonal'"
+              size="small"
+              prepend-icon="tabler-coin-off"
+              class="cursor-pointer"
+              @click="onlyPriceRisk = !onlyPriceRisk"
+            >
+              Giá động ({{ summary.price_risk }})
+            </VChip>
+
+            <VBtn
+              size="small"
+              color="warning"
+              variant="tonal"
+              prepend-icon="tabler-radar-2"
+              :loading="auditing"
+              @click="handleRunLegacyAudit"
+            >
+              Quét kho cũ
+            </VBtn>
+
+            <VBtn
+              v-if="hasFilters"
+              variant="text"
+              color="secondary"
+              size="small"
+              @click="resetFilters"
+            >
+              Đặt lại
+            </VBtn>
           </VCol>
         </VRow>
       </VCardText>
 
-      <VDivider v-if="cand.status === 'pending'" />
+      <VDivider />
 
-      <VCardActions
-        v-if="cand.status === 'pending'"
-        class="pa-3 flex-wrap justify-end gap-2"
+      <VDataTableServer
+        v-model:items-per-page="tableOptions.itemsPerPage"
+        v-model:page="tableOptions.page"
+        :headers="headers"
+        :items="items"
+        :items-length="totalItems"
+        :loading="loading"
+        item-value="id"
+        @update:options="loadCandidates"
       >
-        <VBtn
-          size="small"
-          color="secondary"
-          variant="tonal"
-          prepend-icon="tabler-x"
-          :loading="busyId === cand.id"
-          @click="handleReview(cand, 'reject')"
-        >
-          Từ chối
-        </VBtn>
+        <template #item.question="{ item }">
+          <div
+            class="py-2 cursor-pointer"
+            @click="openReviewDialog(item)"
+          >
+            <div class="d-flex align-center gap-2 mb-1">
+              <span class="text-caption text-medium-emphasis font-weight-medium">#{{ item.id }}</span>
+              <span class="text-body-1 font-weight-medium text-high-emphasis">
+                {{ item.question }}
+              </span>
+            </div>
 
-        <template v-if="cand.matched_knowledge">
-          <VBtn
-            size="small"
-            color="info"
-            variant="tonal"
-            prepend-icon="tabler-git-merge"
-            :loading="busyId === cand.id"
-            @click="handleReview(cand, 'merge_variant')"
-          >
-            Gom làm biến thể câu hỏi
-          </VBtn>
-          <VBtn
-            size="small"
-            color="success"
-            variant="tonal"
-            prepend-icon="tabler-edit-circle"
-            :loading="busyId === cand.id"
-            @click="handleReview(cand, 'update_existing')"
-          >
-            Cập nhật đáp án bản cũ
-          </VBtn>
-          <VBtn
-            v-if="cand.relation_type === 'conflict'"
-            size="small"
-            color="warning"
-            variant="tonal"
-            prepend-icon="tabler-shield-check"
-            :loading="busyId === cand.id"
-            @click="handleReview(cand, 'keep_existing')"
-          >
-            Giữ nguyên bản cũ
-          </VBtn>
+            <div
+              v-if="item.condition_text"
+              class="text-caption text-warning mb-1"
+            >
+              Điều kiện: {{ item.condition_text }}
+            </div>
+
+            <div class="text-body-2 text-medium-emphasis candidate-preview-clamp">
+              {{ item.answer }}
+            </div>
+
+            <div
+              v-if="item.dynamic_price_risk || item.tags?.length"
+              class="d-flex flex-wrap align-center gap-1 mt-1"
+            >
+              <VChip
+                v-if="item.dynamic_price_risk"
+                size="x-small"
+                color="error"
+                variant="tonal"
+                prepend-icon="tabler-alert-triangle"
+              >
+                {{ item.price_risk_reasons?.[0] || 'Chứa giá / ưu đãi động' }}
+              </VChip>
+
+              <VChip
+                v-for="tag in (item.tags || []).slice(0, 3)"
+                :key="tag"
+                size="x-small"
+                variant="tonal"
+                color="secondary"
+              >
+                {{ tag }}
+              </VChip>
+            </div>
+          </div>
         </template>
 
-        <VBtn
-          size="small"
-          color="primary"
-          variant="flat"
-          prepend-icon="tabler-check"
-          :loading="busyId === cand.id"
-          @click="handleReview(cand, 'approve_new')"
-        >
-          Duyệt tạo mới vào kho
-        </VBtn>
-      </VCardActions>
+        <template #item.knowledge_domain="{ item }">
+          <VChip
+            size="small"
+            variant="tonal"
+            :color="getKnowledgeDomainMeta(item.knowledge_domain).color"
+            :prepend-icon="getKnowledgeDomainMeta(item.knowledge_domain).icon"
+          >
+            {{ getKnowledgeDomainMeta(item.knowledge_domain).label }}
+          </VChip>
+        </template>
+
+        <template #item.relation_type="{ item }">
+          <div class="d-flex flex-column align-start gap-1 py-1">
+            <VChip
+              size="small"
+              variant="tonal"
+              :color="item.relation_color || 'primary'"
+            >
+              {{ item.relation_label || item.relation_type }}
+            </VChip>
+            <span
+              v-if="item.similarity_score > 0 || item.matched_knowledge_id"
+              class="text-caption text-medium-emphasis"
+            >
+              <template v-if="item.similarity_score > 0">
+                Khớp {{ Math.round(item.similarity_score * 100) }}%
+              </template>
+              <template v-if="item.matched_knowledge_id">
+                · Kho #{{ item.matched_knowledge_id }}
+              </template>
+            </span>
+          </div>
+        </template>
+
+        <template #item.source_conversation_id="{ item }">
+          <div class="d-flex flex-column align-start gap-1">
+            <VChip
+              v-if="item.source_conversation_id"
+              size="x-small"
+              variant="outlined"
+              color="info"
+            >
+              Box #{{ item.source_conversation_id }}
+            </VChip>
+            <span class="text-caption text-medium-emphasis">
+              {{ item.evidence_count }} bằng chứng · {{ item.answer_actor }}
+            </span>
+          </div>
+        </template>
+
+        <template #item.status="{ item }">
+          <VChip
+            size="small"
+            rounded="pill"
+            variant="tonal"
+            :color="statusMeta(item.status).color"
+            :prepend-icon="statusMeta(item.status).icon"
+          >
+            {{ item.status_label || statusMeta(item.status).label }}
+          </VChip>
+        </template>
+
+        <template #item.actions="{ item }">
+          <div class="d-flex justify-end gap-1">
+            <IconBtn
+              size="small"
+              aria-label="Xem chi tiết & đối chiếu"
+              @click="openReviewDialog(item)"
+            >
+              <VIcon :icon="item.status === 'pending' ? 'tabler-edit' : 'tabler-eye'" />
+              <VTooltip activator="parent">
+                {{ item.status === 'pending' ? 'Đối chiếu & Duyệt chi tiết' : 'Xem chi tiết' }}
+              </VTooltip>
+            </IconBtn>
+
+            <IconBtn
+              v-if="item.status === 'pending'"
+              size="small"
+              color="success"
+              :disabled="busyId === item.id"
+              aria-label="Duyệt ứng viên"
+              @click="handleQuickApprove(item)"
+            >
+              <VIcon icon="tabler-check" />
+              <VTooltip activator="parent">
+                {{ canQuickApprove(item) ? 'Duyệt tạo mới nhanh' : 'Mở đối chiếu trước khi duyệt' }}
+              </VTooltip>
+            </IconBtn>
+
+            <IconBtn
+              v-if="item.status === 'pending'"
+              size="small"
+              color="error"
+              :disabled="busyId === item.id"
+              aria-label="Từ chối ứng viên"
+              @click="handleQuickReject(item)"
+            >
+              <VIcon icon="tabler-x" />
+              <VTooltip activator="parent">
+                Từ chối
+              </VTooltip>
+            </IconBtn>
+          </div>
+        </template>
+
+        <template #no-data>
+          <div class="text-center py-8 text-medium-emphasis">
+            Chưa có ứng viên Q&amp;A nào khớp bộ lọc hiện tại.
+          </div>
+        </template>
+      </VDataTableServer>
     </VCard>
 
-    <div
-      v-if="pagination.last_page > 1"
-      class="d-flex justify-center"
-    >
-      <VPagination
-        :model-value="pagination.current_page"
-        :length="pagination.last_page"
-        @update:model-value="loadCandidates($event)"
-      />
-    </div>
+    <AiKnowledgeCandidateReviewDialog
+      v-model="reviewDialogOpen"
+      :candidate="activeCandidate"
+      :busy="Boolean(activeCandidate && busyId === activeCandidate.id)"
+      @review="submitReview"
+    />
   </div>
 </template>
+
+<style scoped>
+.candidate-preview-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+</style>
