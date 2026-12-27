@@ -99,12 +99,17 @@ const editForm = reactive({
   tagsText: '',
 })
 
-const filterChips = computed(() => [
-  { key: 'all', label: 'Tất cả', count: Number(props.counts?.all || 0) },
-  { key: 'pending', label: 'Chờ duyệt', count: Number(props.counts?.pending || 0) },
-  { key: 'approved', label: 'Đã duyệt', count: Number(props.counts?.approved || 0) },
-  { key: 'episodes', label: 'Tình huống', count: Number(props.counts?.episodes ?? props.episodes?.length ?? 0) },
-])
+const filterChips = computed(() => {
+  const episodesCount = Number(props.counts?.episodes ?? props.episodes?.length ?? 0)
+  const qaAllCount = Number(props.counts?.all || 0)
+
+  return [
+    { key: 'all', label: 'Tất cả', count: qaAllCount + episodesCount },
+    { key: 'pending', label: 'Chờ duyệt', count: Number(props.counts?.pending || 0) },
+    { key: 'approved', label: 'Đã duyệt', count: Number(props.counts?.approved || 0) },
+    { key: 'episodes', label: 'Tình huống', count: episodesCount },
+  ]
+})
 
 const visibleCandidates = computed(() => {
   if (statusFilter.value === 'approved' || statusFilter.value === 'episodes')
@@ -114,7 +119,7 @@ const visibleCandidates = computed(() => {
 })
 
 const visibleEpisodes = computed(() => {
-  if (statusFilter.value !== 'episodes')
+  if (statusFilter.value !== 'all' && statusFilter.value !== 'episodes')
     return []
 
   return Array.isArray(props.episodes) ? props.episodes : []

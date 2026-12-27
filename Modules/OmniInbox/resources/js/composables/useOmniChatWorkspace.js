@@ -1066,14 +1066,47 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     }
   }
 
+  const pendingLearningTasks = new Map()
+
+  watch(
+    () => taskCenterStore.items,
+    tasks => {
+      if (!pendingLearningTasks.size || !Array.isArray(tasks))
+        return
+
+      for (const [taskRunId, convId] of pendingLearningTasks.entries()) {
+        const task = tasks.find(t => String(t.id) === String(taskRunId))
+        if (!task)
+          continue
+
+        if (task.status === 'completed') {
+          pendingLearningTasks.delete(taskRunId)
+          if (Number(selectedConversationId.value) === Number(convId)) {
+            store.fetchConversationQaExamples(convId, { silent: true }).catch(() => {})
+          }
+          const resultMsg = task.meta?.last_message || task.last_message
+          if (resultMsg)
+            snackbar.info(resultMsg)
+        } else if (task.status === 'failed' || task.status === 'cancelled') {
+          pendingLearningTasks.delete(taskRunId)
+        }
+      }
+    },
+    { deep: false },
+  )
+
   async function distillConversationQaExamples() {
     const convId = selectedConv.value?.id
     if (!convId || store.conversationQaDistilling)
       return
 
     try {
-      await store.distillConversationQaExamples(convId)
-      snackbar.success('Đã đưa hội thoại vào hàng đợi AI Tự Học (xem tiến trình ở bảng góc dưới phải).')
+      const res = await store.distillConversationQaExamples(convId)
+      const taskRunId = res?.task_run_id || res?.data?.task_run_id
+      if (taskRunId)
+        pendingLearningTasks.set(String(taskRunId), convId)
+
+      snackbar.success('Đã đưa hội thoại vào hàng đợi AI Tự Học (tab sẽ tự cập nhật khi lọc xong).')
       taskCenterStore.refresh()
       taskCenterStore.startPolling(4000, false)
     } catch (err) {

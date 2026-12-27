@@ -180,13 +180,29 @@ class DistillConversationLearningJob implements ShouldQueue
             );
 
             $createdCount = (int) ($result['created_count'] ?? 0);
-            $summaryMsg = $createdCount > 0
-                ? "Đã rút trích {$createdCount} mẫu Q&A mới chờ duyệt."
-                : 'Không có cặp Q&A mới có giá trị cần lưu.';
+            $mergedCount = (int) ($result['merged_count'] ?? 0);
+            $episodesCount = (int) ($result['episodes_count'] ?? 0);
+
+            $summaryParts = [];
+            if ($createdCount > 0) {
+                $summaryParts[] = "{$createdCount} mẫu Q&A mới chờ duyệt";
+            }
+            if ($mergedCount > 0) {
+                $summaryParts[] = "{$mergedCount} mẫu Q&A gộp bằng chứng";
+            }
+            if ($episodesCount > 0) {
+                $summaryParts[] = "{$episodesCount} mảnh tình huống mới";
+            }
+
+            $summaryMsg = $summaryParts !== []
+                ? 'Đã rút trích ' . implode(', ', $summaryParts) . '.'
+                : 'Không có cặp Q&A hay tình huống mới cần lưu.';
 
             $tracker->complete($activeTaskRunId, [
                 'last_message'    => $summaryMsg,
                 'created_count'   => $createdCount,
+                'merged_count'    => $mergedCount,
+                'episodes_count'  => $episodesCount,
                 'example_ids'     => $result['example_ids'] ?? [],
                 'max_message_id'  => $result['max_message_id'] ?? null,
                 'provider_key'    => $result['provider_key'] ?? null,
