@@ -19,6 +19,7 @@ use Modules\OmniInbox\Jobs\SendOutboundMessageJob;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Orchestrator\AiReplyPostProcessor;
 use Modules\OmniInbox\Services\Orchestrator\OutboundBubbleSplitter;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
@@ -96,6 +97,13 @@ class InboxWorkflowChannelResponder implements WorkflowChannelResponderContract
             ]));
         }
 
+        $windowBundle = $this->windowMemory->resolve($conversation);
+        $attachments = app(AiReplyPostProcessor::class)->filterDuplicatePriceListAttachments(
+            $attachments,
+            $conversation,
+            $windowBundle,
+        );
+
         $this->attachMediaAssets($conversation, $attachments);
 
         $writingSnapshot = $this->resolveWritingSnapshot($channel, $conversation, $meta);
@@ -113,7 +121,6 @@ class InboxWorkflowChannelResponder implements WorkflowChannelResponderContract
             $bubbles = [''];
         }
 
-        $windowBundle = $this->windowMemory->resolve($conversation);
         $firstMentionBundle = $this->bubbleSplitter->resolveGroupMention($channel, $conversation, $windowBundle, $bubbles[0]);
         $bubbles[0] = $firstMentionBundle['reply_text'];
         $firstBubbleMentions = $firstMentionBundle['mentions'];

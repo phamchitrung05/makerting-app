@@ -8,6 +8,8 @@ use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
 
@@ -268,7 +270,8 @@ class AiReplyPostProcessor
         $seenAssetIds = [];
         $autoAttachTools = ['media.generate_image', 'media.attach_library_image', 'order.render_quote_image'];
         foreach ($toolTraces as $trace) {
-            if (! in_array($trace['tool_key'] ?? '', $autoAttachTools, true) || ($trace['status'] ?? '') !== 'ok') {
+            $toolKey = (string) ($trace['tool_key'] ?? '');
+            if (! in_array($toolKey, $autoAttachTools, true) || ($trace['status'] ?? '') !== 'ok') {
                 continue;
             }
 
@@ -303,7 +306,9 @@ class AiReplyPostProcessor
                                     'media_asset_id' => $dto->id,
                                     'url'            => $dto->url,
                                     'name'           => $dto->title,
+                                    'folder'         => $dto->folder,
                                     'mime'           => $dto->mime,
+                                    'source_tool'    => $toolKey,
                                 ];
                                 continue;
                             }
@@ -311,9 +316,11 @@ class AiReplyPostProcessor
                     }
                     if ($itemUrl !== '') {
                         $attachments[] = [
-                            'type' => (string) ($item['type'] ?? 'image'),
-                            'url'  => $itemUrl,
-                            'name' => isset($item['name']) ? (string) $item['name'] : null,
+                            'type'        => (string) ($item['type'] ?? 'image'),
+                            'url'         => $itemUrl,
+                            'name'        => isset($item['name']) ? (string) $item['name'] : null,
+                            'folder'      => isset($item['folder']) ? (string) $item['folder'] : null,
+                            'source_tool' => $toolKey,
                         ];
                     }
                 }
@@ -344,7 +351,9 @@ class AiReplyPostProcessor
                             'media_asset_id' => $dto->id,
                             'url'            => $dto->url,
                             'name'           => $dto->title,
+                            'folder'         => $dto->folder,
                             'mime'           => $dto->mime,
+                            'source_tool'    => $toolKey,
                         ];
                         continue;
                     }
@@ -353,13 +362,178 @@ class AiReplyPostProcessor
 
             if ($url !== '') {
                 $attachments[] = [
-                    'type' => 'image',
-                    'url'  => $url,
+                    'type'        => 'image',
+                    'url'         => $url,
+                    'source_tool' => $toolKey,
                 ];
             }
         }
 
         return $attachments;
+    }
+
+    /**
+     * CHỨC NĂNG: Chốt chặn cứng chống gửi lặp Ảnh Bảng Giá (`media.attach_library_image`)
+     * trong cùng 1 hội thoại — kể cả khi AI hoặc Chủ shop/Nhân viên đã gửi bảng giá trước đó.
+     * Chỉ cho phép gửi lại khi tin nhắn mới nhất của khách có yêu cầu gửi lại rõ ràng.
+     * Không bao giờ chặn phiếu báo giá theo đơn (`order.render_quote_image`) hay ảnh mockup (`media.generate_image`).
+     *
+     * @param  list<array<string, mixed>>  $attachments
+     * @param  array<string, mixed>  $windowBundle
+     * @return list<array<string, mixed>>
+     */
+    public function filterDuplicatePriceListAttachments(
+        array $attachments,
+        InboxConversation $conversation,
+        array $windowBundle = [],
+    ): array {
+        if ($attachments === []) {
+            return [];
+        }
+
+        if ($this->latestTurnRequestsPriceListResend($windowBundle)) {
+            return $attachments;
+        }
+
+        $priorState = $this->inspectPriorPriceListHistory((int) $conversation->id);
+        if ($priorState['sent_asset_ids'] === [] && ! $priorState['has_any_price_list']) {
+            return $attachments;
+        }
+
+        $filtered = [];
+        foreach ($attachments as $att) {
+            if (! is_array($att)) {
+                continue;
+            }
+
+            if (! $this->isPriceListLibraryAttachment($att)) {
+                $filtered[] = $att;
+                continue;
+            }
+
+            $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id'])
+                ? (int) $att['media_asset_id']
+                : null;
+
+            if ($assetId !== null && in_array($assetId, $priorState['sent_asset_ids'], true)) {
+                continue;
+            }
+
+            if ($priorState['has_any_price_list']) {
+                continue;
+            }
+
+            $filtered[] = $att;
+        }
+
+        return $filtered;
+    }
+
+    /**
+     * @param  array<string, mixed>  $att
+     */
+    private function isPriceListLibraryAttachment(array $att): bool
+    {
+        $sourceTool = strtolower(trim((string) ($att['source_tool'] ?? '')));
+        if (in_array($sourceTool, ['order.render_quote_image', 'media.generate_image'], true)) {
+            return false;
+        }
+        if ($sourceTool === 'media.attach_library_image') {
+            return true;
+        }
+
+        $folder = Str::ascii(mb_strtolower(trim((string) ($att['folder'] ?? '')), 'UTF-8'));
+        if ($folder !== '' && str_contains($folder, 'bang gia')) {
+            return true;
+        }
+
+        $name = Str::ascii(mb_strtolower(trim((string) ($att['title'] ?? ($att['name'] ?? ''))), 'UTF-8'));
+
+        return $name !== '' && str_contains($name, 'bang gia');
+    }
+
+    /**
+     * @return array{sent_asset_ids: list<int>, has_any_price_list: bool}
+     */
+    private function inspectPriorPriceListHistory(int $conversationId): array
+    {
+        $sentAssetIds = [];
+        $hasAnyPriceList = false;
+
+        $outboundMsgs = InboxMessage::query()
+            ->where('conversation_id', $conversationId)
+            ->where('direction', MessageDirection::Outbound->value)
+            ->whereNotNull('attachments_json')
+            ->orderByDesc('id')
+            ->limit(40)
+            ->get(['id', 'attachments_json']);
+
+        foreach ($outboundMsgs as $msg) {
+            $atts = is_array($msg->attachments_json) ? $msg->attachments_json : [];
+            foreach ($atts as $att) {
+                if (! is_array($att)) {
+                    continue;
+                }
+
+                $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id'])
+                    ? (int) $att['media_asset_id']
+                    : null;
+                if ($assetId !== null && $assetId > 0) {
+                    $sentAssetIds[] = $assetId;
+                }
+
+                if ($this->isPriceListLibraryAttachment($att)) {
+                    $hasAnyPriceList = true;
+                }
+
+                $vision = Str::ascii(mb_strtolower(trim((string) ($att['ai_vision_summary'] ?? '')), 'UTF-8'));
+                if ($vision !== '' && preg_match('/\b(bang gia|bao gia|combo 500|combo 1\.?000|gia in decal)\b/', $vision) === 1) {
+                    $hasAnyPriceList = true;
+                }
+            }
+        }
+
+        return [
+            'sent_asset_ids'     => array_values(array_unique($sentAssetIds)),
+            'has_any_price_list' => $hasAnyPriceList,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $windowBundle
+     */
+    private function latestTurnRequestsPriceListResend(array $windowBundle): bool
+    {
+        $all = $windowBundle['all'] ?? null;
+        if (! is_iterable($all)) {
+            return false;
+        }
+
+        $recentInboundTexts = [];
+        $messages = $all instanceof \Illuminate\Support\Collection ? $all->reverse() : array_reverse((array) $all);
+        foreach ($messages as $msg) {
+            if (! $msg instanceof InboxMessage) {
+                continue;
+            }
+            if ($msg->direction === MessageDirection::Outbound->value) {
+                break;
+            }
+            $text = trim((string) ($msg->content ?? ''));
+            if ($text !== '') {
+                $recentInboundTexts[] = $text;
+            }
+        }
+
+        if ($recentInboundTexts === []) {
+            return false;
+        }
+
+        $combined = Str::ascii(mb_strtolower(implode(' ', $recentInboundTexts), 'UTF-8'));
+
+        return preg_match(
+            '/(gui\s+lai|xem\s+lai|cho\s+(?:minh|em|anh|chi|toi)\s+lai|xin\s+lai|khong\s+thay\s+anh|ko\s+thay\s+anh|k\s+thay\s+anh|chua\s+thay\s+anh|bi\s+troi|troi\s+mat).{0,30}(bang\s*gia|bao\s*gia|anh\s*gia|hinh\s*gia|anh)?|(bang\s*gia|bao\s*gia).{0,25}(gui\s+lai|xem\s+lai|lan\s+nua|lai\s+giup)/i',
+            $combined
+        ) === 1;
     }
 
     /**

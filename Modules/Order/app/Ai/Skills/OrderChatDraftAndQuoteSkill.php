@@ -72,7 +72,7 @@ Dùng để nối mượt **4 công cụ**: `studio.query_data(entity="product" 
   - Nếu khách hỏi **chung chung về tem** (chưa rõ muốn đặt theo combo 500–1.000 tem hay in lẻ theo tờ A3) → gửi **cả 2 ảnh bảng giá** cùng lúc bằng `media.attach_library_image(media_asset_ids=[<id1>, <id2>], reason="...")` để khách dễ đối chiếu cả 2 phương án.
   - Nếu khách đã hỏi **đúng 1 nhóm rõ ràng** (chỉ hỏi combo 500–1.000 tem tròn/vuông, hoặc chỉ hỏi in lẻ vài tờ A3 / 1 tờ A3 bao nhiêu tem) → gửi **đúng 1 ảnh khớp nhất**.
 - Viết thêm 1–2 câu ngắn giải thích điểm khác biệt (combo tròn/vuông vs in lẻ theo tờ A3, đối chiếu giá mới nhất từ `studio.query_data(entity="product")` nếu có) và hỏi khách kích thước + số lượng mong muốn.
-- **Chống spam ảnh:** Nếu đã gửi ảnh bảng giá đó trong cùng hội thoại gần đây thì **không gửi lặp lại**, chỉ trả lời bằng chữ (trừ khi khách yêu cầu gửi lại ảnh).
+- **Khóa chống gửi lặp (BẮT BUỘC):** Ảnh bảng giá chỉ được gửi **DUY NHẤT 1 LẦN** trong cả hội thoại (tính cả trường hợp AI hoặc Chủ shop/Nhân viên đã gửi ảnh bảng giá trước đó trong lịch sử). Tuyệt đối **KHÔNG** gọi lại `media.attach_library_image` khi khách đã gửi ảnh mẫu/kích thước hoặc hỏi tiếp — **chỉ được gửi lại** khi khách nhắn rõ yêu cầu gửi lại bảng giá (vd *"gửi lại bảng giá"*, *"xem lại bảng giá"*, *"không thấy ảnh"*).
 
 ### Kịch bản A3 — Khách xin phiếu báo giá riêng / hỏi tính tiền từ 2 món trở lên (CHƯA chốt)
 - **KHÔNG** gọi `order.upsert_draft_from_chat`.

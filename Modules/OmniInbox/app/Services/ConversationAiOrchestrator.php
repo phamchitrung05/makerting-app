@@ -380,7 +380,11 @@ class ConversationAiOrchestrator
             ];
         }
 
-        $attachments = $this->postProcessor->extractGeneratedAttachments($result->toolTraces);
+        $attachments = $this->postProcessor->filterDuplicatePriceListAttachments(
+            $this->postProcessor->extractGeneratedAttachments($result->toolTraces),
+            $conversation,
+            $windowBundle,
+        );
         $replyQuotesByBubble = $this->postProcessor->extractReplyQuotes($result->toolTraces, $conversation->id);
         if ($attachments !== []) {
             $mediaService = $this->mediaService ?? app(ConversationMediaService::class);

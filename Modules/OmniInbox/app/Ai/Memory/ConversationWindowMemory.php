@@ -306,6 +306,7 @@ class ConversationWindowMemory
         $seenStickers = [];
         $imageCount = 0;
         $imageVisionSummaries = [];
+        $libraryImageLabels = [];
         $fileCount = 0;
         $contactCards = [];
 
@@ -346,6 +347,17 @@ class ConversationWindowMemory
                 if ($visionSummary !== '') {
                     $imageVisionSummaries[] = $visionSummary;
                 }
+                if (! $isInbound) {
+                    $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id']) ? (int) $att['media_asset_id'] : null;
+                    $imgName = trim((string) ($att['title'] ?? ($att['name'] ?? '')));
+                    if ($assetId !== null && $imgName !== '') {
+                        $libraryImageLabels[] = "#{$assetId} \"{$imgName}\"";
+                    } elseif ($imgName !== '') {
+                        $libraryImageLabels[] = "\"{$imgName}\"";
+                    } elseif ($assetId !== null) {
+                        $libraryImageLabels[] = "#{$assetId}";
+                    }
+                }
             } else {
                 $fileCount++;
             }
@@ -373,9 +385,13 @@ class ConversationWindowMemory
                 : '[Đã gửi Sticker]';
         }
         if ($imageCount > 0) {
-            $imageLabel = $isInbound
-                ? "[Khách gửi {$imageCount} hình ảnh]"
-                : "[Đính kèm {$imageCount} hình ảnh]";
+            if (! $isInbound && $libraryImageLabels !== []) {
+                $imageLabel = '[Đã gửi ảnh thư viện: ' . implode(', ', $libraryImageLabels) . ']';
+            } else {
+                $imageLabel = $isInbound
+                    ? "[Khách gửi {$imageCount} hình ảnh]"
+                    : "[Đính kèm {$imageCount} hình ảnh]";
+            }
             if ($imageVisionSummaries !== []) {
                 $parts[] = $imageLabel . ' (Nội dung ảnh: ' . implode(' | ', $imageVisionSummaries) . ')';
             } else {

@@ -1,0 +1,174 @@
+<?php
+
+namespace Modules\OmniInbox\Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
+use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
+use Modules\OmniInbox\Enums\MessageType;
+use Modules\OmniInbox\Models\InboxChannel;
+use Modules\OmniInbox\Models\InboxContact;
+use Modules\OmniInbox\Models\InboxConversation;
+use Modules\OmniInbox\Models\InboxMessage;
+use Modules\OmniInbox\Services\Orchestrator\AiReplyPostProcessor;
+use Tests\TestCase;
+
+class PriceListAttachmentDedupGuardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function seedConversation(): InboxConversation
+    {
+        $channel = InboxChannel::query()->create([
+            'name'     => 'Zalo Test',
+            'platform' => 'zalo_personal',
+            'code'     => 'zalo-test-' . uniqid(),
+            'status'   => 'active',
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => 'zalo_personal',
+            'external_user_id' => 'u-' . uniqid(),
+            'display_name'     => 'Khách Test',
+        ]);
+
+        return InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'status'           => 'open',
+            'ai_mode'          => 'ai_auto',
+        ]);
+    }
+
+    public function test_allows_first_price_list_blocks_duplicate_allows_explicit_resend_and_never_blocks_order_quote(): void
+    {
+        $conv = $this->seedConversation();
+        $postProcessor = app(AiReplyPostProcessor::class);
+
+        $libraryAtts = [
+            [
+                'type'           => 'image',
+                'media_asset_id' => 53,
+                'name'           => 'Bảng giá In Decal theo tờ A3',
+                'folder'         => 'Ảnh Bảng Giá',
+                'url'            => 'https://example.test/53.jpg',
+                'source_tool'    => 'media.attach_library_image',
+            ],
+            [
+                'type'           => 'image',
+                'media_asset_id' => 52,
+                'name'           => 'Bảng giá Decal Tròn / Vuông',
+                'folder'         => 'Ảnh Bảng Giá',
+                'url'            => 'https://example.test/52.jpg',
+                'source_tool'    => 'media.attach_library_image',
+            ],
+        ];
+
+        $m1 = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Mình cần in tem báo giá giúp mình',
+            'sent_at'         => now(),
+        ]);
+
+        // 1. Lượt đầu: cho phép gửi đủ 2 ảnh bảng giá.
+        $firstPass = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$m1])]);
+        $this->assertCount(2, $firstPass);
+
+        // Ghi nhận AI đã gửi 2 ảnh bảng giá đó ở lượt 1.
+        $out1 = InboxMessage::query()->create([
+            'conversation_id'  => $conv->id,
+            'direction'        => MessageDirection::Outbound->value,
+            'sender_type'      => MessageSenderType::AiAuto->value,
+            'message_type'     => MessageType::Image->value,
+            'content'          => 'Dạ em gửi bảng giá ạ',
+            'attachments_json' => $libraryAtts,
+            'sent_at'          => now(),
+        ]);
+
+        // Kiểm tra ConversationWindowMemory hiển thị rõ ID & tên ảnh thư viện đã gửi.
+        $summary = app(ConversationWindowMemory::class)->summarizeAttachments($out1);
+        $this->assertStringContainsString('#53 "Bảng giá In Decal theo tờ A3"', $summary);
+        $this->assertStringContainsString('#52 "Bảng giá Decal Tròn / Vuông"', $summary);
+
+        // 2. Lượt 2: khách gửi kích thước (không yêu cầu gửi lại) -> chặn trùng cả 2 ảnh.
+        $m2 = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Rộng 12cm, elip 4cm',
+            'sent_at'         => now(),
+        ]);
+        $secondPass = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$m1, $out1, $m2])]);
+        $this->assertSame([], $secondPass);
+
+        // 3. Phiếu báo giá đơn hàng (`order.render_quote_image`) vẫn KHÔNG bị chặn.
+        $orderQuoteAtt = [[
+            'type'        => 'image',
+            'name'        => 'Phiếu báo giá ODR-001',
+            'url'         => 'https://example.test/quote.png',
+            'source_tool' => 'order.render_quote_image',
+        ]];
+        $orderPass = $postProcessor->filterDuplicatePriceListAttachments($orderQuoteAtt, $conv, ['all' => collect([$m1, $out1, $m2])]);
+        $this->assertCount(1, $orderPass);
+
+        // 4. Khi khách nhắn rõ yêu cầu gửi lại -> cho phép gửi lại.
+        $m3 = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Chị gửi lại bảng giá giúp mình với, bị trôi mất rồi',
+            'sent_at'         => now(),
+        ]);
+        $resendPass = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$m1, $out1, $m2, $m3])]);
+        $this->assertCount(2, $resendPass);
+    }
+
+    public function test_blocks_ai_price_list_when_owner_already_sent_price_list_image_via_zalo(): void
+    {
+        $conv = $this->seedConversation();
+        $postProcessor = app(AiReplyPostProcessor::class);
+
+        $ownerOut = InboxMessage::query()->create([
+            'conversation_id'  => $conv->id,
+            'direction'        => MessageDirection::Outbound->value,
+            'sender_type'      => MessageSenderType::Staff->value,
+            'message_type'     => MessageType::Image->value,
+            'content'          => null,
+            'attachments_json' => [[
+                'type'              => 'image',
+                'url'               => 'https://zalo-cdn.example/owner-price-list.jpg',
+                'ai_vision_summary' => 'Ảnh bảng giá in decal nhựa sữa theo tờ A3 của Malibu Print.',
+            ]],
+            'sent_at'          => now(),
+        ]);
+
+        $custMsg = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Mình muốn làm cỡ 5x5cm',
+            'sent_at'         => now(),
+        ]);
+
+        $libraryAtts = [[
+            'type'           => 'image',
+            'media_asset_id' => 53,
+            'name'           => 'Bảng giá In Decal theo tờ A3',
+            'folder'         => 'Ảnh Bảng Giá',
+            'url'            => 'https://example.test/53.jpg',
+            'source_tool'    => 'media.attach_library_image',
+        ]];
+
+        $filtered = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$ownerOut, $custMsg])]);
+        $this->assertSame([], $filtered);
+    }
+}

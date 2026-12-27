@@ -261,16 +261,24 @@ class ChannelPersonaPromptResolver
                 continue;
             }
 
+            $toolKey = (string) ($trace['tool_key'] ?? ($trace['tool'] ?? ''));
+
             if (is_array($decoded['attachment'] ?? null)) {
-                $attachments[] = $decoded['attachment'];
+                $att = $decoded['attachment'];
+                if ($toolKey !== '' && ! isset($att['source_tool'])) {
+                    $att['source_tool'] = $toolKey;
+                }
+                $attachments[] = $att;
             } elseif (is_array($decoded['attachments'] ?? null)) {
                 foreach ($decoded['attachments'] as $att) {
                     if (is_array($att)) {
+                        if ($toolKey !== '' && ! isset($att['source_tool'])) {
+                            $att['source_tool'] = $toolKey;
+                        }
                         $attachments[] = $att;
                     }
                 }
             } else {
-                $toolKey = (string) ($trace['tool_key'] ?? ($trace['tool'] ?? ''));
                 $hasAssetOrUrl = ! empty($decoded['media_asset_id']) || ! empty($decoded['url']);
                 if ($hasAssetOrUrl && ($toolKey === '' || in_array($toolKey, $autoAttachTools, true))) {
                     $attachments[] = array_filter([
@@ -278,7 +286,9 @@ class ChannelPersonaPromptResolver
                         'media_asset_id' => isset($decoded['media_asset_id']) ? (int) $decoded['media_asset_id'] : null,
                         'url'            => isset($decoded['url']) ? trim((string) $decoded['url']) : null,
                         'name'           => isset($decoded['name']) ? trim((string) $decoded['name']) : null,
+                        'folder'         => isset($decoded['folder']) ? trim((string) $decoded['folder']) : null,
                         'mime'           => isset($decoded['mime']) ? trim((string) $decoded['mime']) : (isset($decoded['mime_type']) ? trim((string) $decoded['mime_type']) : null),
+                        'source_tool'    => $toolKey !== '' ? $toolKey : null,
                     ], static fn (mixed $v): bool => $v !== null && $v !== '');
                 }
             }
