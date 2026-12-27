@@ -19,7 +19,7 @@
  */
 return [
     'enforcement_mode'   => (string) env('AI_SKILLS_ENFORCEMENT_MODE', 'warn'),
-    'max_skills_per_run' => (int) env('AI_SKILLS_MAX_PER_RUN', 5),
+    'max_skills_per_run' => (int) env('AI_SKILLS_MAX_PER_RUN', 10),
     'allowed_conditions' => [
         'auto_generate_image_enabled',
         'discount_requested',

@@ -42,7 +42,7 @@ class SkillRuntimeLoader
         ?AgentExecutionContextContract $context = null,
     ): array {
         $mode = strtolower((string) config('aiagentstudio.skills.enforcement_mode', 'warn'));
-        $maxSkills = max(0, (int) config('aiagentstudio.skills.max_skills_per_run', 5));
+        $maxSkills = max(0, (int) config('aiagentstudio.skills.max_skills_per_run', 10));
         $resolved = [];
 
         foreach ($codes as $code) {
