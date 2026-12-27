@@ -211,8 +211,10 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
             if ($existing !== null) {
                 $existing->fill($payload);
                 $existing->save();
+                $fresh = $existing->refresh();
+                $this->syncItemVectorSafely($fresh);
 
-                return $existing->refresh();
+                return $fresh;
             }
         }
 
@@ -220,11 +222,16 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         if ($existingBySource !== null) {
             $existingBySource->fill($payload);
             $existingBySource->save();
+            $fresh = $existingBySource->refresh();
+            $this->syncItemVectorSafely($fresh);
 
-            return $existingBySource->refresh();
+            return $fresh;
         }
 
-        return AiAgentKnowledgeItem::query()->create($payload);
+        $created = AiAgentKnowledgeItem::query()->create($payload);
+        $this->syncItemVectorSafely($created);
+
+        return $created;
     }
 
     /**
@@ -246,8 +253,10 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         $payload = $this->hydrator->prepareAttributes($attributes, $piiContext, $anonymize, isCreate: false);
         $item->fill($payload);
         $item->save();
+        $fresh = $item->refresh();
+        $this->syncItemVectorSafely($fresh);
 
-        return $item->refresh();
+        return $fresh;
     }
 
     /**
@@ -262,13 +271,19 @@ class StudioKnowledgeRepository implements StudioKnowledgeRepositoryContract
         }
 
         if ($hardDelete) {
-            return (bool) $item->delete();
+            $deleted = (bool) $item->delete();
+            if ($deleted) {
+                $this->deleteItemVectorSafely($id);
+            }
+
+            return $deleted;
         }
 
         $item->is_approved = false;
         $item->approved_by = null;
         $item->approved_at = null;
         $item->save();
+        $this->deleteItemVectorSafely($id);
 
         return true;
     }
