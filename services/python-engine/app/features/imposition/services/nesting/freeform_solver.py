@@ -88,12 +88,128 @@ def _polygons_overlap(poly_a: list[list[int]], poly_b: list[list[int]], dx_mm: f
     return any(abs(pyclipper.Area(path)) > (0.01 * CLIPPER_SCALE * CLIPPER_SCALE) for path in inter)
 
 
+def _pairs_overlap(
+    inf_a: list[list[int]],
+    inf_b: list[list[int]],
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    ox: float,
+    oy: float,
+) -> bool:
+    """Kiểm tra 2 cụm đôi `{A(x1,y1), B(x2,y2)}` lệch nhau `(ox, oy)` có chạm nhau ở bất kỳ cặp đa giác nào không."""
+    if _polygons_overlap(inf_a, inf_a, ox, oy):
+        return True
+    if _polygons_overlap(inf_b, inf_b, ox, oy):
+        return True
+    if _polygons_overlap(inf_a, inf_b, (x2 - x1) + ox, (y2 - y1) + oy):
+        return True
+    if _polygons_overlap(inf_b, inf_a, (x1 - x2) + ox, (y1 - y2) + oy):
+        return True
+    return False
+
+
+def _find_min_pair_step_x(
+    inf_a: list[list[int]],
+    inf_b: list[list[int]],
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    pair_w: float,
+    gap_x: float,
+    step_y: float | None = None,
+) -> float:
+    """
+    Tìm bước lặp ngang nhỏ nhất `step_x ∈ [0.5*(pair_w+gap_x), pair_w+gap_x]` để 2 cụm đôi kề nhau
+    lồng sát bằng `pyclipper` mà không chồng đè (cận dưới `0.5*hi` bảo đảm cặp cách 2 cột không bao giờ chạm).
+    """
+    hi_bound = pair_w + gap_x
+    lo = max(0.5 * hi_bound, 1e-3)
+    hi = hi_bound
+
+    def _collides(sx: float) -> bool:
+        if _pairs_overlap(inf_a, inf_b, x1, y1, x2, y2, sx, 0.0):
+            return True
+        if step_y is not None:
+            if _pairs_overlap(inf_a, inf_b, x1, y1, x2, y2, sx, step_y):
+                return True
+            if _pairs_overlap(inf_a, inf_b, x1, y1, x2, y2, -sx, step_y):
+                return True
+        return False
+
+    if _collides(hi):
+        return hi_bound
+
+    for _ in range(12):
+        mid = (lo + hi) * 0.5
+        if _collides(mid):
+            lo = mid
+        else:
+            hi = mid
+
+    if hi >= hi_bound - 0.05:
+        return hi_bound
+    return min(hi_bound, hi + 0.02)
+
+
+def _find_min_pair_step_y(
+    inf_a: list[list[int]],
+    inf_b: list[list[int]],
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    pair_h: float,
+    gap_y: float,
+    step_x: float | None = None,
+) -> float:
+    """
+    Tìm bước lặp dọc nhỏ nhất `step_y ∈ [0.5*(pair_h+gap_y), pair_h+gap_y]` để 2 hàng cụm đôi kề nhau
+    lồng sát (có kiểm tra cả 2 ô chéo `(±step_x, step_y)` khi đã siết ngang).
+    """
+    hi_bound = pair_h + gap_y
+    lo = max(0.5 * hi_bound, 1e-3)
+    hi = hi_bound
+
+    def _collides(sy: float) -> bool:
+        if _pairs_overlap(inf_a, inf_b, x1, y1, x2, y2, 0.0, sy):
+            return True
+        if step_x is not None:
+            if _pairs_overlap(inf_a, inf_b, x1, y1, x2, y2, step_x, sy):
+                return True
+            if _pairs_overlap(inf_a, inf_b, x1, y1, x2, y2, -step_x, sy):
+                return True
+        return False
+
+    if _collides(hi):
+        return hi_bound
+
+    for _ in range(12):
+        mid = (lo + hi) * 0.5
+        if _collides(mid):
+            lo = mid
+        else:
+            hi = mid
+
+    if hi >= hi_bound - 0.05:
+        return hi_bound
+    return min(hi_bound, hi + 0.02)
+
+
 @lru_cache(maxsize=256)
-def _find_tightest_pair_180_cached(
+def _find_pair_180_lattices_cached(
     poly_key: tuple[tuple[float, float], ...],
     gap_x: float,
     gap_y: float,
-) -> tuple[float, float, float, float]:
+) -> tuple[tuple[float, float, float, float, float, float, float, float], ...]:
+    """
+    Trả về tối đa 2 cấu hình lưới lồng cặp đối đầu `180°` tối ưu nhất (tốt nhất theo hướng ghép ngang
+    và tốt nhất theo hướng ghép dọc):
+    `(x1, y1, x2, y2, pair_w, pair_h, step_x, step_y)`.
+    Mọi cấu hình đều đã xác minh không chồng đè cả nội cặp, lân cận ngang/dọc và chéo bằng `pyclipper`.
+    """
     poly_0 = np.asarray(poly_key, dtype=np.float64)
     w0, h0 = _bbox_size(poly_0)
     poly_180 = _rotate_polygon(poly_0, 180.0)
@@ -102,61 +218,189 @@ def _find_tightest_pair_180_cached(
     inflated_0 = _inflate_polygon(poly_0, half_gap)
     inflated_180 = _inflate_polygon(poly_180, half_gap)
 
-    best_area = (2.0 * w0 + gap_x) * h0
-    best_cfg = (w0 + gap_x, 0.0, 2.0 * w0 + gap_x, h0)
+    def _best_lattice_for_pair(
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        pw: float,
+        ph: float,
+    ) -> tuple[float, float, float, float, float, float, float, float]:
+        # Thử siết ngang trước rồi siết dọc, và ngược lại — chọn lưới có diện tích ô cơ sở nhỏ hơn.
+        sx_a = _find_min_pair_step_x(inflated_0, inflated_180, x1, y1, x2, y2, pw, gap_x)
+        sy_a = _find_min_pair_step_y(inflated_0, inflated_180, x1, y1, x2, y2, ph, gap_y, step_x=sx_a)
 
+        sy_b = _find_min_pair_step_y(inflated_0, inflated_180, x1, y1, x2, y2, ph, gap_y)
+        sx_b = _find_min_pair_step_x(inflated_0, inflated_180, x1, y1, x2, y2, pw, gap_x, step_y=sy_b)
+
+        if sx_b * sy_b + 1e-4 < sx_a * sy_a:
+            return (x1, y1, x2, y2, pw, ph, sx_b, sy_b)
+        return (x1, y1, x2, y2, pw, ph, sx_a, sy_a)
+
+    best_horiz: tuple[float, tuple[float, float, float, float, float, float, float, float]] | None = None
     for y_shift in (0.0, h0 * 0.12, -h0 * 0.12):
         lo, hi = 0.0, w0 + gap_x
         if not _polygons_overlap(inflated_0, inflated_180, hi, y_shift):
-            for _ in range(11):
+            for _ in range(12):
                 mid = (lo + hi) * 0.5
                 if _polygons_overlap(inflated_0, inflated_180, mid, y_shift):
                     lo = mid
                 else:
                     hi = mid
-            dx = hi
+            dx = hi if hi >= w0 + gap_x - 0.05 else min(w0 + gap_x, hi + 0.02)
             min_x = min(0.0, dx)
             max_x = max(w0, dx + w0)
             min_y = min(0.0, y_shift)
             max_y = max(h0, y_shift + h0)
             pw, ph = max_x - min_x, max_y - min_y
-            if pw * ph < best_area:
-                best_area = pw * ph
-                best_cfg = (dx - min_x, y_shift - min_y, pw, ph)
+            cfg = _best_lattice_for_pair(-min_x, -min_y, dx - min_x, y_shift - min_y, pw, ph)
+            cell_area = cfg[6] * cfg[7]
+            if best_horiz is None or (
+                cell_area < best_horiz[0] * 0.995
+                or (abs(cell_area - best_horiz[0]) <= best_horiz[0] * 0.005 and pw * ph < best_horiz[1][4] * best_horiz[1][5] - 1e-2)
+            ):
+                best_horiz = (cell_area, cfg)
 
+    best_vert: tuple[float, tuple[float, float, float, float, float, float, float, float]] | None = None
     for x_shift in (0.0, w0 * 0.12, -w0 * 0.12):
         lo, hi = 0.0, h0 + gap_y
         if not _polygons_overlap(inflated_0, inflated_180, x_shift, hi):
-            for _ in range(11):
+            for _ in range(12):
                 mid = (lo + hi) * 0.5
                 if _polygons_overlap(inflated_0, inflated_180, x_shift, mid):
                     lo = mid
                 else:
                     hi = mid
-            dy = hi
+            dy = hi if hi >= h0 + gap_y - 0.05 else min(h0 + gap_y, hi + 0.02)
             min_x = min(0.0, x_shift)
             max_x = max(w0, x_shift + w0)
             min_y = min(0.0, dy)
             max_y = max(h0, dy + h0)
             pw, ph = max_x - min_x, max_y - min_y
-            if pw * ph < best_area:
-                best_area = pw * ph
-                best_cfg = (x_shift - min_x, dy - min_y, pw, ph)
+            cfg = _best_lattice_for_pair(-min_x, -min_y, x_shift - min_x, dy - min_y, pw, ph)
+            cell_area = cfg[6] * cfg[7]
+            if best_vert is None or (
+                cell_area < best_vert[0] * 0.995
+                or (abs(cell_area - best_vert[0]) <= best_vert[0] * 0.005 and pw * ph < best_vert[1][4] * best_vert[1][5] - 1e-2)
+            ):
+                best_vert = (cell_area, cfg)
 
-    return best_cfg
+    results: list[tuple[float, float, float, float, float, float, float, float]] = []
+    if best_horiz is not None:
+        results.append(best_horiz[1])
+    if best_vert is not None:
+        results.append(best_vert[1])
+    if not results:
+        fallback_w = 2.0 * w0 + gap_x
+        results.append((0.0, 0.0, w0 + gap_x, 0.0, fallback_w, h0, fallback_w + gap_x, h0 + gap_y))
+    return tuple(results)
 
 
-def _find_tightest_pair_180(
+def _find_pair_180_lattices(
     poly_0: np.ndarray,
     gap_x: float,
     gap_y: float,
-) -> tuple[float, float, float, float]:
-    """
-    Tìm vị trí `(dx, dy)` lồng sát nhất của bản xoay `180°` so với bản `0°` mà vẫn giữ
-    tối thiểu khoảng hở `gap` (có cache theo biên dạng để tái sử dụng tức thì giữa `outer` & `inner_boxes`).
-    """
+) -> tuple[tuple[float, float, float, float, float, float, float, float], ...]:
+    """Lấy danh sách cấu hình lưới lồng cặp đối đầu `180°` (có cache theo đa giác & khe bế)."""
     poly_key = tuple((round(float(x), 3), round(float(y), 3)) for x, y in poly_0)
-    return _find_tightest_pair_180_cached(poly_key, round(gap_x, 4), round(gap_y, 4))
+    return _find_pair_180_lattices_cached(poly_key, round(gap_x, 4), round(gap_y, 4))
+
+
+def _expand_pair_lattice(
+    safe: SafeBox,
+    bw: float,
+    bh: float,
+    base_angle: float,
+    cfg: tuple[float, float, float, float, float, float, float, float],
+) -> tuple[list[Placement], float]:
+    """
+    Trải lưới cặp đối đầu `180°` theo bước lặp lồng sát `(step_x, step_y)` và tự động
+    nhét thêm con lẻ ở mép phải/mép dưới nếu vừa trọn trong `safe` (tập con của lưới vô hạn
+    không va chạm nên bảo đảm 100% không chồng đè).
+    Trả về `(placements, bounding_area)` để ưu tiên bố cục gọn nhất khi số con bằng nhau.
+    """
+    x1, y1, x2, y2, _pw, _ph, step_x, step_y = cfg
+    eps = 1e-7
+    if step_x <= eps or step_y <= eps:
+        return [], float("inf")
+
+    min_x_local = min(x1, x2)
+    min_y_local = min(y1, y2)
+    if min_x_local + bw > safe.width + eps or min_y_local + bh > safe.height + eps:
+        return [], float("inf")
+
+    max_cols = 1 + int(math.floor((safe.width - min_x_local - bw + eps) / step_x))
+    max_rows = 1 + int(math.floor((safe.height - min_y_local - bh + eps) / step_y))
+    rot_b = (base_angle + 180.0) % 360.0
+
+    expanded: list[Placement] = []
+    min_x = float("inf")
+    min_y = float("inf")
+    max_x = float("-inf")
+    max_y = float("-inf")
+
+    for r in range(max_rows):
+        py = r * step_y
+        y_a = py + y1
+        y_b = py + y2
+        a_fits_y = y_a >= -eps and (y_a + bh <= safe.height + eps)
+        b_fits_y = y_b >= -eps and (y_b + bh <= safe.height + eps)
+        if not a_fits_y and not b_fits_y:
+            continue
+
+        for c in range(max_cols):
+            px = c * step_x
+            if a_fits_y:
+                x_a = px + x1
+                if x_a >= -eps and (x_a + bw <= safe.width + eps):
+                    expanded.append(
+                        Placement(
+                            x_mm=safe.x + x_a,
+                            y_mm=safe.y + y_a,
+                            width_mm=bw,
+                            height_mm=bh,
+                            rotation_deg=base_angle,
+                            row=r,
+                            col=c * 2,
+                        )
+                    )
+                    if x_a < min_x:
+                        min_x = x_a
+                    if y_a < min_y:
+                        min_y = y_a
+                    if x_a + bw > max_x:
+                        max_x = x_a + bw
+                    if y_a + bh > max_y:
+                        max_y = y_a + bh
+
+            if b_fits_y:
+                x_b = px + x2
+                if x_b >= -eps and (x_b + bw <= safe.width + eps):
+                    expanded.append(
+                        Placement(
+                            x_mm=safe.x + x_b,
+                            y_mm=safe.y + y_b,
+                            width_mm=bw,
+                            height_mm=bh,
+                            rotation_deg=rot_b,
+                            row=r,
+                            col=c * 2 + 1,
+                        )
+                    )
+                    if x_b < min_x:
+                        min_x = x_b
+                    if y_b < min_y:
+                        min_y = y_b
+                    if x_b + bw > max_x:
+                        max_x = x_b + bw
+                    if y_b + bh > max_y:
+                        max_y = y_b + bh
+
+    if not expanded:
+        return [], float("inf")
+
+    area = max(0.0, max_x - min_x) * max(0.0, max_y - min_y)
+    return expanded, area
 
 
 def _stagger_pitch_freeform(
@@ -431,55 +675,20 @@ def generate_freeform_candidates(
         return candidates
 
     best_pair_placements: list[Placement] = []
+    best_pair_area = float("inf")
 
     for base_angle in (0.0, 90.0):
         poly_base = _rotate_polygon(pts, base_angle)
         bw, bh = _bbox_size(poly_base)
-        dx_2, dy_2, pair_w, pair_h = _find_tightest_pair_180(poly_base, gap_x, gap_y)
-
-        # Kiểm tra nếu cụm đôi có tiết kiệm diện tích so với 2 hộp tách rời
-        pair_cols = int(math.floor((safe.width + gap_x + 1e-7) / (pair_w + gap_x)))
-        pair_rows = int(math.floor((safe.height + gap_y + 1e-7) / (pair_h + gap_y)))
-        if pair_cols <= 0 or pair_rows <= 0:
-            continue
-
-        # Bù vị trí của bản 0° nếu bản 180° có offset âm trước khi chuẩn hóa
-        # Trong _find_tightest_pair_180: nếu dx_2 >= 0 & dy_2 >= 0 thì bản 1 nằm tại (0, 0) khi dx_2 <= pair_w - bw
-        x1_local = max(0.0, pair_w - bw - dx_2) if dx_2 + bw > pair_w + 1e-4 else 0.0
-        y1_local = max(0.0, pair_h - bh - dy_2) if dy_2 + bh > pair_h + 1e-4 else 0.0
-        x2_local = min(pair_w - bw, dx_2)
-        y2_local = min(pair_h - bh, dy_2)
-
-        expanded: list[Placement] = []
-        for r in range(pair_rows):
-            py = safe.y + r * (pair_h + gap_y)
-            for c in range(pair_cols):
-                px = safe.x + c * (pair_w + gap_x)
-                expanded.append(
-                    Placement(
-                        x_mm=px + x1_local,
-                        y_mm=py + y1_local,
-                        width_mm=bw,
-                        height_mm=bh,
-                        rotation_deg=base_angle,
-                        row=r,
-                        col=c * 2,
-                    )
-                )
-                expanded.append(
-                    Placement(
-                        x_mm=px + x2_local,
-                        y_mm=py + y2_local,
-                        width_mm=bw,
-                        height_mm=bh,
-                        rotation_deg=(base_angle + 180.0) % 360.0,
-                        row=r,
-                        col=c * 2 + 1,
-                    )
-                )
-
-        if len(expanded) > len(best_pair_placements):
-            best_pair_placements = expanded
+        for cfg in _find_pair_180_lattices(poly_base, gap_x, gap_y):
+            expanded, block_area = _expand_pair_lattice(safe, bw, bh, base_angle, cfg)
+            if not expanded:
+                continue
+            if len(expanded) > len(best_pair_placements) or (
+                len(expanded) == len(best_pair_placements) and block_area < best_pair_area - 1e-2
+            ):
+                best_pair_placements = expanded
+                best_pair_area = block_area
 
     if best_pair_placements:
         candidates.append(

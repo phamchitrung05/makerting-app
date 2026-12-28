@@ -810,3 +810,147 @@ def test_lazy_bleed_and_max_working_dpi_and_layout_lru_cache(export_env: Path) -
     assert calc_auto["items_per_sheet"] >= calc_grid["items_per_sheet"]
     assert calc_grid["selected_strategy"] == "circle_grid"
     assert calc_grid["plan"]["total_requested_items"] == 500
+
+
+def _build_lollipop_polygon_mm(width_mm: float = 35.0, height_mm: float = 102.3, stem_w_mm: float = 18.0) -> list[list[float]]:
+    """Tạo đa giác tem niêm phong đầu tròn (Øwidth_mm) + thân thẳng hẹp (stem_w_mm), mô phỏng mẫu CHÚT HEALTHY."""
+    import math
+
+    r = width_mm * 0.5
+    cx, cy = r, r
+    half_stem = stem_w_mm * 0.5
+    dy_join = math.sqrt(max(0.0, r * r - half_stem * half_stem))
+    ang_right = math.atan2(dy_join, half_stem)
+    ang_left = math.pi - ang_right
+
+    pts: list[list[float]] = []
+    # Cung tròn phía trên đi từ mép phải thân vòng qua đỉnh sang mép trái thân (ngược chiều kim đồng hồ trong hệ y xuống)
+    steps = 24
+    start_a = ang_right
+    end_a = ang_left - 2.0 * math.pi  # đi qua -pi/2 (đỉnh y = 0)
+    for i in range(steps + 1):
+        a = start_a + (end_a - start_a) * (i / steps)
+        pts.append([round(cx + r * math.cos(a), 3), round(cy + r * math.sin(a), 3)])
+    # Hai góc đáy của thân hẹp
+    pts.append([round(cx - half_stem, 3), round(height_mm, 3)])
+    pts.append([round(cx + half_stem, 3), round(height_mm, 3)])
+    return pts
+
+
+def _assert_zero_polygon_overlap(poly_mm: list[list[float]], placements: list, min_gap_mm: float = 0.0) -> None:
+    """Kiểm tra chéo TẤT CẢ cặp đa giác đã xếp trên tờ bằng `pyclipper`: diện tích giao nhau phải = 0."""
+    import pyclipper
+    from app.features.imposition.services.nesting.freeform_solver import (
+        CLIPPER_SCALE,
+        _inflate_polygon,
+        _rotate_polygon,
+        normalize_freeform_polygon,
+    )
+
+    norm = normalize_freeform_polygon(poly_mm)
+    assert norm is not None
+    base_pts, _, _ = norm
+
+    # Nhỏ hơn min_gap_mm một chút (0.04mm) để dung sai làm tròn số học
+    pad = max(0.0, (min_gap_mm - 0.04) * 0.5)
+    placed_paths: list[list[list[int]]] = []
+    for p in placements:
+        rot_pts = _rotate_polygon(base_pts, float(p.rotation_deg))
+        inf = _inflate_polygon(rot_pts, pad)
+        ox = int(round(float(p.x_mm) * CLIPPER_SCALE))
+        oy = int(round(float(p.y_mm) * CLIPPER_SCALE))
+        placed_paths.append([[pt[0] + ox, pt[1] + oy] for pt in inf])
+
+    for i in range(len(placed_paths)):
+        for j in range(i + 1, len(placed_paths)):
+            pc = pyclipper.Pyclipper()
+            pc.AddPath(placed_paths[i], pyclipper.PT_SUBJECT, True)
+            pc.AddPath(placed_paths[j], pyclipper.PT_CLIP, True)
+            inter = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+            area_mm2 = sum(abs(pyclipper.Area(path)) for path in inter) / (CLIPPER_SCALE * CLIPPER_SCALE)
+            assert area_mm2 <= 0.05, f"Overlap between #{i} and #{j}: area={area_mm2:.4f} mm²"
+
+
+def test_freeform_pair_180_continuous_interlock_removes_inter_pair_gap_and_gains_items() -> None:
+    """
+    Hồi quy mẫu thực tế CHÚT HEALTHY (35 × 102.3 mm, đầu tròn + thân hẹp 18 mm, gap = 0) trên khổ 330×420:
+    - Bản cũ đóng hộp từng cặp (`pair_w ≈ 61.5 mm`) chỉ đạt 40 con/tờ và hở rãnh trắng ~8.5 mm giữa mỗi cặp.
+    - Bản mới lồng liên tục (`step_x ≈ 53 mm`) + nhét thêm con lẻ ở mép phải đạt >= 44 con/tờ,
+      khoảng cách giữa các con trên cùng 1 hàng đều tăm tắp (không còn rãnh hở giữa các cặp) và 0% chồng đè.
+    """
+    lollipop = _build_lollipop_polygon_mm(width_mm=35.0, height_mm=102.3, stem_w_mm=18.0)
+    assist_outer = BoxMM(x=2.5, y=2.5, width=325.0, height=415.0)
+    keepouts = [
+        BoxMM(x=2.5, y=6.0, width=9.5, height=6.0),
+        BoxMM(x=318.0, y=6.0, width=9.5, height=6.0),
+        BoxMM(x=2.5, y=408.0, width=9.5, height=6.0),
+        BoxMM(x=318.0, y=408.0, width=9.5, height=6.0),
+    ]
+    req = LayoutCalculateRequest(
+        sheet=SheetSpec(
+            width_mm=330.0,
+            height_mm=420.0,
+            safe_box_mm=assist_outer,
+            keepout_rects_mm=keepouts,
+        ),
+        item=ItemSpec(
+            shape="freeform",
+            width_mm=35.0,
+            height_mm=102.3,
+            offset_mm=-0.5,
+            dimension_mode="artwork_size",
+            contour_polygon_mm=lollipop,
+        ),
+        gap_x_mm=0.0,
+        gap_y_mm=0.0,
+    )
+    res = calculate_layout(req)
+
+    assert res.selected_strategy == "freeform_pair_180"
+    assert res.items_per_sheet >= 44
+    _assert_zero_polygon_overlap(lollipop, res.placements, min_gap_mm=0.0)
+
+    # Kiểm tra dọc theo trục lồng cặp: khoảng cách giữa mọi con liền kề đều nhau (~26.5 mm),
+    # không còn rãnh hở nhảy vọt giữa cặp 1 và cặp 2 (dù solver chọn hướng 0°/180° hay 90°/270°).
+    rots = {p.rotation_deg for p in res.placements}
+    if rots <= {0.0, 180.0}:
+        row0_xs = sorted(p.x_mm for p in res.placements if p.row == 0)
+        assert len(row0_xs) >= 11
+        diffs = [row0_xs[i + 1] - row0_xs[i] for i in range(len(row0_xs) - 1)]
+    else:
+        first_x = min(p.x_mm for p in res.placements)
+        col0_ys = sorted(p.y_mm for p in res.placements if abs(p.x_mm - first_x) < 1.0)
+        assert len(col0_ys) >= 14
+        diffs = [col0_ys[i + 1] - col0_ys[i] for i in range(len(col0_ys) - 1)]
+    assert max(diffs) - min(diffs) < 0.5, f"Uneven spacing between pairs: diffs={diffs}"
+
+
+def test_freeform_pair_180_asymmetric_l_shape_zero_overlap_with_gap() -> None:
+    """Hình chữ L bất đối xứng với khe bế 2mm: lồng liên tục vẫn bảo đảm 0% chồng đè cả ngang, dọc và chéo."""
+    l_shape = [
+        [0.0, 0.0],
+        [24.0, 0.0],
+        [24.0, 46.0],
+        [60.0, 46.0],
+        [60.0, 70.0],
+        [0.0, 70.0],
+    ]
+    req = LayoutCalculateRequest(
+        sheet=SheetSpec(
+            width_mm=330.0,
+            height_mm=420.0,
+            safe_box_mm=BoxMM(x=12.0, y=2.5, width=306.0, height=415.0),
+        ),
+        item=ItemSpec(
+            shape="freeform",
+            width_mm=60.0,
+            height_mm=70.0,
+            contour_polygon_mm=l_shape,
+        ),
+        gap_x_mm=2.0,
+        gap_y_mm=2.0,
+    )
+    res = calculate_layout(req)
+    assert res.selected_strategy == "freeform_pair_180"
+    assert res.items_per_sheet >= 36
+    _assert_zero_polygon_overlap(l_shape, res.placements, min_gap_mm=2.0)
