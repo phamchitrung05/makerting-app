@@ -85,17 +85,76 @@ def simplify_closed_polygon(points: np.ndarray, epsilon: float = 0.08) -> np.nda
     return combined if len(combined) >= 3 else pts
 
 
+def _polyline_perimeter(points: np.ndarray, closed: bool = True) -> float:
+    if len(points) < 2:
+        return 0.0
+    diffs = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    total = float(np.sum(diffs))
+    if closed and len(points) >= 3:
+        total += float(np.linalg.norm(points[0] - points[-1]))
+    return total
+
+
+def _walk_arc_point(
+    points: np.ndarray,
+    start_idx: int,
+    step_dir: int,
+    target_dist: float,
+    *,
+    closed: bool,
+) -> np.ndarray:
+    """Đi dọc theo đường gấp khúc từ `start_idx` theo hướng `step_dir` (`+1`/`-1`) đúng độ dài cung `target_dist`."""
+    n = len(points)
+    curr_idx = start_idx
+    curr_pt = points[curr_idx]
+    rem = max(target_dist, 1e-6)
+    steps = 0
+    max_steps = n if closed else (n - 1)
+
+    while steps < max_steps:
+        next_idx = (curr_idx + step_dir) % n if closed else (curr_idx + step_dir)
+        if not closed and (next_idx < 0 or next_idx >= n):
+            return curr_pt
+        next_pt = points[next_idx]
+        seg_len = float(np.linalg.norm(next_pt - curr_pt))
+        if seg_len >= rem and seg_len > 1e-9:
+            return curr_pt + (next_pt - curr_pt) * (rem / seg_len)
+        rem -= seg_len
+        curr_idx = next_idx
+        curr_pt = next_pt
+        steps += 1
+
+    return curr_pt
+
+
 def _detect_corner_indices(points: np.ndarray, corner_angle_deg: float = 52.0) -> list[int]:
+    """
+    Nhận diện góc nhọn thật theo cửa sổ chiều dài cung đa tỷ lệ (`window_mm`) kèm khử trùng cục bộ (NMS):
+    - Tránh bắt nhầm các nấc răng cưa pixel 0.1–0.4 mm trên cung tròn thành góc nhọn.
+    - Giữ nguyên 100% góc vuông/góc cổ nối thật ở tem chữ nhật, ngôi sao, tem đầu tròn–thân thẳng.
+    """
     n = len(points)
     if n < 3:
         return [0]
 
+    perimeter = _polyline_perimeter(points, closed=True)
+    # Với hình ít đỉnh (vd chữ nhật 4 đỉnh, tam giác 3 đỉnh), đo trực tiếp đỉnh liền kề
+    if n <= 6:
+        window_mm = 0.0
+    else:
+        window_mm = min(1.8, max(0.35, perimeter * 0.035))
+
     cos_thresh = math.cos(math.radians(corner_angle_deg))
-    corners: list[int] = []
+    # Đo thêm cả góc cục bộ hẹp hơn (`0.45 * window_mm`) để chắc chắn đỉnh thật sự là điểm gãy
+    raw_candidates: list[tuple[int, float]] = []
     for i in range(n):
-        prev_pt = points[(i - 1) % n]
         curr_pt = points[i]
-        next_pt = points[(i + 1) % n]
+        if window_mm <= 1e-6:
+            prev_pt = points[(i - 1) % n]
+            next_pt = points[(i + 1) % n]
+        else:
+            prev_pt = _walk_arc_point(points, i, -1, window_mm, closed=True)
+            next_pt = _walk_arc_point(points, i, +1, window_mm, closed=True)
 
         v1 = curr_pt - prev_pt
         v2 = next_pt - curr_pt
@@ -105,11 +164,127 @@ def _detect_corner_indices(points: np.ndarray, corner_angle_deg: float = 52.0) -
             continue
 
         cos_angle = float(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0))
-        # Góc đổi hướng >= corner_angle_deg tương ứng cos <= cos(corner_angle_deg)
         if cos_angle <= cos_thresh:
-            corners.append(i)
+            # Kiểm tra thêm góc giữa 2 cạnh kề trực tiếp để không chọn điểm giữa đoạn thẳng gần góc
+            dv1 = curr_pt - points[(i - 1) % n]
+            dv2 = points[(i + 1) % n] - curr_pt
+            dn1, dn2 = float(np.linalg.norm(dv1)), float(np.linalg.norm(dv2))
+            local_cos = float(np.clip(np.dot(dv1, dv2) / (dn1 * dn2), -1.0, 1.0)) if (dn1 > 1e-9 and dn2 > 1e-9) else cos_angle
+            # Ưu tiên đỉnh có góc gãy sắc nhất (cos nhỏ nhất)
+            score_cos = 0.65 * cos_angle + 0.35 * local_cos
+            raw_candidates.append((i, score_cos))
 
-    return corners
+    if len(raw_candidates) <= 1 or window_mm <= 1e-6:
+        return [idx for idx, _ in raw_candidates]
+
+    # Khử trùng cục bộ (NMS): trong phạm vi `window_mm`, chỉ giữ đúng 1 đỉnh góc sắc nhất
+    cum = np.zeros(n + 1, dtype=np.float64)
+    for i in range(n):
+        cum[i + 1] = cum[i] + float(np.linalg.norm(points[(i + 1) % n] - points[i]))
+
+    def _arc_dist(i: int, j: int) -> float:
+        d = abs(float(cum[i] - cum[j]))
+        return min(d, perimeter - d)
+
+    nms_radius = max(window_mm * 1.15, 0.5)
+    sorted_cands = sorted(raw_candidates, key=lambda item: item[1])
+    selected: list[int] = []
+    for idx, _score in sorted_cands:
+        if all(_arc_dist(idx, kept) >= nms_radius for kept in selected):
+            selected.append(idx)
+
+    selected.sort()
+    return selected
+
+
+def _resample_polyline(points: np.ndarray, step_mm: float, *, closed: bool) -> np.ndarray:
+    """Lấy mẫu đều lại chuỗi điểm theo bước cung `step_mm` để bộ lọc Taubin không bị méo theo mật độ đỉnh."""
+    n = len(points)
+    if n < 3:
+        return points.copy()
+
+    seq = np.vstack([points, points[0]]) if closed else points
+    seg_lens = np.linalg.norm(np.diff(seq, axis=0), axis=1)
+    total = float(np.sum(seg_lens))
+    if total <= step_mm * 1.5:
+        return points.copy()
+
+    num_samples = max(4, min(600, int(round(total / max(step_mm, 0.15)))))
+    cum = np.concatenate([[0.0], np.cumsum(seg_lens)])
+    targets = np.linspace(0.0, total, num_samples, endpoint=not closed)
+
+    out = np.empty((len(targets), 2), dtype=np.float64)
+    seg_idx = 0
+    num_segs = len(seg_lens)
+    for k, s in enumerate(targets):
+        while seg_idx < num_segs - 1 and cum[seg_idx + 1] < s:
+            seg_idx += 1
+        slen = float(seg_lens[seg_idx])
+        t = (s - float(cum[seg_idx])) / slen if slen > 1e-9 else 0.0
+        t = max(0.0, min(1.0, t))
+        out[k] = seq[seg_idx] + (seq[seg_idx + 1] - seq[seg_idx]) * t
+
+    if not closed:
+        out[0] = points[0]
+        out[-1] = points[-1]
+    return out
+
+
+def _taubin_smooth_chain(
+    points: np.ndarray,
+    *,
+    closed: bool,
+    max_displacement_mm: float,
+    iterations: int = 4,
+    lam: float = 0.50,
+    mu: float = -0.52,
+) -> np.ndarray:
+    """
+    Làm mượt nhiễu răng cưa pixel bằng bộ lọc Taubin (không làm co bán kính hình tròn),
+    khóa cứng 2 đầu góc với cung mở và kẹp biên độ dịch chuyển để không làm lệch biên dạng thật.
+    """
+    n = len(points)
+    if n <= 3:
+        return points.copy()
+
+    if not closed:
+        # Nếu đoạn đã gần như thẳng tắp → giữ nguyên 1 đoạn thẳng tuyệt đối (không làm cong cạnh thẳng)
+        v = points[-1] - points[0]
+        v_len = float(np.linalg.norm(v))
+        if v_len > 1e-6:
+            rel = points - points[0]
+            dev = np.abs(rel[:, 0] * v[1] - rel[:, 1] * v[0]) / v_len
+            if float(np.max(dev)) <= max(0.04, max_displacement_mm * 0.25):
+                return np.vstack([points[0], points[-1]])
+
+    perim = _polyline_perimeter(points, closed=closed)
+    step_mm = min(0.55, max(0.2, perim / 140.0))
+    orig = _resample_polyline(points, step_mm, closed=closed)
+    if len(orig) <= 3:
+        return orig
+
+    pts = orig.copy()
+    for _ in range(iterations):
+        for weight in (lam, mu):
+            if closed:
+                avg = 0.5 * (np.roll(pts, 1, axis=0) + np.roll(pts, -1, axis=0))
+                pts = pts + weight * (avg - pts)
+            else:
+                avg = 0.5 * (pts[:-2] + pts[2:])
+                pts[1:-1] = pts[1:-1] + weight * (avg - pts[1:-1])
+
+    # Kẹp biên độ dịch chuyển của mỗi điểm để giữ chặt sai số Hausdorff
+    if max_displacement_mm > 1e-6:
+        delta = pts - orig
+        dists = np.linalg.norm(delta, axis=1)
+        over = dists > max_displacement_mm
+        if np.any(over):
+            pts[over] = orig[over] + delta[over] * (max_displacement_mm / dists[over])[:, None]
+
+    if not closed:
+        pts[0] = points[0]
+        pts[-1] = points[-1]
+    return pts
 
 
 def _unit_vec(v: np.ndarray) -> np.ndarray:
@@ -117,6 +292,33 @@ def _unit_vec(v: np.ndarray) -> np.ndarray:
     if norm < 1e-9:
         return np.array([1.0, 0.0], dtype=np.float64)
     return v / norm
+
+
+def _reparameterize_newton(
+    pts: np.ndarray,
+    u: np.ndarray,
+    p0: np.ndarray,
+    p1: np.ndarray,
+    p2: np.ndarray,
+    p3: np.ndarray,
+) -> np.ndarray:
+    """1 bước Newton-Raphson chuẩn Philip Schneider hiệu chỉnh tham số `u` giúp 1 cung Cubic ôm sát hơn."""
+    t = u[:, None]
+    mt = 1.0 - t
+    q = (mt**3) * p0 + 3.0 * (mt**2) * t * p1 + 3.0 * mt * (t**2) * p2 + (t**3) * p3
+    q1 = 3.0 * (mt**2) * (p1 - p0) + 6.0 * mt * t * (p2 - p1) + 3.0 * (t**2) * (p3 - p2)
+    q2 = 6.0 * mt * (p2 - 2.0 * p1 + p0) + 6.0 * t * (p3 - 2.0 * p2 + p1)
+
+    diff = q - pts
+    num = np.sum(diff * q1, axis=1)
+    den = np.sum(q1 * q1, axis=1) + np.sum(diff * q2, axis=1)
+    safe = np.abs(den) > 1e-9
+    u_new = u.copy()
+    u_new[safe] = np.clip(u[safe] - num[safe] / den[safe], 0.0, 1.0)
+    u_new[0] = 0.0
+    u_new[-1] = 1.0
+    # Bảo đảm đơn điệu tăng
+    return np.maximum.accumulate(u_new)
 
 
 def _chord_length_parameterize(pts: np.ndarray) -> np.ndarray:
@@ -147,7 +349,6 @@ def _generate_bezier(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     p0 = pts[0]
     p3 = pts[-1]
-    n = len(pts)
 
     mt = 1.0 - u
     b0 = mt**3
@@ -213,6 +414,18 @@ def _fit_cubic_recursive(
     max_idx = int(np.argmax(errors))
     max_err = float(errors[max_idx])
 
+    # Tối ưu tham số Newton-Raphson (Philip Schneider) để giảm tối đa số điểm neo trên cung tròn/cong mượt
+    if max_error < max_err < max_error * 4.5 and n >= 4:
+        for _ in range(3):
+            u = _reparameterize_newton(pts, u, p0, p1, p2, p3)
+            p0, p1, p2, p3 = _generate_bezier(pts, u, t_hat1, t_hat2)
+            fitted = _eval_cubic(p0, p1, p2, p3, u)
+            errors = np.linalg.norm(pts - fitted, axis=1)
+            max_idx = int(np.argmax(errors))
+            max_err = float(errors[max_idx])
+            if max_err <= max_error:
+                break
+
     if max_err <= max_error or depth >= 8 or max_idx <= 0 or max_idx >= n - 1:
         return [
             CubicSegment(
@@ -222,8 +435,12 @@ def _fit_cubic_recursive(
             )
         ]
 
-    # Chia đôi tại điểm sai số lớn nhất với tiếp tuyến mượt chung
-    t_center = _unit_vec(pts[max_idx - 1] - pts[max_idx + 1])
+    # Tiếp tuyến mượt đa điểm tại điểm chia đôi (tránh nhiễu góc 45°/90° giữa 2 điểm kế bên)
+    chain_len = _polyline_perimeter(pts, closed=False)
+    tan_win = min(1.4, max(0.3, chain_len * 0.08))
+    prev_pt = _walk_arc_point(pts, max_idx, -1, tan_win, closed=False)
+    next_pt = _walk_arc_point(pts, max_idx, +1, tan_win, closed=False)
+    t_center = _unit_vec(prev_pt - next_pt)
     left_segs = _fit_cubic_recursive(pts[: max_idx + 1], t_hat1, t_center, max_error, depth + 1)
     right_segs = _fit_cubic_recursive(pts[max_idx:], -t_center, t_hat2, max_error, depth + 1)
     return left_segs + right_segs
@@ -235,8 +452,8 @@ def fit_closed_contour_to_bezier(
     max_error_mm: float = 0.18,
     corner_angle_deg: float = 52.0,
 ) -> BezierSubpath:
-    """Khớp 1 đa giác đóng `mm` thành đường cong Cubic Bezier kín, ít điểm neo & mượt."""
-    pts = simplify_closed_polygon(contour_mm, epsilon=max(0.04, max_error_mm * 0.35))
+    """Khớp 1 đa giác đóng `mm` thành đường cong Cubic Bezier kín, ít điểm neo & mượt chuẩn máy bế."""
+    pts = simplify_closed_polygon(contour_mm, epsilon=max(0.03, max_error_mm * 0.25))
     n = len(pts)
     if n < 3:
         p0 = (round(float(pts[0][0]), 3), round(float(pts[0][1]), 3)) if n > 0 else (0.0, 0.0)
@@ -244,9 +461,10 @@ def fit_closed_contour_to_bezier(
 
     corners = _detect_corner_indices(pts, corner_angle_deg=corner_angle_deg)
     segments: list[CubicSegment] = []
+    smooth_cap = max(0.08, min(0.28, max_error_mm * 1.15))
 
     if len(corners) >= 2:
-        # Tách đa giác thành từng cung giữa 2 góc nhọn liên tiếp
+        # Tách đa giác thành từng cung giữa 2 góc nhọn thật liên tiếp
         start_pt = pts[corners[0]]
         for idx in range(len(corners)):
             c_start = corners[idx]
@@ -256,9 +474,8 @@ def fit_closed_contour_to_bezier(
             else:
                 chain = np.vstack([pts[c_start:], pts[: c_end + 1]])
 
-            if len(chain) == 2:
-                # Đoạn thẳng giữa 2 góc nhọn (vd cạnh tem vuông/chữ nhật)
-                p0, p3 = chain[0], chain[1]
+            if len(chain) <= 2:
+                p0, p3 = chain[0], chain[-1]
                 c1 = p0 + (p3 - p0) / 3.0
                 c2 = p0 + (p3 - p0) * (2.0 / 3.0)
                 segments.append(
@@ -269,9 +486,28 @@ def fit_closed_contour_to_bezier(
                     )
                 )
             else:
-                t1 = _unit_vec(chain[1] - chain[0])
-                t2 = _unit_vec(chain[-2] - chain[-1])
-                segments.extend(_fit_cubic_recursive(chain, t1, t2, max_error_mm))
+                smooth_chain = _taubin_smooth_chain(
+                    chain,
+                    closed=False,
+                    max_displacement_mm=smooth_cap,
+                )
+                if len(smooth_chain) <= 2:
+                    p0, p3 = smooth_chain[0], smooth_chain[-1]
+                    c1 = p0 + (p3 - p0) / 3.0
+                    c2 = p0 + (p3 - p0) * (2.0 / 3.0)
+                    segments.append(
+                        CubicSegment(
+                            cp1=(round(float(c1[0]), 3), round(float(c1[1]), 3)),
+                            cp2=(round(float(c2[0]), 3), round(float(c2[1]), 3)),
+                            end=(round(float(p3[0]), 3), round(float(p3[1]), 3)),
+                        )
+                    )
+                else:
+                    clen = _polyline_perimeter(smooth_chain, closed=False)
+                    tw = min(1.5, max(0.3, clen * 0.12))
+                    t1 = _unit_vec(_walk_arc_point(smooth_chain, 0, +1, tw, closed=False) - smooth_chain[0])
+                    t2 = _unit_vec(_walk_arc_point(smooth_chain, len(smooth_chain) - 1, -1, tw, closed=False) - smooth_chain[-1])
+                    segments.extend(_fit_cubic_recursive(smooth_chain, t1, t2, max_error_mm))
 
         return BezierSubpath(
             start=(round(float(start_pt[0]), 3), round(float(start_pt[1]), 3)),
@@ -280,27 +516,34 @@ def fit_closed_contour_to_bezier(
         )
 
     # Đường cong kín hoàn toàn mượt (không góc nhọn — vd hình tròn, oval, hình bo tròn)
-    # Chia thành 4 cung (hoặc 2 cung nếu rất ít điểm) với tiếp tuyến liên tục tại các điểm nối
-    split_count = 4 if n >= 8 else 2
-    step = n / float(split_count)
-    indices = [int(round(k * step)) % n for k in range(split_count)]
-    # Bảo đảm không trùng index
-    indices = sorted(set(indices))
+    smooth_pts = _taubin_smooth_chain(pts, closed=True, max_displacement_mm=smooth_cap)
+    m = len(smooth_pts)
+    split_count = 4 if m >= 8 else 2
+    step = m / float(split_count)
+    indices = sorted(set(int(round(k * step)) % m for k in range(split_count)))
     if len(indices) < 2:
-        indices = [0, n // 2]
+        indices = [0, m // 2]
 
-    start_pt = pts[indices[0]]
+    perim = _polyline_perimeter(smooth_pts, closed=True)
+    tw = min(1.5, max(0.3, perim * 0.04))
+    start_pt = smooth_pts[indices[0]]
     for idx in range(len(indices)):
         i0 = indices[idx]
         i1 = indices[(idx + 1) % len(indices)]
         if i1 > i0:
-            chain = pts[i0 : i1 + 1]
+            chain = smooth_pts[i0 : i1 + 1]
         else:
-            chain = np.vstack([pts[i0:], pts[: i1 + 1]])
+            chain = np.vstack([smooth_pts[i0:], smooth_pts[: i1 + 1]])
 
-        # Tiếp tuyến trung tâm tại i0 (đi tới) và i1 (đi ngược lại) để bảo đảm G1 smooth qua khớp nối
-        t1 = _unit_vec(pts[(i0 + 1) % n] - pts[(i0 - 1) % n])
-        t2 = _unit_vec(pts[(i1 - 1) % n] - pts[(i1 + 1) % n])
+        # Tiếp tuyến đa điểm tại i0 (đi tới) và i1 (đi ngược lại) bảo đảm G1 smooth qua khớp nối
+        t1 = _unit_vec(
+            _walk_arc_point(smooth_pts, i0, +1, tw, closed=True)
+            - _walk_arc_point(smooth_pts, i0, -1, tw, closed=True)
+        )
+        t2 = _unit_vec(
+            _walk_arc_point(smooth_pts, i1, -1, tw, closed=True)
+            - _walk_arc_point(smooth_pts, i1, +1, tw, closed=True)
+        )
         segments.extend(_fit_cubic_recursive(chain, t1, t2, max_error_mm))
 
     return BezierSubpath(

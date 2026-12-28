@@ -1039,3 +1039,77 @@ def test_cut_shape_modes_generate_exact_geometric_and_freeform_cutlines_on_same_
     poly_h = float(poly[:, 1].max() - poly[:, 1].min())
     assert abs(poly_w - 50.0) <= 0.15
     assert abs(poly_h - 50.0) <= 0.15
+
+
+def test_freeform_lollipop_bezier_smoothness_eliminates_pixel_kinks_on_circle_arc(item_env: Path) -> None:
+    """
+    Hồi quy lỗi nếp gấp giựt trên cung tròn ở mẫu đầu tròn – thân hẹp (CHÚT HEALTHY 35×102.3 mm, offset=-0.5):
+    - Vẽ ảnh raster thật (có răng cưa pixel + 1 nấc lồi 2px tại vị trí ~4:30 giờ trên cung tròn).
+    - Sau khi trích đường bế `freeform`, cung tròn phần đầu phải mượt liên tục (không bị bắt nhầm góc nhọn,
+      góc gãy tiếp tuyến giữa các segment trên phần đầu tròn < 12°), ít điểm neo (<= 18) và hợp lệ Preflight.
+    """
+    import math
+
+    # 35 × 102.3 mm ở ~12 px/mm => 420 × 1228 px (thêm viền trắng xung quanh)
+    w_px, h_px = 460, 1280
+    canvas = np.full((h_px, w_px, 3), 255, dtype=np.uint8)
+    cx, cy, r = 230, 230, 210
+    cv2.circle(canvas, (cx, cy), r, (240, 245, 220), thickness=-1)
+    # Thân thẳng rộng ~18mm (~216 px) kéo xuống đáy
+    cv2.rectangle(canvas, (cx - 108, cy), (cx + 108, 1248), (240, 245, 220), thickness=-1)
+    # Cố ý tạo 1 nấc pixel lồi nhỏ 2px tại vị trí ~4:30 giờ trên cung tròn để thử độ chống giựt
+    bx = int(round(cx + r * math.cos(math.radians(35.0))))
+    by = int(round(cy + r * math.sin(math.radians(35.0))))
+    cv2.circle(canvas, (bx, by), 3, (240, 245, 220), thickness=-1)
+
+    src = item_env / "uploads" / "lollipop_chut_healthy.png"
+    _save_rgb(src, canvas)
+
+    client = TestClient(create_app())
+    res = client.post(
+        "/api/imposition/items/analyze",
+        headers={"X-Internal-Token": "item-analyze-token"},
+        json={
+            "source_path": "uploads/lollipop_chut_healthy.png",
+            "bg_removal_mode": "flood_fill",
+            "bg_tolerance": 10,
+            "dimension_mode": "artwork_size",
+            "cut_shape": "freeform",
+            "width_mm": 35.0,
+            "offset_mm": -0.5,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["validation"]["valid"] is True
+    assert body["anchor_count"] <= 18, f"Too many noisy anchors: {body['anchor_count']}"
+
+    sp = body["bezier_paths"][0]
+    segs = sp["segments"]
+    # Kiểm tra độ mượt tiếp tuyến tại mọi điểm nối nằm trên phần cung tròn phía trên (y < 27 mm, cách cổ nối)
+    curr = tuple(sp["start"])
+    cubics: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]] = []
+    for s in segs:
+        c = (curr, tuple(s["cp1"]), tuple(s["cp2"]), tuple(s["end"]))
+        cubics.append(c)
+        curr = tuple(s["end"])
+
+    max_kink_deg = 0.0
+    m = len(cubics)
+    for i in range(m):
+        p0, c1, c2, p3 = cubics[i]
+        np0, nc1, nc2, np3 = cubics[(i + 1) % m]
+        # Chỉ kiểm tra các khớp nối nằm trên phần cung tròn phía trên (cách 2 góc cổ nối y ~ 30 mm)
+        if p3[1] > 27.0:
+            continue
+        vin = (p3[0] - c2[0], p3[1] - c2[1])
+        vout = (nc1[0] - np0[0], nc1[1] - np0[1])
+        n1, n2 = math.hypot(*vin), math.hypot(*vout)
+        if n1 < 1e-4 or n2 < 1e-4:
+            continue
+        cos_a = max(-1.0, min(1.0, (vin[0] * vout[0] + vin[1] * vout[1]) / (n1 * n2)))
+        ang = math.degrees(math.acos(cos_a))
+        if ang > max_kink_deg:
+            max_kink_deg = ang
+
+    assert max_kink_deg < 12.0, f"Detected kink on circular arc: {max_kink_deg:.2f} deg (anchors={body['anchor_count']})"
