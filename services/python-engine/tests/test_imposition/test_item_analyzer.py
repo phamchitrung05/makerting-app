@@ -1211,3 +1211,132 @@ def test_outer_color_border_keep_size_and_expand_modes(item_env: Path) -> None:
     assert bc["used_cached_mask"] is True
     assert abs(bc["artwork_width_mm"] - 43.0) <= 0.1
     assert abs(bc["cut_width_mm"] - 42.4) <= 0.15
+
+
+def test_straight_run_extraction_eliminates_stem_wobble_and_preserves_circles_ellipses(item_env: Path) -> None:
+    """
+    Hồi quy lỗi đường bế bị lượn sóng S-curve dọc 2 cạnh thẳng thân dưới tem lollipop (CHÚT HEALTHY)
+    và hình chữ nhật bo góc, đồng thời đảm bảo hình tròn/elip lớn không bị cắt vụn thành đoạn thẳng:
+    1. Lollipop đầu tròn + thân thẳng + đáy bo tròn (35×102.3 mm, border_mm=1.0, offset=-0.5):
+       2 cạnh đứng dài > 50 mm phải là đoạn thẳng tuyệt đối (độ lệch kiểm soát < 0.01 mm, |x1 - x2| < 0.05 mm),
+       điểm nối từ cạnh thẳng vào góc bo đáy mượt tiếp tuyến G1 (< 5°) và tổng số điểm neo <= 14.
+    2. Hình chữ nhật bo góc (50×80 mm, r=6 mm): có đúng 4 cạnh thẳng tuyệt đối, tổng điểm neo <= 10.
+    3. Hình tròn 100 mm & Elip dẹt 100×40 mm: không sinh đoạn thẳng giả (0 LINE, <= 8 điểm neo).
+    """
+    import math
+    from app.features.imposition.services.contour.validator import fit_safe_bezier_subpaths
+
+    client = TestClient(create_app())
+
+    # 1. Lollipop đáy bo tròn + gia viền 1.0 mm + offset -0.5 mm (chạy full pipeline `/items/analyze`)
+    canvas = np.full((1300, 500, 3), 255, dtype=np.uint8)
+    cx, cy, r = 250, 230, 210
+    cv2.circle(canvas, (cx, cy), r, (245, 245, 225), -1)
+    x0, x1, y1, rb = cx - 114, cx + 114, 1248, 78
+    cv2.rectangle(canvas, (x0, cy), (x1, y1 - rb), (245, 245, 225), -1)
+    cv2.rectangle(canvas, (x0 + rb, y1 - rb), (x1 - rb, y1), (245, 245, 225), -1)
+    cv2.circle(canvas, (x0 + rb, y1 - rb), rb, (245, 245, 225), -1)
+    cv2.circle(canvas, (x1 - rb, y1 - rb), rb, (245, 245, 225), -1)
+    _save_rgb(item_env / "uploads" / "lollipop_rounded_bottom.png", canvas)
+
+    res = client.post(
+        "/api/imposition/items/analyze",
+        headers={"X-Internal-Token": "item-analyze-token"},
+        json={
+            "source_path": "uploads/lollipop_rounded_bottom.png",
+            "bg_removal_mode": "flood_fill",
+            "bg_tolerance": 12,
+            "dimension_mode": "artwork_size",
+            "cut_shape": "freeform",
+            "width_mm": 35.0,
+            "border_mm": 1.0,
+            "border_color": "#FAF7EB",
+            "border_size_mode": "keep_size",
+            "offset_mm": -0.5,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["validation"]["valid"] is True
+    assert body["anchor_count"] <= 14
+
+    sp = body["bezier_paths"][0]
+    curr = np.asarray(sp["start"], dtype=np.float64)
+    vertical_straight_runs: list[float] = []
+    cubics: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+    for s in sp["segments"]:
+        p0 = curr
+        c1 = np.asarray(s["cp1"], dtype=np.float64)
+        c2 = np.asarray(s["cp2"], dtype=np.float64)
+        p3 = np.asarray(s["end"], dtype=np.float64)
+        cubics.append((p0, c1, c2, p3))
+        v = p3 - p0
+        L = float(np.linalg.norm(v))
+        if L > 50.0:
+            n = np.array([-v[1], v[0]]) / L
+            lin_dev = max(abs(float((c1 - p0) @ n)), abs(float((c2 - p0) @ n)))
+            assert lin_dev < 0.01, f"Long stem edge should be dead-straight, got dev={lin_dev:.4f}mm"
+            assert abs(float(p3[0] - p0[0])) < 0.08, f"Vertical stem tilted: dx={abs(p3[0]-p0[0]):.3f}mm"
+            vertical_straight_runs.append(L)
+        curr = p3
+
+    assert len(vertical_straight_runs) == 2, f"Expected 2 dead-straight vertical stem edges, got {vertical_straight_runs}"
+
+    # Kiểm tra khớp nối G1 mượt (< 5°) ở đáy bo tròn (y > 85 mm)
+    m = len(cubics)
+    for i in range(m):
+        p0, c1, c2, p3 = cubics[i]
+        np0, nc1, nc2, np3 = cubics[(i + 1) % m]
+        if p3[1] < 85.0:
+            continue
+        vin = p3 - c2
+        vout = nc1 - np0
+        n1, n2 = float(np.linalg.norm(vin)), float(np.linalg.norm(vout))
+        if n1 > 1e-4 and n2 > 1e-4:
+            ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(vin, vout) / (n1 * n2))))))
+            assert ang < 5.0, f"Bottom rounded corner join should be G1 smooth, got {ang:.2f} deg"
+
+    # 2. Hình chữ nhật bo góc (50×80 mm, r=6 mm): 4 cạnh thẳng tuyệt đối + <= 10 điểm neo
+    m_rr = np.zeros((1050, 700), dtype=np.uint8)
+    cv2.rectangle(m_rr, (50 + 72, 50), (650 - 72, 1010), 255, -1)
+    cv2.rectangle(m_rr, (50, 50 + 72), (650, 1010 - 72), 255, -1)
+    for (px, py) in [(122, 122), (578, 122), (122, 938), (578, 938)]:
+        cv2.circle(m_rr, (px, py), 72, 255, -1)
+    cnt = max(cv2.findContours(m_rr, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea).reshape(-1, 2).astype(np.float64)
+    scale = 50.0 / (cnt[:, 0].max() - cnt[:, 0].min())
+    poly_rr = np.column_stack([(cnt[:, 0] - cnt[:, 0].min()) * scale, (cnt[:, 1] - cnt[:, 1].min()) * scale])
+    res_rr = fit_safe_bezier_subpaths([poly_rr], [False], max_error_mm=0.18, offset_mm=-0.5)
+    sp_rr = res_rr.subpaths[0]
+    assert len(sp_rr.segments) <= 10
+    curr_rr = np.asarray(sp_rr.start, dtype=np.float64)
+    rr_lines = 0
+    for s in sp_rr.segments:
+        p0, c1, c2, p3 = curr_rr, np.asarray(s.cp1), np.asarray(s.cp2), np.asarray(s.end)
+        v = p3 - p0
+        L = float(np.linalg.norm(v))
+        n = np.array([-v[1], v[0]]) / L if L > 1e-6 else np.zeros(2)
+        if L > 20.0 and max(abs(float((c1 - p0) @ n)), abs(float((c2 - p0) @ n))) < 0.005:
+            rr_lines += 1
+        curr_rr = p3
+    assert rr_lines == 4
+
+    # 3. Hình tròn 100 mm & Elip dẹt 100×40 mm: không cắt vụn thành đoạn thẳng giả (<= 8 điểm neo, 0 LINE)
+    for mask_arr, w_mm in [
+        (cv2.circle(np.zeros((1300, 1300), dtype=np.uint8), (650, 650), 600, 255, -1), 100.0),
+        (cv2.ellipse(np.zeros((700, 1300), dtype=np.uint8), (650, 350), (600, 240), 0, 0, 360, 255, -1), 100.0),
+    ]:
+        c_arr = max(cv2.findContours(mask_arr, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea).reshape(-1, 2).astype(np.float64)
+        sc = w_mm / (c_arr[:, 0].max() - c_arr[:, 0].min())
+        poly_c = np.column_stack([(c_arr[:, 0] - c_arr[:, 0].min()) * sc, (c_arr[:, 1] - c_arr[:, 1].min()) * sc])
+        r_c = fit_safe_bezier_subpaths([poly_c], [False], max_error_mm=0.18, offset_mm=-0.5)
+        sp_c = r_c.subpaths[0]
+        assert len(sp_c.segments) <= 8
+        cur = np.asarray(sp_c.start, dtype=np.float64)
+        for s in sp_c.segments:
+            p0, c1, c2, p3 = cur, np.asarray(s.cp1), np.asarray(s.cp2), np.asarray(s.end)
+            v = p3 - p0
+            L = float(np.linalg.norm(v))
+            n = np.array([-v[1], v[0]]) / L if L > 1e-6 else np.zeros(2)
+            assert max(abs(float((c1 - p0) @ n)), abs(float((c2 - p0) @ n))) >= 0.05
+            cur = p3
+

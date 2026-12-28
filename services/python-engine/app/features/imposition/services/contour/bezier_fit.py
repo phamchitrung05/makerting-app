@@ -446,6 +446,381 @@ def _fit_cubic_recursive(
     return left_segs + right_segs
 
 
+@dataclass(frozen=True)
+class _StraightRun:
+    start_idx: int
+    end_idx: int
+    p_start: np.ndarray
+    p_end: np.ndarray
+    unit_dir: np.ndarray
+
+
+def _make_linear_segment(p0: np.ndarray, p3: np.ndarray) -> CubicSegment:
+    c1 = p0 + (p3 - p0) / 3.0
+    c2 = p0 + (p3 - p0) * (2.0 / 3.0)
+    return CubicSegment(
+        cp1=(round(float(c1[0]), 3), round(float(c1[1]), 3)),
+        cp2=(round(float(c2[0]), 3), round(float(c2[1]), 3)),
+        end=(round(float(p3[0]), 3), round(float(p3[1]), 3)),
+    )
+
+
+def _fit_tls_line(sub_pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, np.ndarray]:
+    """Khớp đường thẳng tối ưu trực giao (Total Least Squares) qua tập điểm, trả (mean, unit_dir, max_err, signed_perp)."""
+    mean = np.mean(sub_pts, axis=0)
+    centered = sub_pts - mean
+    chord = sub_pts[-1] - sub_pts[0]
+    chord_len = float(np.linalg.norm(chord))
+    if len(sub_pts) <= 2 or chord_len < 1e-9:
+        u = _unit_vec(chord)
+    else:
+        _, _, vh = np.linalg.svd(centered, full_matrices=False)
+        u = vh[0]
+        if float(np.dot(u, chord)) < 0.0:
+            u = -u
+        u = _unit_vec(u)
+
+    normal = np.array([-u[1], u[0]], dtype=np.float64)
+    signed = centered @ normal
+    max_err = float(np.max(np.abs(signed))) if len(signed) > 0 else 0.0
+    return mean, u, max_err, signed
+
+
+def _is_true_straight_run(sub_pts: np.ndarray, *, min_length_mm: float, line_tol_mm: float) -> bool:
+    """Kiểm tra chặt một chuỗi điểm là đoạn thẳng thật (loại trừ cung tròn bán kính lớn bị cong đều về 1 phía)."""
+    if len(sub_pts) < 3:
+        return False
+    chord = sub_pts[-1] - sub_pts[0]
+    chord_len = float(np.linalg.norm(chord))
+    if chord_len < min_length_mm:
+        return False
+
+    _, u, max_err, _ = _fit_tls_line(sub_pts)
+    if max_err > line_tol_mm:
+        return False
+
+    # Kiểm tra tịnh tiến đơn điệu dọc theo trục đoạn thẳng (không gấp ngược)
+    proj = (sub_pts - sub_pts[0]) @ u
+    if float(np.min(np.diff(proj))) < -0.15:
+        return False
+
+    # Kiểm tra chống nhầm cung tròn/elip bán kính lớn (sagitta đều về 1 phía + góc quay cung > 1.9°)
+    chord_u = chord / chord_len
+    chord_n = np.array([-chord_u[1], chord_u[0]], dtype=np.float64)
+    d_chord = (sub_pts - sub_pts[0]) @ chord_n
+    m = len(d_chord)
+    mid = d_chord[max(1, m // 4) : min(m - 1, (3 * m) // 4 + 1)]
+    if len(mid) >= 3:
+        mean_sag = float(np.mean(mid))
+        abs_sag = abs(mean_sag)
+        same_sign_ratio = float(np.mean(np.sign(mid) == np.sign(mean_sag))) if abs_sag > 1e-9 else 0.0
+        est_arc_deg = math.degrees(8.0 * abs_sag / max(chord_len, 1e-6))
+        if abs_sag > 0.016 and same_sign_ratio >= 0.80 and est_arc_deg > 1.9:
+            return False
+
+    # Kiểm tra góc đổi hướng giữa 1/3 đầu và 1/3 cuối (cung tròn/elip luôn uốn đều, đoạn thẳng thật ~0°)
+    if m >= 9:
+        k = max(3, m // 3)
+        _, u_head, _, _ = _fit_tls_line(sub_pts[:k])
+        _, u_tail, _, _ = _fit_tls_line(sub_pts[m - k :])
+        turn_cos = float(np.clip(np.dot(u_head, u_tail), -1.0, 1.0))
+        if math.degrees(math.acos(turn_cos)) > 2.0:
+            return False
+
+    return True
+
+
+def _extract_straight_runs(
+    pts: np.ndarray,
+    *,
+    min_length_mm: float = 4.0,
+    line_tol_mm: float = 0.075,
+    step_mm: float = 0.35,
+) -> list[_StraightRun]:
+    """
+    Phát hiện các đoạn thẳng dài thật sự nằm trên chuỗi điểm đều (vd cạnh đứng thân tem, cạnh tem bo góc)
+    để khóa thẳng tuyệt đối (`0.00 mm` gợn sóng) trước khi khớp Cubic Bezier cho các cung bo cong.
+    """
+    n = len(pts)
+    min_pts = max(4, int(math.ceil(min_length_mm / max(step_mm, 0.15))))
+    if n < min_pts:
+        return []
+
+    runs: list[_StraightRun] = []
+    i = 0
+    axis_snap_cos = math.cos(math.radians(0.65))
+    trim_angle_cos = math.cos(math.radians(8.0))
+
+    while i <= n - min_pts:
+        init_end = i + min_pts - 1
+        _, _, init_err, _ = _fit_tls_line(pts[i : init_end + 1])
+        if init_err > line_tol_mm:
+            i += 1
+            continue
+
+        # Mở rộng tối đa về bên phải bằng exponential + binary search
+        lo = init_end
+        hi = min(n - 1, init_end + 1)
+        step = 1
+        while hi < n - 1:
+            _, _, err_hi, _ = _fit_tls_line(pts[i : hi + 1])
+            if err_hi <= line_tol_mm:
+                lo = hi
+                step *= 2
+                hi = min(n - 1, lo + step)
+            else:
+                break
+        if hi == n - 1:
+            _, _, err_last, _ = _fit_tls_line(pts[i : hi + 1])
+            if err_last <= line_tol_mm:
+                lo = hi
+
+        left, right = lo, hi
+        while left + 1 < right:
+            mid = (left + right) // 2
+            _, _, err_mid, _ = _fit_tls_line(pts[i : mid + 1])
+            if err_mid <= line_tol_mm:
+                left = mid
+            else:
+                right = mid
+        j = left
+
+        if j - i + 1 < min_pts:
+            i += 1
+            continue
+
+        # Khớp trục đường thẳng trên lõi giữa (tránh phần đầu/đuôi chớm vào góc bo làm nghiêng trục)
+        span = j - i + 1
+        pad = min(max(1, span // 8), max(1, int(round(1.5 / max(step_mm, 0.15))))) if span >= min_pts + 4 else 0
+        core = pts[i + pad : j - pad + 1] if (j - i + 1 - 2 * pad) >= 4 else pts[i : j + 1]
+        mean, u, _, _ = _fit_tls_line(core)
+
+        # Khóa thẳng đứng/ngang tuyệt đối nếu lệch trục < 0.65° và lõi vẫn thỏa sai số chặt
+        for axis in (
+            np.array([1.0, 0.0], dtype=np.float64),
+            np.array([-1.0, 0.0], dtype=np.float64),
+            np.array([0.0, 1.0], dtype=np.float64),
+            np.array([0.0, -1.0], dtype=np.float64),
+        ):
+            if float(np.dot(u, axis)) >= axis_snap_cos:
+                axis_n = np.array([-axis[1], axis[0]], dtype=np.float64)
+                axis_err = float(np.max(np.abs((core - mean) @ axis_n)))
+                if axis_err <= line_tol_mm * 0.85:
+                    u = axis
+                break
+
+        normal = np.array([-u[1], u[0]], dtype=np.float64)
+        trim_tol = line_tol_mm * 0.48
+
+        # Thu gọn 2 đầu về đúng tiếp điểm thật (không lấn vào góc bo tròn)
+        a, b = i, j
+        while a < b - 2:
+            if a == 0 and abs(float((pts[a] - mean) @ normal)) <= line_tol_mm * 0.85:
+                break
+            perp_a = abs(float((pts[a] - mean) @ normal))
+            v_loc = pts[min(b, a + 2)] - pts[a]
+            v_len = float(np.linalg.norm(v_loc))
+            ang_ok = (float(np.dot(v_loc, u)) / v_len) >= trim_angle_cos if v_len > 1e-9 else True
+            if perp_a > trim_tol or not ang_ok:
+                a += 1
+            else:
+                break
+
+        while b > a + 2:
+            if b == n - 1 and abs(float((pts[b] - mean) @ normal)) <= line_tol_mm * 0.85:
+                break
+            perp_b = abs(float((pts[b] - mean) @ normal))
+            v_loc = pts[b] - pts[max(a, b - 2)]
+            v_len = float(np.linalg.norm(v_loc))
+            ang_ok = (float(np.dot(v_loc, u)) / v_len) >= trim_angle_cos if v_len > 1e-9 else True
+            if perp_b > trim_tol or not ang_ok:
+                b -= 1
+            else:
+                break
+
+        sub = pts[a : b + 1]
+        if _is_true_straight_run(sub, min_length_mm=min_length_mm, line_tol_mm=line_tol_mm):
+            # Chiếu trực giao 2 đầu lên trục đường thẳng chuẩn (giữ nguyên đầu mút nếu chạm đúng góc nhọn đầu/cuối)
+            p_start = pts[a].copy() if a == 0 else mean + u * float((pts[a] - mean) @ u)
+            p_end = pts[b].copy() if b == n - 1 else mean + u * float((pts[b] - mean) @ u)
+            final_u = _unit_vec(p_end - p_start)
+            if float(np.linalg.norm(p_end - p_start)) >= min_length_mm:
+                runs.append(_StraightRun(start_idx=a, end_idx=b, p_start=p_start, p_end=p_end, unit_dir=final_u))
+                i = max(b, i + 1)
+                continue
+
+        i += max(1, (j - i) // 3)
+
+    return runs
+
+
+def _fit_curve_subchain_with_tangents(
+    raw_sub: np.ndarray,
+    *,
+    p_start: np.ndarray,
+    p_end: np.ndarray,
+    locked_t1: np.ndarray | None,
+    locked_t2: np.ndarray | None,
+    max_error_mm: float,
+    smooth_cap: float,
+) -> list[CubicSegment]:
+    """Làm mượt cung cong nằm giữa 2 đoạn thẳng/góc và khớp Cubic Bezier có khóa tiếp tuyến G1."""
+    chain = raw_sub.copy()
+    chain[0] = p_start
+    chain[-1] = p_end
+
+    if len(chain) <= 2:
+        if locked_t1 is None and locked_t2 is None:
+            return [_make_linear_segment(p_start, p_end)]
+        dist = float(np.linalg.norm(p_end - p_start)) / 3.0
+        t1 = locked_t1 if locked_t1 is not None else _unit_vec(p_end - p_start)
+        t2 = locked_t2 if locked_t2 is not None else _unit_vec(p_start - p_end)
+        c1 = p_start + t1 * dist
+        c2 = p_end + t2 * dist
+        return [
+            CubicSegment(
+                cp1=(round(float(c1[0]), 3), round(float(c1[1]), 3)),
+                cp2=(round(float(c2[0]), 3), round(float(c2[1]), 3)),
+                end=(round(float(p_end[0]), 3), round(float(p_end[1]), 3)),
+            )
+        ]
+
+    smooth_chain = _taubin_smooth_chain(chain, closed=False, max_displacement_mm=smooth_cap)
+    smooth_chain[0] = p_start
+    smooth_chain[-1] = p_end
+
+    if len(smooth_chain) <= 2:
+        return [_make_linear_segment(p_start, p_end)]
+
+    clen = _polyline_perimeter(smooth_chain, closed=False)
+    tw = min(1.5, max(0.3, clen * 0.12))
+    natural_t1 = _unit_vec(_walk_arc_point(smooth_chain, 0, +1, tw, closed=False) - smooth_chain[0])
+    natural_t2 = _unit_vec(_walk_arc_point(smooth_chain, len(smooth_chain) - 1, -1, tw, closed=False) - smooth_chain[-1])
+
+    # Chỉ khóa tiếp tuyến G1 khi hướng đoạn thẳng nối mượt với cung cong (< 38°)
+    smooth_join_cos = math.cos(math.radians(38.0))
+    t1 = locked_t1 if (locked_t1 is not None and float(np.dot(locked_t1, natural_t1)) >= smooth_join_cos) else natural_t1
+    t2 = locked_t2 if (locked_t2 is not None and float(np.dot(locked_t2, natural_t2)) >= smooth_join_cos) else natural_t2
+
+    return _fit_cubic_recursive(smooth_chain, t1, t2, max_error_mm)
+
+
+def _fit_open_chain_hybrid(
+    chain: np.ndarray,
+    *,
+    max_error_mm: float,
+    smooth_cap: float,
+    min_line_len_mm: float = 4.0,
+) -> list[CubicSegment]:
+    """
+    Khớp 1 chuỗi mở giữa 2 góc nhọn theo kiến trúc lai Straight-Line + Tangent-Locked Cubic Bezier:
+    - Các đoạn thẳng thật (`>= min_line_len_mm`) được khóa thẳng tuyệt đối (không lượn sóng S-curve).
+    - Các cung cong nối giữa 2 đoạn thẳng được khóa tiếp tuyến G1 mượt hoàn hảo.
+    """
+    if len(chain) <= 2:
+        return [_make_linear_segment(chain[0], chain[-1])]
+
+    # Nếu toàn bộ chuỗi đã thẳng tắp → trả 1 đoạn thẳng duy nhất
+    v = chain[-1] - chain[0]
+    v_len = float(np.linalg.norm(v))
+    if v_len > 1e-6:
+        rel = chain - chain[0]
+        dev = np.abs(rel[:, 0] * v[1] - rel[:, 1] * v[0]) / v_len
+        if float(np.max(dev)) <= max(0.04, smooth_cap * 0.25):
+            return [_make_linear_segment(chain[0], chain[-1])]
+
+    chain_len = _polyline_perimeter(chain, closed=False)
+    step_mm = min(0.45, max(0.22, chain_len / 260.0))
+    uniform = _resample_polyline(chain, step_mm, closed=False)
+    line_tol = min(0.085, max(0.045, max_error_mm * 0.45))
+
+    runs = _extract_straight_runs(
+        uniform,
+        min_length_mm=min_line_len_mm,
+        line_tol_mm=line_tol,
+        step_mm=step_mm,
+    )
+
+    if not runs:
+        return _fit_curve_subchain_with_tangents(
+            chain,
+            p_start=chain[0],
+            p_end=chain[-1],
+            locked_t1=None,
+            locked_t2=None,
+            max_error_mm=max_error_mm,
+            smooth_cap=smooth_cap,
+        )
+
+    out: list[CubicSegment] = []
+    cursor_idx = 0
+    cursor_pt = uniform[0]
+    prev_dir: np.ndarray | None = None
+
+    for run in runs:
+        if run.start_idx > cursor_idx and float(np.linalg.norm(run.p_start - cursor_pt)) > 0.03:
+            out.extend(
+                _fit_curve_subchain_with_tangents(
+                    uniform[cursor_idx : run.start_idx + 1],
+                    p_start=cursor_pt,
+                    p_end=run.p_start,
+                    locked_t1=prev_dir,
+                    locked_t2=-run.unit_dir,
+                    max_error_mm=max_error_mm,
+                    smooth_cap=smooth_cap,
+                )
+            )
+            line_start = run.p_start
+        else:
+            line_start = cursor_pt
+
+        if float(np.linalg.norm(run.p_end - line_start)) > 0.03:
+            out.append(_make_linear_segment(line_start, run.p_end))
+            cursor_pt = run.p_end
+            prev_dir = run.unit_dir
+        cursor_idx = run.end_idx
+
+    last_idx = len(uniform) - 1
+    if cursor_idx < last_idx and float(np.linalg.norm(uniform[-1] - cursor_pt)) > 0.03:
+        out.extend(
+            _fit_curve_subchain_with_tangents(
+                uniform[cursor_idx:],
+                p_start=cursor_pt,
+                p_end=uniform[-1],
+                locked_t1=prev_dir,
+                locked_t2=None,
+                max_error_mm=max_error_mm,
+                smooth_cap=smooth_cap,
+            )
+        )
+
+    return out
+
+
+def _rotate_closed_to_max_curvature(pts: np.ndarray, window_mm: float = 1.6) -> np.ndarray:
+    """Xoay mảng đa giác kín sao cho chỉ số 0 nằm ở điểm uốn cong mạnh nhất (tránh cắt ngang giữa 1 cạnh thẳng)."""
+    n = len(pts)
+    if n < 6:
+        return pts
+    min_cos = 2.0
+    best_idx = 0
+    for i in range(n):
+        p_prev = _walk_arc_point(pts, i, -1, window_mm, closed=True)
+        p_next = _walk_arc_point(pts, i, +1, window_mm, closed=True)
+        v1 = pts[i] - p_prev
+        v2 = p_next - pts[i]
+        n1, n2 = float(np.linalg.norm(v1)), float(np.linalg.norm(v2))
+        if n1 < 1e-9 or n2 < 1e-9:
+            continue
+        c = float(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0))
+        if c < min_cos:
+            min_cos = c
+            best_idx = i
+    if best_idx == 0:
+        return pts
+    return np.vstack([pts[best_idx:], pts[:best_idx]])
+
+
 def fit_closed_contour_to_bezier(
     contour_mm: np.ndarray,
     *,
@@ -453,7 +828,9 @@ def fit_closed_contour_to_bezier(
     corner_angle_deg: float = 52.0,
 ) -> BezierSubpath:
     """Khớp 1 đa giác đóng `mm` thành đường cong Cubic Bezier kín, ít điểm neo & mượt chuẩn máy bế."""
-    pts = simplify_closed_polygon(contour_mm, epsilon=max(0.03, max_error_mm * 0.25))
+    # Dùng epsilon siêu mảnh (0.012 mm) để giữ nguyên độ cong liên tục của cung tròn lớn,
+    # tránh làm phẳng cung tròn thành nhiều dây cung trước khi nhận diện đoạn thẳng thật.
+    pts = simplify_closed_polygon(contour_mm, epsilon=min(0.015, max(0.008, max_error_mm * 0.08)))
     n = len(pts)
     if n < 3:
         p0 = (round(float(pts[0][0]), 3), round(float(pts[0][1]), 3)) if n > 0 else (0.0, 0.0)
@@ -462,9 +839,11 @@ def fit_closed_contour_to_bezier(
     corners = _detect_corner_indices(pts, corner_angle_deg=corner_angle_deg)
     segments: list[CubicSegment] = []
     smooth_cap = max(0.08, min(0.28, max_error_mm * 1.15))
+    perim_total = _polyline_perimeter(pts, closed=True)
+    min_line_len = max(5.0, min(7.0, perim_total * 0.022))
 
     if len(corners) >= 2:
-        # Tách đa giác thành từng cung giữa 2 góc nhọn thật liên tiếp
+        # Tách đa giác thành từng cung giữa 2 góc nhọn thật liên tiếp, khóa cứng các đoạn thẳng dài
         start_pt = pts[corners[0]]
         for idx in range(len(corners)):
             c_start = corners[idx]
@@ -474,40 +853,14 @@ def fit_closed_contour_to_bezier(
             else:
                 chain = np.vstack([pts[c_start:], pts[: c_end + 1]])
 
-            if len(chain) <= 2:
-                p0, p3 = chain[0], chain[-1]
-                c1 = p0 + (p3 - p0) / 3.0
-                c2 = p0 + (p3 - p0) * (2.0 / 3.0)
-                segments.append(
-                    CubicSegment(
-                        cp1=(round(float(c1[0]), 3), round(float(c1[1]), 3)),
-                        cp2=(round(float(c2[0]), 3), round(float(c2[1]), 3)),
-                        end=(round(float(p3[0]), 3), round(float(p3[1]), 3)),
-                    )
-                )
-            else:
-                smooth_chain = _taubin_smooth_chain(
+            segments.extend(
+                _fit_open_chain_hybrid(
                     chain,
-                    closed=False,
-                    max_displacement_mm=smooth_cap,
+                    max_error_mm=max_error_mm,
+                    smooth_cap=smooth_cap,
+                    min_line_len_mm=min_line_len,
                 )
-                if len(smooth_chain) <= 2:
-                    p0, p3 = smooth_chain[0], smooth_chain[-1]
-                    c1 = p0 + (p3 - p0) / 3.0
-                    c2 = p0 + (p3 - p0) * (2.0 / 3.0)
-                    segments.append(
-                        CubicSegment(
-                            cp1=(round(float(c1[0]), 3), round(float(c1[1]), 3)),
-                            cp2=(round(float(c2[0]), 3), round(float(c2[1]), 3)),
-                            end=(round(float(p3[0]), 3), round(float(p3[1]), 3)),
-                        )
-                    )
-                else:
-                    clen = _polyline_perimeter(smooth_chain, closed=False)
-                    tw = min(1.5, max(0.3, clen * 0.12))
-                    t1 = _unit_vec(_walk_arc_point(smooth_chain, 0, +1, tw, closed=False) - smooth_chain[0])
-                    t2 = _unit_vec(_walk_arc_point(smooth_chain, len(smooth_chain) - 1, -1, tw, closed=False) - smooth_chain[-1])
-                    segments.extend(_fit_cubic_recursive(smooth_chain, t1, t2, max_error_mm))
+            )
 
         return BezierSubpath(
             start=(round(float(start_pt[0]), 3), round(float(start_pt[1]), 3)),
@@ -515,7 +868,66 @@ def fit_closed_contour_to_bezier(
             closed=True,
         )
 
-    # Đường cong kín hoàn toàn mượt (không góc nhọn — vd hình tròn, oval, hình bo tròn)
+    # Đường cong kín không có góc nhọn: kiểm tra xem có các cạnh thẳng dài thực sự không (vd chữ nhật bo góc, viên thuốc)
+    step_mm = min(0.45, max(0.22, perim_total / 260.0))
+    uniform_closed = _resample_polyline(pts, step_mm, closed=True)
+    rotated = _rotate_closed_to_max_curvature(uniform_closed)
+    open_ring = np.vstack([rotated, rotated[0]])
+    line_tol = min(0.085, max(0.045, max_error_mm * 0.45))
+    closed_min_line_len = max(7.0, min(11.0, perim_total * 0.04))
+    closed_runs = _extract_straight_runs(
+        open_ring,
+        min_length_mm=closed_min_line_len,
+        line_tol_mm=line_tol,
+        step_mm=step_mm,
+    )
+    total_straight_len = sum(float(np.linalg.norm(r.p_end - r.p_start)) for r in closed_runs)
+
+    # Chỉ áp dụng lai Line+Bezier trên vòng kín không góc khi tổng chiều dài cạnh thẳng chiếm >= 20% chu vi
+    # (tránh nhận nhầm vùng phẳng ngắn ở đỉnh hình elip dẹt thành đoạn thẳng).
+    if closed_runs and total_straight_len >= perim_total * 0.20:
+        # Khớp kín bắt đầu đúng tại đầu đoạn thẳng đầu tiên để đảm bảo G1 mượt xuyên qua điểm nối vòng kín
+        first_run = closed_runs[0]
+        ring_n = len(rotated)
+        out_closed: list[CubicSegment] = []
+        num_runs = len(closed_runs)
+
+        for r_idx in range(num_runs):
+            curr_run = closed_runs[r_idx]
+            next_run = closed_runs[(r_idx + 1) % num_runs]
+
+            out_closed.append(_make_linear_segment(curr_run.p_start, curr_run.p_end))
+
+            a_idx = curr_run.end_idx % ring_n
+            b_idx = next_run.start_idx % ring_n
+            if b_idx > a_idx:
+                arc_pts = rotated[a_idx : b_idx + 1]
+            elif b_idx < a_idx:
+                arc_pts = np.vstack([rotated[a_idx:], rotated[: b_idx + 1]])
+            else:
+                arc_pts = np.vstack([curr_run.p_end, next_run.p_start])
+
+            if len(arc_pts) >= 2 and float(np.linalg.norm(next_run.p_start - curr_run.p_end)) > 0.03:
+                out_closed.extend(
+                    _fit_curve_subchain_with_tangents(
+                        arc_pts,
+                        p_start=curr_run.p_end,
+                        p_end=next_run.p_start,
+                        locked_t1=curr_run.unit_dir,
+                        locked_t2=-next_run.unit_dir,
+                        max_error_mm=max_error_mm,
+                        smooth_cap=smooth_cap,
+                    )
+                )
+
+        if out_closed:
+            return BezierSubpath(
+                start=(round(float(first_run.p_start[0]), 3), round(float(first_run.p_start[1]), 3)),
+                segments=out_closed,
+                closed=True,
+            )
+
+    # Đường cong kín hoàn toàn mượt không có đoạn thẳng (vd hình tròn, oval, hình hữu cơ uốn lượn)
     smooth_pts = _taubin_smooth_chain(pts, closed=True, max_displacement_mm=smooth_cap)
     m = len(smooth_pts)
     split_count = 4 if m >= 8 else 2
