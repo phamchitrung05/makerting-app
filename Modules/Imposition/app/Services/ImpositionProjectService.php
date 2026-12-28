@@ -129,7 +129,12 @@ class ImpositionProjectService
         $newShape = (string) ($project->shape?->value ?? 'freeform');
         $shapeChanged = $newShape !== $oldShape;
         $heightChanged = abs((float) $project->height_mm - $oldH) > 0.001;
-        $usesExplicitHeight = in_array($newShape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true);
+        $usesExplicitHeight = $newShape !== ImpositionShape::Circle->value;
+        // Khi đổi từ Tròn -> Bế theo viền mà người dùng chưa nhập lại Cao, để Python tự tính chiều cao theo tỷ lệ ảnh thật
+        $autoHeightOnCircleToFreeform = $shapeChanged
+            && $oldShape === ImpositionShape::Circle->value
+            && $newShape === ImpositionShape::Freeform->value
+            && ! $heightChanged;
 
         // Khi thay đổi Hình dạng, Rộng/Cao, Offset bế hoặc Tràn lề trên phiên đã có ảnh mẫu -> tự tính lại đường bế tức thì (Cache Mask)
         $needReanalyze = $shapeChanged
@@ -161,7 +166,9 @@ class ImpositionProjectService
                     'offset_mm'          => (float) $project->offset_mm,
                     'bleed_mm'           => (float) $project->bleed_mm,
                 ];
-                if ($dimMode === 'fit_box' || $usesExplicitHeight) {
+                if ($autoHeightOnCircleToFreeform) {
+                    $reanalyzeParams['auto_height'] = true;
+                } elseif ($dimMode === 'fit_box' || $usesExplicitHeight) {
                     $reanalyzeParams['height_mm'] = (float) $project->height_mm;
                 }
                 $this->analyzeItem($project, $reanalyzeParams);
@@ -279,7 +286,7 @@ class ImpositionProjectService
             'bleed_mm'           => (float) $project->bleed_mm,
             'generate_proofs'    => true,
         ];
-        if ($dimMode === 'fit_box' || in_array($shape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)) {
+        if ($dimMode === 'fit_box' || $shape !== ImpositionShape::Circle->value) {
             $params['height_mm'] = (float) $project->height_mm;
         }
 
@@ -320,7 +327,7 @@ class ImpositionProjectService
             'bleed_mm'           => (float) $project->bleed_mm,
             'generate_bleed'     => true,
         ];
-        if ($dimMode === 'fit_box' || in_array($shape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)) {
+        if ($dimMode === 'fit_box' || $shape !== ImpositionShape::Circle->value) {
             $params['height_mm'] = (float) $project->height_mm;
         }
 

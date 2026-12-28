@@ -36,6 +36,7 @@ const emit = defineEmits([
 ])
 
 const lockRatio = shallowRef(true)
+const lockedAspectRatio = shallowRef(1)
 
 const form = reactive({
   sheet_preset_id: null,
@@ -95,6 +96,8 @@ watch(
     form.shape = src.shape || 'circle'
     form.width_mm = Number(src.width_mm ?? 42)
     form.height_mm = Number(src.height_mm ?? 42)
+    if (form.width_mm > 0 && form.height_mm > 0)
+      lockedAspectRatio.value = form.width_mm / form.height_mm
     form.offset_mm = Number(src.offset_mm ?? -0.5)
     form.bleed_mm = Number(src.bleed_mm ?? 0)
     form.gap_x_mm = Number(src.gap_x_mm ?? 0)
@@ -129,6 +132,12 @@ const exportsState = computed(() => props.project?.exports ?? { has_pdf: false, 
 const itemPdfExports = computed(() => Array.isArray(exportsState.value?.item_pdfs) ? exportsState.value.item_pdfs : [])
 const hasMultiItemPdfs = computed(() => itemPdfExports.value.length > 1)
 
+function toggleLockRatio() {
+  lockRatio.value = !lockRatio.value
+  if (lockRatio.value && form.width_mm > 0 && form.height_mm > 0)
+    lockedAspectRatio.value = form.width_mm / form.height_mm
+}
+
 function onHeightChange(val) {
   const h = Number(val)
   if (!Number.isFinite(h) || h <= 0)
@@ -136,9 +145,10 @@ function onHeightChange(val) {
 
   if (isCircle.value) {
     form.width_mm = h
-  } else if (lockRatio.value && form.width_mm > 0 && form.height_mm > 0) {
-    const ratio = form.width_mm / form.height_mm
-    form.width_mm = Math.round(h * ratio * 10) / 10
+  } else if (lockRatio.value && lockedAspectRatio.value > 0) {
+    form.width_mm = Math.round(h * lockedAspectRatio.value * 10) / 10
+  } else if (form.width_mm > 0) {
+    lockedAspectRatio.value = form.width_mm / h
   }
   form.height_mm = h
 }
@@ -150,9 +160,10 @@ function onWidthChange(val) {
 
   if (isCircle.value) {
     form.height_mm = w
-  } else if (lockRatio.value && form.width_mm > 0 && form.height_mm > 0) {
-    const ratio = form.height_mm / form.width_mm
-    form.height_mm = Math.round(w * ratio * 10) / 10
+  } else if (lockRatio.value && lockedAspectRatio.value > 0) {
+    form.height_mm = Math.round((w / lockedAspectRatio.value) * 10) / 10
+  } else if (form.height_mm > 0) {
+    lockedAspectRatio.value = w / form.height_mm
   }
   form.width_mm = w
 }
@@ -315,7 +326,7 @@ function formatVnd(amount) {
             variant="text"
             :color="lockRatio || isCircle ? 'primary' : 'secondary'"
             :disabled="isCircle"
-            @click="lockRatio = !lockRatio"
+            @click="toggleLockRatio"
           />
         </VCol>
         <VCol cols="5">

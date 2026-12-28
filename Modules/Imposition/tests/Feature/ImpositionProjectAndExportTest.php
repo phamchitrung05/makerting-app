@@ -1319,4 +1319,107 @@ class ImpositionProjectAndExportTest extends TestCase
         $this->assertEquals(1.5, (float) ($capturedExport['sheets'][0]['cutline_overcut_mm'] ?? 0));
         $this->assertCount(1, $capturedExport['sheets'][0]['shared_cut_lines'] ?? []);
     }
+
+    public function test_freeform_height_change_triggers_reanalyze_and_preserves_explicit_dimensions(): void
+    {
+        $user = $this->makeUser(['imposition.view', 'imposition.create', 'imposition.export']);
+        $headers = $this->authHeaders($user);
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $project = ImpositionProject::query()->create([
+            'code'            => 'IMP-281226-999',
+            'title'           => 'Tem Lollipop 35x95',
+            'sheet_preset_id' => $preset->id,
+            'shape'           => 'freeform',
+            'width_mm'        => 35.0,
+            'height_mm'       => 101.0,
+            'offset_mm'       => -0.5,
+            'bleed_mm'        => 0.0,
+            'gap_x_mm'        => 0.0,
+            'gap_y_mm'        => 0.0,
+            'layout_mode'     => 'auto',
+            'status'          => 'draft',
+        ]);
+
+        $recorded = [];
+        Http::fake([
+            '*/items/analyze' => function ($request) use (&$recorded, $project) {
+                $body = $request->data();
+                $recorded[] = $body;
+                $w = (float) ($body['width_mm'] ?? 35.0);
+                $h = isset($body['height_mm']) && is_numeric($body['height_mm']) ? (float) $body['height_mm'] : round($w * 2.8857, 2);
+                $procRel = "uploads/project_{$project->id}/proc_" . count($recorded) . '.png';
+                $maskRel = "uploads/project_{$project->id}/mask_" . count($recorded) . '.png';
+                $this->writeTinyPng($procRel);
+                $this->writeTinyPng($maskRel);
+
+                return Http::response([
+                    'trim_width_px'      => 864,
+                    'trim_height_px'     => 2424,
+                    'artwork_width_mm'   => $w,
+                    'artwork_height_mm'  => $h,
+                    'cut_width_mm'       => max(1.0, $w - 1.0),
+                    'cut_height_mm'      => max(1.0, $h - 1.0),
+                    'dimension_mode'     => 'artwork_size',
+                    'cut_shape'          => (string) ($body['cut_shape'] ?? 'freeform'),
+                    'border_mm'          => (float) ($body['border_mm'] ?? 0.0),
+                    'border_color'       => (string) ($body['border_color'] ?? '#FFFFFF'),
+                    'border_size_mode'   => (string) ($body['border_size_mode'] ?? 'keep_size'),
+                    'mm_per_px'          => 0.04,
+                    'effective_dpi'      => 600.0,
+                    'dpi_status'         => 'good',
+                    'dpi_warning'        => null,
+                    'detected_shape'     => 'freeform',
+                    'processed_path'     => $procRel,
+                    'mask_path'          => $maskRel,
+                    'used_cached_mask'   => ! empty($body['cached_mask_path']),
+                    'print_bleed_path'   => null,
+                    'bleed_pad_mm'       => 0.0,
+                    'contour_svg_path'   => 'M 0 0 C 10 0 25 0 35 0 Z',
+                    'contour_viewbox_mm' => ['width' => $w, 'height' => $h],
+                    'contour_origin_mm'  => ['x' => 0.0, 'y' => 0.0],
+                    'bezier_paths'       => [],
+                    'path_count'         => 1,
+                    'outer_path_count'   => 1,
+                    'hole_path_count'    => 0,
+                    'anchor_count'       => 9,
+                    'validation'         => ['valid' => true, 'warnings' => [], 'blocking_errors' => []],
+                ], 200);
+            },
+        ]);
+
+        // 1. Upload ban đầu (ảnh mới): height_mm = null để tự tính theo tỷ lệ thật (~101 mm)
+        $uploadRes = $this->withHeaders($headers)->post("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'image' => UploadedFile::fake()->image('lollipop.png', 100, 280),
+            'label' => 'Lollipop',
+        ]);
+        $uploadRes->assertStatus(200);
+        $itemId = (int) $uploadRes->json('data.item.id');
+        $this->assertNull($recorded[0]['height_mm'] ?? null);
+
+        // 2. Người dùng chỉ đổi Cao từ 101 -> 95 (giữ nguyên Rộng 35) trên `freeform` -> PHẢI tự re-analyze với height_mm = 95!
+        $patchRes = $this->withHeaders($headers)->patchJson("/api/v1/admin/imposition/projects/{$project->id}", [
+            'shape'     => 'freeform',
+            'width_mm'  => 35.0,
+            'height_mm' => 95.0,
+        ]);
+        $patchRes->assertStatus(200)
+            ->assertJsonPath('data.height_mm', 95)
+            ->assertJsonPath('data.items.0.artwork_height_mm', 95);
+        $this->assertCount(2, $recorded);
+        $this->assertEquals(95.0, (float) ($recorded[1]['height_mm'] ?? 0));
+
+        // 3. Mở dialog chỉnh gia viền (re-analyze item có sẵn không gửi height_mm) -> PHẢI giữ nguyên height_mm = 95!
+        $reanalyzeRes = $this->withHeaders($headers)->postJson("/api/v1/admin/imposition/projects/{$project->id}/items/analyze", [
+            'item_id'          => $itemId,
+            'bg_removal_mode'  => 'flood_fill',
+            'border_mm'        => 0.5,
+            'border_color'     => '#FAF7EB',
+            'border_size_mode' => 'keep_size',
+        ]);
+        $reanalyzeRes->assertStatus(200)
+            ->assertJsonPath('data.item.artwork_height_mm', 95);
+        $this->assertCount(3, $recorded);
+        $this->assertEquals(95.0, (float) ($recorded[2]['height_mm'] ?? 0));
+    }
 }

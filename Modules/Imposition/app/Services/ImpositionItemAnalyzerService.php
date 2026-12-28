@@ -113,13 +113,18 @@ class ImpositionItemAnalyzerService
             ? (float) $params['max_working_dpi']
             : (float) config('imposition.engine.max_working_dpi', 450);
 
+        $isReanalyzeExisting = $existingItem !== null && $imageFile === null && $localImagePath === '';
         $explicitHeightMm = isset($params['height_mm']) && is_numeric($params['height_mm'])
             ? (float) $params['height_mm']
             : null;
         if (
             $explicitHeightMm === null
-            && in_array($cutShape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)
+            && empty($params['auto_height'])
             && (float) $project->height_mm > 1.0
+            && (
+                in_array($cutShape, [ImpositionShape::Rectangle->value, ImpositionShape::Ellipse->value], true)
+                || ($isReanalyzeExisting && in_array($cutShape, [ImpositionShape::Freeform->value, 'auto'], true))
+            )
         ) {
             $explicitHeightMm = (float) $project->height_mm;
         }
@@ -170,7 +175,7 @@ class ImpositionItemAnalyzerService
         }
 
         $analyzed = AnalyzedItemDto::fromEngineResponse($this->engineClient->analyzeItem($payload));
-        $item = DB::transaction(function () use ($project, $existingItem, $params, $sourceRelPath, $bgMode, $bgTolerance, $removeInnerHoles, $borderMm, $borderColor, $borderSizeMode, $cutMode, $closeGapMm, $bezierErrorMm, $analyzed): ImpositionItem {
+        $item = DB::transaction(function () use ($project, $existingItem, $params, $sourceRelPath, $bgMode, $bgTolerance, $removeInnerHoles, $borderMm, $borderColor, $borderSizeMode, $cutMode, $closeGapMm, $bezierErrorMm, $explicitHeightMm, $analyzed): ImpositionItem {
             $attrs = [
                 'original_path'           => $sourceRelPath,
                 'processed_path'          => $analyzed->processedPath,
@@ -222,7 +227,7 @@ class ImpositionItemAnalyzerService
             if ($project->status === ImpositionProjectStatus::Draft) {
                 $projectPatch['status'] = ImpositionProjectStatus::Analyzed->value;
             }
-            if ($project->shape !== ImpositionShape::Circle && $analyzed->artworkHeightMm > 0.5 && ! isset($params['height_mm'])) {
+            if ($project->shape !== ImpositionShape::Circle && $analyzed->artworkHeightMm > 0.5 && $explicitHeightMm === null) {
                 $projectPatch['height_mm'] = round($analyzed->artworkHeightMm, 2);
             }
             if ($projectPatch !== []) {
