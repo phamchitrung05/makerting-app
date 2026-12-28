@@ -20,11 +20,14 @@
 return [
     'name' => 'VisualStyle',
 
-    /* Phiên bản schema DNA trả về trong API `/styles/options`. */
+    /* Phiên bản schema DNA trả về trong API `/styles/options` (giữ v1 tương thích). */
     'prompt_version' => (int) env('VISUAL_STYLE_PROMPT_VERSION', 1),
 
+    /* Phiên bản schema V2 (8 DNA + Preset + Subject Rules theo vai trò). */
+    'v2_schema_version' => '2.0',
+
     /* ---------------------------------------------------------------------
-     * 5 NHÓM DNA BẮT BUỘC — định nghĩa chi tiết từng field nằm tại
+     * 5 NHÓM DNA BẮT BUỘC CŨ — định nghĩa chi tiết từng field nằm tại
      * config/dna_field.php (`config('visualstyle.dna_field')`).
      * --------------------------------------------------------------------- */
     'dna_sections' => [
@@ -33,6 +36,20 @@ return [
         'lighting',
         'environment',
         'color_mood',
+    ],
+
+    /* ---------------------------------------------------------------------
+     * 8 NHÓM DNA V2 — chi tiết mở rộng nằm tại config/dna_v2.php.
+     * --------------------------------------------------------------------- */
+    'dna_sections_v2' => [
+        'composition',
+        'camera',
+        'lighting',
+        'environment',
+        'color_mood',
+        'typography',
+        'illustration',
+        'decoration',
     ],
 
     /* ---------------------------------------------------------------------

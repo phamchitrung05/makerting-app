@@ -4,6 +4,7 @@ namespace Modules\VisualStyle\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Core\Traits\HasSlug;
 use Modules\Media\Models\MediaAsset;
@@ -79,16 +80,25 @@ class VisualStyle extends Model
         'description',
         'reference_media_id',
         'dna_json',
+        'draft_dna_json',
+        'field_locks_json',
         'schema_version',
+        'design_type',
         'compiled_prompt_preview',
         'negative_prompt',
         'analysis_meta_json',
         'version',
+        'active_version_number',
         'status',
         'is_enabled',
         'analyzed_at',
         'created_by',
         'updated_by',
+    ];
+
+    protected $attributes = [
+        'design_type'           => 'product_photo',
+        'active_version_number' => 1,
     ];
 
     /**
@@ -112,11 +122,14 @@ class VisualStyle extends Model
     protected function casts(): array
     {
         return [
-            'dna_json'    => 'array',
-            'analysis_meta_json' => 'array',
-            'is_enabled'  => 'boolean',
-            'version'     => 'integer',
-            'analyzed_at' => 'datetime',
+            'dna_json'              => 'array',
+            'draft_dna_json'        => 'array',
+            'field_locks_json'      => 'array',
+            'analysis_meta_json'    => 'array',
+            'is_enabled'            => 'boolean',
+            'version'               => 'integer',
+            'active_version_number' => 'integer',
+            'analyzed_at'           => 'datetime',
         ];
     }
 
@@ -229,6 +242,31 @@ class VisualStyle extends Model
     public function referenceMedia(): BelongsTo
     {
         return $this->belongsTo(MediaAsset::class, 'reference_media_id');
+    }
+
+    /** Liên kết trung gian sang các ảnh tham chiếu V2 kèm vai trò & trạng thái duyệt. */
+    public function styleReferences(): HasMany
+    {
+        return $this->hasMany(VisualStyleReference::class, 'visual_style_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    /** Danh sách ảnh tham chiếu độc lập (V2) gắn vào Style này. */
+    public function references(): BelongsToMany
+    {
+        return $this->belongsToMany(VisualReference::class, 'visual_style_references', 'visual_style_id', 'visual_reference_id')
+            ->withPivot(['role', 'allowed_traits_json', 'is_negative_example', 'review_state', 'sort_order', 'note', 'added_by'])
+            ->withTimestamps()
+            ->orderByPivot('sort_order')
+            ->orderByPivot('id');
+    }
+
+    /** Toàn bộ lịch sử phiên bản bất biến của Style (V2). */
+    public function versions(): HasMany
+    {
+        return $this->hasMany(VisualStyleVersion::class, 'visual_style_id')
+            ->orderByDesc('version_number');
     }
 
     /* =====================================================================

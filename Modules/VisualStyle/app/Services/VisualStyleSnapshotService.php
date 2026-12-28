@@ -47,7 +47,15 @@ class VisualStyleSnapshotService
      */
     public function snapshot(VisualStyle $style): VisualStyleSnapshotDto
     {
-        $dna = is_array($style->dna_json) ? $style->dna_json : [];
+        $rawDna = is_array($style->dna_json) ? $style->dna_json : [];
+        $designType = (string) ($style->design_type ?: 'product_photo');
+        $canonical = VisualStyleDnaAdapter::toCanonicalV2(
+            rawDna: $rawDna,
+            schemaVersion: (string) ($style->schema_version ?: '1.0'),
+            designType: $designType,
+        );
+        // Tự bỏ thông số ống kính/camera đối với các loại thiết kế 2D (không sửa dữ liệu gốc DB)
+        $dna = VisualStyleDnaAdapter::forDesignType($canonical, $designType);
 
         $shots = $style->shots()->active()->get()->map(static fn ($shot) => [
             'code'                    => $shot->code,
@@ -68,6 +76,9 @@ class VisualStyleSnapshotService
             referenceMediaId:      $style->reference_media_id,
             negativePrompt:        $style->negative_prompt,
             status:                $style->status,
+            designType:            $designType,
+            sectionStates:         is_array($canonical['section_states'] ?? null) ? $canonical['section_states'] : [],
+            fieldLocks:            is_array($style->field_locks_json) ? $style->field_locks_json : [],
         );
     }
 }

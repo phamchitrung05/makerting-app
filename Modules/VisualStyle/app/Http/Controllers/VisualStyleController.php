@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Media\Support\MediaMetadataHelper;
 use Modules\TaskCenter\Models\SystemTaskRun;
+use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Http\Requests\StoreVisualStyleRequest;
 use Modules\VisualStyle\Http\Requests\UpdateVisualStyleRequest;
@@ -78,12 +79,27 @@ class VisualStyleController extends Controller
             VisualStyleStatus::cases(),
         );
 
+        $designTypes = array_map(
+            static fn (VisualDesignType $type) => [
+                'value'      => $type->value,
+                'label'      => $type->label(),
+                'is_flat_2d' => $type->isFlat2d(),
+            ],
+            VisualDesignType::cases(),
+        );
+
         $imageModelsData = app(VisualStyleLabService::class)->usableImageModels();
 
         return BaseResponse::success([
             'prompt_version'           => VisualPromptPack::version(),
+            'v2_schema_version'        => (string) config('visualstyle.v2_schema_version', '2.0'),
             'dna_sections'             => VisualStyleDnaDefinition::sections(),
             'dna_fields'               => VisualPromptPack::dict('dna_fields'),
+            'dna_sections_v2'          => VisualStyleDnaDefinition::sectionsV2(),
+            'dna_fields_v2'            => VisualStyleDnaDefinition::fieldCatalogV2(),
+            'design_types'             => $designTypes,
+            'design_type_presets'      => VisualStyleDnaDefinition::designTypePresets(),
+            'subject_rule_roles'       => VisualStyleDnaDefinition::subjectRuleRoles(),
             'subject_rule_suggestions' => VisualPromptPack::dict('subject_rule_suggestions'),
             'aspect_ratios'            => VisualStyleDnaDefinition::aspectRatios(),
             'image_aspect_ratios'      => MediaMetadataHelper::aspectRatioOptions(),
@@ -92,6 +108,7 @@ class VisualStyleController extends Controller
             'shot_presets'             => VisualPromptPack::shotPresets(),
             'statuses'                 => $statuses,
             'empty_dna'                => VisualStyleDnaDefinition::emptyDna(),
+            'empty_dna_v2'             => VisualStyleDnaDefinition::emptyDnaV2(),
         ], 'Lấy cấu hình Visual Style thành công');
     }
 

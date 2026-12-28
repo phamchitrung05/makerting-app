@@ -92,6 +92,13 @@ class AnalyzeVisualStyleJobTest extends TestCase
                 return $this->run($id);
             }
 
+            public function requeue(string $id, ?string $message = null, ?array $meta = null): \Modules\TaskCenter\Models\SystemTaskRun
+            {
+                $this->spy->calls[] = ['requeue', $id, $message, $meta];
+
+                return $this->run($id);
+            }
+
             public function get(string $id): \Modules\TaskCenter\Models\SystemTaskRun
             {
                 return $this->run($id);

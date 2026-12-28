@@ -3,12 +3,18 @@
 namespace Modules\VisualStyle\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\PythonEngineClientContract;
+use Modules\VisualStyle\Console\Commands\BackfillVisualStyleV2Command;
 use Modules\VisualStyle\Register\RegisterAiStudio;
 use Modules\VisualStyle\Register\RegisterCore;
 use Modules\VisualStyle\Register\RegisterMedia;
 use Modules\VisualStyle\Register\RegisterTaskCenter;
+use Modules\VisualStyle\Services\VisualReferenceService;
+use Modules\VisualStyle\Services\VisualStyleAggregationService;
 use Modules\VisualStyle\Services\VisualStyleLabService;
+use Modules\VisualStyle\Services\VisualStylePythonClient;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
+use Modules\VisualStyle\Services\VisualStyleVersionService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -52,6 +58,11 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         RouteServiceProvider::class,
     ];
 
+    /** @var list<class-string> */
+    protected array $commands = [
+        BackfillVisualStyleV2Command::class,
+    ];
+
     /**
      * Danh sách các lớp đăng ký liên module trong `app/Register/`.
      *
@@ -78,6 +89,13 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
 
         $this->app->singleton(VisualStyleSnapshotService::class);
         $this->app->singleton(VisualStyleLabService::class);
+        $this->app->singleton(
+            VisualStylePythonClient::class,
+            fn ($app) => new VisualStylePythonClient($app->make(PythonEngineClientContract::class)),
+        );
+        $this->app->singleton(VisualReferenceService::class);
+        $this->app->singleton(VisualStyleAggregationService::class);
+        $this->app->singleton(VisualStyleVersionService::class);
     }
 
     /**

@@ -76,12 +76,16 @@ class VisualStyleResource extends JsonResource
                 ];
             }),
             'dna_json'                => $this->dna_json,
+            'draft_dna_json'          => $this->draft_dna_json,
+            'field_locks_json'        => $this->field_locks_json,
             'schema_version'          => $this->schema_version,
+            'design_type'             => $this->design_type ?: 'product_photo',
             'compiled_prompt_preview' => $this->compiled_prompt_preview,
             'negative_prompt'         => $this->negative_prompt,
             'analysis_meta_json'      => $this->analysis_meta_json,
             'status'                  => $this->status,
             'version'                 => (int) $this->version,
+            'active_version_number'   => (int) ($this->active_version_number ?: $this->version ?: 1),
             'is_enabled'              => (bool) $this->is_enabled,
             'analyzed_at'             => $this->analyzed_at?->toIso8601String(),
             'categories'              => $this->whenLoaded('categories', fn () => $this->categories->map(fn ($c) => [

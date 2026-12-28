@@ -1,0 +1,72 @@
+<?php
+
+namespace Modules\VisualStyle\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Media\DTOs\MediaItemDto;
+use Modules\VisualStyle\Models\VisualReference;
+
+/**
+ * @mixin VisualReference
+ */
+class VisualReferenceResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id'                   => (int) $this->id,
+            'media_asset_id'       => $this->media_asset_id,
+            'media'                => $this->whenLoaded('mediaAsset', function () {
+                if ($this->mediaAsset === null) {
+                    return null;
+                }
+                $dto = MediaItemDto::fromModel($this->mediaAsset);
+
+                return [
+                    'id'        => $dto->id,
+                    'title'     => $dto->title,
+                    'url'       => $dto->url,
+                    'thumb_url' => $dto->conversions['thumb'] ?? $dto->url,
+                    'width'     => $dto->width,
+                    'height'    => $dto->height,
+                ];
+            }),
+            'source_type'          => (string) $this->source_type,
+            'source_url'           => $this->source_url,
+            'source_note'          => $this->source_note,
+            'usage_scope'          => (string) $this->usage_scope,
+            'allow_image_gen_ref'  => (bool) $this->allow_image_gen_ref,
+            'crop_rect_json'       => $this->crop_rect_json,
+            'revision'             => (int) $this->revision,
+            'sha256'               => $this->sha256,
+            'phash'                => $this->phash,
+            'dhash'                => $this->dhash,
+            'duplicate_family_key' => $this->duplicate_family_key,
+            'python_metrics_json'  => $this->python_metrics_json,
+            'status'               => (string) $this->status,
+            'latest_analysis'      => $this->whenLoaded('latestAnalysis', function () {
+                if ($this->latestAnalysis === null) {
+                    return null;
+                }
+
+                return [
+                    'id'                 => (int) $this->latestAnalysis->id,
+                    'reference_revision' => (int) $this->latestAnalysis->reference_revision,
+                    'schema_version'     => (string) $this->latestAnalysis->schema_version,
+                    'raw_dna_json'       => $this->latestAnalysis->raw_dna_json,
+                    'section_states'     => $this->latestAnalysis->section_states_json,
+                    'content_exclusions' => $this->latestAnalysis->content_exclusions_json,
+                    'confidence'         => $this->latestAnalysis->confidence,
+                    'is_stale'           => (bool) $this->latestAnalysis->is_stale,
+                    'model_name'         => $this->latestAnalysis->model_name,
+                    'provider_key'       => $this->latestAnalysis->provider_key,
+                    'created_at'         => $this->latestAnalysis->created_at?->toIso8601String(),
+                ];
+            }),
+            'created_at'           => $this->created_at?->toIso8601String(),
+            'updated_at'           => $this->updated_at?->toIso8601String(),
+        ];
+    }
+}

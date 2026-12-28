@@ -1,0 +1,97 @@
+<?php
+
+namespace Modules\VisualStyle\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Modules\Media\Models\MediaAsset;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Model `visual_references` — Ảnh tham chiếu độc lập
+ * tách khỏi Visual Style để tái sử dụng cho nhiều Style, lưu vùng crop,
+ * revision, hash chống trùng lặp và số đo Python.
+ * =====================================================================
+ */
+class VisualReference extends Model
+{
+    public const STATUS_PENDING   = 'pending';
+    public const STATUS_ANALYZING = 'analyzing';
+    public const STATUS_READY     = 'ready';
+    public const STATUS_FAILED    = 'failed';
+    public const STATUS_REVOKED   = 'revoked';
+
+    protected $table = 'visual_references';
+
+    protected $fillable = [
+        'media_asset_id',
+        'source_type',
+        'source_url',
+        'source_note',
+        'usage_scope',
+        'allow_image_gen_ref',
+        'crop_rect_json',
+        'revision',
+        'sha256',
+        'phash',
+        'dhash',
+        'duplicate_family_key',
+        'python_metrics_json',
+        'status',
+        'created_by',
+    ];
+
+    protected $attributes = [
+        'source_type'         => 'upload',
+        'usage_scope'         => 'library_shared',
+        'allow_image_gen_ref' => true,
+        'revision'            => 1,
+        'status'              => self::STATUS_READY,
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'media_asset_id'      => 'integer',
+            'allow_image_gen_ref' => 'boolean',
+            'crop_rect_json'      => 'array',
+            'revision'            => 'integer',
+            'python_metrics_json' => 'array',
+            'created_by'          => 'integer',
+        ];
+    }
+
+    public function mediaAsset(): BelongsTo
+    {
+        return $this->belongsTo(MediaAsset::class, 'media_asset_id');
+    }
+
+    public function styleLinks(): HasMany
+    {
+        return $this->hasMany(VisualStyleReference::class, 'visual_reference_id');
+    }
+
+    public function styles(): BelongsToMany
+    {
+        return $this->belongsToMany(VisualStyle::class, 'visual_style_references', 'visual_reference_id', 'visual_style_id')
+            ->withPivot(['role', 'allowed_traits_json', 'is_negative_example', 'review_state', 'sort_order', 'note', 'added_by'])
+            ->withTimestamps();
+    }
+
+    public function analyses(): HasMany
+    {
+        return $this->hasMany(VisualReferenceAnalysis::class, 'visual_reference_id')
+            ->orderByDesc('reference_revision')
+            ->orderByDesc('id');
+    }
+
+    public function latestAnalysis(): HasOne
+    {
+        return $this->hasOne(VisualReferenceAnalysis::class, 'visual_reference_id')
+            ->where('is_stale', false)
+            ->latestOfMany('id');
+    }
+}

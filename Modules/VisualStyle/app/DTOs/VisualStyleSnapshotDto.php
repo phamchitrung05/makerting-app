@@ -35,6 +35,9 @@ final readonly class VisualStyleSnapshotDto
         public ?int $referenceMediaId,
         public ?string $negativePrompt,
         public string $status,
+        public string $designType = 'product_photo',
+        public array $sectionStates = [],
+        public array $fieldLocks = [],
     ) {}
 
     /**

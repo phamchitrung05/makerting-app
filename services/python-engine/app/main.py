@@ -29,6 +29,7 @@ from app.core.health import router as health_router
 from app.core.security import InternalTokenMiddleware
 from app.features.imposition.router import router as imposition_router
 from app.features.learning.router import router as learning_router
+from app.features.visual_styles.router import router as visual_styles_router
 
 
 @asynccontextmanager
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     # Feature routers (chuẩn đa app: /api/<feature>/*)
     app.include_router(imposition_router, prefix="/api/imposition")
     app.include_router(learning_router, prefix="/api/learning")
+    app.include_router(visual_styles_router, prefix="/api/visual-styles")
 
     # Tương thích ngược các đường dẫn gốc cũ (/layout/calculate, /presets/inspect, /items/analyze, /exports/generate)
     app.include_router(imposition_router, include_in_schema=False)

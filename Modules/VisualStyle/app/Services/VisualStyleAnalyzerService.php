@@ -18,7 +18,10 @@ use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\Taxonomy\Models\Category;
 use Modules\Taxonomy\Models\Tag;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
+use Modules\VisualStyle\Ai\Presets\VisualStyleDnaV2AnalyzerPreset;
 use Modules\VisualStyle\DTOs\ImageDnaDto;
+use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 
 /**
  * =====================================================================
@@ -174,6 +177,169 @@ class VisualStyleAnalyzerService
             'dna' => ImageDnaDto::fromArray($normalized),
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Giải mã 1 `VisualReference` theo **8 DNA V2** kết hợp:
+     * 1. Python `/api/visual-styles/analyze-image` (crop, đo màu Lab, pHash/dHash/SHA-256).
+     * 2. Agent Vision `visual_style.dna_analyzer_v2` (8 DNA + `content_exclusions`).
+     * 3. Bảo vệ chống ghi đè kết quả trễ theo `reference_revision`: nếu người dùng
+     *    đã đổi crop/revision trong lúc job chạy, kết quả cũ được lưu với `is_stale = true`
+     *    và KHÔNG cập nhật `python_metrics_json` hay trạng thái hiện hành của ảnh.
+     */
+    public function analyzeReferenceV2(
+        VisualReference $reference,
+        ?string $designType = null,
+        ?int $channelGroupId = null,
+        ?int $userId = null,
+    ): VisualReferenceAnalysis {
+        if ($reference->media_asset_id === null) {
+            throw new \RuntimeException("VisualReference [{$reference->id}] chưa có media_asset_id để giải mã.");
+        }
+
+        $expectedRevision = (int) $reference->revision;
+        $attachment = $this->buildAttachment((int) $reference->media_asset_id);
+
+        // 1. Gọi Python đo màu / hash trên đúng vùng crop (nếu Python offline -> null, vẫn chạy Vision)
+        $pythonMetrics = null;
+        if (app()->bound(VisualStylePythonClient::class)) {
+            $cropRect = is_array($reference->crop_rect_json) ? $reference->crop_rect_json : null;
+            $pythonMetrics = app(VisualStylePythonClient::class)->analyzeImageBase64(
+                $attachment['data'],
+                $cropRect,
+                6,
+            );
+        }
+
+        // 2. Gọi Vision Agent 8 DNA V2
+        $agent = $this->ensureAnalyzerV2Agent();
+        $userPayload = [
+            'task'           => 'analyze_reference_image_v2',
+            'design_type'    => $designType,
+            'crop_rect'      => $reference->crop_rect_json,
+            'python_palette' => is_array($pythonMetrics['palette'] ?? null) ? $pythonMetrics['palette'] : null,
+            'instructions'   => 'Phân tích ảnh tham chiếu thành đúng 8 nhóm DNA V2 kèm section_states và content_exclusions tách biệt.',
+        ];
+        $userPrompt = VisualPromptPack::json($userPayload);
+        $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
+        $sdkAttachment = $this->toSdkAttachment($attachment);
+
+        $startedAt = microtime(true);
+        $result = $this->runner->runSync(new AgentRunInputDto(
+            agentCodeOrId: $agent->code,
+            prompt: $userPrompt,
+            attachments: [$sdkAttachment],
+            context: new AgentExecutionContext(
+                userId: is_numeric($resolvedUserId) ? (int) $resolvedUserId : null,
+                channelGroupId: $channelGroupId,
+            ),
+            operation: 'analyze-dna-v2',
+        ));
+        $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+        $raw = is_array($result->structuredData) ? $result->structuredData : [];
+        if ($raw === [] && trim($result->text) !== '') {
+            $decoded = json_decode($result->text, true);
+            if (is_array($decoded)) {
+                $raw = $decoded;
+            }
+        }
+        if ($raw === []) {
+            throw AiGatewayException::withCode(
+                'truncated_output',
+                'Agent giải mã DNA V2 không trả về dữ liệu JSON hợp lệ.'
+            );
+        }
+
+        $normalized = VisualStyleDnaDefinition::normalizeDnaV2($raw, $designType);
+
+        // Nếu Python đã đo bảng màu thật -> bổ sung ratio thật vào color_roles khi chưa có
+        if (is_array($pythonMetrics['palette'] ?? null) && $pythonMetrics['palette'] !== []) {
+            if (empty($normalized['color_mood']['color_roles'])) {
+                $defaultRoles = ['background', 'primary', 'secondary', 'accent', 'text'];
+                $roles = [];
+                foreach (array_slice($pythonMetrics['palette'], 0, 5) as $idx => $sw) {
+                    $roles[] = [
+                        'role'           => $defaultRoles[$idx] ?? 'accent',
+                        'hex'            => strtoupper((string) ($sw['hex'] ?? '#000000')),
+                        'ratio'          => (float) ($sw['ratio'] ?? 0.0),
+                        'locked'         => false,
+                        'allow_override' => true,
+                    ];
+                }
+                $normalized['color_mood']['color_roles'] = $roles;
+            }
+        }
+
+        $aiRun = $result->aiRunId ? AiRun::query()->find($result->aiRunId) : null;
+        $aiDiagnostics = is_array($aiRun?->diagnostics_json) ? $aiRun->diagnostics_json : [];
+        $aiSnapshot = is_array($aiRun?->connection_snapshot_json) ? $aiRun->connection_snapshot_json : [];
+
+        // 3. Kiểm tra chống ghi đè kết quả trễ theo `reference_revision`
+        $freshRef = $reference->fresh();
+        $isStale = $freshRef === null || ((int) $freshRef->revision !== $expectedRevision);
+
+        if (! $isStale) {
+            VisualReferenceAnalysis::query()
+                ->where('visual_reference_id', $reference->id)
+                ->update(['is_stale' => true]);
+        }
+
+        $analysis = VisualReferenceAnalysis::query()->create([
+            'visual_reference_id'     => (int) $reference->id,
+            'reference_revision'      => $expectedRevision,
+            'schema_version'          => '2.0',
+            'raw_dna_json'            => $normalized,
+            'section_states_json'     => is_array($normalized['section_states'] ?? null) ? $normalized['section_states'] : [],
+            'normalized_traits_json'  => [],
+            'content_exclusions_json' => is_array($normalized['content_exclusions'] ?? null) ? $normalized['content_exclusions'] : [],
+            'metrics_json'            => $pythonMetrics,
+            'confidence'              => $normalized['confidence'] ?? null,
+            'model_name'              => $aiDiagnostics['model'] ?? $aiSnapshot['remote_model_id'] ?? $agent->model?->remote_model_id,
+            'provider_key'            => $aiDiagnostics['provider'] ?? $aiSnapshot['provider_key'] ?? $agent->provider?->key,
+            'prompt_version'          => '2.0',
+            'ai_run_id'               => $result->aiRunId,
+            'is_stale'                => $isStale,
+            'diagnostics_json'        => [
+                'execution_id' => $result->executionId,
+                'agent_code'   => $result->agentCode,
+                'latency_ms'   => $aiDiagnostics['latency_ms'] ?? $elapsedMs,
+                'stale_reason' => $isStale ? 'revision_changed_during_analysis' : null,
+            ],
+        ]);
+
+        if (! $isStale && $freshRef !== null) {
+            $updatePatch = ['status' => VisualReference::STATUS_READY];
+            if (is_array($pythonMetrics)) {
+                $updatePatch['python_metrics_json'] = $pythonMetrics;
+                $updatePatch['sha256'] = $pythonMetrics['sha256'] ?? $freshRef->sha256;
+                $updatePatch['phash'] = $pythonMetrics['phash'] ?? $freshRef->phash;
+                $updatePatch['dhash'] = $pythonMetrics['dhash'] ?? $freshRef->dhash;
+            }
+            $freshRef->update($updatePatch);
+        }
+
+        return $analysis;
+    }
+
+    protected function ensureAnalyzerV2Agent(): AiAgent
+    {
+        $existing = AiAgent::query()->where('code', VisualStyleDnaV2AnalyzerPreset::CODE)->first();
+        if ($existing !== null) {
+            $latestSchema = VisualStyleDnaDefinition::schemaV2();
+            if ($existing->output_schema_json !== $latestSchema) {
+                $existing->forceFill(['output_schema_json' => $latestSchema])->save();
+            }
+
+            return $existing;
+        }
+
+        $preset = $this->presetRegistry->get(VisualStyleDnaV2AnalyzerPreset::CODE);
+        if ($preset !== null) {
+            return $this->presetSync->syncOne($preset, overwriteCustomized: false);
+        }
+
+        return $this->runner->resolveAgent(VisualStyleDnaV2AnalyzerPreset::CODE);
     }
 
     /**

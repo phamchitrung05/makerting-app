@@ -21,6 +21,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import VisualStyleFormContent from '../components/VisualStyleFormContent.vue'
+import VisualStyleV2WorkspacePanel from '../components/v2/VisualStyleV2WorkspacePanel.vue'
 import { useVisualStyleEditor } from '../composables/useVisualStyleEditor'
 import { hasCoreDnaValues, hydrateDnaFromApi } from '../utils/visualDna'
 
@@ -40,6 +41,12 @@ const originalStatus = ref('draft')
 const versionNumber = ref(1)
 const shotsCount = ref(0)
 const aspectRatios = ref([])
+const editWorkspaceTab = ref('legacy')
+const v2DesignType = ref('product_photo')
+const v2FieldLocks = ref({})
+const v2HasDraft = ref(false)
+const v2InitialDna = ref({})
+const v2ReloadKey = ref(0)
 
 let loadController = null
 
@@ -143,7 +150,14 @@ async function loadRecord(id) {
       || ''
 
     originalStatus.value = record.status || 'draft'
-    versionNumber.value = Number(record.version || 1)
+    versionNumber.value = Number(record.active_version_number || record.version || 1)
+    v2DesignType.value = record.design_type || 'product_photo'
+    v2FieldLocks.value = record.field_locks_json && typeof record.field_locks_json === 'object' ? record.field_locks_json : {}
+    v2HasDraft.value = Boolean(record.draft_dna_json)
+    v2InitialDna.value = record.draft_dna_json && typeof record.draft_dna_json === 'object'
+      ? record.draft_dna_json
+      : (record.dna_json && typeof record.dna_json === 'object' ? record.dna_json : {})
+    v2ReloadKey.value += 1
 
     const shots = Array.isArray(record.shots) ? record.shots : []
 
@@ -353,39 +367,81 @@ onBeforeUnmount(() => {
       </div>
     </VAlert>
 
-    <VisualStyleFormContent
-      v-else
-      ref="formContentRef"
-      mode="edit"
-      :form="form"
-      :form-errors="formErrors"
-      :flat-validation-errors="flatValidationErrors"
-      :style-id="styleId"
-      :original-status="originalStatus"
-      :slug-suggesting="slugSuggesting"
-      :slug-available="slugAvailable"
-      :slug-taken-by="slugTakenBy"
-      :analyzing="analyzing"
-      :analyze-status="analyzeStatus"
-      :analyze-error="analyzeError"
-      :analysis-meta="analysisMeta"
-      :has-new-analysis="hasNewAnalysis"
-      :dna-fields="dnaFields"
-      :preserve-suggestions="preserveSuggestions"
-      :forbidden-suggestions="forbiddenSuggestions"
-      :preview-card-item="previewCardItem"
-      :compiled-prompt-preview="compiledPromptPreview"
-      :has-any-core-dna="hasAnyCoreDna"
-      :saving="store.saving"
-      @submit="handleUpdateStyle"
-      @clear-errors="formErrors = {}"
-      @update-form="updateFormField"
-      @name-blur="onNameBlur"
-      @slug-input="onSlugInput"
-      @slug-blur="onSlugBlur"
-      @toggle-suggested-taxonomy="toggleSuggestedTaxonomy"
-      @reference-selected="onReferenceMediaSelected"
-      @start-analyze="startVisionAnalyze"
-    />
+    <template v-else>
+      <VTabs
+        v-model="editWorkspaceTab"
+        class="mb-5"
+      >
+        <VTab
+          value="legacy"
+          prepend-icon="tabler-forms"
+        >
+          Hồ sơ &amp; 5 DNA gốc
+        </VTab>
+        <VTab
+          value="v2"
+          prepend-icon="tabler-dna-2"
+        >
+          Studio V2 (8 DNA · Đa ảnh · Rollback)
+          <VChip
+            v-if="v2HasDraft"
+            size="x-small"
+            color="warning"
+            variant="flat"
+            class="ms-2"
+          >
+            Có nháp
+          </VChip>
+        </VTab>
+      </VTabs>
+
+      <VisualStyleV2WorkspacePanel
+        v-if="editWorkspaceTab === 'v2' && styleId"
+        :key="v2ReloadKey"
+        :style-id="styleId"
+        :initial-dna="v2InitialDna"
+        :initial-design-type="v2DesignType"
+        :initial-field-locks="v2FieldLocks"
+        :has-draft="v2HasDraft"
+        :dna-fields-v2="store.options?.dna_fields_v2 || {}"
+        :design-type-presets="store.options?.design_type_presets || {}"
+        @style-reloaded="loadRecord(styleId)"
+      />
+
+      <VisualStyleFormContent
+        v-else
+        ref="formContentRef"
+        mode="edit"
+        :form="form"
+        :form-errors="formErrors"
+        :flat-validation-errors="flatValidationErrors"
+        :style-id="styleId"
+        :original-status="originalStatus"
+        :slug-suggesting="slugSuggesting"
+        :slug-available="slugAvailable"
+        :slug-taken-by="slugTakenBy"
+        :analyzing="analyzing"
+        :analyze-status="analyzeStatus"
+        :analyze-error="analyzeError"
+        :analysis-meta="analysisMeta"
+        :has-new-analysis="hasNewAnalysis"
+        :dna-fields="dnaFields"
+        :preserve-suggestions="preserveSuggestions"
+        :forbidden-suggestions="forbiddenSuggestions"
+        :preview-card-item="previewCardItem"
+        :compiled-prompt-preview="compiledPromptPreview"
+        :has-any-core-dna="hasAnyCoreDna"
+        :saving="store.saving"
+        @submit="handleUpdateStyle"
+        @clear-errors="formErrors = {}"
+        @update-form="updateFormField"
+        @name-blur="onNameBlur"
+        @slug-input="onSlugInput"
+        @slug-blur="onSlugBlur"
+        @toggle-suggested-taxonomy="toggleSuggestedTaxonomy"
+        @reference-selected="onReferenceMediaSelected"
+        @start-analyze="startVisionAnalyze"
+      />
+    </template>
   </div>
 </template>
