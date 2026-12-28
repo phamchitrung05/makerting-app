@@ -769,4 +769,72 @@ class OmniInboxWorkflowIntegrationTest extends TestCase
         $this->assertSame($wf->id, $res['workflow_id']);
         $this->assertStringContainsString('decal nhựa 7x5cm 500 tem', (string) $conversation->fresh()->pending_ai_draft_text);
     }
+
+    public function test_owner_tag_southern_vietnamese_send_order_command_bypasses_workflow(): void
+    {
+        Queue::fake();
+        $admin = $this->makeAdmin();
+        $wf = $this->makePublishedInboxWorkflow('wf_owner_goi_don');
+
+        $channel = InboxChannel::query()->create([
+            'code'            => 'zalo-owner-goi-don',
+            'platform'        => InboxPlatform::ZaloPersonal->value,
+            'auth_type'       => 'qr_session',
+            'name'            => 'Zalo Nhóm Gởi Đơn',
+            'default_ai_mode' => ConversationAiMode::AiAuto->value,
+            'status'          => 'active',
+            'settings_json'   => [
+                'ai_workflow_id'      => $wf->id,
+                'ai_persona_name'     => 'Hoa',
+                'group_reply_mode'    => 'always',
+                'human_pause_minutes' => 30,
+            ],
+            'created_by'      => $admin->id,
+        ]);
+
+        $contact = InboxContact::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'platform'         => InboxPlatform::ZaloPersonal->value,
+            'external_user_id' => 'group_goi_don',
+            'display_name'     => 'KHÁCH MI NGUYỄN',
+        ]);
+
+        $conversation = InboxConversation::query()->create([
+            'inbox_channel_id' => $channel->id,
+            'inbox_contact_id' => $contact->id,
+            'thread_type'      => 'group',
+            'status'           => 'open',
+            'ai_mode'          => ConversationAiMode::AiAuto->value,
+        ]);
+
+        InboxMessage::query()->create([
+            'conversation_id'       => $conversation->id,
+            'direction'             => MessageDirection::Outbound->value,
+            'sender_type'           => MessageSenderType::Staff->value,
+            'message_type'          => MessageType::Text->value,
+            'content'               => '@Hoa - Malibu Print gởi đơn đặt hàng cho khách luôn em',
+            'platform_payload_json' => ['sender_role' => 'owner'],
+            'sent_at'               => now(),
+        ]);
+
+        $runnerMock = \Mockery::mock(\Modules\AiAgentStudio\Services\AgentStudioRunner::class);
+        $runnerMock->shouldReceive('runSync')
+            ->once()
+            ->andReturn(new \Modules\AiAgentStudio\DTOs\AgentRunResultDto(
+                executionId: 'exec-owner-goi-don-1',
+                agentId: 1,
+                agentCode: 'omni_inbox.sales_consultant',
+                conversationId: null,
+                text: json_encode(['reply_text' => 'Dạ em gửi đơn đặt hàng cho anh/chị xem lại nhé!', 'should_reply' => true]),
+                structuredData: ['reply_text' => 'Dạ em gửi đơn đặt hàng cho anh/chị xem lại nhé!', 'should_reply' => true],
+                toolTraces: [],
+                aiRunId: null,
+            ));
+        $this->app->instance(\Modules\AiAgentStudio\Services\AgentStudioRunner::class, $runnerMock);
+
+        $res = app(ConversationAiOrchestrator::class)->handleConversation($conversation->id);
+
+        $this->assertSame('auto_sent', $res['status']);
+        $this->assertArrayNotHasKey('workflow_run_id', $res);
+    }
 }

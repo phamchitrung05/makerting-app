@@ -378,8 +378,13 @@ class ScanMediaSecurityAction
             );
         }
 
-        // '<?=' chỉ dài 3 byte nên dễ trùng ngẫu nhiên trong dữ liệu nén; chỉ chặn khi mang cú pháp PHP thật.
-        if (preg_match('/<\?=\s*[\$_a-zA-Z(\'"`]/', $head) === 1) {
+        // '<?=' chỉ dài 3 byte nên dễ trùng ngẫu nhiên trong luồng pixel nén (PNG IDAT/JPG).
+        // Chỉ chặn khi có dấu đóng thẻ PHP thật (open-short-echo + printable ASCII + close-tag)
+        // hoặc gọi trực tiếp biến siêu toàn cục / hàm thực thi PHP nguy hiểm.
+        $hasPhpShortEcho = preg_match('/<\?=\s*[\$_a-zA-Z(\'"`][\x09\x0a\x0d\x20-\x7e]{0,200}\?>/', $head) === 1
+            || preg_match('/<\?=\s*(?:\$_(?:GET|POST|REQUEST|COOKIE|SERVER|FILES|ENV)|(?:system|exec|shell_exec|passthru|eval|assert|base64_decode|popen|proc_open|file_get_contents|include|require)\s*\()/i', $head) === 1;
+
+        if ($hasPhpShortEcho) {
             throw new InvalidArgumentException(
                 "File [{$label}] chứa signature nguy hiểm (<?=) — bị chặn.",
             );

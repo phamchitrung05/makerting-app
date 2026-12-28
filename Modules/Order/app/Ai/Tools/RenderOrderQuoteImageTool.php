@@ -9,6 +9,7 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Models\Order;
 use Modules\Order\Services\OrderQuoteImageService;
 use Stringable;
@@ -161,6 +162,12 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
             throw new InvalidArgumentException("Không tìm thấy đơn hàng mã {$orderCode}.");
         }
 
+        // Fallback an toàn: khi AI gọi `order.render_quote_image` mà để trống `order_id`,
+        // `order_code` và `items_json`, tự tìm đơn gần nhất (chưa hủy) gắn với hội thoại hiện tại.
+        if ($order === null && ! $this->hasExplicitItemsPayload($args)) {
+            $order = $this->resolveLatestConversationOrder($context);
+        }
+
         if ($order !== null) {
             $document = $service->buildDocumentFromOrder($order, $mode);
             $meta = [
@@ -190,6 +197,56 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
         );
 
         return (string) json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra caller có truyền danh sách `items` / `items_json` không rỗng hay không.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    protected function hasExplicitItemsPayload(array $args): bool
+    {
+        $raw = $args['items'] ?? $args['items_json'] ?? null;
+        if (is_array($raw)) {
+            return count($raw) > 0;
+        }
+
+        if (is_string($raw)) {
+            $trimmed = trim($raw);
+            if ($trimmed === '') {
+                return false;
+            }
+
+            $decoded = json_decode($trimmed, true);
+
+            return is_array($decoded) && count($decoded) > 0;
+        }
+
+        return false;
+    }
+
+    /**
+     * CHỨC NĂNG: Tự tìm đơn gần nhất (không bị hủy) của hội thoại hiện tại để render ảnh
+     * khi AI bỏ trống cả `order_id`, `order_code` lẫn `items_json`.
+     */
+    protected function resolveLatestConversationOrder(AgentExecutionContextContract $context): ?Order
+    {
+        if ((bool) $context->variable('is_executive_room', false)) {
+            return null;
+        }
+
+        $conversationId = $context->variable('inbox_conversation_id');
+        if (! is_numeric($conversationId) || (int) $conversationId <= 0) {
+            return null;
+        }
+
+        return Order::query()
+            ->with(['customer', 'items'])
+            ->where('conversation_id', (int) $conversationId)
+            ->where('status', '!=', OrderStatus::Cancelled->value)
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
     }
 
     protected function service(): OrderQuoteImageService

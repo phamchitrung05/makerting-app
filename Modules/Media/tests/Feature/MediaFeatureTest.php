@@ -414,9 +414,10 @@ class MediaFeatureTest extends TestCase
         imagepng($img, $tmp);
         imagedestroy($img);
 
-        // Chèn cặp byte '#!' (0x23 0x21), '<?=' + byte nhị phân, '<?xml version=' (XMP),
-        // và '<svg'/'<SvG' sau PNG IEND để mô phỏng ảnh thiết kế/nén thật tình cờ có các chuỗi này.
-        file_put_contents($tmp, "\x00\x11#!#!\x00\x22<?=\x99\xaa<?xml version=\"1.0\"?><svg><SvG>", FILE_APPEND);
+        // Chèn cặp byte '#!' (0x23 0x21), '<?=' + byte nhị phân hoặc chữ cái ngẫu nhiên (không đóng thẻ PHP),
+        // '<?xml version=' (XMP), và '<svg'/'<SvG' sau PNG IEND để mô phỏng ảnh thiết kế/nén thật
+        // (vd: PNG xuất từ Chrome headless) tình cờ có các chuỗi này trong luồng IDAT.
+        file_put_contents($tmp, "\x00\x11#!#!\x00\x22<?=\x99\xaa<?=a\x8e\x12<?='x\x00<?xml version=\"1.0\"?><svg><SvG>", FILE_APPEND);
 
         $file = new UploadedFile($tmp, 'photo-real.png', 'image/png', null, true);
         $action = new UploadMediaAssetAction(new CalculateMediaChecksumAction(), new ScanMediaSecurityAction());

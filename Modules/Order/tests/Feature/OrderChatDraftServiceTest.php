@@ -17,6 +17,7 @@ use Modules\OmniInbox\Enums\InboxPlatform;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
+use Modules\Order\Ai\Tools\RenderOrderQuoteImageTool;
 use Modules\Order\Ai\Tools\UpsertChatDraftOrderTool;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
@@ -424,5 +425,47 @@ class OrderChatDraftServiceTest extends TestCase
         $this->assertSame($existingCustomer->id, $resolvedId);
         $this->assertSame($existingCustomer->id, $contact->fresh()->customer_id);
         $this->assertNull($resolver->resolveOrCreateCustomerIdForConversation($trainingConv->id));
+    }
+
+    public function test_render_quote_image_tool_falls_back_to_latest_conversation_order_when_args_empty(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+
+        $draft = app(OrderChatDraftService::class)->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 2]],
+        ]);
+
+        $serviceMock = \Mockery::mock(OrderQuoteImageService::class)->makePartial();
+        $serviceMock->shouldReceive('renderAndStore')
+            ->once()
+            ->withArgs(function (array $document, array $extraMeta) use ($draft): bool {
+                return ($extraMeta['order_id'] ?? null) === $draft['order_id']
+                    && ($extraMeta['order_code'] ?? null) === $draft['order_code']
+                    && ($extraMeta['mode'] ?? null) === 'order';
+            })
+            ->andReturn([
+                'ok'           => true,
+                'media_id'     => 999,
+                'url'          => '/media/mock-order-quote.png',
+                'document_url' => '/media/mock-order-quote.png',
+                'folder'       => 'Ảnh Đơn Đặt Hàng',
+            ]);
+
+        $tool = new RenderOrderQuoteImageTool($serviceMock);
+        $ctx = new AgentExecutionContext(variables: [
+            'inbox_conversation_id' => $conv->id,
+        ]);
+
+        $raw = $tool->execute([
+            'order_id'   => 0,
+            'order_code' => '',
+            'mode'       => 'order',
+            'items_json' => '',
+        ], $ctx);
+
+        $decoded = json_decode($raw, true);
+        $this->assertTrue($decoded['ok']);
+        $this->assertSame(999, $decoded['media_id']);
     }
 }
