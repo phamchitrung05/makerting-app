@@ -1078,3 +1078,116 @@ def test_cut_path_normalizer_aligns_blade_direction_for_0_and_180_rotations_acro
     dot = vecs[0][0] * vecs[1][0] + vecs[0][1] * vecs[1][1]
     assert dot > 0.95, f"PLT start vectors reversed/misaligned: vecs={vecs}, dot={dot:.3f}"
     assert svg_path.read_text(encoding="utf-8").count("<path ") == 2
+
+
+def test_shared_grid_cutlines_merge_edges_respect_bon_keepouts_and_export_all_formats(
+    export_env: Path,
+) -> None:
+    """
+    Kiểm chứng tính năng Đường bế liền (`shared_grid`) + Cắt quá mép đầu ngoài (`cutline_overcut_mm`):
+    - Lưới chữ nhật 50 × 50 mm, khe 0×0 mm trên khổ 330×420 (kèm 4 dấu bon đen ở 4 góc):
+      1. Rút gọn từ 48 hình vuông rời (192 đoạn) xuống đúng `(R+1) + (C+1) = 9 + 7 = 16` nét thẳng liền mạch,
+         0 nét bị cắt đúp 2 lần.
+      2. Toàn bộ đường ngang xuất trước (trái → phải `x2 > x1`), toàn bộ đường dọc xuất sau (trên → dưới `y2 > y1`).
+      3. `cutline_overcut_mm = 2.0` kéo dài đầu mép ngoài nhưng tuyệt đối không cắt vào 4 dấu bon đen.
+      4. Xuất đồng bộ sang PDF (`Cut Layer`), Illustrator native (`Cut Layer`), `.PLT` và `.SVG` với đúng 16 nét.
+    """
+    keepouts = [
+        BoxMM(x=2.5, y=6.0, width=9.5, height=6.0),
+        BoxMM(x=318.0, y=6.0, width=9.5, height=6.0),
+        BoxMM(x=2.5, y=408.0, width=9.5, height=6.0),
+        BoxMM(x=318.0, y=408.0, width=9.5, height=6.0),
+    ]
+    req = LayoutCalculateRequest(
+        sheet=SheetSpec(
+            width_mm=330.0,
+            height_mm=420.0,
+            safe_box_mm=BoxMM(x=2.5, y=2.5, width=325.0, height=415.0),
+            keepout_rects_mm=keepouts,
+        ),
+        item=ItemSpec(shape="rectangle", width_mm=50.0, height_mm=50.0),
+        gap_x_mm=0.0,
+        gap_y_mm=0.0,
+        layout_mode="grid_0",
+        cutline_style="shared_grid",
+        cutline_overcut_mm=2.0,
+    )
+    res = calculate_layout(req)
+
+    assert res.cutline_style == "shared_grid"
+    assert res.cutline_overcut_mm == 2.0
+    assert res.items_per_sheet == 48  # 6 cột × 8 hàng
+    # Đúng (8 + 1) đường ngang + (6 + 1) đường dọc = 16 nét liền (thay vì 48 vòng = 192 đoạn!)
+    assert len(res.shared_cut_lines) == 16
+
+    horizontals = [ln for ln in res.shared_cut_lines if ln.orientation == "horizontal"]
+    verticals = [ln for ln in res.shared_cut_lines if ln.orientation == "vertical"]
+    assert len(horizontals) == 9
+    assert len(verticals) == 7
+
+    # Toàn bộ đường ngang đứng trước đường dọc; đường ngang chạy trái → phải, đường dọc chạy trên → dưới
+    assert res.shared_cut_lines[:9] == horizontals
+    assert res.shared_cut_lines[9:] == verticals
+    assert all(ln.x2_mm > ln.x1_mm and abs(ln.y2_mm - ln.y1_mm) < 1e-3 for ln in horizontals)
+    assert all(ln.y2_mm > ln.y1_mm and abs(ln.x2_mm - ln.x1_mm) < 1e-3 for ln in verticals)
+
+    # Kiểm chứng overcut có kéo dài ngoài khung tem nhưng tuyệt đối không đâm vào 4 dấu bon đen
+    used = res.used_bbox_mm
+    assert used is not None
+    # Hàng giữa (không vướng dấu bon) phải được kéo dài đủ 2.0 mm ở 2 đầu
+    mid_h = horizontals[4]
+    assert mid_h.x1_mm <= used.x - 1.9
+    assert mid_h.x2_mm >= (used.x + used.width) + 1.9
+
+    for ln in res.shared_cut_lines:
+        assert ln.x1_mm >= 0.49 and ln.x2_mm <= 329.51
+        assert ln.y1_mm >= 0.49 and ln.y2_mm <= 419.51
+        for k in keepouts:
+            # Không đoạn cắt nào cắt ngang xuyên vào hình chữ nhật dấu bon đen
+            seg_min_x, seg_max_x = min(ln.x1_mm, ln.x2_mm), max(ln.x1_mm, ln.x2_mm)
+            seg_min_y, seg_max_y = min(ln.y1_mm, ln.y2_mm), max(ln.y1_mm, ln.y2_mm)
+            overlaps_k = (
+                seg_max_x > k.x + 0.05
+                and seg_min_x < k.x + k.width - 0.05
+                and seg_max_y > k.y + 0.05
+                and seg_min_y < k.y + k.height - 0.05
+            )
+            assert not overlaps_k, f"Shared cutline {ln} hit bon keepout {k}"
+
+    # Xuất thật sang PDF + Illustrator + PLT + SVG qua API `/exports/generate`
+    client = TestClient(create_app())
+    headers = {"X-Internal-Token": "export-secret-token"}
+    exp_res = client.post(
+        "/api/imposition/exports/generate",
+        headers=headers,
+        json={
+            "sheet_width_mm": 330.0,
+            "sheet_height_mm": 420.0,
+            "template_pdf_path": "templates/bon-330x420-malibu.pdf",
+            "sheets": [
+                {
+                    "label": "Shared Grid 50x50",
+                    "copies": 1,
+                    "image_path": "uploads/mau_a.png",
+                    "artwork_width_mm": 50.0,
+                    "artwork_height_mm": 50.0,
+                    "cut_width_mm": 50.0,
+                    "cut_height_mm": 50.0,
+                    "placements": [p.model_dump() for p in res.placements],
+                    "cutline_style": "shared_grid",
+                    "cutline_overcut_mm": 2.0,
+                    "shared_cut_lines": [ln.model_dump() for ln in res.shared_cut_lines],
+                }
+            ],
+            "output_pdf_path": "exports/shared/grid.pdf",
+            "output_plt_path": "exports/shared/grid.plt",
+            "output_svg_path": "exports/shared/grid.svg",
+        },
+    )
+    assert exp_res.status_code == 200
+    body = exp_res.json()
+    assert body["total_cut_paths"] == 16
+    plt_text = (export_env / "exports/shared/grid.plt").read_text(encoding="latin1")
+    assert plt_text.count(";PD") == 16
+    svg_text = (export_env / "exports/shared/grid.svg").read_text(encoding="utf-8")
+    assert svg_text.count("<line ") == 16

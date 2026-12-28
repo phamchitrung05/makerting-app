@@ -1179,4 +1179,144 @@ class ImpositionProjectAndExportTest extends TestCase
             ->assertJsonPath('data.status', 'exported')
             ->assertJsonPath('data.exports.has_pdf', true);
     }
+
+    public function test_item_border_fields_and_project_shared_grid_cutlines_flow_end_to_end(): void
+    {
+        $user = $this->makeUser(['imposition.view', 'imposition.create', 'imposition.export']);
+        $headers = $this->authHeaders($user);
+        $preset = ImpositionSheetPreset::query()->where('code', 'malibu_330x420')->firstOrFail();
+
+        $createRes = $this->withHeaders($headers)->postJson('/api/v1/admin/imposition/projects', [
+            'title'              => 'Test Gia Viền & Đường Bế Liền',
+            'sheet_preset_id'    => $preset->id,
+            'shape'              => 'rectangle',
+            'width_mm'           => 50.0,
+            'height_mm'          => 50.0,
+            'offset_mm'          => -0.5,
+            'gap_x_mm'           => 0.0,
+            'gap_y_mm'           => 0.0,
+            'cutline_style'      => 'shared_grid',
+            'cutline_overcut_mm' => 1.5,
+        ]);
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.cutline_style', 'shared_grid')
+            ->assertJsonPath('data.cutline_overcut_mm', 1.5);
+        $projectId = (int) $createRes->json('data.id');
+
+        $capturedAnalyze = null;
+        $capturedLayout = null;
+        $capturedExport = null;
+
+        Http::fake([
+            'http://127.0.0.1:8001/api/imposition/items/analyze' => function (HttpClientRequest $req) use (&$capturedAnalyze) {
+                $capturedAnalyze = $req->data();
+                $procRel = (string) ($capturedAnalyze['output_processed_path'] ?? $capturedAnalyze['cached_processed_path']);
+                $maskRel = (string) ($capturedAnalyze['output_mask_path'] ?? $capturedAnalyze['cached_mask_path']);
+                $this->writeTinyPng($procRel);
+                $this->writeTinyPng($maskRel);
+
+                return Http::response([
+                    'trim_width_px'      => 800,
+                    'trim_height_px'     => 800,
+                    'dimension_mode'     => 'artwork_size',
+                    'cut_shape'          => 'rectangle',
+                    'cut_mode'           => 'single_outer',
+                    'mm_per_px'          => 0.0625,
+                    'artwork_width_mm'   => 50.0,
+                    'artwork_height_mm'  => 50.0,
+                    'cut_width_mm'       => 49.0,
+                    'cut_height_mm'      => 49.0,
+                    'effective_dpi'      => 406.0,
+                    'dpi_status'         => 'good',
+                    'detected_shape'     => 'rectangle',
+                    'processed_path'     => $procRel,
+                    'mask_path'          => $maskRel,
+                    'used_cached_mask'   => false,
+                    'border_mm'          => (float) ($capturedAnalyze['border_mm'] ?? 0.0),
+                    'border_color'       => (string) ($capturedAnalyze['border_color'] ?? '#FFFFFF'),
+                    'border_size_mode'   => (string) ($capturedAnalyze['border_size_mode'] ?? 'keep_size'),
+                    'contour_svg_path'   => 'M 0 0 L 49 0 L 49 49 L 0 49 Z',
+                    'contour_viewbox_mm' => ['width' => 49.0, 'height' => 49.0],
+                    'bezier_paths'       => [],
+                    'anchor_count'       => 4,
+                    'validation'         => ['valid' => true, 'warnings' => [], 'blocking_errors' => []],
+                ], 200);
+            },
+            'http://127.0.0.1:8001/api/imposition/layout/calculate' => function (HttpClientRequest $req) use (&$capturedLayout) {
+                $capturedLayout = $req->data();
+
+                return Http::response([
+                    'items_per_sheet'     => 48,
+                    'selected_strategy'   => 'grid_0',
+                    'utilization_percent' => 86.5,
+                    'effective_item_mm'   => ['shape' => 'rectangle', 'width_mm' => 50.0, 'height_mm' => 50.0],
+                    'placements'          => [
+                        ['index' => 0, 'cut_order' => 1, 'x_mm' => 15.0, 'y_mm' => 10.0, 'center_x_mm' => 40.0, 'center_y_mm' => 35.0, 'width_mm' => 50.0, 'height_mm' => 50.0, 'rotation_deg' => 0.0, 'row' => 0, 'col' => 0],
+                    ],
+                    'cutline_style'       => (string) ($capturedLayout['cutline_style'] ?? 'per_item'),
+                    'cutline_overcut_mm'  => (float) ($capturedLayout['cutline_overcut_mm'] ?? 0.0),
+                    'shared_cut_lines'    => [
+                        ['x1_mm' => 13.5, 'y1_mm' => 10.0, 'x2_mm' => 66.5, 'y2_mm' => 10.0, 'orientation' => 'horizontal'],
+                    ],
+                    'plan'                => ['mode' => 'multi_item', 'multi_item_policy' => 'separate_sheets', 'total_requested_items' => 100, 'total_sheets' => 3, 'total_actual_items' => 144, 'total_surplus_items' => 44, 'waste_percent' => 30.5, 'breakdown' => []],
+                ], 200);
+            },
+            'http://127.0.0.1:8001/api/imposition/exports/generate' => function (HttpClientRequest $req) use (&$capturedExport) {
+                $capturedExport = $req->data();
+                $pdfRel = (string) $capturedExport['output_pdf_path'];
+                $abs = $this->tempStorageRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $pdfRel);
+                File::ensureDirectoryExists(dirname($abs));
+                File::put($abs, '%PDF-1.7 shared');
+
+                return Http::response([
+                    'pdf_path'        => $pdfRel,
+                    'pdf_size_bytes'  => 15,
+                    'sheet_pdfs'      => [[
+                        'item_id'        => 1,
+                        'label'          => 'Tem Chút',
+                        'copies'         => 3,
+                        'pdf_path'       => $pdfRel,
+                        'pdf_size_bytes' => 15,
+                    ]],
+                    'page_count'      => 1,
+                    'total_cut_paths' => 1,
+                ], 200);
+            },
+        ]);
+
+        $project = ImpositionProject::query()->findOrFail($projectId);
+        $this->writeTinyPng("uploads/project_{$projectId}/chut.png");
+        $item = $project->items()->create([
+            'sort_order'    => 1,
+            'label'         => 'Tem Chút',
+            'quantity'      => 100,
+            'original_path' => "uploads/project_{$projectId}/chut.png",
+        ]);
+
+        // 1. Gửi phân tích kèm thông số Gia viền nền `#FAF7EB` +1.5mm
+        $analyzeRes = $this->withHeaders($headers)->postJson("/api/v1/admin/imposition/projects/{$projectId}/items/analyze", [
+            'item_id'          => $item->id,
+            'bg_removal_mode'  => 'flood_fill',
+            'border_mm'        => 1.5,
+            'border_color'     => '#FAF7EB',
+            'border_size_mode' => 'keep_size',
+            'auto_preview'     => true,
+        ]);
+        $analyzeRes->assertStatus(200)
+            ->assertJsonPath('data.item.border_mm', 1.5)
+            ->assertJsonPath('data.item.border_color', '#FAF7EB')
+            ->assertJsonPath('data.item.border_size_mode', 'keep_size')
+            ->assertJsonPath('data.project.last_layout.cutline_style', 'shared_grid');
+
+        $this->assertEquals(1.5, (float) ($capturedAnalyze['border_mm'] ?? 0));
+        $this->assertSame('#FAF7EB', $capturedAnalyze['border_color'] ?? null);
+        $this->assertSame('shared_grid', $capturedLayout['cutline_style'] ?? null);
+        $this->assertEquals(1.5, (float) ($capturedLayout['cutline_overcut_mm'] ?? 0));
+
+        // 2. Xuất file truyền đúng `cutline_style`, `cutline_overcut_mm` & `shared_cut_lines` sang Python Engine
+        app(ImpositionExportService::class)->executeExport($projectId, null);
+        $this->assertSame('shared_grid', $capturedExport['sheets'][0]['cutline_style'] ?? null);
+        $this->assertEquals(1.5, (float) ($capturedExport['sheets'][0]['cutline_overcut_mm'] ?? 0));
+        $this->assertCount(1, $capturedExport['sheets'][0]['shared_cut_lines'] ?? []);
+    }
 }

@@ -236,24 +236,31 @@ class ImpositionExportService
             : [];
         $itemsPerSheet = max(1, (int) ($layout['items_per_sheet'] ?? count($placements)));
 
+        $cutlineStyle = (string) ($layout['cutline_style'] ?? ($project->cutline_style ?: 'per_item'));
+        $cutlineOvercutMm = (float) ($layout['cutline_overcut_mm'] ?? ($project->cutline_overcut_mm ?? 0.0));
+        $sharedCutLines = is_array($layout['shared_cut_lines'] ?? null) ? array_values($layout['shared_cut_lines']) : [];
+
         if ($project->items->isEmpty()) {
             return [[
-                'label'             => (string) $project->title,
-                'copies'            => 1,
-                'image_path'        => null,
-                'artwork_width_mm'  => (float) $project->width_mm,
-                'artwork_height_mm' => (float) $project->height_mm,
-                'cut_width_mm'      => (float) $project->width_mm,
-                'cut_height_mm'     => (float) $project->height_mm,
-                'bleed_pad_mm'      => 0.0,
-                'bezier_paths'      => [],
-                'placements'        => $placements,
+                'label'              => (string) $project->title,
+                'copies'             => 1,
+                'image_path'         => null,
+                'artwork_width_mm'   => (float) $project->width_mm,
+                'artwork_height_mm'  => (float) $project->height_mm,
+                'cut_width_mm'       => (float) $project->width_mm,
+                'cut_height_mm'      => (float) $project->height_mm,
+                'bleed_pad_mm'       => 0.0,
+                'bezier_paths'       => [],
+                'placements'         => $placements,
+                'cutline_style'      => $cutlineStyle,
+                'cutline_overcut_mm' => $cutlineOvercutMm,
+                'shared_cut_lines'   => $sharedCutLines,
             ]];
         }
 
         $totalItems = $project->items->count();
 
-        return $project->items->values()->map(static function (ImpositionItem $it, int $idx) use ($itemsMeta, $itemsPerSheet, $placements, $project, $outBase, $totalItems): array {
+        return $project->items->values()->map(static function (ImpositionItem $it, int $idx) use ($itemsMeta, $itemsPerSheet, $placements, $project, $outBase, $totalItems, $cutlineStyle, $cutlineOvercutMm, $sharedCutLines): array {
             $meta = is_array($itemsMeta[(string) $it->id] ?? null) ? $itemsMeta[(string) $it->id] : [];
             $bleedPath = isset($meta['print_bleed_path']) && trim((string) $meta['print_bleed_path']) !== ''
                 ? (string) $meta['print_bleed_path']
@@ -285,8 +292,11 @@ class ImpositionExportService
                 'cut_height_mm'     => (float) ($meta['cut_height_mm'] ?? $project->height_mm),
                 'bleed_mm'          => $bleedPath === null ? (float) $project->bleed_mm : 0.0,
                 'bleed_pad_mm'      => $bleedPath !== null ? (float) ($meta['bleed_pad_mm'] ?? 0.0) : 0.0,
-                'bezier_paths'      => is_array($meta['bezier_paths'] ?? null) ? $meta['bezier_paths'] : [],
-                'placements'        => $placements,
+                'bezier_paths'       => is_array($meta['bezier_paths'] ?? null) ? $meta['bezier_paths'] : [],
+                'placements'         => $placements,
+                'cutline_style'      => $cutlineStyle,
+                'cutline_overcut_mm' => $cutlineOvercutMm,
+                'shared_cut_lines'   => $sharedCutLines,
             ];
         })->values()->all();
     }

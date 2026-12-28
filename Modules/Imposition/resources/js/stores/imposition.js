@@ -45,6 +45,8 @@ export const useImpositionStore = defineStore('imposition', () => {
       gap_y_mm: 0,
       layout_mode: 'auto',
       multi_item_policy: 'separate_sheets',
+      cutline_style: 'per_item',
+      cutline_overcut_mm: 0,
     }
   }
   const draftParams = ref(createDefaultDraftParams())
@@ -412,9 +414,12 @@ export const useImpositionStore = defineStore('imposition', () => {
         dimension_mode: options.dimension_mode ?? 'artwork_size',
         cut_shape: options.cut_shape ?? currentProject.value?.shape ?? 'auto',
         cut_mode: options.cut_mode ?? 'single_outer',
+        border_mm: Number(options.border_mm ?? 0),
+        border_color: options.border_color || '#FFFFFF',
+        border_size_mode: options.border_size_mode || 'keep_size',
         close_gap_mm: Number(options.close_gap_mm ?? 0),
         bezier_error_mm: Number(options.bezier_error_mm ?? 0.18),
-        auto_preview: true,
+        auto_preview: options.auto_preview !== false,
         material: selectedMaterial.value,
       }
       if (options.bg_seed_color)
@@ -428,8 +433,17 @@ export const useImpositionStore = defineStore('imposition', () => {
 
       currentProject.value = res.project
       activeItemId.value = res.item.id
-      if (!res.item.used_cached_mask)
-        await ensureItemPreviewUrl(currentProject.value.id, res.item, 'preview', true)
+      if (!res.item.used_cached_mask) {
+        await Promise.all([
+          ensureItemPreviewUrl(currentProject.value.id, res.item, 'preview', true),
+          previewUrls.value[`${res.item.id}:processed`]
+            ? ensureItemPreviewUrl(currentProject.value.id, res.item, 'processed', true)
+            : Promise.resolve(null),
+          previewUrls.value[`${res.item.id}:mask`]
+            ? ensureItemPreviewUrl(currentProject.value.id, res.item, 'mask', true)
+            : Promise.resolve(null),
+        ])
+      }
 
       return res
     } catch (e) {
@@ -462,11 +476,17 @@ export const useImpositionStore = defineStore('imposition', () => {
         fd.append('cut_shape', options.cut_shape || currentProject.value.shape)
       if (options.cut_mode)
         fd.append('cut_mode', options.cut_mode)
+      if (options.border_mm !== undefined)
+        fd.append('border_mm', String(options.border_mm))
+      if (options.border_color)
+        fd.append('border_color', options.border_color)
+      if (options.border_size_mode)
+        fd.append('border_size_mode', options.border_size_mode)
       if (options.close_gap_mm !== undefined)
         fd.append('close_gap_mm', String(options.close_gap_mm))
       if (options.bezier_error_mm !== undefined)
         fd.append('bezier_error_mm', String(options.bezier_error_mm))
-      fd.append('auto_preview', '1')
+      fd.append('auto_preview', options.auto_preview === false ? '0' : '1')
       fd.append('material', selectedMaterial.value)
 
       const res = await api.analyzeItem(currentProject.value.id, fd, { signal: analyzeAbortCtrl.signal })

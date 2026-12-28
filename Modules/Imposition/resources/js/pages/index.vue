@@ -10,7 +10,7 @@
   =====================================================================
 -->
 <script setup>
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { firstErrorMessage } from '@/utils/api'
 import { downloadExportFile, downloadItemProofPng } from '../services/impositionApi'
 import { useImpositionStore } from '../stores/imposition'
@@ -18,8 +18,8 @@ import ImpositionItemsSidebar from '../components/studio/ImpositionItemsSidebar.
 import ImpositionArtboardCanvas from '../components/studio/ImpositionArtboardCanvas.vue'
 import ImpositionPropertiesPanel from '../components/studio/ImpositionPropertiesPanel.vue'
 import ImpositionProjectsDrawer from '../components/dialogs/ImpositionProjectsDrawer.vue'
+import ItemEditorDialog from '../components/dialogs/ItemEditorDialog.vue'
 import LinkOrderDialog from '../components/dialogs/LinkOrderDialog.vue'
-import MaskBrushDialog from '../components/dialogs/MaskBrushDialog.vue'
 
 definePage({
   meta: {
@@ -37,7 +37,8 @@ const router = useRouter()
 const artboardRef = useTemplateRef('artboard')
 const projectsDrawerOpen = shallowRef(false)
 const linkOrderOpen = shallowRef(false)
-const maskDialogOpen = shallowRef(false)
+const itemEditorOpen = shallowRef(false)
+const editorNeedsLayoutRefresh = shallowRef(false)
 const editingTitle = shallowRef(false)
 const titleDraft = shallowRef('')
 const downloadingFormat = shallowRef(null)
@@ -56,12 +57,20 @@ const activeArtworkUrl = computed(() => {
   return store.getItemPreviewUrl(item.id, 'preview')
 })
 
-const activeMaskEditorArtworkUrl = computed(() => {
+const activeEditorProcessedUrl = computed(() => {
   const item = store.activeItem
   if (!item)
     return null
 
   return store.getItemPreviewUrl(item.id, 'processed') || store.getItemPreviewUrl(item.id, 'preview')
+})
+
+const activeEditorOriginalUrl = computed(() => {
+  const item = store.activeItem
+  if (!item)
+    return null
+
+  return store.getItemPreviewUrl(item.id, 'original') || activeEditorProcessedUrl.value
 })
 
 const activeMaskUrl = computed(() => {
@@ -237,41 +246,79 @@ async function handleDeleteItem(itemId) {
   }
 }
 
-async function handleReanalyzeItem({ itemId, options }) {
+async function handleOpenItemEditor(itemId) {
+  if (!store.currentProject)
+    return
+
+  if (itemId)
+    store.activeItemId = itemId
+
+  const target = store.items.find(i => i.id === (itemId || store.activeItemId)) ?? store.activeItem
+  if (!target)
+    return
+
+  itemEditorOpen.value = true
+  editorNeedsLayoutRefresh.value = false
+  await Promise.all([
+    store.ensureItemPreviewUrl(store.currentProject.id, target, 'processed'),
+    store.ensureItemPreviewUrl(store.currentProject.id, target, 'original'),
+    target.has_mask_image
+      ? store.ensureItemPreviewUrl(store.currentProject.id, target, 'mask')
+      : Promise.resolve(null),
+  ])
+}
+
+watch(itemEditorOpen, async open => {
+  if (!open && editorNeedsLayoutRefresh.value && store.currentProject) {
+    editorNeedsLayoutRefresh.value = false
+    try {
+      await store.runPreviewLayout()
+    } catch {
+      // Bỏ qua nếu đang hủy
+    }
+  }
+})
+
+async function handleEditorApplyPreview({ itemId, options }) {
   try {
-    const res = await store.reanalyzeItem(itemId, options)
-    if (res)
-      snackbar.success(res.item?.used_cached_mask ? 'Đã tính lại đường bế tức thì (Cache Mask).' : 'Đã áp dụng tách nền & cập nhật đường bế.')
+    const res = await store.reanalyzeItem(itemId, { ...options, auto_preview: false })
+    if (res) {
+      editorNeedsLayoutRefresh.value = true
+      await Promise.all([
+        store.ensureItemPreviewUrl(store.currentProject.id, res.item, 'processed', true),
+        res.item.has_mask_image
+          ? store.ensureItemPreviewUrl(store.currentProject.id, res.item, 'mask', true)
+          : Promise.resolve(null),
+      ])
+      snackbar.success('Đã cập nhật xem trước cho mẫu tem.')
+    }
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
   }
 }
 
-async function handleOpenMaskEditor() {
-  if (!store.activeItem || !store.currentProject)
-    return
-
-  await Promise.all([
-    store.ensureItemPreviewUrl(store.currentProject.id, store.activeItem, 'processed'),
-    store.activeItem.has_mask_image
-      ? store.ensureItemPreviewUrl(store.currentProject.id, store.activeItem, 'mask')
-      : Promise.resolve(null),
-  ])
-  maskDialogOpen.value = true
+async function handleEditorApplyAndClose({ itemId, options }) {
+  try {
+    const res = await store.reanalyzeItem(itemId, { ...options, auto_preview: true })
+    if (res) {
+      editorNeedsLayoutRefresh.value = false
+      itemEditorOpen.value = false
+      snackbar.success('Đã lưu chỉnh sửa mẫu tem & cập nhật lại bài bình.')
+    }
+  } catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
 }
 
-async function handleSaveCustomMask(maskBlob) {
-  if (!store.activeItem)
-    return
-
+async function handleEditorSaveMask({ itemId, maskBlob, options }) {
   try {
-    const res = await store.saveCustomMask(store.activeItem.id, maskBlob, {
-      cut_mode: store.activeItem.cut_mode || 'single_outer',
-      close_gap_mm: store.activeItem.close_gap_mm ?? 0,
-      bezier_error_mm: store.activeItem.bezier_error_mm ?? 0.18,
-    })
+    const res = await store.saveCustomMask(itemId, maskBlob, { ...options, auto_preview: false })
     if (res) {
-      maskDialogOpen.value = false
+      editorNeedsLayoutRefresh.value = true
+      await Promise.all([
+        store.ensureItemPreviewUrl(store.currentProject.id, res.item, 'processed', true),
+        store.ensureItemPreviewUrl(store.currentProject.id, res.item, 'mask', true),
+      ])
       snackbar.success('Đã cập nhật Mask thủ công & dựng lại đường bế.')
     }
   } catch (e) {
@@ -513,7 +560,7 @@ function goToPresetSettings() {
 
     <!-- Khung làm việc 3 vùng kiểu Adobe Illustrator -->
     <div class="studio-workspace border border-t-0 rounded-b overflow-hidden flex-grow-1">
-      <!-- Cột trái: Danh sách mẫu & Tách nền Flood-Fill / AI + Preflight -->
+      <!-- Cột trái: Danh sách mẫu gọn nhẹ + nút mở Dialog Chỉnh sửa con tem -->
       <ImpositionItemsSidebar
         class="studio-col-left"
         :items="store.items"
@@ -521,14 +568,12 @@ function goToPresetSettings() {
         :items-per-sheet="itemsPerSheet"
         :analyzing="store.analyzingItem"
         :downloading-proof="downloadingProof"
-        :ai-bg-available="store.aiBgAvailable"
         :get-preview-url="store.getItemPreviewUrl"
         @select-item="store.activeItemId = $event"
         @upload-files="handleUploadFiles"
         @update-item="handleUpdateItem"
         @delete-item="handleDeleteItem"
-        @reanalyze-item="handleReanalyzeItem"
-        @open-mask-editor="handleOpenMaskEditor"
+        @open-item-editor="handleOpenItemEditor"
         @focus-issue="handleFocusIssue"
         @download-proof="handleDownloadProof"
       />
@@ -591,14 +636,21 @@ function goToPresetSettings() {
       @save="handleSaveLinkOrder"
     />
 
-    <!-- Dialog cọ sửa Mask thủ công -->
-    <MaskBrushDialog
-      v-model="maskDialogOpen"
+    <!-- Dialog Chỉnh sửa riêng từng mẫu tem (Tách nền + Gia viền + Chấm màu + Cọ Mask + Đường bế) -->
+    <ItemEditorDialog
+      v-model="itemEditorOpen"
       :item="store.activeItem"
-      :processed-url="activeMaskEditorArtworkUrl"
+      :project-offset-mm="Number(store.currentProject?.offset_mm ?? store.draftParams.offset_mm ?? -0.5)"
+      :processed-url="activeEditorProcessedUrl"
+      :original-url="activeEditorOriginalUrl"
       :mask-url="activeMaskUrl"
-      :saving="store.analyzingItem"
-      @save-mask="handleSaveCustomMask"
+      :analyzing="store.analyzingItem"
+      :downloading-proof="downloadingProof"
+      :ai-bg-available="store.aiBgAvailable"
+      @apply-preview="handleEditorApplyPreview"
+      @apply-and-close="handleEditorApplyAndClose"
+      @save-mask="handleEditorSaveMask"
+      @download-proof="handleDownloadProof"
     />
   </div>
 </template>

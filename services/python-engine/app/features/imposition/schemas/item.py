@@ -10,6 +10,7 @@ BgRemovalMode = Literal["none", "flood_fill", "ai_rembg"]
 DimensionMode = Literal["cut_size", "artwork_size", "fit_box"]
 CutMode = Literal["single_outer", "split_objects"]
 CutShape = Literal["auto", "circle", "rectangle", "ellipse", "freeform"]
+BorderSizeMode = Literal["keep_size", "expand"]
 DpiStatus = Literal["good", "medium", "low"]
 DetectedShape = Literal["rectangle", "circle", "ellipse", "freeform"]
 IssueSeverity = Literal["warning", "blocking"]
@@ -94,6 +95,21 @@ class ItemAnalyzeRequest(BaseModel):
     )
     offset_mm: float = Field(default=0.0, ge=-5.0, le=20.0)
     bleed_mm: float = Field(default=0.0, ge=0.0, le=10.0)
+    border_mm: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=10.0,
+        description="Độ dày lớp Gia viền nền đồng màu bọc quanh biên dạng tem (mm, 0 = tắt).",
+    )
+    border_color: str = Field(
+        default="#FFFFFF",
+        pattern=r"^#[0-9A-Fa-f]{6}$",
+        description="Màu hex `#RRGGBB` của lớp Gia viền nền (chấm từ màu nền ảnh hoặc chọn tự do).",
+    )
+    border_size_mode: BorderSizeMode = Field(
+        default="keep_size",
+        description="`keep_size`: giữ đúng kích thước thành phẩm đã nhập (thu nhẹ ruột vào); `expand`: giữ nguyên ruột và cộng thêm viền ra ngoài.",
+    )
     close_gap_mm: float = Field(
         default=0.0,
         ge=0.0,
@@ -176,6 +192,9 @@ class ItemAnalyzeResponse(BaseModel):
     used_cached_mask: bool = False
     print_bleed_path: str | None = None
     bleed_pad_mm: float = 0.0
+    border_mm: float = 0.0
+    border_color: str = "#FFFFFF"
+    border_size_mode: BorderSizeMode = "keep_size"
     client_preview_path: str | None = None
     tech_proof_path: str | None = None
     contour_polygon_mm: list[list[float]] | None = None

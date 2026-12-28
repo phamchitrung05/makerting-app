@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.features.imposition.schemas.item import BezierSubpathOut
-from app.features.imposition.schemas.layout import PlacementOut
+from app.features.imposition.schemas.layout import CutlineStyle, PlacementOut, SharedCutLineOut
 
 
 class ExportSheetItemSpec(BaseModel):
@@ -37,6 +37,9 @@ class ExportSheetItemSpec(BaseModel):
     bleed_pad_mm: float = Field(default=0.0, ge=0.0, le=20.0)
     bezier_paths: list[BezierSubpathOut] = Field(default_factory=list)
     placements: list[PlacementOut] = Field(default_factory=list)
+    cutline_style: CutlineStyle = "per_item"
+    cutline_overcut_mm: float = Field(default=0.0, ge=0.0, le=5.0)
+    shared_cut_lines: list[SharedCutLineOut] = Field(default_factory=list)
 
 
 class ExportGenerateRequest(BaseModel):

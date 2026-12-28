@@ -204,6 +204,14 @@ def _build_cut_layer_ops(
         lines.append(f"{float(cmyk[0]):.3f} {float(cmyk[1]):.3f} {float(cmyk[2]):.3f} {float(cmyk[3]):.3f} K")
 
     cut_count = 0
+    if sheet.cutline_style == "shared_grid" and sheet.shared_cut_lines:
+        for ln in sheet.shared_cut_lines:
+            lines.append(f"{ln.x1_mm * MM_TO_PT:.4f} {(sheet_height_mm - ln.y1_mm) * MM_TO_PT:.4f} m")
+            lines.append(f"{ln.x2_mm * MM_TO_PT:.4f} {(sheet_height_mm - ln.y2_mm) * MM_TO_PT:.4f} l S")
+            cut_count += 1
+        lines.append("Q")
+        return "\n".join(lines), cut_count
+
     target_dir = resolve_sheet_cut_direction(sheet)
     for pl in ordered:
         for sp in subpaths:

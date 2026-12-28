@@ -58,6 +58,9 @@ readonly class AnalyzedItemDto
         public ?string $techProofPath = null,
         public ?array $contourPolygonMm = null,
         public ?string $studioPreviewPath = null,
+        public float $borderMm = 0.0,
+        public string $borderColor = '#FFFFFF',
+        public string $borderSizeMode = 'keep_size',
     ) {}
 
     /**
@@ -122,6 +125,9 @@ readonly class AnalyzedItemDto
             studioPreviewPath: isset($response['studio_preview_path']) && $response['studio_preview_path'] !== ''
                 ? (string) $response['studio_preview_path']
                 : null,
+            borderMm: (float) ($response['border_mm'] ?? 0.0),
+            borderColor: strtoupper((string) ($response['border_color'] ?? '#FFFFFF')),
+            borderSizeMode: (string) ($response['border_size_mode'] ?? 'keep_size'),
         );
     }
 
@@ -153,6 +159,9 @@ readonly class AnalyzedItemDto
             'mm_per_px'          => $this->mmPerPx,
             'print_bleed_path'   => $this->printBleedPath,
             'bleed_pad_mm'       => $this->bleedPadMm,
+            'border_mm'          => $this->borderMm,
+            'border_color'       => $this->borderColor,
+            'border_size_mode'   => $this->borderSizeMode,
             'contour_svg_path'   => $this->contourSvgPath,
             'contour_viewbox_mm' => $this->contourViewboxMm,
             'contour_origin_mm'  => $this->contourOriginMm,

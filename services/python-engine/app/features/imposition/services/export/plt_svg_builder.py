@@ -124,6 +124,24 @@ def build_plt_file(
     chunks: list[str] = [header]
     cut_count = 0
 
+    def to_hpgl(pt: tuple[float, float]) -> tuple[int, int]:
+        sx, sy = pt
+        if axis_swapped:
+            return int(round((sy - my) * units_per_mm)), int(round((sx - mx) * units_per_mm))
+        return int(round((sx - mx) * units_per_mm)), int(round((sy - my) * units_per_mm))
+
+    if sheet.cutline_style == "shared_grid" and sheet.shared_cut_lines:
+        for ln in sheet.shared_cut_lines:
+            x0, y0 = to_hpgl((ln.x1_mm, ln.y1_mm))
+            x1, y1 = to_hpgl((ln.x2_mm, ln.y2_mm))
+            chunks.append(f"PU{x0},{y0};PD{x1},{y1};")
+            cut_count += 1
+        chunks.append(footer)
+        content = "".join(chunks).encode("latin1")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(content)
+        return len(content), cut_count
+
     for pl in ordered_placements:
         for sp in subpaths:
             norm = transform_and_normalize_subpath(sp, sheet.cut_width_mm, sheet.cut_height_mm, pl, target_dir=target_dir)
@@ -149,12 +167,6 @@ def build_plt_file(
 
             if norm.closed and poly and math.hypot(poly[-1][0] - poly[0][0], poly[-1][1] - poly[0][1]) > 0.01:
                 poly.append(poly[0])
-
-            def to_hpgl(pt: tuple[float, float]) -> tuple[int, int]:
-                sx, sy = pt
-                if axis_swapped:
-                    return int(round((sy - my) * units_per_mm)), int(round((sx - mx) * units_per_mm))
-                return int(round((sx - mx) * units_per_mm)), int(round((sy - my) * units_per_mm))
 
             x0, y0 = to_hpgl(poly[0])
             coords: list[str] = []
@@ -198,22 +210,29 @@ def build_svg_file(
         mark_nodes.append(f'    <circle cx="{cx:.3f}" cy="{cy:.3f}" r="{r:.3f}" fill="#000000" />')
 
     cut_nodes: list[str] = []
-    target_dir = resolve_sheet_cut_direction(sheet)
-    for pl in ordered_placements:
-        for sp in subpaths:
-            norm = transform_and_normalize_subpath(sp, sheet.cut_width_mm, sheet.cut_height_mm, pl, target_dir=target_dir)
-            if norm is None or not norm.segments:
-                continue
-            parts = [f"M {norm.start[0]:.3f} {norm.start[1]:.3f}"]
-            for _p0, c1, c2, p3 in norm.segments:
-                parts.append(
-                    f"C {c1[0]:.3f} {c1[1]:.3f} {c2[0]:.3f} {c2[1]:.3f} {p3[0]:.3f} {p3[1]:.3f}"
-                )
-            if norm.closed:
-                parts.append("Z")
+    if sheet.cutline_style == "shared_grid" and sheet.shared_cut_lines:
+        for ln in sheet.shared_cut_lines:
             cut_nodes.append(
-                f'    <path d="{" ".join(parts)}" fill="none" stroke="#ff0099" stroke-width="0.1" />'
+                f'    <line x1="{ln.x1_mm:.3f}" y1="{ln.y1_mm:.3f}" x2="{ln.x2_mm:.3f}" y2="{ln.y2_mm:.3f}" '
+                f'stroke="#ff0099" stroke-width="0.1" />'
             )
+    else:
+        target_dir = resolve_sheet_cut_direction(sheet)
+        for pl in ordered_placements:
+            for sp in subpaths:
+                norm = transform_and_normalize_subpath(sp, sheet.cut_width_mm, sheet.cut_height_mm, pl, target_dir=target_dir)
+                if norm is None or not norm.segments:
+                    continue
+                parts = [f"M {norm.start[0]:.3f} {norm.start[1]:.3f}"]
+                for _p0, c1, c2, p3 in norm.segments:
+                    parts.append(
+                        f"C {c1[0]:.3f} {c1[1]:.3f} {c2[0]:.3f} {c2[1]:.3f} {p3[0]:.3f} {p3[1]:.3f}"
+                    )
+                if norm.closed:
+                    parts.append("Z")
+                cut_nodes.append(
+                    f'    <path d="{" ".join(parts)}" fill="none" stroke="#ff0099" stroke-width="0.1" />'
+                )
 
     svg_text = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

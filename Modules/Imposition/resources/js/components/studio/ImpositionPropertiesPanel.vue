@@ -48,6 +48,8 @@ const form = reactive({
   gap_y_mm: 0,
   layout_mode: 'auto',
   multi_item_policy: 'separate_sheets',
+  cutline_style: 'per_item',
+  cutline_overcut_mm: 0,
 })
 
 const shapeOptions = [
@@ -99,11 +101,18 @@ watch(
     form.gap_y_mm = Number(src.gap_y_mm ?? 0)
     form.layout_mode = src.layout_mode || 'auto'
     form.multi_item_policy = src.multi_item_policy || 'separate_sheets'
+    form.cutline_style = src.cutline_style || 'per_item'
+    form.cutline_overcut_mm = Number(src.cutline_overcut_mm ?? 0)
   },
   { immediate: true },
 )
 
 const isCircle = computed(() => form.shape === 'circle')
+const canUseSharedGrid = computed(() =>
+  form.shape === 'rectangle' && (Number(form.gap_x_mm) <= 0.01 || Number(form.gap_y_mm) <= 0.01),
+)
+const sharedCutLineCount = computed(() => Array.isArray(props.layout?.shared_cut_lines) ? props.layout.shared_cut_lines.length : 0)
+const quickOvercuts = [0, 0.5, 1, 1.5, 2]
 const isBlankArtworkDraft = computed(() =>
   props.studioMode === 'artwork' && (!props.project || !(props.project.items?.length > 0)),
 )
@@ -152,10 +161,24 @@ function onShapeChange(val) {
   form.shape = val
   if (val === 'circle')
     form.height_mm = form.width_mm
+  if (val !== 'rectangle' && form.cutline_style === 'shared_grid')
+    form.cutline_style = 'per_item'
+  applyParams()
+}
+
+function setCutlineStyle(style) {
+  if (style === 'shared_grid' && !canUseSharedGrid.value)
+    return
+
+  form.cutline_style = style
   applyParams()
 }
 
 function applyParams() {
+  const effectiveCutlineStyle = (form.cutline_style === 'shared_grid' && canUseSharedGrid.value)
+    ? 'shared_grid'
+    : 'per_item'
+
   emit('applyParams', {
     sheet_preset_id: form.sheet_preset_id,
     shape: form.shape,
@@ -167,6 +190,10 @@ function applyParams() {
     gap_y_mm: Number(form.gap_y_mm),
     layout_mode: form.layout_mode,
     multi_item_policy: form.multi_item_policy,
+    cutline_style: effectiveCutlineStyle,
+    cutline_overcut_mm: effectiveCutlineStyle === 'shared_grid'
+      ? Math.max(0, Math.min(5, Number(form.cutline_overcut_mm) || 0))
+      : 0,
   })
 }
 
@@ -385,6 +412,88 @@ function formatVnd(amount) {
         hide-details
         class="mt-2"
       />
+
+      <!-- Kiểu đường bế: Bế từng con vs Đường bế liền cắt chung cạnh -->
+      <div class="mt-3 pt-2 border-t">
+        <div class="d-flex align-center justify-space-between mb-1.5">
+          <span class="text-caption font-weight-medium text-medium-emphasis">Kiểu đường bế</span>
+          <VChip
+            v-if="form.cutline_style === 'shared_grid' && canUseSharedGrid && sharedCutLineCount > 0"
+            size="x-small"
+            color="success"
+            variant="tonal"
+          >
+            {{ sharedCutLineCount }} nét liền
+          </VChip>
+        </div>
+
+        <div class="cutline-style-grid">
+          <VBtn
+            size="x-small"
+            :variant="form.cutline_style !== 'shared_grid' || !canUseSharedGrid ? 'flat' : 'tonal'"
+            :color="form.cutline_style !== 'shared_grid' || !canUseSharedGrid ? 'primary' : 'secondary'"
+            prepend-icon="tabler-box-multiple"
+            @click="setCutlineStyle('per_item')"
+          >
+            Bế từng con
+          </VBtn>
+          <VBtn
+            size="x-small"
+            :variant="form.cutline_style === 'shared_grid' && canUseSharedGrid ? 'flat' : 'tonal'"
+            :color="form.cutline_style === 'shared_grid' && canUseSharedGrid ? 'primary' : 'secondary'"
+            prepend-icon="tabler-grid-4x4"
+            :disabled="!canUseSharedGrid"
+            @click="setCutlineStyle('shared_grid')"
+          >
+            Đường bế liền
+          </VBtn>
+        </div>
+
+        <div
+          v-if="!canUseSharedGrid"
+          class="text-caption text-disabled mt-1"
+        >
+          Đường bế liền chỉ bật cho tem <strong>Vuông/CN</strong> có Khe X hoặc Khe Y = <code>0 mm</code>.
+        </div>
+
+        <div
+          v-else-if="form.cutline_style === 'shared_grid'"
+          class="mt-2 pa-2 rounded shared-cut-box"
+        >
+          <div class="d-flex align-center justify-space-between gap-2 mb-1.5">
+            <span class="text-caption font-weight-medium">Cắt quá mép đầu ngoài</span>
+            <VTextField
+              v-model.number="form.cutline_overcut_mm"
+              type="number"
+              min="0"
+              max="5"
+              step="0.5"
+              suffix="mm"
+              density="compact"
+              variant="outlined"
+              hide-details
+              style="max-width: 88px;"
+              @keydown.enter="applyParams"
+            />
+          </div>
+          <div class="d-flex flex-wrap gap-1 mb-1">
+            <VChip
+              v-for="ov in quickOvercuts"
+              :key="ov"
+              size="x-small"
+              :variant="Math.abs(Number(form.cutline_overcut_mm) - ov) < 0.05 ? 'flat' : 'tonal'"
+              :color="Math.abs(Number(form.cutline_overcut_mm) - ov) < 0.05 ? 'primary' : 'secondary'"
+              class="cursor-pointer"
+              @click="form.cutline_overcut_mm = ov; applyParams()"
+            >
+              +{{ ov }}mm
+            </VChip>
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            Cắt hết nét ngang (→) rồi tới nét dọc (↓); tự né 4 dấu bon đen.
+          </div>
+        </div>
+      </div>
 
       <VBtn
         block
@@ -690,5 +799,16 @@ function formatVnd(amount) {
 .pricing-card {
   background: rgba(var(--v-theme-success), 0.08);
   border: 1px solid rgba(var(--v-theme-success), 0.25);
+}
+
+.cutline-style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.shared-cut-box {
+  background: rgba(var(--v-theme-primary), 0.04);
+  border: 1px solid rgba(var(--v-theme-primary), 0.16);
 }
 </style>

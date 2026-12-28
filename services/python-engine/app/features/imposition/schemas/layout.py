@@ -22,6 +22,7 @@ LayoutMode = Literal[
 ]
 MultiItemPolicy = Literal["separate_sheets", "combined_sheets"]
 SnakeAxis = Literal["column", "row"]
+CutlineStyle = Literal["per_item", "shared_grid"]
 
 
 class BoxMM(BaseModel):
@@ -106,6 +107,21 @@ class LayoutCalculateRequest(BaseModel):
     equal_sets_quantity: int | None = Field(default=None, ge=1, le=10_000_000)
     multi_item_policy: MultiItemPolicy = "separate_sheets"
     include_placements: bool = True
+    cutline_style: CutlineStyle = "per_item"
+    cutline_overcut_mm: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=5.0,
+        description="Độ kéo dài cắt quá mép đầu ngoài (mm) cho chế độ Đường bế liền (`shared_grid`).",
+    )
+
+
+class SharedCutLineOut(BaseModel):
+    x1_mm: float
+    y1_mm: float
+    x2_mm: float
+    y2_mm: float
+    orientation: Literal["horizontal", "vertical"]
 
 
 class PlacementOut(BaseModel):
@@ -168,3 +184,6 @@ class LayoutCalculateResponse(BaseModel):
     candidates: list[StrategyCandidateOut] = Field(default_factory=list)
     plan: SheetPlanOut
     placements: list[PlacementOut] = Field(default_factory=list)
+    cutline_style: CutlineStyle = "per_item"
+    cutline_overcut_mm: float = 0.0
+    shared_cut_lines: list[SharedCutLineOut] = Field(default_factory=list)

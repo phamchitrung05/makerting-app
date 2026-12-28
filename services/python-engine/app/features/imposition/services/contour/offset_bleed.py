@@ -244,3 +244,58 @@ def generate_outward_bleed_rgba(
     )
 
     return out, actual_pad_mm
+
+
+def apply_outer_color_border_rgba(
+    rgba: np.ndarray,
+    border_px: int,
+    border_rgb: tuple[int, int, int],
+) -> np.ndarray:
+    """
+    Gia thêm 1 lớp nền đồng màu (`border_rgb`) ôm đều quanh đường biên đối tượng dày `border_px` pixel:
+    - Dùng `cv2.distanceTransform(DIST_L2, DIST_MASK_PRECISE)` tạo góc bo tròn & viền siêu mịn quanh
+      mọi biên dạng (chữ nhật bo góc, tròn, elip, bế theo viền).
+    - Khử răng cưa mép ngoài `±0.5 px` và ghép hình gốc lên trên theo chuẩn Porter-Duff `source-over`
+      để mép ảnh gốc hòa mượt vào nền gia viền, không tạo quầng đen/trắng ở đường tiếp giáp.
+    """
+    if border_px <= 0:
+        return rgba.copy()
+
+    pad = min(int(border_px), 400) + 2
+    padded = cv2.copyMakeBorder(
+        rgba,
+        pad,
+        pad,
+        pad,
+        pad,
+        borderType=cv2.BORDER_CONSTANT,
+        value=(0, 0, 0, 0),
+    )
+
+    alpha = padded[:, :, 3]
+    fg = (alpha > 127).astype(np.uint8)
+    if not np.any(fg):
+        return rgba.copy()
+
+    inv_fg = (1 - fg).astype(np.uint8)
+    dist = cv2.distanceTransform(inv_fg, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+
+    # Lớp nền gia viền phủ kín cả bên trong đối tượng lẫn dải ngoài rộng `border_px` (chống khe hở bán trong suốt ở mép)
+    dst_a = np.clip((float(border_px) + 0.5) - dist, 0.0, 1.0).astype(np.float32)
+    src_a = (alpha.astype(np.float32) / 255.0)
+    src_rgb = padded[:, :, :3].astype(np.float32)
+
+    out_a = src_a + dst_a * (1.0 - src_a)
+    border_color_arr = np.array(border_rgb, dtype=np.float32).reshape(1, 1, 3)
+
+    safe_a = np.where(out_a > 1e-6, out_a, 1.0)[..., None]
+    out_rgb = (
+        src_rgb * src_a[..., None]
+        + border_color_arr * (dst_a * (1.0 - src_a))[..., None]
+    ) / safe_a
+    out_rgb = np.where(out_a[..., None] > 1e-6, out_rgb, 0.0)
+
+    out = np.empty_like(padded)
+    out[:, :, :3] = np.clip(np.round(out_rgb), 0.0, 255.0).astype(np.uint8)
+    out[:, :, 3] = np.clip(np.round(out_a * 255.0), 0.0, 255.0).astype(np.uint8)
+    return out

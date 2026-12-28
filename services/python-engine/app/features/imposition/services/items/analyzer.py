@@ -41,6 +41,7 @@ from app.features.imposition.services.contour.extractor import extract_contour_g
 from app.features.imposition.services.contour.geometric_shapes import build_geometric_cut_subpath
 from app.features.imposition.services.contour.offset_bleed import (
     apply_contour_offset_groups,
+    apply_outer_color_border_rgba,
     generate_outward_bleed_rgba,
 )
 from app.features.imposition.services.contour.validator import (
@@ -396,6 +397,21 @@ def analyze_item_image(
         trim_h, trim_w = trimmed.shape[:2]
         trim_x0, trim_y0, trim_x1, trim_y1 = trim_bbox
 
+        # 1.5. Gia viền nền đồng màu ôm sát biên dạng thật (`border_mm > 0`) trước khi dựng mask & đường bế
+        if request.border_mm > 0.01 and trim_w > 0 and trim_h > 0:
+            border_rgb = parse_hex_color(request.border_color) or (255, 255, 255)
+            base_w_mm = max(2.0, float(request.width_mm))
+            if request.border_size_mode == "keep_size":
+                inner_w_mm = max(2.0, base_w_mm - 2.0 * float(request.border_mm))
+                px_per_mm = float(trim_w) / inner_w_mm
+            else:
+                px_per_mm = float(trim_w) / base_w_mm
+            border_px = min(400, max(1, int(round(float(request.border_mm) * px_per_mm))))
+            bordered = apply_outer_color_border_rgba(trimmed, border_px, border_rgb)
+            trimmed, _ = auto_trim_rgba(bordered, min_dust_px=0)
+            trim_h, trim_w = trimmed.shape[:2]
+            processed_alpha_for_edge = trimmed[:, :, 3]
+
         # Tách riêng alpha mềm (hình in `processed.png`) và mask nhị phân (`mask.png` cho đường bế)
         cut_mask = np.where(trimmed[:, :, 3] > 127, 255, 0).astype(np.uint8)
 
@@ -426,16 +442,26 @@ def analyze_item_image(
     effective_cut_shape = "freeform" if request.cut_shape in ("auto", "freeform") else request.cut_shape
     is_geometric_cut = effective_cut_shape in ("circle", "rectangle", "ellipse")
 
+    dim_req = request
+    if request.border_mm > 0.01 and request.border_size_mode == "expand":
+        expanded_w = float(request.width_mm) + 2.0 * float(request.border_mm)
+        expanded_h = (
+            float(request.height_mm) + 2.0 * float(request.border_mm)
+            if request.height_mm is not None
+            else None
+        )
+        dim_req = request.model_copy(update={"width_mm": expanded_w, "height_mm": expanded_h})
+
     if is_geometric_cut:
         artwork_w_mm, artwork_h_mm, target_cut_w_mm, target_cut_h_mm = _resolve_geometric_dimensions_mm(
-            request,
+            dim_req,
             effective_cut_shape,
             trim_w,
             trim_h,
         )
     else:
         artwork_w_mm, artwork_h_mm, target_cut_w_mm, target_cut_h_mm = _resolve_dimensions_mm(
-            request,
+            dim_req,
             trim_w,
             trim_h,
         )
@@ -654,6 +680,9 @@ def analyze_item_image(
         used_cached_mask=use_cache,
         print_bleed_path=bleed_rel,
         bleed_pad_mm=bleed_pad_mm,
+        border_mm=round(float(request.border_mm), 3),
+        border_color=request.border_color.upper(),
+        border_size_mode=request.border_size_mode,
         client_preview_path=client_preview_rel,
         tech_proof_path=tech_proof_rel,
         contour_polygon_mm=contour_polygon_mm,

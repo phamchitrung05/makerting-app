@@ -165,6 +165,12 @@ const showPlacements = computed(() =>
   props.studioMode === 'cutline_only' || Boolean(props.activeItem),
 )
 const placements = computed(() => (showPlacements.value ? (props.layout?.placements ?? []) : []))
+const sharedCutLines = computed(() => (
+  showPlacements.value && props.layout?.cutline_style === 'shared_grid' && Array.isArray(props.layout?.shared_cut_lines)
+    ? props.layout.shared_cut_lines
+    : []
+))
+const isSharedGridCut = computed(() => sharedCutLines.value.length > 0)
 const itemsPerSheet = computed(() => (showPlacements.value ? (Number(props.layout?.items_per_sheet) || placements.value.length || 0) : 0))
 
 const bonMarks = computed(() => {
@@ -765,14 +771,47 @@ defineExpose({ fitToContainer, focusItemPoint })
             </template>
           </g>
 
-          <!-- Layer 4: Đường bế Vector (Cut Layer) -->
+          <!-- Layer 4: Đường bế Vector (Cut Layer: Đường bế liền hoặc Bế từng con) -->
           <g v-if="layers.cut">
-            <use
-              v-for="p in placements"
-              :key="`cut-${p.index}`"
-              href="#imp-cut-symbol"
-              :transform="placementTransform(p)"
-            />
+            <template v-if="isSharedGridCut">
+              <line
+                v-for="(ln, idx) in sharedCutLines"
+                :key="`shared-cut-${idx}`"
+                :x1="ln.x1_mm"
+                :y1="ln.y1_mm"
+                :x2="ln.x2_mm"
+                :y2="ln.y2_mm"
+                stroke="#ec4899"
+                stroke-width="0.45"
+                vector-effect="non-scaling-stroke"
+              />
+              <template v-if="layers.snake">
+                <circle
+                  v-for="(ln, idx) in sharedCutLines"
+                  :key="`shared-start-${idx}`"
+                  :cx="ln.x1_mm"
+                  :cy="ln.y1_mm"
+                  r="1.1"
+                  fill="#ef4444"
+                />
+                <circle
+                  v-for="(ln, idx) in sharedCutLines"
+                  :key="`shared-end-${idx}`"
+                  :cx="ln.x2_mm"
+                  :cy="ln.y2_mm"
+                  r="1.1"
+                  fill="#10b981"
+                />
+              </template>
+            </template>
+            <template v-else>
+              <use
+                v-for="p in placements"
+                :key="`cut-${p.index}`"
+                href="#imp-cut-symbol"
+                :transform="placementTransform(p)"
+              />
+            </template>
           </g>
 
           <!-- Layer 5: Đường chạy dao Snake Path -->

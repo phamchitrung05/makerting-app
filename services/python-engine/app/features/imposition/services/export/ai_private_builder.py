@@ -269,6 +269,13 @@ def _build_ai_cut_layer_bytes(
         "1 XR",
     ]
 
+    if sheet.cutline_style == "shared_grid" and sheet.shared_cut_lines:
+        for ln in sheet.shared_cut_lines:
+            lines.append(f"{ln.x1_mm * MM_TO_PT:.4f} {-ln.y1_mm * MM_TO_PT:.4f} m")
+            lines.append(f"{ln.x2_mm * MM_TO_PT:.4f} {-ln.y2_mm * MM_TO_PT:.4f} L")
+            lines.append("S")
+        return ("\r\n".join(lines) + "\r\n").encode("latin1")
+
     target_dir = resolve_sheet_cut_direction(sheet)
     for pl in ordered:
         for sp in subpaths:

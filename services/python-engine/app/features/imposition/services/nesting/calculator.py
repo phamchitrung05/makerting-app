@@ -14,12 +14,15 @@ import time
 
 from app.features.imposition.schemas.layout import (
     BoxMM,
+    CutlineStyle,
     EffectiveItemOut,
     LayoutCalculateRequest,
     LayoutCalculateResponse,
     PlacementOut,
+    SharedCutLineOut,
     StrategyCandidateOut,
 )
+from app.features.imposition.services.export.shared_cutline_builder import build_shared_grid_cutlines
 from app.features.imposition.services.nesting.circle_solver import generate_circle_candidates
 from app.features.imposition.services.nesting.freeform_solver import (
     generate_freeform_candidates,
@@ -432,6 +435,35 @@ def calculate_layout(request: LayoutCalculateRequest) -> LayoutCalculateResponse
             for p in ordered
         ]
 
+    shared_cut_lines_out: list[SharedCutLineOut] = []
+    effective_cutline_style: CutlineStyle = "per_item"
+    effective_overcut_mm = 0.0
+    if (
+        request.cutline_style == "shared_grid"
+        and shape == "rectangle"
+        and (request.gap_x_mm <= 0.01 or request.gap_y_mm <= 0.01)
+        and ordered
+    ):
+        effective_cutline_style = "shared_grid"
+        effective_overcut_mm = round(max(0.0, min(5.0, float(request.cutline_overcut_mm))), 3)
+        shared_lines = build_shared_grid_cutlines(
+            ordered,
+            request.sheet.width_mm,
+            request.sheet.height_mm,
+            keepouts=keepouts,
+            overcut_mm=effective_overcut_mm,
+        )
+        shared_cut_lines_out = [
+            SharedCutLineOut(
+                x1_mm=ln.x1_mm,
+                y1_mm=ln.y1_mm,
+                x2_mm=ln.x2_mm,
+                y2_mm=ln.y2_mm,
+                orientation=ln.orientation,
+            )
+            for ln in shared_lines
+        ]
+
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
 
     return LayoutCalculateResponse(
@@ -466,4 +498,7 @@ def calculate_layout(request: LayoutCalculateRequest) -> LayoutCalculateResponse
         candidates=candidate_summaries,
         plan=plan,
         placements=placement_outs,
+        cutline_style=effective_cutline_style,
+        cutline_overcut_mm=effective_overcut_mm,
+        shared_cut_lines=shared_cut_lines_out,
     )

@@ -1113,3 +1113,101 @@ def test_freeform_lollipop_bezier_smoothness_eliminates_pixel_kinks_on_circle_ar
             max_kink_deg = ang
 
     assert max_kink_deg < 12.0, f"Detected kink on circular arc: {max_kink_deg:.2f} deg (anchors={body['anchor_count']})"
+
+
+def test_outer_color_border_keep_size_and_expand_modes(item_env: Path) -> None:
+    """
+    Kiểm chứng tính năng Gia viền nền (`border_mm`, `border_color`, `border_size_mode`):
+    - Ảnh mẫu có khung viền xanh đậm `#14421A` + ruột vàng kem `#FAF7EB`.
+    - Chế độ `keep_size`: tổng kích thước hình in giữ đúng 40 mm, màu ngoài cùng của ảnh sau xử lý
+      là màu vàng kem `#FAF7EB`, và đường bế `offset = -0.5 mm` cắt tại 39 mm (nằm an toàn trong lớp viền kem).
+    - Chế độ `expand`: giữ nguyên ruột 40 mm và mở rộng hình in ra 43 mm (`+2 × 1.5 mm`), đường bế tại 42 mm;
+      kể cả khi tái phân tích bằng `cached_mask_path` kích thước vẫn khớp tuyệt đối.
+    """
+    canvas = np.full((520, 420, 3), 255, dtype=np.uint8)
+    # Khung xanh đậm (#14421A = RGB 20, 66, 26)
+    cv2.rectangle(canvas, (60, 60), (360, 460), (20, 66, 26), thickness=-1)
+    # Ruột vàng kem (#FAF7EB = RGB 250, 247, 235)
+    cv2.rectangle(canvas, (76, 76), (344, 444), (250, 247, 235), thickness=-1)
+    src = item_env / "uploads" / "chut_border_test.png"
+    _save_rgb(src, canvas)
+
+    client = TestClient(create_app())
+
+    # 1. Chế độ `keep_size` (mặc định): 40 mm + gia viền 1.5 mm màu #FAF7EB + offset -0.5 mm
+    res_keep = client.post(
+        "/api/imposition/items/analyze",
+        headers={"X-Internal-Token": "item-analyze-token"},
+        json={
+            "source_path": "uploads/chut_border_test.png",
+            "bg_removal_mode": "flood_fill",
+            "bg_tolerance": 15,
+            "dimension_mode": "artwork_size",
+            "cut_shape": "freeform",
+            "width_mm": 40.0,
+            "offset_mm": -0.5,
+            "border_mm": 1.5,
+            "border_color": "#FAF7EB",
+            "border_size_mode": "keep_size",
+        },
+    )
+    assert res_keep.status_code == 200
+    bk = res_keep.json()
+    assert bk["validation"]["valid"] is True
+    assert abs(bk["artwork_width_mm"] - 40.0) <= 0.1
+    assert abs(bk["cut_width_mm"] - 39.0) <= 0.15
+    assert bk["border_mm"] == 1.5
+    assert bk["border_color"] == "#FAF7EB"
+    assert bk["border_size_mode"] == "keep_size"
+
+    # Kiểm tra pixel nằm trong lớp viền mới (cách mép trái 4px, giữa chiều cao) đúng màu vàng kem #FAF7EB
+    proc_img = np.array(Image.open(item_env / bk["processed_path"]))
+    mid_y = proc_img.shape[0] // 2
+    px = proc_img[mid_y, 4]
+    assert int(px[3]) >= 240
+    assert abs(int(px[0]) - 250) <= 4 and abs(int(px[1]) - 247) <= 4 and abs(int(px[2]) - 235) <= 4
+
+    # 2. Chế độ `expand`: 40 mm + gia viền 1.5 mm => artwork 43.0 mm, cut (offset -0.5) => 42.0 mm
+    res_exp = client.post(
+        "/api/imposition/items/analyze",
+        headers={"X-Internal-Token": "item-analyze-token"},
+        json={
+            "source_path": "uploads/chut_border_test.png",
+            "bg_removal_mode": "flood_fill",
+            "bg_tolerance": 15,
+            "dimension_mode": "artwork_size",
+            "cut_shape": "freeform",
+            "width_mm": 40.0,
+            "offset_mm": -0.5,
+            "border_mm": 1.5,
+            "border_color": "#FAF7EB",
+            "border_size_mode": "expand",
+        },
+    )
+    assert res_exp.status_code == 200
+    be = res_exp.json()
+    assert abs(be["artwork_width_mm"] - 43.0) <= 0.1
+    assert abs(be["cut_width_mm"] - 42.0) <= 0.15
+
+    # 3. Tái phân tích qua `cached_mask_path` vẫn giữ đúng kích thước `expand` 43.0 mm
+    res_cached = client.post(
+        "/api/imposition/items/analyze",
+        headers={"X-Internal-Token": "item-analyze-token"},
+        json={
+            "source_path": "uploads/chut_border_test.png",
+            "cached_processed_path": be["processed_path"],
+            "cached_mask_path": be["mask_path"],
+            "dimension_mode": "artwork_size",
+            "cut_shape": "freeform",
+            "width_mm": 40.0,
+            "offset_mm": -0.3,
+            "border_mm": 1.5,
+            "border_color": "#FAF7EB",
+            "border_size_mode": "expand",
+        },
+    )
+    assert res_cached.status_code == 200
+    bc = res_cached.json()
+    assert bc["used_cached_mask"] is True
+    assert abs(bc["artwork_width_mm"] - 43.0) <= 0.1
+    assert abs(bc["cut_width_mm"] - 42.4) <= 0.15

@@ -46,8 +46,10 @@ class PreviewLayoutRequest extends FormRequest
             'gap_y_mm'          => ['nullable', 'numeric', 'min:0', 'max:50'],
             'dimension_mode'    => ['nullable', 'string', Rule::in(['cut_size', 'artwork_size'])],
             'layout_mode'       => ['nullable', 'string', Rule::in(['auto', 'grid_0', 'grid_90', 'guillotine_2block', 'circle_grid', 'honeycomb_h', 'honeycomb_v', 'honeycomb_var_h', 'honeycomb_var_v', 'freeform_pair_180'])],
-            'multi_item_policy' => ['nullable', 'string', Rule::in(['separate_sheets', 'combined_sheets'])],
-            'material'          => ['nullable', 'string', 'max:60'],
+            'multi_item_policy'  => ['nullable', 'string', Rule::in(['separate_sheets', 'combined_sheets'])],
+            'cutline_style'      => ['nullable', 'string', Rule::in(['per_item', 'shared_grid'])],
+            'cutline_overcut_mm' => ['nullable', 'numeric', 'min:0', 'max:5'],
+            'material'           => ['nullable', 'string', 'max:60'],
             'quantity'          => ['nullable', 'integer', 'min:1', 'max:1000000'],
         ];
     }

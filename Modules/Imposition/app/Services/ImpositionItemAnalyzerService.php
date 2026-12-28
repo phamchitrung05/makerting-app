@@ -72,6 +72,11 @@ class ImpositionItemAnalyzerService
         $removeInnerHoles = array_key_exists('remove_inner_holes', $params)
             ? (bool) $params['remove_inner_holes']
             : (bool) ($existingItem?->remove_inner_holes ?? false);
+        $borderMm = max(0.0, min(10.0, (float) ($params['border_mm'] ?? ($existingItem?->border_mm ?? 0.0))));
+        $rawBorderColor = trim((string) ($params['border_color'] ?? ($existingItem?->border_color ?: '#FFFFFF')));
+        $borderColor = preg_match('/^#[0-9A-Fa-f]{6}$/', $rawBorderColor) === 1 ? strtoupper($rawBorderColor) : '#FFFFFF';
+        $rawBorderSizeMode = (string) ($params['border_size_mode'] ?? ($existingItem?->border_size_mode ?: 'keep_size'));
+        $borderSizeMode = in_array($rawBorderSizeMode, ['keep_size', 'expand'], true) ? $rawBorderSizeMode : 'keep_size';
         $cutMode = (string) ($params['cut_mode'] ?? ($existingItem?->cut_mode ?: 'single_outer'));
         $cutShape = (string) ($params['cut_shape'] ?? ($project->shape?->value ?? 'auto'));
         $closeGapMm = (float) ($params['close_gap_mm'] ?? ($existingItem?->close_gap_mm ?? 0.0));
@@ -85,6 +90,9 @@ class ImpositionItemAnalyzerService
         // Quyết định dùng lại mask cache (< 15ms, không chạy lại tách nền) hay tách nền mới
         $customMaskRel = $maskFile !== null ? $this->storageService->storeProjectUpload((int) $project->id, $maskFile) : null;
         $hasExplicitSeed = ! empty($params['bg_seed_color']) || (is_array($params['bg_seed_point'] ?? null) && count($params['bg_seed_point']) === 2);
+        $prevBorderMm = (float) ($existingItem?->border_mm ?? 0.0);
+        $prevBorderColor = strtoupper((string) ($existingItem?->border_color ?: '#FFFFFF'));
+        $prevBorderSizeMode = (string) ($existingItem?->border_size_mode ?: 'keep_size');
         $bgParamsChanged = $imageFile !== null
             || $localImagePath !== ''
             || $existingItem === null
@@ -93,7 +101,9 @@ class ImpositionItemAnalyzerService
             || ($customMaskRel === null && empty($existingItem->mask_path))
             || $bgMode !== ($existingItem->bg_removal_mode?->value ?? ImpositionBgMode::None->value)
             || $bgTolerance !== (int) $existingItem->bg_tolerance
-            || $removeInnerHoles !== (bool) $existingItem->remove_inner_holes;
+            || $removeInnerHoles !== (bool) $existingItem->remove_inner_holes
+            || abs($borderMm - $prevBorderMm) > 0.001
+            || ($borderMm > 0.01 && ($borderColor !== $prevBorderColor || $borderSizeMode !== $prevBorderSizeMode));
 
         // Mặc định TẮT sinh ảnh tràn lề (`generate_bleed=false`) & 2 PNG duyệt (`generate_proofs=false`) khi thao tác trên Studio
         // để giữ tốc độ cache mask < 80ms; ảnh tràn lề được sinh tự động đúng 1 lần lúc Xuất PDF (hoặc on-demand khi xem preview bleed).
@@ -136,6 +146,9 @@ class ImpositionItemAnalyzerService
             'cut_mode'              => $cutMode,
             'offset_mm'             => (float) ($params['offset_mm'] ?? $project->offset_mm),
             'bleed_mm'              => $bleedMm,
+            'border_mm'             => $borderMm,
+            'border_color'          => $borderColor,
+            'border_size_mode'      => $borderSizeMode,
             'close_gap_mm'          => max(0.0, min(10.0, $closeGapMm)),
             'bezier_error_mm'       => max(0.03, min(2.0, $bezierErrorMm)),
         ];
@@ -157,7 +170,7 @@ class ImpositionItemAnalyzerService
         }
 
         $analyzed = AnalyzedItemDto::fromEngineResponse($this->engineClient->analyzeItem($payload));
-        $item = DB::transaction(function () use ($project, $existingItem, $params, $sourceRelPath, $bgMode, $bgTolerance, $removeInnerHoles, $cutMode, $closeGapMm, $bezierErrorMm, $analyzed): ImpositionItem {
+        $item = DB::transaction(function () use ($project, $existingItem, $params, $sourceRelPath, $bgMode, $bgTolerance, $removeInnerHoles, $borderMm, $borderColor, $borderSizeMode, $cutMode, $closeGapMm, $bezierErrorMm, $analyzed): ImpositionItem {
             $attrs = [
                 'original_path'           => $sourceRelPath,
                 'processed_path'          => $analyzed->processedPath,
@@ -165,6 +178,9 @@ class ImpositionItemAnalyzerService
                 'bg_removal_mode'         => $bgMode,
                 'bg_tolerance'            => $bgTolerance,
                 'remove_inner_holes'      => $removeInnerHoles,
+                'border_mm'               => $borderMm,
+                'border_color'            => $borderColor,
+                'border_size_mode'        => $borderSizeMode,
                 'cut_mode'                => $cutMode,
                 'close_gap_mm'            => $closeGapMm,
                 'bezier_error_mm'         => $bezierErrorMm,
