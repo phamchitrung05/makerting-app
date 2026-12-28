@@ -14,8 +14,8 @@ use RuntimeException;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Kết xuất HTML phiếu báo giá / đơn hàng (`order::print`)
- * thành ảnh PNG sắc nét và lưu vào thư viện Media (folder `Ảnh Báo Giá`).
+ * CHỨC NĂNG FILE: Kết xuất HTML phiếu đơn đặt hàng / báo giá đơn (`order::print`)
+ * thành ảnh PNG sắc nét và lưu vào thư viện Media (folder `Ảnh Đơn Đặt Hàng`).
  * =====================================================================
  *
  * CÁC HÀM CHÍNH:
@@ -27,7 +27,7 @@ use RuntimeException;
  */
 class OrderQuoteImageService
 {
-    public const MEDIA_FOLDER = 'Ảnh Báo Giá';
+    public const MEDIA_FOLDER = 'Ảnh Đơn Đặt Hàng';
 
     private const VIEWPORT_WIDTH = 794;
     private const VIEWPORT_HEIGHT = 1123;
@@ -198,7 +198,7 @@ class OrderQuoteImageService
     }
 
     /**
-     * Render tài liệu sang PNG, kiểm tra cache hash và lưu vào thư viện Media folder `Ảnh Báo Giá`.
+     * Render tài liệu sang PNG, kiểm tra cache hash và lưu vào thư viện Media folder `Ảnh Đơn Đặt Hàng`.
      *
      * @param  array<string, mixed>  $document
      * @param  array<string, mixed>  $extraMeta

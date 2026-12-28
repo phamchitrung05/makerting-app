@@ -43,18 +43,18 @@ class OrderChatDraftAndQuoteSkill implements StudioSkillContract, HasSkillDepend
 
     public function name(): string
     {
-        return 'Lên Đơn Nháp & Xuất Ảnh Báo Giá';
+        return 'Lên Đơn Nháp & Xuất Ảnh Đơn Đặt Hàng';
     }
 
     public function description(): string
     {
-        return 'Điều phối linh hoạt 3 hình thức báo giá trong khung chat: báo giá bằng chữ (1 quy cách rõ), gửi ảnh bảng giá có sẵn từ thư mục "Ảnh Bảng Giá", và lên Đơn nháp (status="draft", ưu tiên giá Chủ shop chốt trong chat trước rồi mới tới giá DB) kèm xuất ảnh phiếu báo giá PNG gửi khách duyệt.';
+        return 'Điều phối linh hoạt 3 hình thức báo giá trong khung chat: báo giá bằng chữ (1 quy cách rõ), gửi ảnh bảng giá có sẵn từ thư mục "Ảnh Báo Giá", và lên Đơn nháp (status="draft", ưu tiên giá Chủ shop chốt trong chat trước rồi mới tới giá DB) kèm xuất Ảnh Đơn Đặt Hàng PNG gửi khách duyệt.';
     }
 
     public function instructions(): string
     {
         return <<<'MARKDOWN'
-# Kỹ năng Báo Giá Linh Hoạt, Lên Đơn Nháp & Xuất Ảnh Báo Giá
+# Kỹ năng Báo Giá Linh Hoạt, Lên Đơn Nháp & Xuất Ảnh Đơn Đặt Hàng
 
 Dùng để nối mượt **4 công cụ**: `studio.query_data(entity="product" | "media")` → `media.attach_library_image` → `order.upsert_draft_from_chat` → `order.render_quote_image`.
 
@@ -65,14 +65,14 @@ Dùng để nối mượt **4 công cụ**: `studio.query_data(entity="product" 
 - Gọi `studio.query_data(entity="product", includes=["variants"], ...)` lấy đúng giá/biến thể từ DB.
 - Trả lời ngắn gọn 1–2 câu nêu rõ đơn giá, quy cách và câu hỏi gợi mở chốt đơn.
 
-### Kịch bản A2 — Khách xin bảng giá chung, hỏi nhiều kích thước/mốc số lượng hoặc hỏi chung về in tem → Gửi 1 hoặc nhiều Ảnh Bảng Giá có sẵn
+### Kịch bản A2 — Khách xin bảng giá chung, hỏi nhiều kích thước/mốc số lượng hoặc hỏi chung về in tem → Gửi 1 hoặc nhiều Ảnh Báo Giá có sẵn
 - **KHÔNG** gọi `order.upsert_draft_from_chat`.
-- **BẮT BUỘC chỉ tìm ảnh bảng giá trong thư mục `Ảnh Bảng Giá`** (`studio.query_data(entity="media", filters={"folder": "Ảnh Bảng Giá", "kind": "image"}, fields=["id", "title", "description", "tags", "folder", "visibility"])`). Tuyệt đối không lấy ảnh từ `Ảnh Báo Giá` (phiếu của khách khác) hay `Ảnh Bill`.
+- **BẮT BUỘC chỉ tìm ảnh báo giá / bảng giá trong thư mục `Ảnh Báo Giá`** (`studio.query_data(entity="media", filters={"folder": "Ảnh Báo Giá", "kind": "image"}, fields=["id", "title", "description", "tags", "folder", "visibility"])`). Tuyệt đối không lấy ảnh từ `Ảnh Đơn Đặt Hàng` (phiếu đơn của khách khác) hay `Ảnh Bill`.
 - Đối chiếu `title`, `description`, `tags` để chọn số lượng ảnh phù hợp:
-  - Nếu khách hỏi **chung chung về tem** (chưa rõ muốn đặt theo combo 500–1.000 tem hay in lẻ theo tờ A3) → gửi **cả 2 ảnh bảng giá** cùng lúc bằng `media.attach_library_image(media_asset_ids=[<id1>, <id2>], reason="...")` để khách dễ đối chiếu cả 2 phương án.
+  - Nếu khách hỏi **chung chung về tem** (chưa rõ muốn đặt theo combo 500–1.000 tem hay in lẻ theo tờ A3) → gửi **cả 2 ảnh báo giá** cùng lúc bằng `media.attach_library_image(media_asset_ids=[<id1>, <id2>], reason="...")` để khách dễ đối chiếu cả 2 phương án.
   - Nếu khách đã hỏi **đúng 1 nhóm rõ ràng** (chỉ hỏi combo 500–1.000 tem tròn/vuông, hoặc chỉ hỏi in lẻ vài tờ A3 / 1 tờ A3 bao nhiêu tem) → gửi **đúng 1 ảnh khớp nhất**.
 - Viết thêm 1–2 câu ngắn giải thích điểm khác biệt (combo tròn/vuông vs in lẻ theo tờ A3, đối chiếu giá mới nhất từ `studio.query_data(entity="product")` nếu có) và hỏi khách kích thước + số lượng mong muốn.
-- **Khóa chống gửi lặp (BẮT BUỘC):** Ảnh bảng giá chỉ được gửi **DUY NHẤT 1 LẦN** trong cả hội thoại (tính cả trường hợp AI hoặc Chủ shop/Nhân viên đã gửi ảnh bảng giá trước đó trong lịch sử). Tuyệt đối **KHÔNG** gọi lại `media.attach_library_image` khi khách đã gửi ảnh mẫu/kích thước hoặc hỏi tiếp — **chỉ được gửi lại** khi khách nhắn rõ yêu cầu gửi lại bảng giá (vd *"gửi lại bảng giá"*, *"xem lại bảng giá"*, *"không thấy ảnh"*).
+- **Khóa chống gửi lặp (BẮT BUỘC):** Ảnh báo giá từ thư viện chỉ được gửi **DUY NHẤT 1 LẦN** trong cả hội thoại (tính cả trường hợp AI hoặc Chủ shop/Nhân viên đã gửi trước đó trong lịch sử). Tuyệt đối **KHÔNG** gọi lại `media.attach_library_image` khi khách đã gửi ảnh mẫu/kích thước hoặc hỏi tiếp — **chỉ được gửi lại** khi khách hoặc Chủ shop nhắn rõ yêu cầu gửi/gửi lại bảng giá / ảnh báo giá (vd *"gửi lại bảng giá"*, *"gửi bảng giá combo"*, *"xem lại bảng giá"*, *"không thấy ảnh"*).
 
 ### Kịch bản A3 — Khách xin phiếu báo giá riêng / hỏi tính tiền từ 2 món trở lên (CHƯA chốt)
 - **KHÔNG** gọi `order.upsert_draft_from_chat`.

@@ -53,7 +53,7 @@ class PriceListAttachmentDedupGuardTest extends TestCase
                 'type'           => 'image',
                 'media_asset_id' => 53,
                 'name'           => 'Bảng giá In Decal theo tờ A3',
-                'folder'         => 'Ảnh Bảng Giá',
+                'folder'         => 'Ảnh Báo Giá',
                 'url'            => 'https://example.test/53.jpg',
                 'source_tool'    => 'media.attach_library_image',
             ],
@@ -61,7 +61,7 @@ class PriceListAttachmentDedupGuardTest extends TestCase
                 'type'           => 'image',
                 'media_asset_id' => 52,
                 'name'           => 'Bảng giá Decal Tròn / Vuông',
-                'folder'         => 'Ảnh Bảng Giá',
+                'folder'         => 'Ảnh Báo Giá',
                 'url'            => 'https://example.test/52.jpg',
                 'source_tool'    => 'media.attach_library_image',
             ],
@@ -108,10 +108,11 @@ class PriceListAttachmentDedupGuardTest extends TestCase
         $secondPass = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$m1, $out1, $m2])]);
         $this->assertSame([], $secondPass);
 
-        // 3. Phiếu báo giá đơn hàng (`order.render_quote_image`) vẫn KHÔNG bị chặn.
+        // 3. Ảnh Đơn Đặt Hàng (`order.render_quote_image`) vẫn KHÔNG bị chặn.
         $orderQuoteAtt = [[
             'type'        => 'image',
-            'name'        => 'Phiếu báo giá ODR-001',
+            'name'        => 'Phiếu đơn đặt hàng ODR-001',
+            'folder'      => 'Ảnh Đơn Đặt Hàng',
             'url'         => 'https://example.test/quote.png',
             'source_tool' => 'order.render_quote_image',
         ]];
@@ -129,6 +130,62 @@ class PriceListAttachmentDedupGuardTest extends TestCase
         ]);
         $resendPass = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$m1, $out1, $m2, $m3])]);
         $this->assertCount(2, $resendPass);
+
+        // 5. Khi Chủ shop @tag ra lệnh gửi bảng giá combo trong nhóm (`outbound/staff`) -> PHẢI cho phép gửi lại!
+        $ownerCmd = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Outbound->value,
+            'sender_type'     => MessageSenderType::Staff->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => '@Hoa - Malibu Print gửi bảng giá combo tem nhãn',
+            'sent_at'         => now(),
+        ]);
+        $ownerResendPass = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$m1, $out1, $m2, $ownerCmd])]);
+        $this->assertCount(2, $ownerResendPass);
+    }
+
+    public function test_prior_rendered_order_document_does_not_block_first_library_price_list(): void
+    {
+        $conv = $this->seedConversation();
+        $postProcessor = app(AiReplyPostProcessor::class);
+
+        $renderedOrderMsg = InboxMessage::query()->create([
+            'conversation_id'  => $conv->id,
+            'direction'        => MessageDirection::Outbound->value,
+            'sender_type'      => MessageSenderType::AiAuto->value,
+            'message_type'     => MessageType::Text->value,
+            'content'          => 'Dạ em đã lên đơn nháp ODR-271226-003 ạ',
+            'attachments_json' => [[
+                'type'              => 'image',
+                'media_asset_id'    => 91,
+                'folder'            => 'Ảnh Đơn Đặt Hàng',
+                'url'               => 'https://example.test/91.png',
+                'source_tool'       => 'order.render_quote_image',
+                'ai_vision_summary' => 'Ảnh là phiếu báo giá của Malibu Print, mã #ODR-271226-003.',
+            ]],
+            'sent_at'          => now(),
+        ]);
+
+        $custMsg = InboxMessage::query()->create([
+            'conversation_id' => $conv->id,
+            'direction'       => MessageDirection::Inbound->value,
+            'sender_type'     => MessageSenderType::Customer->value,
+            'message_type'    => MessageType::Text->value,
+            'content'         => 'Cho mình xem bảng giá tem tròn nhé',
+            'sent_at'         => now(),
+        ]);
+
+        $libraryAtts = [[
+            'type'           => 'image',
+            'media_asset_id' => 52,
+            'name'           => 'Bảng giá Decal Tròn / Vuông',
+            'folder'         => 'Ảnh Báo Giá',
+            'url'            => 'https://example.test/52.jpg',
+            'source_tool'    => 'media.attach_library_image',
+        ]];
+
+        $filtered = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$renderedOrderMsg, $custMsg])]);
+        $this->assertCount(1, $filtered);
     }
 
     public function test_blocks_ai_price_list_when_owner_already_sent_price_list_image_via_zalo(): void

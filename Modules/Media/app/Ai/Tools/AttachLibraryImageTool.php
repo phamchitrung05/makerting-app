@@ -17,7 +17,7 @@ use Stringable;
  * =====================================================================
  * CHỨC NĂNG FILE: Tool `media.attach_library_image` cho phép AI Agent
  * chọn 1 hoặc nhiều ảnh công khai (tối đa 5 ảnh/lượt) trong các thư mục
- * được phép (mặc định CHỈ `Ảnh Bảng Giá`) để hệ thống tự động đính kèm
+ * được phép (mặc định CHỈ `Ảnh Báo Giá`) để hệ thống tự động đính kèm
  * gửi khách hàng trong khung chat.
  * =====================================================================
  *
@@ -26,8 +26,8 @@ use Stringable;
  * quyền `media.view`):
  * 1. Nhận `media_asset_ids` (mảng ID) hoặc `media_asset_id` (1 ID), tối đa 5 ảnh.
  * 2. Chốt bảo mật cấp code: CHỈ cho phép ảnh `kind = image`,
- *    `visibility = public`, nằm trong thư mục được cấp phép (`Ảnh Bảng Giá`
- *    hoặc thư mục con của nó — chặn tuyệt đối `Ảnh Bill`, `Ảnh Báo Giá`, `root`...)
+ *    `visibility = public`, nằm trong thư mục được cấp phép (`Ảnh Báo Giá`
+ *    hoặc thư mục con của nó — chặn tuyệt đối `Ảnh Bill`, `Ảnh Đơn Đặt Hàng`, `root`...)
  *    và khớp `channel_group_id`.
  * 3. Trả payload `{ ok, count, attachments: [...], ... }` để `AiReplyPostProcessor`
  *    (OmniInbox) và `ChannelPersonaPromptResolver` (AiWorkflow) tự động đính kèm
@@ -47,7 +47,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
 {
     public const KEY = 'media.attach_library_image';
 
-    public const DEFAULT_ALLOWED_FOLDERS = ['Ảnh Bảng Giá'];
+    public const DEFAULT_ALLOWED_FOLDERS = ['Ảnh Báo Giá'];
 
     private const MAX_IMAGES_PER_CALL = 5;
 
@@ -63,12 +63,12 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
 
     public function label(): string
     {
-        return 'Đính kèm ảnh Bảng giá từ Thư viện Media';
+        return 'Đính kèm Ảnh Báo Giá từ Thư viện Media';
     }
 
     public function description(): string
     {
-        return 'Chọn 1 hoặc nhiều ảnh bảng giá công khai (tối đa 5 ảnh/lượt) CHỈ từ thư mục "Ảnh Bảng Giá" trong Thư viện Media theo ID lấy từ studio.query_data(entity="media", filters={"folder":"Ảnh Bảng Giá","kind":"image"}) để hệ thống tự động đính kèm gửi khách hàng. Chặn tuyệt đối ảnh private hoặc ảnh ngoài thư mục được phép.';
+        return 'Chọn 1 hoặc nhiều ảnh báo giá / bảng giá công khai (tối đa 5 ảnh/lượt) CHỈ từ thư mục "Ảnh Báo Giá" trong Thư viện Media theo ID lấy từ studio.query_data(entity="media", filters={"folder":"Ảnh Báo Giá","kind":"image"}) để hệ thống tự động đính kèm gửi khách hàng. Chặn tuyệt đối ảnh private hoặc ảnh ngoài thư mục được phép (như Ảnh Đơn Đặt Hàng, Ảnh Bill).';
     }
 
     public function requiredPermission(): ?string
@@ -112,10 +112,10 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
                 return [
                     'media_asset_ids' => $schema->array()
                         ->items($schema->integer()->min(1))
-                        ->description('Danh sách 1 đến 5 ID ảnh công khai trong thư mục "Ảnh Bảng Giá" (lấy từ studio.query_data entity="media"). Dùng khi cần gửi 1 hoặc nhiều ảnh bảng giá cùng lúc (vd cả 2 bảng giá combo & theo tờ A3).'),
+                        ->description('Danh sách 1 đến 5 ID ảnh công khai trong thư mục "Ảnh Báo Giá" (lấy từ studio.query_data entity="media"). Dùng khi cần gửi 1 hoặc nhiều ảnh báo giá / bảng giá cùng lúc (vd cả 2 bảng giá combo & theo tờ A3).'),
                     'media_asset_id' => $schema->integer()
                         ->min(1)
-                        ->description('ID 1 ảnh công khai đơn lẻ trong thư mục "Ảnh Bảng Giá" (tương thích ngược khi chỉ gửi 1 ảnh).'),
+                        ->description('ID 1 ảnh công khai đơn lẻ trong thư mục "Ảnh Báo Giá" (tương thích ngược khi chỉ gửi 1 ảnh).'),
                     'reason' => $schema->string()
                         ->description('Ghi chú ngắn lý do chọn ảnh để gửi khách (vd: "Gửi cả 2 bảng giá tem combo & in theo tờ A3 để khách chọn").'),
                 ];
@@ -125,7 +125,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Kiểm tra tính hợp lệ (công khai, đúng thư mục `Ảnh Bảng Giá`,
+     * CHỨC NĂNG: Kiểm tra tính hợp lệ (công khai, đúng thư mục `Ảnh Báo Giá`,
      * cùng nhóm kênh) cho 1 hoặc nhiều `MediaAsset` và trả payload đính kèm.
      * =====================================================================
      * INPUT: array<string, mixed> $args, AgentExecutionContextContract $context.
@@ -137,7 +137,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
     {
         $ids = $this->extractRequestedIds($args);
         if ($ids === []) {
-            throw new InvalidArgumentException('Cần truyền ít nhất 1 ID hợp lệ qua `media_asset_ids` hoặc `media_asset_id` lấy từ studio.query_data(entity="media", filters={"folder":"Ảnh Bảng Giá"}).');
+            throw new InvalidArgumentException('Cần truyền ít nhất 1 ID hợp lệ qua `media_asset_ids` hoặc `media_asset_id` lấy từ studio.query_data(entity="media", filters={"folder":"Ảnh Báo Giá"}).');
         }
 
         if (count($ids) > self::MAX_IMAGES_PER_CALL) {
@@ -284,7 +284,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
     }
 
     /**
-     * Khớp chính xác thư mục hoặc thư mục con (vd `Ảnh Bảng Giá` hoặc `Ảnh Bảng Giá/Tem Nhãn`).
+     * Khớp chính xác thư mục hoặc thư mục con (vd `Ảnh Báo Giá` hoặc `Ảnh Báo Giá/Tem Nhãn`).
      *
      * @param  list<string>  $allowedFolders
      */

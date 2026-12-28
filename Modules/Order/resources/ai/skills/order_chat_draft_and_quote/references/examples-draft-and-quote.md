@@ -4,12 +4,12 @@ Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `Load
 
 ## Kịch bản 0: Khách xin bảng giá chung / so sánh nhiều size hoặc hỏi số tem trên 1 tờ A3
 - **KHÔNG** gọi `order.upsert_draft_from_chat`.
-- **Bước 1:** Tra danh sách ảnh bảng giá công khai trong thư mục `Ảnh Bảng Giá`:
+- **Bước 1:** Tra danh sách ảnh báo giá / bảng giá công khai trong thư mục `Ảnh Báo Giá`:
 ```json
 {
   "entity": "media",
   "filters": {
-    "folder": "Ảnh Bảng Giá",
+    "folder": "Ảnh Báo Giá",
     "kind": "image"
   },
   "fields": ["id", "title", "description", "tags", "folder", "visibility"],
@@ -17,7 +17,7 @@ Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `Load
 }
 ```
 - **Bước 2:** Đọc `title`, `description`, `tags`:
-  - Nếu khách hỏi chung chung về in tem (chưa rõ combo hay theo tờ A3) → gửi **cả 2 ảnh bảng giá** cùng lúc qua `media_asset_ids`:
+  - Nếu khách hỏi chung chung về in tem (chưa rõ combo hay theo tờ A3) → gửi **cả 2 ảnh báo giá** cùng lúc qua `media_asset_ids`:
 ```json
 {
   "media_asset_ids": [52, 53],
@@ -25,7 +25,7 @@ Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `Load
 }
 ```
   - Nếu khách chỉ hỏi riêng 1 dòng (vd chỉ hỏi combo 500/1.000 tem tròn/vuông) → truyền 1 ID: `{"media_asset_ids": [52], "reason": "..."}`.
-- Hệ thống **tự đính kèm ảnh bảng giá** vào tin nhắn trả lời — chỉ nhắn 1–2 câu dẫn ngắn gọn (không dán URL ảnh thô, không gửi lặp lại cùng ảnh trong cùng hội thoại). Tuyệt đối **chỉ lấy ảnh từ thư mục `Ảnh Bảng Giá`**.
+- Hệ thống **tự đính kèm ảnh báo giá** vào tin nhắn trả lời — chỉ nhắn 1–2 câu dẫn ngắn gọn (không dán URL ảnh thô, không gửi lặp lại cùng ảnh trong cùng hội thoại). Tuyệt đối **chỉ lấy ảnh từ thư mục `Ảnh Báo Giá`**.
 
 ## Kịch bản 1: Khách hỏi giá nhiều món / xin phiếu báo giá riêng (CHƯA chốt)
 - **KHÔNG** gọi `order.upsert_draft_from_chat` (tránh tạo đơn nháp rác).
@@ -40,7 +40,7 @@ Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `Load
   "items_json": "[{\"product_name\":\"Ly nhựa PP 650ml thường - M95\",\"sku\":\"LYPP-650-TH-M95-UKP\",\"quantity\":1000,\"unit\":\"cái\",\"unit_price\":515,\"service_name\":\"IN LY\",\"service_unit_price\":180,\"note\":\"In 1 màu đen\"}]"
 }
 ```
-- Sau khi tool thành công, hệ thống **tự đính kèm ảnh PNG** (lưu trong folder `Ảnh Báo Giá`). Chỉ nhắn gọn xác nhận báo giá — **không dán URL ảnh thô**.
+- Sau khi tool thành công, hệ thống **tự đính kèm ảnh PNG** (lưu trong folder `Ảnh Đơn Đặt Hàng`). Chỉ nhắn gọn xác nhận đơn / báo giá — **không dán URL ảnh thô**.
 
 ## Kịch bản 2: Chủ shop `@tag` giao "chốt đơn / lên đơn cho khách duyệt" hoặc khách chốt rõ ràng
 - **Bước 1:** Gọi `studio.query_data(entity="product", includes=["variants"], ...)` để lấy đúng `product_id`, `product_variant_id` (vd: `CB-TEM-500-6X6` → `product_id: 32, product_variant_id: 18`).

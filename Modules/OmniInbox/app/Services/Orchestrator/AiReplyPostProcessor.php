@@ -9,6 +9,7 @@ use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
 use Modules\OmniInbox\Enums\MessageDirection;
+use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ConversationWorkChecklistService;
@@ -373,10 +374,11 @@ class AiReplyPostProcessor
     }
 
     /**
-     * CHỨC NĂNG: Chốt chặn cứng chống gửi lặp Ảnh Bảng Giá (`media.attach_library_image`)
-     * trong cùng 1 hội thoại — kể cả khi AI hoặc Chủ shop/Nhân viên đã gửi bảng giá trước đó.
-     * Chỉ cho phép gửi lại khi tin nhắn mới nhất của khách có yêu cầu gửi lại rõ ràng.
-     * Không bao giờ chặn phiếu báo giá theo đơn (`order.render_quote_image`) hay ảnh mockup (`media.generate_image`).
+     * CHỨC NĂNG: Chốt chặn cứng chống gửi lặp Ảnh Báo Giá / Bảng Giá (`media.attach_library_image`)
+     * trong cùng 1 hội thoại — kể cả khi AI hoặc Chủ shop/Nhân viên đã gửi ảnh báo giá trước đó.
+     * Cho phép gửi lại khi tin nhắn mới nhất của khách yêu cầu gửi lại rõ ràng, HOẶC khi
+     * Chủ shop/Nhân viên vừa nhắn chỉ thị yêu cầu gửi/gửi lại bảng giá trong lượt hiện tại.
+     * Không bao giờ chặn Ảnh Đơn Đặt Hàng (`order.render_quote_image`) hay ảnh mockup (`media.generate_image`).
      *
      * @param  list<array<string, mixed>>  $attachments
      * @param  array<string, mixed>  $windowBundle
@@ -438,16 +440,24 @@ class AiReplyPostProcessor
         if (in_array($sourceTool, ['order.render_quote_image', 'media.generate_image'], true)) {
             return false;
         }
+
+        $folder = Str::ascii(mb_strtolower(trim((string) ($att['folder'] ?? '')), 'UTF-8'));
+        if ($folder !== '' && str_contains($folder, 'don dat hang')) {
+            return false;
+        }
+
         if ($sourceTool === 'media.attach_library_image') {
             return true;
         }
 
-        $folder = Str::ascii(mb_strtolower(trim((string) ($att['folder'] ?? '')), 'UTF-8'));
-        if ($folder !== '' && str_contains($folder, 'bang gia')) {
+        if ($folder !== '' && (str_contains($folder, 'bao gia') || str_contains($folder, 'bang gia'))) {
             return true;
         }
 
         $name = Str::ascii(mb_strtolower(trim((string) ($att['title'] ?? ($att['name'] ?? ''))), 'UTF-8'));
+        if ($name !== '' && (str_contains($name, 'phieu bao gia') || str_contains($name, 'don dat hang'))) {
+            return false;
+        }
 
         return $name !== '' && str_contains($name, 'bang gia');
     }
@@ -475,20 +485,38 @@ class AiReplyPostProcessor
                     continue;
                 }
 
+                // Không bao giờ tính Ảnh Đơn Đặt Hàng (`order.render_quote_image`) hay ảnh mockup là Ảnh Báo Giá thư viện.
+                $sourceTool = strtolower(trim((string) ($att['source_tool'] ?? '')));
+                $folder = Str::ascii(mb_strtolower(trim((string) ($att['folder'] ?? '')), 'UTF-8'));
+                if (
+                    in_array($sourceTool, ['order.render_quote_image', 'media.generate_image'], true)
+                    || ($folder !== '' && str_contains($folder, 'don dat hang'))
+                ) {
+                    continue;
+                }
+
                 $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id'])
                     ? (int) $att['media_asset_id']
                     : null;
-                if ($assetId !== null && $assetId > 0) {
-                    $sentAssetIds[] = $assetId;
-                }
 
                 if ($this->isPriceListLibraryAttachment($att)) {
                     $hasAnyPriceList = true;
+                    if ($assetId !== null && $assetId > 0) {
+                        $sentAssetIds[] = $assetId;
+                    }
+                    continue;
                 }
 
                 $vision = Str::ascii(mb_strtolower(trim((string) ($att['ai_vision_summary'] ?? '')), 'UTF-8'));
-                if ($vision !== '' && preg_match('/\b(bang gia|bao gia|combo 500|combo 1\.?000|gia in decal)\b/', $vision) === 1) {
+                if (
+                    $vision !== ''
+                    && preg_match('/\b(phieu bao gia|don dat hang|ma #?odr-|#odr-)\b/', $vision) !== 1
+                    && preg_match('/\b(bang gia|combo 500|combo 1\.?000|gia in decal)\b/', $vision) === 1
+                ) {
                     $hasAnyPriceList = true;
+                    if ($assetId !== null && $assetId > 0) {
+                        $sentAssetIds[] = $assetId;
+                    }
                 }
             }
         }
@@ -510,17 +538,52 @@ class AiReplyPostProcessor
         }
 
         $recentInboundTexts = [];
+        $recentStaffTexts = [];
+        $seenCustomerInbound = false;
         $messages = $all instanceof \Illuminate\Support\Collection ? $all->reverse() : array_reverse((array) $all);
+
         foreach ($messages as $msg) {
             if (! $msg instanceof InboxMessage) {
                 continue;
             }
-            if ($msg->direction === MessageDirection::Outbound->value) {
+
+            $senderType = (string) ($msg->sender_type ?? '');
+            if (in_array($senderType, [MessageSenderType::AiAuto->value, MessageSenderType::System->value], true)) {
                 break;
             }
+
+            if ($msg->direction === MessageDirection::Outbound->value) {
+                // Nếu đã gặp tin khách nhắn mới hơn ở dưới -> dừng tại mốc nhân viên cũ trước đó.
+                if ($seenCustomerInbound) {
+                    break;
+                }
+
+                if ($senderType === MessageSenderType::Staff->value) {
+                    $staffText = trim((string) ($msg->content ?? ''));
+                    if ($staffText !== '') {
+                        $recentStaffTexts[] = $staffText;
+                    }
+                    continue;
+                }
+
+                break;
+            }
+
+            $seenCustomerInbound = true;
             $text = trim((string) ($msg->content ?? ''));
             if ($text !== '') {
                 $recentInboundTexts[] = $text;
+            }
+        }
+
+        // Ưu tiên lệnh trực tiếp của Chủ shop / Nhân viên ở lượt hiện tại (vd "@Hoa gửi bảng giá combo tem nhãn", "@Hoa gửi lại ảnh báo giá")
+        if ($recentStaffTexts !== []) {
+            $staffCombined = Str::ascii(mb_strtolower(implode(' ', $recentStaffTexts), 'UTF-8'));
+            if (preg_match(
+                '/(gui|cho\s+(?:khach|minh|em|anh|chi)|dua|xem).{0,30}(bang\s*gia|anh\s*bao\s*gia|bao\s*gia|combo\s*tem)|(bang\s*gia|anh\s*bao\s*gia).{0,30}(gui|lai|combo|a3|tem)/i',
+                $staffCombined
+            ) === 1) {
+                return true;
             }
         }
 
@@ -531,7 +594,7 @@ class AiReplyPostProcessor
         $combined = Str::ascii(mb_strtolower(implode(' ', $recentInboundTexts), 'UTF-8'));
 
         return preg_match(
-            '/(gui\s+lai|xem\s+lai|cho\s+(?:minh|em|anh|chi|toi)\s+lai|xin\s+lai|khong\s+thay\s+anh|ko\s+thay\s+anh|k\s+thay\s+anh|chua\s+thay\s+anh|bi\s+troi|troi\s+mat).{0,30}(bang\s*gia|bao\s*gia|anh\s*gia|hinh\s*gia|anh)?|(bang\s*gia|bao\s*gia).{0,25}(gui\s+lai|xem\s+lai|lan\s+nua|lai\s+giup)/i',
+            '/(gui\s+lai|xem\s+lai|cho\s+(?:minh|em|anh|chi|toi)\s+lai|xin\s+lai|khong\s+thay\s+anh|ko\s+thay\s+anh|k\s+thay\s+anh|chua\s+thay\s+anh|bi\s+troi|troi\s+mat).{0,30}(bang\s*gia|anh\s*bao\s*gia|bao\s*gia|anh\s*gia|hinh\s*gia|anh)?|(bang\s*gia|anh\s*bao\s*gia|bao\s*gia).{0,25}(gui\s+lai|xem\s+lai|lan\s+nua|lai\s+giup)/i',
             $combined
         ) === 1;
     }

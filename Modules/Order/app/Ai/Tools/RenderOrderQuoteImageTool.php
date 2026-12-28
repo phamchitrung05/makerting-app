@@ -16,8 +16,8 @@ use Stringable;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Tool `order.render_quote_image` — kết xuất HTML phiếu
- * báo giá / đơn đặt hàng (`order::print`) thành ảnh PNG sắc nét và lưu
- * thẳng vào thư viện Media folder **`Ảnh Báo Giá`**.
+ * đơn đặt hàng / báo giá đơn (`order::print`) thành ảnh PNG sắc nét và lưu
+ * thẳng vào thư viện Media folder **`Ảnh Đơn Đặt Hàng`**.
  * =====================================================================
  *
  * Hỗ trợ 2 chế độ:
@@ -46,12 +46,12 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
 
     public function label(): string
     {
-        return 'Kết xuất ảnh báo giá / đơn hàng';
+        return 'Kết xuất Ảnh Đơn Đặt Hàng';
     }
 
     public function description(): string
     {
-        return 'Kết xuất HTML phiếu báo giá hoặc đơn đặt hàng Malibu Print (kèm mã QR thanh toán và bảng tính tiền chính xác) thành ảnh PNG nét cao, lưu vào thư viện Media thư mục "Ảnh Báo Giá" và tự động đính kèm gửi khách.';
+        return 'Kết xuất HTML đơn đặt hàng / phiếu tính tiền Malibu Print (kèm mã QR thanh toán và bảng tính tiền chính xác) thành ảnh PNG nét cao, lưu vào thư viện Media thư mục "Ảnh Đơn Đặt Hàng" và tự động đính kèm gửi khách xem lại.';
     }
 
     public function requiredPermission(): ?string
