@@ -31,7 +31,11 @@ from app.features.imposition.services.export.ai_private_builder import (
     has_ai24_private_stream,
     patch_ai24_private_layers,
 )
-from app.features.imposition.services.export.plt_svg_builder import _fallback_rect_subpaths, transform_local_point_mm
+from app.features.imposition.services.export.cut_path_normalizer import (
+    resolve_sheet_cut_direction,
+    transform_and_normalize_subpath,
+)
+from app.features.imposition.services.export.plt_svg_builder import _fallback_rect_subpaths
 
 MM_TO_PT = 72.0 / 25.4
 PDF_MAX_RASTER_DPI = 300.0
@@ -200,22 +204,21 @@ def _build_cut_layer_ops(
         lines.append(f"{float(cmyk[0]):.3f} {float(cmyk[1]):.3f} {float(cmyk[2]):.3f} {float(cmyk[3]):.3f} K")
 
     cut_count = 0
+    target_dir = resolve_sheet_cut_direction(sheet)
     for pl in ordered:
         for sp in subpaths:
-            if not sp.segments:
+            norm = transform_and_normalize_subpath(sp, sheet.cut_width_mm, sheet.cut_height_mm, pl, target_dir=target_dir)
+            if norm is None or not norm.segments:
                 continue
-            p0_x, p0_y = transform_local_point_mm(sp.start[0], sp.start[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+            p0_x, p0_y = norm.start
             lines.append(f"{p0_x * MM_TO_PT:.4f} {(sheet_height_mm - p0_y) * MM_TO_PT:.4f} m")
-            for seg in sp.segments:
-                c1x, c1y = transform_local_point_mm(seg.cp1[0], seg.cp1[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-                c2x, c2y = transform_local_point_mm(seg.cp2[0], seg.cp2[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-                ex, ey = transform_local_point_mm(seg.end[0], seg.end[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+            for _p0, (c1x, c1y), (c2x, c2y), (ex, ey) in norm.segments:
                 lines.append(
                     f"{c1x * MM_TO_PT:.4f} {(sheet_height_mm - c1y) * MM_TO_PT:.4f} "
                     f"{c2x * MM_TO_PT:.4f} {(sheet_height_mm - c2y) * MM_TO_PT:.4f} "
                     f"{ex * MM_TO_PT:.4f} {(sheet_height_mm - ey) * MM_TO_PT:.4f} c"
                 )
-            lines.append("h S" if sp.closed else "S")
+            lines.append("h S" if norm.closed else "S")
             cut_count += 1
 
     lines.append("Q")

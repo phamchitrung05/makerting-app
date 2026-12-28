@@ -21,26 +21,11 @@ from typing import Any
 from app.features.imposition.schemas.export import ExportSheetItemSpec
 from app.features.imposition.schemas.item import BezierSubpathOut
 from app.features.imposition.schemas.layout import PlacementOut
-
-
-def transform_local_point_mm(
-    lx: float,
-    ly: float,
-    local_w: float,
-    local_h: float,
-    placement: PlacementOut,
-) -> tuple[float, float]:
-    """Đổi điểm cục bộ `(lx, ly)` trong `[0..local_w, 0..local_h]` sang tọa độ top-left trên tờ giấy."""
-    cx = placement.x_mm + placement.width_mm * 0.5
-    cy = placement.y_mm + placement.height_mm * 0.5
-    ux = lx - local_w * 0.5
-    uy = ly - local_h * 0.5
-
-    rad = math.radians(placement.rotation_deg)
-    c, s = math.cos(rad), math.sin(rad)
-    rx = ux * c - uy * s
-    ry = ux * s + uy * c
-    return cx + rx, cy + ry
+from app.features.imposition.services.export.cut_path_normalizer import (
+    resolve_sheet_cut_direction,
+    transform_and_normalize_subpath,
+    transform_local_point_mm,
+)
 
 
 def _sample_cubic(
@@ -134,26 +119,22 @@ def build_plt_file(
 
     subpaths = sheet.bezier_paths if sheet.bezier_paths else _fallback_rect_subpaths(sheet.cut_width_mm, sheet.cut_height_mm)
     ordered_placements = sorted(sheet.placements, key=lambda p: (p.cut_order or p.index))
+    target_dir = resolve_sheet_cut_direction(sheet)
 
     chunks: list[str] = [header]
     cut_count = 0
 
     for pl in ordered_placements:
         for sp in subpaths:
-            if not sp.segments:
+            norm = transform_and_normalize_subpath(sp, sheet.cut_width_mm, sheet.cut_height_mm, pl, target_dir=target_dir)
+            if norm is None or not norm.segments:
                 continue
 
             # Số bước chia mỗi cung Bezier: giữ mịn ~80 điểm cho hình tròn 4 cung
-            steps_per_seg = 20 if len(sp.segments) <= 6 else 12
-            p0 = transform_local_point_mm(sp.start[0], sp.start[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-            poly: list[tuple[float, float]] = [p0]
-            curr = p0
+            steps_per_seg = 20 if len(norm.segments) <= 6 else 12
+            poly: list[tuple[float, float]] = [norm.start]
 
-            for seg in sp.segments:
-                c1 = transform_local_point_mm(seg.cp1[0], seg.cp1[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-                c2 = transform_local_point_mm(seg.cp2[0], seg.cp2[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-                p3 = transform_local_point_mm(seg.end[0], seg.end[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-
+            for curr, c1, c2, p3 in norm.segments:
                 # Kiểm tra xem có phải đoạn thẳng không (tiết kiệm điểm thừa trên tem chữ nhật)
                 chord = math.hypot(p3[0] - curr[0], p3[1] - curr[1])
                 if chord < 1e-4:
@@ -165,9 +146,8 @@ def build_plt_file(
                     poly.append(p3)
                 else:
                     poly.extend(_sample_cubic(curr, c1, c2, p3, steps_per_seg))
-                curr = p3
 
-            if sp.closed and poly and math.hypot(poly[-1][0] - poly[0][0], poly[-1][1] - poly[0][1]) > 0.01:
+            if norm.closed and poly and math.hypot(poly[-1][0] - poly[0][0], poly[-1][1] - poly[0][1]) > 0.01:
                 poly.append(poly[0])
 
             def to_hpgl(pt: tuple[float, float]) -> tuple[int, int]:
@@ -218,20 +198,18 @@ def build_svg_file(
         mark_nodes.append(f'    <circle cx="{cx:.3f}" cy="{cy:.3f}" r="{r:.3f}" fill="#000000" />')
 
     cut_nodes: list[str] = []
+    target_dir = resolve_sheet_cut_direction(sheet)
     for pl in ordered_placements:
         for sp in subpaths:
-            if not sp.segments:
+            norm = transform_and_normalize_subpath(sp, sheet.cut_width_mm, sheet.cut_height_mm, pl, target_dir=target_dir)
+            if norm is None or not norm.segments:
                 continue
-            p0 = transform_local_point_mm(sp.start[0], sp.start[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-            parts = [f"M {p0[0]:.3f} {p0[1]:.3f}"]
-            for seg in sp.segments:
-                c1 = transform_local_point_mm(seg.cp1[0], seg.cp1[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-                c2 = transform_local_point_mm(seg.cp2[0], seg.cp2[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
-                p3 = transform_local_point_mm(seg.end[0], seg.end[1], sheet.cut_width_mm, sheet.cut_height_mm, pl)
+            parts = [f"M {norm.start[0]:.3f} {norm.start[1]:.3f}"]
+            for _p0, c1, c2, p3 in norm.segments:
                 parts.append(
                     f"C {c1[0]:.3f} {c1[1]:.3f} {c2[0]:.3f} {c2[1]:.3f} {p3[0]:.3f} {p3[1]:.3f}"
                 )
-            if sp.closed:
+            if norm.closed:
                 parts.append("Z")
             cut_nodes.append(
                 f'    <path d="{" ".join(parts)}" fill="none" stroke="#ff0099" stroke-width="0.1" />'

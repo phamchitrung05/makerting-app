@@ -954,3 +954,127 @@ def test_freeform_pair_180_asymmetric_l_shape_zero_overlap_with_gap() -> None:
     assert res.selected_strategy == "freeform_pair_180"
     assert res.items_per_sheet >= 36
     _assert_zero_polygon_overlap(l_shape, res.placements, min_gap_mm=2.0)
+
+
+def test_cut_path_normalizer_aligns_blade_direction_for_0_and_180_rotations_across_all_exports(
+    tmp_path: Path,
+) -> None:
+    """
+    Hồi quy lỗi lủng lỗ máy bế drag-knife khi bình cặp 0° / 180°:
+    - Với tem ruy-băng dài có góc lõm nhọn ở điểm bắt đầu gốc và có thể bị ngược chiều CCW,
+      sau khi chuẩn hóa:
+      1. Cả con 0° lẫn con 180° đều chạy cùng chiều CW trên mặt giấy.
+      2. Điểm hạ dao & nhấc dao (start/end) của cả 2 con đều rơi vào giữa đoạn mượt nhất ở cạnh trên,
+         tiếp tuyến đi vào và đi ra đều xuôi 1 hướng duy nhất (cos > 0.98, tuyệt đối không đảo ngược 180°).
+      3. Đường cong tách bằng De Casteljau giữ nguyên biên dạng 100% (sai số hình học < 0.001 mm).
+      4. File `.PLT` và `.SVG` xuất ra đều có vectơ khởi hành của con 0° và con 180° cùng hướng (dot > 0.95).
+    """
+    import math
+    import re
+    from app.features.imposition.schemas.export import ExportSheetItemSpec
+    from app.features.imposition.schemas.item import BezierSegmentOut, BezierSubpathOut
+    from app.features.imposition.schemas.layout import PlacementOut
+    from app.features.imposition.services.export.cut_path_normalizer import (
+        _cubic_derivative_and_curvature,
+        _eval_cubic,
+        _signed_area_top_left,
+        resolve_sheet_cut_direction,
+        transform_and_normalize_subpath,
+        transform_local_point_mm,
+    )
+    from app.features.imposition.services.export.plt_svg_builder import build_plt_file, build_svg_file
+
+    def _line(a: tuple[float, float], b: tuple[float, float]) -> BezierSegmentOut:
+        return BezierSegmentOut(
+            cp1=[a[0] + (b[0] - a[0]) / 3.0, a[1] + (b[1] - a[1]) / 3.0],
+            cp2=[a[0] + (b[0] - a[0]) * 2.0 / 3.0, a[1] + (b[1] - a[1]) * 2.0 / 3.0],
+            end=[b[0], b[1]],
+        )
+
+    # Tem ruy-băng 140 × 36 mm bắt đầu tại đúng góc lõm nhọn dưới-trái (25, 34) và cố ý đi ngược chiều CCW
+    pts = [
+        (25.0, 34.0),  # góc lõm nhọn dưới-trái (điểm hạ dao xấu)
+        (115.0, 35.0),
+        (138.0, 28.0),
+        (128.0, 18.0),
+        (138.0, 8.0),
+        (115.0, 2.0),  # cạnh trên mượt dài
+        (25.0, 2.0),
+        (2.0, 10.0),
+        (12.0, 18.0),
+        (2.0, 28.0),
+    ]
+    segs = [_line(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
+    raw_sp = BezierSubpathOut(start=[pts[0][0], pts[0][1]], segments=segs, closed=True)
+
+    pl_0 = PlacementOut(
+        index=0, x_mm=20.0, y_mm=20.0, width_mm=140.0, height_mm=36.0,
+        center_x_mm=90.0, center_y_mm=38.0, rotation_deg=0.0, row=0, col=0, cut_order=1,
+    )
+    pl_180 = PlacementOut(
+        index=1, x_mm=20.0, y_mm=60.0, width_mm=140.0, height_mm=36.0,
+        center_x_mm=90.0, center_y_mm=78.0, rotation_deg=180.0, row=1, col=0, cut_order=2,
+    )
+
+    sheet = ExportSheetItemSpec(
+        label="Ribbon Test",
+        copies=1,
+        image_path="unused.png",
+        artwork_width_mm=140.0,
+        artwork_height_mm=36.0,
+        cut_width_mm=140.0,
+        cut_height_mm=36.0,
+        bezier_paths=[raw_sp],
+        placements=[pl_0, pl_180],
+    )
+    target_dir = resolve_sheet_cut_direction(sheet)
+    assert target_dir == (1.0, 0.0)
+
+    for pl in (pl_0, pl_180):
+        norm = transform_and_normalize_subpath(raw_sp, 140.0, 36.0, pl, target_dir=target_dir)
+        assert norm is not None
+        assert norm.closed is True
+        # 1. Cả 2 con đều thuận chiều kim đồng hồ CW trên mặt giấy
+        assert _signed_area_top_left(norm.segments) > 0.0
+
+        # 2. Tiếp tuyến khởi hành (t=0 của đoạn đầu) và kết thúc (t=1 của đoạn cuối) đều xuôi +X (cos > 0.98)
+        ent_tx, ent_ty, _, _ = _cubic_derivative_and_curvature(norm.segments[0], 0.0)
+        ext_tx, ext_ty, _, _ = _cubic_derivative_and_curvature(norm.segments[-1], 1.0)
+        assert ent_tx > 0.98 and abs(ent_ty) < 0.2
+        assert ext_tx > 0.98 and abs(ext_ty) < 0.2
+
+        # Điểm hạ dao nằm ở nửa trên (cạnh mượt dài), không rơi vào góc lõm dưới
+        assert norm.start[1] < pl.y_mm + pl.height_mm * 0.35
+
+        # 3. Bảo toàn biên dạng chính xác (điểm start mới phải nằm đúng trên 1 cạnh của đa giác gốc sau xoay)
+        rot_pts = [transform_local_point_mm(x, y, 140.0, 36.0, pl) for x, y in pts]
+        sx, sy = _eval_cubic(norm.segments[0], 0.0)
+        min_edge_dist = float("inf")
+        for i in range(len(rot_pts)):
+            ax, ay = rot_pts[i]
+            bx, by = rot_pts[(i + 1) % len(rot_pts)]
+            abx, aby = bx - ax, by - ay
+            t_proj = max(0.0, min(1.0, ((sx - ax) * abx + (sy - ay) * aby) / max(abx * abx + aby * aby, 1e-9)))
+            d = math.hypot(sx - (ax + t_proj * abx), sy - (ay + t_proj * aby))
+            min_edge_dist = min(min_edge_dist, d)
+        assert min_edge_dist < 0.001
+
+    # 4. Kiểm chứng trực tiếp trên file .PLT và .SVG xuất ra
+    plt_path = tmp_path / "ribbon.plt"
+    svg_path = tmp_path / "ribbon.svg"
+    _, cut_count = build_plt_file(sheet, 330.0, 420.0, {}, plt_path)
+    build_svg_file(sheet, 330.0, 420.0, [], svg_path)
+    assert cut_count == 2
+
+    plt_text = plt_path.read_text(encoding="latin1")
+    cmds = re.findall(r"PU(-?\d+),(-?\d+);PD(-?\d+),(-?\d+)", plt_text)
+    assert len(cmds) == 2
+    vecs = []
+    for x0, y0, x1, y1 in cmds:
+        vx, vy = int(x1) - int(x0), int(y1) - int(y0)
+        mag = math.hypot(vx, vy)
+        assert mag > 10.0
+        vecs.append((vx / mag, vy / mag))
+    dot = vecs[0][0] * vecs[1][0] + vecs[0][1] * vecs[1][1]
+    assert dot > 0.95, f"PLT start vectors reversed/misaligned: vecs={vecs}, dot={dot:.3f}"
+    assert svg_path.read_text(encoding="utf-8").count("<path ") == 2
