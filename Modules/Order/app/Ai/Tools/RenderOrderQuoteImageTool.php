@@ -52,7 +52,7 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
 
     public function description(): string
     {
-        return 'Kết xuất HTML đơn đặt hàng / phiếu tính tiền Malibu Print (kèm mã QR thanh toán và bảng tính tiền chính xác) thành ảnh PNG nét cao, lưu vào thư viện Media thư mục "Ảnh Đơn Đặt Hàng" và tự động đính kèm gửi khách xem lại.';
+        return 'Kết xuất HTML đơn đặt hàng / phiếu tính tiền Malibu Print (kèm mã QR thanh toán và bảng tính tiền chính xác) thành ảnh PNG nét cao, lưu vào thư viện Media thư mục "Ảnh Đơn Đặt Hàng" và tự động đính kèm gửi khách xem lại. Nếu hội thoại đã có đơn hàng (như liệt kê ở mục 1) hoặc không nhớ mã đơn, có thể truyền `order_id`/`order_code` hoặc để trống cả hai — hệ thống tự lấy đơn mới nhất chưa hủy của hội thoại hiện tại.';
     }
 
     public function requiredPermission(): ?string
@@ -97,7 +97,7 @@ class RenderOrderQuoteImageTool implements StudioToolContract, HasToolMetadataCo
                     'order_id' => $schema->integer()
                         ->min(0)
                         ->nullable()
-                        ->description('ID đơn hàng thật trong hệ thống (tùy chọn; để null hoặc 0 nếu truyền order_code hoặc báo giá tạm tính, TUYỆT ĐỐI không tự điền số 1).'),
+                        ->description('ID đơn hàng thật trong hệ thống (tùy chọn; xem mục "Đơn hàng hiện có của hội thoại này". Nếu để trống/0 và không truyền order_code/items_json, hệ thống tự lấy đơn mới nhất chưa hủy của hội thoại hiện tại).'),
                     'order_code' => $schema->string()
                         ->nullable()
                         ->description('Mã đơn hàng thật (ví dụ: ODR-251226-007) — ưu tiên nếu bạn không chắc order_id chính xác.'),

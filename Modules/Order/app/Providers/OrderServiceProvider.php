@@ -3,6 +3,7 @@
 namespace Modules\Order\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\Core\Contracts\ConversationOrderSummaryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Models\Customer;
@@ -12,6 +13,7 @@ use Modules\Order\Register\RegisterAiStudio;
 use Modules\Order\Register\RegisterAiWorkflow;
 use Modules\Order\Register\RegisterCore;
 use Modules\Order\Register\RegisterMedia;
+use Modules\Order\Services\ConversationOrderSummaryService;
 use Modules\Order\Services\OrderCustomerSummaryService;
 use Modules\Order\Services\OrderService;
 use Modules\Order\Services\OrderWorkflowTriggerService;
@@ -62,6 +64,7 @@ class OrderServiceProvider extends ModuleServiceProvider
         $this->app->singleton(OrderService::class);
         $this->app->singleton(OrderWorkflowTriggerService::class);
         $this->app->singleton(CustomerOrderSummaryContract::class, OrderCustomerSummaryService::class);
+        $this->app->singleton(ConversationOrderSummaryContract::class, ConversationOrderSummaryService::class);
     }
 
     public function boot(): void

@@ -8,9 +8,11 @@ use InvalidArgumentException;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Core\Contracts\ConversationOrderSummaryContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Customer\Models\Customer;
 use Modules\Inventory\Models\InventoryItem;
+use Modules\OmniInbox\Ai\Memory\CustomerProfileMemory;
 use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Enums\ConversationAiMode;
 use Modules\OmniInbox\Enums\InboxPlatform;
@@ -467,5 +469,30 @@ class OrderChatDraftServiceTest extends TestCase
         $decoded = json_decode($raw, true);
         $this->assertTrue($decoded['ok']);
         $this->assertSame(999, $decoded['media_id']);
+    }
+
+    public function test_customer_profile_memory_includes_only_current_conversation_orders(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6] = $this->seedTemProduct();
+        ['channel' => $channel, 'conversation' => $convA] = $this->seedConversation();
+        ['conversation' => $convB] = $this->seedConversation();
+
+        $orderA = app(OrderChatDraftService::class)->upsertDraftFromChat($convA->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 2]],
+        ]);
+        $orderB = app(OrderChatDraftService::class)->upsertDraftFromChat($convB->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+
+        $summary = app(ConversationOrderSummaryContract::class)->recentOrdersForConversation($convA->id);
+        $this->assertCount(1, $summary);
+        $this->assertSame($orderA['order_id'], $summary[0]['id']);
+        $this->assertSame($orderA['order_code'], $summary[0]['order_code']);
+
+        $convA->load('contact');
+        $section = app(CustomerProfileMemory::class)->formatSection($channel, $convA);
+        $this->assertStringContainsString($orderA['order_code'], $section);
+        $this->assertStringContainsString('ID: ' . $orderA['order_id'], $section);
+        $this->assertStringNotContainsString($orderB['order_code'], $section);
     }
 }

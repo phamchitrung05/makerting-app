@@ -2,9 +2,11 @@
 
 namespace Modules\OmniInbox\Ai\Memory;
 
+use Modules\Core\Contracts\ConversationOrderSummaryContract;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
+use Throwable;
 
 /**
  * =====================================================================
@@ -62,6 +64,49 @@ class CustomerProfileMemory
             '- Ngữ cảnh trang/kênh (context_json): ' . json_encode($conversation->context_json ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
+        $orderLines = $this->formatActiveOrderLines($conversation);
+        if ($orderLines !== []) {
+            $infoLines = array_merge($infoLines, $orderLines);
+        }
+
         return implode("\n", $infoLines);
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp tóm tắt đơn hàng hiện có (tối đa 3 đơn chưa hủy) của đúng hội thoại này
+     * qua `ConversationOrderSummaryContract` để AI biết chính xác `order_id` & `order_code`
+     * khi cần xuất/gửi lại ảnh đơn đặt hàng mà không lộ đơn khách khác.
+     *
+     * @return list<string>
+     */
+    protected function formatActiveOrderLines(InboxConversation $conversation): array
+    {
+        if ($conversation->isTrainingRoom() || $conversation->isExecutiveRoom()) {
+            return [];
+        }
+
+        if (! app()->bound(ConversationOrderSummaryContract::class)) {
+            return [];
+        }
+
+        try {
+            $orders = app(ConversationOrderSummaryContract::class)
+                ->recentOrdersForConversation((int) $conversation->id, 3);
+        } catch (Throwable) {
+            return [];
+        }
+
+        if ($orders === []) {
+            return [];
+        }
+
+        $lines = ['- Đơn hàng hiện có của hội thoại này (CHỈ dùng để tra cứu / gọi `order.render_quote_image` gửi đúng khách này):'];
+        foreach ($orders as $order) {
+            $totalFormatted = number_format((float) $order['total_amount'], 0, ',', '.') . 'đ';
+            $delivery = $order['expected_delivery_at'] ? " | Giao: {$order['expected_delivery_at']}" : '';
+            $lines[] = "  • ID: {$order['id']} | Mã: {$order['order_code']} | Trạng thái: {$order['status_label']} ({$order['status']}) | Thanh toán: {$order['payment_status']} | Tổng: {$totalFormatted}{$delivery} | Món: {$order['items_summary']}";
+        }
+
+        return $lines;
     }
 }
