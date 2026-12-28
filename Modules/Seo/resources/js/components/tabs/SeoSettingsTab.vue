@@ -799,7 +799,7 @@ defineExpose({ saveSettings })
   margin-block-start: 2px;
 }
 
-:global(.v-theme--dark) .seo-serp-title {
+:global(.v-theme--dark .seo-serp-title) {
   color: #8ab4f8;
 }
 

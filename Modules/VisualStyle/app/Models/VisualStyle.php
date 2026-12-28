@@ -164,6 +164,7 @@ class VisualStyle extends Model
     {
         static::deleted(function (VisualStyle $model): void {
             $model->slugs()->delete();
+            $model->embeddings()->delete();
         });
     }
 
@@ -267,6 +268,26 @@ class VisualStyle extends Model
     {
         return $this->hasMany(VisualStyleVersion::class, 'visual_style_id')
             ->orderByDesc('version_number');
+    }
+
+    /** Các bản ghi chỉ mục vector 8 DNA của Style này (Task 2.1). */
+    public function embeddings(): HasMany
+    {
+        return $this->hasMany(VisualStyleEmbedding::class, 'visual_style_id');
+    }
+
+    /** Danh sách bản phối DNA 3 lớp sử dụng Style này làm nền (Task 2.1). */
+    public function mixes(): HasMany
+    {
+        return $this->hasMany(VisualStyleMix::class, 'style_id')
+            ->orderByDesc('id');
+    }
+
+    /** Lịch sử các lần Style này được chọn từ kết quả tìm kiếm (Task 2.1). */
+    public function matches(): HasMany
+    {
+        return $this->hasMany(VisualMatch::class, 'selected_style_id')
+            ->orderByDesc('id');
     }
 
     /* =====================================================================

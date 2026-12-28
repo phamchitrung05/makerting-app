@@ -24,6 +24,10 @@ use Modules\Identity\Models\User;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
+use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
+use Modules\VisualStyle\Ai\Tools\ResolveVisualStyleMixTool;
+use Modules\VisualStyle\Ai\Tools\SearchVisualStyleTool;
+use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleShot;
@@ -133,6 +137,8 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertFalse($toolRegistry->has('visual_style.get_dna'));
         $this->assertFalse($toolRegistry->has('visual_style.preview_prompt'));
         $this->assertFalse($toolRegistry->has('visual_style.generate_image'));
+        $this->assertTrue($toolRegistry->has(SearchVisualStyleTool::KEY));
+        $this->assertTrue($toolRegistry->has(ResolveVisualStyleMixTool::KEY));
 
         /** @var QueryableEntityRegistryContract $entityRegistry */
         $entityRegistry = app(QueryableEntityRegistryContract::class);
@@ -142,15 +148,18 @@ class VisualStyleAgentStructureTest extends TestCase
         /** @var AgentSkillRegistryContract $skillRegistry */
         $skillRegistry = app(AgentSkillRegistryContract::class);
         $this->assertTrue($skillRegistry->has(LandscapePhotographySkill::CODE));
+        $this->assertTrue($skillRegistry->has(PrintAnd2dDesignSkill::CODE));
         $landscapeSkill = $skillRegistry->get(LandscapePhotographySkill::CODE);
         $this->assertSame('visualstyle', $landscapeSkill->module());
+        $print2dSkill = $skillRegistry->get(PrintAnd2dDesignSkill::CODE);
+        $this->assertSame('visualstyle', $print2dSkill->module());
 
         /** @var AgentSkillSyncService $skillSync */
         $skillSync = app(AgentSkillSyncService::class);
         $skillSummary = $skillSync->syncAll();
-        $this->assertGreaterThanOrEqual(1, $skillSummary['created']);
+        $this->assertGreaterThanOrEqual(2, $skillSummary['created']);
         $this->assertSame(
-            1,
+            2,
             AiAgentSkill::query()
                 ->where('module_scope', AiAgent::SCOPE_VISUAL_STYLE)
                 ->where('is_system', true)
@@ -158,6 +167,12 @@ class VisualStyleAgentStructureTest extends TestCase
         );
         $this->assertDatabaseHas('ai_agent_skills', [
             'code' => LandscapePhotographySkill::CODE,
+            'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
+            'is_system' => true,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('ai_agent_skills', [
+            'code' => PrintAnd2dDesignSkill::CODE,
             'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
             'is_system' => true,
             'is_active' => true,
@@ -202,6 +217,9 @@ class VisualStyleAgentStructureTest extends TestCase
 
         $artDirector = AiAgent::query()->where('code', VisualStyleArtDirectorPreset::CODE)->firstOrFail();
         $this->assertContains(LandscapePhotographySkill::CODE, $artDirector->enabledSkills());
+        $this->assertContains(PrintAnd2dDesignSkill::CODE, $artDirector->enabledSkills());
+        $this->assertContains(SearchVisualStyleTool::KEY, $artDirector->enabledTools());
+        $this->assertContains(ResolveVisualStyleMixTool::KEY, $artDirector->enabledTools());
         $this->assertContains(QuerySystemDataTool::KEY, $artDirector->enabledTools());
         $this->assertContains('media.generate_image', $artDirector->enabledTools());
         $this->assertContains('visual_style', $artDirector->allowedQueryEntities());
@@ -209,6 +227,7 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertNotContains('visual_style.generate_image', $artDirector->enabledTools());
         $this->assertNotContains('visual_style.preview_prompt', $artDirector->enabledTools());
         $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', LandscapePhotographySkill::CODE)->first());
+        $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', PrintAnd2dDesignSkill::CODE)->first());
 
         $analyzer = AiAgent::query()->where('code', VisualStyleDnaAnalyzerPreset::CODE)->firstOrFail();
         $schemaFields = DynamicJsonSchemaBuilder::build(new JsonSchemaTypeFactory(), $analyzer->output_schema_json ?? []);
@@ -274,7 +293,7 @@ class VisualStyleAgentStructureTest extends TestCase
 
         // Kiểm chứng mọi tool khả dụng của Art Director dựng được JSON Schema an toàn qua SDK wrapper.
         $schemaFactory = new JsonSchemaTypeFactory();
-        foreach ([QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
+        foreach ([SearchVisualStyleTool::KEY, ResolveVisualStyleMixTool::KEY, QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
             $wrapper = new AuthorizedSdkToolWrapper($registry->get($toolKey), $viewerCtx, new ToolTraceCollector());
             $this->assertIsArray($wrapper->schema($schemaFactory));
         }
@@ -298,5 +317,72 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertTrue($dnaOut['ok']);
         $this->assertSame('photograph', $dnaOut['items'][0]['dna']['camera']['shot_medium']);
         $this->assertSame('blurry, watermark', $dnaOut['items'][0]['negative_prompt']);
+    }
+
+    public function test_search_and_resolve_mix_tools_enforce_permissions_and_execute_end_to_end(): void
+    {
+        $labelStyle = VisualStyle::query()->create([
+            'name'                  => 'Tem Nhãn Màu Nước Viết Tay',
+            'description'           => 'Tem nhãn vẽ màu nước thủ công, chữ viết tay mộc mạc',
+            'schema_version'        => '2.0',
+            'design_type'           => VisualDesignType::PrintLabel->value,
+            'status'                => VisualStyleStatus::Active->value,
+            'is_enabled'            => true,
+            'active_version_number' => 1,
+            'dna_json'              => [
+                'camera'             => ['lens_type' => '50mm', 'photography_style' => 'editorial'],
+                'color_mood'         => ['temperature' => 'warm', 'palette_hex' => ['#8B5E3C', '#E8D6BE']],
+                'typography'         => ['style' => 'handwritten', 'weight' => 'medium'],
+                'illustration'       => ['medium' => 'watercolor', 'line_style' => 'soft_brush'],
+                'decoration'         => ['density' => 'botanical'],
+                'content_exclusions' => ['brand_names' => ['Tiệm Cũ Mẫu'], 'contact_info' => ['0900000111']],
+            ],
+        ]);
+
+        /** @var AgentToolRegistryContract $registry */
+        $registry = app(AgentToolRegistryContract::class);
+
+        // Chặn user thiếu quyền visual.style.view
+        $noPermUser = $this->makeUser([]);
+        $noPermCtx = new AgentExecutionContext(userId: $noPermUser->id);
+        foreach ([SearchVisualStyleTool::KEY, ResolveVisualStyleMixTool::KEY] as $key) {
+            $deniedWrapper = new AuthorizedSdkToolWrapper($registry->get($key), $noPermCtx, new ToolTraceCollector());
+            $denied = json_decode((string) $deniedWrapper->handle(new ToolRequest(['case_id' => 'c1', 'query_text' => 'nhãn màu nước'])), true);
+            $this->assertFalse($denied['ok']);
+            $this->assertSame('permission_denied', $denied['error']);
+        }
+
+        // Chạy chuỗi visual_style.search -> visual_style.resolve_mix với quyền hợp lệ
+        $viewer = $this->makeUser(['visual.style.view']);
+        $viewerCtx = new AgentExecutionContext(userId: $viewer->id);
+
+        $searchWrapper = new AuthorizedSdkToolWrapper($registry->get(SearchVisualStyleTool::KEY), $viewerCtx, new ToolTraceCollector());
+        $searchOut = json_decode((string) $searchWrapper->handle(new ToolRequest([
+            'case_id'     => 'tool-case-chut',
+            'query_text'  => 'tem nhãn vẽ màu nước chữ viết tay, đổi sang xoài, nền be, khổ 4x7cm',
+            'design_type' => VisualDesignType::PrintLabel->value,
+        ])), true);
+
+        $this->assertTrue($searchOut['ok']);
+        $this->assertSame('matched', $searchOut['decision']);
+        $this->assertSame($labelStyle->id, $searchOut['candidates'][0]['style_id']);
+
+        $mixWrapper = new AuthorizedSdkToolWrapper($registry->get(ResolveVisualStyleMixTool::KEY), $viewerCtx, new ToolTraceCollector());
+        $mixOut = json_decode((string) $mixWrapper->handle(new ToolRequest([
+            'case_id'            => 'tool-case-chut',
+            'style_id'           => $searchOut['candidates'][0]['style_id'],
+            'design_type'        => VisualDesignType::PrintLabel->value,
+            'brief_text'         => 'đổi sang xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, khổ 4x7cm',
+            'brief_json'         => json_encode(['brand_name' => 'CHÚT', 'phone' => '0909888777'], JSON_UNESCAPED_UNICODE),
+            'print_profile_json' => json_encode(['width_mm' => 40, 'height_mm' => 70, 'bleed_mm' => 2]),
+        ])), true);
+
+        $this->assertTrue($mixOut['ok']);
+        $this->assertSame(1, $mixOut['brief_version']);
+        $this->assertArrayNotHasKey('lens_type', $mixOut['prompt_payload']['dna']['camera'] ?? []);
+        $this->assertContains('Tiệm Cũ Mẫu', $mixOut['prompt_payload']['do_not_copy_from_samples']);
+        $warningCodes = array_column($mixOut['warnings'], 'code');
+        $this->assertContains('vietnamese_diacritics_ocr_check', $warningCodes);
+        $this->assertContains('phone_number_verification_required', $warningCodes);
     }
 }

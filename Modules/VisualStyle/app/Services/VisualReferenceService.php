@@ -11,19 +11,21 @@ use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleReference;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Quản lý vòng đời Ảnh tham chiếu (`VisualReference`):
  * nhập ảnh (bảo vệ riêng tư ảnh khách), đổi vùng crop (tăng revision &
- * đánh dấu stale), phát hiện ảnh trùng/gần trùng qua Python và gắn/gỡ
- * nhiều ảnh vào Style kèm vai trò học riêng biệt.
+ * đánh dấu stale), thu hồi/đổi quyền sử dụng (tự đồng bộ chỉ mục vector),
+ * phát hiện ảnh trùng/gần trùng qua Python và gắn/gỡ nhiều ảnh vào Style.
  * =====================================================================
  */
 class VisualReferenceService
 {
     public function __construct(
         private readonly VisualStylePythonClient $pythonClient,
+        private readonly ?VisualStyleEmbeddingService $embeddingService = null,
     ) {}
 
     /**
@@ -193,10 +195,91 @@ class VisualReferenceService
      */
     public function detachFromStyle(VisualStyle $style, VisualReference $reference): bool
     {
-        return VisualStyleReference::query()
+        $deleted = VisualStyleReference::query()
             ->where('visual_style_id', $style->id)
             ->where('visual_reference_id', $reference->id)
             ->delete() > 0;
+
+        if ($deleted) {
+            $this->resolveEmbeddingService()?->syncStyle($style->fresh(), includeReferences: false);
+        }
+
+        return $deleted;
+    }
+
+    /**
+     * CHỨC NĂNG: Cập nhật quyền sử dụng (`usage_scope`, `allow_image_gen_ref`) hoặc thu hồi
+     *            ảnh tham chiếu (`revoke = true`) và tự động xóa/đồng bộ lại chỉ mục vector 8 DNA.
+     * INPUT : VisualReference $reference, array<string, mixed> $data.
+     * OUTPUT: VisualReference. SIDE EFFECT: cập nhật DB & xóa/đồng bộ `visual_style_embeddings`.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updatePermissions(VisualReference $reference, array $data): VisualReference
+    {
+        $revoke = (bool) ($data['revoke'] ?? false);
+        $patch = [];
+
+        if ($revoke) {
+            $patch['status'] = VisualReference::STATUS_REVOKED;
+            $patch['usage_scope'] = VisualReferenceUsageScope::CaseOnly->value;
+            $patch['allow_image_gen_ref'] = false;
+        } else {
+            if (isset($data['usage_scope']) && in_array((string) $data['usage_scope'], VisualReferenceUsageScope::values(), true)) {
+                $patch['usage_scope'] = (string) $data['usage_scope'];
+                if ($patch['usage_scope'] !== VisualReferenceUsageScope::LibraryShared->value && ! array_key_exists('allow_image_gen_ref', $data)) {
+                    $patch['allow_image_gen_ref'] = false;
+                }
+            }
+            if (array_key_exists('allow_image_gen_ref', $data)) {
+                $patch['allow_image_gen_ref'] = (bool) $data['allow_image_gen_ref'];
+            }
+        }
+
+        if (array_key_exists('source_note', $data)) {
+            $patch['source_note'] = $data['source_note'] !== null ? (trim((string) $data['source_note']) ?: null) : null;
+        }
+
+        if ($patch !== []) {
+            $reference->update($patch);
+        }
+
+        $fresh = $reference->fresh();
+        if ($fresh !== null) {
+            $this->resolveEmbeddingService()?->handleReferencePermissionChanged($fresh);
+        }
+
+        return $fresh ?? $reference;
+    }
+
+    /**
+     * CHỨC NĂNG: Thu hồi quyền sử dụng 1 ảnh tham chiếu (đặt `status = revoked`, `case_only`,
+     *            `allow_image_gen_ref = false`) và xóa ngay vector của ảnh khỏi chỉ mục tìm kiếm.
+     * INPUT : VisualReference $reference, ?string $reason. OUTPUT: VisualReference. SIDE EFFECT: ghi DB & xóa vector.
+     */
+    public function revokeReference(VisualReference $reference, ?string $reason = null): VisualReference
+    {
+        $payload = ['revoke' => true];
+        if ($reason !== null && trim($reason) !== '') {
+            $payload['source_note'] = trim($reason);
+        }
+
+        return $this->updatePermissions($reference, $payload);
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy `VisualStyleEmbeddingService` từ DI hoặc container (an toàn khi chưa bind).
+     * INPUT : không. OUTPUT: ?VisualStyleEmbeddingService. SIDE EFFECT: không.
+     */
+    private function resolveEmbeddingService(): ?VisualStyleEmbeddingService
+    {
+        if ($this->embeddingService !== null) {
+            return $this->embeddingService;
+        }
+
+        return app()->bound(VisualStyleEmbeddingService::class)
+            ? app(VisualStyleEmbeddingService::class)
+            : null;
     }
 
     /**

@@ -6,6 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use Modules\Media\Models\MediaAsset;
+use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
 
@@ -54,6 +55,9 @@ class UpdateVisualStyleRequest extends FormRequest
             'slug'                             => ['sometimes', 'nullable', 'string', 'max:160', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/'],
             'description'                      => ['sometimes', 'nullable', 'string', 'max:2000'],
             'reference_media_id'               => ['sometimes', 'nullable', 'integer', 'exists:media_assets,id'],
+            'schema_version'                   => ['sometimes', 'nullable', 'string', Rule::in(['1.0', '2.0'])],
+            'design_type'                      => ['sometimes', 'nullable', 'string', Rule::in(VisualDesignType::values())],
+            'field_locks_json'                 => ['sometimes', 'nullable', 'array'],
             'dna_json'                         => ['sometimes', 'nullable', 'array'],
             'negative_prompt'                  => ['sometimes', 'nullable', 'string', 'max:2000'],
             'status'                           => ['sometimes', 'required', 'string', Rule::in([
@@ -101,7 +105,15 @@ class UpdateVisualStyleRequest extends FormRequest
 
                 $dna = $this->input('dna_json');
                 if (is_array($dna) && $dna !== []) {
-                    $dnaErrors = VisualStyleDnaDefinition::validateDna($dna);
+                    $isV2 = $this->input('schema_version') === '2.0'
+                        || $this->filled('design_type')
+                        || array_key_exists('typography', $dna)
+                        || array_key_exists('illustration', $dna)
+                        || array_key_exists('decoration', $dna);
+
+                    $dnaErrors = $isV2
+                        ? VisualStyleDnaDefinition::validateDnaV2($dna)
+                        : VisualStyleDnaDefinition::validateDna($dna);
                     foreach ($dnaErrors as $err) {
                         $validator->errors()->add('dna_json', $err);
                     }
@@ -116,7 +128,7 @@ class UpdateVisualStyleRequest extends FormRequest
                     if (! VisualStyleDnaDefinition::hasCoreDna($effectiveDna)) {
                         $validator->errors()->add(
                             'dna_json',
-                            'Không thể kích hoạt hồ sơ Visual Style khi cả 5 phân vùng DNA đều đang trống. Hãy giải mã ảnh, thiết lập ít nhất một thông số DNA hoặc lưu dạng nháp.',
+                            'Không thể kích hoạt hồ sơ Visual Style khi cả 8 nhóm DNA đều đang trống. Hãy giải mã ảnh, thiết lập ít nhất một thông số DNA hoặc lưu dạng nháp.',
                         );
                     }
                 }

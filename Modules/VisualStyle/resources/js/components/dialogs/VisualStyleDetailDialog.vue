@@ -157,6 +157,14 @@ function resetAfterLeave() {
               >
                 v{{ styleItem.version }}
               </VChip>
+              <VChip
+                v-if="styleItem.designType"
+                size="x-small"
+                variant="tonal"
+                color="info"
+              >
+                {{ styleItem.designType }}
+              </VChip>
             </div>
           </template>
 
@@ -219,16 +227,16 @@ function resetAfterLeave() {
                 </div>
               </div>
 
-              <!-- 5 Vùng DNA thị giác -->
+              <!-- 8 Nhóm DNA thị giác -->
               <div>
                 <div class="d-flex align-center gap-2 mb-3">
                   <VIcon
-                    icon="tabler-dna"
+                    icon="tabler-dna-2"
                     size="18"
                     color="primary"
                   />
                   <span class="text-subtitle-1 font-weight-medium">
-                    5 Vùng DNA thị giác
+                    8 Nhóm DNA thị giác
                   </span>
                 </div>
 
@@ -291,6 +299,33 @@ function resetAfterLeave() {
                     </div>
                     <div class="text-body-2 font-weight-medium">
                       {{ styleItem.dna.colorMood.moodLabel }}
+                    </div>
+                  </div>
+
+                  <div class="border rounded pa-3">
+                    <div class="text-caption text-medium-emphasis mb-1">
+                      6. {{ sectionLabel('typography', 'Kiểu chữ (Typography)') }}
+                    </div>
+                    <div class="text-body-2 font-weight-medium">
+                      {{ styleItem.dna.typography?.summaryLabel || 'Chưa thiết lập' }}
+                    </div>
+                  </div>
+
+                  <div class="border rounded pa-3">
+                    <div class="text-caption text-medium-emphasis mb-1">
+                      7. {{ sectionLabel('illustration', 'Minh họa & Tạo hình') }}
+                    </div>
+                    <div class="text-body-2 font-weight-medium">
+                      {{ styleItem.dna.illustration?.summaryLabel || 'Chưa thiết lập' }}
+                    </div>
+                  </div>
+
+                  <div class="border rounded pa-3">
+                    <div class="text-caption text-medium-emphasis mb-1">
+                      8. {{ sectionLabel('decoration', 'Họa tiết & Trang trí') }}
+                    </div>
+                    <div class="text-body-2 font-weight-medium">
+                      {{ styleItem.dna.decoration?.summaryLabel || 'Chưa thiết lập' }}
                     </div>
                   </div>
                 </div>

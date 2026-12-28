@@ -111,6 +111,40 @@ class VisualStylePythonClient
     }
 
     /**
+     * CHỨC NĂNG: Tính Top-K cosine similarity nhanh bằng NumPy trên Python Engine (`/api/learning/similarity`).
+     *            Trả `null` khi Engine tạm không khả dụng để service gọi fallback sang PHP thuần.
+     * INPUT : list<float> $queryVector, list<array{id: string, vector: list<float>}> $candidates, int $topK, float $minScore.
+     * OUTPUT: ?list<array{id: string, score: float}>. SIDE EFFECT: gọi HTTP nội bộ sang Python Engine.
+     *
+     * @param  list<float>  $queryVector
+     * @param  list<array{id: string, vector: list<float>}>  $candidates
+     * @return list<array{id: string, score: float}>|null
+     */
+    public function searchSimilarity(
+        array $queryVector,
+        array $candidates,
+        int $topK = 10,
+        float $minScore = 0.0,
+    ): ?array {
+        if ($queryVector === [] || $candidates === []) {
+            return [];
+        }
+
+        try {
+            $res = $this->pythonEngine->postJson('/api/learning/similarity', [
+                'query_vector' => $queryVector,
+                'candidates'   => $candidates,
+                'top_k'        => max(1, min(100, $topK)),
+                'min_score'    => $minScore,
+            ], 15);
+
+            return is_array($res['matches'] ?? null) ? array_values($res['matches']) : [];
+        } catch (PythonEngineException|Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * @param  array{sha256?: ?string, phash?: ?string, dhash?: ?string}  $hashes
      * @param  list<array{id: int|string, sha256?: ?string, phash?: ?string, dhash?: ?string}>  $candidates
      * @return array{exact_duplicates: list<array<string, mixed>>, near_duplicates: list<array<string, mixed>>, elapsed_ms: float}

@@ -10,6 +10,7 @@ use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Modules\VisualStyle\Enums\VisualReferenceSource;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
+use Modules\VisualStyle\Http\Requests\UpdateVisualReferencePermissionsRequest;
 use Modules\VisualStyle\Http\Resources\VisualReferenceResource;
 use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
 use Modules\VisualStyle\Models\VisualReference;
@@ -138,6 +139,38 @@ class VisualReferenceController extends Controller
             'task_run_id'         => $taskRun->id,
             'status'              => $taskRun->status,
         ], 'Đã xếp hàng phân tích 8 DNA V2.');
+    }
+
+    /**
+     * CHỨC NĂNG: Cập nhật phạm vi sử dụng hoặc thu hồi quyền 1 ảnh tham chiếu và tự đồng bộ chỉ mục vector.
+     * INPUT : UpdateVisualReferencePermissionsRequest $request, VisualReference $reference.
+     * OUTPUT: JsonResponse. SIDE EFFECT: cập nhật DB & xóa/đồng bộ vector.
+     */
+    public function updatePermissions(
+        UpdateVisualReferencePermissionsRequest $request,
+        VisualReference $reference,
+    ): JsonResponse {
+        $updated = $this->referenceService->updatePermissions($reference, $request->validated());
+
+        return BaseResponse::success([
+            'reference' => (new VisualReferenceResource($updated->load(['mediaAsset', 'latestAnalysis'])))->resolve($request),
+        ], $updated->status === VisualReference::STATUS_REVOKED
+            ? 'Đã thu hồi quyền ảnh tham chiếu và gỡ khỏi chỉ mục tìm kiếm.'
+            : 'Đã cập nhật quyền sử dụng ảnh tham chiếu.');
+    }
+
+    /**
+     * CHỨC NĂNG: Thu hồi nhanh quyền sử dụng 1 ảnh tham chiếu (ngưng dùng cho tìm kiếm & sinh ảnh).
+     * INPUT : Request $request, VisualReference $reference. OUTPUT: JsonResponse. SIDE EFFECT: cập nhật DB & xóa vector.
+     */
+    public function revoke(Request $request, VisualReference $reference): JsonResponse
+    {
+        $reason = is_string($request->input('reason')) ? $request->input('reason') : null;
+        $updated = $this->referenceService->revokeReference($reference, $reason);
+
+        return BaseResponse::success([
+            'reference' => (new VisualReferenceResource($updated->load(['mediaAsset', 'latestAnalysis'])))->resolve($request),
+        ], 'Đã thu hồi quyền ảnh tham chiếu và gỡ khỏi chỉ mục tìm kiếm.');
     }
 
     private function dispatchAnalysis(VisualReference $reference, ?string $designType, ?int $userId)

@@ -17,12 +17,15 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { fieldErrors, firstErrorMessage } from '@/utils/api'
 import VisualStyleFormContent from '../components/VisualStyleFormContent.vue'
-import VisualStyleV2WorkspacePanel from '../components/v2/VisualStyleV2WorkspacePanel.vue'
+import VisualStyleDiffPublishPanel from '../components/v2/VisualStyleDiffPublishPanel.vue'
+import VisualStyleReferencesPanel from '../components/v2/VisualStyleReferencesPanel.vue'
+import VisualStyleVersionsPanel from '../components/v2/VisualStyleVersionsPanel.vue'
 import { useVisualStyleEditor } from '../composables/useVisualStyleEditor'
+import { visualStyleV2Api } from '../services/visualStyleV2Api'
 import { hasCoreDnaValues, hydrateDnaFromApi } from '../utils/visualDna'
 
 const route = useRoute()
@@ -41,12 +44,9 @@ const originalStatus = ref('draft')
 const versionNumber = ref(1)
 const shotsCount = ref(0)
 const aspectRatios = ref([])
-const editWorkspaceTab = ref('legacy')
-const v2DesignType = ref('product_photo')
-const v2FieldLocks = ref({})
-const v2HasDraft = ref(false)
-const v2InitialDna = ref({})
-const v2ReloadKey = ref(0)
+const editWorkspaceTab = shallowRef('profile')
+const v2HasDraft = shallowRef(false)
+const versionsRef = ref(null)
 
 let loadController = null
 
@@ -83,6 +83,8 @@ const {
   analysisMeta,
   referencePreviewUrl,
   dnaFields,
+  dnaFieldsV2,
+  designTypePresets,
   preserveSuggestions,
   forbiddenSuggestions,
   hasAnyCoreDna,
@@ -135,6 +137,8 @@ async function loadRecord(id) {
     form.name = record.name || ''
     form.slug = record.slug || ''
     form.description = record.description || ''
+    form.designType = record.design_type || 'print_label'
+    form.fieldLocks = record.field_locks_json && typeof record.field_locks_json === 'object' ? { ...record.field_locks_json } : {}
     form.referenceMediaId = record.reference_media_id ? Number(record.reference_media_id) : null
     form.categoryIds = Array.isArray(record.categories) ? record.categories.map(c => Number(c.id)) : []
     form.newCategories = []
@@ -142,7 +146,10 @@ async function loadRecord(id) {
     form.newTags = []
     form.negativePrompt = record.negative_prompt || ''
     form.isActive = record.status === 'active'
-    form.dna = hydrateDnaFromApi(record.dna_json)
+    const sourceDna = record.draft_dna_json && typeof record.draft_dna_json === 'object'
+      ? record.draft_dna_json
+      : record.dna_json
+    form.dna = hydrateDnaFromApi(sourceDna)
 
     referencePreviewUrl.value = record.reference_media?.conversions?.featured
       || record.reference_media?.url
@@ -151,13 +158,7 @@ async function loadRecord(id) {
 
     originalStatus.value = record.status || 'draft'
     versionNumber.value = Number(record.active_version_number || record.version || 1)
-    v2DesignType.value = record.design_type || 'product_photo'
-    v2FieldLocks.value = record.field_locks_json && typeof record.field_locks_json === 'object' ? record.field_locks_json : {}
     v2HasDraft.value = Boolean(record.draft_dna_json)
-    v2InitialDna.value = record.draft_dna_json && typeof record.draft_dna_json === 'object'
-      ? record.draft_dna_json
-      : (record.dna_json && typeof record.dna_json === 'object' ? record.dna_json : {})
-    v2ReloadKey.value += 1
 
     const shots = Array.isArray(record.shots) ? record.shots : []
 
@@ -250,6 +251,38 @@ async function handleUpdateStyle() {
   }
 }
 
+async function handleToggleLock(sectionKey) {
+  const next = {
+    ...(form.fieldLocks || {}),
+    [sectionKey]: !form.fieldLocks?.[sectionKey],
+  }
+  updateFormField('fieldLocks', next)
+  if (!styleId.value)
+    return
+
+  try {
+    await visualStyleV2Api.updateLocksAndPreset(styleId.value, { field_locks_json: next })
+    snackbar.info(next[sectionKey]
+      ? `Đã khóa nhóm "${sectionKey}" (chống ghi đè khi tổng hợp lại).`
+      : `Đã mở khóa nhóm "${sectionKey}".`)
+  } catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+function onAggregated(res) {
+  if (res?.draft_dna)
+    form.dna = hydrateDnaFromApi(res.draft_dna)
+  v2HasDraft.value = true
+}
+
+function onPublishedOrRolledBack() {
+  v2HasDraft.value = false
+  versionsRef.value?.loadVersions?.()
+  if (styleId.value)
+    loadRecord(styleId.value)
+}
+
 watch(styleId, (nextId, prevId) => {
   if (nextId && nextId !== prevId)
     loadRecord(nextId)
@@ -295,7 +328,7 @@ onBeforeUnmount(() => {
           </VChip>
         </div>
         <div class="text-body-1 text-medium-emphasis">
-          Tinh chỉnh thông tin, ảnh tham chiếu hoặc 5 phân vùng DNA thị giác của hồ sơ hiện hành
+          Tinh chỉnh hồ sơ, 8 nhóm DNA, đa ảnh tham chiếu, tổng hợp Diff &amp; lịch sử phiên bản
         </div>
       </div>
 
@@ -373,16 +406,22 @@ onBeforeUnmount(() => {
         class="mb-5"
       >
         <VTab
-          value="legacy"
-          prepend-icon="tabler-forms"
-        >
-          Hồ sơ &amp; 5 DNA gốc
-        </VTab>
-        <VTab
-          value="v2"
+          value="profile"
           prepend-icon="tabler-dna-2"
         >
-          Studio V2 (8 DNA · Đa ảnh · Rollback)
+          Hồ sơ &amp; 8 DNA
+        </VTab>
+        <VTab
+          value="references"
+          prepend-icon="tabler-photos"
+        >
+          Ảnh tham chiếu &amp; Crop
+        </VTab>
+        <VTab
+          value="diff"
+          prepend-icon="tabler-git-compare"
+        >
+          Tổng hợp Diff &amp; Duyệt
           <VChip
             v-if="v2HasDraft"
             size="x-small"
@@ -393,23 +432,16 @@ onBeforeUnmount(() => {
             Có nháp
           </VChip>
         </VTab>
+        <VTab
+          value="versions"
+          prepend-icon="tabler-history"
+        >
+          Lịch sử &amp; Rollback
+        </VTab>
       </VTabs>
 
-      <VisualStyleV2WorkspacePanel
-        v-if="editWorkspaceTab === 'v2' && styleId"
-        :key="v2ReloadKey"
-        :style-id="styleId"
-        :initial-dna="v2InitialDna"
-        :initial-design-type="v2DesignType"
-        :initial-field-locks="v2FieldLocks"
-        :has-draft="v2HasDraft"
-        :dna-fields-v2="store.options?.dna_fields_v2 || {}"
-        :design-type-presets="store.options?.design_type_presets || {}"
-        @style-reloaded="loadRecord(styleId)"
-      />
-
       <VisualStyleFormContent
-        v-else
+        v-if="editWorkspaceTab === 'profile'"
         ref="formContentRef"
         mode="edit"
         :form="form"
@@ -426,6 +458,8 @@ onBeforeUnmount(() => {
         :analysis-meta="analysisMeta"
         :has-new-analysis="hasNewAnalysis"
         :dna-fields="dnaFields"
+        :dna-fields-v2="dnaFieldsV2"
+        :design-type-presets="designTypePresets"
         :preserve-suggestions="preserveSuggestions"
         :forbidden-suggestions="forbiddenSuggestions"
         :preview-card-item="previewCardItem"
@@ -441,6 +475,28 @@ onBeforeUnmount(() => {
         @toggle-suggested-taxonomy="toggleSuggestedTaxonomy"
         @reference-selected="onReferenceMediaSelected"
         @start-analyze="startVisionAnalyze"
+        @toggle-lock="handleToggleLock"
+      />
+
+      <VisualStyleReferencesPanel
+        v-else-if="editWorkspaceTab === 'references' && styleId"
+        :style-id="styleId"
+        :design-type="form.designType"
+      />
+
+      <VisualStyleDiffPublishPanel
+        v-else-if="editWorkspaceTab === 'diff' && styleId"
+        :style-id="styleId"
+        :has-draft="v2HasDraft"
+        @aggregated="onAggregated"
+        @published="onPublishedOrRolledBack"
+      />
+
+      <VisualStyleVersionsPanel
+        v-else-if="editWorkspaceTab === 'versions' && styleId"
+        ref="versionsRef"
+        :style-id="styleId"
+        @rolled-back="onPublishedOrRolledBack"
       />
     </template>
   </div>

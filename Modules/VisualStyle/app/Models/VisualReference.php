@@ -94,4 +94,10 @@ class VisualReference extends Model
             ->where('is_stale', false)
             ->latestOfMany('id');
     }
+
+    /** Các bản ghi chỉ mục vector ngữ nghĩa của ảnh tham chiếu này (Task 2.1). */
+    public function embeddings(): HasMany
+    {
+        return $this->hasMany(VisualStyleEmbedding::class, 'visual_reference_id');
+    }
 }

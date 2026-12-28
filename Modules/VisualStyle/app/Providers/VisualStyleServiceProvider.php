@@ -4,13 +4,31 @@ namespace Modules\VisualStyle\Providers;
 
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\PythonEngineClientContract;
+use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\VisualStyle\Console\Commands\BackfillVisualStyleV2Command;
+use Modules\VisualStyle\Console\Commands\RunVisualStyleBenchmarkCommand;
 use Modules\VisualStyle\Register\RegisterAiStudio;
 use Modules\VisualStyle\Register\RegisterCore;
 use Modules\VisualStyle\Register\RegisterMedia;
 use Modules\VisualStyle\Register\RegisterTaskCenter;
+use Modules\VisualStyle\Services\Benchmark\VisualStyleBenchmarkService;
+use Modules\VisualStyle\Services\Benchmark\VisualStyleConstraintAuditor;
+use Modules\VisualStyle\Services\Benchmark\VisualStylePilotDatasetService;
+use Modules\VisualStyle\Services\Dna\VisualStyleLabResultMapper;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingTextBuilder;
+use Modules\VisualStyle\Services\Feedback\VisualMatchFeedbackService;
+use Modules\VisualStyle\Services\Governance\VisualStyleAutoSelectPolicyService;
+use Modules\VisualStyle\Services\Governance\VisualStyleVariantProposalService;
+use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
+use Modules\VisualStyle\Services\Matching\VisualStyleMatchScorer;
+use Modules\VisualStyle\Services\Matching\VisualStyleMatchService;
+use Modules\VisualStyle\Services\Mixing\VisualStyleMixGuard;
+use Modules\VisualStyle\Services\Mixing\VisualStyleMixLayerMerger;
+use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStyleAggregationService;
+use Modules\VisualStyle\Services\VisualStyleCrudService;
 use Modules\VisualStyle\Services\VisualStyleLabService;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
 use Modules\VisualStyle\Services\VisualStyleSnapshotService;
@@ -61,6 +79,7 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
     /** @var list<class-string> */
     protected array $commands = [
         BackfillVisualStyleV2Command::class,
+        RunVisualStyleBenchmarkCommand::class,
     ];
 
     /**
@@ -88,14 +107,95 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         parent::register();
 
         $this->app->singleton(VisualStyleSnapshotService::class);
+        $this->app->singleton(VisualStyleLabResultMapper::class);
         $this->app->singleton(VisualStyleLabService::class);
         $this->app->singleton(
             VisualStylePythonClient::class,
             fn ($app) => new VisualStylePythonClient($app->make(PythonEngineClientContract::class)),
         );
-        $this->app->singleton(VisualReferenceService::class);
+        $this->app->singleton(VisualStyleEmbeddingTextBuilder::class);
+        $this->app->singleton(
+            VisualStyleEmbeddingService::class,
+            fn ($app) => new VisualStyleEmbeddingService(
+                textBuilder: $app->make(VisualStyleEmbeddingTextBuilder::class),
+                embeddingGateway: $app->bound(CoreAiEmbeddingContract::class) ? $app->make(CoreAiEmbeddingContract::class) : null,
+                pythonClient: $app->make(VisualStylePythonClient::class),
+            ),
+        );
+        $this->app->singleton(
+            VisualReferenceService::class,
+            fn ($app) => new VisualReferenceService(
+                pythonClient: $app->make(VisualStylePythonClient::class),
+                embeddingService: $app->make(VisualStyleEmbeddingService::class),
+            ),
+        );
+        $this->app->singleton(
+            VisualStyleCrudService::class,
+            fn ($app) => new VisualStyleCrudService(
+                embeddingService: $app->make(VisualStyleEmbeddingService::class),
+            ),
+        );
         $this->app->singleton(VisualStyleAggregationService::class);
-        $this->app->singleton(VisualStyleVersionService::class);
+        $this->app->singleton(
+            VisualStyleVersionService::class,
+            fn ($app) => new VisualStyleVersionService(
+                embeddingService: $app->make(VisualStyleEmbeddingService::class),
+            ),
+        );
+        $this->app->singleton(VisualBriefSignalParser::class);
+        $this->app->singleton(
+            VisualStyleMatchScorer::class,
+            fn ($app) => new VisualStyleMatchScorer(
+                parser: $app->make(VisualBriefSignalParser::class),
+                embeddingService: $app->make(VisualStyleEmbeddingService::class),
+                textBuilder: $app->make(VisualStyleEmbeddingTextBuilder::class),
+            ),
+        );
+        $this->app->singleton(
+            VisualStyleMatchService::class,
+            fn ($app) => new VisualStyleMatchService(
+                parser: $app->make(VisualBriefSignalParser::class),
+                scorer: $app->make(VisualStyleMatchScorer::class),
+            ),
+        );
+        $this->app->singleton(VisualStyleMixGuard::class);
+        $this->app->singleton(
+            VisualStyleMixLayerMerger::class,
+            fn ($app) => new VisualStyleMixLayerMerger(
+                guard: $app->make(VisualStyleMixGuard::class),
+            ),
+        );
+        $this->app->singleton(
+            VisualStyleMixResolverService::class,
+            fn ($app) => new VisualStyleMixResolverService(
+                parser: $app->make(VisualBriefSignalParser::class),
+                guard: $app->make(VisualStyleMixGuard::class),
+                merger: $app->make(VisualStyleMixLayerMerger::class),
+            ),
+        );
+        $this->app->singleton(
+            VisualStylePilotDatasetService::class,
+            fn ($app) => new VisualStylePilotDatasetService(
+                parser: $app->make(VisualBriefSignalParser::class),
+                embeddingService: $app->make(VisualStyleEmbeddingService::class),
+            ),
+        );
+        $this->app->singleton(VisualStyleConstraintAuditor::class);
+        $this->app->singleton(VisualMatchFeedbackService::class);
+        $this->app->singleton(VisualStyleAutoSelectPolicyService::class);
+        $this->app->singleton(VisualStyleVariantProposalService::class);
+        $this->app->singleton(
+            VisualStyleBenchmarkService::class,
+            fn ($app) => new VisualStyleBenchmarkService(
+                datasetService: $app->make(VisualStylePilotDatasetService::class),
+                parser: $app->make(VisualBriefSignalParser::class),
+                matchService: $app->make(VisualStyleMatchService::class),
+                mixService: $app->make(VisualStyleMixResolverService::class),
+                embeddingService: $app->make(VisualStyleEmbeddingService::class),
+                textBuilder: $app->make(VisualStyleEmbeddingTextBuilder::class),
+                auditor: $app->make(VisualStyleConstraintAuditor::class),
+            ),
+        );
     }
 
     /**

@@ -542,7 +542,9 @@ declare global {
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
   const useVisualStyleEditor: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']
+  const useVisualStyleGovernance: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleGovernance.js')['useVisualStyleGovernance']
   const useVisualStyleLab: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']
+  const useVisualStylePlayground: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStylePlayground.js')['useVisualStylePlayground']
   const useVisualStyleStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualStyle.js')['useVisualStyleStore']
   const useWakeLock: typeof import('@vueuse/core')['useWakeLock']
   const useWebNotification: typeof import('@vueuse/core')['useWebNotification']
@@ -1122,7 +1124,9 @@ declare module 'vue' {
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
     readonly useVisualStyleEditor: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']>
+    readonly useVisualStyleGovernance: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleGovernance.js')['useVisualStyleGovernance']>
     readonly useVisualStyleLab: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']>
+    readonly useVisualStylePlayground: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStylePlayground.js')['useVisualStylePlayground']>
     readonly useVisualStyleStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualStyle.js')['useVisualStyleStore']>
     readonly useWakeLock: UnwrapRef<typeof import('@vueuse/core')['useWakeLock']>
     readonly useWebNotification: UnwrapRef<typeof import('@vueuse/core')['useWebNotification']>

@@ -27,7 +27,7 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
@@ -35,6 +35,8 @@ import VisualDnaCard from '../components/VisualDnaCard.vue'
 import VisualStyleFilterToolbar from '../components/VisualStyleFilterToolbar.vue'
 import VisualStyleDeleteDialog from '../components/dialogs/VisualStyleDeleteDialog.vue'
 import VisualStyleDetailDialog from '../components/dialogs/VisualStyleDetailDialog.vue'
+import VisualStyleGovernancePanel from '../components/v2/VisualStyleGovernancePanel.vue'
+import VisualStylePlaygroundPanel from '../components/v2/VisualStylePlaygroundPanel.vue'
 import {
   VISUAL_STYLE_ASPECT_RATIO_LABELS,
   VISUAL_STYLE_SORT_OPTIONS,
@@ -46,6 +48,7 @@ import { buildDuplicateStylePayload, mapStyleToCard } from '../utils/visualStyle
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useVisualStyleStore()
+const workspaceTab = shallowRef('library')
 
 const selectedStatus = ref('all')
 const searchQuery = ref('')
@@ -69,7 +72,7 @@ const deleting = ref(false)
 let listController = null
 let searchDebounceTimer = null
 
-const dnaFields = computed(() => store.options?.dna_fields || {})
+const dnaFields = computed(() => store.options?.dna_fields_v2 || store.options?.dna_fields || {})
 
 const rawAspectRatios = computed(() => {
   const fromMedia = store.options?.image_aspect_ratios
@@ -386,7 +389,7 @@ onBeforeUnmount(() => {
           Visual Styles
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Quản lý hồ sơ DNA phong cách thị giác 5 phân vùng phục vụ phân tích ảnh và điều phối sinh ảnh qua AI Agent
+          Quản lý hồ sơ 8 nhóm DNA phong cách thị giác (2D in ấn &amp; nhiếp ảnh) phục vụ tìm kiếm, phối trộn và sinh ảnh qua AI Agent
         </div>
       </div>
 
@@ -410,6 +413,42 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Chuyển giữa Thư viện Visual Styles và Playground (0 tốn tiền tạo ảnh) -->
+    <VTabs
+      v-model="workspaceTab"
+      class="mb-6"
+    >
+      <VTab
+        value="library"
+        prepend-icon="tabler-photo-spark"
+      >
+        Thư viện Visual Styles
+      </VTab>
+      <VTab
+        value="playground"
+        prepend-icon="tabler-flask-2"
+      >
+        Playground Tìm &amp; Phối Style (0đ)
+      </VTab>
+      <VTab
+        value="governance"
+        prepend-icon="tabler-adjustments-check"
+      >
+        Vận hành &amp; Tự chọn
+      </VTab>
+    </VTabs>
+
+    <VisualStylePlaygroundPanel
+      v-if="workspaceTab === 'playground'"
+      :design-type-presets="store.options?.design_type_presets || {}"
+    />
+
+    <VisualStyleGovernancePanel
+      v-else-if="workspaceTab === 'governance'"
+      @open-style="id => handleEditStyle({ id })"
+    />
+
+    <template v-else>
     <!-- 4 KPI Cards -->
     <VRow class="mb-6">
       <VCol
@@ -593,6 +632,7 @@ onBeforeUnmount(() => {
       @confirm="confirmDelete"
       @after-leave="resetDeleteAfterLeave"
     />
+    </template>
   </div>
 </template>
 

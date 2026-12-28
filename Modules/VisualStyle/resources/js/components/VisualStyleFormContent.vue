@@ -7,7 +7,7 @@
   Gồm:
   - Thông báo lỗi validation đầu form.
   - Cột trái (8/12): Card 1 Thông tin hồ sơ (Tên, SlugField, Taxonomy + AI chips,
-  Mô tả), Card 2 Ảnh tham chiếu & Giải mã DNA Vision AI, Card 3 `VisualStyleDnaTabsCard`.
+  Mô tả), Card 2 Ảnh tham chiếu & Giải mã DNA Vision AI, Card 3 `VisualStyleDna8EditorCard`.
   - Cột phải (4/12): `VisualDnaCard` xem trước trực tiếp + Card Tóm tắt DNA & Xuất bản.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
@@ -31,7 +31,7 @@ import MediaSlotField from '@modules/Media/resources/js/components/MediaSlotFiel
 import TaxonomyField from '@modules/Taxonomy/resources/js/components/TaxonomyField.vue'
 import { confidenceToPercent } from '../utils/visualDna'
 import VisualDnaCard from './VisualDnaCard.vue'
-import VisualStyleDnaTabsCard from './VisualStyleDnaTabsCard.vue'
+import VisualStyleDna8EditorCard from './v2/VisualStyleDna8EditorCard.vue'
 
 defineProps({
   mode: {
@@ -94,6 +94,14 @@ defineProps({
     type: Object,
     default: () => ({}),
   },
+  dnaFieldsV2: {
+    type: Object,
+    default: () => ({}),
+  },
+  designTypePresets: {
+    type: Object,
+    default: () => ({}),
+  },
   preserveSuggestions: {
     type: Array,
     default: () => [],
@@ -130,6 +138,7 @@ const emit = defineEmits([
   'toggleSuggestedTaxonomy',
   'referenceSelected',
   'startAnalyze',
+  'toggleLock',
 ])
 
 const innerFormRef = ref(null)
@@ -346,8 +355,8 @@ defineExpose({
               </VCardTitle>
               <VCardSubtitle class="text-body-2">
                 {{ mode === 'edit'
-                  ? 'Giữ nguyên ảnh cũ hoặc chọn ảnh mới để Vision AI phân tích lại 5 nhóm DNA'
-                  : 'Chọn ảnh từ Thư viện Media hoặc tải lên từ máy để Vision AI giải mã 5 nhóm DNA' }}
+                  ? 'Giữ nguyên ảnh cũ hoặc chọn ảnh mới để Vision AI phân tích lại 8 nhóm DNA'
+                  : 'Chọn ảnh từ Thư viện Media hoặc tải lên từ máy để Vision AI giải mã 8 nhóm DNA' }}
               </VCardSubtitle>
             </VCardItem>
 
@@ -374,10 +383,10 @@ defineExpose({
                 >
                   <div class="text-body-2 text-medium-emphasis mb-4">
                     <template v-if="mode === 'edit'">
-                      Khi giải mã lại, kết quả sẽ nạp vào 5 phân vùng bên dưới để bạn rà soát — thay đổi chỉ được lưu khi bấm <strong>Cập nhật hồ sơ</strong>.
+                      Khi giải mã lại, kết quả sẽ nạp vào 8 nhóm DNA bên dưới để bạn rà soát — thay đổi chỉ được lưu khi bấm <strong>Cập nhật hồ sơ</strong>.
                     </template>
                     <template v-else>
-                      Chọn hoặc tải ảnh lên ở khung bên trái rồi bấm nút bên dưới để Vision AI tự động mổ xẻ 5 phân vùng DNA — hoặc bỏ qua và thiết lập thủ công ngay ở mục bên dưới.
+                      Chọn hoặc tải ảnh lên ở khung bên trái rồi bấm nút bên dưới để Vision AI tự động mổ xẻ DNA — hoặc bỏ qua và thiết lập thủ công ngay ở 8 nhóm DNA bên dưới.
                     </template>
                   </div>
 
@@ -415,7 +424,7 @@ defineExpose({
                             Kết quả sẽ tự động cập nhật vào form bên dưới. Bấm <strong>Cập nhật hồ sơ</strong> để lưu thay đổi.
                           </template>
                           <template v-else>
-                            Kết quả sẽ tự động đổ vào 5 phân vùng DNA bên dưới. Hồ sơ chỉ được lưu khi bạn bấm <strong>Lưu hồ sơ</strong>.
+                            Kết quả sẽ tự động đổ vào 8 nhóm DNA bên dưới. Hồ sơ chỉ được lưu khi bạn bấm <strong>Lưu hồ sơ</strong>.
                           </template>
                         </div>
                       </div>
@@ -436,7 +445,7 @@ defineExpose({
                     <div class="text-caption">
                       Độ tin cậy: <strong>{{ confidenceToPercent(form.dna.confidence) }}%</strong>
                       <span v-if="analysisMeta?.model"> • Model: {{ analysisMeta.model }}</span>
-                      <span v-if="mode === 'create'"> — hãy rà soát 5 phân vùng bên dưới rồi bấm <strong>Lưu hồ sơ</strong> để lưu vào hệ thống.</span>
+                      <span v-if="mode === 'create'"> — hãy rà soát 8 nhóm DNA bên dưới rồi bấm <strong>Lưu hồ sơ</strong> để lưu vào hệ thống.</span>
                     </div>
                   </VAlert>
 
@@ -453,13 +462,18 @@ defineExpose({
             </VCardText>
           </VCard>
 
-          <!-- Card 3: 5 Phân vùng DNA thị giác + Quy tắc chủ thể -->
-          <VisualStyleDnaTabsCard
-            :model-value="form.dna"
-            :dna-fields="dnaFields"
+          <!-- Card 3: 8 Nhóm DNA & Preset Loại thiết kế + Quy tắc chủ thể -->
+          <VisualStyleDna8EditorCard
+            :dna="form.dna"
+            :design-type="form.designType"
+            :field-locks="form.fieldLocks"
+            :dna-fields-v2="Object.keys(dnaFieldsV2 || {}).length ? dnaFieldsV2 : dnaFields"
+            :design-type-presets="designTypePresets"
             :preserve-suggestions="preserveSuggestions"
             :forbidden-suggestions="forbiddenSuggestions"
-            @update:model-value="emit('updateForm', 'dna', $event)"
+            @update:dna="emit('updateForm', 'dna', $event)"
+            @update:design-type="emit('updateForm', 'designType', $event)"
+            @toggle-lock="sec => emit('toggleLock', sec)"
           />
         </VCol>
 
@@ -487,7 +501,7 @@ defineExpose({
             <VCardText>
               <div class="border rounded pa-3 mb-4">
                 <div class="text-caption text-medium-emphasis mb-1">
-                  Xem trước tóm tắt DNA 5 phân vùng:
+                  Xem trước tóm tắt 8 nhóm DNA:
                 </div>
                 <div class="text-body-2">
                   {{ compiledPromptPreview }}
@@ -514,7 +528,7 @@ defineExpose({
                 v-if="form.isActive && !hasAnyCoreDna"
                 class="text-caption text-warning mb-4"
               >
-                Cần giải mã ảnh hoặc điền ít nhất một thông số trong 5 phân vùng DNA để kích hoạt. Tắt công tắc này nếu bạn muốn lưu dạng nháp.
+                Cần giải mã ảnh hoặc điền ít nhất một thông số trong 8 nhóm DNA để kích hoạt. Tắt công tắc này nếu bạn muốn lưu dạng nháp.
               </div>
               <div
                 v-else-if="mode === 'edit' && originalStatus === 'archived' && !form.isActive"

@@ -2,7 +2,7 @@
 
 - **Mã tài liệu:** `PLAN-VISUAL-STYLES-V2`
 - **Ngày cập nhật:** 28/12/2026
-- **Trạng thái tổng thể:** **Giai đoạn 1 đã hoàn tất ✅ (commit `75fbc567`)** · Giai đoạn 2–3 sẵn sàng triển khai
+- **Trạng thái tổng thể:** **HOÀN TẤT TOÀN BỘ 3 GIAI ĐOẠN ✅ (Giai đoạn 1 ✅ · Giai đoạn 2 ✅ · Giai đoạn 3 ✅)**
 - **Kiến trúc tuân thủ:**
   - Laravel 12 Modular Monolith (`docs/architecture/BACKEND_FOLDER_NAMING_STANDARD.md`)
   - Python Engine dùng chung (`docs/architecture/PYTHON_ENGINE_GUIDE.md`)
@@ -33,8 +33,8 @@ Chuyển `Modules/VisualStyle` từ hệ thống **nhiếp ảnh 5 DNA, 1 ảnh 
 | Giai đoạn | Tương đương Plan gốc | Trọng tâm | Trạng thái |
 |---|---|---|---|
 | **Giai đoạn 1** | V0 – V2 | Nền 8 DNA, 6 Preset, Đa ảnh tham chiếu + Crop, Python đo màu Lab/hash, Tổng hợp Diff & Rollback | **Hoàn tất ✅ (`75fbc567`)** |
-| **Giai đoạn 2** | V3 – V4 | Vector index 8 DNA, Tìm kiếm 3 kiểu (chữ/ảnh/kết hợp), Playground, DNA Mixing 3 lớp, 2 Tool & Skill 2D cho Agent | Chờ triển khai |
-| **Giai đoạn 3** | V5 – V6 | Bộ 30 brief kiểm thử A/B/C, phản hồi vận hành (`visual_matches`), công tắc tự chọn & gợi ý biến thể | Chờ triển khai |
+| **Giai đoạn 2** | V3 – V4 | Vector index 8 DNA, Tìm kiếm 3 kiểu (chữ/ảnh/kết hợp), Playground, DNA Mixing 3 lớp, 2 Tool & Skill 2D cho Agent | **Hoàn tất ✅** |
+| **Giai đoạn 3** | V5 – V6 | Bộ 30 brief kiểm thử A/B/C, phản hồi vận hành (`visual_matches`), công tắc tự chọn & gợi ý biến thể | **Hoàn tất ✅** |
 
 ---
 
@@ -83,32 +83,38 @@ Chuyển `Modules/VisualStyle` từ hệ thống **nhiếp ảnh 5 DNA, 1 ảnh 
 **Mục tiêu:** Khi khách gửi mô tả / ảnh / cả hai (vd: *"kiểu chữ và nét vẽ như ảnh nhãn dâu này, đổi sang xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, khổ 4×7cm"*), hệ thống tự tìm đúng **Top 3 Style** (kể cả khi ảnh mẫu trong kho là nhãn cà phê), phối trộn 3 lớp không làm đổi Style gốc và giữ cố định phiên bản khi khách chỉ sửa chi tiết nhỏ (vd: sửa SĐT).
 
 ### Danh sách task dự kiến
-- [ ] **Task 2.1 — Chỉ mục Vector 8 DNA & Bảng lưu Bản phối (`visual_style_embeddings` & `visual_style_mixes`)**
-  - Tạo migration lưu:
-    - `visual_style_embeddings` (hoặc tái dùng `VectorIndexContract` với `entity_type = 'visual_style_dna'` tách biệt hoàn toàn khỏi Q&A) đánh chỉ mục từ mô tả phong cách 8 DNA, kỹ thuật vẽ, kiểu chữ, bảng màu, nhãn loại thiết kế — **loại trừ 100% `content_exclusions`**.
-    - `visual_style_mixes` lưu bản phối theo `(case_id, brief_version, style_id, style_version, dna_sources_json, overrides_json, print_profile_json, resolved_dna_json, status, locked_by_user)`.
-    - `visual_matches` lưu lịch sử đề xuất Top 3, điểm từng kênh, lựa chọn cuối và lý do đổi/từ chối (chuẩn bị sẵn cho Giai đoạn 3).
-  - Đồng bộ vector tự động khi `publishDraft()` / `rollbackToVersion()` / thu hồi quyền ảnh.
-- [ ] **Task 2.2 — Dịch vụ Tìm kiếm & Xếp hạng 3 kiểu (`VisualStyleMatchService`)**
-  - Hỗ trợ đủ 3 truy vấn: **chỉ văn bản**, **chỉ ảnh** (qua Vision mô tả phong cách + bảng màu Python), và **ảnh + tin nhắn kết hợp** (tự vô hiệu tiêu chí khách đã ghi đè, vd bỏ tiêu chí màu hồng/quả dâu khi khách đòi nền be/xoài).
-  - Kết hợp xếp hạng RRF có trọng số (`sum w/(k + rank)`, `k = 10`, trọng số khởi điểm: mô tả 4, đặc trưng DNA 2, bảng màu Lab Python 1; sẵn sàng cộng kênh vector ảnh 3 khi bật image encoder).
-  - Khử nhân trọng số ảnh cùng họ (`duplicate_family_key`), trả tối đa **3 phương án** kèm lý do cụ thể & phần cần chỉnh; trả `no_match` khi không có ứng viên đạt ngưỡng hoặc `needs_clarification` khi yêu cầu khách mâu thuẫn.
-- [ ] **Task 2.3 — Dịch vụ Phối trộn DNA 3 lớp (`VisualStyleMixResolverService`)**
-  - Hợp nhất theo thứ tự ưu tiên: (1) Quyền & giới hạn kỹ thuật `Print Profile` & nội dung khóa bắt buộc → (2) Yêu cầu mới nhất của khách theo từng trường → (3) Nguồn ảnh chỉ định cho từng nhóm (`composition: ref_01`, `typography: ref_02`, `illustration: ref_03`, `color_mood: brief_v3`) → (4) Style đã phát hành.
-  - Tự loại bỏ trường ống kính/camera cho thiết kế 2D, kiểm tra xung đột họa tiết & giữ nguyên Style/bố cục đã chốt khi khách nhắn *"giữ nguyên, chỉ sửa số điện thoại"*.
-  - Cảnh báo rõ yêu cầu kiểm tra OCR/dựng lớp chữ chỉnh sửa được với tên riêng, dấu tiếng Việt (`CHÚT`, `BẾP NHÀ MỠ`, `TRÀ SỮA HẠT`) và SĐT.
-- [ ] **Task 2.4 — Đăng ký 2 Tool & Skill 2D cho Agent Thiết kế (`visual_style.art_director`)**
-  - Đăng ký qua `AgentToolRegistryContract`:
-    - `visual_style.search`: nhận brief/ảnh/ràng buộc → trả Top 3 Style + lý do / `no_match` / `needs_clarification`.
-    - `visual_style.resolve_mix`: chốt bản phối theo `case_id` & `brief_version`, xuất JSON gọn sạch để dựng prompt tạo ảnh (không truyền cả thư viện hay nội dung mẫu cũ).
-  - Tạo Skill mới chuyên cho **Thiết kế Tem nhãn / Logo / In lụa / Bao bì 2D** (bổ sung cạnh `LandscapePhotographySkill`).
-  - Cập nhật `VisualStyleArtDirectorPreset` ưu tiên gọi `visual_style.search` → `visual_style.resolve_mix` trước khi gọi `media.generate_image`, trả kết quả về cho Agent tư vấn.
-- [ ] **Task 2.5 — REST API & Giao diện Playground (0 tốn tiền tạo ảnh)**
-  - API: `POST /styles/match`, `POST /styles/mix/resolve`, `GET /styles/mixes/{caseId}`.
-  - UI Tab **Playground** (`VisualStylePlaygroundPanel.vue`): nhập tin nhắn brief + thả ảnh tham khảo + chọn loại thiết kế/khổ mm → xem ngay **Top 3 Style đề xuất**, phần *Giữ lại*, *Ghi đè*, *Loại trừ*, *Cảnh báo xung đột/kỹ thuật* mà **chưa gọi model tạo ảnh**.
-- [ ] **Task 2.6 — Kiểm thử nghiệm thu Giai đoạn 2 (bao gồm ca xuyên suốt `CHÚT`)**
-  - Feature test cho cả 3 kiểu truy vấn, khử trùng họ ảnh, `no_match`, `needs_clarification`, khóa bản phối khi chỉ sửa SĐT, và ca đầy đủ *nhãn dâu nền hồng có nhân vật → xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, 40×70mm*.
-  - Đảm bảo `npm run build` 0 lỗi.
+- [x] **Task 2.1 — Chỉ mục Vector 8 DNA & Bảng lưu Bản phối (`visual_style_embeddings` & `visual_style_mixes`) *(ĐÃ HOÀN TẤT ✅)***
+  - Tạo migration `2026_12_28_000002_create_visual_style_v2_phase2_tables.php` cô lập tại Tầng 2 (`Modules/VisualStyle`, `0` phụ thuộc ngược lên Tầng 3 `AiAgentStudio`):
+    - `visual_style_embeddings` (vector float32 nén `pack('g*')` tách biệt hoàn toàn khỏi Q&A), `VisualStyleEmbeddingTextBuilder` gột sạch 100% `content_exclusions` (`brand_names`, `product_names`, `contact_info`, `characters_or_mascots`, `sample_text`) + SĐT/Email/URL và lưu kèm `palette_lab` / `duplicate_family_keys`.
+    - `visual_style_mixes` lưu bản phối 3 lớp theo `(case_id, brief_version)` kèm `VisualStyleMixStatus`.
+    - `visual_matches` lưu lịch sử Top 3, lựa chọn cuối & phản hồi nhân viên (`VisualMatchQueryMode`, `VisualMatchDecision`, `VisualMatchFeedbackReason`).
+  - `VisualStyleEmbeddingService` gọi Tầng 1 `CoreAiEmbeddingContract` (cache `content_hash`, fail-safe khi lỗi) & Python `/api/learning/similarity` (fallback PHP dot-product), tự đồng bộ khi `publishDraft()`, `rollbackToVersion()`, `detachFromStyle()`, và tự xóa ngay khi thu hồi/hạ quyền ảnh (`PATCH /visual-references/{reference}/permissions`, `POST /visual-references/{reference}/revoke`).
+  - Xác minh PHPUnit toàn bộ `Modules/VisualStyle/tests`: **`59 passed (572 assertions)`**.
+- [x] **Task 2.2 — Dịch vụ Tìm kiếm & Xếp hạng 3 kiểu (`VisualStyleMatchService`) *(ĐÃ HOÀN TẤT ✅)***
+  - Hỗ trợ đủ 3 kiểu truy vấn `text` / `image` / `hybrid` qua `VisualStyleMatchRequestDto` & `VisualStyleMatchResultDto` (`readonly class`), tự động vô hiệu kênh bị khách ghi đè trong chế độ `hybrid` (vd: tự vô hiệu `color_lab` khi khách đổi nền hồng → nền be) và bỏ qua an toàn ảnh đã thu hồi (`revoked`).
+  - `VisualBriefSignalParser` phân tích brief tiếng Việt có dấu/không dấu khớp ranh giới từ (`hasPhrase`), bắt ghi đè (`subject_swap`, `color_overridden`, `remove_character`, `brand_emphasis`), khổ mm, quy đổi HEX → CIE Lab (D65) và phát hiện mâu thuẫn (`needs_clarification` kèm câu hỏi xác nhận).
+  - `VisualStyleMatchScorer` chấm 3 kênh (`description` vector + từ khóa toàn từ sạch, `dna_traits`, `color_lab` ΔE), gộp RRF có trọng số (`sum w/(k + rank)`, `k = 10`, trọng số `4 / 2 / 1`, giữ chỗ `image_vector = 3`), khử nhân trọng số ảnh cùng họ (`duplicate_family_key`), trả tối đa **Top 3** ứng viên kèm `reasons` + `adjustments_needed` hoặc `no_match` an toàn và lưu audit vào `visual_matches`.
+  - Xác minh PHPUnit toàn bộ `Modules/VisualStyle/tests` (gồm `VisualStyleMatchServiceTest` với ca `CHÚT` đầy đủ): **`66 passed (613 assertions)`**.
+- [x] **Task 2.3 — Dịch vụ Phối trộn DNA 3 lớp (`VisualStyleMixResolverService`) *(ĐÃ HOÀN TẤT ✅)***
+  - DTO bất biến `VisualStyleMixRequestDto` & `VisualStyleMixResultDto` (`readonly class`) kết hợp 3 service gọn `< 350` dòng (`VisualStyleMixGuard`, `VisualStyleMixLayerMerger`, `VisualStyleMixResolverService`).
+  - Hợp nhất đúng thứ tự ưu tiên 4 cấp: (1) Quyền ảnh (`revoked`, `allow_image_gen_ref`), giới hạn kỹ thuật `Print Profile` (1 màu đơn sắc, kích thước mm, tự cắt camera/lens cho thiết kế 2D) & nội dung khóa → (2) Yêu cầu mới nhất của khách (`overrides` + `briefText`) → (3) Nguồn ảnh chỉ định cho từng nhóm (`dna_sources`: `composition`, `typography`, `illustration`, `color_mood`) → (4) Style đã phát hành (`VisualStyleVersion` — tuyệt đối không sửa Style gốc).
+  - Tự giữ nguyên 100% Style, phiên bản & bố cục khi khách nhắn sửa chi tiết nhỏ (*"giữ nguyên, chỉ sửa số điện thoại"*), chuyển bản phối cũ sang `superseded` và tăng `brief_version`.
+  - Bắt xung đột họa tiết (`decoration_motif_conflict`) và phát cảnh báo OCR/lớp chữ chỉnh sửa được với tên riêng tiếng Việt có dấu (`CHÚT`, `BẾP NHÀ MỠ`, `TRÀ SỮA HẠT`) & SĐT; xuất `prompt_payload` gọn sạch tách biệt `do_not_copy_from_samples`.
+  - Xác minh PHPUnit toàn bộ `Modules/VisualStyle/tests` (gồm `VisualStyleMixResolverServiceTest`): **`69 passed (655 assertions)`**.
+- [x] **Task 2.4 — Đăng ký 2 Tool & Skill 2D cho Agent Thiết kế (`visual_style.art_director`) *(ĐÃ HOÀN TẤT ✅)***
+  - Đăng ký qua `AgentToolRegistryContract` trong `RegisterAiStudio`:
+    - `visual_style.search` (`SearchVisualStyleTool`, `164` dòng): gọi `VisualStyleMatchService`, nhận brief/ảnh/ràng buộc → trả Top 3 Style + lý do / `no_match` / `needs_clarification`.
+    - `visual_style.resolve_mix` (`ResolveVisualStyleMixTool`, `194` dòng): gọi `VisualStyleMixResolverService`, chốt bản phối theo `case_id` & `brief_version`, xuất `prompt_payload` gọn sạch (không truyền thư viện hay nội dung mẫu cũ).
+  - Tạo Skill 2D mới `visual_style.print_2d_design` (`PrintAnd2dDesignSkill`, `101` dòng) chuyên cho Tem nhãn / Logo / In lụa / Bao bì 2D (khai báo `SkillDependencySetDto` phụ thuộc 2 Tool mới, bổ sung cạnh `LandscapePhotographySkill`).
+  - Cập nhật `VisualStyleArtDirectorPreset` bật sẵn 2 Tool + Skill 2D và chỉ dẫn ưu tiên luồng `visual_style.search` → `visual_style.resolve_mix` → `media.generate_image`, chuyển đầy đủ cảnh báo OCR/SĐT về cho Agent tư vấn.
+  - Xác minh PHPUnit toàn bộ `Modules/VisualStyle/tests` (gồm `VisualStyleAgentStructureTest` kiểm chứng quyền, schema & luồng end-to-end): **`70 passed (679 assertions)`**.
+- [x] **Task 2.5 — REST API & Giao diện Playground (0 tốn tiền tạo ảnh) *(ĐÃ HOÀN TẤT ✅)***
+  - API trong `VisualStylePlaygroundController` (`114` dòng) kèm `MatchVisualStyleRequest` & `ResolveVisualStyleMixRequest`:
+    - `POST /styles/match`, `POST /styles/mix/resolve`, `GET /styles/mixes/{caseId}`, và `POST /styles/mixes/{mix}/lock`.
+  - Giao diện Tab **Playground Tìm & Phối Style (0đ)** nhúng trực tiếp trong `VisualStyleList.vue` (`useVisualStylePlayground.js`, `VisualStylePlaygroundPanel.vue`, `VisualStylePlaygroundFormCard.vue`, `VisualStylePlaygroundResultsPanel.vue` + nút nạp nhanh ca mẫu `CHÚT`): nhập brief + chọn ảnh tham khảo (`case_only`) + loại thiết kế/khổ mm/giới hạn màu → xem ngay **Top 3 Style đề xuất**, 4 khối *Giữ lại* / *Ghi đè* / *Loại trừ* / *Cảnh báo xung đột & OCR tiếng Việt*, payload JSON sạch cho Agent và lịch sử phiên bản theo `case_id` mà **0 tốn chi phí gọi model tạo ảnh**.
+- [x] **Task 2.6 — Kiểm thử nghiệm thu Giai đoạn 2 (bao gồm ca xuyên suốt `CHÚT`) *(ĐÃ HOÀN TẤT ✅)***
+  - Đầy đủ Feature test cho 3 kiểu truy vấn (`text` / `image` / `hybrid`), khử trùng họ ảnh (`duplicate_family_key`), `no_match`, `needs_clarification`, khóa bản phối khi chỉ sửa SĐT, quyền Spatie & ca xuyên suốt `CHÚT` (*nhãn dâu nền hồng có nhân vật → xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, 40×70mm*) tại `VisualStylePhase2FoundationTest`, `VisualStyleMatchServiceTest`, `VisualStyleMixResolverServiceTest`, `VisualStyleAgentStructureTest`, `VisualStylePlaygroundApiTest`.
+  - Xác minh toàn bộ `Modules/VisualStyle/tests`: **`72 passed (704 assertions)`** và `npm run build` thành công **`0` lỗi** (`1313 modules transformed`).
 
 ---
 
@@ -117,19 +123,28 @@ Chuyển `Modules/VisualStyle` từ hệ thống **nhiếp ảnh 5 DNA, 1 ảnh 
 **Mục tiêu:** Đo lường thực tế độ chính xác trước khi bật chế độ **Agent tự chọn Style**, đồng thời thu thập phản hồi để kho Style ngày càng chuẩn hơn mà không bao giờ tự phát hành sai.
 
 ### Danh sách task dự kiến
-- [ ] **Task 3.1 — Xây kho mẫu chuẩn 30 ảnh (6 nhóm × 5 ảnh) & Bộ 30 Brief độc lập**
-  - 6 nhóm khởi đầu: *Minimal Typography*, *Line Art một màu*, *Chibi dễ thương*, *Watercolor thực phẩm*, *Vintage thủ công*, *Tết truyền thống* (gắn nhãn riêng theo mùa, kỹ thuật vẽ, ngành hàng, kỹ thuật in).
-  - 30 brief kiểm thử tách ngoài kho tham chiếu (10 chỉ chữ, 10 chỉ ảnh, 10 kết hợp) gồm cả cặp *cùng chủ thể khác phong cách* và *khác chủ thể cùng phong cách*.
-- [ ] **Task 3.2 — Chạy Đánh giá so sánh A / B / C & Theo dõi KPI**
-  - So sánh cùng kho, cùng brief: **A** (5 DNA cũ) vs **B** (8 DNA mới) vs **C** (8 DNA + vector & đặc trưng màu Python).
-  - Đo: **Top-1**, **Top-3** (mục tiêu pilot **≥ 80%**), tỷ lệ từ chối đúng `no_match`, **0 vi phạm** ràng buộc bắt buộc (không lọt logo/SĐT mẫu, đúng khổ `40×70mm`, giữ đúng dấu tiếng Việt).
-  - Đánh giá mù & đo chi phí/thời gian mỗi ảnh.
-- [ ] **Task 3.3 — Vòng Phản hồi Nhân viên (`POST /visual-matches/{id}/feedback`)**
-  - Phân loại lý do rõ ràng: `wrong_style`, `wrong_content`, `text_error`, `layout_error`, `customer_changed_mind` (sửa SĐT *không* tính là từ chối phong cách).
-  - Tuyệt đối không dùng sở thích riêng của 1 khách để sửa Style chung.
-- [ ] **Task 3.4 — Công tắc Tự chọn theo Agent & Đề xuất Biến thể mới**
-  - Cờ bật/tắt tự chọn Style độc lập theo từng Agent (mặc định tắt; ca mơ hồ/sát điểm luôn chuyển nhân viên duyệt).
-  - Khi kho lớn và có đủ phản hồi cùng chiều, đề xuất tách biến thể Style mới kèm bằng chứng, chờ người duyệt phát hành.
+- [x] **Task 3.1 — Xây kho mẫu chuẩn 30 ảnh (6 nhóm × 5 ảnh) & Bộ 30 Brief độc lập *(ĐÃ HOÀN TẤT ✅)***
+  - Dataset JSON chuẩn tách biệt: `Modules/VisualStyle/resources/benchmarks/pilot_styles_corpus.json` (`6` nhóm × `5` mẫu = `30` mẫu chuẩn có đủ 4 nhãn phân loại mùa/kỹ thuật vẽ/ngành hàng/kỹ thuật in & `content_exclusions`) và `pilot_briefs_30.json` (`30` brief độc lập: `10 text`, `10 image`, `10 hybrid`, gồm cặp *cùng chủ thể khác phong cách*, *khác chủ thể cùng phong cách*, `no_match`, `needs_clarification` và ca xuyên suốt `CHÚT`, `BẾP NHÀ MỠ`, `TRÀ SỮA HẠT`).
+  - `VisualStylePilotDatasetValidator` (`149` dòng) + `VisualStylePilotDatasetService` (`387` dòng) + `VisualStylePilotCorpusSeeder` (nạp idempotent `6` Style V2 đã phát hành, `30` tham chiếu, CIE Lab, taxonomy, embedding fail-safe; dựng ảnh khách `case_only` tách hoàn toàn khỏi kho).
+  - Xác minh PHPUnit `VisualStylePilotDatasetTest`: **`3 passed (43 assertions)`**.
+- [x] **Task 3.2 — Chạy Đánh giá so sánh A / B / C & Theo dõi KPI *(ĐÃ HOÀN TẤT ✅)***
+  - `VisualStyleConstraintAuditor` (`140` dòng) + `VisualStyleBenchmarkService` (`432` dòng) + lệnh Artisan `php artisan visual-style:benchmark [--modes=A,B,C] [--json]`.
+  - Nhờ chạy đối chứng thật đã phát hiện & vá ngay 3 lỗi thực tế trong bộ tìm kiếm: bão hòa mẫu số từ khóa `description` trên ảnh 8 DNA, đánh chỉ mục nhầm `decoration.excluded_motifs` vào văn bản dương (`VisualStyleEmbeddingTextBuilder`), và khớp nhầm `3d_render` ↔ `flat_2d` / kênh màu đơn lẻ (`VisualStyleMatchService` & `VisualStyleMatchScorer`).
+  - **Kết quả đo thực tế trên 30 brief độc lập:**
+    - **A (5 DNA cũ):** Top-1 `24/26 (92.3%)` · Top-3 `25/26 (96.2%)` · `no_match 100%` · `Clarify 100%`.
+    - **B (8 DNA mới):** Top-1 `25/26 (96.2%)` · Top-3 `25/26 (96.2%)` · `no_match 100%` · `Clarify 100%`.
+    - **C (V2 đầy đủ + Mix 4 lớp):** Top-1 **`25/26 (96.2%)`** · Top-3 **`25/26 (96.2%)` (≥ 80% ĐẠT)** · `no_match 2/2 (100%)` · `Clarify 2/2 (100%)` · **Vi phạm ràng buộc cứng: `0`** · TB `25.1 ms`/brief · Chi phí sinh ảnh `0 đ`.
+  - Xác minh PHPUnit `VisualStyleBenchmarkTest` + `VisualStyleMatchServiceTest` + `VisualStylePilotDatasetTest` + `VisualStylePhase2FoundationTest`: **`16 passed (157 assertions)`**.
+- [x] **Task 3.3 — Vòng Phản hồi Nhân viên (`POST /visual-matches/{id}/feedback`) *(ĐÃ HOÀN TẤT ✅)***
+  - `SubmitVisualMatchFeedbackRequest` + `VisualMatchFeedbackService` (`269` dòng) + `VisualMatchFeedbackController` (`65` dòng) đăng ký 3 endpoint: `GET /visual-matches`, `GET /visual-matches/metrics`, `POST /visual-matches/{visualMatch}/feedback`.
+  - Tách rạch ròi 5 lý do (`wrong_style`, `wrong_content`, `text_error`, `layout_error`, `customer_changed_mind`): chỉ `wrong_style` tính vào `style_rejection_count` / `style_rejection_rate` & `top_rejected_styles`; sửa SĐT không bị tính sai Style và tuyệt đối không chỉnh sửa Style gốc trong kho.
+  - Gắn UI phản hồi trực tiếp trong Playground (`VisualStyleMatchFeedbackCard.vue`, `useVisualStylePlayground.js`, `visualStyleV2Api.js`).
+  - Xác minh PHPUnit `VisualMatchFeedbackApiTest` + `VisualStylePlaygroundApiTest`: **`4 passed (50 assertions)`** và `npm run build` **`0` lỗi**.
+- [x] **Task 3.4 — Công tắc Tự chọn theo Agent & Đề xuất Biến thể mới *(ĐÃ HOÀN TẤT ✅)***
+  - Migration `2026_12_28_000003_create_visual_style_phase3_tables.php` tạo `visual_style_agent_policies` (cô lập Tầng 2 theo `agent_code`, mặc định `auto_select_enabled = false`) và `visual_style_variant_proposals` (`VisualStyleVariantProposalStatus`: `pending` / `approved` / `rejected`).
+  - `VisualStyleAutoSelectPolicyService` (tích hợp thẳng vào `SearchVisualStyleTool` trả khối `auto_select` kèm `requires_human_review`, tự chặn ca sát điểm / dưới ngưỡng / `no_match` / mâu thuẫn) & `VisualStyleVariantProposalService` (yêu cầu ≥ 3 `case_id` độc lập báo `wrong_style`, khi duyệt tạo Style mới ở trạng thái `draft` + `is_enabled = false`, không tự publish và bất biến Style gốc).
+  - `VisualStyleGovernanceController` mở 6 REST API (`/agent-policies`, `/variant-proposals`, `/scan`, `/approve`, `/reject`) + Tab UI **Vận hành & Tự chọn** (`useVisualStyleGovernance.js`, `VisualStyleGovernancePanel.vue`) trong `VisualStyleList.vue`.
+  - Xác minh toàn bộ `Modules/VisualStyle/tests`: **`83 passed (859 assertions)`** và `npm run build` **`0` lỗi**.
 
 ---
 

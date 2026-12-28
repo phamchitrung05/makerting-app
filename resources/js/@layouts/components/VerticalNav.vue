@@ -293,8 +293,13 @@ onBeforeUnmount(() => {
     text-transform: capitalize;
   }
 }
+</style>
 
-:global(.v-theme--dark) .app-logo {
+<style lang="scss">
+@use "@configured-variables" as variables;
+@use "@layouts/styles/mixins";
+
+.v-theme--dark .layout-vertical-nav .app-logo {
   .app-logo-img,
   .app-logo-mark {
     box-sizing: border-box;
@@ -303,11 +308,6 @@ onBeforeUnmount(() => {
     background: rgba(255, 255, 255, 0.94);
   }
 }
-</style>
-
-<style lang="scss">
-@use "@configured-variables" as variables;
-@use "@layouts/styles/mixins";
 
 // 👉 Vertical Nav
 .layout-vertical-nav {

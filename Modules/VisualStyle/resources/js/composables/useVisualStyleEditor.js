@@ -87,6 +87,8 @@ export function useVisualStyleEditor({
     name: '',
     slug: '',
     description: '',
+    designType: 'print_label',
+    fieldLocks: {},
     referenceMediaId: null,
     categoryIds: [],
     newCategories: [],
@@ -122,7 +124,9 @@ export function useVisualStyleEditor({
     source: () => form.name,
   })
 
-  const dnaFields = computed(() => store.options?.dna_fields || {})
+  const dnaFields = computed(() => store.options?.dna_fields_v2 || store.options?.dna_fields || {})
+  const dnaFieldsV2 = computed(() => store.options?.dna_fields_v2 || {})
+  const designTypePresets = computed(() => store.options?.design_type_presets || {})
   const preserveSuggestions = computed(() => store.options?.subject_rule_suggestions?.preserve || DEFAULT_PRESERVE_SUGGESTIONS)
   const forbiddenSuggestions = computed(() => store.options?.subject_rule_suggestions?.forbidden || DEFAULT_FORBIDDEN_SUGGESTIONS)
   const hasAnyCoreDna = computed(() => hasCoreDnaValues(form.dna))
@@ -414,6 +418,8 @@ export function useVisualStyleEditor({
     try {
       const res = await store.analyzeImage({
         reference_media_id: Number(form.referenceMediaId),
+        design_type: form.designType || 'print_label',
+        schema_version: '2.0',
         name: form.name.trim() || undefined,
         description: form.description.trim() || undefined,
       })
@@ -495,7 +501,7 @@ export function useVisualStyleEditor({
     }
 
     if (form.isActive && !hasAnyCoreDna.value) {
-      const msg = 'Không thể kích hoạt hồ sơ khi cả 5 phân vùng DNA đều đang trống. Hãy giải mã ảnh, điền ít nhất một thông số DNA hoặc tắt "Kích hoạt sẵn sàng sinh ảnh" để lưu dạng nháp.'
+      const msg = 'Không thể kích hoạt hồ sơ khi cả 8 nhóm DNA đều đang trống. Hãy giải mã ảnh, điền ít nhất một thông số DNA hoặc tắt "Kích hoạt sẵn sàng sinh ảnh" để lưu dạng nháp.'
 
       formErrors.value = { dna_json: [msg] }
       snackbar.warning(msg)
@@ -512,6 +518,9 @@ export function useVisualStyleEditor({
         name: trimmedName,
         slug: finalSlug || undefined,
         description: form.description.trim() || null,
+        schema_version: '2.0',
+        design_type: form.designType || 'print_label',
+        field_locks_json: form.fieldLocks || {},
         reference_media_id: form.referenceMediaId ? Number(form.referenceMediaId) : null,
         dna_json: serializeDnaForApi(form.dna),
         negative_prompt: form.negativePrompt.trim() || null,
@@ -580,6 +589,8 @@ export function useVisualStyleEditor({
     analysisMeta,
     referencePreviewUrl,
     dnaFields,
+    dnaFieldsV2,
+    designTypePresets,
     preserveSuggestions,
     forbiddenSuggestions,
     hasAnyCoreDna,

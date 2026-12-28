@@ -2,9 +2,12 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\VisualStyle\Http\Controllers\ImageDnaAnalyzeController;
+use Modules\VisualStyle\Http\Controllers\VisualMatchFeedbackController;
 use Modules\VisualStyle\Http\Controllers\VisualReferenceController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleDnaLabController;
+use Modules\VisualStyle\Http\Controllers\VisualStyleGovernanceController;
+use Modules\VisualStyle\Http\Controllers\VisualStylePlaygroundController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleV2Controller;
 
 /*
@@ -41,6 +44,58 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
         ->middleware('permission:visual.style.view')
         ->name('styles.dna-lab.show');
 
+    // Visual Style V2 Phase 2 — Playground Tìm Style 3 kiểu & Phối trộn DNA 3 lớp (0 tốn tiền sinh ảnh).
+    Route::post('styles/match', [VisualStylePlaygroundController::class, 'match'])
+        ->middleware('permission:visual.style.view')
+        ->name('styles.match');
+
+    Route::post('styles/mix/resolve', [VisualStylePlaygroundController::class, 'resolveMix'])
+        ->middleware('permission:visual.style.view')
+        ->name('styles.mix.resolve');
+
+    Route::get('styles/mixes/{caseId}', [VisualStylePlaygroundController::class, 'listMixes'])
+        ->middleware('permission:visual.style.view')
+        ->name('styles.mixes.index');
+
+    Route::post('styles/mixes/{mix}/lock', [VisualStylePlaygroundController::class, 'lockMix'])
+        ->middleware('permission:visual.style.create')
+        ->name('styles.mixes.lock');
+
+    // Visual Style V2 Phase 3 — Vòng phản hồi vận hành (`visual_matches`) & thống kê KPI.
+    Route::get('visual-matches/metrics', [VisualMatchFeedbackController::class, 'metrics'])
+        ->middleware('permission:visual.style.view')
+        ->name('visual-matches.metrics');
+    Route::get('visual-matches', [VisualMatchFeedbackController::class, 'index'])
+        ->middleware('permission:visual.style.view')
+        ->name('visual-matches.index');
+    Route::post('visual-matches/{visualMatch}/feedback', [VisualMatchFeedbackController::class, 'storeFeedback'])
+        ->whereNumber('visualMatch')
+        ->middleware('permission:visual.style.create')
+        ->name('visual-matches.feedback');
+
+    // Visual Style V2 Phase 3 (Task 3.4) — Công tắc Tự chọn theo Agent & Đề xuất Biến thể mới.
+    Route::get('agent-policies', [VisualStyleGovernanceController::class, 'listPolicies'])
+        ->middleware('permission:visual.style.view')
+        ->name('agent-policies.index');
+    Route::put('agent-policies/{agentCode}', [VisualStyleGovernanceController::class, 'upsertPolicy'])
+        ->where('agentCode', '[A-Za-z0-9._\-]+')
+        ->middleware('permission:visual.style.manage')
+        ->name('agent-policies.upsert');
+    Route::get('variant-proposals', [VisualStyleGovernanceController::class, 'listProposals'])
+        ->middleware('permission:visual.style.view')
+        ->name('variant-proposals.index');
+    Route::post('variant-proposals/scan', [VisualStyleGovernanceController::class, 'scanProposals'])
+        ->middleware('permission:visual.style.manage')
+        ->name('variant-proposals.scan');
+    Route::post('variant-proposals/{proposal}/approve', [VisualStyleGovernanceController::class, 'approveProposal'])
+        ->whereNumber('proposal')
+        ->middleware('permission:visual.style.manage')
+        ->name('variant-proposals.approve');
+    Route::post('variant-proposals/{proposal}/reject', [VisualStyleGovernanceController::class, 'rejectProposal'])
+        ->whereNumber('proposal')
+        ->middleware('permission:visual.style.manage')
+        ->name('variant-proposals.reject');
+
     Route::post('styles/{visual_style}/dna-lab', [VisualStyleDnaLabController::class, 'store'])
         ->middleware('permission:visual.style.create')
         ->name('styles.dna-lab.store');
@@ -61,6 +116,12 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
     Route::post('visual-references/{reference}/analyze', [VisualReferenceController::class, 'analyze'])
         ->middleware('permission:visual.style.create')
         ->name('visual-references.analyze');
+    Route::patch('visual-references/{reference}/permissions', [VisualReferenceController::class, 'updatePermissions'])
+        ->middleware('permission:visual.style.manage')
+        ->name('visual-references.permissions');
+    Route::post('visual-references/{reference}/revoke', [VisualReferenceController::class, 'revoke'])
+        ->middleware('permission:visual.style.manage')
+        ->name('visual-references.revoke');
 
     // Visual Style V2 — Liên kết ảnh, khóa trường/preset, tổng hợp DNA nháp, phát hành & rollback.
     Route::get('styles/{visual_style}/references', [VisualStyleV2Controller::class, 'listReferences'])

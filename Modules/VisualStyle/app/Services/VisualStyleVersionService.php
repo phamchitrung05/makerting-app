@@ -11,16 +11,32 @@ use Modules\VisualStyle\Enums\VisualStyleVersionStatus;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleReference;
 use Modules\VisualStyle\Models\VisualStyleVersion;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Quản lý Phiên bản bất biến của Visual Style V2
  * (`VisualStyleVersionService`): duyệt phát hành bản nháp, lịch sử
- * phiên bản và khôi phục (Rollback) có nhật ký kiểm toán đầy đủ.
+ * phiên bản, khôi phục (Rollback) có nhật ký kiểm toán và tự động đồng
+ * bộ chỉ mục vector 8 DNA (`VisualStyleEmbeddingService`).
+ * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): tiêm tùy chọn `VisualStyleEmbeddingService`.
+ * - publishDraft(): phát hành bản nháp thành phiên bản mới & đồng bộ vector.
+ * - rollbackToVersion(): khôi phục phiên bản cũ (giữ nháp dở) & đồng bộ vector.
+ * - listVersions(): liệt kê lịch sử phiên bản từ mới đến cũ.
  * =====================================================================
  */
 class VisualStyleVersionService
 {
+    /**
+     * CHỨC NĂNG: Tiêm tùy chọn dịch vụ đồng bộ vector 8 DNA (fail-safe).
+     * INPUT : ?VisualStyleEmbeddingService $embeddingService. OUTPUT: void. SIDE EFFECT: không.
+     */
+    public function __construct(
+        private readonly ?VisualStyleEmbeddingService $embeddingService = null,
+    ) {}
     /**
      * CHỨC NĂNG: Duyệt phát hành bản nháp (`draft_dna_json`) thành phiên bản
      * bất biến mới (`v2`, `v3`...) và cập nhật `visual_styles.dna_json`.
@@ -49,7 +65,7 @@ class VisualStyleVersionService
             throw new InvalidArgumentException('DNA không hợp lệ: ' . implode(' | ', $errors));
         }
 
-        return DB::transaction(static function () use ($style, $canonical, $designType, $changeNote, $userId): VisualStyleVersion {
+        $version = DB::transaction(static function () use ($style, $canonical, $designType, $changeNote, $userId): VisualStyleVersion {
             $lockedStyle = VisualStyle::query()->whereKey($style->id)->lockForUpdate()->firstOrFail();
 
             $sourceRefIds = VisualStyleReference::query()
@@ -99,6 +115,13 @@ class VisualStyleVersionService
 
             return $version;
         });
+
+        $freshStyle = $style->fresh();
+        if ($freshStyle !== null) {
+            $this->resolveEmbeddingService()?->syncStyle($freshStyle);
+        }
+
+        return $version;
     }
 
     /**
@@ -121,7 +144,7 @@ class VisualStyleVersionService
             throw new InvalidArgumentException("Không tìm thấy phiên bản v{$targetVersionNumber} của Visual Style #{$style->id}.");
         }
 
-        return DB::transaction(static function () use ($style, $target, $targetVersionNumber, $userId, $note): VisualStyleVersion {
+        $restored = DB::transaction(static function () use ($style, $target, $targetVersionNumber, $userId, $note): VisualStyleVersion {
             $lockedStyle = VisualStyle::query()->whereKey($style->id)->lockForUpdate()->firstOrFail();
 
             $maxVer = (int) (VisualStyleVersion::query()
@@ -159,6 +182,13 @@ class VisualStyleVersionService
 
             return $restored;
         });
+
+        $freshStyle = $style->fresh();
+        if ($freshStyle !== null) {
+            $this->resolveEmbeddingService()?->syncStyle($freshStyle);
+        }
+
+        return $restored;
     }
 
     /** @return Collection<int, VisualStyleVersion> */
@@ -168,5 +198,20 @@ class VisualStyleVersionService
             ->where('visual_style_id', $style->id)
             ->orderByDesc('version_number')
             ->get();
+    }
+
+    /**
+     * CHỨC NĂNG: Lấy `VisualStyleEmbeddingService` từ DI hoặc container (an toàn khi chưa bind).
+     * INPUT : không. OUTPUT: ?VisualStyleEmbeddingService. SIDE EFFECT: không.
+     */
+    private function resolveEmbeddingService(): ?VisualStyleEmbeddingService
+    {
+        if ($this->embeddingService !== null) {
+            return $this->embeddingService;
+        }
+
+        return app()->bound(VisualStyleEmbeddingService::class)
+            ? app(VisualStyleEmbeddingService::class)
+            : null;
     }
 }

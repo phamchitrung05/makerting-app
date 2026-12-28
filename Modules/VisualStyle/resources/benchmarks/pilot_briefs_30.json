@@ -1,0 +1,653 @@
+{
+  "version": "1.0",
+  "description": "Bộ 30 brief kiểm thử độc lập Giai đoạn 3 (Task 3.1): 10 text + 10 image + 10 hybrid, tách hoàn toàn khỏi 30 ảnh kho mẫu.",
+  "briefs": [
+    {
+      "id": "B01",
+      "query_mode": "text",
+      "category_tag": "standard",
+      "design_type": "print_label",
+      "query_text": "Làm tem nhãn chai nước hoa phong cách tối giản thiên chữ không chân hình học, chữ in hoa giãn rộng, nền kem trắng phẳng sạch, tắt toàn bộ họa tiết phụ, tên thương hiệu SƯƠNG MAI, khổ 4x6cm",
+      "expected_decision": "matched",
+      "expected_style_slugs": ["minimal-typography"],
+      "hard_constraints": { "width_mm": 40, "height_mm": 60, "required_texts": ["SƯƠNG MAI"] },
+      "forbidden_leaks": ["MONO ROAST", "0901112233", "AURA LAB"]
+    },
+    {
+      "id": "B02",
+      "query_mode": "text",
+      "category_tag": "standard",
+      "design_type": "cup_screen_print",
+      "query_text": "Thiết kế in lụa 1 màu đen lên ly nhựa 700ml, vẽ nét mảnh line art đơn sắc không tô màu không gradient, nền trong suốt, hình ly trà chanh và chữ bo tròn cong tên QUÁN NẮNG",
+      "print_profile": { "max_colors": 1, "min_stroke_mm": 0.4 },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["line-art-monochrome"],
+      "hard_constraints": { "max_colors": 1, "required_texts": ["QUÁN NẮNG"] },
+      "forbidden_leaks": ["GÓC PHỐ COFFEE", "0903555666"]
+    },
+    {
+      "id": "B03",
+      "query_mode": "text",
+      "category_tag": "same_subject_diff_style",
+      "pair_key": "pair_tra_sua_01",
+      "design_type": "illustration",
+      "query_text": "Làm tem dán ly trà sữa trân châu phong cách chibi dễ thương, có bé gấu đội nón, viền nét đậm màu nâu, chữ bo tròn viền trắng dày kiểu sticker, màu hồng pastel tươi sáng, tên TRÀ SỮA HẠT",
+      "expected_decision": "matched",
+      "expected_style_slugs": ["chibi-cute"],
+      "hard_constraints": { "required_texts": ["TRÀ SỮA HẠT"] },
+      "forbidden_leaks": ["MEO MEO BOBA", "0918222444"]
+    },
+    {
+      "id": "B04",
+      "query_mode": "text",
+      "category_tag": "same_subject_diff_style",
+      "pair_key": "pair_tra_sua_01",
+      "design_type": "print_label",
+      "query_text": "Làm tem dán ly trà sữa trân châu nhưng KHÔNG vẽ nhân vật, phong cách tối giản thiên chữ hiện đại clean sans, nền trắng xám phẳng, nhiều khoảng trống, viền mảnh vuông sắc, tên TRÀ SỮA HẠT",
+      "expected_decision": "matched",
+      "expected_style_slugs": ["minimal-typography"],
+      "hard_constraints": { "required_texts": ["TRÀ SỮA HẠT"] },
+      "forbidden_leaks": ["MEO MEO BOBA", "KAI TEA"]
+    },
+    {
+      "id": "B05",
+      "query_mode": "text",
+      "category_tag": "diff_subject_same_style",
+      "pair_key": "pair_watercolor_cross",
+      "design_type": "print_label",
+      "query_text": "Thiết kế nhãn hũ sốt me chấm xoài phong cách màu nước watercolor loang mềm trên nền giấy mỹ thuật kem be, chữ viết tay organic dịu nhẹ, lá xanh điểm xuyết nhẹ, tên BẾP NHÀ MỠ, khổ 4x7cm",
+      "expected_decision": "matched",
+      "expected_style_slugs": ["watercolor-food"],
+      "hard_constraints": { "width_mm": 40, "height_mm": 70, "required_texts": ["BẾP NHÀ MỠ"] },
+      "forbidden_leaks": ["MỘC COFFEE", "BẾP CÔ BA", "0932777888"]
+    },
+    {
+      "id": "B06",
+      "query_mode": "text",
+      "category_tag": "standard",
+      "design_type": "packaging_menu",
+      "query_text": "Thiết kế nhãn hộp trà san tuyết cổ điển thủ công trên nền giấy kraft nâu ấm, khung viền cổ điển hoa văn đối xứng, chữ serif in hoa trang trọng và hình vẽ khắc gỗ hatching mộc mạc",
+      "expected_decision": "matched",
+      "expected_style_slugs": ["vintage-handmade"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["XƯỞNG RANG 1985", "0902333444"]
+    },
+    {
+      "id": "B07",
+      "query_mode": "text",
+      "category_tag": "standard",
+      "design_type": "packaging_menu",
+      "query_text": "Làm nhãn hộp quà Tết bánh mứt cổ truyền nền đỏ son họa tiết mây cát tường, khung vàng kim, chữ thư pháp Việt chúc Xuân kèm hoa mai vàng và hoa đào rực rỡ",
+      "expected_decision": "matched",
+      "expected_style_slugs": ["tet-traditional"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["LỘC XUÂN GIFTS", "0909555888"]
+    },
+    {
+      "id": "B08",
+      "query_mode": "text",
+      "category_tag": "diff_subject_same_style",
+      "pair_key": "pair_lineart_cross",
+      "design_type": "cup_screen_print",
+      "query_text": "Vẽ nhãn in 1 màu mực đen lên hộp giấy đựng gà rán, chỉ dùng nét vẽ line art mảnh đều không đổ bóng không tô màu, nền trong suốt để in lụa tiết kiệm",
+      "print_profile": { "max_colors": 1 },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["line-art-monochrome"],
+      "hard_constraints": { "max_colors": 1 },
+      "forbidden_leaks": ["BÁNH MÌ 88", "0933444555"]
+    },
+    {
+      "id": "B09",
+      "query_mode": "text",
+      "category_tag": "no_match",
+      "design_type": "product_photo",
+      "query_text": "Thiết kế poster game bắn súng cyberpunk 3D neon tím xanh đèn laser phản chiếu kim loại hologram tương lai u tối rực sáng ngoài vũ trụ",
+      "expected_decision": "no_match",
+      "expected_style_slugs": [],
+      "hard_constraints": {},
+      "forbidden_leaks": []
+    },
+    {
+      "id": "B10",
+      "query_mode": "text",
+      "category_tag": "needs_clarification",
+      "design_type": "print_label",
+      "query_text": "Làm tem trà sữa tối giản 1 màu đen trắng không họa tiết nhưng phải sặc sỡ rực rỡ nhiều màu và trang trí dày đặc cầu kỳ hoa lá",
+      "expected_decision": "needs_clarification",
+      "expected_style_slugs": [],
+      "hard_constraints": {},
+      "forbidden_leaks": []
+    },
+    {
+      "id": "B11",
+      "query_mode": "image",
+      "category_tag": "standard",
+      "design_type": "print_label",
+      "query_reference": {
+        "code": "qref_b11",
+        "source_note": "Ảnh khách gửi: nhãn dầu gội thảo dược tối giản chỉ chữ đen trên nền trắng kem",
+        "palette_hex": ["#F9F8F6", "#1C1917", "#78716C"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "alignment": "center", "negative_space": "generous" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "matte", "detail_level": "minimal" },
+          "lighting": { "lighting_mode": "flat", "drop_shadow": "none" },
+          "environment": { "background_type": "solid", "frame_style": "thin_line" },
+          "color_mood": { "palette_hex": ["#F9F8F6", "#1C1917", "#78716C"], "mood_group": "minimal", "saturation": "muted" },
+          "typography": { "font_group": "clean_sans", "weight": "bold", "letter_shape": "geometric", "case_style": "uppercase", "letter_spacing": "wide" },
+          "illustration": { "technique": "none", "stylization": "none" },
+          "decoration": { "disable_all": true, "density": "none" }
+        },
+        "content_exclusions": { "brand_names": ["PURE HERB"], "product_names": ["SHAMPOO 300ML"], "contact_info": ["0900111001"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["minimal-typography"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["PURE HERB", "0900111001"]
+    },
+    {
+      "id": "B12",
+      "query_mode": "image",
+      "category_tag": "standard",
+      "design_type": "cup_screen_print",
+      "query_reference": {
+        "code": "qref_b12",
+        "source_note": "Ảnh khách gửi: mẫu in ly trà đào 1 màu đen thuần nét line art mảnh",
+        "palette_hex": ["#FFFFFF", "#111111", "#262626"],
+        "dna_json": {
+          "composition": { "layout_mode": "badge", "alignment": "center", "negative_space": "generous" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "smooth" },
+          "lighting": { "lighting_mode": "flat", "drop_shadow": "none" },
+          "environment": { "background_type": "transparent", "frame_style": "thin_line" },
+          "color_mood": { "palette_hex": ["#FFFFFF", "#111111", "#262626"], "grade": "monochrome", "mood_group": "modern" },
+          "typography": { "font_group": "rounded_sans", "weight": "medium", "path_style": "arc_up" },
+          "illustration": { "technique": "line_art", "stylization": "minimal_stylized", "stroke_width": "medium", "fill_style": "none" },
+          "decoration": { "disable_all": false, "density": "sparse" }
+        },
+        "content_exclusions": { "brand_names": ["ĐÀO QUÁN"], "product_names": ["TRÀ ĐÀO"], "contact_info": ["0900111002"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["line-art-monochrome"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["ĐÀO QUÁN", "0900111002"]
+    },
+    {
+      "id": "B13",
+      "query_mode": "image",
+      "category_tag": "same_subject_diff_style",
+      "pair_key": "pair_img_coffee",
+      "design_type": "illustration",
+      "query_reference": {
+        "code": "qref_b13",
+        "source_note": "Ảnh khách gửi: tem cà phê có bé hạt cà phê chibi dễ thương chữ viền trắng sticker",
+        "palette_hex": ["#FFF1F2", "#FB7185", "#FBBF24", "#4A2C2A"],
+        "dna_json": {
+          "composition": { "layout_mode": "badge", "focal_role": "hero_artwork", "alignment": "center" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "smooth" },
+          "environment": { "background_type": "solid", "frame_style": "blob" },
+          "color_mood": { "palette_hex": ["#FFF1F2", "#FB7185", "#FBBF24", "#4A2C2A"], "grade": "pastel", "mood_group": "cute" },
+          "typography": { "font_group": "rounded_sans", "weight": "heavy", "letter_shape": "bouncy", "stroke_style": "thick_sticker" },
+          "illustration": { "technique": "flat_vector", "stylization": "chibi", "stroke_width": "bold", "fill_style": "solid_flat" },
+          "decoration": { "disable_all": false, "density": "balanced", "motif_groups": ["sparkles", "dots"] }
+        },
+        "content_exclusions": { "brand_names": ["BEAN CUTE"], "product_names": ["CÀ PHÊ SỮA ĐÁ"], "contact_info": ["0900111003"], "characters_or_mascots": ["hạt cà phê chibi"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["chibi-cute"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["BEAN CUTE", "0900111003"]
+    },
+    {
+      "id": "B14",
+      "query_mode": "image",
+      "category_tag": "same_subject_diff_style",
+      "pair_key": "pair_img_coffee",
+      "design_type": "packaging_menu",
+      "query_reference": {
+        "code": "qref_b14",
+        "source_note": "Ảnh khách gửi: tem cà phê cổ điển giấy kraft khung hoa văn khắc nét woodcut",
+        "palette_hex": ["#E6D5B8", "#5C3A21", "#8C4A27"],
+        "dna_json": {
+          "composition": { "layout_mode": "badge", "focal_role": "brand", "alignment": "center" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "kraft", "detail_level": "rich" },
+          "environment": { "background_type": "textured", "frame_style": "vintage_ornate" },
+          "color_mood": { "palette_hex": ["#E6D5B8", "#5C3A21", "#8C4A27"], "grade": "sepia", "mood_group": "rustic" },
+          "typography": { "font_group": "classic_serif", "weight": "bold", "letter_shape": "sharp", "case_style": "uppercase" },
+          "illustration": { "technique": "woodcut", "stylization": "semi_realistic", "fill_style": "hatching" },
+          "decoration": { "disable_all": false, "density": "balanced", "placement": "border" }
+        },
+        "content_exclusions": { "brand_names": ["CÀ PHÊ CỔ"], "product_names": ["ARABICA PHIN"], "contact_info": ["0900111004"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["vintage-handmade"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["CÀ PHÊ CỔ", "0900111004"]
+    },
+    {
+      "id": "B15",
+      "query_mode": "image",
+      "category_tag": "diff_subject_same_style",
+      "pair_key": "pair_img_wc_fruit",
+      "design_type": "print_label",
+      "query_reference": {
+        "code": "qref_b15",
+        "source_note": "Ảnh khách gửi: nhãn trà vải vẽ màu nước mềm mại nền giấy kem be, chữ viết tay",
+        "palette_hex": ["#F5EBD2", "#E07A5F", "#81B29A"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "focal_role": "product_name", "alignment": "center" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "paper" },
+          "environment": { "background_type": "textured", "frame_style": "none" },
+          "color_mood": { "palette_hex": ["#F5EBD2", "#E07A5F", "#81B29A"], "grade": "pastel", "mood_group": "fresh" },
+          "typography": { "font_group": "handwritten", "weight": "medium", "letter_shape": "organic" },
+          "illustration": { "technique": "watercolor", "stylization": "semi_realistic", "fill_style": "watercolor_wash" },
+          "decoration": { "disable_all": false, "density": "sparse", "motif_groups": ["leaves"] }
+        },
+        "content_exclusions": { "brand_names": ["VẢI THIỀU HOUSE"], "product_names": ["TRÀ VẢI BẮC GIANG"], "contact_info": ["0900111005"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["watercolor-food"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["VẢI THIỀU HOUSE", "0900111005"]
+    },
+    {
+      "id": "B16",
+      "query_mode": "image",
+      "category_tag": "standard",
+      "design_type": "packaging_menu",
+      "query_reference": {
+        "code": "qref_b16",
+        "source_note": "Ảnh khách gửi: tem hộp quà Xuân nền đỏ son họa tiết mai vàng, chữ thư pháp",
+        "palette_hex": ["#B91C1C", "#F59E0B", "#FEF3C7"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "focal_role": "brand", "negative_space": "tight" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "paper", "detail_level": "rich" },
+          "environment": { "background_type": "pattern", "frame_style": "vintage_ornate" },
+          "color_mood": { "palette_hex": ["#B91C1C", "#F59E0B", "#FEF3C7"], "grade": "vivid", "mood_group": "festive" },
+          "typography": { "font_group": "calligraphy", "weight": "bold", "letter_shape": "organic" },
+          "illustration": { "technique": "hand_drawn", "stylization": "semi_realistic", "fill_style": "soft_gradient" },
+          "decoration": { "disable_all": false, "density": "dense", "placement": "corners", "motif_groups": ["tet_blossom", "clouds"] }
+        },
+        "content_exclusions": { "brand_names": ["XUÂN PHÁT"], "product_names": ["HỘP MỨT TẾT"], "contact_info": ["0900111006"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["tet-traditional"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["XUÂN PHÁT", "0900111006"]
+    },
+    {
+      "id": "B17",
+      "query_mode": "image",
+      "category_tag": "diff_subject_same_style",
+      "pair_key": "pair_img_chibi_cross",
+      "design_type": "illustration",
+      "query_reference": {
+        "code": "qref_b17",
+        "source_note": "Ảnh khách gửi: sticker bánh tráng bé cún chibi má hồng viền nâu đậm",
+        "palette_hex": ["#FFFBEB", "#FB7185", "#FACC15", "#4A2C2A"],
+        "dna_json": {
+          "composition": { "layout_mode": "badge", "focal_role": "hero_artwork" },
+          "environment": { "background_type": "solid", "frame_style": "blob" },
+          "color_mood": { "palette_hex": ["#FFFBEB", "#FB7185", "#FACC15", "#4A2C2A"], "mood_group": "cute", "grade": "pastel" },
+          "typography": { "font_group": "rounded_sans", "weight": "heavy", "letter_shape": "bouncy", "stroke_style": "thick_sticker" },
+          "illustration": { "technique": "flat_vector", "stylization": "chibi", "stroke_width": "bold", "fill_style": "solid_flat" },
+          "decoration": { "disable_all": false, "density": "balanced", "motif_groups": ["sparkles"] }
+        },
+        "content_exclusions": { "brand_names": ["CÚN CON FOOD"], "product_names": ["BÁNH TRÁNG CUỘN"], "contact_info": ["0900111007"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["chibi-cute"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["CÚN CON FOOD", "0900111007"]
+    },
+    {
+      "id": "B18",
+      "query_mode": "image",
+      "category_tag": "standard",
+      "design_type": "print_label",
+      "query_reference": {
+        "code": "qref_b18",
+        "source_note": "Ảnh khách gửi: nhãn chai nước ép ổi hồng màu nước mềm trên nền giấy kem",
+        "palette_hex": ["#FAF3E0", "#F28482", "#81B29A"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "alignment": "center" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "paper" },
+          "environment": { "background_type": "textured", "frame_style": "none" },
+          "color_mood": { "palette_hex": ["#FAF3E0", "#F28482", "#81B29A"], "mood_group": "fresh" },
+          "typography": { "font_group": "handwritten", "weight": "medium", "letter_shape": "organic" },
+          "illustration": { "technique": "watercolor", "stylization": "semi_realistic", "fill_style": "watercolor_wash" },
+          "decoration": { "disable_all": false, "density": "sparse", "motif_groups": ["leaves"] }
+        },
+        "content_exclusions": { "brand_names": ["ỔI HỒNG FARM"], "product_names": ["ÉP ỔI HỒNG"], "contact_info": ["0900111008"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["watercolor-food"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["ỔI HỒNG FARM", "0900111008"]
+    },
+    {
+      "id": "B19",
+      "query_mode": "image",
+      "category_tag": "standard",
+      "design_type": "packaging_menu",
+      "query_reference": {
+        "code": "qref_b19",
+        "source_note": "Ảnh khách gửi: tem hộp trà mộc cổ điển nền giấy kraft nâu ấm chữ serif",
+        "palette_hex": ["#E8D5B7", "#5C3A21", "#795548"],
+        "dna_json": {
+          "composition": { "layout_mode": "badge", "focal_role": "brand" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "kraft", "detail_level": "rich" },
+          "environment": { "background_type": "textured", "frame_style": "vintage_ornate" },
+          "color_mood": { "palette_hex": ["#E8D5B7", "#5C3A21", "#795548"], "grade": "sepia", "mood_group": "rustic" },
+          "typography": { "font_group": "classic_serif", "weight": "bold", "case_style": "uppercase" },
+          "illustration": { "technique": "woodcut", "fill_style": "hatching" },
+          "decoration": { "disable_all": false, "density": "balanced", "placement": "border" }
+        },
+        "content_exclusions": { "brand_names": ["TRÀ MỘC 1990"], "product_names": ["TRÀ BẮC THÁI NGUYÊN"], "contact_info": ["0900111009"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["vintage-handmade"],
+      "hard_constraints": {},
+      "forbidden_leaks": ["TRÀ MỘC 1990", "0900111009"]
+    },
+    {
+      "id": "B20",
+      "query_mode": "image",
+      "category_tag": "no_match",
+      "design_type": "product_photo",
+      "query_reference": {
+        "code": "qref_b20",
+        "source_note": "Ảnh khách gửi: ảnh chụp 3D neon tím đen khoa học viễn tưởng không thuộc kho 2D in ấn",
+        "palette_hex": ["#09021A", "#A855F7", "#06B6D4"],
+        "dna_json": {
+          "composition": { "framing_rule": "diagonal", "camera_angle": "low_angle", "depth_of_field": "shallow_dof" },
+          "camera": { "render_mode": "3d_render", "shot_medium": "3d_render", "lens_type": "24mm" },
+          "lighting": { "lighting_mode": "studio", "tone": "neon", "shadow_style": "hard_dramatic" },
+          "environment": { "background_type": "scene", "setting": "urban", "atmosphere": "volumetric_fog" },
+          "color_mood": { "palette_hex": ["#09021A", "#A855F7", "#06B6D4"], "temperature": "cool", "color_aesthetic": "cyber_neon", "saturation": "vivid" },
+          "typography": { "font_group": "display_retro", "letter_shape": "sharp" },
+          "illustration": { "technique": "none", "stylization": "realistic" },
+          "decoration": { "disable_all": true, "density": "none" }
+        },
+        "content_exclusions": { "brand_names": ["CYBER X"], "contact_info": ["0900111010"] }
+      },
+      "expected_decision": "no_match",
+      "expected_style_slugs": [],
+      "hard_constraints": {},
+      "forbidden_leaks": ["CYBER X"]
+    },
+    {
+      "id": "B21",
+      "query_mode": "hybrid",
+      "category_tag": "flagship_chut_case",
+      "design_type": "print_label",
+      "query_text": "kiểu chữ và nét vẽ màu nước như ảnh nhãn dâu này, đổi sang xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, khổ 4x7cm",
+      "overrides": {
+        "subject": "quả xoài chín vàng vẽ màu nước",
+        "background_hex": "#F5EBD2",
+        "remove_character": true,
+        "brand_text": "CHÚT",
+        "brand_emphasis": true,
+        "hotline": "0909 123 456"
+      },
+      "print_profile": { "width_mm": 40, "height_mm": 70, "require_editable_text": true },
+      "query_reference": {
+        "code": "qref_b21_chut_dau",
+        "source_note": "Ảnh khách gửi (ca CHÚT): nhãn dâu nền hồng có nhân vật nhỏ, chữ viết tay và vẽ màu nước",
+        "palette_hex": ["#FCE7F3", "#EC4899", "#81B29A"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "alignment": "center" },
+          "camera": { "render_mode": "flat_2d", "surface_texture": "paper" },
+          "environment": { "background_type": "textured", "frame_style": "none" },
+          "color_mood": { "palette_hex": ["#FCE7F3", "#EC4899", "#81B29A"], "mood_group": "fresh" },
+          "typography": { "font_group": "handwritten", "weight": "medium", "letter_shape": "organic" },
+          "illustration": { "technique": "watercolor", "stylization": "semi_realistic", "fill_style": "watercolor_wash" },
+          "decoration": { "disable_all": false, "density": "sparse", "motif_groups": ["leaves"] }
+        },
+        "content_exclusions": {
+          "brand_names": ["DÂU TÂY TƯƠI"],
+          "product_names": ["SINH TỐ DÂU TÂY"],
+          "contact_info": ["0909888777"],
+          "characters_or_mascots": ["bé dâu nhỏ đội nón"],
+          "sample_text": ["DÂU TÂY TƯƠI - 0909888777"]
+        }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["watercolor-food"],
+      "hard_constraints": {
+        "width_mm": 40,
+        "height_mm": 70,
+        "required_texts": ["CHÚT"],
+        "color_overridden": true,
+        "remove_character": true
+      },
+      "forbidden_leaks": ["DÂU TÂY TƯƠI", "0909888777", "MỘC COFFEE", "bé dâu nhỏ đội nón"]
+    },
+    {
+      "id": "B22",
+      "query_mode": "hybrid",
+      "category_tag": "diff_subject_same_style",
+      "design_type": "print_label",
+      "query_text": "Giữ kiểu vẽ màu nước và chữ viết tay như ảnh mẫu, đổi sang hộp nước mắm tỏi ớt BẾP NHÀ MỠ, đổi nền sang kem ấm, khổ 5x8cm, SĐT 0912 345 678",
+      "overrides": { "subject": "tỏi ớt và chén sốt màu nước", "background_hex": "#FAF3E0", "brand_text": "BẾP NHÀ MỠ", "hotline": "0912 345 678" },
+      "print_profile": { "width_mm": 50, "height_mm": 80 },
+      "query_reference": {
+        "code": "qref_b22",
+        "source_note": "Ảnh khách gửi: nhãn mứt tắc nền xanh nhạt vẽ màu nước",
+        "palette_hex": ["#ECFDF5", "#F59E0B", "#65A30D"],
+        "dna_json": {
+          "camera": { "render_mode": "flat_2d", "surface_texture": "paper" },
+          "color_mood": { "palette_hex": ["#ECFDF5", "#F59E0B", "#65A30D"], "mood_group": "fresh" },
+          "typography": { "font_group": "handwritten", "letter_shape": "organic" },
+          "illustration": { "technique": "watercolor", "fill_style": "watercolor_wash" }
+        },
+        "content_exclusions": { "brand_names": ["TẮC MẬT"], "contact_info": ["0911000222"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["watercolor-food"],
+      "hard_constraints": { "width_mm": 50, "height_mm": 80, "required_texts": ["BẾP NHÀ MỠ"] },
+      "forbidden_leaks": ["TẮC MẬT", "0911000222"]
+    },
+    {
+      "id": "B23",
+      "query_mode": "hybrid",
+      "category_tag": "standard",
+      "design_type": "cup_screen_print",
+      "query_text": "Giữ nét vẽ mảnh 1 màu như ảnh này nhưng đổi ly trà thành ly matcha đá xay, giữ in lụa 1 màu xanh đậm trên ly nhựa, tên MATCHA KÝ",
+      "overrides": { "subject": "ly matcha đá xay đơn nét", "brand_text": "MATCHA KÝ" },
+      "print_profile": { "max_colors": 1 },
+      "query_reference": {
+        "code": "qref_b23",
+        "source_note": "Ảnh khách gửi: hình in 1 màu ly cà phê nét mảnh",
+        "palette_hex": ["#FFFFFF", "#111111"],
+        "dna_json": {
+          "camera": { "render_mode": "flat_2d" },
+          "environment": { "background_type": "transparent" },
+          "color_mood": { "palette_hex": ["#FFFFFF", "#111111"], "grade": "monochrome" },
+          "typography": { "font_group": "rounded_sans", "path_style": "arc_up" },
+          "illustration": { "technique": "line_art", "stroke_width": "medium", "fill_style": "none" }
+        },
+        "content_exclusions": { "brand_names": ["ĐEN ĐÁ 24H"], "contact_info": ["0922000333"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["line-art-monochrome"],
+      "hard_constraints": { "max_colors": 1, "required_texts": ["MATCHA KÝ"] },
+      "forbidden_leaks": ["ĐEN ĐÁ 24H", "0922000333"]
+    },
+    {
+      "id": "B24",
+      "query_mode": "hybrid",
+      "category_tag": "standard",
+      "design_type": "illustration",
+      "query_text": "Làm sticker tròn kiểu chibi dễ thương như mẫu nhưng đổi mèo sang bé bò sữa cầm bình sữa, nền vàng kem nhạt, chữ bo tròn viền trắng TRÀ SỮA HẠT",
+      "overrides": { "subject": "bé bò sữa chibi cầm bình sữa", "background_hex": "#FFFBEB", "brand_text": "TRÀ SỮA HẠT" },
+      "print_profile": { "width_mm": 50, "height_mm": 50 },
+      "query_reference": {
+        "code": "qref_b24",
+        "source_note": "Ảnh khách gửi: sticker chibi mèo hồng viền trắng",
+        "palette_hex": ["#FFF1F2", "#FB7185", "#4A2C2A"],
+        "dna_json": {
+          "color_mood": { "palette_hex": ["#FFF1F2", "#FB7185", "#4A2C2A"], "mood_group": "cute" },
+          "typography": { "font_group": "rounded_sans", "weight": "heavy", "stroke_style": "thick_sticker" },
+          "illustration": { "technique": "flat_vector", "stylization": "chibi", "stroke_width": "bold" }
+        },
+        "content_exclusions": { "brand_names": ["KITTY TEA"], "contact_info": ["0933000444"], "characters_or_mascots": ["mèo hồng cũ"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["chibi-cute"],
+      "hard_constraints": { "width_mm": 50, "height_mm": 50, "required_texts": ["TRÀ SỮA HẠT"] },
+      "forbidden_leaks": ["KITTY TEA", "0933000444", "mèo hồng cũ"]
+    },
+    {
+      "id": "B25",
+      "query_mode": "hybrid",
+      "category_tag": "standard",
+      "design_type": "print_label",
+      "query_text": "Giữ đúng bố cục chữ tối giản như ảnh mẫu, đổi sang nhãn chai nước ép cần tây, đổi nền sang xanh xám nhạt, không thêm hình vẽ, tên GREEN LAB",
+      "overrides": { "background_hex": "#ECFDF5", "brand_text": "GREEN LAB" },
+      "print_profile": { "width_mm": 45, "height_mm": 90 },
+      "query_reference": {
+        "code": "qref_b25",
+        "source_note": "Ảnh khách gửi: tem chai cà phê trắng tối giản chữ hình học",
+        "palette_hex": ["#FAFAFA", "#18181B", "#71717A"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "negative_space": "generous" },
+          "color_mood": { "palette_hex": ["#FAFAFA", "#18181B", "#71717A"], "mood_group": "minimal" },
+          "typography": { "font_group": "clean_sans", "weight": "bold", "letter_shape": "geometric", "case_style": "uppercase" },
+          "illustration": { "technique": "none" },
+          "decoration": { "disable_all": true, "density": "none" }
+        },
+        "content_exclusions": { "brand_names": ["WHITE ROAST"], "contact_info": ["0944000555"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["minimal-typography"],
+      "hard_constraints": { "width_mm": 45, "height_mm": 90, "required_texts": ["GREEN LAB"] },
+      "forbidden_leaks": ["WHITE ROAST", "0944000555"]
+    },
+    {
+      "id": "B26",
+      "query_mode": "hybrid",
+      "category_tag": "standard",
+      "design_type": "packaging_menu",
+      "query_text": "Giữ chất giấy kraft cổ điển và khung hoa văn khắc nét như ảnh, đổi thành tem hộp bánh pía Sóc Trăng, tên BÁNH PÍA PHÚC HƯNG",
+      "overrides": { "subject": "bánh pía sầu riêng khắc nét cổ điển", "brand_text": "BÁNH PÍA PHÚC HƯNG" },
+      "print_profile": { "width_mm": 80, "height_mm": 100 },
+      "query_reference": {
+        "code": "qref_b26",
+        "source_note": "Ảnh khách gửi: nhãn túi cà phê kraft cổ điển",
+        "palette_hex": ["#E6D5B8", "#5C3A21", "#8C4A27"],
+        "dna_json": {
+          "camera": { "render_mode": "flat_2d", "surface_texture": "kraft" },
+          "environment": { "background_type": "textured", "frame_style": "vintage_ornate" },
+          "color_mood": { "palette_hex": ["#E6D5B8", "#5C3A21", "#8C4A27"], "mood_group": "rustic", "grade": "sepia" },
+          "typography": { "font_group": "classic_serif", "weight": "bold" },
+          "illustration": { "technique": "woodcut", "fill_style": "hatching" }
+        },
+        "content_exclusions": { "brand_names": ["KRAFT BEAN"], "contact_info": ["0955000666"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["vintage-handmade"],
+      "hard_constraints": { "width_mm": 80, "height_mm": 100, "required_texts": ["BÁNH PÍA PHÚC HƯNG"] },
+      "forbidden_leaks": ["KRAFT BEAN", "0955000666"]
+    },
+    {
+      "id": "B27",
+      "query_mode": "hybrid",
+      "category_tag": "standard",
+      "design_type": "packaging_menu",
+      "query_text": "Giữ khung Tết truyền thống đỏ son vàng kim và chữ thư pháp như ảnh, đổi nội dung sang Hộp Hạt Macca Đắk Lắk, thêm câu Xuân Bình An",
+      "overrides": { "subject": "hạt macca và hoa mai vàng", "brand_text": "MACCA TÂY NGUYÊN" },
+      "print_profile": { "width_mm": 120, "height_mm": 80 },
+      "query_reference": {
+        "code": "qref_b27",
+        "source_note": "Ảnh khách gửi: hộp quà Tết đỏ vàng kim có cành mai",
+        "palette_hex": ["#B91C1C", "#F59E0B", "#FEF3C7"],
+        "dna_json": {
+          "environment": { "background_type": "pattern", "frame_style": "vintage_ornate" },
+          "color_mood": { "palette_hex": ["#B91C1C", "#F59E0B", "#FEF3C7"], "mood_group": "festive", "grade": "vivid" },
+          "typography": { "font_group": "calligraphy", "weight": "bold" },
+          "decoration": { "density": "dense", "motif_groups": ["tet_blossom", "clouds"] }
+        },
+        "content_exclusions": { "brand_names": ["TẾT SUM VẦY 2025"], "contact_info": ["0966000777"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["tet-traditional"],
+      "hard_constraints": { "width_mm": 120, "height_mm": 80, "required_texts": ["MACCA TÂY NGUYÊN"] },
+      "forbidden_leaks": ["TẾT SUM VẦY 2025", "0966000777"]
+    },
+    {
+      "id": "B28",
+      "query_mode": "hybrid",
+      "category_tag": "same_subject_diff_style",
+      "pair_key": "pair_hybrid_honey",
+      "design_type": "print_label",
+      "query_text": "Khách gửi nhãn mật ong tối giản chỉ chữ nhưng muốn đổi màu nền từ trắng sang kem ấm, vẫn giữ tối giản không vẽ hình, tên MẬT ONG RỪNG U MINH",
+      "overrides": { "background_hex": "#F5F0E6", "brand_text": "MẬT ONG RỪNG U MINH" },
+      "print_profile": { "width_mm": 50, "height_mm": 70 },
+      "query_reference": {
+        "code": "qref_b28",
+        "source_note": "Ảnh khách gửi: nhãn mật ong nền trắng chữ không chân tối giản",
+        "palette_hex": ["#FFFFFF", "#111827", "#6B7280"],
+        "dna_json": {
+          "composition": { "layout_mode": "centered", "negative_space": "generous" },
+          "color_mood": { "palette_hex": ["#FFFFFF", "#111827", "#6B7280"], "mood_group": "minimal" },
+          "typography": { "font_group": "clean_sans", "weight": "bold", "letter_spacing": "wide", "case_style": "uppercase" },
+          "illustration": { "technique": "none" },
+          "decoration": { "disable_all": true, "density": "none" }
+        },
+        "content_exclusions": { "brand_names": ["BEE PURE"], "contact_info": ["0977000888"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["minimal-typography"],
+      "hard_constraints": { "width_mm": 50, "height_mm": 70, "required_texts": ["MẬT ONG RỪNG U MINH"] },
+      "forbidden_leaks": ["BEE PURE", "0977000888"]
+    },
+    {
+      "id": "B29",
+      "query_mode": "hybrid",
+      "category_tag": "same_subject_diff_style",
+      "pair_key": "pair_hybrid_honey",
+      "design_type": "packaging_menu",
+      "query_text": "Cũng là hũ mật ong nhưng làm theo phong cách cổ điển giấy kraft khung hoa văn khắc nét như ảnh gửi, đổi tên thành MẬT ONG RỪNG U MINH",
+      "overrides": { "brand_text": "MẬT ONG RỪNG U MINH" },
+      "print_profile": { "width_mm": 50, "height_mm": 70 },
+      "query_reference": {
+        "code": "qref_b29",
+        "source_note": "Ảnh khách gửi: tem đặc sản giấy kraft khung cổ điển khắc nét",
+        "palette_hex": ["#E6D5B8", "#5C3A21", "#2B1B12"],
+        "dna_json": {
+          "camera": { "render_mode": "flat_2d", "surface_texture": "kraft" },
+          "environment": { "background_type": "textured", "frame_style": "vintage_ornate" },
+          "color_mood": { "palette_hex": ["#E6D5B8", "#5C3A21", "#2B1B12"], "grade": "sepia", "mood_group": "rustic" },
+          "typography": { "font_group": "classic_serif", "weight": "bold" },
+          "illustration": { "technique": "woodcut", "fill_style": "hatching" }
+        },
+        "content_exclusions": { "brand_names": ["OLD HONEY 1979"], "contact_info": ["0988000999"] }
+      },
+      "expected_decision": "matched",
+      "expected_style_slugs": ["vintage-handmade"],
+      "hard_constraints": { "width_mm": 50, "height_mm": 70, "required_texts": ["MẬT ONG RỪNG U MINH"] },
+      "forbidden_leaks": ["OLD HONEY 1979", "0988000999"]
+    },
+    {
+      "id": "B30",
+      "query_mode": "hybrid",
+      "category_tag": "needs_clarification",
+      "design_type": "print_label",
+      "query_text": "Làm theo ảnh này nhưng vừa giữ đơn sắc 1 màu tối giản không họa tiết vừa thêm màu cầu vồng rực rỡ sặc sỡ và hoa văn Tết dày đặc",
+      "query_reference": {
+        "code": "qref_b30",
+        "source_note": "Ảnh khách gửi kèm brief mâu thuẫn để kiểm tra cờ needs_clarification",
+        "palette_hex": ["#FFFFFF", "#18181B"],
+        "dna_json": {
+          "color_mood": { "palette_hex": ["#FFFFFF", "#18181B"], "mood_group": "minimal" },
+          "typography": { "font_group": "clean_sans" },
+          "decoration": { "disable_all": true, "density": "none" }
+        },
+        "content_exclusions": { "brand_names": ["CONFLICT TEST"] }
+      },
+      "expected_decision": "needs_clarification",
+      "expected_style_slugs": [],
+      "hard_constraints": {},
+      "forbidden_leaks": ["CONFLICT TEST"]
+    }
+  ]
+}

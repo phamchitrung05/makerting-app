@@ -1,0 +1,179 @@
+<?php
+
+namespace Modules\VisualStyle\Ai\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
+use Modules\Core\Contracts\StudioToolContract;
+use Modules\VisualStyle\DTOs\VisualStyleMixRequestDto;
+use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
+use Modules\VisualStyle\Support\VisualStyleToolPayloadHelper;
+use Stringable;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Tool `visual_style.resolve_mix` — Tổng hợp & chốt bản
+ * phối DNA 3 lớp (Style phát hành + Nguồn ảnh từng nhóm + Brief/Print Profile)
+ * theo `case_id` & `brief_version`, xuất `prompt_payload` gọn sạch cho
+ * Agent Thiết kế (không truyền cả thư viện hay nội dung mẫu cũ).
+ * =====================================================================
+ *
+ * Thuộc `Modules/VisualStyle` (Tầng 2), implement `StudioToolContract` +
+ * `HasToolMetadataContract` (`TYPE_SPECIFIC`, `IMPACT_WRITE`, quyền `visual.style.view`).
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
+ * - toolType() / impactLevel(): phân loại `specific` + `write`.
+ * - toSdkTool() / executeResolveMix(): gọi `VisualStyleMixResolverService::resolve()`.
+ * =====================================================================
+ */
+class ResolveVisualStyleMixTool implements StudioToolContract, HasToolMetadataContract
+{
+    public const KEY = 'visual_style.resolve_mix';
+
+    public function key(): string
+    {
+        return self::KEY;
+    }
+
+    public function module(): string
+    {
+        return 'visualstyle';
+    }
+
+    public function label(): string
+    {
+        return 'Phối trộn DNA 3 lớp & Chốt Bản phối Thiết kế';
+    }
+
+    public function description(): string
+    {
+        return 'Chốt bản phối DNA 3 lớp theo case_id và brief_version (ưu tiên: Quyền & Print Profile → Ghi đè mới nhất của khách → Nguồn ảnh từng nhóm dna_sources → Style đã phát hành). Tự bỏ thông số camera cho thiết kế 2D, giữ nguyên Style/bố cục khi khách chỉ sửa chi tiết nhỏ (như SĐT), kiểm tra xung đột/OCR tiếng Việt và trả prompt_payload gọn sạch để gọi media.generate_image.';
+    }
+
+    public function requiredPermission(): ?string
+    {
+        return 'visual.style.view';
+    }
+
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
+    }
+
+    public function toSdkTool(AgentExecutionContextContract $context): Tool
+    {
+        $owner = $this;
+
+        return new class($owner, $context) implements Tool
+        {
+            public function __construct(
+                protected ResolveVisualStyleMixTool $owner,
+                protected AgentExecutionContextContract $context,
+            ) {}
+
+            public function description(): Stringable|string
+            {
+                return $this->owner->description();
+            }
+
+            public function handle(Request $request): Stringable|string
+            {
+                return $this->owner->executeResolveMix($request->all(), $this->context);
+            }
+
+            public function schema(JsonSchema $schema): array
+            {
+                return [
+                    'case_id' => $schema->string()
+                        ->required()
+                        ->description('Mã ca thiết kế / mã hội thoại (bắt buộc) để theo dõi brief_version và giữ nguyên bố cục khi khách sửa nhỏ.'),
+                    'style_id' => $schema->integer()
+                        ->min(1)
+                        ->description('ID Visual Style nền đã chọn từ visual_style.search (có thể bỏ trống nếu khách chỉ sửa chi tiết nhỏ như SĐT trên bản đã chốt).'),
+                    'style_version' => $schema->integer()
+                        ->min(1)
+                        ->description('Phiên bản phát hành của Style (bỏ trống sẽ lấy bản đang hoạt động).'),
+                    'design_type' => $schema->string()
+                        ->description('Loại thiết kế: print_label, logo, cup_screen_print, illustration, packaging_menu hoặc product_photo.'),
+                    'brief_text' => $schema->string()
+                        ->description('Tin nhắn yêu cầu mới nhất của khách hàng.'),
+                    'brief_json' => $schema->string()
+                        ->description('Chuỗi JSON nội dung in của khách (vd: {"brand_name":"CHÚT","product_name":"TRÀ SỮA HẠT","phone":"0909888777"}).'),
+                    'dna_sources_json' => $schema->string()
+                        ->description('Chuỗi JSON nguồn ảnh theo từng nhóm DNA (vd: {"composition":"ref:12","typography":"ref:15","color_mood":"brief_v3"}).'),
+                    'overrides_json' => $schema->string()
+                        ->description('Chuỗi JSON ghi đè tường minh theo từng nhóm DNA (vd: {"color_mood":{"background_color":"#F5EBD2"}}).'),
+                    'print_profile_json' => $schema->string()
+                        ->description('Chuỗi JSON ràng buộc kỹ thuật in (vd: {"width_mm":40,"height_mm":70,"bleed_mm":2,"max_colors":1}).'),
+                    'lock_by_user' => $schema->boolean()
+                        ->description('Đặt true để khóa cố định Style & bố cục sau khi khách/nhân viên chốt.'),
+                ];
+            }
+        };
+    }
+
+    /**
+     * CHỨC NĂNG: Gọi `VisualStyleMixResolverService::resolve()` và trả JSON gọn cho Agent Thiết kế.
+     * INPUT : array<string, mixed> $args, AgentExecutionContextContract $context.
+     * OUTPUT: string JSON. SIDE EFFECT: Ghi bản phối mới vào `visual_style_mixes`.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    public function executeResolveMix(array $args, AgentExecutionContextContract $context): string
+    {
+        $caseId = trim((string) ($args['case_id'] ?? ''));
+        if ($caseId === '') {
+            return (string) json_encode([
+                'ok'      => false,
+                'error'   => 'case_id_required',
+                'message' => 'Thiếu case_id để quản lý phiên bản bản phối DNA.',
+            ], JSON_UNESCAPED_UNICODE);
+        }
+
+        $dto = VisualStyleMixRequestDto::fromArray([
+            'case_id'       => $caseId,
+            'style_id'      => $args['style_id'] ?? null,
+            'style_version' => $args['style_version'] ?? null,
+            'design_type'   => $args['design_type'] ?? null,
+            'brief_text'    => $args['brief_text'] ?? null,
+            'brief'         => VisualStyleToolPayloadHelper::decodeJsonObject($args['brief_json'] ?? ($args['brief'] ?? null)),
+            'dna_sources'   => VisualStyleToolPayloadHelper::decodeJsonObject($args['dna_sources_json'] ?? ($args['dna_sources'] ?? null)),
+            'overrides'     => VisualStyleToolPayloadHelper::decodeJsonObject($args['overrides_json'] ?? ($args['overrides'] ?? null)),
+            'print_profile' => VisualStyleToolPayloadHelper::decodeJsonObject($args['print_profile_json'] ?? ($args['print_profile'] ?? null)),
+            'lock_by_user'  => (bool) ($args['lock_by_user'] ?? false),
+            'persist'       => true,
+        ], $context->userId());
+
+        /** @var VisualStyleMixResolverService $resolver */
+        $resolver = app(VisualStyleMixResolverService::class);
+        $result = $resolver->resolve($dto);
+
+        return (string) json_encode([
+            'ok'                        => true,
+            'mix_id'                    => $result->mixId,
+            'case_id'                   => $result->caseId,
+            'brief_version'             => $result->briefVersion,
+            'status'                    => $result->status,
+            'style_id'                  => $result->styleId,
+            'style_name'                => $result->styleName,
+            'style_version'             => $result->styleVersion,
+            'design_type'               => $result->designType,
+            'locked_by_user'            => $result->lockedByUser,
+            'preserved_previous_layout' => $result->preservedPreviousLayout,
+            'kept_summary'              => $result->keptSummary,
+            'overridden_summary'        => $result->overriddenSummary,
+            'excluded_summary'          => $result->excludedSummary,
+            'warnings'                  => $result->warnings,
+            'prompt_payload'            => $result->promptPayload,
+        ], JSON_UNESCAPED_UNICODE);
+    }
+}

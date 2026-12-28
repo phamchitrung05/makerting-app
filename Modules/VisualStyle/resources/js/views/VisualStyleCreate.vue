@@ -39,6 +39,8 @@ const {
   analyzeError,
   analysisMeta,
   dnaFields,
+  dnaFieldsV2,
+  designTypePresets,
   preserveSuggestions,
   forbiddenSuggestions,
   hasAnyCoreDna,
@@ -93,6 +95,13 @@ async function handleSaveStyle() {
   }
 }
 
+function handleToggleLock(sectionKey) {
+  updateFormField('fieldLocks', {
+    ...(form.fieldLocks || {}),
+    [sectionKey]: !form.fieldLocks?.[sectionKey],
+  })
+}
+
 onMounted(() => {
   store.fetchOptions().catch(() => null)
 })
@@ -107,7 +116,7 @@ onMounted(() => {
           Tạo Visual Style
         </h4>
         <div class="text-body-1 text-medium-emphasis">
-          Giải mã DNA từ ảnh tham chiếu bằng Vision AI hoặc thiết lập thủ công 5 phân vùng thị giác
+          Giải mã DNA từ ảnh tham chiếu bằng Vision AI hoặc thiết lập thủ công 8 nhóm DNA (2D in ấn &amp; nhiếp ảnh)
         </div>
       </div>
 
@@ -146,6 +155,8 @@ onMounted(() => {
       :analyze-error="analyzeError"
       :analysis-meta="analysisMeta"
       :dna-fields="dnaFields"
+      :dna-fields-v2="dnaFieldsV2"
+      :design-type-presets="designTypePresets"
       :preserve-suggestions="preserveSuggestions"
       :forbidden-suggestions="forbiddenSuggestions"
       :preview-card-item="previewCardItem"
@@ -161,6 +172,7 @@ onMounted(() => {
       @toggle-suggested-taxonomy="toggleSuggestedTaxonomy"
       @reference-selected="onReferenceMediaSelected"
       @start-analyze="startVisionAnalyze"
+      @toggle-lock="handleToggleLock"
     />
   </div>
 </template>

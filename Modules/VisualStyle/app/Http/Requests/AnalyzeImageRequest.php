@@ -3,8 +3,10 @@
 namespace Modules\VisualStyle\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use Modules\Media\Models\MediaAsset;
+use Modules\VisualStyle\Enums\VisualDesignType;
 
 /**
  * =====================================================================
@@ -46,6 +48,8 @@ class AnalyzeImageRequest extends FormRequest
         return [
             'reference_media_id' => ['required', 'integer', 'exists:media_assets,id'],
             'style_id'           => ['nullable', 'integer', 'exists:visual_styles,id'],
+            'design_type'        => ['nullable', 'string', Rule::in(VisualDesignType::values())],
+            'schema_version'     => ['nullable', 'string', Rule::in(['1.0', '2.0'])],
             'name'               => ['nullable', 'string', 'max:160'],
             'slug'               => ['nullable', 'string', 'max:160', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/'],
             'description'        => ['nullable', 'string', 'max:2000'],

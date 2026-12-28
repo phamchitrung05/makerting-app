@@ -89,6 +89,25 @@ export function mapStyleToCard(raw, dnaFields = {}) {
     dnaValueLabel('color_mood', 'grade', dna.color_mood?.grade, fields),
   ].filter(Boolean)
 
+  const summarizeV2Section = secKey => {
+    const grp = dna?.[secKey]
+    if (!grp || typeof grp !== 'object')
+      return 'Chưa thiết lập'
+
+    const vals = Object.entries(grp)
+      .map(([fk, fv]) => {
+        if (Array.isArray(fv))
+          return fv.filter(Boolean).join(', ')
+        if (typeof fv === 'string' && fv.trim())
+          return dnaValueLabel(secKey, fk, fv, fields)
+
+        return ''
+      })
+      .filter(Boolean)
+
+    return vals.length ? vals.slice(0, 4).join(' • ') : 'Chưa thiết lập'
+  }
+
   const shots = Array.isArray(raw?.shots) ? raw.shots : []
   const activeShots = shots.filter(s => s?.is_active !== false)
   const ratiosSource = activeShots.length ? activeShots : shots
@@ -109,6 +128,7 @@ export function mapStyleToCard(raw, dnaFields = {}) {
     id: raw.id,
     name: raw.name || 'Hồ sơ chưa đặt tên',
     slug: raw.slug || '',
+    designType: raw.design_type || 'product_photo',
     description: raw.description || 'Chưa có mô tả tổng quan phong cách.',
     thumbnailUrl,
     version: Number(raw.version ?? 1),
@@ -149,6 +169,15 @@ export function mapStyleToCard(raw, dnaFields = {}) {
       colorMood: {
         moodLabel: colorParts.length ? colorParts.join(' • ') : 'Chưa thiết lập',
         paletteHex: Array.isArray(dna.color_mood?.palette_hex) ? dna.color_mood.palette_hex : [],
+      },
+      typography: {
+        summaryLabel: summarizeV2Section('typography'),
+      },
+      illustration: {
+        summaryLabel: summarizeV2Section('illustration'),
+      },
+      decoration: {
+        summaryLabel: summarizeV2Section('decoration'),
       },
       subjectRules: {
         preserve: Array.isArray(dna.subject_rules?.preserve) ? dna.subject_rules.preserve : [],

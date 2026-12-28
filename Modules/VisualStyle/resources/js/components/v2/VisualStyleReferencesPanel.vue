@@ -7,10 +7,12 @@
   =====================================================================
 -->
 <script setup>
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { onMounted, ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
+import VisualReferenceAttachDialog from '../dialogs/VisualReferenceAttachDialog.vue'
+import VisualReferenceCropDialog from '../dialogs/VisualReferenceCropDialog.vue'
 import { visualStyleV2Api } from '../../services/visualStyleV2Api'
 
 const props = defineProps({
@@ -79,13 +81,6 @@ function roleColor(role) {
 
   return 'primary'
 }
-
-const cropOverlayStyle = computed(() => ({
-  left: `${Math.max(0, Math.min(100, Number(cropForm.value.x) * 100))}%`,
-  top: `${Math.max(0, Math.min(100, Number(cropForm.value.y) * 100))}%`,
-  width: `${Math.max(1, Math.min(100, Number(cropForm.value.width) * 100))}%`,
-  height: `${Math.max(1, Math.min(100, Number(cropForm.value.height) * 100))}%`,
-}))
 
 async function loadRefs() {
   loading.value = true
@@ -423,149 +418,22 @@ onMounted(loadRefs)
       @select="onMediaPicked"
     />
 
-    <!-- Dialog gắn ảnh & chọn vai trò -->
-    <VDialog
+    <VisualReferenceAttachDialog
       v-model="attachDialogOpen"
-      max-width="520"
-    >
-      <VCard title="Gắn ảnh tham chiếu vào Visual Style">
-        <VCardText>
-          <AppSelect
-            v-model="attachForm.role"
-            :items="roleOptions"
-            item-title="title"
-            item-value="value"
-            label="Vai trò học của ảnh này"
-            class="mb-3"
-          />
-          <AppSelect
-            v-model="attachForm.source_type"
-            :items="sourceOptions"
-            item-title="title"
-            item-value="value"
-            label="Nguồn ảnh"
-            class="mb-3"
-          />
-          <AppTextField
-            v-model="attachForm.duplicate_family_key"
-            label="Mã họ ảnh cùng mẫu (tùy chọn — tránh nhân trọng số bản đổi màu)"
-            placeholder="VD: coffee-label-01"
-            class="mb-3"
-          />
-          <VSwitch
-            v-model="attachForm.run_analysis"
-            color="primary"
-            inset
-            label="Tự chạy giải mã 8 DNA V2 & đo màu Python ngay sau khi thêm"
-          />
-        </VCardText>
-        <VCardActions class="justify-end pa-4 pt-0">
-          <VBtn
-            variant="tonal"
-            color="secondary"
-            @click="attachDialogOpen = false"
-          >
-            Hủy
-          </VBtn>
-          <VBtn
-            color="primary"
-            :loading="busyId === 'new'"
-            @click="confirmAttach"
-          >
-            Xác nhận thêm
-          </VBtn>
-        </VCardActions>
-      </VCard>
-    </VDialog>
+      :form="attachForm"
+      :role-options="roleOptions"
+      :source-options="sourceOptions"
+      :loading="busyId === 'new'"
+      @confirm="confirmAttach"
+    />
 
-    <!-- Dialog chọn vùng Crop -->
-    <VDialog
+    <VisualReferenceCropDialog
       v-model="cropDialogOpen"
-      max-width="560"
-    >
-      <VCard title="Chọn vùng thiết kế (Crop theo tỷ lệ 0..1)">
-        <VCardText>
-          <div
-            v-if="croppingRef?.media?.url"
-            class="crop-preview-box position-relative mb-4 rounded overflow-hidden"
-          >
-            <img
-              :src="croppingRef.media.url"
-              alt="Crop preview"
-              class="w-100 d-block"
-            >
-            <div
-              class="crop-overlay position-absolute"
-              :style="cropOverlayStyle"
-            />
-          </div>
-          <VRow dense>
-            <VCol cols="6">
-              <AppTextField
-                v-model.number="cropForm.x"
-                type="number"
-                step="0.05"
-                min="0"
-                max="1"
-                label="Bắt đầu X (0–1)"
-              />
-            </VCol>
-            <VCol cols="6">
-              <AppTextField
-                v-model.number="cropForm.y"
-                type="number"
-                step="0.05"
-                min="0"
-                max="1"
-                label="Bắt đầu Y (0–1)"
-              />
-            </VCol>
-            <VCol cols="6">
-              <AppTextField
-                v-model.number="cropForm.width"
-                type="number"
-                step="0.05"
-                min="0.05"
-                max="1"
-                label="Chiều rộng (0–1)"
-              />
-            </VCol>
-            <VCol cols="6">
-              <AppTextField
-                v-model.number="cropForm.height"
-                type="number"
-                step="0.05"
-                min="0.05"
-                max="1"
-                label="Chiều cao (0–1)"
-              />
-            </VCol>
-          </VRow>
-        </VCardText>
-        <VCardActions class="justify-end pa-4 pt-0">
-          <VBtn
-            variant="tonal"
-            color="secondary"
-            @click="cropDialogOpen = false"
-          >
-            Đóng
-          </VBtn>
-          <VBtn
-            variant="tonal"
-            color="info"
-            @click="saveCrop(false)"
-          >
-            Chỉ lưu crop
-          </VBtn>
-          <VBtn
-            color="primary"
-            @click="saveCrop(true)"
-          >
-            Lưu &amp; Phân tích lại
-          </VBtn>
-        </VCardActions>
-      </VCard>
-    </VDialog>
+      :reference="croppingRef"
+      :form="cropForm"
+      :loading="Boolean(croppingRef?.id && busyId === croppingRef.id)"
+      @save="saveCrop"
+    />
   </div>
 </template>
 
@@ -584,11 +452,5 @@ onMounted(loadRefs)
   border-radius: 50%;
   block-size: 10px;
   inline-size: 10px;
-}
-
-.crop-overlay {
-  border: 2px solid rgb(var(--v-theme-primary));
-  background-color: rgba(var(--v-theme-primary), 0.16);
-  pointer-events: none;
 }
 </style>

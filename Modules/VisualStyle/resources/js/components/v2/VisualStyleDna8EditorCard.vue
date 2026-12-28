@@ -33,11 +33,19 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
+  preserveSuggestions: {
+    type: Array,
+    default: () => [],
+  },
+  forbiddenSuggestions: {
+    type: Array,
+    default: () => [],
+  },
 })
 
 const emit = defineEmits(['update:dna', 'update:designType', 'toggleLock'])
 
-const showAllSections = shallowRef(false)
+const showAllSections = shallowRef(true)
 const activeTab = ref('composition')
 
 const presetOptions = computed(() =>
@@ -122,6 +130,30 @@ function updateField(sectionKey, fieldKey, val) {
   emit('update:dna', nextDna)
 }
 
+function updateRootField(fieldKey, val) {
+  emit('update:dna', {
+    ...(props.dna || {}),
+    [fieldKey]: val,
+  })
+}
+
+function toggleSubjectRuleSuggestion(bucket, item) {
+  if (isSectionLocked('subject_rules'))
+    return
+
+  const current = Array.isArray(props.dna?.subject_rules?.[bucket]) ? props.dna.subject_rules[bucket] : []
+  const next = current.includes(item)
+    ? current.filter(v => v !== item)
+    : [...current, item]
+  updateField('subject_rules', bucket, next)
+}
+
+const paletteHexPreview = computed(() => (
+  Array.isArray(props.dna?.color_mood?.palette_hex)
+    ? props.dna.color_mood.palette_hex.filter(h => /^#[0-9a-f]{6}$/i.test(String(h || '').trim()))
+    : []
+))
+
 function parseListInput(raw) {
   if (Array.isArray(raw))
     return raw.map(s => String(s).trim()).filter(Boolean)
@@ -144,9 +176,9 @@ function handlePresetChange(nextType) {
 <template>
   <VCard>
     <VCardItem>
-      <VCardTitle>Cấu hình 8 DNA V2 &amp; Preset Loại thiết kế</VCardTitle>
+      <VCardTitle>Cấu hình 8 nhóm DNA &amp; Preset Loại thiết kế</VCardTitle>
       <VCardSubtitle>
-        Đổi loại thiết kế chỉ sắp xếp lại nhóm &amp; ẩn thông số ống kính thừa — KHÔNG xóa dữ liệu đã nhập.
+        Đổi loại thiết kế tự sắp xếp ưu tiên nhóm &amp; ẩn thông số ống kính thừa cho 2D — KHÔNG xóa dữ liệu đã nhập.
       </VCardSubtitle>
       <template #append>
         <div class="d-flex align-center gap-3 flex-wrap">
@@ -234,15 +266,6 @@ function handlePresetChange(nextType) {
             class="me-1"
           />
           <span>{{ sectionMeta(sec).label }}</span>
-          <VChip
-            v-if="sectionMeta(sec).is_new_v2"
-            size="x-small"
-            color="info"
-            variant="flat"
-            class="ms-1"
-          >
-            V2
-          </VChip>
         </VTab>
         <VTab value="subject_rules">
           <VIcon
@@ -265,12 +288,6 @@ function handlePresetChange(nextType) {
           <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
             <div class="text-subtitle-2 font-weight-medium">
               {{ sectionMeta(sec).label }}
-              <span
-                v-if="sectionMeta(sec).legacy_label && sectionMeta(sec).legacy_label !== sectionMeta(sec).label"
-                class="text-caption text-medium-emphasis ms-1"
-              >
-                (tên cũ: {{ sectionMeta(sec).legacy_label }})
-              </span>
             </div>
             <VBtn
               size="small"
@@ -281,6 +298,25 @@ function handlePresetChange(nextType) {
             >
               {{ isSectionLocked(sec) ? 'Đã khóa nhóm này' : 'Khóa nhóm (chống ghi đè)' }}
             </VBtn>
+          </div>
+
+          <!-- Xem trước bảng màu hex trực tiếp -->
+          <div
+            v-if="sec === 'color_mood' && paletteHexPreview.length"
+            class="d-flex flex-wrap gap-2 mb-3"
+          >
+            <VChip
+              v-for="hex in paletteHexPreview"
+              :key="`hex-${hex}`"
+              size="small"
+              variant="outlined"
+            >
+              <span
+                class="swatch-dot me-2"
+                :style="{ backgroundColor: hex }"
+              />
+              {{ hex }}
+            </VChip>
           </div>
 
           <!-- Bảng màu có tỷ lệ từ Python nếu có -->
@@ -390,6 +426,22 @@ function handlePresetChange(nextType) {
                 :disabled="isSectionLocked('subject_rules')"
                 @update:model-value="v => updateField('subject_rules', 'preserve', String(v || '').split(/[\r\n]+/).map(s => s.trim()).filter(Boolean))"
               />
+              <div
+                v-if="preserveSuggestions.length"
+                class="d-flex flex-wrap gap-1 mt-2"
+              >
+                <VChip
+                  v-for="item in preserveSuggestions"
+                  :key="`ps-${item}`"
+                  size="x-small"
+                  :color="(dna?.subject_rules?.preserve || []).includes(item) ? 'info' : 'secondary'"
+                  :variant="(dna?.subject_rules?.preserve || []).includes(item) ? 'flat' : 'tonal'"
+                  class="cursor-pointer"
+                  @click="toggleSubjectRuleSuggestion('preserve', item)"
+                >
+                  {{ item }}
+                </VChip>
+              </div>
             </VCol>
             <VCol
               cols="12"
@@ -402,6 +454,33 @@ function handlePresetChange(nextType) {
                 auto-grow
                 :disabled="isSectionLocked('subject_rules')"
                 @update:model-value="v => updateField('subject_rules', 'forbidden', String(v || '').split(/[\r\n]+/).map(s => s.trim()).filter(Boolean))"
+              />
+              <div
+                v-if="forbiddenSuggestions.length"
+                class="d-flex flex-wrap gap-1 mt-2"
+              >
+                <VChip
+                  v-for="item in forbiddenSuggestions"
+                  :key="`fs-${item}`"
+                  size="x-small"
+                  :color="(dna?.subject_rules?.forbidden || []).includes(item) ? 'error' : 'secondary'"
+                  :variant="(dna?.subject_rules?.forbidden || []).includes(item) ? 'flat' : 'tonal'"
+                  class="cursor-pointer"
+                  @click="toggleSubjectRuleSuggestion('forbidden', item)"
+                >
+                  {{ item }}
+                </VChip>
+              </div>
+            </VCol>
+            <VCol cols="12">
+              <AppTextarea
+                :model-value="dna?.style_constraints || ''"
+                label="Ràng buộc chất ảnh & bề mặt (style_constraints)"
+                placeholder="VD: Bề mặt giấy mỹ thuật mịn, đường nét sạch, sắc độ ấm dịu, không lẫn chữ mẫu cũ..."
+                rows="2"
+                auto-grow
+                :disabled="isSectionLocked('subject_rules')"
+                @update:model-value="v => updateRootField('style_constraints', String(v || ''))"
               />
             </VCol>
           </VRow>

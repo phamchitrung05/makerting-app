@@ -98,4 +98,26 @@ return [
         'dna_lab_folder'       => env('VISUAL_STYLE_DNA_LAB_FOLDER', 'dna-lab'),
         'visibility'           => 'public',
     ],
+
+    /* Cấu hình chỉ mục Vector 8 DNA (Giai đoạn 2 — dùng CoreAiEmbeddingContract, 0 MB RAM VPS). */
+    'embedding' => [
+        'enabled'      => (bool) env('VISUAL_STYLE_EMBEDDING_ENABLED', true),
+        'provider_key' => env('VISUAL_STYLE_EMBEDDING_PROVIDER', ''),
+        'model_id'     => env('VISUAL_STYLE_EMBEDDING_MODEL', ''),
+        'dimensions'   => env('VISUAL_STYLE_EMBEDDING_DIMENSIONS') ? (int) env('VISUAL_STYLE_EMBEDDING_DIMENSIONS') : null,
+    ],
+
+    /* Cấu hình Tìm kiếm & Xếp hạng RRF có trọng số (Task 2.2). */
+    'matching' => [
+        'rrf_k'            => 10,
+        'max_candidates'   => 3,
+        'min_channel_score'=> 0.18,
+        'min_match_score'  => 0.22,
+        'weights'          => [
+            'description'  => 4.0,
+            'dna_traits'   => 2.0,
+            'color_lab'    => 1.0,
+            'image_vector' => 3.0,
+        ],
+    ],
 ];

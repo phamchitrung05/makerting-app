@@ -65,6 +65,8 @@ class AnalyzeVisualStyleJob implements ShouldQueue
         public readonly ?int $visualStyleId,
         public readonly string $taskRunId,
         public readonly ?int $referenceMediaId = null,
+        public readonly ?string $designType = null,
+        public readonly ?string $schemaVersion = null,
     ) {
         $this->timeout = (int) config('visualstyle.analysis.job.timeout', 300);
         $this->tries = (int) config('visualstyle.analysis.job.tries', 2);
@@ -123,10 +125,18 @@ class AnalyzeVisualStyleJob implements ShouldQueue
         }
 
         try {
-            $out = $analyzer->analyzeMedia((int) $mediaAssetId, null);
-
-            $dna = $out['dna']->toArray();
-            $diagnostics = $out['diagnostics'];
+            $useV2 = $this->schemaVersion === '2.0' || $this->designType !== null;
+            if ($useV2) {
+                $out = $analyzer->analyzeMediaV2((int) $mediaAssetId, $this->designType, null);
+                $dna = is_array($out['dna'] ?? null) ? $out['dna'] : [];
+                $diagnostics = is_array($out['diagnostics'] ?? null) ? $out['diagnostics'] : [];
+                $resolvedSchema = '2.0';
+            } else {
+                $out = $analyzer->analyzeMedia((int) $mediaAssetId, null);
+                $dna = $out['dna']->toArray();
+                $diagnostics = $out['diagnostics'];
+                $resolvedSchema = '1.0';
+            }
 
             if ($style !== null) {
                 $freshStyle = VisualStyle::find($this->visualStyleId);
@@ -143,11 +153,16 @@ class AnalyzeVisualStyleJob implements ShouldQueue
 
                 $diagnostics['last_task_run_id'] = $this->taskRunId;
 
-                $freshStyle->forceFill([
+                $fillData = [
                     'dna_json'           => $dna,
-                    'schema_version'     => '1.0',
+                    'schema_version'     => $resolvedSchema,
                     'analysis_meta_json' => $diagnostics,
-                ]);
+                ];
+                if ($this->designType !== null) {
+                    $fillData['design_type'] = $this->designType;
+                }
+
+                $freshStyle->forceFill($fillData);
                 $freshStyle->markAnalyzed();
 
                 if (! empty($diagnostics['ai_run_id']) && $freshStyle->dna_json !== null) {

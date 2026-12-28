@@ -160,7 +160,10 @@ class ImageDnaAnalyzeController extends Controller
                 $style->forceFill(['analysis_meta_json' => $styleMeta])->save();
             }
 
-            AnalyzeVisualStyleJob::dispatch($style?->id, $taskRun->id, $asset->id);
+            $designType = isset($data['design_type']) ? (string) $data['design_type'] : ($style?->design_type ?: null);
+            $schemaVersion = isset($data['schema_version']) ? (string) $data['schema_version'] : null;
+
+            AnalyzeVisualStyleJob::dispatch($style?->id, $taskRun->id, $asset->id, $designType, $schemaVersion);
 
             return [
                 'style'   => $style?->fresh(['referenceMedia', 'categories', 'tags', 'shots']),

@@ -338,18 +338,18 @@ const summary = computed(() => {
   line-height: 1.35;
 }
 
-:global(.v-theme--dark) .order-qv-spec-note {
+:global(.v-theme--dark .order-qv-spec-note) {
   background-color: rgba(var(--v-theme-primary), 0.18);
   color: #ddd6fe;
 }
 
-:global(.v-theme--dark) .order-qv-sku-tag {
+:global(.v-theme--dark .order-qv-sku-tag) {
   background-color: rgba(148, 163, 184, 0.14);
   border-color: rgba(148, 163, 184, 0.26);
   color: #e2e8f0;
 }
 
-:global(.v-theme--dark) .order-qv-service-name {
+:global(.v-theme--dark .order-qv-service-name) {
   color: #bae6fd;
 }
 </style>

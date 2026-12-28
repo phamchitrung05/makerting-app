@@ -624,4 +624,48 @@ class VisualStyleApiTest extends TestCase
             ->postJson('/api/v1/admin/visual-style/styles/analyze', ['reference_media_id' => $asset->id])
             ->assertForbidden();
     }
+
+    public function test_analyze_v2_forwards_design_type_and_store_syncs_embedding_fail_safely(): void
+    {
+        Queue::fake();
+
+        $admin = $this->admin(['visual.style.view', 'visual.style.create']);
+        $asset = $this->makeAsset(MediaAsset::KIND_IMAGE, 'Label Ref');
+
+        $res = $this->withHeaders($this->token($admin))
+            ->postJson('/api/v1/admin/visual-style/styles/analyze', [
+                'reference_media_id' => $asset->id,
+                'design_type'        => 'print_label',
+                'schema_version'     => '2.0',
+            ])
+            ->assertStatus(202)
+            ->assertJsonPath('data.reference_media_id', $asset->id);
+
+        $taskRunId = (string) $res->json('data.task_run_id');
+
+        Queue::assertPushedOn('ai-agent', AnalyzeVisualStyleJob::class, function (AnalyzeVisualStyleJob $job) use ($asset, $taskRunId) {
+            return $job->taskRunId === $taskRunId
+                && $job->referenceMediaId === $asset->id
+                && $job->designType === 'print_label'
+                && $job->schemaVersion === '2.0';
+        });
+
+        // Khi tạo mới style active, VisualStyleCrudService gọi syncStyle() an toàn (không làm lỗi 500 kể cả khi embedding gateway tắt).
+        $mockEmbedding = \Mockery::mock(\Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService::class);
+        $mockEmbedding->shouldReceive('syncStyle')->once()->andReturnNull();
+        $this->app->instance(\Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService::class, $mockEmbedding);
+
+        $this->withHeaders($this->token($admin))
+            ->postJson('/api/v1/admin/visual-style/styles', [
+                'name'           => 'Tem Mực Vàng 8DNA',
+                'design_type'    => 'print_label',
+                'schema_version' => '2.0',
+                'dna_json'       => $this->validDna(),
+                'status'         => VisualStyleStatus::Active->value,
+                'is_enabled'     => true,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.design_type', 'print_label')
+            ->assertJsonPath('data.schema_version', '2.0');
+    }
 }

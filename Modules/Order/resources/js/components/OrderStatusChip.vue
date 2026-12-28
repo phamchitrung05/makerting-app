@@ -177,42 +177,42 @@ const iconSize = computed(() => (props.size === 'x-small' ? 12 : 14))
 }
 
 /* Dark mode: nền tint trong suốt dịu mắt + viền mảnh + chữ sáng rõ nét */
-:global(.v-theme--dark) .v-chip.order-status-chip--warning {
+:global(.v-theme--dark .v-chip.order-status-chip--warning) {
   --order-chip-bg: rgba(255, 159, 67, 0.16);
   --order-chip-border: rgba(255, 159, 67, 0.28);
   --order-chip-text: #fde68a;
   --order-chip-dot: #fbbf24;
 }
 
-:global(.v-theme--dark) .v-chip.order-status-chip--info {
+:global(.v-theme--dark .v-chip.order-status-chip--info) {
   --order-chip-bg: rgba(0, 186, 209, 0.16);
   --order-chip-border: rgba(0, 186, 209, 0.28);
   --order-chip-text: #bae6fd;
   --order-chip-dot: #38bdf8;
 }
 
-:global(.v-theme--dark) .v-chip.order-status-chip--success {
+:global(.v-theme--dark .v-chip.order-status-chip--success) {
   --order-chip-bg: rgba(40, 199, 111, 0.16);
   --order-chip-border: rgba(40, 199, 111, 0.28);
   --order-chip-text: #bbf7d0;
   --order-chip-dot: #4ade80;
 }
 
-:global(.v-theme--dark) .v-chip.order-status-chip--error {
+:global(.v-theme--dark .v-chip.order-status-chip--error) {
   --order-chip-bg: rgba(255, 76, 81, 0.16);
   --order-chip-border: rgba(255, 76, 81, 0.28);
   --order-chip-text: #fecaca;
   --order-chip-dot: #f87171;
 }
 
-:global(.v-theme--dark) .v-chip.order-status-chip--primary {
+:global(.v-theme--dark .v-chip.order-status-chip--primary) {
   --order-chip-bg: rgba(var(--v-theme-primary), 0.18);
   --order-chip-border: rgba(var(--v-theme-primary), 0.32);
   --order-chip-text: #ddd6fe;
   --order-chip-dot: #a78bfa;
 }
 
-:global(.v-theme--dark) .v-chip.order-status-chip--secondary {
+:global(.v-theme--dark .v-chip.order-status-chip--secondary) {
   --order-chip-bg: rgba(148, 163, 184, 0.16);
   --order-chip-border: rgba(148, 163, 184, 0.28);
   --order-chip-text: #e2e8f0;
@@ -229,7 +229,7 @@ const iconSize = computed(() => (props.size === 'x-small' ? 12 : 14))
   filter: grayscale(1);
 }
 
-:global(.v-theme--dark) .v-chip.order-status-chip.order-status-chip--muted {
+:global(.v-theme--dark .v-chip.order-status-chip.order-status-chip--muted) {
   --order-chip-bg: rgba(255, 255, 255, 0.07);
   --order-chip-border: rgba(255, 255, 255, 0.22);
   --order-chip-text: #cbd5e1;

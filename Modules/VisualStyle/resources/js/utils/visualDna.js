@@ -81,22 +81,29 @@ export function createEmptyDna() {
       framing_rule: null,
       depth_of_field: null,
       negative_space: null,
+      layout_mode: null,
+      focal_role: null,
+      alignment: null,
     },
     camera: {
       lens_type: null,
       shot_medium: null,
       photography_style: null,
       perspective: null,
+      render_mode: null,
+      surface_texture: null,
     },
     lighting: {
       tone: null,
       key_light: null,
       shadow_style: null,
+      lighting_mode: null,
     },
     environment: {
       setting: null,
       backdrop: '',
       atmosphere: null,
+      background_type: null,
     },
     color_mood: {
       palette_hex: [],
@@ -105,6 +112,9 @@ export function createEmptyDna() {
       grade: null,
       color_aesthetic: null,
     },
+    typography: {},
+    illustration: {},
+    decoration: {},
     subject_rules: {
       preserve: [],
       forbidden: [],
@@ -119,9 +129,9 @@ export function createEmptyDna() {
 }
 
 /*
- * CHỨC NĂNG: Nạp `dna_json` trả về từ Backend vào cấu trúc form an toàn.
+ * CHỨC NĂNG: Nạp `dna_json` trả về từ Backend vào cấu trúc form 8 DNA an toàn.
  * INPUT: raw (Object|null).
- * OUTPUT: Object dna_json đầy đủ các nhóm không bị undefined.
+ * OUTPUT: Object dna_json đầy đủ cả 8 nhóm không bị mất trường mở rộng V2.
  */
 export function hydrateDnaFromApi(raw) {
   const base = createEmptyDna()
@@ -135,36 +145,25 @@ export function hydrateDnaFromApi(raw) {
       .slice(0, 6)
     : []
 
+  const mergeSection = (key, fallback = {}) => (
+    raw[key] && typeof raw[key] === 'object' ? { ...fallback, ...raw[key] } : { ...fallback }
+  )
+
   return {
-    composition: {
-      camera_angle: raw.composition?.camera_angle ?? null,
-      framing_rule: raw.composition?.framing_rule ?? null,
-      depth_of_field: raw.composition?.depth_of_field ?? null,
-      negative_space: raw.composition?.negative_space ?? null,
-    },
-    camera: {
-      lens_type: raw.camera?.lens_type ?? null,
-      shot_medium: raw.camera?.shot_medium ?? null,
-      photography_style: raw.camera?.photography_style ?? null,
-      perspective: raw.camera?.perspective ?? null,
-    },
-    lighting: {
-      tone: raw.lighting?.tone ?? null,
-      key_light: raw.lighting?.key_light ?? null,
-      shadow_style: raw.lighting?.shadow_style ?? null,
-    },
+    composition: mergeSection('composition', base.composition),
+    camera: mergeSection('camera', base.camera),
+    lighting: mergeSection('lighting', base.lighting),
     environment: {
-      setting: raw.environment?.setting ?? null,
+      ...mergeSection('environment', base.environment),
       backdrop: typeof raw.environment?.backdrop === 'string' ? raw.environment.backdrop : '',
-      atmosphere: raw.environment?.atmosphere ?? null,
     },
     color_mood: {
+      ...mergeSection('color_mood', base.color_mood),
       palette_hex: hexList,
-      temperature: raw.color_mood?.temperature ?? null,
-      contrast: raw.color_mood?.contrast ?? null,
-      grade: raw.color_mood?.grade ?? null,
-      color_aesthetic: raw.color_mood?.color_aesthetic ?? null,
     },
+    typography: mergeSection('typography', {}),
+    illustration: mergeSection('illustration', {}),
+    decoration: mergeSection('decoration', {}),
     subject_rules: {
       preserve: Array.isArray(raw.subject_rules?.preserve)
         ? raw.subject_rules.preserve.filter(v => typeof v === 'string' && v.trim())
@@ -193,63 +192,73 @@ export function hydrateDnaFromApi(raw) {
 }
 
 /*
- * CHỨC NĂNG: Chuẩn hóa dữ liệu DNA từ form thành payload `dna_json` chuẩn Backend.
+ * CHỨC NĂNG: Chuẩn hóa dữ liệu 8 DNA từ form thành payload `dna_json` chuẩn Backend V2.
  * INPUT: formDna (Object).
- * OUTPUT: Object `dna_json` sạch hợp lệ với VisualStyleDnaDefinition::validateDna.
+ * OUTPUT: Object `dna_json` sạch hợp lệ với VisualStyleDnaDefinition::validateDnaV2.
  */
 export function serializeDnaForApi(formDna) {
   const dna = formDna || createEmptyDna()
-  const cleanEnum = v => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
   const cleanList = arr => (Array.isArray(arr)
     ? arr.map(v => String(v || '').trim()).filter(Boolean)
     : [])
 
-  const palette = cleanList(dna.color_mood?.palette_hex)
-    .map(h => h.toUpperCase())
-    .filter(h => /^#[0-9A-F]{6}$/.test(h))
-    .slice(0, 6)
+  const cleanGroup = group => {
+    if (!group || typeof group !== 'object')
+      return {}
 
-  const backdrop = String(dna.environment?.backdrop || '').trim()
-  const constraints = String(dna.style_constraints || '').trim()
-  const summary = String(dna.style_summary || '').trim()
+    const out = {}
+    for (const [k, v] of Object.entries(group)) {
+      if (v === null || v === undefined)
+        continue
+      if (k === 'palette_hex') {
+        const hexes = cleanList(v)
+          .map(h => (h.startsWith('#') ? h.toUpperCase() : `#${h.toUpperCase()}`))
+          .filter(h => /^#[0-9A-F]{6}$/.test(h))
+          .slice(0, 6)
+
+        if (hexes.length)
+          out[k] = hexes
+        continue
+      }
+      if (typeof v === 'boolean') {
+        out[k] = v
+        continue
+      }
+      if (Array.isArray(v)) {
+        const list = cleanList(v)
+        if (list.length)
+          out[k] = list
+        continue
+      }
+      if (typeof v === 'string') {
+        const trimmed = v.trim()
+        if (trimmed)
+          out[k] = trimmed
+        continue
+      }
+      if (typeof v === 'object' && Object.keys(v).length)
+        out[k] = v
+    }
+
+    return out
+  }
 
   return {
-    composition: {
-      camera_angle: cleanEnum(dna.composition?.camera_angle),
-      framing_rule: cleanEnum(dna.composition?.framing_rule),
-      depth_of_field: cleanEnum(dna.composition?.depth_of_field),
-      negative_space: cleanEnum(dna.composition?.negative_space),
-    },
-    camera: {
-      lens_type: cleanEnum(dna.camera?.lens_type),
-      shot_medium: cleanEnum(dna.camera?.shot_medium),
-      photography_style: cleanEnum(dna.camera?.photography_style),
-      perspective: cleanEnum(dna.camera?.perspective),
-    },
-    lighting: {
-      tone: cleanEnum(dna.lighting?.tone),
-      key_light: cleanEnum(dna.lighting?.key_light),
-      shadow_style: cleanEnum(dna.lighting?.shadow_style),
-    },
-    environment: {
-      setting: cleanEnum(dna.environment?.setting),
-      backdrop: backdrop || null,
-      atmosphere: cleanEnum(dna.environment?.atmosphere),
-    },
-    color_mood: {
-      palette_hex: palette.length ? palette : null,
-      temperature: cleanEnum(dna.color_mood?.temperature),
-      contrast: cleanEnum(dna.color_mood?.contrast),
-      grade: cleanEnum(dna.color_mood?.grade),
-      color_aesthetic: cleanEnum(dna.color_mood?.color_aesthetic),
-    },
+    composition: cleanGroup(dna.composition),
+    camera: cleanGroup(dna.camera),
+    lighting: cleanGroup(dna.lighting),
+    environment: cleanGroup(dna.environment),
+    color_mood: cleanGroup(dna.color_mood),
+    typography: cleanGroup(dna.typography),
+    illustration: cleanGroup(dna.illustration),
+    decoration: cleanGroup(dna.decoration),
     subject_rules: {
       preserve: cleanList(dna.subject_rules?.preserve).slice(0, 12),
       forbidden: cleanList(dna.subject_rules?.forbidden).slice(0, 12),
     },
-    style_constraints: constraints,
-    style_summary: summary,
+    style_constraints: String(dna.style_constraints || '').trim(),
+    style_summary: String(dna.style_summary || '').trim(),
     confidence: dna.confidence !== null && dna.confidence !== undefined
       ? Math.min(1, Math.max(0, Number(dna.confidence)))
       : null,
@@ -260,7 +269,7 @@ export function serializeDnaForApi(formDna) {
 }
 
 /*
- * CHỨC NĂNG: Kiểm tra dna_json có ít nhất 1 thông số trong 5 phân vùng lõi hay không.
+ * CHỨC NĂNG: Kiểm tra dna_json có ít nhất 1 thông số trong 8 nhóm DNA hay không.
  * INPUT: dna (Object|null).
  * OUTPUT: boolean.
  */
@@ -268,7 +277,7 @@ export function hasCoreDnaValues(dna) {
   if (!dna || typeof dna !== 'object')
     return false
 
-  const sections = ['composition', 'camera', 'lighting', 'environment', 'color_mood']
+  const sections = ['composition', 'camera', 'lighting', 'environment', 'color_mood', 'typography', 'illustration', 'decoration']
 
   return sections.some(section => {
     const group = dna?.[section]
@@ -276,6 +285,8 @@ export function hasCoreDnaValues(dna) {
       return false
 
     return Object.values(group).some(value => {
+      if (typeof value === 'boolean')
+        return value === true
       if (Array.isArray(value))
         return value.some(item => String(item || '').trim().length > 0)
 
@@ -359,6 +370,31 @@ export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '
   if (color.length)
     parts.push(`${dnaSectionLabel(dnaFields, 'color_mood', 'Màu sắc & Hơi hướng ảnh')}: ${color.join(', ')}`)
 
+  const extraSections = [
+    ['typography', 'Kiểu chữ'],
+    ['illustration', 'Minh họa'],
+    ['decoration', 'Họa tiết'],
+  ]
+
+  for (const [secKey, fallbackLabel] of extraSections) {
+    const grp = dna?.[secKey]
+    if (grp && typeof grp === 'object') {
+      const vals = Object.entries(grp)
+        .map(([fk, fv]) => {
+          if (Array.isArray(fv))
+            return fv.filter(Boolean).join(', ')
+          if (typeof fv === 'string' && fv.trim())
+            return dnaValueLabel(secKey, fk, fv, dnaFields)
+
+          return ''
+        })
+        .filter(Boolean)
+
+      if (vals.length)
+        parts.push(`${dnaSectionLabel(dnaFields, secKey, fallbackLabel)}: ${vals.slice(0, 4).join(', ')}`)
+    }
+  }
+
   const constraints = String(dna?.style_constraints || '').trim()
   if (constraints)
     parts.push(`Ràng buộc: ${constraints}`)
@@ -367,8 +403,8 @@ export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '
     const title = String(styleName || '').trim()
 
     return title
-      ? `Chưa chọn thông số DNA cho "${title}" — hãy giải mã từ ảnh mẫu hoặc chọn 5 phân vùng DNA bên trái.`
-      : 'Chưa có thông số DNA — hãy chọn ảnh mẫu để giải mã hoặc thiết lập thủ công 5 phân vùng DNA.'
+      ? `Chưa chọn thông số DNA cho "${title}" — hãy giải mã từ ảnh mẫu hoặc chọn 8 nhóm DNA bên trái.`
+      : 'Chưa có thông số DNA — hãy chọn ảnh mẫu để giải mã hoặc thiết lập thủ công 8 nhóm DNA.'
   }
 
   const neg = String(negativePrompt || '').trim()

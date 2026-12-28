@@ -805,7 +805,7 @@ onBeforeUnmount(() => {
   color: #b45309;
 }
 
-:global(.v-theme--dark) .order-remaining-text {
+:global(.v-theme--dark .order-remaining-text) {
   color: #fcd34d;
 }
 
@@ -831,17 +831,17 @@ onBeforeUnmount(() => {
   box-shadow: inset 4px 0 0 #ee324b;
 }
 
-:global(.v-theme--dark) :deep(.order-urgent-row) {
+:global(.v-theme--dark .order-urgent-row) {
   background-image:
     linear-gradient(110deg, transparent 0%, rgba(238, 50, 75, 16%) 40%, rgba(255, 255, 255, 14%) 50%, transparent 100%),
     linear-gradient(95deg, rgba(238, 50, 75, 20%), rgba(238, 50, 75, 10%) 45%, rgba(238, 50, 75, 6%));
 }
 
-:global(.v-theme--dark) :deep(.order-urgent-row td) {
+:global(.v-theme--dark .order-urgent-row td) {
   border-block: 1px solid rgba(238, 50, 75, 45%) !important;
 }
 
-:global(.v-theme--dark) :deep(.order-urgent-row td:first-child) {
+:global(.v-theme--dark .order-urgent-row td:first-child) {
   box-shadow: inset 4px 0 0 #ee324b;
 }
 
@@ -850,8 +850,8 @@ onBeforeUnmount(() => {
   color: #cc233c;
 }
 
-:global(.v-theme--dark) .order-urgent-code,
-:global(.v-theme--dark) .order-urgent-date {
+:global(.v-theme--dark .order-urgent-code),
+:global(.v-theme--dark .order-urgent-date) {
   color: #ff6b81;
 }
 
@@ -859,7 +859,7 @@ onBeforeUnmount(() => {
   color: #705761;
 }
 
-:global(.v-theme--dark) .order-urgent-type-text {
+:global(.v-theme--dark .order-urgent-type-text) {
   color: rgba(255, 224, 228, 78%);
 }
 
@@ -890,7 +890,7 @@ onBeforeUnmount(() => {
   color: #cc233c !important;
 }
 
-:global(.v-theme--dark) .order-urgent-flag-btn {
+:global(.v-theme--dark .order-urgent-flag-btn) {
   background-color: rgba(231, 34, 64, 24%) !important;
   color: #ff6b81 !important;
 }
