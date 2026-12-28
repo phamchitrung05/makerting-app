@@ -10,6 +10,7 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Order\Exceptions\PossibleDuplicateCustomerException;
 use Modules\Order\Services\OrderChatDraftService;
 use Stringable;
 
@@ -56,7 +57,7 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
 
     public function description(): string
     {
-        return 'Tạo mới hoặc cập nhật 1 Đơn nháp (status="draft", source="ai_agent") khi chủ shop @tag giao việc lên đơn hoặc khách chốt rõ ràng. Không giữ chỗ tồn kho. Ưu tiên đơn giá Chủ shop/Nhân viên chốt trực tiếp trong box chat (truyền unit_price + price_source="owner_chat"); nếu không có giá riêng thì server tự khóa giá DB. Riêng Center Agent (Mai) được phép tạo đơn nháp trực tiếp bằng customer_id (không cần inbox_conversation_id khi khách CRM chưa có ô chat). Trả về order_id và order_code để gọi tiếp order.render_quote_image.';
+        return 'Tạo mới hoặc cập nhật 1 Đơn nháp (status="draft", source="ai_agent") khi chủ shop @tag giao việc lên đơn hoặc khách chốt rõ ràng. Không giữ chỗ tồn kho. Ưu tiên đơn giá Chủ shop/Nhân viên chốt trực tiếp trong box chat (truyền unit_price + price_source="owner_chat"); nếu không có giá riêng thì server tự khóa giá DB. Riêng Center Agent (Mai) được phép tạo đơn nháp trực tiếp bằng customer_id (không cần inbox_conversation_id khi khách CRM chưa có ô chat). Nếu server trả về code="POSSIBLE_DUPLICATE_CUSTOMER", hãy đối chiếu danh sách candidates: nếu khớp rõ với khách cũ thì gọi lại với customer_id đó; nếu còn phân vân giữa nhiều khách thì hỏi lại chủ shop chọn; chỉ đặt confirm_create_new_customer=true khi chắc chắn là khách mới hoàn toàn. Trả về order_id và order_code để gọi tiếp order.render_quote_image.';
     }
 
     public function requiredPermission(): ?string
@@ -132,6 +133,9 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
                     'customer_address' => $schema->string()
                         ->nullable()
                         ->description('Địa chỉ khách fallback khi contact chưa có địa chỉ (tùy chọn, để null nếu đã có customer_id).'),
+                    'confirm_create_new_customer' => $schema->boolean()
+                        ->nullable()
+                        ->description('Mặc định false. CHỈ đặt true khi server đã cảnh báo POSSIBLE_DUPLICATE_CUSTOMER nhưng chủ shop xác nhận đây là khách hàng hoàn toàn mới khác với danh sách gợi ý.'),
                 ];
             }
         };
@@ -181,9 +185,10 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
             'shipping_method_id'   => $explicitShippingMethodId,
             'customer_id'          => $explicitCustomerId > 0 ? $explicitCustomerId : null,
             'order_id'             => $explicitOrderId > 0 ? $explicitOrderId : null,
-            'customer_name'        => $args['customer_name'] ?? null,
-            'customer_phone'       => $args['customer_phone'] ?? null,
-            'customer_address'     => $args['customer_address'] ?? null,
+            'customer_name'               => $args['customer_name'] ?? null,
+            'customer_phone'              => $args['customer_phone'] ?? null,
+            'customer_address'            => $args['customer_address'] ?? null,
+            'confirm_create_new_customer' => (bool) ($args['confirm_create_new_customer'] ?? false),
         ];
 
         // Chế độ tạo đơn nháp độc lập theo `customer_id` — CHỈ MỞ DUY NHẤT cho Center Agent (`studio.central_assistant`).
@@ -227,6 +232,13 @@ class UpsertChatDraftOrderTool implements StudioToolContract, HasToolMetadataCon
                     payload: $payload,
                     userId: $context->userId(),
                 );
+        } catch (PossibleDuplicateCustomerException $e) {
+            return (string) json_encode([
+                'ok'         => false,
+                'code'       => 'POSSIBLE_DUPLICATE_CUSTOMER',
+                'error'      => $e->getMessage(),
+                'candidates' => $e->candidates,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         } catch (ValidationException $e) {
             $firstMessage = collect($e->errors())->flatten()->first() ?? $e->getMessage();
 

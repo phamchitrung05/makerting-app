@@ -5,6 +5,7 @@ namespace Modules\Customer\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Core\Contracts\CustomerFuzzyMatcherContract;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Customer\Contracts\CustomerInboxLinkContract;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
@@ -68,9 +69,10 @@ class CustomerController extends Controller
         $perPage = min(max((int) $request->integer('itemsPerPage', (int) config('customer.per_page', 15)), 1), 100);
         $page = max((int) $request->integer('page', 1), 1);
 
+        $searchTerm = trim($request->string('search')->toString());
         $query = Customer::query()
             ->with('avatarUsage.mediaAsset.media')
-            ->search($request->string('search')->toString());
+            ->search($searchTerm);
 
         $this->resolveOrderSummary()?->applyListMetrics($query);
         $this->resolveInboxLinks()?->applyListMetrics($query);
@@ -84,6 +86,27 @@ class CustomerController extends Controller
         $paginator = $query
             ->orderBy($sortColumn, $sortDir)
             ->paginate($perPage, ['*'], 'page', $page);
+
+        // Fallback khớp mờ tiếng Việt cho ô tìm kiếm Admin CRM khi gõ viết liền/không dấu (vd "baphouse" -> "BẮP HOUSE").
+        if ($paginator->total() === 0 && $searchTerm !== '' && app()->bound(CustomerFuzzyMatcherContract::class)) {
+            $fuzzyIds = array_column(
+                app(CustomerFuzzyMatcherContract::class)->findBestMatches($searchTerm, limit: 50, minScore: 0.60, activeOnly: null),
+                'customer_id',
+            );
+            if ($fuzzyIds !== []) {
+                $fallbackQuery = Customer::query()
+                    ->with('avatarUsage.mediaAsset.media')
+                    ->whereIn('id', $fuzzyIds);
+
+                $this->resolveOrderSummary()?->applyListMetrics($fallbackQuery);
+                $this->resolveInboxLinks()?->applyListMetrics($fallbackQuery);
+                (new CustomerTableSchemaProvider())->applyFilters($fallbackQuery, $request);
+
+                $paginator = $fallbackQuery
+                    ->orderBy($sortColumn, $sortDir)
+                    ->paginate($perPage, ['*'], 'page', $page);
+            }
+        }
 
         return BaseResponse::success([
             'items'         => CustomerResource::collection($paginator->items())->resolve($request),

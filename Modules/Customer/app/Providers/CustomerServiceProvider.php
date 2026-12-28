@@ -2,11 +2,13 @@
 
 namespace Modules\Customer\Providers;
 
+use Modules\Core\Contracts\CustomerFuzzyMatcherContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Register\RegisterAiStudio;
 use Modules\Customer\Register\RegisterCore;
 use Modules\Customer\Register\RegisterMedia;
 use Modules\Customer\Services\CustomerDeletionRegistry;
+use Modules\Customer\Services\CustomerFuzzyMatcherService;
 use Modules\Customer\Services\CustomerService;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
@@ -82,6 +84,8 @@ class CustomerServiceProvider extends ModuleServiceProvider
 
         $this->app->singleton(CustomerDeletionRegistry::class);
         $this->app->singleton(CustomerService::class);
+        $this->app->singleton(CustomerFuzzyMatcherService::class);
+        $this->app->singleton(CustomerFuzzyMatcherContract::class, CustomerFuzzyMatcherService::class);
     }
 
     /**

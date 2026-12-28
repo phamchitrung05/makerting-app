@@ -4,6 +4,7 @@ namespace Modules\Customer\Ai\Entities;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Modules\Core\Contracts\CustomerFuzzyMatcherContract;
 use Modules\Core\Contracts\QueryableEntityContract;
 use Modules\Core\Contracts\SupportsAggregationContract;
 use Modules\Core\Contracts\SupportsTypedFiltersContract;
@@ -227,6 +228,27 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
         }
 
         $customers = $query->limit($plan->limit + 1)->get();
+        $fuzzyMetaById = [];
+
+        // Fallback khớp mờ tiếng Việt (viết liền/không dấu/lỗi chính tả, vd "BAPHOUSE" -> "BẮP HOUSE - FB HƯƠNG GIANG")
+        // khi SQL LIKE trả về 0 kết quả và không đang phân trang cursor.
+        if (
+            $customers->isEmpty()
+            && $plan->cursorValues === null
+            && $plan->keyword !== null
+            && trim($plan->keyword) !== ''
+            && app()->bound(CustomerFuzzyMatcherContract::class)
+        ) {
+            [$customers, $fuzzyMetaById] = $this->resolveFuzzyFallbackCustomers(
+                keyword: $plan->keyword,
+                limit: $plan->limit,
+                activeOnly: $this->extractActiveFilterFromTypedFilters($plan->filters),
+                includeOrderMetrics: $orderSummary !== null && in_array('orders_count', $plan->fields, true),
+                orderSummary: $orderSummary,
+                applyExtraFilters: fn (Builder $q) => $this->applyTypedFilters($q, $plan->filters),
+            );
+        }
+
         $request = new QueryEntityRequestDto(
             entity: $plan->entity,
             fields: $plan->fields,
@@ -239,7 +261,12 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
             : [];
 
         return $customers
-            ->map(fn (Customer $customer): array => $this->mapRow($customer, $request, $ordersByCustomer[(int) $customer->id] ?? []))
+            ->map(fn (Customer $customer): array => $this->mapRow(
+                $customer,
+                $request,
+                $ordersByCustomer[(int) $customer->id] ?? [],
+                $fuzzyMetaById[(int) $customer->id] ?? null,
+            ))
             ->values()->all();
     }
 
@@ -337,14 +364,107 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
             ->limit(max(1, $request->limit))
             ->get();
 
+        $fuzzyMetaById = [];
+        if (
+            $customers->isEmpty()
+            && $request->id === null
+            && ($request->code === null || trim($request->code) === '')
+            && $request->keyword !== null
+            && trim($request->keyword) !== ''
+            && app()->bound(CustomerFuzzyMatcherContract::class)
+        ) {
+            $activeOnly = ($activeFilter !== 'all' && $activeFilter !== null)
+                ? filter_var($activeFilter, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)
+                : null;
+            [$customers, $fuzzyMetaById] = $this->resolveFuzzyFallbackCustomers(
+                keyword: $request->keyword,
+                limit: max(1, $request->limit),
+                activeOnly: $activeOnly,
+                includeOrderMetrics: $orderSummary !== null && in_array('orders_count', $request->fields, true),
+                orderSummary: $orderSummary,
+            );
+        }
+
         $ordersByCustomer = ($orderSummary !== null && $request->hasInclude('orders'))
             ? $orderSummary->recentOrdersByCustomers($customers->pluck('id')->all(), 20)
             : [];
 
         return $customers
-            ->map(fn (Customer $customer): array => $this->mapRow($customer, $request, $ordersByCustomer[(int) $customer->id] ?? []))
+            ->map(fn (Customer $customer): array => $this->mapRow(
+                $customer,
+                $request,
+                $ordersByCustomer[(int) $customer->id] ?? [],
+                $fuzzyMetaById[(int) $customer->id] ?? null,
+            ))
             ->values()
             ->all();
+    }
+
+    /**
+     * CHỨC NĂNG: Fallback khớp mờ tiếng Việt khi SQL LIKE không tìm thấy khách hàng.
+     *
+     * @param  ?callable(Builder): void  $applyExtraFilters
+     * @return array{0: \Illuminate\Database\Eloquent\Collection<int, Customer>, 1: array<int, array{match_score: int, match_reason: string}>}
+     */
+    protected function resolveFuzzyFallbackCustomers(
+        string $keyword,
+        int $limit,
+        ?bool $activeOnly,
+        bool $includeOrderMetrics,
+        ?CustomerOrderSummaryContract $orderSummary,
+        ?callable $applyExtraFilters = null,
+    ): array {
+        $matches = app(CustomerFuzzyMatcherContract::class)->findBestMatches(
+            keyword: $keyword,
+            limit: max(1, min($limit, 10)),
+            minScore: 0.58,
+            activeOnly: $activeOnly,
+        );
+
+        if ($matches === []) {
+            return [new \Illuminate\Database\Eloquent\Collection(), []];
+        }
+
+        $orderedIds = array_column($matches, 'customer_id');
+        $metaById = [];
+        foreach ($matches as $m) {
+            $metaById[(int) $m['customer_id']] = [
+                'match_score'  => (int) $m['score_percent'],
+                'match_reason' => (string) $m['match_reason'],
+            ];
+        }
+
+        $q = Customer::query()->whereIn('id', $orderedIds);
+        if ($includeOrderMetrics && $orderSummary !== null) {
+            $orderSummary->applyListMetrics($q);
+        }
+        if ($applyExtraFilters !== null) {
+            $applyExtraFilters($q);
+        }
+
+        $byId = $q->get()->keyBy('id');
+        $sorted = new \Illuminate\Database\Eloquent\Collection();
+        foreach ($orderedIds as $cid) {
+            if ($byId->has($cid)) {
+                $sorted->push($byId->get($cid));
+            }
+        }
+
+        return [$sorted, $metaById];
+    }
+
+    /**
+     * @param  list<QueryFilterDto>  $filters
+     */
+    protected function extractActiveFilterFromTypedFilters(array $filters): ?bool
+    {
+        foreach ($filters as $filter) {
+            if ($filter->field === 'is_active' && $filter->op === QueryFilterDto::OP_EQ) {
+                return (bool) $filter->value;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -366,14 +486,19 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
 
     /**
      * CHỨC NĂNG: Ánh xạ bản ghi `Customer` sang mảng kết quả chỉ gồm các cột trong `$request->fields`.
-     * INPUT: Customer $customer, QueryEntityRequestDto $request, list<array<string, mixed>> $recentOrders.
+     * INPUT: Customer $customer, QueryEntityRequestDto $request, list<array<string, mixed>> $recentOrders, ?array $fuzzyMeta.
      * OUTPUT: array<string, mixed>.
      *
      * @param  list<array<string, mixed>>  $recentOrders
+     * @param  ?array{match_score: int, match_reason: string}  $fuzzyMeta
      * @return array<string, mixed>
      */
-    protected function mapRow(Customer $customer, QueryEntityRequestDto $request, array $recentOrders = []): array
-    {
+    protected function mapRow(
+        Customer $customer,
+        QueryEntityRequestDto $request,
+        array $recentOrders = [],
+        ?array $fuzzyMeta = null,
+    ): array {
         $fields = array_flip($request->fields);
         $all = [
             'id'           => (int) $customer->id,
@@ -397,6 +522,11 @@ class CustomerQueryEntity implements QueryableEntityContract, SupportsTypedFilte
 
         if ($request->hasInclude('orders')) {
             $row['orders'] = $recentOrders;
+        }
+
+        if ($fuzzyMeta !== null) {
+            $row['_fuzzy_match_score'] = $fuzzyMeta['match_score'];
+            $row['_fuzzy_match_reason'] = $fuzzyMeta['match_reason'];
         }
 
         return $row;

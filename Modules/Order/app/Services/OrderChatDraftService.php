@@ -5,11 +5,13 @@ namespace Modules\Order\Services;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Core\Contracts\CustomerFuzzyMatcherContract;
 use Modules\Core\Contracts\ProductServiceDirectoryContract;
 use Modules\Customer\Models\Customer;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
+use Modules\Order\Exceptions\PossibleDuplicateCustomerException;
 use Modules\Order\Models\Order;
 use Modules\Product\Models\Product;
 use Modules\Product\Models\ProductVariant;
@@ -43,6 +45,7 @@ class OrderChatDraftService
     public function __construct(
         protected readonly OrderService $orderService,
         protected readonly ?ConversationCustomerResolverContract $customerResolver = null,
+        protected readonly ?CustomerFuzzyMatcherContract $customerMatcher = null,
     ) {}
 
     /**
@@ -136,9 +139,13 @@ class OrderChatDraftService
                 // Fallback tên/SĐT/địa chỉ chỉ dùng khi chưa có customer_id.
                 if ($customerId === null) {
                     $fallbackName = $this->nullableTrim($payload['customer_name'] ?? null);
+                    $fallbackPhone = $this->nullableTrim($payload['customer_phone'] ?? null);
                     if ($fallbackName !== null) {
+                        if (empty($payload['confirm_create_new_customer'])) {
+                            $this->guardAgainstDuplicateCustomer($fallbackName, $fallbackPhone);
+                        }
                         $createPayload['customer_name'] = $fallbackName;
-                        $createPayload['customer_phone'] = $this->nullableTrim($payload['customer_phone'] ?? null);
+                        $createPayload['customer_phone'] = $fallbackPhone;
                         $createPayload['customer_address'] = $this->nullableTrim($payload['customer_address'] ?? null);
                     }
                 }
@@ -280,8 +287,12 @@ class OrderChatDraftService
                 ];
 
                 if ($customerId === null && $fallbackName !== null) {
+                    $fallbackPhone = $this->nullableTrim($payload['customer_phone'] ?? null);
+                    if (empty($payload['confirm_create_new_customer'])) {
+                        $this->guardAgainstDuplicateCustomer($fallbackName, $fallbackPhone);
+                    }
                     $createPayload['customer_name'] = $fallbackName;
-                    $createPayload['customer_phone'] = $this->nullableTrim($payload['customer_phone'] ?? null);
+                    $createPayload['customer_phone'] = $fallbackPhone;
                     $createPayload['customer_address'] = $this->nullableTrim($payload['customer_address'] ?? null);
                 }
 
@@ -482,6 +493,39 @@ class OrderChatDraftService
         $trimmed = trim((string) $value);
 
         return $trimmed !== '' ? $trimmed : null;
+    }
+
+    /**
+     * CHỨC NĂNG: Chốt chặn chống tạo khách hàng CRM trùng tên/SĐT trước khi tạo mới từ AI.
+     * Nếu phát hiện ứng viên khớp mờ `>= 75%`, ném `PossibleDuplicateCustomerException` để AI
+     * đối chiếu và chọn đúng `customer_id` cũ (hoặc hỏi lại chủ shop).
+     */
+    protected function guardAgainstDuplicateCustomer(string $name, ?string $phone = null): void
+    {
+        $matcher = $this->customerMatcher ?? (
+            interface_exists(CustomerFuzzyMatcherContract::class) && app()->bound(CustomerFuzzyMatcherContract::class)
+                ? app(CustomerFuzzyMatcherContract::class)
+                : null
+        );
+
+        if ($matcher === null) {
+            return;
+        }
+
+        $candidates = $matcher->findPossibleDuplicates(
+            name: $name,
+            phone: $phone,
+            limit: 5,
+            minScore: 0.75,
+        );
+
+        if ($candidates !== []) {
+            throw new PossibleDuplicateCustomerException(
+                requestedName: $name,
+                requestedPhone: $phone,
+                candidates: $candidates,
+            );
+        }
     }
 
     /**
