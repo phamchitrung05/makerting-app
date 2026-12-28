@@ -466,6 +466,19 @@ class OrderChatDraftService
             return (int) $existing->customer_id;
         }
 
+        // Cho phép AI truyền trực tiếp `customer_id` sau khi đối chiếu cảnh báo `POSSIBLE_DUPLICATE_CUSTOMER`.
+        $explicitCustomerId = ! empty($payload['customer_id']) && is_numeric($payload['customer_id'])
+            ? (int) $payload['customer_id']
+            : 0;
+        if ($explicitCustomerId > 0) {
+            if (! class_exists(Customer::class) || Customer::query()->whereKey($explicitCustomerId)->exists()) {
+                return $explicitCustomerId;
+            }
+            throw ValidationException::withMessages([
+                'customer_id' => ["Không tìm thấy khách hàng CRM #{$explicitCustomerId}."],
+            ]);
+        }
+
         $resolver = $this->customerResolver ?? (
             interface_exists(ConversationCustomerResolverContract::class) && app()->bound(ConversationCustomerResolverContract::class)
                 ? app(ConversationCustomerResolverContract::class)
@@ -481,6 +494,7 @@ class OrderChatDraftService
             fallbackName: $this->nullableTrim($payload['customer_name'] ?? null),
             fallbackPhone: $this->nullableTrim($payload['customer_phone'] ?? null),
             fallbackAddress: $this->nullableTrim($payload['customer_address'] ?? null),
+            confirmCreateNew: (bool) ($payload['confirm_create_new_customer'] ?? false),
         );
     }
 

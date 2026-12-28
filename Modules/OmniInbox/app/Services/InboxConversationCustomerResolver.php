@@ -4,6 +4,8 @@ namespace Modules\OmniInbox\Services;
 
 use Illuminate\Validation\ValidationException;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Core\Contracts\CustomerFuzzyMatcherContract;
+use Modules\Core\Exceptions\PossibleDuplicateCustomerException;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 
@@ -29,11 +31,13 @@ class InboxConversationCustomerResolver implements ConversationCustomerResolverC
 {
     public function __construct(
         protected readonly InboxCustomerLinkService $linkService,
+        protected readonly ?CustomerFuzzyMatcherContract $customerMatcher = null,
     ) {}
 
     /**
      * CHỨC NĂNG: Tìm, tự liên kết hoặc tạo mới khách CRM gắn với contact của hội thoại.
-     * INPUT: int $conversationId, ?string $fallbackName, ?string $fallbackPhone, ?string $fallbackAddress.
+     * Chặn tạo khách trùng bằng khớp mờ tiếng Việt (`CustomerFuzzyMatcherContract`) khi contact chưa có SĐT.
+     * INPUT: int $conversationId, ?string $fallbackName, ?string $fallbackPhone, ?string $fallbackAddress, bool $confirmCreateNew.
      * OUTPUT: ?int.
      */
     public function resolveOrCreateCustomerIdForConversation(
@@ -41,6 +45,7 @@ class InboxConversationCustomerResolver implements ConversationCustomerResolverC
         ?string $fallbackName = null,
         ?string $fallbackPhone = null,
         ?string $fallbackAddress = null,
+        bool $confirmCreateNew = false,
     ): ?int {
         if ($conversationId <= 0) {
             return null;
@@ -93,6 +98,30 @@ class InboxConversationCustomerResolver implements ConversationCustomerResolverC
         }
 
         $effectiveAddress = trim((string) ($contact->address ?: ($fallbackAddress ?? '')));
+
+        // 3.5. Chốt chặn chống tạo khách trùng bằng khớp mờ tên/SĐT tiếng Việt (vd Zalo "ĐĂNG THANH" chưa có SĐT vs CRM #276 "ĐĂNG THANH").
+        if (! $confirmCreateNew) {
+            $matcher = $this->customerMatcher ?? (
+                interface_exists(CustomerFuzzyMatcherContract::class) && app()->bound(CustomerFuzzyMatcherContract::class)
+                    ? app(CustomerFuzzyMatcherContract::class)
+                    : null
+            );
+            if ($matcher !== null) {
+                $candidates = $matcher->findPossibleDuplicates(
+                    name: $effectiveName,
+                    phone: $effectivePhone !== '' ? $effectivePhone : null,
+                    limit: 5,
+                    minScore: 0.75,
+                );
+                if ($candidates !== []) {
+                    throw new PossibleDuplicateCustomerException(
+                        requestedName: $effectiveName,
+                        requestedPhone: $effectivePhone !== '' ? $effectivePhone : null,
+                        candidates: $candidates,
+                    );
+                }
+            }
+        }
 
         try {
             $created = $this->linkService->createAndLink($contact, [

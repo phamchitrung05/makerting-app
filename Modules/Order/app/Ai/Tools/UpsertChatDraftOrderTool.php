@@ -10,7 +10,7 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
-use Modules\Order\Exceptions\PossibleDuplicateCustomerException;
+use Modules\Core\Exceptions\PossibleDuplicateCustomerException;
 use Modules\Order\Services\OrderChatDraftService;
 use Stringable;
 

@@ -31,5 +31,6 @@ interface ConversationCustomerResolverContract
         ?string $fallbackName = null,
         ?string $fallbackPhone = null,
         ?string $fallbackAddress = null,
+        bool $confirmCreateNew = false,
     ): ?int;
 }
