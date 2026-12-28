@@ -572,7 +572,7 @@ onBeforeUnmount(() => {
             Chưa có hồ sơ Visual Style nào
           </div>
           <div class="text-body-2 text-medium-emphasis mb-6">
-            Hãy tải lên một ảnh mẫu để Vision AI giải mã 5 phân vùng DNA hoặc tự thiết lập phong cách đầu tiên của bạn.
+            Hãy tải lên một ảnh mẫu để Vision AI giải mã 8 nhóm DNA hoặc tự thiết lập phong cách đầu tiên của bạn.
           </div>
 
           <VBtn

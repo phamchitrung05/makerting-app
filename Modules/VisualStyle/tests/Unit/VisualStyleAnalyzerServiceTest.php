@@ -242,4 +242,77 @@ class VisualStyleAnalyzerServiceTest extends TestCase
             return str_contains((string) $prompt->agent->instructions(), 'CUSTOM STUDIO ANALYZER PROMPT');
         });
     }
+
+    public function test_analyze_media_v2_uses_unified_dna_analyzer_agent_with_8_dna_schema_and_taxonomy_filtering(): void
+    {
+        $this->seedVisionModel();
+
+        \Modules\Taxonomy\Models\Category::create([
+            'scope' => 'visual_style', 'name' => 'Tem Nhãn 2D', 'status' => 'active',
+        ]);
+        \Modules\Taxonomy\Models\Category::create([
+            'scope' => 'blog', 'name' => 'Tin tức Blog', 'status' => 'active',
+        ]);
+        \Modules\Taxonomy\Models\Tag::create([
+            'scope' => 'visual_style', 'name' => 'Màu nước', 'status' => 'active',
+        ]);
+
+        DynamicStructuredStudioAgent::fake([[
+            'composition'  => ['layout_mode' => 'badge', 'alignment' => 'center'],
+            'camera'       => ['render_mode' => 'flat_2d', 'lens_type' => null],
+            'lighting'     => ['lighting_mode' => 'flat'],
+            'environment'  => ['background_type' => 'solid', 'backdrop' => 'Nền giấy kem nhạt.'],
+            'color_mood'   => ['palette_hex' => ['#F5EBD2', '#E66414', '#2C1E16'], 'temperature' => 'warm'],
+            'typography'   => ['font_group' => 'handwritten', 'letter_shape' => 'rounded'],
+            'illustration' => ['technique' => 'watercolor'],
+            'decoration'   => ['frame_style' => 'scalloped'],
+            'section_states' => [
+                'composition'  => 'applicable',
+                'camera'       => 'applicable',
+                'lighting'     => 'applicable',
+                'environment'  => 'applicable',
+                'color_mood'   => 'applicable',
+                'typography'   => 'applicable',
+                'illustration' => 'applicable',
+                'decoration'   => 'applicable',
+            ],
+            'subject_rules' => [
+                'preserve'  => ['Chữ sắc nét'],
+                'forbidden' => ['Không watermark'],
+            ],
+            'content_exclusions' => [
+                'brand_names'           => ['TIỆM DÂU MẪU'],
+                'product_names'         => ['Sữa chua dâu'],
+                'contact_info'          => ['0909123456'],
+                'characters_or_mascots' => [],
+                'sample_text'           => [],
+            ],
+            'style_constraints'    => 'Chất giấy mỹ thuật ấm, nét cọ màu nước mềm.',
+            'style_summary'        => 'Phong cách tem nhãn màu nước thủ công ấm áp.',
+            'confidence'           => 0.91,
+            'category_suggestions' => ['tem nhãn 2d', 'Tin tức Blog', 'Bao bì F&B'],
+            'tag_suggestions'      => ['màu nước', 'Thủ công'],
+        ]]);
+
+        $asset = \Modules\Media\Models\MediaAsset::create([
+            'kind' => \Modules\Media\Models\MediaAsset::KIND_IMAGE,
+            'title' => 'Ref sticker',
+            'visibility' => 'public',
+            'checksum_sha256' => hash('sha256', 'dummy-v2'),
+        ]);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $tmp = tempnam(sys_get_temp_dir(), 'tst_v2_');
+        file_put_contents($tmp, $png);
+        $asset->addMedia($tmp)->toMediaCollection(\Modules\Media\Models\MediaAsset::COLLECTION_LIBRARY, 'media_public');
+
+        $out = app(VisualStyleAnalyzerService::class)->analyzeMediaV2($asset->id, 'print_label');
+
+        $this->assertSame(VisualStyleDnaAnalyzerPreset::CODE, $out['diagnostics']['agent_code']);
+        $this->assertDatabaseMissing('ai_agents', ['code' => 'visual_style.dna_analyzer_v2']);
+        $this->assertSame('2.0', $out['dna']['schema_version']);
+        $this->assertSame('handwritten', $out['dna']['typography']['font_group']);
+        $this->assertSame(['TIỆM DÂU MẪU'], $out['dna']['content_exclusions']['brand_names']);
+        $this->assertSame(['Tem Nhãn 2D', 'Bao bì F&B'], $out['dna']['category_suggestions']);
+        $this->assertSame(['Màu nước', 'Thủ công'], $out['dna']['tag_suggestions']);
+    }
 }

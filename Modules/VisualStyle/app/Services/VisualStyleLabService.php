@@ -23,6 +23,7 @@ use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\VisualStyle\Adapters\VisualStyleDnaLabTaskCenterAdapter;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
+use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Services\Dna\VisualStyleLabResultMapper;
 use Throwable;
@@ -118,7 +119,7 @@ class VisualStyleLabService
             ]);
         }
 
-        $this->ensureLandscapeSkill();
+        $this->ensureArtDirectorSkills();
         $agent = $this->ensureArtDirectorAgent();
 
         $selectedModel = null;
@@ -279,16 +280,18 @@ class VisualStyleLabService
         ];
     }
 
-    /** CHỨC NĂNG: Bảo đảm Skill `visual_style.landscape_photography` đã đồng bộ trong DB. */
-    protected function ensureLandscapeSkill(): void
+    /** CHỨC NĂNG: Bảo đảm đầy đủ Skills của Art Director (2D in ấn & nhiếp ảnh phong cảnh) đã đồng bộ trong DB. */
+    protected function ensureArtDirectorSkills(): void
     {
-        if (AiAgentSkill::query()->where('code', LandscapePhotographySkill::CODE)->exists()) {
-            return;
-        }
+        foreach ([LandscapePhotographySkill::CODE, PrintAnd2dDesignSkill::CODE] as $code) {
+            if (AiAgentSkill::query()->where('code', $code)->exists()) {
+                continue;
+            }
 
-        $skill = $this->skillRegistry->get(LandscapePhotographySkill::CODE);
-        if ($skill !== null) {
-            $this->skillSync->syncOne($skill, overwriteCustomized: false);
+            $skill = $this->skillRegistry->get($code);
+            if ($skill !== null) {
+                $this->skillSync->syncOne($skill, overwriteCustomized: false);
+            }
         }
     }
 

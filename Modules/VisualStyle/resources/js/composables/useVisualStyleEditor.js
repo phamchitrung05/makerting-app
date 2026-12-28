@@ -27,7 +27,7 @@
  * =====================================================================
  */
 /* eslint-disable camelcase */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { useSlugField } from '@modules/Core/resources/js/composables/useSlugField'
 import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
@@ -67,17 +67,17 @@ export function useVisualStyleEditor({
 
   const formRef = ref(null)
   const nameInputRef = ref(null)
-  const justSaved = ref(false)
-  const hydratingRecord = ref(false)
+  const justSaved = shallowRef(false)
+  const hydratingRecord = shallowRef(false)
 
   // Trạng thái giải mã AI Vision + polling
-  const completedTaskRunId = ref(null)
-  const hasNewAnalysis = ref(false)
-  const analyzing = ref(false)
-  const analyzeStatus = ref('') // '' | 'analyzing' | 'analyzed' | 'failed'
-  const analyzeError = ref('')
+  const completedTaskRunId = shallowRef(null)
+  const hasNewAnalysis = shallowRef(false)
+  const analyzing = shallowRef(false)
+  const analyzeStatus = shallowRef('') // '' | 'analyzing' | 'analyzed' | 'failed'
+  const analyzeError = shallowRef('')
   const analysisMeta = ref(null)
-  const referencePreviewUrl = ref('')
+  const referencePreviewUrl = shallowRef('')
   const formErrors = ref({})
 
   let pollController = null
@@ -151,9 +151,29 @@ export function useVisualStyleEditor({
     return analyzeStatus.value === 'analyzed' ? 'analyzed' : 'draft'
   })
 
+  const summarizePreviewSection = secKey => {
+    const grp = form.dna?.[secKey]
+    if (!grp || typeof grp !== 'object')
+      return 'Chưa thiết lập'
+
+    const vals = Object.entries(grp)
+      .map(([fk, fv]) => {
+        if (Array.isArray(fv))
+          return fv.filter(Boolean).join(', ')
+        if (typeof fv === 'string' && fv.trim())
+          return dnaValueLabel(secKey, fk, fv, dnaFields.value)
+
+        return ''
+      })
+      .filter(Boolean)
+
+    return vals.length ? vals.slice(0, 3).join(' • ') : 'Chưa thiết lập'
+  }
+
   const previewCardItem = computed(() => ({
     id: isEdit ? (styleId.value || 0) : 0,
     name: form.name.trim() || (isEdit ? 'Hồ sơ Visual Style' : 'Hồ sơ Visual Style mới'),
+    designType: form.designType || 'print_label',
     description: form.description.trim() || 'Chưa nhập mô tả tổng quan phong cách.',
     thumbnailUrl: referencePreviewUrl.value,
     version: isEdit ? versionNumber.value : 1,
@@ -176,6 +196,12 @@ export function useVisualStyleEditor({
       },
       colorMood: {
         paletteHex: form.dna.color_mood?.palette_hex || [],
+      },
+      typography: {
+        summaryLabel: summarizePreviewSection('typography'),
+      },
+      illustration: {
+        summaryLabel: summarizePreviewSection('illustration'),
       },
     },
   }))
@@ -227,6 +253,8 @@ export function useVisualStyleEditor({
       name: form.name.trim(),
       slug: form.slug.trim(),
       description: form.description.trim(),
+      designType: form.designType || 'print_label',
+      fieldLocks: form.fieldLocks || {},
       referenceMediaId: form.referenceMediaId ? Number(form.referenceMediaId) : null,
       categoryIds: [...form.categoryIds].map(Number).sort((a, b) => a - b),
       newCategories: [...form.newCategories],

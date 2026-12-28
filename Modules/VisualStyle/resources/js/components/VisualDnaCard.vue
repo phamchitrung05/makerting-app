@@ -22,6 +22,9 @@
   =====================================================================
 -->
 <script setup>
+import { computed } from 'vue'
+import { VISUAL_STYLE_STATUS_META_MAP } from '../data/visualStyleStaticData'
+
 const props = defineProps({
   styleItem: {
     type: Object,
@@ -41,22 +44,44 @@ const emit = defineEmits([
   'delete',
 ])
 
-const STATUS_META_MAP = {
-  active: { label: 'Hoạt động', color: 'success' },
-  analyzed: { label: 'Đã giải mã', color: 'info' },
-  analyzing: { label: 'Đang giải mã', color: 'warning' },
-  draft: { label: 'Nháp', color: 'secondary' },
-  archived: { label: 'Lưu trữ', color: 'secondary' },
-  failed: { label: 'Thất bại', color: 'error' },
-}
-
 /*
  * CHỨC NĂNG: Trả về nhãn và màu Vuetify chuẩn theo trạng thái VisualStyleStatus.
  * INPUT: props.styleItem.status.
  * OUTPUT: Object { label, color }.
  */
 const statusMeta = computed(() => {
-  return STATUS_META_MAP[props.styleItem.status] || { label: 'Nháp', color: 'secondary' }
+  return VISUAL_STYLE_STATUS_META_MAP[props.styleItem.status] || { label: 'Nháp', color: 'secondary' }
+})
+
+/*
+ * CHỨC NĂNG: Tóm tắt dòng phụ trợ dưới tiêu đề thẻ phù hợp cho cả ảnh chụp và thiết kế 2D phẳng.
+ * INPUT: props.styleItem.dna.
+ * OUTPUT: Object { icon: string, text: string }.
+ */
+const cardMetaSummary = computed(() => {
+  const dna = props.styleItem?.dna || {}
+  const toneLabel = dna?.lighting?.toneLabel || ''
+  const lensLabel = dna?.camera?.lensLabel || ''
+  const typoSummary = dna?.typography?.summaryLabel && dna.typography.summaryLabel !== 'Chưa thiết lập'
+    ? dna.typography.summaryLabel
+    : ''
+  const illusSummary = dna?.illustration?.summaryLabel && dna.illustration.summaryLabel !== 'Chưa thiết lập'
+    ? dna.illustration.summaryLabel
+    : ''
+
+  if (!lensLabel && (typoSummary || illusSummary)) {
+    const flatParts = [typoSummary, illusSummary].filter(Boolean)
+
+    return {
+      icon: 'tabler-typography',
+      text: flatParts.join(' • '),
+    }
+  }
+
+  return {
+    icon: 'tabler-sun',
+    text: `${toneLabel || 'Chưa chọn ánh sáng'} • ${lensLabel || 'Chưa chọn ống kính'}`,
+  }
 })
 
 /*
@@ -196,11 +221,11 @@ const visibleTaxonomy = computed(() => {
 
       <div class="text-caption text-medium-emphasis text-truncate mb-2">
         <VIcon
-          icon="tabler-sun"
+          :icon="cardMetaSummary.icon"
           size="13"
           class="me-1"
         />
-        {{ styleItem.dna?.lighting?.toneLabel || 'Chưa chọn ánh sáng' }} • {{ styleItem.dna?.camera?.lensLabel || 'Chưa chọn ống kính' }}
+        {{ cardMetaSummary.text }}
       </div>
 
       <div class="border rounded pa-2 d-flex align-center justify-space-between gap-2 mb-2">

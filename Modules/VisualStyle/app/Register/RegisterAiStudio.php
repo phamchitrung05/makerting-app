@@ -11,7 +11,6 @@ use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\VisualStyle\Ai\Entities\VisualStyleQueryEntity;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
-use Modules\VisualStyle\Ai\Presets\VisualStyleDnaV2AnalyzerPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
 use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
 use Modules\VisualStyle\Ai\Tools\ResolveVisualStyleMixTool;
@@ -55,7 +54,6 @@ class RegisterAiStudio implements ModuleRegistrarContract
         if (class_exists(AgentPresetRegistry::class) && $app->bound(AgentPresetRegistry::class)) {
             $presetRegistry = $app->make(AgentPresetRegistry::class);
             $presetRegistry->register(new VisualStyleDnaAnalyzerPreset());
-            $presetRegistry->register(new VisualStyleDnaV2AnalyzerPreset());
             $presetRegistry->register(new VisualStyleArtDirectorPreset());
         }
     }

@@ -26,15 +26,16 @@ use Modules\VisualStyle\Services\Dna\VisualStyleV2AnalyzerService;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Vision Analyzer — giải mã ảnh tham chiếu qua AI Agent
- * (`visual_style.dna_analyzer` & `visual_style.dna_analyzer_v2`).
+ * duy nhất (`visual_style.dna_analyzer`).
  * =====================================================================
  *
  * Luồng xử lý:
  * 1. Đọc stream ảnh qua `MediaUsageServiceContract::openReadStream` (chuẩn §4.1.3).
  * 2. Đóng gói attachment Base64Image + kiểm tra giới hạn `max_reference_bytes`.
- * 3. `analyzeMedia()` / `analyzeDna()`: chạy Vision 5 nhóm cốt lõi + lọc taxonomy.
- * 4. `analyzeMediaV2()` / `analyzeReferenceV2()`: ủy quyền cho `VisualStyleV2AnalyzerService`
- *    để giải mã đầy đủ 8 nhóm DNA V2 kèm trích xuất bảng màu Python.
+ * 3. `analyzeMediaV2()` / `analyzeReferenceV2()`: luồng chuẩn 8 nhóm DNA V2
+ *    kèm trích xuất bảng màu Python (`overrideOutputSchema = schemaV2()`).
+ * 4. `analyzeMedia()` / `analyzeDna()`: tương thích ngược 5 nhóm DNA V1
+ *    (`overrideOutputSchema = schema()`).
  * =====================================================================
  */
 class VisualStyleAnalyzerService
@@ -59,7 +60,7 @@ class VisualStyleAnalyzerService
     }
 
     /**
-     * CHỨC NĂNG: Lõi giải mã — gọi Agent `visual_style.dna_analyzer` với schema strict.
+     * CHỨC NĂNG: Lõi giải mã V1 tương thích ngược — gọi `visual_style.dna_analyzer` với `overrideOutputSchema` 5 DNA.
      *
      * @return array{dna: ImageDnaDto, diagnostics: array<string, mixed>}
      */
@@ -90,6 +91,7 @@ class VisualStyleAnalyzerService
                 channelGroupId: $channelGroupId,
             ),
             operation: 'analyze-dna',
+            overrideOutputSchema: VisualStyleDnaDefinition::schema(),
         ));
         $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
@@ -108,20 +110,7 @@ class VisualStyleAnalyzerService
             );
         }
 
-        $normalized = VisualStyleDnaDefinition::normalizeDna($raw);
-        $normalized['category_suggestions'] = $this->normalizeTaxonomyBucket(
-            is_array($normalized['category_suggestions'] ?? null) ? $normalized['category_suggestions'] : [],
-            Category::class,
-            3,
-        );
-        $normalized['tag_suggestions'] = $this->normalizeTaxonomyBucket(
-            is_array($normalized['tag_suggestions'] ?? null) ? $normalized['tag_suggestions'] : [],
-            Tag::class,
-            5,
-        );
-        $normalized['taxonomy_suggestion'] = $this->filterTaxonomySuggestion(
-            is_array($normalized['taxonomy_suggestion'] ?? null) ? $normalized['taxonomy_suggestion'] : [],
-        );
+        $normalized = $this->applyScopedTaxonomyNormalization(VisualStyleDnaDefinition::normalizeDna($raw));
 
         $aiRun = $result->aiRunId ? AiRun::query()->find($result->aiRunId) : null;
         $aiDiagnostics = is_array($aiRun?->diagnostics_json) ? $aiRun->diagnostics_json : [];
@@ -174,11 +163,11 @@ class VisualStyleAnalyzerService
 
     private function v2Analyzer(): VisualStyleV2AnalyzerService
     {
-        return new VisualStyleV2AnalyzerService($this->runner, $this->presetRegistry, $this->presetSync);
+        return new VisualStyleV2AnalyzerService($this->runner, $this->presetRegistry, $this->presetSync, $this);
     }
 
-    /** CHỨC NĂNG: Bảo đảm System Agent `visual_style.dna_analyzer` tồn tại trong DB. */
-    protected function ensureAnalyzerAgent(): AiAgent
+    /** CHỨC NĂNG: Bảo đảm System Agent `visual_style.dna_analyzer` tồn tại với schema mặc định V2. */
+    public function ensureAnalyzerAgent(): AiAgent
     {
         $existing = AiAgent::query()->where('code', VisualStyleDnaAnalyzerPreset::CODE)->first();
         if ($existing !== null) {
@@ -189,7 +178,7 @@ class VisualStyleAnalyzerService
                 }
             }
 
-            $latestSchema = VisualStyleDnaDefinition::schema();
+            $latestSchema = VisualStyleDnaDefinition::schemaV2();
             if ($existing->output_schema_json !== $latestSchema) {
                 $existing->forceFill(['output_schema_json' => $latestSchema])->save();
             }
@@ -203,6 +192,31 @@ class VisualStyleAnalyzerService
         }
 
         return $this->runner->resolveAgent(VisualStyleDnaAnalyzerPreset::CODE);
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc `category_suggestions` / `tag_suggestions` / `taxonomy_suggestion` theo scope `visual_style`.
+     *
+     * @param  array<string, mixed>  $normalized
+     * @return array<string, mixed>
+     */
+    public function applyScopedTaxonomyNormalization(array $normalized): array
+    {
+        $normalized['category_suggestions'] = $this->normalizeTaxonomyBucket(
+            is_array($normalized['category_suggestions'] ?? null) ? $normalized['category_suggestions'] : [],
+            Category::class,
+            3,
+        );
+        $normalized['tag_suggestions'] = $this->normalizeTaxonomyBucket(
+            is_array($normalized['tag_suggestions'] ?? null) ? $normalized['tag_suggestions'] : [],
+            Tag::class,
+            5,
+        );
+        $normalized['taxonomy_suggestion'] = $this->filterTaxonomySuggestion(
+            is_array($normalized['taxonomy_suggestion'] ?? null) ? $normalized['taxonomy_suggestion'] : [],
+        );
+
+        return $normalized;
     }
 
     /** CHỨC NĂNG: Chuyển attachment mảng `['mime','data']` sang `Laravel\Ai\Files\Base64Image`. */

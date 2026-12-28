@@ -12,22 +12,25 @@ use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\CoreAi\Models\AiRun;
-use Modules\VisualStyle\Ai\Presets\VisualStyleDnaV2AnalyzerPreset;
+use Modules\Taxonomy\Models\Category;
+use Modules\Taxonomy\Models\Tag;
+use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Services\VisualPromptPack;
+use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Bộ giải mã Vision AI **8 DNA V2** (`VisualStyleV2AnalyzerService`),
- * tách khỏi `VisualStyleAnalyzerService` để giữ mỗi service `< 450` dòng.
+ * CHỨC NĂNG FILE: Bộ giải mã Vision AI **8 DNA V2** (`VisualStyleV2AnalyzerService`)
+ * chạy qua Agent thống nhất `visual_style.dna_analyzer`.
  * =====================================================================
  *
  * Hỗ trợ 2 chế độ:
  * 1) `analyzeAttachmentV2()`: giải mã ảnh bất kỳ (Create/Edit stateless) thành
- *    8 DNA V2 + `content_exclusions` + bảng màu thật từ Python Engine.
+ *    8 DNA V2 + `content_exclusions` + gợi ý Category/Tag + bảng màu thật từ Python Engine.
  * 2) `analyzeReferenceV2()`: giải mã 1 `VisualReference` kèm bảo vệ chống ghi đè
  *    kết quả trễ theo `reference_revision`.
  * =====================================================================
@@ -38,6 +41,7 @@ class VisualStyleV2AnalyzerService
         private readonly AgentStudioRunner $runner,
         private readonly AgentPresetRegistry $presetRegistry,
         private readonly AgentPresetSyncService $presetSync,
+        private readonly ?VisualStyleAnalyzerService $analyzerService = null,
     ) {}
 
     /**
@@ -59,14 +63,17 @@ class VisualStyleV2AnalyzerService
             $pythonMetrics = app(VisualStylePythonClient::class)->analyzeImageBase64($attachment['data'], $cropRect, 6);
         }
 
-        $agent = $this->ensureAnalyzerV2Agent();
+        $agent = $this->ensureAnalyzerAgent();
         $userPrompt = VisualPromptPack::json([
-            'task'           => 'analyze_reference_image_v2',
-            'design_type'    => $designType,
-            'crop_rect'      => $cropRect,
-            'python_palette' => is_array($pythonMetrics['palette'] ?? null) ? $pythonMetrics['palette'] : null,
-            'instructions'   => 'Phân tích ảnh tham chiếu thành đúng 8 nhóm DNA V2 kèm section_states và content_exclusions tách biệt.',
+            'task'                 => 'analyze_reference_image_v2',
+            'design_type'          => $designType,
+            'crop_rect'            => $cropRect,
+            'python_palette'       => is_array($pythonMetrics['palette'] ?? null) ? $pythonMetrics['palette'] : null,
+            'available_categories' => $this->listAvailableTaxonomyNames(Category::class),
+            'available_tags'       => $this->listAvailableTaxonomyNames(Tag::class),
+            'instructions'         => 'Phân tích ảnh tham chiếu thành đúng 8 nhóm DNA V2 kèm section_states, content_exclusions tách biệt và gợi ý category_suggestions / tag_suggestions.',
         ]);
+        VisualPromptPack::checkContext((string) $agent->system_prompt, $userPrompt);
 
         $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
         $sdkAttachment = new Base64Image((string) ($attachment['data'] ?? ''), (string) ($attachment['mime'] ?? 'image/png'));
@@ -81,6 +88,7 @@ class VisualStyleV2AnalyzerService
                 channelGroupId: $channelGroupId,
             ),
             operation: 'analyze-dna-v2',
+            overrideOutputSchema: VisualStyleDnaDefinition::schemaV2(),
         ));
         $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
@@ -97,6 +105,8 @@ class VisualStyleV2AnalyzerService
 
         $normalized = VisualStyleDnaDefinition::normalizeDnaV2($raw, $designType);
         $normalized = $this->enrichPythonColorRoles($normalized, $pythonMetrics);
+        $normalized = ($this->analyzerService ?? app(VisualStyleAnalyzerService::class))
+            ->applyScopedTaxonomyNormalization($normalized);
 
         $aiRun = $result->aiRunId ? AiRun::query()->find($result->aiRunId) : null;
         $aiDiag = is_array($aiRun?->diagnostics_json) ? $aiRun->diagnostics_json : [];
@@ -184,24 +194,28 @@ class VisualStyleV2AnalyzerService
         return $analysis;
     }
 
-    private function ensureAnalyzerV2Agent(): AiAgent
+    private function ensureAnalyzerAgent(): AiAgent
     {
-        $existing = AiAgent::query()->where('code', VisualStyleDnaV2AnalyzerPreset::CODE)->first();
-        if ($existing !== null) {
-            $latestSchema = VisualStyleDnaDefinition::schemaV2();
-            if ($existing->output_schema_json !== $latestSchema) {
-                $existing->forceFill(['output_schema_json' => $latestSchema])->save();
-            }
+        return ($this->analyzerService ?? app(VisualStyleAnalyzerService::class))->ensureAnalyzerAgent();
+    }
 
-            return $existing;
-        }
-
-        $preset = $this->presetRegistry->get(VisualStyleDnaV2AnalyzerPreset::CODE);
-        if ($preset !== null) {
-            return $this->presetSync->syncOne($preset, overwriteCustomized: false);
-        }
-
-        return $this->runner->resolveAgent(VisualStyleDnaV2AnalyzerPreset::CODE);
+    /**
+     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $modelClass
+     * @return list<string>
+     */
+    private function listAvailableTaxonomyNames(string $modelClass): array
+    {
+        return $modelClass::query()
+            ->where(function ($q) {
+                $q->whereNull('scope')->orWhere('scope', 'visual_style');
+            })
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->limit(100)
+            ->pluck('name')
+            ->filter(static fn ($name) => is_string($name) && trim($name) !== '')
+            ->values()
+            ->all();
     }
 
     /**

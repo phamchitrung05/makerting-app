@@ -200,6 +200,16 @@ class VisualStyleDnaV2SchemaService
             'style_constraints' => ['type' => 'string'],
             'style_summary'     => ['type' => 'string'],
             'confidence'        => ['type' => 'number'],
+            'category_suggestions' => [
+                'type'        => 'array',
+                'items'       => ['type' => 'string'],
+                'description' => '1-3 tên danh mục tiếng Việt phù hợp (ưu tiên chọn từ available_categories nếu khớp).',
+            ],
+            'tag_suggestions' => [
+                'type'        => 'array',
+                'items'       => ['type' => 'string'],
+                'description' => 'Tối đa 5 thẻ từ khóa chi tiết bằng tiếng Việt (ưu tiên chọn từ available_tags nếu khớp).',
+            ],
         ]));
     }
 
@@ -289,6 +299,15 @@ class VisualStyleDnaV2SchemaService
         $normalized['style_constraints'] = is_string($raw['style_constraints'] ?? null) ? mb_substr(trim($raw['style_constraints']), 0, 500) : '';
         $normalized['style_summary'] = is_string($raw['style_summary'] ?? null) ? mb_substr(trim($raw['style_summary']), 0, 500) : '';
         $normalized['confidence'] = is_numeric($raw['confidence'] ?? null) ? round((float) min(max((float) $raw['confidence'], 0.0), 1.0), 3) : null;
+        $normalized['category_suggestions'] = self::cleanStringList($raw['category_suggestions'] ?? [], 3);
+        $normalized['tag_suggestions'] = self::cleanStringList($raw['tag_suggestions'] ?? [], 5);
+        $legacySuggestions = self::cleanStringList($raw['taxonomy_suggestion'] ?? [], 5);
+        $normalized['taxonomy_suggestion'] = $legacySuggestions !== []
+            ? $legacySuggestions
+            : array_slice(array_values(array_unique(array_merge(
+                $normalized['category_suggestions'],
+                $normalized['tag_suggestions'],
+            ))), 0, 5);
         $normalized['schema_version'] = '2.0';
         if (is_string($designType) && $designType !== '') {
             $normalized['design_type'] = $designType;

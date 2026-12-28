@@ -198,6 +198,11 @@ export function buildDuplicateStylePayload(raw) {
   return {
     name: `${raw.name} (Bản sao)`,
     description: raw.description || null,
+    schema_version: raw.schema_version || '2.0',
+    design_type: raw.design_type || 'product_photo',
+    field_locks_json: raw.field_locks_json && typeof raw.field_locks_json === 'object'
+      ? { ...raw.field_locks_json }
+      : {},
     reference_media_id: raw.reference_media_id || null,
     dna_json: raw.dna_json ? serializeDnaForApi(raw.dna_json) : null,
     negative_prompt: raw.negative_prompt || null,

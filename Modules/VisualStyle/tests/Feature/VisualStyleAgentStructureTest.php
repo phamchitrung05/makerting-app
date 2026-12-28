@@ -181,26 +181,23 @@ class VisualStyleAgentStructureTest extends TestCase
         /** @var AgentPresetRegistry $presetRegistry */
         $presetRegistry = app(AgentPresetRegistry::class);
         $this->assertTrue($presetRegistry->has(VisualStyleDnaAnalyzerPreset::CODE));
-        $this->assertTrue($presetRegistry->has(\Modules\VisualStyle\Ai\Presets\VisualStyleDnaV2AnalyzerPreset::CODE));
+        $this->assertFalse($presetRegistry->has('visual_style.dna_analyzer_v2'));
         $this->assertTrue($presetRegistry->has(VisualStyleArtDirectorPreset::CODE));
 
         /** @var AgentPresetSyncService $syncService */
         $syncService = app(AgentPresetSyncService::class);
         $summary = $syncService->syncAll();
 
-        $this->assertGreaterThanOrEqual(3, $summary['created']);
+        $this->assertGreaterThanOrEqual(2, $summary['created']);
         $this->assertSame(
-            3,
+            2,
             AiAgent::query()
                 ->where('module_scope', AiAgent::SCOPE_VISUAL_STYLE)
                 ->where('is_system', true)
                 ->count()
         );
-        $this->assertDatabaseHas('ai_agents', [
-            'code' => \Modules\VisualStyle\Ai\Presets\VisualStyleDnaV2AnalyzerPreset::CODE,
-            'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
-            'is_system' => true,
-            'is_active' => true,
+        $this->assertDatabaseMissing('ai_agents', [
+            'code' => 'visual_style.dna_analyzer_v2',
         ]);
         $this->assertDatabaseHas('ai_agents', [
             'code' => VisualStyleDnaAnalyzerPreset::CODE,
@@ -232,17 +229,28 @@ class VisualStyleAgentStructureTest extends TestCase
         $analyzer = AiAgent::query()->where('code', VisualStyleDnaAnalyzerPreset::CODE)->firstOrFail();
         $schemaFields = DynamicJsonSchemaBuilder::build(new JsonSchemaTypeFactory(), $analyzer->output_schema_json ?? []);
         $this->assertArrayHasKey('composition', $schemaFields);
+        $this->assertArrayHasKey('typography', $schemaFields);
+        $this->assertArrayHasKey('illustration', $schemaFields);
+        $this->assertArrayHasKey('decoration', $schemaFields);
+        $this->assertArrayHasKey('section_states', $schemaFields);
+        $this->assertArrayHasKey('content_exclusions', $schemaFields);
         $this->assertArrayHasKey('color_mood', $schemaFields);
+        $this->assertArrayHasKey('category_suggestions', $schemaFields);
+        $this->assertArrayHasKey('tag_suggestions', $schemaFields);
         $this->assertArrayHasKey('confidence', $schemaFields);
-
-        // Kiểm chứng DynamicJsonSchemaBuilder giữ nguyên pattern/minLength/minimum/maximum cho Agent.
-        $confidenceSchema = $schemaFields['confidence']->toArray();
         $this->assertInstanceOf(NumberType::class, $schemaFields['confidence']);
+
+        // Kiểm chứng DynamicJsonSchemaBuilder giữ nguyên pattern/minLength/minimum/maximum cho schema V1.
+        $legacySchemaFields = DynamicJsonSchemaBuilder::build(
+            new JsonSchemaTypeFactory(),
+            \Modules\VisualStyle\Services\VisualStyleDnaDefinition::schema(),
+        );
+        $confidenceSchema = $legacySchemaFields['confidence']->toArray();
         $this->assertSame(0, $confidenceSchema['minimum']);
         $this->assertSame(1, $confidenceSchema['maximum']);
-        $envProps = $schemaFields['environment']->toArray()['properties'] ?? [];
+        $envProps = $legacySchemaFields['environment']->toArray()['properties'] ?? [];
         $this->assertSame(1, $envProps['backdrop']['minLength'] ?? null);
-        $colorProps = $schemaFields['color_mood']->toArray()['properties'] ?? [];
+        $colorProps = $legacySchemaFields['color_mood']->toArray()['properties'] ?? [];
         $this->assertSame('^#[0-9A-Fa-f]{6}$', $colorProps['palette_hex']['items']['pattern'] ?? null);
     }
 
