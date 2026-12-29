@@ -253,4 +253,65 @@ class CoreAiWebSearchTest extends TestCase
         $this->assertSame(AiRun::STATUS_FAILED, $failedRun->status);
         $this->assertSame('auth', $failedRun->error_code);
     }
+
+    public function test_search_images_auto_falls_back_cleanly_on_serper_free_tier_query_restriction(): void
+    {
+        config(['coreai.web_search.serper.api_key' => 'serper-free-key']);
+
+        $attempt = 0;
+        Http::fake([
+            'https://google.serper.dev/images' => function ($request) use (&$attempt) {
+                $attempt++;
+                $q = (string) ($request['q'] ?? '');
+                if (str_contains($q, 'site:') || str_contains($q, '-mockup')) {
+                    return Http::response(['message' => 'Query pattern not allowed for free accounts.', 'statusCode' => 400], 400);
+                }
+
+                return Http::response([
+                    'images' => [
+                        [
+                            'title'    => 'Bottle Mockup 3D Floral',
+                            'imageUrl' => 'https://example.com/bottle.jpg',
+                            'domain'   => 'example.com',
+                            'position' => 1,
+                        ],
+                        [
+                            'title'    => 'Cute Flat Botanical Doodle',
+                            'imageUrl' => 'https://i.pinimg.com/736x/aa/bb/cc.jpg',
+                            'link'     => 'https://www.pinterest.com/pin/112233/',
+                            'domain'   => 'pinterest.com',
+                            'position' => 2,
+                        ],
+                        [
+                            'title'    => 'Flat Watercolor Leaves Motif',
+                            'imageUrl' => 'https://behance.net/leaves.png',
+                            'domain'   => 'behance.net',
+                            'position' => 3,
+                        ],
+                    ],
+                    'credits' => 1,
+                ], 200);
+            },
+        ]);
+
+        /** @var CoreAiWebSearchContract $search */
+        $search = app(CoreAiWebSearchContract::class);
+        $res = $search->searchImages(new AiImageSearchRequestDto(
+            query: 'hoa lá dễ thương flat vector doodle',
+            num: 20,
+            siteFilter: 'pinterest.com',
+            excludeTerms: ['mockup', 'bottle', '3d'],
+            module: 'visual_style',
+            operation: 'ingredient_topic_search',
+        ));
+
+        $this->assertSame(2, $attempt);
+        $this->assertStringNotContainsString('site:', $res->effectiveQuery);
+        $this->assertStringNotContainsString('-mockup', $res->effectiveQuery);
+        $this->assertStringContainsString('pinterest', strtolower($res->effectiveQuery));
+
+        // Ảnh có từ "Mockup"/"Bottle" bị lọc bỏ và ảnh Pinterest được đẩy lên đầu
+        $this->assertCount(2, $res->items);
+        $this->assertSame('pinterest.com', $res->items[0]->domain);
+    }
 }

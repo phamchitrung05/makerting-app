@@ -274,6 +274,36 @@ async function handleImportSelectedDiscover() {
   }
 }
 
+async function handleTopicSearch() {
+  if (!store.discoverForm.query.trim()) {
+    snackbar.warning('Hãy nhập chủ đề chất liệu cần tìm trước khi bấm Tìm ảnh.')
+
+    return
+  }
+
+  try {
+    await store.runTopicDiscovery()
+    if (!store.discoverItems.length)
+      snackbar.info('Không tìm thấy ảnh phù hợp với từ khóa này, hãy thử từ khóa ngắn hơn.')
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh từ Serper API.')
+  }
+}
+
+async function handleFindSimilarFromDiscover(item) {
+  try {
+    await store.runSimilarDiscovery({
+      imageUrl: item.image_url,
+      titleHint: item.title,
+      category: store.discoverForm.ingredient_category,
+    })
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh tương tự qua Google Lens.')
+  }
+}
+
 function goPinterestSettings() {
   router.push('/admin/settings/general?tab=pinterest')
 }
@@ -406,11 +436,11 @@ onMounted(async () => {
       :web-search-configured="store.webSearchConfigured"
       :loading="store.discovering"
       :importing="store.importingDiscover"
-      @search="store.runTopicDiscovery"
+      @search="handleTopicSearch"
       @toggle-select-url="toggleDiscoverUrl"
       @select-all-unsaved="selectAllUnsavedDiscover"
       @import-selected="handleImportSelectedDiscover"
-      @find-similar-url="store.runSimilarDiscovery({ imageUrl: $event.image_url, titleHint: $event.title, category: store.discoverForm.ingredient_category })"
+      @find-similar-url="handleFindSimilarFromDiscover"
       @go-settings="goPinterestSettings"
     />
 

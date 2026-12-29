@@ -63,13 +63,16 @@ class SerperSearchDriver implements CoreAiWebSearchContract
             'hl'  => strtolower(trim($request->language)) ?: 'vi',
         ];
 
-        [$body, $latencyMs, $run] = $this->executeCall(
+        $fallbackQuery = $this->parser->buildFreeTierFallbackQuery($request->query, $request->siteFilter);
+
+        [$body, $latencyMs, $run, , $finalQuery] = $this->executeCall(
             endpoint: '/search',
             payload: $payload,
             module: $request->module,
             operation: $request->operation,
             runInput: $request->toRunInput(),
             initiatedBy: $request->initiatedBy,
+            freeTierFallbackQuery: $fallbackQuery,
         );
 
         $items = $this->parser->parseWebItems($body, $num);
@@ -77,7 +80,7 @@ class SerperSearchDriver implements CoreAiWebSearchContract
 
         $response = new AiWebSearchResponseDto(
             query: $request->query,
-            effectiveQuery: $effectiveQuery,
+            effectiveQuery: $finalQuery,
             items: $items,
             providerKey: self::PROVIDER_KEY,
             latencyMs: $latencyMs,
@@ -106,21 +109,28 @@ class SerperSearchDriver implements CoreAiWebSearchContract
             'hl'  => strtolower(trim($request->language)) ?: 'vi',
         ];
 
-        [$body, $latencyMs, $run] = $this->executeCall(
+        $fallbackQuery = $this->parser->buildFreeTierFallbackQuery($request->query, $request->siteFilter);
+
+        [$body, $latencyMs, $run, $usedFallback, $finalQuery] = $this->executeCall(
             endpoint: '/images',
             payload: $payload,
             module: $request->module,
             operation: $request->operation,
             runInput: $request->toRunInput(),
             initiatedBy: $request->initiatedBy,
+            freeTierFallbackQuery: $fallbackQuery,
         );
 
-        $items = $this->parser->parseImageItems(is_array($body['images'] ?? null) ? $body['images'] : [], $num);
+        $rawCount = $usedFallback ? min(100, max($num, 30)) : $num;
+        $items = $this->parser->parseImageItems(is_array($body['images'] ?? null) ? $body['images'] : [], $rawCount);
+        if ($usedFallback) {
+            $items = $this->parser->refineFallbackImageItems($items, $request->siteFilter, $request->excludeTerms, $num);
+        }
         $credits = max(1, (int) ($body['credits'] ?? 1));
 
         $response = new AiImageSearchResponseDto(
             query: $request->query,
-            effectiveQuery: $effectiveQuery,
+            effectiveQuery: $finalQuery,
             items: $items,
             providerKey: self::PROVIDER_KEY,
             latencyMs: $latencyMs,
@@ -185,7 +195,7 @@ class SerperSearchDriver implements CoreAiWebSearchContract
     /**
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $runInput
-     * @return array{0: array<string, mixed>, 1: int, 2: ?AiRun}
+     * @return array{0: array<string, mixed>, 1: int, 2: ?AiRun, 3: bool, 4: string}
      */
     protected function executeCall(
         string $endpoint,
@@ -194,6 +204,7 @@ class SerperSearchDriver implements CoreAiWebSearchContract
         string $operation,
         array $runInput,
         ?int $initiatedBy,
+        ?string $freeTierFallbackQuery = null,
     ): array {
         $apiKey = $this->resolveApiKey();
         if ($apiKey === null) {
@@ -208,15 +219,42 @@ class SerperSearchDriver implements CoreAiWebSearchContract
         $run = $this->createRun($module, $operation, $baseUrl . $endpoint, $runInput, $initiatedBy);
 
         $startedAt = microtime(true);
+        $usedFallback = false;
+        $finalQuery = (string) ($payload['q'] ?? '');
+
+        $sendRequest = static fn (array $reqPayload) => Http::baseUrl($baseUrl)
+            ->timeout($timeout)
+            ->withHeaders([
+                'X-API-KEY'    => $apiKey,
+                'Content-Type' => 'application/json',
+                'Accept'       => 'application/json',
+            ])
+            ->post($endpoint, $reqPayload);
+
         try {
-            $httpRes = Http::baseUrl($baseUrl)
-                ->timeout($timeout)
-                ->withHeaders([
-                    'X-API-KEY'    => $apiKey,
-                    'Content-Type' => 'application/json',
-                    'Accept'       => 'application/json',
-                ])
-                ->post($endpoint, $payload);
+            $httpRes = $sendRequest($payload);
+            $status = $httpRes->status();
+            $decoded = $httpRes->json();
+            $body = is_array($decoded) ? $decoded : [];
+
+            // Tự động chuyển sang truy vấn rút gọn nếu tài khoản Serper Free chặn tổ hợp toán tử `site:` / `-term`
+            if (! $httpRes->successful() && isset($payload['q'])) {
+                $firstErr = (string) ($body['message'] ?? $body['error'] ?? '');
+                $cleanFallback = trim((string) ($freeTierFallbackQuery ?? ''));
+                if (
+                    $cleanFallback !== ''
+                    && $cleanFallback !== $finalQuery
+                    && $this->parser->isFreeTierQueryPatternError($status, $firstErr)
+                ) {
+                    $retryPayload = array_merge($payload, ['q' => $cleanFallback]);
+                    $httpRes = $sendRequest($retryPayload);
+                    $status = $httpRes->status();
+                    $decoded = $httpRes->json();
+                    $body = is_array($decoded) ? $decoded : [];
+                    $usedFallback = true;
+                    $finalQuery = $cleanFallback;
+                }
+            }
         } catch (ConnectionException $e) {
             $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
             $this->failRun($run, 'network', 'Lỗi kết nối tới Serper Search API: ' . $e->getMessage(), $latencyMs);
@@ -227,9 +265,6 @@ class SerperSearchDriver implements CoreAiWebSearchContract
         }
 
         $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
-        $status = $httpRes->status();
-        $decoded = $httpRes->json();
-        $body = is_array($decoded) ? $decoded : [];
 
         if (! $httpRes->successful()) {
             $errMsg = (string) ($body['message'] ?? $body['error'] ?? "HTTP {$status}");
@@ -255,7 +290,7 @@ class SerperSearchDriver implements CoreAiWebSearchContract
             ]);
         }
 
-        return [$body, $latencyMs, $run];
+        return [$body, $latencyMs, $run, $usedFallback, $finalQuery];
     }
 
     private function resolveApiKey(): ?string
