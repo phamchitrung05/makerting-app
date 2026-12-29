@@ -9,6 +9,7 @@
 <script setup>
 import { onMounted, ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
+import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import VisualIngredientPickerDialog from '../dialogs/VisualIngredientPickerDialog.vue'
@@ -30,6 +31,7 @@ const props = defineProps({
 const emit = defineEmits(['updated'])
 
 const snackbar = useSnackbar()
+const taskCenterStore = useTaskCenterStore()
 const mediaPickerRef = ref(null)
 
 const loading = shallowRef(false)
@@ -143,6 +145,8 @@ async function confirmAttach() {
     }
 
     attachDialogOpen.value = false
+    if (attachForm.value.run_analysis)
+      taskCenterStore.startPolling(4000, false)
     snackbar.success('Đã thêm ảnh tham chiếu vào Visual Style.')
     await loadRefs()
     emit('updated')
@@ -179,6 +183,8 @@ async function saveCrop(reanalyze = true) {
       design_type: props.designType,
     })
     cropDialogOpen.value = false
+    if (reanalyze)
+      taskCenterStore.startPolling(4000, false)
     snackbar.success(reanalyze
       ? 'Đã lưu vùng crop (tăng revision) & xếp hàng phân tích lại 8 DNA.'
       : 'Đã cập nhật vùng crop mới.')
@@ -194,6 +200,7 @@ async function handleAnalyze(refObj) {
   busyId.value = refObj.id
   try {
     await visualStyleV2Api.analyzeReference(refObj.id, props.designType)
+    taskCenterStore.startPolling(4000, false)
     snackbar.success(`Đã đưa ảnh #${refObj.id} vào hàng đợi phân tích 8 DNA V2.`)
     await loadRefs()
   } catch (e) {

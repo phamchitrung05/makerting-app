@@ -11,6 +11,7 @@
 -->
 <script setup>
 import { onMounted, ref, shallowRef } from 'vue'
+import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import VisualApprovedOrderIngestDialog from '../components/dialogs/VisualApprovedOrderIngestDialog.vue'
@@ -27,6 +28,7 @@ const route = useRoute()
 const router = useRouter()
 const snackbar = useSnackbar()
 const store = useVisualIngredientStore()
+const taskCenterStore = useTaskCenterStore()
 
 const approvedDialogOpen = shallowRef(false)
 const cropDialogOpen = shallowRef(false)
@@ -86,6 +88,7 @@ async function handleBatchAnalyze() {
   try {
     const res = await store.batchAnalyzeSelected(store.selectedIds)
     store.selectedIds = []
+    taskCenterStore.startPolling(4000, false)
     snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho ${res?.tasks?.length || 0} chất liệu.`)
   }
   catch (e) {
@@ -114,6 +117,8 @@ async function handleSaveCrop(reanalyze = false) {
       design_type: 'print_label',
     })
     cropDialogOpen.value = false
+    if (reanalyze)
+      taskCenterStore.startPolling(4000, false)
     snackbar.success(reanalyze
       ? 'Đã lưu vùng crop & xếp hàng giải mã lại 8 DNA.'
       : 'Đã cập nhật vùng crop cho chất liệu.')
@@ -131,6 +136,7 @@ async function handleAnalyzeOne(item) {
   busyId.value = item.id
   try {
     await visualStyleV2Api.analyzeReference(item.id, 'print_label')
+    taskCenterStore.startPolling(4000, false)
     snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho chất liệu #${item.id}.`)
     await store.fetchLibrary(store.pagination.current_page)
   }
@@ -247,6 +253,7 @@ async function handleChangeBoardCategory({ boardId, category }) {
 async function handleSyncBoard(board) {
   try {
     await store.triggerBoardSync(board.id)
+    taskCenterStore.startPolling(4000, false)
     snackbar.success(`Đã khởi chạy tiến trình đồng bộ Board "${board.name}" (xem tiến độ tại TaskCenter).`)
   }
   catch (e) {

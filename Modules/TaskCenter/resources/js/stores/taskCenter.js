@@ -44,7 +44,10 @@ export const useTaskCenterStore = defineStore('taskCenter', {
         this.items = Array.isArray(res?.items) ? res.items : []
         this.dayKey = res?.day_key || ''
 
-        if (this.activeCount === 0 && !this._keepPolling) {
+        if (this.activeCount > 0) {
+          this.ensurePolling(DEFAULT_TASK_POLL_MS)
+        }
+        else if (!this._keepPolling) {
           this.stopPolling()
         }
       } catch (e) {
@@ -58,6 +61,37 @@ export const useTaskCenterStore = defineStore('taskCenter', {
       return taskCenterApi.taskDetail(id)
     },
 
+    syncTaskItem(detail) {
+      if (!detail?.id)
+        return
+
+      const idx = this.items.findIndex(item => item.id === detail.id)
+      if (idx !== -1) {
+        const current = this.items[idx]
+        const nextItems = [...this.items]
+
+        nextItems[idx] = {
+          ...current,
+          status: detail.status ?? current.status,
+          progress: detail.progress ?? current.progress,
+          meta: detail.meta ?? current.meta,
+          error_code: detail.error_code ?? current.error_code,
+          error_message: detail.error_message ?? current.error_message,
+          started_at: detail.started_at ?? current.started_at,
+          completed_at: detail.completed_at ?? current.completed_at,
+          ui: detail.ui ?? current.ui,
+        }
+        this.items = nextItems
+      }
+
+      if (this.activeCount > 0) {
+        this.ensurePolling(DEFAULT_TASK_POLL_MS)
+      }
+      else if (!this._keepPolling) {
+        this.stopPolling()
+      }
+    },
+
     async refreshUnread() {
       try {
         const res = await taskCenterApi.unreadCount()
@@ -66,6 +100,13 @@ export const useTaskCenterStore = defineStore('taskCenter', {
       } catch (e) {
         // bỏ qua
       }
+    },
+
+    ensurePolling(interval = DEFAULT_TASK_POLL_MS) {
+      if (this._timer)
+        return
+
+      this._timer = setInterval(() => this.refresh(), interval)
     },
 
     startPolling(interval = DEFAULT_TASK_POLL_MS, keepWhenIdle = true) {

@@ -34,7 +34,7 @@ import {
   getTaskStatusMeta,
 } from '../utils/taskRunUi'
 
-export function useTaskRunDetailPolling({ taskId, initialTask, isOpen, onCancelled } = {}) {
+export function useTaskRunDetailPolling({ taskId, initialTask, isOpen, onCancelled, onSynced } = {}) {
   const store = useTaskCenterStore()
 
   const loading = ref(false)
@@ -101,6 +101,8 @@ export function useTaskRunDetailPolling({ taskId, initialTask, isOpen, onCancell
           ...res,
           meta: resolvedMeta,
         }
+        store.syncTaskItem(detail.value)
+        onSynced?.(detail.value)
       }
     } catch {
       errorText.value = 'Không thể tải đầy đủ chi tiết tiến trình từ máy chủ.'

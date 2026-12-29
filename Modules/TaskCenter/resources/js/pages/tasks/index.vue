@@ -62,6 +62,29 @@ function openDetail(item) {
   detailOpen.value = true
 }
 
+function handleSyncedTask(updated) {
+  if (!updated?.id)
+    return
+
+  const idx = items.value.findIndex(item => item.id === updated.id)
+  if (idx === -1)
+    return
+
+  const next = [...items.value]
+
+  next[idx] = {
+    ...next[idx],
+    status: updated.status ?? next[idx].status,
+    progress: updated.progress ?? next[idx].progress,
+    meta: updated.meta ?? next[idx].meta,
+    error_code: updated.error_code ?? next[idx].error_code,
+    error_message: updated.error_message ?? next[idx].error_message,
+    started_at: updated.started_at ?? next[idx].started_at,
+    completed_at: updated.completed_at ?? next[idx].completed_at,
+  }
+  items.value = next
+}
+
 async function cancel(t) {
   await taskCenterApi.cancelTask(t.id)
   load()
@@ -209,6 +232,7 @@ load()
       :task-id="selectedTaskId"
       :initial-task="selectedTask"
       @cancelled="load"
+      @synced="handleSyncedTask"
     />
   </div>
 </template>

@@ -142,12 +142,12 @@ function tabChipVariant(key) {
  * SIDE EFFECT: đổi ref open; gọi store.refresh() và startPolling khi có tác vụ chạy.
  * =====================================================================
  */
-function toggle() {
+async function toggle() {
   open.value = !open.value
   if (open.value) {
-    store.refresh()
+    await store.refresh()
     if (store.activeCount > 0)
-      store.startPolling(DEFAULT_TASK_POLL_MS, false)
+      store.ensurePolling(DEFAULT_TASK_POLL_MS)
   }
 }
 

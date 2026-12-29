@@ -8,6 +8,7 @@
 /* eslint-disable camelcase */
 import { reactive, ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
+import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import { visualIngredientApi } from '../../services/visualIngredientApi'
@@ -22,6 +23,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'ingested'])
 
 const snackbar = useSnackbar()
+const taskCenterStore = useTaskCenterStore()
 const mediaPickerRef = ref(null)
 const submitting = shallowRef(false)
 const lastResult = ref(null)
@@ -89,6 +91,8 @@ async function handleSubmit() {
       snackbar.warning(`Mẫu này trùng/gần trùng với mẫu #${res.duplicate_of_id} đã có trong kho (đã tự chặn nạp lặp).`)
     }
     else {
+      if (res?.task_run_id)
+        taskCenterStore.startPolling(4000, false)
       snackbar.success('Đã nạp mẫu khách chốt an toàn (khóa riêng tư & gột sạch thương hiệu khách cũ).')
       emit('ingested', res)
     }

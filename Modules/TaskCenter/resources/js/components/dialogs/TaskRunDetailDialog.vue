@@ -38,7 +38,7 @@ const props = defineProps({
   initialTask: { type: Object, default: null },
 })
 
-const emit = defineEmits(['cancelled', 'navigate'])
+const emit = defineEmits(['cancelled', 'navigate', 'synced'])
 
 const isOpen = defineModel({ type: Boolean, default: false })
 
@@ -70,6 +70,7 @@ const {
   initialTask: () => props.initialTask,
   isOpen,
   onCancelled: id => emit('cancelled', id),
+  onSynced: task => emit('synced', task),
 })
 
 /**
