@@ -4,6 +4,7 @@ namespace Modules\OmniInbox\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\OmniInbox\Ai\Memory\ConversationWindowMemory;
+use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Enums\MessageType;
@@ -227,5 +228,96 @@ class PriceListAttachmentDedupGuardTest extends TestCase
 
         $filtered = $postProcessor->filterDuplicatePriceListAttachments($libraryAtts, $conv, ['all' => collect([$ownerOut, $custMsg])]);
         $this->assertSame([], $filtered);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function libraryAtt(int $id, string $name): array
+    {
+        return [
+            'type'           => 'image',
+            'media_asset_id' => $id,
+            'name'           => $name,
+            'folder'         => 'Ảnh Báo Giá',
+            'url'            => "https://example.test/{$id}.jpg",
+            'source_tool'    => 'media.attach_library_image',
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $attachments
+     * @param  array<string, mixed>  $overrides
+     */
+    private function seedOutbound(InboxConversation $conv, array $attachments, array $overrides = []): InboxMessage
+    {
+        return InboxMessage::query()->create(array_merge([
+            'conversation_id'  => $conv->id,
+            'direction'        => MessageDirection::Outbound->value,
+            'sender_type'      => MessageSenderType::AiAuto->value,
+            'message_type'     => MessageType::Image->value,
+            'attachments_json' => $attachments,
+            'delivery_status'  => MessageDeliveryStatus::Sent->value,
+            'sent_at'          => now(),
+        ], $overrides));
+    }
+
+    public function test_only_blocks_the_exact_library_image_already_sent(): void
+    {
+        $conv = $this->seedConversation();
+        $a3 = $this->libraryAtt(53, 'Bảng giá In Decal theo tờ A3');
+        $combo = $this->libraryAtt(52, 'Bảng giá Decal Tròn / Vuông');
+        $nameCard = $this->libraryAtt(60, 'BẢNG GIÁ NAMECARD - THẺ TÍCH ĐIỂM');
+        $this->seedOutbound($conv, [$a3]);
+
+        $filtered = app(AiReplyPostProcessor::class)
+            ->filterDuplicatePriceListAttachments([$a3, $combo, $nameCard], $conv);
+
+        $this->assertSame([52, 60], array_column($filtered, 'media_asset_id'));
+    }
+
+    public function test_owner_sent_label_price_list_does_not_block_name_card(): void
+    {
+        $conv = $this->seedConversation();
+        $a3 = $this->libraryAtt(53, 'Bảng giá In Decal theo tờ A3');
+        $nameCard = $this->libraryAtt(60, 'BẢNG GIÁ NAMECARD - THẺ TÍCH ĐIỂM');
+        $this->seedOutbound($conv, [[
+            'type'              => 'image',
+            'url'               => 'https://zalo-cdn.example/owner-price-list.jpg',
+            'ai_vision_summary' => 'Ảnh bảng giá in decal nhựa sữa theo tờ A3 của Malibu Print.',
+        ]], ['sender_type' => MessageSenderType::Staff->value]);
+
+        $filtered = app(AiReplyPostProcessor::class)
+            ->filterDuplicatePriceListAttachments([$a3, $nameCard], $conv);
+
+        $this->assertSame([60], array_column($filtered, 'media_asset_id'));
+    }
+
+    public function test_allows_resend_when_previous_one_is_old_or_failed(): void
+    {
+        $a3 = $this->libraryAtt(53, 'Bảng giá In Decal theo tờ A3');
+
+        $oldConv = $this->seedConversation();
+        $this->seedOutbound($oldConv, [$a3], ['sent_at' => now()->subHours(49)]);
+        $this->assertCount(1, app(AiReplyPostProcessor::class)->filterDuplicatePriceListAttachments([$a3], $oldConv));
+
+        $recentConv = $this->seedConversation();
+        $this->seedOutbound($recentConv, [$a3], ['sent_at' => now()->subHours(47)]);
+        $this->assertSame([], app(AiReplyPostProcessor::class)->filterDuplicatePriceListAttachments([$a3], $recentConv));
+
+        $failedConv = $this->seedConversation();
+        $this->seedOutbound($failedConv, [$a3], ['delivery_status' => MessageDeliveryStatus::Failed->value]);
+        $this->assertCount(1, app(AiReplyPostProcessor::class)->filterDuplicatePriceListAttachments([$a3], $failedConv));
+    }
+
+    public function test_library_image_that_is_not_a_price_list_is_never_blocked(): void
+    {
+        $conv = $this->seedConversation();
+        $sample = array_merge($this->libraryAtt(70, 'Mẫu tem hũ yến'), ['folder' => 'Ảnh Mẫu Sản Phẩm']);
+        $this->seedOutbound($conv, [$sample]);
+
+        $filtered = app(AiReplyPostProcessor::class)->filterDuplicatePriceListAttachments([$sample], $conv);
+
+        $this->assertCount(1, $filtered);
     }
 }

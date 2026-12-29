@@ -8,6 +8,7 @@ use Modules\AiAgentStudio\DTOs\AgentRunResultDto;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\OmniInbox\Ai\Tools\ReplyQuoteTool;
+use Modules\OmniInbox\Enums\MessageDeliveryStatus;
 use Modules\OmniInbox\Enums\MessageDirection;
 use Modules\OmniInbox\Enums\MessageSenderType;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -23,6 +24,8 @@ use Modules\OmniInbox\Services\ConversationWorkChecklistService;
  */
 class AiReplyPostProcessor
 {
+    /** Số giờ coi ảnh bảng giá đã gửi là "vừa gửi"; quá số giờ này thì được gửi lại. */
+    private const PRICE_LIST_DEDUP_HOURS = 48;
     /**
      * CHỨC NĂNG: Phân giải đầu ra JSON/text của AI Agent thành cấu trúc chuẩn cho Orchestrator.
      * Khi `$allowAiSilence = false`, vẫn giữ `reply_text` kể cả khi LLM tự trả `should_reply = false`.
@@ -398,7 +401,7 @@ class AiReplyPostProcessor
         }
 
         $priorState = $this->inspectPriorPriceListHistory((int) $conversation->id);
-        if ($priorState['sent_asset_ids'] === [] && ! $priorState['has_any_price_list']) {
+        if ($priorState['sent_asset_ids'] === [] && $priorState['untracked_groups'] === []) {
             return $attachments;
         }
 
@@ -413,15 +416,16 @@ class AiReplyPostProcessor
                 continue;
             }
 
+            // 1. Đúng ảnh này đã gửi rồi -> chặn.
             $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id'])
                 ? (int) $att['media_asset_id']
                 : null;
-
             if ($assetId !== null && in_array($assetId, $priorState['sent_asset_ids'], true)) {
                 continue;
             }
 
-            if ($priorState['has_any_price_list']) {
+            // 2. Chủ shop / nhân viên đã tự gửi bảng giá cùng nhóm sản phẩm -> chặn.
+            if (in_array($this->priceListGroup($att), $priorState['untracked_groups'], true)) {
                 continue;
             }
 
@@ -446,10 +450,6 @@ class AiReplyPostProcessor
             return false;
         }
 
-        if ($sourceTool === 'media.attach_library_image') {
-            return true;
-        }
-
         if ($folder !== '' && (str_contains($folder, 'bao gia') || str_contains($folder, 'bang gia'))) {
             return true;
         }
@@ -463,17 +463,29 @@ class AiReplyPostProcessor
     }
 
     /**
-     * @return array{sent_asset_ids: list<int>, has_any_price_list: bool}
+     * - `sent_asset_ids`: ID ảnh lấy từ thư viện bảng giá đã gửi -> so khớp chính xác từng ảnh.
+     * - `untracked_groups`: nhóm sản phẩm của ảnh bảng giá không rõ ID thư viện
+     *   (vd chủ shop tự gửi từ Zalo) -> so khớp theo nhóm sản phẩm.
+     *
+     * @return array{sent_asset_ids: list<int>, untracked_groups: list<string>}
      */
     private function inspectPriorPriceListHistory(int $conversationId): array
     {
         $sentAssetIds = [];
-        $hasAnyPriceList = false;
+        $untrackedGroups = [];
+        $cutoff = now()->subHours(self::PRICE_LIST_DEDUP_HOURS);
 
         $outboundMsgs = InboxMessage::query()
             ->where('conversation_id', $conversationId)
             ->where('direction', MessageDirection::Outbound->value)
             ->whereNotNull('attachments_json')
+            ->where(static function ($q) use ($cutoff): void {
+                $q->whereNull('sent_at')->orWhere('sent_at', '>=', $cutoff);
+            })
+            ->where(static function ($q): void {
+                $q->whereNull('delivery_status')
+                    ->orWhere('delivery_status', '!=', MessageDeliveryStatus::Failed->value);
+            })
             ->orderByDesc('id')
             ->limit(40)
             ->get(['id', 'attachments_json']);
@@ -495,36 +507,58 @@ class AiReplyPostProcessor
                     continue;
                 }
 
-                $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id'])
-                    ? (int) $att['media_asset_id']
-                    : null;
-
-                if ($this->isPriceListLibraryAttachment($att)) {
-                    $hasAnyPriceList = true;
-                    if ($assetId !== null && $assetId > 0) {
-                        $sentAssetIds[] = $assetId;
-                    }
+                $isPriceList = $this->isPriceListLibraryAttachment($att);
+                if (! $isPriceList) {
+                    $vision = Str::ascii(mb_strtolower(trim((string) ($att['ai_vision_summary'] ?? '')), 'UTF-8'));
+                    $isPriceList = $vision !== ''
+                        && preg_match('/\b(phieu bao gia|don dat hang|ma #?odr-|#odr-)\b/', $vision) !== 1
+                        && preg_match('/\b(bang gia|combo 500|combo 1\.?000|gia in decal)\b/', $vision) === 1;
+                }
+                if (! $isPriceList) {
                     continue;
                 }
 
-                $vision = Str::ascii(mb_strtolower(trim((string) ($att['ai_vision_summary'] ?? '')), 'UTF-8'));
-                if (
-                    $vision !== ''
-                    && preg_match('/\b(phieu bao gia|don dat hang|ma #?odr-|#odr-)\b/', $vision) !== 1
-                    && preg_match('/\b(bang gia|combo 500|combo 1\.?000|gia in decal)\b/', $vision) === 1
-                ) {
-                    $hasAnyPriceList = true;
-                    if ($assetId !== null && $assetId > 0) {
-                        $sentAssetIds[] = $assetId;
-                    }
+                $assetId = isset($att['media_asset_id']) && is_numeric($att['media_asset_id'])
+                    ? (int) $att['media_asset_id']
+                    : 0;
+                $isFromLibrary = $sourceTool === 'media.attach_library_image'
+                    || str_contains($folder, 'bao gia')
+                    || str_contains($folder, 'bang gia');
+
+                if ($assetId > 0) {
+                    $sentAssetIds[] = $assetId;
+                }
+                if ($assetId <= 0 || ! $isFromLibrary) {
+                    $untrackedGroups[] = $this->priceListGroup($att);
                 }
             }
         }
 
         return [
-            'sent_asset_ids'     => array_values(array_unique($sentAssetIds)),
-            'has_any_price_list' => $hasAnyPriceList,
+            'sent_asset_ids'   => array_values(array_unique($sentAssetIds)),
+            'untracked_groups' => array_values(array_unique($untrackedGroups)),
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Nhận diện nhóm sản phẩm của ảnh bảng giá qua tên, thư mục và mô tả Vision.
+     *
+     * @param  array<string, mixed>  $att
+     */
+    private function priceListGroup(array $att): string
+    {
+        $text = Str::ascii(mb_strtolower(implode(' ', [
+            (string) ($att['title'] ?? ''),
+            (string) ($att['name'] ?? ''),
+            (string) ($att['folder'] ?? ''),
+            (string) ($att['ai_vision_summary'] ?? ''),
+        ]), 'UTF-8'));
+
+        return match (true) {
+            preg_match('/\b(name\s*card|card\s*visit|danh thiep|the tich diem)\b/', $text) === 1    => 'name_card',
+            preg_match('/\b(tem|decal|sticker|nhan dan|combo 500|combo 1\.?000)\b/', $text) === 1 => 'tem_nhan',
+            default                                                                              => 'khac',
+        };
     }
 
     /**
