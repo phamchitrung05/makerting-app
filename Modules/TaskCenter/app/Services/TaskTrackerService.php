@@ -174,15 +174,42 @@ class TaskTrackerService implements TaskTrackerContract
      */
     public function fail(string $id, string $errorCode, string $errorMessage): SystemTaskRun
     {
+        $safeErrorCode = mb_substr(trim($errorCode), 0, 100);
+        $safeErrorMessage = $this->sanitizeErrorMessage($errorMessage);
+
         $task = $this->get($id);
         $task->update([
             'status' => SystemTaskRun::STATUS_FAILED,
-            'error_code' => $errorCode,
-            'error_message' => $errorMessage,
+            'error_code' => $safeErrorCode,
+            'error_message' => $safeErrorMessage,
             'completed_at' => now(),
         ]);
 
         return $task;
+    }
+
+    /**
+     * CHỨC NĂNG: Chuẩn hóa và giới hạn độ dài `error_message` (loại bỏ dump SQL/base64 khổng lồ)
+     *            tránh lỗi `Data too long` khi ghi nhận trạng thái thất bại vào `system_task_runs`.
+     */
+    protected function sanitizeErrorMessage(string $message, int $maxLength = 2000): string
+    {
+        $cleaned = trim($message);
+        if ($cleaned === '') {
+            return 'Tác vụ thất bại nhưng không có chi tiết lỗi.';
+        }
+
+        // Bỏ phần SQL payload dài (thường chứa base64 ảnh) trong thông báo PDO/QueryException
+        $sqlPos = strpos($cleaned, ' (Connection:');
+        if ($sqlPos !== false && $sqlPos > 20) {
+            $cleaned = substr($cleaned, 0, $sqlPos);
+        }
+
+        if (mb_strlen($cleaned) > $maxLength) {
+            return mb_substr($cleaned, 0, $maxLength - 3) . '...';
+        }
+
+        return $cleaned;
     }
 
     /**

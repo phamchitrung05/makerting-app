@@ -73,7 +73,11 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
         } catch (Throwable $e) {
             $ref->update(['status' => VisualReference::STATUS_FAILED]);
             if ($this->taskRunId) {
-                $tracker->fail($this->taskRunId, 'analyze_v2_failed', $e->getMessage());
+                try {
+                    $tracker->fail($this->taskRunId, 'analyze_v2_failed', $e->getMessage());
+                } catch (Throwable) {
+                    // Tránh nuốt ngoại lệ gốc nếu tracker gặp sự cố ghi DB
+                }
             }
 
             throw $e;

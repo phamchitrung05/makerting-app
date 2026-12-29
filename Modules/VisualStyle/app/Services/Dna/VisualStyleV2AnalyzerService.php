@@ -76,7 +76,11 @@ class VisualStyleV2AnalyzerService
         VisualPromptPack::checkContext((string) $agent->system_prompt, $userPrompt);
 
         $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
-        $sdkAttachment = new Base64Image((string) ($attachment['data'] ?? ''), (string) ($attachment['mime'] ?? 'image/png'));
+        $visionAttachment = $this->prepareVisionAttachment($attachment, $cropRect);
+        $sdkAttachment = new Base64Image(
+            (string) ($visionAttachment['data'] ?? ''),
+            (string) ($visionAttachment['mime'] ?? 'image/jpeg'),
+        );
 
         $startedAt = microtime(true);
         $result = $this->runner->runSync(new AgentRunInputDto(
@@ -197,6 +201,105 @@ class VisualStyleV2AnalyzerService
     private function ensureAnalyzerAgent(): AiAgent
     {
         return ($this->analyzerService ?? app(VisualStyleAnalyzerService::class))->ensureAnalyzerAgent();
+    }
+
+    /**
+     * CHỨC NĂNG: Tối ưu ảnh trước khi gửi Vision AI — tự cắt đúng `crop_rect` (nếu có),
+     *            thu gọn cạnh dài <= 1280px và xuất JPEG sạch metadata (loại bỏ khối C2PA/EXIF
+     *            hàng MB) giúp giảm thời gian gọi Vision & không phình DB `agent_conversation_messages`.
+     *            Nếu GD không đọc được ảnh (vd ảnh mock trong test), giữ nguyên `$attachment` gốc.
+     *
+     * @param  array{mime: string, data: string}  $attachment
+     * @param  array<string, mixed>|null  $cropRect
+     * @return array{mime: string, data: string}
+     */
+    private function prepareVisionAttachment(array $attachment, ?array $cropRect = null): array
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return $attachment;
+        }
+
+        $rawB64 = (string) ($attachment['data'] ?? '');
+        if ($rawB64 === '') {
+            return $attachment;
+        }
+
+        $binary = base64_decode($rawB64, true);
+        if ($binary === false || strlen($binary) < 64) {
+            return $attachment;
+        }
+
+        $hasCrop = is_array($cropRect)
+            && isset($cropRect['x'], $cropRect['y'], $cropRect['width'], $cropRect['height'])
+            && (
+                (float) $cropRect['x'] > 0.001
+                || (float) $cropRect['y'] > 0.001
+                || (float) $cropRect['width'] < 0.999
+                || (float) $cropRect['height'] < 0.999
+            );
+
+        // Ảnh đã rất nhẹ (< 120 KB) và không cần crop -> giữ nguyên để tiết kiệm CPU
+        if (! $hasCrop && strlen($binary) <= 120 * 1024) {
+            return $attachment;
+        }
+
+        $src = @imagecreatefromstring($binary);
+        if ($src === false) {
+            return $attachment;
+        }
+
+        try {
+            $srcW = imagesx($src);
+            $srcH = imagesy($src);
+            if ($srcW <= 1 || $srcH <= 1) {
+                return $attachment;
+            }
+
+            $sx = 0;
+            $sy = 0;
+            $sw = $srcW;
+            $sh = $srcH;
+            if ($hasCrop) {
+                $sx = max(0, min($srcW - 1, (int) round((float) $cropRect['x'] * $srcW)));
+                $sy = max(0, min($srcH - 1, (int) round((float) $cropRect['y'] * $srcH)));
+                $sw = max(1, min($srcW - $sx, (int) round((float) $cropRect['width'] * $srcW)));
+                $sh = max(1, min($srcH - $sy, (int) round((float) $cropRect['height'] * $srcH)));
+            }
+
+            $maxDim = 1280;
+            $scale = min(1.0, $maxDim / (float) max($sw, $sh));
+            $dstW = max(1, (int) round($sw * $scale));
+            $dstH = max(1, (int) round($sh * $scale));
+
+            $dst = imagecreatetruecolor($dstW, $dstH);
+            if ($dst === false) {
+                return $attachment;
+            }
+
+            try {
+                // Nền trắng sạch nếu ảnh PNG trong suốt
+                $white = imagecolorallocate($dst, 255, 255, 255);
+                imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $white);
+                imagecopyresampled($dst, $src, 0, 0, $sx, $sy, $dstW, $dstH, $sw, $sh);
+
+                ob_start();
+                imagejpeg($dst, null, 85);
+                $jpegBytes = (string) ob_get_clean();
+            } finally {
+                imagedestroy($dst);
+            }
+
+            if ($jpegBytes === '') {
+                return $attachment;
+            }
+
+            return [
+                'mime' => 'image/jpeg',
+                'data' => base64_encode($jpegBytes),
+            ];
+        } finally {
+            imagedestroy($src);
+        }
     }
 
     /**
