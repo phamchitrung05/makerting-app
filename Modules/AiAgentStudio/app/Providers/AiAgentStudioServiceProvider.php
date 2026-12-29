@@ -15,6 +15,8 @@ use Modules\AiAgentStudio\Ai\Tools\ListResourcesTool;
 use Modules\AiAgentStudio\Ai\Tools\QuerySystemDataTool;
 use Modules\AiAgentStudio\Ai\Tools\SaveStudioKnowledgeTool;
 use Modules\AiAgentStudio\Ai\Tools\SearchStudioKnowledgeTool;
+use Modules\AiAgentStudio\Ai\Tools\SearchWebImagesTool;
+use Modules\AiAgentStudio\Ai\Tools\SearchWebTool;
 use Modules\AiAgentStudio\Ai\Tools\SystemHealthCheckTool;
 use Modules\AiAgentStudio\Ai\Train\StudioKnowledgeExtractor;
 use Modules\AiAgentStudio\Ai\Train\StudioNaturalTrainer;
@@ -482,6 +484,8 @@ class AiAgentStudioServiceProvider extends ModuleServiceProvider
             ));
             $toolRegistry->register(new SearchStudioKnowledgeTool());
             $toolRegistry->register(new SaveStudioKnowledgeTool());
+            $toolRegistry->register(new SearchWebTool());
+            $toolRegistry->register(new SearchWebImagesTool());
             $toolRegistry->register(new SystemHealthCheckTool());
             $toolRegistry->register(new DelegateToAgentTool(
                 $this->app->bound(AgentDelegationExecutor::class)

@@ -42,6 +42,14 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
   const queryReferencePreview = shallowRef('')
   const referenceBusy = shallowRef(false)
 
+  // 4 khe Phối thêm chất liệu lẻ (`dna_sources`) từ Kho Chất liệu & Pinterest (0đ)
+  const designatedIngredients = ref({
+    typography: null,
+    composition: null,
+    environment: null,
+    decoration: null,
+  })
+
   const matching = shallowRef(false)
   const resolvingMix = shallowRef(false)
   const lockingMix = shallowRef(false)
@@ -119,6 +127,20 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     queryReferencePreview.value = ''
   }
 
+  function setDesignatedIngredient(section, reference) {
+    if (!['typography', 'composition', 'environment', 'decoration'].includes(section))
+      return
+
+    designatedIngredients.value = {
+      ...designatedIngredients.value,
+      [section]: reference || null,
+    }
+  }
+
+  function clearDesignatedIngredient(section) {
+    setDesignatedIngredient(section, null)
+  }
+
   async function runMatch() {
     if (!hasQueryInput.value) {
       snackbar.warning('Hãy nhập tin nhắn brief hoặc chọn 1 ảnh tham khảo trước khi tìm Style.')
@@ -172,6 +194,11 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
           dnaSources[sec] = `ref:${queryReferenceId.value}`
         })
       }
+
+      Object.entries(designatedIngredients.value).forEach(([sec, refObj]) => {
+        if (refObj?.id)
+          dnaSources[sec] = `ref:${refObj.id}`
+      })
 
       const payload = {
         case_id: caseId.value.trim(),
@@ -284,6 +311,12 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     phone.value = ''
     maxColors.value = null
     clearReference()
+    designatedIngredients.value = {
+      typography: null,
+      composition: null,
+      environment: null,
+      decoration: null,
+    }
     matchResult.value = null
     mixResult.value = null
     mixHistory.value = []
@@ -304,6 +337,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     queryReferenceId,
     queryReferencePreview,
     referenceBusy,
+    designatedIngredients,
     matching,
     resolvingMix,
     lockingMix,
@@ -318,6 +352,8 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     openMediaPicker,
     handleMediaPicked,
     clearReference,
+    setDesignatedIngredient,
+    clearDesignatedIngredient,
     runMatch,
     runResolveMix,
     loadCaseHistory,

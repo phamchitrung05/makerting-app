@@ -119,6 +119,15 @@ class VisualStyleAggregationService
                 $rawDna = is_array($analysis->raw_dna_json) ? $analysis->raw_dna_json : [];
                 $group = is_array($rawDna[$section] ?? null) ? $rawDna[$section] : [];
 
+                // Vai trò `background_only` chỉ đóng góp các trường bề mặt (`render_mode`, `surface_texture`,
+                // `texture_intensity`, `detail_level`) trong `camera`, tuyệt đối không ghi đè ống kính/góc chụp.
+                if ($section === 'camera' && $link->role === VisualReferenceRole::BackgroundOnly->value) {
+                    $group = array_intersect_key(
+                        $group,
+                        array_flip(VisualReferenceRole::BACKGROUND_CAMERA_SURFACE_FIELDS),
+                    );
+                }
+
                 // Nếu là color_mood và Python đã đo bảng màu thật -> ưu tiên gắn tỷ lệ %
                 if ($section === 'color_mood') {
                     $pyMetrics = is_array($link->reference->python_metrics_json) ? $link->reference->python_metrics_json : [];

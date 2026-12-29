@@ -3,6 +3,8 @@
 namespace Modules\VisualStyle\Services\Mixing;
 
 use Illuminate\Support\Facades\Schema;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
+use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleVersion;
@@ -119,6 +121,15 @@ class VisualStyleMixLayerMerger
             $doNotCopy = array_merge($doNotCopy, $this->flattenContentExclusions($rawRefDna['content_exclusions'] ?? []));
 
             $sectionTraits = is_array($rawRefDna[$section] ?? null) ? $rawRefDna[$section] : [];
+            if (
+                $section === 'camera'
+                && $ref->ingredient_category === VisualIngredientCategory::BackgroundTexture->value
+            ) {
+                $sectionTraits = array_intersect_key(
+                    $sectionTraits,
+                    array_flip(VisualReferenceRole::BACKGROUND_CAMERA_SURFACE_FIELDS),
+                );
+            }
             if ($sectionTraits !== []) {
                 $resolvedDna[$section] = array_merge(is_array($resolvedDna[$section] ?? null) ? $resolvedDna[$section] : [], $sectionTraits);
                 $resolvedDna['section_states'][$section] = VisualStyleDnaAdapter::STATE_APPLICABLE;

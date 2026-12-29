@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceSource;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
 use Modules\VisualStyle\Http\Requests\UpdateVisualReferencePermissionsRequest;
@@ -39,11 +40,21 @@ class VisualReferenceController extends Controller
         if ($request->filled('source_type')) {
             $query->where('source_type', (string) $request->query('source_type'));
         }
+        if ($request->filled('ingredient_category')) {
+            $query->where('ingredient_category', (string) $request->query('ingredient_category'));
+        }
         if ($request->filled('usage_scope')) {
             $query->where('usage_scope', (string) $request->query('usage_scope'));
         }
         if ($request->filled('status')) {
             $query->where('status', (string) $request->query('status'));
+        }
+        if ($request->filled('search')) {
+            $search = trim((string) $request->query('search'));
+            $query->where(static function ($sub) use ($search): void {
+                $sub->where('title', 'like', "%{$search}%")
+                    ->orWhere('source_note', 'like', "%{$search}%");
+            });
         }
 
         $paginator = $query->paginate($perPage);
@@ -63,9 +74,15 @@ class VisualReferenceController extends Controller
     {
         $validated = $request->validate([
             'media_asset_id'       => ['required', 'integer', 'exists:media_assets,id'],
+            'title'                => ['nullable', 'string', 'max:180'],
+            'ingredient_category'  => ['nullable', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
             'source_type'          => ['nullable', 'string', 'in:' . implode(',', VisualReferenceSource::values())],
             'source_url'           => ['nullable', 'string', 'max:1000'],
+            'external_source_id'   => ['nullable', 'string', 'max:100'],
+            'order_id'             => ['nullable', 'integer', 'min:1'],
             'source_note'          => ['nullable', 'string', 'max:2000'],
+            'tags'                 => ['nullable', 'array'],
+            'tags.*'               => ['string', 'max:60'],
             'usage_scope'          => ['nullable', 'string', 'in:' . implode(',', VisualReferenceUsageScope::values())],
             'allow_image_gen_ref'  => ['nullable', 'boolean'],
             'crop_rect'            => ['nullable', 'array'],

@@ -18,6 +18,7 @@ import SeoTab from '@modules/Seo/resources/js/components/tabs/SeoSettingsTab.vue
 import AppearanceTab from '../../components/tabs/AppearanceTab.vue'
 import AiModelsTab from '../../components/tabs/AiModelsTab.vue'
 import ImpositionSettingsTab from '@modules/Imposition/resources/js/components/tabs/ImpositionSettingsTab.vue'
+import PinterestSettingsTab from '@modules/VisualStyle/resources/js/components/tabs/PinterestSettingsTab.vue'
 import SocialTab from '../../components/tabs/SocialTab.vue'
 import EmailNotifyTab from '../../components/tabs/EmailNotifyTab.vue'
 import StorageTab from '../../components/tabs/StorageTab.vue'
@@ -45,6 +46,7 @@ const tabMap = {
   'appearance': AppearanceTab,
   'ai-models': AiModelsTab,
   'imposition': ImpositionSettingsTab,
+  'pinterest': PinterestSettingsTab,
   'social': SocialTab,
   'email-notify': EmailNotifyTab,
   'storage': StorageTab,

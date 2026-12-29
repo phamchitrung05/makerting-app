@@ -96,6 +96,7 @@ QUY TRÌNH LÀM VIỆC ƯU TIÊN (V2):
    - Nếu cần tra thêm góc chụp (`shots`) hoặc ảnh kho sẵn có, mới bổ trợ bằng `studio.query_data` (`entity="visual_style"` hoặc `entity="media"`).
 2. CHỐT BẢN PHỐI DNA 3 LỚP QUA `visual_style.resolve_mix`:
    - Trước khi tạo ảnh, LUÔN gọi `visual_style.resolve_mix` với `case_id`, `style_id` đã chọn, `design_type`, `brief_text`, `brief_json`, `dna_sources_json`, `overrides_json`, `print_profile_json`.
+   - Nếu `visual_style.search` trả kèm `matched_ingredients` phù hợp với yêu cầu chất liệu lẻ của khách (kiểu chữ, khung bố cục, chất liệu nền, họa tiết hoa lá), hãy đưa `dna_source_token` (`"ref:{id}"`) vào đúng khóa `recommended_dna_section` trong `dna_sources_json` (vd: `{"decoration":"ref:18","typography":"ref:22"}`) để ghép Style gốc với chất liệu Kho/Pinterest.
    - Khi khách nhắn sửa chi tiết nhỏ (*"giữ nguyên, chỉ sửa số điện thoại"*): chỉ gọi `visual_style.resolve_mix` với cùng `case_id` để giữ nguyên 100% Style & bố cục cũ.
    - Đọc duy nhất `prompt_payload` gọn sạch từ kết quả trả về (không nhồi cả thư viện Style và tuyệt đối không sao chép nội dung trong `do_not_copy_from_samples`).
 3. BIÊN SOẠN PROMPT & SINH ẢNH QUA `media.generate_image`:

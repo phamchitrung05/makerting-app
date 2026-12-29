@@ -120,4 +120,20 @@ return [
             'image_vector' => 3.0,
         ],
     ],
+
+    /* Cấu hình Kết nối Pinterest API v5 OAuth2 cho Kho Chất liệu cá nhân (PLAN-VISUAL-STYLE-INGREDIENTS). */
+    'pinterest' => [
+        'app_id'             => env('PINTEREST_APP_ID', ''),
+        'app_secret'         => env('PINTEREST_APP_SECRET', ''),
+        'redirect_uri'       => env('PINTEREST_REDIRECT_URI', ''),
+        'oauth_authorize_url'=> env('PINTEREST_OAUTH_AUTHORIZE_URL', 'https://www.pinterest.com/oauth/'),
+        'api_base_url'       => env('PINTEREST_API_BASE_URL', 'https://api.pinterest.com/v5'),
+        'scopes'             => env(
+            'PINTEREST_SCOPES',
+            'user_accounts:read,boards:read,boards:read_secret,pins:read,pins:read_secret',
+        ),
+        'timeout'            => (int) env('PINTEREST_HTTP_TIMEOUT', 20),
+        'sync_max_pins'      => (int) env('PINTEREST_SYNC_MAX_PINS_PER_RUN', 120),
+        'frontend_return_url'=> '/admin/visual-style/ingredients?tab=pinterest',
+    ],
 ];

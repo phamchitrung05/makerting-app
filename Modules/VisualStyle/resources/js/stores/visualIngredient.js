@@ -1,0 +1,356 @@
+/*
+ * =====================================================================
+ * CHỨC NĂNG FILE: Pinia Store trung tâm cho Kho Chất liệu Thiết kế 5 Ngăn
+ * & Kết nối Pinterest Cá nhân (`useVisualIngredientStore`).
+ * =====================================================================
+ * Tuân thủ công thức 3 phần đối xứng FRONTEND_FOLDER_NAMING_STANDARD.md:
+ * - File: `stores/visualIngredient.js`
+ * - Export: `useVisualIngredientStore`
+ * - ID: `'visualIngredient'`
+ * =====================================================================
+ */
+/* eslint-disable camelcase */
+import { computed, reactive, ref, shallowRef } from 'vue'
+import { defineStore } from 'pinia'
+import { mediaApi } from '@modules/Media/resources/js/services/mediaApi'
+import { visualIngredientApi } from '../services/visualIngredientApi'
+import { visualStyleV2Api } from '../services/visualStyleV2Api'
+
+export const INGREDIENT_CATEGORIES = [
+  { value: 'all', label: 'Tất cả ngăn', icon: 'tabler-layout-grid', default_role: 'overall', color: 'primary' },
+  { value: 'full_design', label: 'Mẫu khách đã chốt', icon: 'tabler-circle-check', default_role: 'overall', color: 'success' },
+  { value: 'typography', label: 'Kiểu chữ (Typo)', icon: 'tabler-typography', default_role: 'typography_only', color: 'info' },
+  { value: 'layout_frame', label: 'Bố cục & Khung', icon: 'tabler-frame', default_role: 'layout_only', color: 'secondary' },
+  { value: 'background_texture', label: 'Chất liệu Nền & Màu', icon: 'tabler-palette', default_role: 'background_only', color: 'warning' },
+  { value: 'decoration_motif', label: 'Họa tiết trang trí', icon: 'tabler-flower', default_role: 'decoration_only', color: 'error' },
+]
+
+export const useVisualIngredientStore = defineStore('visualIngredient', () => {
+  const activeArea = shallowRef('library') // 'library' | 'pinterest' | 'discover'
+
+  // 1. Khu vực Kho Chất liệu đã lưu (5 ngăn)
+  const loadingLibrary = shallowRef(false)
+  const uploadingPaste = shallowRef(false)
+  const items = ref([])
+  const selectedIds = ref([])
+  const webSearchConfigured = shallowRef(false)
+  const categoryCounts = ref({
+    all: 0,
+    full_design: 0,
+    typography: 0,
+    layout_frame: 0,
+    background_texture: 0,
+    decoration_motif: 0,
+  })
+  const pagination = reactive({
+    current_page: 1,
+    last_page: 1,
+    per_page: 24,
+    total: 0,
+  })
+  const filters = reactive({
+    ingredient_category: 'all',
+    source_type: '',
+    analyzed: '',
+    search: '',
+  })
+
+  // 2. Khu vực Pinterest của tôi
+  const loadingPinterest = shallowRef(false)
+  const loadingBoardPins = shallowRef(false)
+  const syncingBoardId = shallowRef(null)
+  const pinterestStatus = ref(null)
+  const boards = ref([])
+  const activeBoardId = shallowRef(null)
+  const boardPins = ref([])
+  const boardPinsBookmark = shallowRef(null)
+
+  // 3. Khu vực Tìm & Khám phá mới (Serper Topic + Google Lens)
+  const discovering = shallowRef(false)
+  const importingDiscover = shallowRef(false)
+  const discoverForm = reactive({
+    query: '',
+    ingredient_category: 'decoration_motif',
+    site_filter: 'pinterest.com',
+    limit: 24,
+  })
+  const discoverMeta = ref(null)
+  const discoverItems = ref([])
+  const selectedDiscoverUrls = ref([])
+
+  const activeBoard = computed(() =>
+    boards.value.find(b => Number(b.id) === Number(activeBoardId.value)) || null,
+  )
+
+  const targetPasteCategory = computed(() =>
+    filters.ingredient_category && filters.ingredient_category !== 'all'
+      ? filters.ingredient_category
+      : 'decoration_motif',
+  )
+
+  async function fetchLibrary(page = 1) {
+    loadingLibrary.value = true
+    try {
+      const params = {
+        page,
+        per_page: pagination.per_page,
+      }
+      if (filters.ingredient_category && filters.ingredient_category !== 'all')
+        params.ingredient_category = filters.ingredient_category
+      if (filters.source_type)
+        params.source_type = filters.source_type
+      if (filters.analyzed !== '')
+        params.analyzed = filters.analyzed
+      if (filters.search.trim())
+        params.search = filters.search.trim()
+
+      const res = await visualIngredientApi.list(params)
+      items.value = Array.isArray(res?.items) ? res.items : []
+      if (res?.category_counts)
+        categoryCounts.value = { ...categoryCounts.value, ...res.category_counts }
+      if (res?.options)
+        webSearchConfigured.value = Boolean(res.options.web_search_configured)
+      if (res?.pagination)
+        Object.assign(pagination, res.pagination)
+    }
+    finally {
+      loadingLibrary.value = false
+    }
+  }
+
+  async function uploadFilesToCategory(files, category = null) {
+    const fileList = Array.from(files || []).filter(f => f && f.type?.startsWith('image/'))
+    if (!fileList.length)
+      return []
+
+    const destCategory = category || targetPasteCategory.value
+    uploadingPaste.value = true
+    try {
+      const uploaded = await mediaApi.uploadMany(fileList, {
+        folder: 'visual-ingredients',
+        visibility: 'public',
+      })
+      const assetList = Array.isArray(uploaded)
+        ? uploaded
+        : (Array.isArray(uploaded?.items) ? uploaded.items : (uploaded?.id ? [uploaded] : []))
+      const assetIds = assetList.map(a => Number(a.id)).filter(id => id > 0)
+      if (!assetIds.length)
+        return []
+
+      const batchRes = await visualIngredientApi.storeBatch({
+        media_asset_ids: assetIds,
+        ingredient_category: destCategory,
+        source_type: 'upload',
+      })
+      await fetchLibrary(1)
+
+      return Array.isArray(batchRes?.items) ? batchRes.items : []
+    }
+    finally {
+      uploadingPaste.value = false
+    }
+  }
+
+  async function updateIngredient(referenceId, payload) {
+    const res = await visualIngredientApi.update(referenceId, payload)
+    await fetchLibrary(pagination.current_page)
+
+    return res?.reference || null
+  }
+
+  async function revokeIngredient(referenceId) {
+    await visualStyleV2Api.listReferences // keep module link
+    await $revokeRef(referenceId)
+    selectedIds.value = selectedIds.value.filter(id => id !== referenceId)
+    await fetchLibrary(pagination.current_page)
+  }
+
+  async function $revokeRef(referenceId) {
+    const { $api } = await import('@/utils/api')
+
+    return $api(`/v1/admin/visual-style/visual-references/${referenceId}/revoke`, {
+      method: 'POST',
+      body: { reason: 'Thu hồi từ Kho Chất liệu' },
+    })
+  }
+
+  async function batchAnalyzeSelected(referenceIds, designType = 'print_label') {
+    const res = await visualIngredientApi.batchAnalyze({
+      reference_ids: referenceIds,
+      design_type: designType,
+    })
+    await fetchLibrary(pagination.current_page)
+
+    return res
+  }
+
+  async function loadPinterestWorkspace(forceRefreshBoards = false) {
+    loadingPinterest.value = true
+    try {
+      const status = await visualIngredientApi.pinterestStatus()
+      pinterestStatus.value = status
+      if (status?.connected) {
+        const boardRes = await visualIngredientApi.listBoards(forceRefreshBoards)
+        boards.value = Array.isArray(boardRes?.items) ? boardRes.items : []
+        if (!activeBoardId.value && boards.value.length)
+          await selectBoard(boards.value[0].id)
+      }
+      else {
+        boards.value = []
+        boardPins.value = []
+      }
+    }
+    finally {
+      loadingPinterest.value = false
+    }
+  }
+
+  async function selectBoard(boardId, append = false) {
+    activeBoardId.value = Number(boardId)
+    loadingBoardPins.value = true
+    try {
+      const params = { page_size: 30 }
+      if (append && boardPinsBookmark.value)
+        params.bookmark = boardPinsBookmark.value
+
+      const res = await visualIngredientApi.listBoardPins(boardId, params)
+      const incoming = Array.isArray(res?.items) ? res.items : []
+      boardPins.value = append ? [...boardPins.value, ...incoming] : incoming
+      boardPinsBookmark.value = res?.bookmark || null
+    }
+    finally {
+      loadingBoardPins.value = false
+    }
+  }
+
+  async function updateBoardMapping(boardId, mappedCategory) {
+    const res = await visualIngredientApi.updateBoard(boardId, {
+      mapped_category: mappedCategory,
+    })
+    const updated = res?.board
+    if (updated) {
+      boards.value = boards.value.map(b => (Number(b.id) === Number(boardId) ? updated : b))
+    }
+
+    return updated
+  }
+
+  async function triggerBoardSync(boardId) {
+    syncingBoardId.value = Number(boardId)
+    try {
+      return await visualIngredientApi.syncBoard(boardId)
+    }
+    finally {
+      syncingBoardId.value = null
+    }
+  }
+
+  async function runTopicDiscovery() {
+    if (!discoverForm.query.trim())
+      return
+
+    discovering.value = true
+    selectedDiscoverUrls.value = []
+    try {
+      const res = await visualIngredientApi.searchTopic({
+        query: discoverForm.query.trim(),
+        ingredient_category: discoverForm.ingredient_category,
+        site_filter: discoverForm.site_filter || null,
+        limit: discoverForm.limit,
+      })
+      discoverMeta.value = res
+      discoverItems.value = Array.isArray(res?.items) ? res.items : []
+      activeArea.value = 'discover'
+    }
+    finally {
+      discovering.value = false
+    }
+  }
+
+  async function runSimilarDiscovery({ referenceId = null, imageUrl = null, titleHint = '', category = 'decoration_motif' }) {
+    discovering.value = true
+    selectedDiscoverUrls.value = []
+    activeArea.value = 'discover'
+    discoverForm.ingredient_category = category || 'decoration_motif'
+    try {
+      const res = await visualIngredientApi.searchSimilar({
+        visual_reference_id: referenceId || undefined,
+        image_url: imageUrl || undefined,
+        query_hint: titleHint || undefined,
+        ingredient_category: discoverForm.ingredient_category,
+        limit: 24,
+      })
+      discoverMeta.value = res
+      discoverItems.value = Array.isArray(res?.items) ? res.items : []
+    }
+    finally {
+      discovering.value = false
+    }
+  }
+
+  async function importChosenDiscoverItems(itemsToImport, targetCategory = null) {
+    const category = targetCategory || discoverForm.ingredient_category || 'decoration_motif'
+    importingDiscover.value = true
+    try {
+      const summary = await visualIngredientApi.importSelected({
+        ingredient_category: category,
+        items: itemsToImport,
+      })
+
+      const savedUrls = new Set(itemsToImport.map(i => i.image_url))
+      discoverItems.value = discoverItems.value.map(item => (
+        savedUrls.has(item.image_url) ? { ...item, already_saved: true } : item
+      ))
+      boardPins.value = boardPins.value.map(pin => (
+        savedUrls.has(pin.image_url) ? { ...pin, already_saved: true } : pin
+      ))
+      selectedDiscoverUrls.value = []
+      await fetchLibrary(1)
+
+      return summary
+    }
+    finally {
+      importingDiscover.value = false
+    }
+  }
+
+  return {
+    activeArea,
+    loadingLibrary,
+    uploadingPaste,
+    items,
+    selectedIds,
+    webSearchConfigured,
+    categoryCounts,
+    pagination,
+    filters,
+    loadingPinterest,
+    loadingBoardPins,
+    syncingBoardId,
+    pinterestStatus,
+    boards,
+    activeBoardId,
+    activeBoard,
+    boardPins,
+    boardPinsBookmark,
+    discovering,
+    importingDiscover,
+    discoverForm,
+    discoverMeta,
+    discoverItems,
+    selectedDiscoverUrls,
+    targetPasteCategory,
+    fetchLibrary,
+    uploadFilesToCategory,
+    updateIngredient,
+    revokeIngredient,
+    batchAnalyzeSelected,
+    loadPinterestWorkspace,
+    selectBoard,
+    updateBoardMapping,
+    triggerBoardSync,
+    runTopicDiscovery,
+    runSimilarDiscovery,
+    importChosenDiscoverItems,
+  }
+})

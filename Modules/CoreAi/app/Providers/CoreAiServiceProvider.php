@@ -5,11 +5,13 @@ namespace Modules\CoreAi\Providers;
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
+use Modules\CoreAi\Contracts\CoreAiWebSearchContract;
 use Modules\CoreAi\Drivers\AnthropicCompatibleDriver;
 use Modules\CoreAi\Drivers\AnthropicDriver;
 use Modules\CoreAi\Drivers\GeminiDriver;
 use Modules\CoreAi\Drivers\OpenAiCompatibleDriver;
 use Modules\CoreAi\Drivers\OpenAiDriver;
+use Modules\CoreAi\Drivers\Search\SerperSearchDriver;
 use Modules\CoreAi\Drivers\XpikiDriver;
 use Modules\CoreAi\Models\AiProvider;
 use Modules\CoreAi\Registries\AiDriverRegistry;
@@ -105,6 +107,13 @@ class CoreAiServiceProvider extends ModuleServiceProvider
         $this->app->singleton(
             CoreAiEmbeddingContract::class,
             fn ($app) => $app->make(CoreAiGateway::class),
+        );
+
+        // Cổng tìm kiếm Web, Hình ảnh & Google Lens dùng chung (Tầng 1).
+        $this->app->singleton(SerperSearchDriver::class, fn () => new SerperSearchDriver());
+        $this->app->singleton(
+            CoreAiWebSearchContract::class,
+            fn ($app) => $app->make(SerperSearchDriver::class),
         );
     }
 

@@ -11,6 +11,7 @@ use Modules\Core\Contracts\StudioToolContract;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\DTOs\VisualStyleMatchRequestDto;
 use Modules\VisualStyle\Services\Governance\VisualStyleAutoSelectPolicyService;
+use Modules\VisualStyle\Services\Matching\VisualIngredientMatcherService;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchService;
 use Modules\VisualStyle\Support\VisualStyleToolPayloadHelper;
 use Stringable;
@@ -155,8 +156,19 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
         $policyService = app(VisualStyleAutoSelectPolicyService::class);
         $autoSelect = $policyService->evaluateAutoSelect($agentCode, $result);
 
+        /** @var VisualIngredientMatcherService $ingredientMatcher */
+        $ingredientMatcher = app(VisualIngredientMatcherService::class);
+        $matchedIngredients = $ingredientMatcher->matchForBrief($dto->queryText, $result->parsedBrief, 4);
+
         return (string) json_encode(
-            array_merge(['ok' => true], $result->toArray(), ['auto_select' => $autoSelect]),
+            array_merge(
+                ['ok' => true],
+                $result->toArray(),
+                [
+                    'auto_select'         => $autoSelect,
+                    'matched_ingredients' => $matchedIngredients,
+                ],
+            ),
             JSON_UNESCAPED_UNICODE,
         );
     }

@@ -28,9 +28,15 @@ class VisualReference extends Model
 
     protected $fillable = [
         'media_asset_id',
+        'title',
+        'ingredient_category',
         'source_type',
         'source_url',
+        'external_source_id',
+        'pinterest_board_id',
+        'order_id',
         'source_note',
+        'tags_json',
         'usage_scope',
         'allow_image_gen_ref',
         'crop_rect_json',
@@ -45,6 +51,7 @@ class VisualReference extends Model
     ];
 
     protected $attributes = [
+        'ingredient_category' => 'full_design',
         'source_type'         => 'upload',
         'usage_scope'         => 'library_shared',
         'allow_image_gen_ref' => true,
@@ -56,6 +63,9 @@ class VisualReference extends Model
     {
         return [
             'media_asset_id'      => 'integer',
+            'pinterest_board_id'  => 'integer',
+            'order_id'            => 'integer',
+            'tags_json'           => 'array',
             'allow_image_gen_ref' => 'boolean',
             'crop_rect_json'      => 'array',
             'revision'            => 'integer',

@@ -2,7 +2,9 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\VisualStyle\Http\Controllers\ImageDnaAnalyzeController;
+use Modules\VisualStyle\Http\Controllers\VisualIngredientController;
 use Modules\VisualStyle\Http\Controllers\VisualMatchFeedbackController;
+use Modules\VisualStyle\Http\Controllers\VisualPinterestController;
 use Modules\VisualStyle\Http\Controllers\VisualReferenceController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleDnaLabController;
@@ -150,6 +152,69 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
         ->middleware('permission:visual.style.manage')
         ->name('styles.rollback');
 
+    // PLAN-VISUAL-STYLE-INGREDIENTS — Kho Chất liệu Thiết kế 5 Ngăn, Nạp mẫu khách chốt & Tìm kiếm/Lens.
+    Route::get('ingredients', [VisualIngredientController::class, 'index'])
+        ->middleware('permission:visual.style.view')
+        ->name('ingredients.index');
+    Route::post('ingredients/batch', [VisualIngredientController::class, 'storeBatch'])
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.batch');
+    Route::post('ingredients/approved-order', [VisualIngredientController::class, 'ingestApprovedOrder'])
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.approved-order');
+    Route::post('ingredients/batch-analyze', [VisualIngredientController::class, 'batchAnalyze'])
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.batch-analyze');
+    Route::post('ingredients/discover/search', [VisualIngredientController::class, 'searchTopic'])
+        ->middleware('permission:visual.style.view')
+        ->name('ingredients.discover.search');
+    Route::post('ingredients/discover/similar', [VisualIngredientController::class, 'searchSimilar'])
+        ->middleware('permission:visual.style.view')
+        ->name('ingredients.discover.similar');
+    Route::post('ingredients/discover/import', [VisualIngredientController::class, 'importSelected'])
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.discover.import');
+    Route::patch('ingredients/{reference}', [VisualIngredientController::class, 'update'])
+        ->whereNumber('reference')
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.update');
+    Route::post('ingredients/{reference}/draft-style', [VisualIngredientController::class, 'createDraftStyle'])
+        ->whereNumber('reference')
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.draft-style');
+
+    // PLAN-VISUAL-STYLE-INGREDIENTS — Kết nối Pinterest API v5 OAuth2 & Đồng bộ Board cá nhân.
+    Route::get('pinterest/status', [VisualPinterestController::class, 'status'])
+        ->middleware('permission:visual.style.view|settings.pinterest.view')
+        ->name('pinterest.status');
+    Route::post('pinterest/test', [VisualPinterestController::class, 'testConnection'])
+        ->middleware('permission:visual.style.manage|settings.pinterest.manage')
+        ->name('pinterest.test');
+    Route::get('pinterest/authorize-url', [VisualPinterestController::class, 'authorizeUrl'])
+        ->middleware('permission:visual.style.manage|settings.pinterest.manage')
+        ->name('pinterest.authorize-url');
+    Route::post('pinterest/disconnect', [VisualPinterestController::class, 'disconnect'])
+        ->middleware('permission:visual.style.manage|settings.pinterest.manage')
+        ->name('pinterest.disconnect');
+    Route::get('pinterest/boards', [VisualPinterestController::class, 'boards'])
+        ->middleware('permission:visual.style.view|settings.pinterest.view')
+        ->name('pinterest.boards.index');
+    Route::post('pinterest/boards/refresh', [VisualPinterestController::class, 'refreshBoards'])
+        ->middleware('permission:visual.style.create|settings.pinterest.manage')
+        ->name('pinterest.boards.refresh');
+    Route::patch('pinterest/boards/{board}', [VisualPinterestController::class, 'updateBoard'])
+        ->whereNumber('board')
+        ->middleware('permission:visual.style.create')
+        ->name('pinterest.boards.update');
+    Route::get('pinterest/boards/{board}/pins', [VisualPinterestController::class, 'boardPins'])
+        ->whereNumber('board')
+        ->middleware('permission:visual.style.view')
+        ->name('pinterest.boards.pins');
+    Route::post('pinterest/boards/{board}/sync', [VisualPinterestController::class, 'syncBoard'])
+        ->whereNumber('board')
+        ->middleware('permission:visual.style.create')
+        ->name('pinterest.boards.sync');
+
     Route::apiResource('styles', VisualStyleController::class)
         ->parameters(['styles' => 'visual_style'])
         ->middlewareFor('index', 'permission:visual.style.view')
@@ -158,3 +223,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
         ->middlewareFor('update', 'permission:visual.style.create')
         ->middlewareFor('destroy', 'permission:visual.style.manage');
 });
+
+// Callback OAuth2 Pinterest v5 (trình duyệt redirect trực tiếp từ pinterest.com, xác thực qua one-time signed state).
+Route::get('v1/admin/visual-style/pinterest/callback', [VisualPinterestController::class, 'callback'])
+    ->name('visual-style.pinterest.callback');

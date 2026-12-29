@@ -11,6 +11,7 @@ import { onMounted, ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
+import VisualIngredientPickerDialog from '../dialogs/VisualIngredientPickerDialog.vue'
 import VisualReferenceAttachDialog from '../dialogs/VisualReferenceAttachDialog.vue'
 import VisualReferenceCropDialog from '../dialogs/VisualReferenceCropDialog.vue'
 import { visualStyleV2Api } from '../../services/visualStyleV2Api'
@@ -47,6 +48,7 @@ const attachForm = ref({
 })
 
 const cropDialogOpen = shallowRef(false)
+const ingredientPickerOpen = shallowRef(false)
 const croppingRef = ref(null)
 const cropForm = ref({ x: 0, y: 0, width: 1, height: 1 })
 
@@ -54,6 +56,8 @@ const roleOptions = [
   { title: 'Học tổng thể', value: 'overall' },
   { title: 'Chỉ học kiểu chữ', value: 'typography_only' },
   { title: 'Chỉ học bố cục', value: 'layout_only' },
+  { title: 'Chỉ học chất liệu nền & khung', value: 'background_only' },
+  { title: 'Chỉ học họa tiết trang trí / hoa lá', value: 'decoration_only' },
   { title: 'Chỉ học bảng màu', value: 'color_only' },
   { title: 'Chỉ học minh họa / nét vẽ', value: 'illustration_only' },
   { title: 'Phản ví dụ (không học)', value: 'negative_example' },
@@ -61,8 +65,10 @@ const roleOptions = [
 
 const sourceOptions = [
   { title: 'Nhân viên tải lên', value: 'upload' },
+  { title: 'Mẫu thiết kế khách đã chốt', value: 'approved_order' },
   { title: 'Ảnh khách gửi (mặc định case_only)', value: 'customer' },
   { title: 'Nguồn Pinterest', value: 'pinterest' },
+  { title: 'Tìm kiếm Web thiết kế', value: 'web_search' },
 ]
 
 function roleLabel(role) {
@@ -74,9 +80,9 @@ function roleColor(role) {
     return 'error'
   if (role === 'typography_only')
     return 'info'
-  if (role === 'color_only')
+  if (role === 'color_only' || role === 'background_only')
     return 'warning'
-  if (role === 'illustration_only')
+  if (role === 'illustration_only' || role === 'decoration_only')
     return 'success'
 
   return 'primary'
@@ -232,6 +238,28 @@ async function handleDetach(link) {
   }
 }
 
+async function handleIngredientPicked({ reference, role }) {
+  if (!reference?.id)
+    return
+
+  busyId.value = reference.id
+  try {
+    await visualStyleV2Api.attachReference(props.styleId, {
+      visual_reference_id: Number(reference.id),
+      role: role || reference.default_role || 'overall',
+    })
+    snackbar.success(`Đã gắn chất liệu #${reference.id} (${roleLabel(role)}) vào Visual Style.`)
+    await loadRefs()
+    emit('updated')
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+  finally {
+    busyId.value = null
+  }
+}
+
 onMounted(loadRefs)
 </script>
 
@@ -254,6 +282,15 @@ onMounted(loadRefs)
               @click="loadRefs"
             >
               Làm mới
+            </VBtn>
+            <VBtn
+              size="small"
+              variant="tonal"
+              color="info"
+              prepend-icon="tabler-box-multiple"
+              @click="ingredientPickerOpen = true"
+            >
+              Chọn từ Kho Chất liệu
             </VBtn>
             <VBtn
               size="small"
@@ -433,6 +470,12 @@ onMounted(loadRefs)
       :form="cropForm"
       :loading="Boolean(croppingRef?.id && busyId === croppingRef.id)"
       @save="saveCrop"
+    />
+
+    <VisualIngredientPickerDialog
+      v-model="ingredientPickerOpen"
+      title="Gắn chất liệu từ Kho Chất liệu & Pinterest vào Visual Style"
+      @select="handleIngredientPicked"
     />
   </div>
 </template>

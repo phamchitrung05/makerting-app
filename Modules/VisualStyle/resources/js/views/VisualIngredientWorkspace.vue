@@ -1,0 +1,430 @@
+<!--
+  =====================================================================
+  CHỨC NĂNG FILE: Workspace chính của trang Kho Chất liệu & Pinterest
+  (`/admin/visual-style/ingredients` -> `VisualIngredientWorkspace`).
+  =====================================================================
+  Điều phối 3 khu vực chuyển mượt qua `useVisualIngredientStore`:
+  1. Kho Chất liệu đã lưu (5 ngăn + dán nhanh Ctrl+V + Crop kéo chuột)
+  2. Pinterest của tôi (Boards cá nhân & Secret Boards + Google Lens)
+  3. Tìm & Khám phá mới (Serper Image Search + Google Lens)
+  =====================================================================
+-->
+<script setup>
+import { onMounted, ref, shallowRef } from 'vue'
+import { useSnackbar } from '@/composables/useSnackbar'
+import { firstErrorMessage } from '@/utils/api'
+import VisualApprovedOrderIngestDialog from '../components/dialogs/VisualApprovedOrderIngestDialog.vue'
+import VisualReferenceCropDialog from '../components/dialogs/VisualReferenceCropDialog.vue'
+import VisualIngredientDiscoverSection from '../components/ingredients/VisualIngredientDiscoverSection.vue'
+import VisualIngredientLibrarySection from '../components/ingredients/VisualIngredientLibrarySection.vue'
+import VisualIngredientPinterestSection from '../components/ingredients/VisualIngredientPinterestSection.vue'
+import { useVisualIngredientPaste } from '../composables/useVisualIngredientPaste'
+import { visualIngredientApi } from '../services/visualIngredientApi'
+import { visualStyleV2Api } from '../services/visualStyleV2Api'
+import { useVisualIngredientStore } from '../stores/visualIngredient'
+
+const route = useRoute()
+const router = useRouter()
+const snackbar = useSnackbar()
+const store = useVisualIngredientStore()
+
+const approvedDialogOpen = shallowRef(false)
+const cropDialogOpen = shallowRef(false)
+const croppingRef = ref(null)
+const cropForm = ref({ x: 0, y: 0, width: 1, height: 1 })
+const busyId = shallowRef(null)
+const importingPinUrl = shallowRef('')
+
+useVisualIngredientPaste({
+  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value,
+  onFilesPasted: async files => {
+    try {
+      const created = await store.uploadFilesToCategory(files)
+      if (created.length)
+        snackbar.success(`Đã dán & lưu ${created.length} ảnh từ Clipboard vào ngăn '${store.targetPasteCategory}' (0đ LLM).`)
+    }
+    catch (e) {
+      snackbar.error(firstErrorMessage(e) || 'Không thể dán ảnh từ Clipboard.')
+    }
+  },
+})
+
+function switchArea(area) {
+  store.activeArea = area
+  if (area === 'pinterest' && !store.pinterestStatus)
+    store.loadPinterestWorkspace(false)
+}
+
+function onSelectCategory(catVal) {
+  store.filters.ingredient_category = catVal
+  store.selectedIds = []
+  store.fetchLibrary(1)
+}
+
+async function handleUploadFiles(files) {
+  try {
+    const created = await store.uploadFilesToCategory(files)
+    if (created.length)
+      snackbar.success(`Đã nạp ${created.length} chất liệu vào kho (0đ LLM).`)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || 'Tải ảnh chất liệu thất bại.')
+  }
+}
+
+function toggleSelectLibraryId(id) {
+  if (store.selectedIds.includes(id))
+    store.selectedIds = store.selectedIds.filter(x => x !== id)
+  else
+    store.selectedIds = [...store.selectedIds, id]
+}
+
+async function handleBatchAnalyze() {
+  if (!store.selectedIds.length)
+    return
+
+  try {
+    const res = await store.batchAnalyzeSelected(store.selectedIds)
+    store.selectedIds = []
+    snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho ${res?.tasks?.length || 0} chất liệu.`)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+function openCropDialog(item) {
+  croppingRef.value = item
+  const r = item?.crop_rect_json
+  cropForm.value = r
+    ? { x: Number(r.x ?? 0), y: Number(r.y ?? 0), width: Number(r.width ?? 1), height: Number(r.height ?? 1) }
+    : { x: 0, y: 0, width: 1, height: 1 }
+  cropDialogOpen.value = true
+}
+
+async function handleSaveCrop(reanalyze = false) {
+  if (!croppingRef.value?.id)
+    return
+
+  busyId.value = croppingRef.value.id
+  try {
+    await visualStyleV2Api.updateCrop(croppingRef.value.id, {
+      crop_rect: { ...cropForm.value },
+      reanalyze,
+      design_type: 'print_label',
+    })
+    cropDialogOpen.value = false
+    snackbar.success(reanalyze
+      ? 'Đã lưu vùng crop & xếp hàng giải mã lại 8 DNA.'
+      : 'Đã cập nhật vùng crop cho chất liệu.')
+    await store.fetchLibrary(store.pagination.current_page)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+  finally {
+    busyId.value = null
+  }
+}
+
+async function handleAnalyzeOne(item) {
+  busyId.value = item.id
+  try {
+    await visualStyleV2Api.analyzeReference(item.id, 'print_label')
+    snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho chất liệu #${item.id}.`)
+    await store.fetchLibrary(store.pagination.current_page)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+  finally {
+    busyId.value = null
+  }
+}
+
+async function handleCreateDraftStyle(item) {
+  busyId.value = `draft-${item.id}`
+  try {
+    const res = await visualIngredientApi.createDraftStyle(item.id, { design_type: 'print_label' })
+    const newId = res?.style?.id
+    snackbar.success(`Đã tạo Visual Style Nháp "${res?.style?.name || ''}".`)
+    if (newId)
+      router.push(`/admin/visual-style/edit/${newId}`)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+  finally {
+    busyId.value = null
+  }
+}
+
+async function handleRevokeOne(item) {
+  try {
+    await store.revokeIngredient(item.id)
+    snackbar.success(`Đã gỡ chất liệu #${item.id} khỏi kho hoạt động.`)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+async function handleFindSimilarFromRef(item) {
+  try {
+    await store.runSimilarDiscovery({
+      referenceId: item.id,
+      titleHint: item.title || '',
+      category: item.ingredient_category,
+    })
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh tương tự.')
+  }
+}
+
+async function handleFindSimilarFromPin(pin) {
+  try {
+    await store.runSimilarDiscovery({
+      imageUrl: pin.image_url,
+      titleHint: pin.title || '',
+      category: pin.mapped_category || store.activeBoard?.mapped_category || 'decoration_motif',
+    })
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh tương tự qua Google Lens.')
+  }
+}
+
+async function handleSaveSinglePin(pin) {
+  importingPinUrl.value = pin.image_url
+  try {
+    const targetCat = pin.mapped_category || store.activeBoard?.mapped_category || 'decoration_motif'
+    const summary = await store.importChosenDiscoverItems([{
+      image_url: pin.image_url,
+      title: pin.title,
+      source_link: pin.pin_url,
+      external_source_id: pin.external_source_id,
+      pinterest_board_id: store.activeBoard?.id || null,
+    }], targetCat)
+
+    if (summary?.imported_count > 0)
+      snackbar.success('Đã lưu Pin vào Kho Chất liệu (0đ LLM).')
+    else
+      snackbar.info('Pin này đã tồn tại trong Kho Chất liệu.')
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+  finally {
+    importingPinUrl.value = ''
+  }
+}
+
+async function handleChangeBoardCategory({ boardId, category }) {
+  try {
+    await store.updateBoardMapping(boardId, category)
+    snackbar.success('Đã cập nhật ngăn ánh xạ mặc định của Board.')
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+async function handleSyncBoard(board) {
+  try {
+    await store.triggerBoardSync(board.id)
+    snackbar.success(`Đã khởi chạy tiến trình đồng bộ Board "${board.name}" (xem tiến độ tại TaskCenter).`)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+function toggleDiscoverUrl(url) {
+  if (store.selectedDiscoverUrls.includes(url))
+    store.selectedDiscoverUrls = store.selectedDiscoverUrls.filter(u => u !== url)
+  else
+    store.selectedDiscoverUrls = [...store.selectedDiscoverUrls, url]
+}
+
+function selectAllUnsavedDiscover() {
+  store.selectedDiscoverUrls = store.discoverItems
+    .filter(i => !i.already_saved)
+    .map(i => i.image_url)
+}
+
+async function handleImportSelectedDiscover() {
+  const chosen = store.discoverItems
+    .filter(i => store.selectedDiscoverUrls.includes(i.image_url))
+    .map(i => ({
+      image_url: i.image_url,
+      title: i.title,
+      source_link: i.source_link,
+      external_source_id: i.external_source_id || null,
+    }))
+  if (!chosen.length)
+    return
+
+  try {
+    const res = await store.importChosenDiscoverItems(chosen)
+    snackbar.success(`Đã lưu ${res?.imported_count || 0} chất liệu vào kho (bỏ qua ${res?.skipped_duplicate_count || 0} ảnh trùng).`)
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+}
+
+function goPinterestSettings() {
+  router.push('/admin/settings/general?tab=pinterest')
+}
+
+onMounted(async () => {
+  if (typeof route.query.tab === 'string' && ['library', 'pinterest', 'discover'].includes(route.query.tab))
+    store.activeArea = route.query.tab
+
+  if (route.query.pinterest_connected === '1')
+    snackbar.success('Đã kết nối tài khoản Pinterest cá nhân thành công!')
+
+  await store.fetchLibrary(1)
+  if (store.activeArea === 'pinterest')
+    await store.loadPinterestWorkspace(false)
+})
+</script>
+
+<template>
+  <div class="d-flex flex-column gap-5">
+    <!-- Header trang Kho Chất liệu & Pinterest -->
+    <div class="d-flex flex-wrap align-center justify-space-between gap-4">
+      <div>
+        <h4 class="text-h4 font-weight-medium">
+          Kho Chất liệu Thiết kế &amp; Pinterest
+        </h4>
+        <div class="text-body-2 text-medium-emphasis">
+          Nuôi Visual Styles từ mẫu khách đã chốt · Thu thập Chữ, Bố cục, Nền &amp; Hoa lá từ Pinterest cá nhân + Google Lens với chi phí 0đ LLM
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2">
+        <VBtn
+          type="button"
+          variant="tonal"
+          color="secondary"
+          prepend-icon="tabler-arrow-left"
+          to="/admin/visual-style/list"
+        >
+          Hồ sơ Visual Styles
+        </VBtn>
+        <VBtn
+          type="button"
+          variant="tonal"
+          color="error"
+          prepend-icon="tabler-settings"
+          @click="goPinterestSettings"
+        >
+          Cấu hình Key Pinterest &amp; Serper
+        </VBtn>
+      </div>
+    </div>
+
+    <!-- Thanh chuyển 3 khu vực -->
+    <VTabs
+      :model-value="store.activeArea"
+      color="primary"
+      @update:model-value="switchArea"
+    >
+      <VTab
+        value="library"
+        prepend-icon="tabler-box-multiple"
+      >
+        Kho Chất liệu đã lưu ({{ store.categoryCounts.all ?? 0 }})
+      </VTab>
+      <VTab
+        value="pinterest"
+        prepend-icon="tabler-brand-pinterest"
+      >
+        Pinterest của tôi
+      </VTab>
+      <VTab
+        value="discover"
+        prepend-icon="tabler-photo-search"
+      >
+        Tìm &amp; Khám phá mới
+      </VTab>
+    </VTabs>
+
+    <VisualIngredientLibrarySection
+      v-if="store.activeArea === 'library'"
+      :items="store.items"
+      :category-counts="store.categoryCounts"
+      :filters="store.filters"
+      :pagination="store.pagination"
+      :selected-ids="store.selectedIds"
+      :loading="store.loadingLibrary"
+      :uploading-paste="store.uploadingPaste"
+      :busy-id="busyId"
+      @select-category="onSelectCategory"
+      @apply-filters="store.fetchLibrary(1)"
+      @change-page="store.fetchLibrary($event)"
+      @upload-files="handleUploadFiles"
+      @toggle-select="toggleSelectLibraryId"
+      @batch-analyze="handleBatchAnalyze"
+      @open-approved-order="approvedDialogOpen = true"
+      @open-crop="openCropDialog"
+      @analyze-one="handleAnalyzeOne"
+      @find-similar="handleFindSimilarFromRef"
+      @create-draft-style="handleCreateDraftStyle"
+      @revoke-one="handleRevokeOne"
+    />
+
+    <VisualIngredientPinterestSection
+      v-else-if="store.activeArea === 'pinterest'"
+      :pinterest-status="store.pinterestStatus"
+      :boards="store.boards"
+      :active-board="store.activeBoard"
+      :pins="store.boardPins"
+      :has-more-pins="Boolean(store.boardPinsBookmark)"
+      :loading="store.loadingPinterest"
+      :loading-pins="store.loadingBoardPins"
+      :syncing-board-id="store.syncingBoardId"
+      :importing-pin-url="importingPinUrl"
+      @go-settings="goPinterestSettings"
+      @refresh-boards="store.loadPinterestWorkspace(true)"
+      @select-board="store.selectBoard($event, false)"
+      @change-board-category="handleChangeBoardCategory"
+      @sync-board="handleSyncBoard"
+      @load-more-pins="store.activeBoardId && store.selectBoard(store.activeBoardId, true)"
+      @save-single-pin="handleSaveSinglePin"
+      @find-similar-from-pin="handleFindSimilarFromPin"
+    />
+
+    <VisualIngredientDiscoverSection
+      v-else
+      :form="store.discoverForm"
+      :items="store.discoverItems"
+      :meta="store.discoverMeta"
+      :selected-urls="store.selectedDiscoverUrls"
+      :web-search-configured="store.webSearchConfigured"
+      :loading="store.discovering"
+      :importing="store.importingDiscover"
+      @search="store.runTopicDiscovery"
+      @toggle-select-url="toggleDiscoverUrl"
+      @select-all-unsaved="selectAllUnsavedDiscover"
+      @import-selected="handleImportSelectedDiscover"
+      @find-similar-url="store.runSimilarDiscovery({ imageUrl: $event.image_url, titleHint: $event.title, category: store.discoverForm.ingredient_category })"
+      @go-settings="goPinterestSettings"
+    />
+
+    <VisualApprovedOrderIngestDialog
+      v-model="approvedDialogOpen"
+      @ingested="store.fetchLibrary(1)"
+    />
+
+    <VisualReferenceCropDialog
+      v-model="cropDialogOpen"
+      :reference="croppingRef"
+      :form="cropForm"
+      :loading="Boolean(croppingRef?.id && busyId === croppingRef.id)"
+      @save="handleSaveCrop"
+    />
+  </div>
+</template>

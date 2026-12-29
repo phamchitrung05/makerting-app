@@ -7,6 +7,8 @@ use Modules\Core\Contracts\PythonEngineClientContract;
 use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\VisualStyle\Console\Commands\BackfillVisualStyleV2Command;
 use Modules\VisualStyle\Console\Commands\RunVisualStyleBenchmarkCommand;
+use Modules\VisualStyle\Drivers\Pinterest\PinterestV5ApiClient;
+use Modules\VisualStyle\Drivers\Pinterest\PinterestV5OAuthClient;
 use Modules\VisualStyle\Register\RegisterAiStudio;
 use Modules\VisualStyle\Register\RegisterCore;
 use Modules\VisualStyle\Register\RegisterMedia;
@@ -20,7 +22,12 @@ use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingTextBuilder;
 use Modules\VisualStyle\Services\Feedback\VisualMatchFeedbackService;
 use Modules\VisualStyle\Services\Governance\VisualStyleAutoSelectPolicyService;
 use Modules\VisualStyle\Services\Governance\VisualStyleVariantProposalService;
+use Modules\VisualStyle\Services\Ingredients\ApprovedDesignIngestionService;
+use Modules\VisualStyle\Services\Ingredients\DesignIngredientQueryBuilder;
+use Modules\VisualStyle\Services\Ingredients\PinterestBoardSyncService;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientDiscoveryService;
 use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
+use Modules\VisualStyle\Services\Matching\VisualIngredientMatcherService;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchScorer;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchService;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixGuard;
@@ -106,6 +113,8 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
     {
         parent::register();
 
+        $this->mergeConfigFrom(__DIR__ . '/../../config/setting.php', 'settings_schemas.pinterest');
+
         $this->app->singleton(VisualStyleSnapshotService::class);
         $this->app->singleton(VisualStyleLabResultMapper::class);
         $this->app->singleton(VisualStyleLabService::class);
@@ -184,6 +193,13 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         $this->app->singleton(VisualMatchFeedbackService::class);
         $this->app->singleton(VisualStyleAutoSelectPolicyService::class);
         $this->app->singleton(VisualStyleVariantProposalService::class);
+        $this->app->singleton(DesignIngredientQueryBuilder::class);
+        $this->app->singleton(VisualIngredientDiscoveryService::class);
+        $this->app->singleton(ApprovedDesignIngestionService::class);
+        $this->app->singleton(PinterestV5OAuthClient::class);
+        $this->app->singleton(PinterestV5ApiClient::class);
+        $this->app->singleton(PinterestBoardSyncService::class);
+        $this->app->singleton(VisualIngredientMatcherService::class);
         $this->app->singleton(
             VisualStyleBenchmarkService::class,
             fn ($app) => new VisualStyleBenchmarkService(

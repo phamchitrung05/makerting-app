@@ -2,25 +2,28 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Khai báo mục menu Sidebar cho module VisualStyle.
  * =====================================================================
- * Đặt ngay sau WritingStyle (order = 62, position = 'top') để mục
- * 'Visual Styles' hiển thị chung dưới nhóm header 'MODULE'.
- *
- * CÁC HÀM/METHOD TRONG FILE: export order, position và default mảng nav item.
- * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : không.
- * - OUTPUT: mảng nav item cho VerticalNav/HorizontalNav.
- * SIDE EFFECT: được navigation/vertical|horizontal/index.js gom lúc build.
+ * Đặt ngay sau WritingStyle (order = 62, position = 'top') với 2 mục con:
+ * 1. Hồ sơ Visual Styles (/admin/visual-style/list)
+ * 2. Kho Chất liệu & Pinterest (/admin/visual-style/ingredients)
  * =====================================================================
  */
 export const order = 63
 
-// Ghim lên đầu sidebar cùng nhóm top 'MODULE' của WritingStyle (order = 62).
 export const position = 'top'
 
 export default [
   {
     title: 'Visual Styles',
     icon: { icon: 'tabler-photo-spark' },
-    to: 'admin-visual-style-list',
+    children: [
+      {
+        title: 'Hồ sơ Visual Styles',
+        to: 'admin-visual-style-list',
+      },
+      {
+        title: 'Kho Chất liệu & Pinterest',
+        to: 'admin-visual-style-ingredients',
+      },
+    ],
   },
 ]

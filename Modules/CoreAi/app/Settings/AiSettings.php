@@ -8,26 +8,16 @@ use Spatie\LaravelSettings\Settings;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Nhóm cài đặt AI (group 'ai') — mô hình mặc định theo
- * từng loại tác vụ và ngôn ngữ mặc định khi sinh nội dung.
+ * từng loại tác vụ, ngôn ngữ mặc định và cấu hình Web/Image Search (`Serper`).
  * =====================================================================
- *
- * Lưu ID của ai_models (không lưu tên model) để tránh lệch khi admin đổi
- * label hoặc provider xoay vòng key. ModelResolver/các module nghiệp vụ
- * (Blog, VideoStudio, WritingStyle) đọc nhóm này để biết dùng model nào
- * khi người dùng không chọn thủ công.
- *
- * Giá trị null = chưa cấu hình -> tầng gọi AI tự fallback theo
- * ModelResolver (model đầu tiên có capability tương ứng, is_enabled).
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - group()             : khóa nhóm 'ai'.
- * - defaults()          : giá trị mặc định ban đầu (null + locale 'vi').
- * - validationRules()   : rule validate khi PUT (exists:ai_models,id).
- * - secretProperties()  : không có trường bí mật (API key nằm ở ai_providers).
+ * - defaults()          : giá trị mặc định ban đầu (null + locale 'vi' + serper).
+ * - validationRules()   : rule validate khi PUT.
+ * - secretProperties()  : che `serper_api_key` thành `serper_api_key_configured`.
+ * - encrypted()         : mã hóa `serper_api_key` khi lưu xuống bảng `settings`.
  * - permission()        : tiền tố 'settings.ai'.
- * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : DB bảng settings (group='ai') qua Spatie repository.
- * - OUTPUT: object typed đọc/ghi cấu hình mặc định AI.
  * =====================================================================
  */
 class AiSettings extends Settings implements ModularSettingsContract
@@ -47,6 +37,15 @@ class AiSettings extends Settings implements ModularSettingsContract
     /** @var string Locale mặc định của nội dung AI sinh ra (vi|en|ja). */
     public string $default_language;
 
+    /** @var string Driver tìm kiếm web/ảnh dùng chung (hiện hỗ trợ 'serper'). */
+    public string $web_search_driver;
+
+    /** @var string|null Khóa API Serper.dev (được mã hóa khi lưu DB). */
+    public ?string $serper_api_key;
+
+    /** @var string Endpoint gốc của Serper API. */
+    public string $serper_base_url;
+
     public static function group(): string
     {
         return 'ai';
@@ -55,26 +54,42 @@ class AiSettings extends Settings implements ModularSettingsContract
     public static function defaults(): array
     {
         return [
-            'default_text_model_id' => null,
+            'default_text_model_id'  => null,
             'default_image_model_id' => null,
             'default_video_model_id' => null,
-            'default_language' => 'vi',
+            'default_language'       => 'vi',
+            'web_search_driver'      => 'serper',
+            'serper_api_key'         => null,
+            'serper_base_url'        => 'https://google.serper.dev',
         ];
     }
 
     public static function validationRules(): array
     {
         return [
-            'default_text_model_id' => ['nullable', 'integer', 'exists:ai_models,id'],
+            'default_text_model_id'  => ['nullable', 'integer', 'exists:ai_models,id'],
             'default_image_model_id' => ['nullable', 'integer', 'exists:ai_models,id'],
             'default_video_model_id' => ['nullable', 'integer', 'exists:ai_models,id'],
-            'default_language' => ['sometimes', 'required', 'string', 'in:vi,en,ja'],
+            'default_language'       => ['sometimes', 'required', 'string', 'in:vi,en,ja'],
+            'web_search_driver'      => ['sometimes', 'required', 'string', 'in:serper'],
+            'serper_api_key'         => ['nullable', 'string', 'min:8', 'max:500'],
+            'serper_base_url'        => ['sometimes', 'required', 'url:http,https', 'max:255'],
         ];
     }
 
     public static function secretProperties(): array
     {
-        return [];
+        return ['serper_api_key'];
+    }
+
+    /**
+     * CHỨC NĂNG: Mã hóa `serper_api_key` trong bảng `settings` qua Spatie Settings.
+     *
+     * @return list<string>
+     */
+    public static function encrypted(): array
+    {
+        return ['serper_api_key'];
     }
 
     public static function permission(): string

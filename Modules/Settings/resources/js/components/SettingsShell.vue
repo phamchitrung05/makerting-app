@@ -25,6 +25,7 @@ const menuItems = [
   { id: 'appearance', title: 'Giao diện', subtitle: 'Logo, màu sắc, bố cục, giao diện', icon: 'tabler-palette' },
   { id: 'ai-models', title: 'AI & Mô hình', subtitle: 'Cấu hình AI, mẫu viết, tạo ảnh/video', icon: 'tabler-wand' },
   { id: 'imposition', title: 'Bình file & Phôi in', subtitle: 'Khổ giấy, phôi bon PDF/PLT', icon: 'tabler-layout-grid-add' },
+  { id: 'pinterest', title: 'Pinterest & Chất liệu', subtitle: 'App Key, OAuth 2.0 & đồng bộ Pin', icon: 'tabler-brand-pinterest' },
   { id: 'social', title: 'Mạng xã hội', subtitle: 'Facebook, TikTok, Instagram, ...', icon: 'tabler-share' },
   { id: 'email-notify', title: 'Email & Thông báo', subtitle: 'SMTP, mẫu email, cảnh báo', icon: 'tabler-mail' },
   { id: 'storage', title: 'Lưu trữ & Tài nguyên', subtitle: 'Ảnh, file, dung lượng, CDN', icon: 'tabler-database' },

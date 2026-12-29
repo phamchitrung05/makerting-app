@@ -6,8 +6,10 @@ use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Registries\SlugRegistry;
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Settings\Registries\SettingsRegistry;
 use Modules\Taxonomy\Registries\TaxonomyRegistry;
 use Modules\VisualStyle\Models\VisualStyle;
+use Modules\VisualStyle\Settings\PinterestSettings;
 
 /**
  * =====================================================================
@@ -34,6 +36,10 @@ class RegisterCore implements ModuleRegistrarContract
      */
     public function register(Container $app): void
     {
+        if (class_exists(SettingsRegistry::class) && $app->bound(SettingsRegistry::class)) {
+            $app->make(SettingsRegistry::class)->register(PinterestSettings::class);
+        }
+
         if (class_exists(SlugRegistry::class) && $app->bound(SlugRegistry::class)) {
             $app->make(SlugRegistry::class)->register('visual_style', VisualStyle::class);
         }
@@ -46,9 +52,11 @@ class RegisterCore implements ModuleRegistrarContract
             $app->make(PermissionRegistry::class)->registerModule('visualstyle', [
                 'label' => 'DNA Ảnh',
                 'permissions' => [
-                    'visual.style.view' => 'Xem DNA ảnh',
-                    'visual.style.create' => 'Tạo/sửa DNA ảnh',
-                    'visual.style.manage' => 'Xóa DNA ảnh',
+                    'visual.style.view'         => 'Xem DNA ảnh',
+                    'visual.style.create'       => 'Tạo/sửa DNA ảnh',
+                    'visual.style.manage'       => 'Xóa DNA ảnh',
+                    'settings.pinterest.view'   => 'Xem cài đặt kết nối Pinterest',
+                    'settings.pinterest.manage' => 'Cấu hình kết nối Pinterest API v5',
                 ],
             ]);
         }

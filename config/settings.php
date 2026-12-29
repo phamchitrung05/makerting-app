@@ -12,6 +12,7 @@ return [
         Modules\Settings\Settings\MailSettings::class,
         Modules\Seo\Settings\SeoSettings::class,
         Modules\CoreAi\Settings\AiSettings::class,
+        Modules\VisualStyle\Settings\PinterestSettings::class,
     ],
 
     /*

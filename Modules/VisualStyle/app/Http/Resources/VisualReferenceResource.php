@@ -5,6 +5,8 @@ namespace Modules\VisualStyle\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Media\DTOs\MediaItemDto;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
+use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Models\VisualReference;
 
 /**
@@ -15,9 +17,15 @@ class VisualReferenceResource extends JsonResource
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
+        $category = VisualIngredientCategory::tryFrom((string) ($this->ingredient_category ?: 'full_design'))
+            ?? VisualIngredientCategory::FullDesign;
+
         return [
             'id'                   => (int) $this->id,
             'media_asset_id'       => $this->media_asset_id,
+            'title'                => $this->title,
+            'ingredient_category'  => $category->value,
+            'default_role'         => $category->defaultRole()->value,
             'media'                => $this->whenLoaded('mediaAsset', function () {
                 if ($this->mediaAsset === null) {
                     return null;
@@ -35,7 +43,11 @@ class VisualReferenceResource extends JsonResource
             }),
             'source_type'          => (string) $this->source_type,
             'source_url'           => $this->source_url,
+            'external_source_id'   => $this->external_source_id,
+            'pinterest_board_id'   => $this->pinterest_board_id,
+            'order_id'             => $this->order_id,
             'source_note'          => $this->source_note,
+            'tags_json'            => is_array($this->tags_json) ? array_values($this->tags_json) : [],
             'usage_scope'          => (string) $this->usage_scope,
             'allow_image_gen_ref'  => (bool) $this->allow_image_gen_ref,
             'crop_rect_json'       => $this->crop_rect_json,

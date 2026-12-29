@@ -7,6 +7,8 @@ use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Media\Support\MediaMetadataHelper;
 use Modules\VisualStyle\Enums\VisualDesignType;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
+use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Http\Requests\StoreVisualStyleRequest;
 use Modules\VisualStyle\Http\Requests\UpdateVisualStyleRequest;
@@ -61,6 +63,8 @@ class VisualStyleController extends Controller
             'dna_fields_v2'            => VisualStyleDnaDefinition::fieldCatalogV2(),
             'design_types'             => $designTypes,
             'design_type_presets'      => VisualStyleDnaDefinition::designTypePresets(),
+            'ingredient_categories'    => VisualIngredientCategory::options(),
+            'reference_roles'          => VisualReferenceRole::options(),
             'subject_rule_roles'       => VisualStyleDnaDefinition::subjectRuleRoles(),
             'subject_rule_suggestions' => VisualPromptPack::dict('subject_rule_suggestions'),
             'aspect_ratios'            => VisualStyleDnaDefinition::aspectRatios(),

@@ -1,0 +1,2262 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Hướng dẫn sử dụng toàn diện Module Visual Styles (V2 · 8 DNA) | Malibu Print</title>
+  <script>
+    try {
+      const saved = localStorage.getItem('vs-guide-color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#f6f7fb, #0f1221);
+      --surface: light-dark(#ffffff, #171b2e);
+      --surface-alt: light-dark(#f1f3f9, #1f243d);
+      --surface-code: light-dark(#181c30, #0b0e1a);
+      --border: light-dark(#e2e6f0, #2c3352);
+      --text: light-dark(#1e2438, #edf0fa);
+      --text-muted: light-dark(#5a6480, #9aa4c4);
+      --primary: light-dark(#635bff, #867fff);
+      --primary-soft: light-dark(rgba(99, 91, 255, 0.11), rgba(134, 127, 255, 0.18));
+      --success: light-dark(#15803d, #4ade80);
+      --success-soft: light-dark(rgba(21, 128, 61, 0.11), rgba(74, 222, 128, 0.16));
+      --warning: light-dark(#b45309, #fbbf24);
+      --warning-soft: light-dark(rgba(180, 83, 9, 0.11), rgba(251, 191, 36, 0.16));
+      --danger: light-dark(#be123c, #fb7185);
+      --danger-soft: light-dark(rgba(190, 18, 60, 0.11), rgba(251, 113, 133, 0.16));
+      --info: light-dark(#0369a1, #38bdf8);
+      --info-soft: light-dark(rgba(3, 105, 161, 0.11), rgba(56, 189, 248, 0.16));
+      --shadow: light-dark(0 6px 24px rgba(17, 24, 39, 0.06), 0 8px 28px rgba(0, 0, 0, 0.35));
+      --radius: 14px;
+      --radius-sm: 9px;
+      --sidebar-w: 292px;
+      --header-h: 64px;
+      --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", Consolas, Monaco, monospace;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 20px); }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 15.5px;
+      line-height: 1.68;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .skip-link:focus-visible {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 999;
+      padding: 10px 16px;
+      background: var(--primary);
+      color: #fff;
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    :where(a, button, input, select, summary):focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    /* Top bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      height: var(--header-h);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 0 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--primary), #a855f7);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .brand small {
+      display: block;
+      font-weight: 500;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: nowrap;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box input {
+      width: 260px;
+      max-width: 42vw;
+      padding: 8px 34px 8px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13.5px;
+    }
+
+    .search-kbd {
+      position: absolute;
+      right: 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 5px;
+      pointer-events: none;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+    }
+    .btn:hover { background: var(--surface-alt); border-color: var(--primary); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover { filter: brightness(1.06); background: var(--primary); }
+
+    .mobile-menu-btn { display: none; }
+
+    /* Layout shell */
+    .shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      max-width: 1460px;
+      margin: 0 auto;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: var(--header-h);
+      height: calc(100vh - var(--header-h));
+      overflow-y: auto;
+      padding: 20px 16px 32px;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .sidebar-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin: 14px 10px 8px;
+    }
+
+    .toc-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .toc-link {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      line-height: 1.35;
+      transition: background 0.14s, color 0.14s;
+    }
+    .toc-link:hover { background: var(--surface-alt); color: var(--text); }
+    .toc-link.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .toc-num {
+      display: inline-grid;
+      place-items: center;
+      min-width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      font-size: 11.5px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .toc-link.active .toc-num { background: var(--primary); color: #fff; }
+
+    .sidebar-progress {
+      margin-top: 20px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .progress-bar {
+      height: 8px;
+      background: var(--border);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .progress-bar > span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary), #10b981);
+      transition: width 0.25s;
+    }
+
+    main {
+      padding: 32px clamp(20px, 4vw, 52px) 72px;
+      min-width: 0;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 13%, var(--surface)), color-mix(in srgb, #a855f7 8%, var(--surface)));
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: clamp(24px, 4vw, 40px);
+      box-shadow: var(--shadow);
+      margin-bottom: 32px;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      margin-bottom: 14px;
+    }
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: clamp(26px, 3.4vw, 38px);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0 0 22px;
+      max-width: 820px;
+      color: var(--text-muted);
+      font-size: 16px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--primary);
+      line-height: 1.2;
+    }
+    .kpi-label {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Sections */
+    .doc-section {
+      margin-bottom: 44px;
+      scroll-margin-top: calc(var(--header-h) + 20px);
+    }
+    .doc-section.search-hidden { display: none; }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 20px;
+    }
+    .section-tag {
+      font-size: 12px;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      white-space: nowrap;
+    }
+    .doc-section h2 {
+      margin: 0;
+      font-size: clamp(20px, 2.2vw, 26px);
+      letter-spacing: -0.015em;
+    }
+    .doc-section h3 {
+      margin: 24px 0 10px;
+      font-size: 17.5px;
+      color: var(--text);
+    }
+
+    /* Cards & Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .card-flat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .card-title {
+      font-weight: 700;
+      font-size: 15.5px;
+      margin: 0 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: 12px;
+      padding: 14px 18px;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      background: var(--primary-soft);
+      margin: 16px 0;
+    }
+    .callout.success { border-left-color: var(--success); background: var(--success-soft); }
+    .callout.warning { border-left-color: var(--warning); background: var(--warning-soft); }
+    .callout.danger { border-left-color: var(--danger); background: var(--danger-soft); }
+    .callout.info { border-left-color: var(--info); background: var(--info-soft); }
+    .callout-head { font-weight: 700; margin-bottom: 4px; display: block; }
+
+    /* Pills & Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .badge.primary { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+    .badge.success { background: var(--success-soft); border-color: transparent; color: var(--success); }
+    .badge.warning { background: var(--warning-soft); border-color: transparent; color: var(--warning); }
+    .badge.danger { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
+    .badge.info { background: var(--info-soft); border-color: transparent; color: var(--info); }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.87em;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    pre {
+      margin: 14px 0;
+      padding: 16px;
+      border-radius: 12px;
+      background: var(--surface-code);
+      color: #e5e9f8;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.55;
+      border: 1px solid #2a3150;
+    }
+    pre code { background: none; border: none; padding: 0; color: inherit; }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      margin: 14px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      text-align: left;
+    }
+    caption {
+      text-align: left;
+      padding: 12px 16px;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text);
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+    }
+    th, td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { font-weight: 700; background: color-mix(in srgb, var(--surface-alt) 55%, var(--surface)); font-size: 13px; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+
+    /* Stepper */
+    .steps {
+      list-style: none;
+      padding: 0;
+      margin: 16px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .step-item {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1fr);
+      gap: 14px;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .step-num {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .step-body h4 { margin: 0 0 6px; font-size: 15.5px; }
+    .step-body p { margin: 0 0 6px; color: var(--text-muted); }
+    .step-body ul { margin: 6px 0 0; padding-left: 18px; }
+
+    /* Interactive Preset Explorer */
+    .pill-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 14px 0 16px;
+    }
+    .pill-tab {
+      min-height: 36px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill-tab:hover { border-color: var(--primary); }
+    .pill-tab[aria-selected="true"] {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .dna-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .dna-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: var(--surface);
+      transition: opacity 0.2s, border-color 0.2s, transform 0.2s;
+    }
+    .dna-card.open-priority {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+    }
+    .dna-card.optional-dim { opacity: 0.72; border-style: dashed; }
+    .dna-fields {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 10px;
+    }
+    .dna-chip {
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .dna-chip.hidden-field {
+      text-decoration: line-through;
+      opacity: 0.52;
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: transparent;
+    }
+    .dna-chip.v2-new {
+      background: var(--success-soft);
+      color: var(--success);
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    /* Interactive 3-Layer Mixer */
+    .mix-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .mix-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .mix-col {
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    .mix-col ul { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; }
+    .mix-col li { margin-bottom: 4px; }
+
+    /* SVG Diagram Container */
+    .diagram-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      overflow-x: auto;
+      margin: 16px 0;
+    }
+    .diagram-card svg {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+      height: auto;
+    }
+    .diagram-caption {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 10px;
+    }
+
+    /* Interactive Checklist */
+    .checklist {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 14px 0;
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .check-row input {
+      margin-top: 4px;
+      width: 17px;
+      height: 17px;
+      accent-color: var(--primary);
+      flex-shrink: 0;
+    }
+    .check-row:has(input:checked) {
+      background: var(--success-soft);
+      border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+    }
+    .check-row:has(input:checked) .check-text {
+      text-decoration: line-through;
+      opacity: 0.78;
+    }
+
+    /* FAQ Accordion */
+    .faq-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .faq-item summary {
+      padding: 14px 18px;
+      font-weight: 700;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .faq-item summary::-webkit-details-marker { display: none; }
+    .faq-item summary::after {
+      content: "+";
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+    .faq-item[open] summary::after { content: "−"; }
+    .faq-item[open] summary { border-bottom: 1px solid var(--border); background: var(--surface-alt); }
+    .faq-body { padding: 14px 18px; color: var(--text-muted); font-size: 14.5px; }
+    .faq-body strong { color: var(--text); }
+
+    /* Search status */
+    .search-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      margin-bottom: 20px;
+      border-radius: 10px;
+      background: var(--info-soft);
+      border: 1px solid color-mix(in srgb, var(--info) 35%, transparent);
+      font-size: 13.5px;
+    }
+    .search-banner.visible { display: flex; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 24px;
+      margin-top: 48px;
+      color: var(--text-muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    /* Mobile drawer */
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; }
+      .mobile-menu-btn { display: inline-flex; }
+      .sidebar {
+        position: fixed;
+        top: var(--header-h);
+        left: 0;
+        width: min(310px, 86vw);
+        z-index: 60;
+        transform: translateX(-105%);
+        transition: transform 0.2s ease;
+        box-shadow: var(--shadow);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .search-box input { width: 170px; }
+      .search-kbd { display: none; }
+    }
+
+    @media print {
+      .topbar, .sidebar, .pill-tabs, .btn { display: none !important; }
+      .shell { display: block; }
+      main { padding: 0; }
+      .card, .hero, .mix-box { box-shadow: none; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Chuyển tới nội dung hướng dẫn</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <button type="button" class="btn mobile-menu-btn" id="menuToggle" aria-expanded="false" aria-controls="tocSidebar" aria-label="Mở mục lục">☰</button>
+      <div class="brand-badge" aria-hidden="true">VS</div>
+      <div>
+        Visual Styles V2 · Hướng dẫn Toàn diện
+        <small>Malibu Print · 8 DNA · Kho Chất liệu 5 Ngăn · Pinterest &amp; Google Lens</small>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="search-box">
+        <label for="guideSearch" class="visually-hidden">Tìm nhanh trong tài liệu</label>
+        <input id="guideSearch" type="search" placeholder="Tìm nhanh: crop, CHÚT, rollback..." autocomplete="off">
+        <span class="search-kbd" aria-hidden="true">/</span>
+      </div>
+      <button type="button" class="btn" id="themeBtn" aria-label="Đổi giao diện Sáng / Tối">
+        <span id="themeIcon" aria-hidden="true">◐</span>
+        <span id="themeLabel">Hệ thống</span>
+      </button>
+      <button type="button" class="btn" onclick="window.print()">In / PDF</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav id="tocSidebar" class="sidebar" aria-label="Mục lục hướng dẫn Visual Styles">
+      <div class="sidebar-title">Tổng quan &amp; Nền tảng</div>
+      <ul class="toc-list">
+        <li><a class="toc-link active" href="#sec-overview"><span class="toc-num">1</span>Tư duy cốt lõi &amp; Kiến trúc V2</a></li>
+        <li><a class="toc-link" href="#sec-ui-map"><span class="toc-num">2</span>Bản đồ màn hình &amp; Trạng thái</a></li>
+        <li><a class="toc-link" href="#sec-dna8"><span class="toc-num">3</span>8 Nhóm DNA &amp; 6 Preset (Tương tác)</a></li>
+      </ul>
+
+      <div class="sidebar-title">Quy trình thao tác (SOP)</div>
+      <ul class="toc-list">
+        <li><a class="toc-link" href="#sec-ingredients-pinterest"><span class="toc-num">★</span>Kho Chất liệu 5 Ngăn &amp; Pinterest</a></li>
+        <li><a class="toc-link" href="#sec-create-refs"><span class="toc-num">4</span>Tạo Style, Đa ảnh tham chiếu &amp; Crop</a></li>
+        <li><a class="toc-link" href="#sec-diff-publish"><span class="toc-num">5</span>Khóa trường, Diff, Phát hành &amp; Rollback</a></li>
+        <li><a class="toc-link" href="#sec-playground"><span class="toc-num">6</span>Playground (0đ) &amp; Phòng thử DNA</a></li>
+        <li><a class="toc-link" href="#sec-governance"><span class="toc-num">7</span>Phản hồi, Tự chọn Agent &amp; Biến thể</a></li>
+      </ul>
+
+      <div class="sidebar-title">Hệ thống &amp; Kỹ thuật</div>
+      <ul class="toc-list">
+        <li><a class="toc-link" href="#sec-engine-agent"><span class="toc-num">8</span>Python Engine &amp; AI Agent Thiết kế</a></li>
+        <li><a class="toc-link" href="#sec-rbac-api"><span class="toc-num">9</span>Phân quyền, Artisan CLI &amp; REST API</a></li>
+        <li><a class="toc-link" href="#sec-checklist"><span class="toc-num">10</span>Checklist thực chiến &amp; FAQ lỗi hay gặp</a></li>
+      </ul>
+
+      <div class="sidebar-progress">
+        <strong>Tiến độ Checklist thực hành</strong>
+        <div id="checklistCounter" style="color:var(--text-muted); margin-top:2px;">0 / 8 bước hoàn thành</div>
+        <div class="progress-bar" aria-hidden="true"><span id="checklistBar"></span></div>
+      </div>
+    </nav>
+
+    <main id="main-content" tabindex="-1">
+      <div id="searchBanner" class="search-banner" role="status" aria-live="polite">
+        <span id="searchBannerText"></span>
+        <button type="button" class="btn" id="clearSearchBtn">Xóa tìm kiếm</button>
+      </div>
+
+      <!-- HERO -->
+      <section class="hero">
+        <div class="hero-eyebrow">MODULE VISUAL STYLES · PHIÊN BẢN V2 HOÀN THIỆN (GIAI ĐOẠN 1–3)</div>
+        <h1>Cẩm nang sử dụng &amp; vận hành Module Visual Styles</h1>
+        <p>
+          Tài liệu hướng dẫn từng bước từ A đến Z cách xây dựng thư viện <strong>8 nhóm DNA thị giác</strong>,
+          quản lý <strong>đa ảnh tham chiếu có vùng Crop</strong>, tổng hợp Diff &amp; Rollback an toàn,
+          thử nghiệm <strong>tìm kiếm &amp; phối trộn 3 lớp (0đ chi phí ảnh)</strong> trên Playground,
+          và kiểm soát <strong>AI Agent Thiết kế</strong> phục vụ thực tế xưởng in (tem nhãn 2D, logo, in lụa ly, bao bì, ảnh sản phẩm).
+        </p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">8 DNA + 6 Preset</div>
+            <div class="kpi-label">Giữ nguyên 5 DNA nhiếp ảnh + thêm Kiểu chữ, Minh họa, Họa tiết</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">96.2% Top-3</div>
+            <div class="kpi-label">Đo kiểm trên 30 brief độc lập · 0 vi phạm ràng buộc cứng</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">0đ Playground</div>
+            <div class="kpi-label">Test tìm Style &amp; phối 3 lớp tức thì (~25ms), không tốn tiền tạo ảnh</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">An toàn tuyệt đối</div>
+            <div class="kpi-label">Ảnh khách tự khóa <code>case_only</code> · Rollback 1 chạm · Tự chọn mặc định TẮT</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section id="sec-overview" class="doc-section" data-keywords="tong quan kien truc 3 lop style brief print profile quyen rieng tu case_only v1 v2">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 1</span>
+          <h2>Tư duy cốt lõi &amp; Kiến trúc tổng thể Visual Styles V2</h2>
+        </div>
+
+        <p>
+          Module <code>Modules/VisualStyle</code> là <strong>bộ não quản trị phong cách hình ảnh</strong> của hệ thống.
+          Ở phiên bản V2, hệ thống không còn chỉ lưu "1 ảnh chụp + 5 thông số nhiếp ảnh" như trước, mà nâng cấp thành
+          nền tảng <strong>quản trị DNA 2D &amp; 3D cho xưởng in</strong>: tách bạch hoàn toàn <em>gu thẩm mỹ</em> khỏi
+          <em>nội dung riêng của từng khách hàng</em> và <em>giới hạn kỹ thuật máy in</em>.
+        </p>
+
+        <h3>Nguyên tắc vàng: Tách rõ 3 lớp khi thiết kế</h3>
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-title"><span class="badge primary">Lớp 1</span> Style (Kho thẩm mỹ gốc)</div>
+            <p style="margin:0; color:var(--text-muted); font-size:14px;">
+              Lưu <strong>8 nhóm DNA đã phát hành</strong> (bố cục, kiểu chữ, kỹ thuật vẽ, bảng màu, họa tiết...).
+              <strong>Tuyệt đối không chứa</strong> tên quán, SĐT, tên món hay nhân vật cụ thể của khách cũ.
+              Khi phối cho khách mới, <strong>Style gốc trong kho không bao giờ bị sửa đổi</strong>.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="badge warning">Lớp 2</span> Brief (Yêu cầu đơn hiện tại)</div>
+            <p style="margin:0; color:var(--text-muted); font-size:14px;">
+              Nội dung riêng của khách hiện tại: đổi trái dâu → trái xoài, đổi nền hồng → nền be, bỏ nhân vật,
+              nhấn mạnh tên thương hiệu <strong>CHÚT</strong>, cập nhật số điện thoại...
+              Mỗi lần khách chỉnh sửa sẽ tăng <code>brief_version</code> mà vẫn giữ nguyên Style gốc.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="badge danger">Lớp 3</span> Print Profile (Kỹ thuật xưởng)</div>
+            <p style="margin:0; color:var(--text-muted); font-size:14px;">
+              Ràng buộc cứng bắt buộc tuân thủ: kích thước in (<code>40×70mm</code>), tràn lề (<code>2mm</code>),
+              giới hạn số màu mực (vd <strong>in lụa 1 màu đơn sắc</strong>), tự động cắt bỏ toàn bộ từ khóa máy ảnh/ống kính cho thiết kế 2D.
+            </p>
+          </div>
+        </div>
+
+        <div class="diagram-card">
+          <svg role="img" aria-label="Sơ đồ kiến trúc 4 tầng của module Visual Styles" viewBox="0 0 980 285" width="980" height="285">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" opacity="0.65"/>
+              </marker>
+            </defs>
+            <g fill="none" stroke="currentColor" stroke-opacity="0.22">
+              <rect x="12" y="18" width="210" height="245" rx="14" fill="var(--surface-alt)" stroke-opacity="0.4"/>
+              <rect x="255" y="18" width="235" height="245" rx="14" fill="var(--surface-alt)" stroke-opacity="0.4"/>
+              <rect x="523" y="18" width="215" height="245" rx="14" fill="var(--surface-alt)" stroke-opacity="0.4"/>
+              <rect x="771" y="18" width="197" height="245" rx="14" fill="var(--surface-alt)" stroke-opacity="0.4"/>
+            </g>
+            <!-- Column titles -->
+            <g font-family="Segoe UI, sans-serif" font-weight="700" font-size="13" fill="var(--primary)">
+              <text x="117" y="45" text-anchor="middle">1. GIAO DIỆN VUE STUDIO</text>
+              <text x="372" y="45" text-anchor="middle">2. LARAVEL VISUALSTYLE</text>
+              <text x="630" y="45" text-anchor="middle">3. PYTHON &amp; EMBEDDING</text>
+              <text x="870" y="45" text-anchor="middle">4. AI AGENT &amp; MEDIA</text>
+            </g>
+            <!-- Boxes Col 1 -->
+            <g font-family="Segoe UI, sans-serif" font-size="12" fill="var(--text)">
+              <rect x="28" y="64" width="178" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="117" y="83" text-anchor="middle" font-weight="700">Thư viện &amp; Editor 8 DNA</text>
+              <text x="117" y="99" text-anchor="middle" fill="var(--text-muted)" font-size="11">6 Preset · Đa ảnh · Crop · Diff</text>
+
+              <rect x="28" y="122" width="178" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="117" y="141" text-anchor="middle" font-weight="700">Playground Tìm &amp; Phối (0đ)</text>
+              <text x="117" y="157" text-anchor="middle" fill="var(--text-muted)" font-size="11">Text / Ảnh / Kết hợp + Feedback</text>
+
+              <rect x="28" y="180" width="178" height="66" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="117" y="201" text-anchor="middle" font-weight="700">Vận hành &amp; Tự chọn</text>
+              <text x="117" y="218" text-anchor="middle" fill="var(--text-muted)" font-size="11">KPI phản hồi · Công tắc Agent</text>
+              <text x="117" y="234" text-anchor="middle" fill="var(--text-muted)" font-size="11">Quét &amp; duyệt biến thể mới</text>
+            </g>
+            <!-- Boxes Col 2 -->
+            <g font-family="Segoe UI, sans-serif" font-size="12" fill="var(--text)">
+              <rect x="272" y="64" width="201" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="372" y="83" text-anchor="middle" font-weight="700">Reference &amp; Aggregation</text>
+              <text x="372" y="99" text-anchor="middle" fill="var(--text-muted)" font-size="11">Khóa trường · Diff · Publish/Rollback</text>
+
+              <rect x="272" y="122" width="201" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="372" y="141" text-anchor="middle" font-weight="700">Match Service (RRF 3 kênh)</text>
+              <text x="372" y="157" text-anchor="middle" fill="var(--text-muted)" font-size="11">Top 3 · Clarify · No-Match · Audit</text>
+
+              <rect x="272" y="180" width="201" height="66" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="372" y="201" text-anchor="middle" font-weight="700">Mix Resolver (Ưu tiên 4 cấp)</text>
+              <text x="372" y="218" text-anchor="middle" fill="var(--text-muted)" font-size="11">Khóa case_id · Guard 2D &amp; OCR</text>
+              <text x="372" y="234" text-anchor="middle" fill="var(--text-muted)" font-size="11">Xuất prompt_payload gọn sạch</text>
+            </g>
+            <!-- Boxes Col 3 -->
+            <g font-family="Segoe UI, sans-serif" font-size="12" fill="var(--text)">
+              <rect x="539" y="64" width="183" height="58" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="630" y="84" text-anchor="middle" font-weight="700">Python Visual Analyzer</text>
+              <text x="630" y="100" text-anchor="middle" fill="var(--text-muted)" font-size="11">EXIF · Crop · K-Means CIE Lab</text>
+              <text x="630" y="114" text-anchor="middle" fill="var(--text-muted)" font-size="11">SHA-256 · pHash · dHash</text>
+
+              <rect x="539" y="138" width="183" height="48" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="630" y="158" text-anchor="middle" font-weight="700">Vector Index 8 DNA</text>
+              <text x="630" y="174" text-anchor="middle" fill="var(--text-muted)" font-size="11">Float32 · Gột sạch tên/SĐT mẫu</text>
+
+              <rect x="539" y="200" width="183" height="46" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="630" y="220" text-anchor="middle" font-weight="700">Vision AI Analyzer V2</text>
+              <text x="630" y="236" text-anchor="middle" fill="var(--text-muted)" font-size="11">Giải mã 8 DNA + Exclusions</text>
+            </g>
+            <!-- Boxes Col 4 -->
+            <g font-family="Segoe UI, sans-serif" font-size="12" fill="var(--text)">
+              <rect x="786" y="64" width="167" height="58" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="870" y="84" text-anchor="middle" font-weight="700">Agent Art Director</text>
+              <text x="870" y="100" text-anchor="middle" fill="var(--text-muted)" font-size="11">visual_style.search</text>
+              <text x="870" y="114" text-anchor="middle" fill="var(--text-muted)" font-size="11">visual_style.resolve_mix</text>
+
+              <rect x="786" y="138" width="167" height="48" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="870" y="158" text-anchor="middle" font-weight="700">media.generate_image</text>
+              <text x="870" y="174" text-anchor="middle" fill="var(--text-muted)" font-size="11">Lưu thẳng vào Media Library</text>
+
+              <rect x="786" y="200" width="167" height="46" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+              <text x="870" y="220" text-anchor="middle" font-weight="700">Trả Agent Tư vấn</text>
+              <text x="870" y="236" text-anchor="middle" fill="var(--danger)" font-size="11" font-weight="700">Không tự gửi Zalo!</text>
+            </g>
+            <!-- Arrows -->
+            <g stroke="currentColor" stroke-width="1.8" stroke-opacity="0.55" fill="none" marker-end="url(#arr)">
+              <path d="M 222 140 L 253 140"/>
+              <path d="M 490 140 L 521 140"/>
+              <path d="M 738 140 L 769 140"/>
+            </g>
+          </svg>
+          <div class="diagram-caption">Hình 1: Luồng tương tác 4 tầng của Module Visual Styles V2 (giữ tương thích ngược 100% với dữ liệu V1).</div>
+        </div>
+
+        <div class="callout info">
+          <span class="callout-head">Bảo toàn dữ liệu cũ &amp; Quyền riêng tư ảnh khách</span>
+          <ul style="margin:6px 0 0; padding-left:18px;">
+            <li><strong>100% tương thích Style V1:</strong> Mọi Style cũ (5 DNA, 1 ảnh mẫu, Tab 6 <code>subject_rules</code>) vẫn mở, sửa và sinh ảnh bình thường; 3 nhóm DNA mới tự ở trạng thái <code>unset</code> cho đến khi bạn bổ sung.</li>
+            <li><strong>Tab 6 Quy tắc chủ thể (<code>subject_rules</code>)</strong> là khối độc lập quy định quyền giữ/thay/cắt/đổi màu Logo, Sản phẩm, Mascot — <strong>không tính là DNA thứ 9</strong>.</li>
+            <li><strong>Quyền riêng tư ảnh khách:</strong> Mọi ảnh gắn nguồn <code>customer</code> tự động khóa ở chế độ <code>usage_scope = case_only</code> và <code>allow_image_gen_ref = false</code> — không bao giờ bị đưa vào kho chung hay tái sử dụng cho khách khác.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section id="sec-ui-map" class="doc-section" data-keywords="giao dien man hinh menu trang thai tab list edit create kpi">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 2</span>
+          <h2>Bản đồ giao diện &amp; Ý nghĩa các Trạng thái</h2>
+        </div>
+
+        <p>Truy cập module tại đường dẫn quản trị: <code>/admin/visual-style/list</code> (tạo mới: <code>/admin/visual-style/create</code>, chỉnh sửa: <code>/admin/visual-style/edit/:id</code>).</p>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">A. 3 Tab chính tại trang Danh sách (<code>/list</code>)</div>
+            <ol style="margin:6px 0 0; padding-left:18px;">
+              <li><strong>Thư viện Visual Styles:</strong> Xem 4 thẻ KPI (<em>Tổng hồ sơ DNA</em>, <em>Đang hoạt động</em>, <em>Chờ duyệt &amp; Nháp</em>, <em>Đã lưu trữ</em>), thanh lọc server-side (trạng thái, tìm kiếm, tỷ lệ khung hình, tông ánh sáng, sắp xếp) và lưới thẻ <code>VisualDnaCard</code> (Xem chi tiết / Phòng thử DNA, Sửa, Nhân bản, Lưu trữ, Xóa).</li>
+              <li><strong>Playground Tìm &amp; Phối Style (0đ):</strong> Khu vực thử nghiệm nhập brief tiếng Việt + ảnh khách gửi + Print Profile để xem ngay <strong>Top 3 Style đề xuất</strong> và bản phối DNA 3 lớp mà không tốn tiền sinh ảnh.</li>
+              <li><strong>Vận hành &amp; Tự chọn:</strong> Theo dõi KPI tỷ lệ từ chối Style từ phản hồi nhân viên, bật/tắt <strong>Công tắc Tự chọn theo từng Agent</strong> và quét/duyệt phiếu <strong>Đề xuất tách Biến thể Style mới</strong>.</li>
+            </ol>
+          </div>
+
+          <div class="card">
+            <div class="card-title">B. 4 Tab tại trang Chỉnh sửa (<code>/edit/:id</code>)</div>
+            <ol style="margin:6px 0 0; padding-left:18px;">
+              <li><strong>Hồ sơ &amp; 8 DNA:</strong> Sửa tên, slug, mô tả, danh mục/tag, chọn <strong>Preset loại thiết kế</strong>, chỉnh từng trường trong 8 nhóm DNA, bấm biểu tượng <strong>Khóa trường (🔒)</strong>, chỉnh Tab 6 <code>subject_rules</code>, Negative Prompt và xem trước chuỗi Prompt biên dịch trực tiếp.</li>
+              <li><strong>Ảnh tham chiếu &amp; Crop:</strong> Gắn nhiều ảnh mẫu với vai trò học khác nhau, chọn vùng <strong>Crop</strong> đúng khu vực tem nhãn (bỏ bàn/ly thừa), kiểm tra ảnh trùng lặp và chạy phân tích 8 DNA V2.</li>
+              <li><strong>Tổng hợp Diff &amp; Duyệt:</strong> Gộp kết quả phân tích từ nhiều ảnh thành <strong>bản nháp DNA</strong>, đối chiếu bảng Diff từng trường (cũ vs mới, trạng thái khóa, ảnh chứng minh), nhập ghi chú và bấm <strong>Phát hành phiên bản mới</strong>.</li>
+              <li><strong>Lịch sử &amp; Rollback:</strong> Xem mọi bản chụp bất biến (<code>v1, v2, v3...</code>) và bấm <strong>Khôi phục</strong> 1 chạm về bất kỳ phiên bản cũ nào.</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <caption>Vòng đời 6 trạng thái của một hồ sơ Visual Style</caption>
+            <thead>
+              <tr>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Mã hệ thống</th>
+                <th scope="col">Ý nghĩa thực tế</th>
+                <th scope="col">Có thể dùng để tìm / sinh ảnh?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge warning">Nháp</span></td>
+                <td><code>draft</code></td>
+                <td>Hồ sơ mới tạo, nhân bản, hoặc vừa duyệt từ phiếu đề xuất biến thể — chưa hoàn thiện DNA.</td>
+                <td>Chưa (cần giải mã hoặc điền DNA)</td>
+              </tr>
+              <tr>
+                <td><span class="badge info">Đang giải mã</span></td>
+                <td><code>analyzing</code></td>
+                <td>Worker Queue <code>ai-agent</code> đang chạy Vision AI giải mã DNA (hiển thị tiến trình trên TaskCenter).</td>
+                <td>Chờ hoàn tất</td>
+              </tr>
+              <tr>
+                <td><span class="badge info">Đã giải mã</span></td>
+                <td><code>analyzed</code></td>
+                <td>AI đã phân tích xong DNA, đang chờ nhân viên rà soát lại trước khi bật hoạt động chính thức.</td>
+                <td>Chạy được trong Phòng thử DNA</td>
+              </tr>
+              <tr>
+                <td><span class="badge success">Hoạt động</span></td>
+                <td><code>active</code></td>
+                <td>Đã duyệt chính thức (và phát hành phiên bản V2). Đã được lập chỉ mục Vector để Agent tìm kiếm.</td>
+                <td><strong>Có — dùng chính thức toàn hệ thống</strong></td>
+              </tr>
+              <tr>
+                <td><span class="badge">Lưu trữ</span></td>
+                <td><code>archived</code></td>
+                <td>Tạm ẩn khỏi kho đang dùng (không mất dữ liệu, có thể khôi phục 1 chạm).</td>
+                <td>Không</td>
+              </tr>
+              <tr>
+                <td><span class="badge danger">Thất bại</span></td>
+                <td><code>failed</code></td>
+                <td>Lần giải mã DNA gần nhất gặp lỗi (hiển thị chi tiết <code>last_error</code> để bấm chạy lại).</td>
+                <td>Không (cần phân tích lại)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section id="sec-dna8" class="doc-section" data-keywords="8 dna 6 preset typography illustration decoration composition camera lighting environment color_mood subject_rules">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 3</span>
+          <h2>Giải phẫu 8 Nhóm DNA &amp; 6 Preset Loại Thiết Kế</h2>
+        </div>
+
+        <p>
+          Mỗi hồ sơ Visual Style V2 gồm <strong>8 nhóm DNA</strong> (5 nhóm gốc được bổ sung trường thiết kế 2D + 3 nhóm mới chuyên in ấn).
+          Khi bạn chọn một trong <strong>6 Preset Loại Thiết Kế</strong>, giao diện chỉ thay đổi <em>thứ tự ưu tiên mở tab</em> và <em>ẩn các trường ống kính không liên quan</em> — <strong>tuyệt đối không xóa dữ liệu bạn đã nhập</strong>.
+        </p>
+
+        <div class="card">
+          <div class="card-title">Bộ khám phá tương tác: Bấm chọn 1 trong 6 Preset để xem hành vi 8 nhóm DNA</div>
+          <div class="pill-tabs" role="tablist" aria-label="Chọn Preset loại thiết kế">
+            <button type="button" class="pill-tab" role="tab" aria-selected="true" data-preset="print_label">Tem nhãn 2D</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-preset="logo">Logo / Biểu tượng</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-preset="cup_screen_print">In lụa ly</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-preset="illustration">Minh họa / Tạo hình</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-preset="packaging_menu">Bao bì / Menu</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-preset="product_photo">Ảnh sản phẩm / Mockup</button>
+          </div>
+          <div id="presetSummary" class="callout info" style="margin-top:0;" aria-live="polite"></div>
+          <div id="dnaExplorerGrid" class="dna-grid"></div>
+        </div>
+
+        <h3>Tab 6 độc lập: Quy tắc chủ thể (<code>subject_rules</code>) &amp; Danh sách loại trừ (<code>content_exclusions</code>)</h3>
+        <div class="grid-2">
+          <div class="card-flat">
+            <div class="card-title">4 Vai trò trong <code>subject_rules.roles</code></div>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0 0 10px;">
+              Quy định rõ thành phần nào được phép thay thế, cắt cúp hoặc đổi màu khi sinh ảnh (độc lập với 8 DNA):
+            </p>
+            <ul style="margin:0; padding-left:18px; font-size:14px;">
+              <li><strong>Logo thương hiệu (<code>logo</code>):</strong> Không thay thế · Không cắt · Không đổi màu · Giữ nguyên tỷ lệ.</li>
+              <li><strong>Sản phẩm chính (<code>product</code>):</strong> Cho phép thay thế (vd dâu → xoài) · Cho cắt · Không tự đổi màu thật.</li>
+              <li><strong>Nhân vật / Mascot (<code>mascot</code>):</strong> Cho phép thay thế / bỏ hẳn · Không cắt mất đầu · Cho đổi màu.</li>
+              <li><strong>Hình minh họa chính (<code>hero_artwork</code>):</strong> Linh hoạt thay thế, cắt cúp và đổi màu theo brief khách.</li>
+            </ul>
+          </div>
+          <div class="card-flat">
+            <div class="card-title">Cơ chế gột sạch <code>content_exclusions</code></div>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0 0 10px;">
+              Khi Vision AI V2 phân tích ảnh mẫu của khách cũ, nó tự động tách các chi tiết đặc thù vào <code>content_exclusions</code> gồm:
+            </p>
+            <div class="dna-fields" style="margin-bottom:10px;">
+              <span class="badge danger">brand_names</span>
+              <span class="badge danger">product_names</span>
+              <span class="badge danger">contact_info (SĐT/Email/URL)</span>
+              <span class="badge danger">characters_or_mascots</span>
+              <span class="badge danger">sample_text</span>
+            </div>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">
+              Hệ thống tự loại bỏ 100% các chuỗi này khỏi <strong>Vector Index tìm kiếm</strong> và đẩy vào <code>do_not_copy_from_samples</code> khi phối Prompt — bảo đảm mẫu tem trà sữa cũ không bao giờ rò rỉ SĐT hay tên quán sang đơn hàng mới!
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section id="sec-create-refs" class="doc-section" data-keywords="tao moi upload da anh tham chieu crop vai tro overall typography_only color_only negative_example trung lap revoke thu hoi">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 4</span>
+          <h2>Quy trình 1: Tạo Style, Quản lý Đa ảnh tham chiếu &amp; Chọn vùng Crop</h2>
+        </div>
+
+        <p>Có 2 cách tạo &amp; nuôi dưỡng một hồ sơ Visual Style chuẩn xưởng in: <strong>Tạo nhanh 1 ảnh (V1/V2)</strong> cho trường hợp đơn giản, và <strong>Nuôi Style chuẩn đa ảnh + Crop (V2 — Khuyên dùng)</strong> để AI học đúng quy luật chung.</p>
+
+        <ol class="steps">
+          <li class="step-item">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h4>Tạo khung hồ sơ tại <code>/admin/visual-style/create</code></h4>
+              <p>Nhập <strong>Tên hồ sơ</strong> (vd: <em>Tem trái cây màu nước dịu nhẹ</em> — Slug tự gợi ý &amp; kiểm tra trùng tự động), chọn <strong>Preset loại thiết kế</strong> (vd: <code>Tem nhãn 2D</code>), gắn Danh mục/Tag và chọn 1 ảnh bìa đại diện từ Thư viện Media.</p>
+              <p>Bạn có thể bấm <strong>Giải mã DNA bằng Vision AI</strong> ngay ở màn tạo mới (chạy nền trên Queue <code>ai-agent</code>, tự điền 8 nhóm DNA + gợi ý phân loại) rồi bấm <strong>Lưu hồ sơ</strong>.</p>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h4>Mở trang Chỉnh sửa → Tab <em>"Ảnh tham chiếu &amp; Crop"</em> để gắn nhiều ảnh mẫu</h4>
+              <p>Bấm chọn ảnh từ Media Picker, thiết lập 4 thuộc tính quan trọng trước khi gắn:</p>
+              <ul>
+                <li><strong>Nguồn ảnh (<code>source_type</code>):</strong> <code>Nhân viên tải lên (upload)</code>, <code>Nguồn Pinterest (pinterest)</code>, hoặc <code>Ảnh khách gửi (customer)</code> <em>(tự khóa <code>case_only</code>, không chia sẻ ra ngoài)</em>.</li>
+                <li><strong>Vai trò học (<code>role</code>):</strong> Chọn chính xác AI chỉ được học phần nào từ ảnh này (xem bảng 6 vai trò bên dưới).</li>
+                <li><strong>Mã họ ảnh (<code>duplicate_family_key</code>):</strong> Nếu bạn tải 3 góc chụp khác nhau của cùng 1 sản phẩm, điền cùng 1 mã họ (vd <code>chut-dau-set1</code>) để thuật toán <strong>không đếm lặp gấp 3 trọng số</strong>.</li>
+                <li><strong>Phân tích ngay (<code>run_analysis</code>):</strong> Bật để Python đo bảng màu CIE Lab + hash trùng và đẩy Job Vision AI giải mã 8 DNA ngay lập tức.</li>
+              </ul>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h4>Chọn vùng <em>Crop</em> đúng khu vực thiết kế (rất quan trọng với ảnh chụp ly / mockup!)</h4>
+              <p>Bấm nút <strong>Crop</strong> trên ảnh tham chiếu và kéo chọn đúng vùng tem nhãn/logo (bỏ mặt bàn, bàn tay, nền cửa hàng). Khi lưu Crop:</p>
+              <ul>
+                <li>Hệ thống tự tăng số <code>revision</code> của ảnh và đánh dấu bản phân tích cũ là <code>is_stale = true</code> (chống ghi đè ngược từ job cũ chạy chậm).</li>
+                <li>Python Engine cắt đúng tọa độ <code>{x, y, width, height}</code> chuẩn hóa (0..1) rồi mới chạy K-Means đo màu CIE Lab — nhờ vậy bảng màu đo ra <strong>không bị dính màu bàn gỗ hay ánh đèn quán</strong>!</li>
+              </ul>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h4>Kiểm tra trùng lặp &amp; Thu hồi quyền ảnh (khi cần)</h4>
+              <p>Bấm <strong>Kiểm tra trùng</strong> để Python so sánh <code>SHA-256</code> (trùng y hệt) và <code>pHash / dHash</code> (gần trùng). Nếu khách yêu cầu gỡ ảnh bản quyền, dùng API/thao tác <strong>Thu hồi (<code>revoke</code>)</strong> — hệ thống lập tức xóa vector liên quan và chặn ảnh đó khỏi mọi lượt tìm kiếm/sinh ảnh sau này.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="table-wrap">
+          <table>
+            <caption>6 Vai trò của Ảnh tham chiếu (<code>VisualReferenceRole</code>) — AI học đúng thứ bạn muốn</caption>
+            <thead>
+              <tr>
+                <th scope="col">Vai trò</th>
+                <th scope="col">Mã</th>
+                <th scope="col">Nhóm DNA ảnh này đóng góp khi Tổng hợp</th>
+                <th scope="col">Khi nào nên chọn?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge primary">Học tổng thể</span></td>
+                <td><code>overall</code></td>
+                <td>Đóng góp cho cả 8 nhóm DNA.</td>
+                <td>Ảnh chuẩn đại diện trọn vẹn cho phong cách.</td>
+              </tr>
+              <tr>
+                <td><span class="badge info">Chỉ học kiểu chữ</span></td>
+                <td><code>typography_only</code></td>
+                <td>Chỉ đóng góp vào <code>typography</code>.</td>
+                <td>Thích kiểu font viết tay/cọ của ảnh này nhưng không thích màu hay bố cục của nó.</td>
+              </tr>
+              <tr>
+                <td><span class="badge">Chỉ học bố cục</span></td>
+                <td><code>layout_only</code></td>
+                <td>Chỉ đóng góp vào <code>composition</code> &amp; <code>environment</code>.</td>
+                <td>Chỉ muốn lấy cấu trúc sắp xếp nhãn (vd nhãn tròn / chia 2 tông).</td>
+              </tr>
+              <tr>
+                <td><span class="badge warning">Chỉ học bảng màu</span></td>
+                <td><code>color_only</code></td>
+                <td>Chỉ đóng góp vào <code>color_mood</code> (gồm bảng màu Lab đo từ Python).</td>
+                <td>Ảnh có phối màu xuất sắc muốn trộn vào Style.</td>
+              </tr>
+              <tr>
+                <td><span class="badge success">Chỉ học minh họa</span></td>
+                <td><code>illustration_only</code></td>
+                <td>Chỉ đóng góp vào <code>illustration</code> &amp; <code>decoration</code>.</td>
+                <td>Chỉ muốn học nét vẽ màu nước / line-art và kiểu họa tiết phụ.</td>
+              </tr>
+              <tr>
+                <td><span class="badge danger">Phản ví dụ</span></td>
+                <td><code>negative_example</code></td>
+                <td><strong>Loại khỏi tổng hợp dương</strong>, làm mẫu đối chiếu "không học".</td>
+                <td>Gắn ảnh lỗi/xấu để đội ngũ biết phong cách nào cần tránh.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section id="sec-diff-publish" class="doc-section" data-keywords="khoa truong field_locks tong hop nhap diff phat hanh publish rollback lich su phien ban">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 5</span>
+          <h2>Quy trình 2: Khóa trường, Tổng hợp Diff, Phát hành &amp; Rollback</h2>
+        </div>
+
+        <p>
+          Để tránh việc thêm 1 ảnh mới làm "hỏng" cả bộ Style đang chạy ngon cho khách, V2 tách hoàn toàn <strong>Bản nháp (<code>draft_dna_json</code>)</strong> khỏi <strong>Phiên bản đang phát hành (<code>active_version_number</code>)</strong>.
+        </p>
+
+        <div class="diagram-card">
+          <svg role="img" aria-label="Sơ đồ luồng Khóa trường, Tổng hợp Diff, Phát hành và Rollback" viewBox="0 0 940 150" width="940" height="150">
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)"/>
+              </marker>
+            </defs>
+            <g font-family="Segoe UI, sans-serif" font-size="12.5" fill="var(--text)">
+              <rect x="10" y="26" width="160" height="72" rx="11" fill="var(--surface-alt)" stroke="var(--border)"/>
+              <text x="90" y="54" text-anchor="middle" font-weight="700">1. Khóa trường 🔒</text>
+              <text x="90" y="74" text-anchor="middle" fill="var(--text-muted)" font-size="11">field_locks_json</text>
+
+              <rect x="202" y="26" width="175" height="72" rx="11" fill="var(--surface-alt)" stroke="var(--border)"/>
+              <text x="290" y="54" text-anchor="middle" font-weight="700">2. Tổng hợp Nháp</text>
+              <text x="290" y="74" text-anchor="middle" fill="var(--text-muted)" font-size="11">Gộp họ ảnh · Bỏ phản ví dụ</text>
+
+              <rect x="409" y="26" width="165" height="72" rx="11" fill="var(--primary-soft)" stroke="var(--primary)"/>
+              <text x="491" y="54" text-anchor="middle" font-weight="700" fill="var(--primary)">3. Xem bảng Diff</text>
+              <text x="491" y="74" text-anchor="middle" fill="var(--text-muted)" font-size="11">Cũ vs Mới · Bằng chứng #</text>
+
+              <rect x="606" y="26" width="155" height="72" rx="11" fill="var(--success-soft)" stroke="var(--success)"/>
+              <text x="683" y="54" text-anchor="middle" font-weight="700" fill="var(--success)">4. Phát hành v(N+1)</text>
+              <text x="683" y="74" text-anchor="middle" fill="var(--text-muted)" font-size="11">Snapshot + Sync Vector</text>
+
+              <rect x="793" y="26" width="136" height="72" rx="11" fill="var(--warning-soft)" stroke="var(--warning)"/>
+              <text x="861" y="54" text-anchor="middle" font-weight="700" fill="var(--warning)">5. Rollback 1 chạm</text>
+              <text x="861" y="74" text-anchor="middle" fill="var(--text-muted)" font-size="11">Giữ nguyên nháp dở</text>
+            </g>
+            <g stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#arr2)">
+              <path d="M 170 62 L 200 62"/>
+              <path d="M 377 62 L 407 62"/>
+              <path d="M 574 62 L 604 62"/>
+              <path d="M 761 62 L 791 62"/>
+            </g>
+            <path d="M 861 98 C 861 136, 683 136, 683 102" stroke="var(--warning)" stroke-width="1.8" stroke-dasharray="5 4" fill="none" marker-end="url(#arr2)"/>
+            <text x="772" y="138" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="var(--warning)" font-weight="600">Ghi audit version mới, không mất lịch sử</text>
+          </svg>
+          <div class="diagram-caption">Hình 2: Chu trình duyệt thay đổi an toàn — bản đang chạy không bao giờ bị ghi đè đột ngột.</div>
+        </div>
+
+        <ol class="steps">
+          <li class="step-item">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h4>Khóa nhóm/trường đã chốt tay (🔒)</h4>
+              <p>Trong Tab <strong>Hồ sơ &amp; 8 DNA</strong>, bấm biểu tượng <strong>Khóa</strong> trên những nhóm bạn đã chỉnh ưng ý (vd: đã chốt cứng bảng màu thương hiệu trong <code>color_mood</code>). Khi chạy tổng hợp lại từ ảnh mới, hệ thống đánh dấu <code>Đã khóa (giữ nguyên)</code> và tuyệt đối không ghi đè.</p>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h4>Tổng hợp bản nháp &amp; Đọc bảng Diff</h4>
+              <p>Chuyển sang Tab <strong>Tổng hợp Diff &amp; Duyệt</strong> → bấm <strong>"Tổng hợp bản nháp &amp; Xem Diff"</strong>. Bạn sẽ thấy các chỉ số kiểm chứng:</p>
+              <ul>
+                <li><strong>Số họ ảnh độc lập:</strong> Nếu chỉ có 1 nguồn ảnh duy nhất, hệ thống hiện cảnh báo vàng <em>"1 nguồn — chưa suy diễn quy luật chung"</em> để nhắc bạn bổ sung thêm ảnh trước khi xem như chuẩn chung.</li>
+                <li><strong>Bảng Diff 5 cột:</strong> <em>Trường DNA</em> · <em>Giá trị hiện tại</em> · <em>Đề xuất mới</em> · <em>Trạng thái</em> (Thay đổi / Giữ nguyên / Đã khóa) · <em>Bằng chứng</em> (liệt kê rõ Ảnh <code>#...</code> trên bao nhiêu họ ảnh).</li>
+              </ul>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h4>Phát hành phiên bản mới (<code>Publish</code>)</h4>
+              <p>Nếu bảng Diff đạt yêu cầu (hoặc sau khi bạn quay lại Tab 1 sửa tay thêm trên nháp), nhập <strong>Ghi chú phát hành</strong> (vd: <em>"Bổ sung kiểu chữ viết tay từ ảnh #2, giữ nguyên bảng màu đã khóa"</em>) và bấm <strong>"Phát hành phiên bản mới"</strong>.</p>
+              <p>Hệ thống lập tức tạo bản chụp bất biến trong <code>visual_style_versions</code>, cập nhật <code>active_version_number</code> và <strong>tự động đồng bộ lại chỉ mục Vector 8 DNA</strong>.</p>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h4>Hoàn tác 1 chạm (<code>Rollback</code>) khi cần</h4>
+              <p>Trong Tab <strong>Lịch sử &amp; Rollback</strong>, bấm <strong>Khôi phục</strong> ở bất kỳ phiên bản cũ nào. Bản chạy chính thức lập tức quay về đúng cấu hình phiên bản đó (ghi thêm 1 bản ghi audit mới và đồng bộ lại Vector), trong khi <strong>bản nháp đang so dở (nếu có) vẫn được giữ nguyên</strong> để bạn sửa tiếp.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section id="sec-playground" class="doc-section" data-keywords="playground 0d tim kiem 3 kieu text image hybrid rrf phoi tron 3 lop chut phong thu dna lab">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 6</span>
+          <h2>Quy trình 3: Playground Tìm &amp; Phối Style (0đ) &amp; Phòng thử DNA</h2>
+        </div>
+
+        <p>Hệ thống cung cấp <strong>2 môi trường thử nghiệm bổ trợ nhau</strong> — bạn nên nắm rõ khi nào dùng công cụ nào để tiết kiệm tối đa chi phí AI:</p>
+
+        <div class="table-wrap">
+          <table>
+            <caption>So sánh Playground Tìm &amp; Phối Style (0đ) và Phòng thử DNA (DNA Lab)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Tiêu chí</th>
+                <th scope="col">Playground Tìm &amp; Phối Style (Tab 2 ngoài Danh sách)</th>
+                <th scope="col">Phòng thử DNA (bên trong Dialog Chi tiết Style)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Chi phí tạo ảnh AI</strong></td>
+                <td><span class="badge success">0 đồng</span> (chỉ chạy thuật toán tìm &amp; phối Prompt)</td>
+                <td>Có gọi model sinh ảnh (<code>media.generate_image</code>)</td>
+              </tr>
+              <tr>
+                <td><strong>Mục đích chính</strong></td>
+                <td>Kiểm chứng hệ thống có <strong>tìm đúng Top 3 Style</strong> từ brief/ảnh khách không và xem trước bản phối 3 lớp + cảnh báo OCR/xung đột.</td>
+                <td>Kiểm chứng trực quan xem bộ DNA của 1 Style cụ thể khi vẽ ra ảnh thật có đẹp &amp; đồng nhất không.</td>
+              </tr>
+              <tr>
+                <td><strong>Tốc độ phản hồi</strong></td>
+                <td>Tức thì (~25–100 ms)</td>
+                <td>Chạy nền qua Queue + TaskCenter (10–30 giây/ảnh)</td>
+              </tr>
+              <tr>
+                <td><strong>Điều kiện chạy</strong></td>
+                <td>Dùng ngay với mọi brief tiếng Việt / ảnh tham khảo <code>case_only</code>.</td>
+                <td>Hồ sơ Style phải ở trạng thái <code>Đã giải mã</code> hoặc <code>Hoạt động</code> và đang bật.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Cách dùng Playground Tìm &amp; Phối Style (0đ)</h3>
+        <div class="grid-2">
+          <div class="card-flat">
+            <div class="card-title">3 Kiểu tìm kiếm thông minh (RRF 3 kênh)</div>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:14px;">
+              <li><strong>Tìm theo chữ (<code>text</code>):</strong> Chỉ nhập brief tiếng Việt (vd: <em>"tem nhãn trái cây màu nước dịu nhẹ, chữ viết tay, khổ 4×7cm"</em>).</li>
+              <li><strong>Tìm theo ảnh (<code>image</code>):</strong> Chỉ chọn ảnh khách gửi (tự cách ly <code>case_only</code>, Python đo CIE Lab + Vision AI đọc 8 DNA).</li>
+              <li><strong>Tìm kết hợp (<code>hybrid</code> — Mạnh nhất):</strong> Nhập cả ảnh khách gửi LẪN lời dặn đổi yêu cầu. Nếu khách nói <em>"đổi nền hồng sang nền be"</em>, hệ thống <strong>tự vô hiệu hóa kênh màu Lab của ảnh gốc</strong> để không xếp sai Style!</li>
+            </ul>
+            <p style="font-size:13px; color:var(--text-muted); margin:10px 0 0;">
+              <strong>Trọng số xếp hạng RRF (<code>k=10</code>):</strong> Kênh <code>description</code> (vector + từ khóa sạch) trọng số <strong>4</strong> · <code>dna_traits</code> trọng số <strong>2</strong> · <code>color_lab</code> (ΔE CIE Lab) trọng số <strong>1</strong>. Tự khử lặp họ ảnh <code>duplicate_family_key</code>.
+            </p>
+          </div>
+          <div class="card-flat">
+            <div class="card-title">3 Kết quả trả về an toàn của bộ tìm kiếm</div>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:14px;">
+              <li><span class="badge success">matched</span> Trả tối đa <strong>Top 3 Style</strong> kèm lý do khớp (<code>reasons</code>) và điểm cần điều chỉnh (<code>adjustments_needed</code>).</li>
+              <li><span class="badge warning">needs_clarification</span> Brief có mâu thuẫn (vd: vừa đòi <em>in 1 màu đơn sắc</em> vừa đòi <em>chuyển sắc cầu vồng rực rỡ</em>) → trả sẵn câu hỏi xác nhận (<code>clarification_questions</code>), <strong>không đoán mò</strong>.</li>
+              <li><span class="badge danger">no_match</span> Kho chưa có Style nào đạt ngưỡng → báo rõ để nhân viên chọn thủ công hoặc tạo Style mới.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3>Mô phỏng tương tác: Ca xuyên suốt <em>CHÚT</em> (Phối trộn DNA 3 lớp &amp; Khóa <code>case_id</code>)</h3>
+        <div class="mix-box">
+          <p style="margin:0 0 10px; font-size:14px; color:var(--text-muted);">
+            Bấm chuyển giữa <strong>Bước 1 (Brief gốc của khách)</strong> và <strong>Bước 2 (Khách nhắn sửa SĐT)</strong> — giống hệt nút <strong>"Nạp ca mẫu CHÚT"</strong> trên Playground thật:
+          </p>
+          <div class="pill-tabs" role="tablist" aria-label="Mô phỏng luồng phối trộn CHÚT">
+            <button type="button" class="pill-tab" role="tab" aria-selected="true" data-mix="v1">Bước 1 · Brief v1 (Đổi dâu → xoài, nền be, bỏ nhân vật)</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-mix="v2">Bước 2 · Brief v2 ("Giữ nguyên, chỉ sửa SĐT")</button>
+            <button type="button" class="pill-tab" role="tab" aria-selected="false" data-mix="silk">Bước 3 · Print Profile "In lụa 1 màu đơn sắc"</button>
+          </div>
+          <div id="mixPromptBox" style="padding:12px 14px; border-radius:10px; background:var(--surface-alt); border:1px solid var(--border); font-size:13.5px;"></div>
+          <div id="mixResultCols" class="mix-cols" aria-live="polite"></div>
+        </div>
+
+        <div class="callout warning">
+          <span class="callout-head">Thứ tự ưu tiên 4 cấp khi Phối trộn (<code>VisualStyleMixResolverService</code>)</span>
+          <ol style="margin:6px 0 0; padding-left:18px; font-size:14px;">
+            <li><strong>Cấp 1 (Cao nhất — Cứng):</strong> Quyền riêng tư ảnh (<code>revoked</code> / <code>allow_image_gen_ref</code>), <strong>Print Profile</strong> (số màu mực, khổ mm, tự cắt camera cho 2D) &amp; nội dung khóa.</li>
+            <li><strong>Cấp 2:</strong> Yêu cầu mới nhất của khách trong <code>briefText</code> &amp; <code>overrides</code>.</li>
+            <li><strong>Cấp 3:</strong> Nguồn ảnh chỉ định cho từng nhóm DNA (<code>dna_sources</code>: lấy chữ từ ảnh A, màu từ ảnh B...).</li>
+            <li><strong>Cấp 4:</strong> Bộ 8 DNA từ phiên bản Style đã phát hành (<code>VisualStyleVersion</code>).</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section id="sec-governance" class="doc-section" data-keywords="phan hoi feedback wrong_style cong tac tu chon auto_select agent policy de xuat bien the variant proposal">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 7</span>
+          <h2>Quy trình 4: Phản hồi Nhân viên, Công tắc Tự chọn &amp; Đề xuất Biến thể</h2>
+        </div>
+
+        <p>Tab <strong>"Vận hành &amp; Tự chọn"</strong> giúp kho Style của xưởng ngày càng thông minh theo thực tế đơn hàng mà <strong>không bao giờ tự phá hỏng Style gốc</strong>.</p>
+
+        <h3>1. Vòng phản hồi 5 lý do (Tách bạch lỗi Style vs lỗi nội dung)</h3>
+        <p>Ngay sau mỗi lượt tìm kiếm trên Playground (hoặc từ lịch sử <code>visual_matches</code>), nhân viên có thể ghi nhận kết quả bằng 1 trong 5 lý do chuẩn:</p>
+        <div class="table-wrap">
+          <table>
+            <caption>Phân loại 5 lý do phản hồi trong <code>visual_matches</code></caption>
+            <thead>
+              <tr>
+                <th scope="col">Lý do</th>
+                <th scope="col">Mã</th>
+                <th scope="col">Tính vào "Tỷ lệ sai phong cách"?</th>
+                <th scope="col">Ảnh hưởng tới kho Style</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge danger">Sai phong cách</span></td>
+                <td><code>wrong_style</code></td>
+                <td><strong>CÓ</strong> — cộng vào <code>style_rejection_rate</code> &amp; <code>top_rejected_styles</code></td>
+                <td>Gom dữ liệu để đề xuất tách Biến thể mới (khi đủ ≥ 3 ca độc lập).</td>
+              </tr>
+              <tr>
+                <td><span class="badge">Sai nội dung / món</span></td>
+                <td><code>wrong_content</code></td>
+                <td>Không</td>
+                <td>Không làm lệch điểm Style.</td>
+              </tr>
+              <tr>
+                <td><span class="badge">Lỗi chữ / SĐT / dấu TV</span></td>
+                <td><code>text_error</code></td>
+                <td>Không</td>
+                <td>Không làm lệch điểm Style (sửa SĐT không phải lỗi phong cách).</td>
+              </tr>
+              <tr>
+                <td><span class="badge">Lỗi bố cục / tỷ lệ</span></td>
+                <td><code>layout_error</code></td>
+                <td>Không</td>
+                <td>Không làm lệch điểm Style.</td>
+              </tr>
+              <tr>
+                <td><span class="badge">Khách đổi ý</span></td>
+                <td><code>customer_changed_mind</code></td>
+                <td>Không</td>
+                <td>Không làm lệch điểm Style.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title"><span class="badge warning">2</span> Công tắc Tự chọn Style theo từng Agent</div>
+            <p style="font-size:14px; color:var(--text-muted); margin-top:4px;">
+              Quản lý độc lập theo <code>agent_code</code> (vd <code>visual_style.art_director</code>). <strong>Mặc định luôn TẮT</strong> (nhân viên duyệt tay).
+            </p>
+            <p style="font-size:14px; margin:8px 0 4px;">Khi bật <strong>Đang BẬT tự chọn</strong>, Agent chỉ được tự chốt Top 1 nếu đồng thời đạt đủ <strong>3 chốt chặn an toàn</strong>:</p>
+            <ul style="margin:0; padding-left:18px; font-size:13.5px;">
+              <li>Điểm Top 1 ≥ <code>min_top1_score</code> (mặc định <strong>0.75</strong>).</li>
+              <li>Khoảng cách điểm (Top 1 − Top 2) ≥ <code>min_score_gap</code> (mặc định <strong>0.15</strong> — chặn các ca sát điểm khó phân biệt).</li>
+              <li><code>require_zero_conflicts = true</code> (0 xung đột họa tiết, không rơi vào <code>no_match</code> hay <code>needs_clarification</code>).</li>
+            </ul>
+            <p style="font-size:13px; color:var(--text-muted); margin:10px 0 0;">
+              Nếu thiếu bất kỳ điều kiện nào, hệ thống tự trả <code>requires_human_review = true</code> để chuyển nhân viên xác nhận.
+            </p>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span class="badge primary">3</span> Quét &amp; Duyệt Đề xuất Biến thể mới</div>
+            <p style="font-size:14px; color:var(--text-muted); margin-top:4px;">
+              Khi một Style gốc liên tục bị khách/nhân viên báo <code>wrong_style</code> vì một nhánh nhu cầu mới (vd: cùng kiểu tem trái cây nhưng khách hay đòi phiên bản tối giản hơn):
+            </p>
+            <ol style="margin:6px 0 0; padding-left:18px; font-size:13.5px;">
+              <li>Bấm nút <strong>Quét đề xuất (<code>POST /variant-proposals/scan</code>)</strong> — hệ thống chỉ tạo phiếu đề xuất khi có <strong>≥ 3 <code>case_id</code> độc lập</strong> báo <code>wrong_style</code>.</li>
+              <li>Quản trị viên xem danh sách phiếu đang chờ (<code>pending</code>) và chọn <strong>Duyệt</strong> hoặc <strong>Từ chối</strong>.</li>
+              <li>Khi bấm <strong>Duyệt</strong>: hệ thống tạo một <strong>Style mới ở trạng thái <code>draft</code> &amp; <code>is_enabled = false</code></strong> (tự mở sang trang chỉnh sửa để bạn hoàn thiện). <strong>Không bao giờ tự phát hành và không sửa Style gốc!</strong></li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION INGREDIENTS & PINTEREST -->
+      <section id="sec-ingredients-pinterest" class="doc-section" data-keywords="kho chat lieu 5 ngan pinterest oauth secret board serper google lens mau khach chot ctrl v crop keo chuot dna_sources">
+        <div class="section-header">
+          <span class="section-tag">MỚI · KHO CHẤT LIỆU &amp; PINTEREST</span>
+          <h2>Kho Chất liệu Thiết kế 5 Ngăn, Mẫu Khách Đã Chốt &amp; Tích hợp Pinterest Cá nhân</h2>
+        </div>
+
+        <p style="color:var(--text-muted); font-size:15px;">
+          Màn hình <strong>Visual Styles › Kho Chất liệu &amp; Pinterest</strong> (<code>/admin/visual-style/ingredients</code>) giải quyết trọn vẹn bài toán thực tế tại xưởng in: <strong>không dùng Pinterest để tìm tem hoàn chỉnh</strong> (vì thiếu bố cục tem Việt Nam), mà tách rạch ròi 2 nguồn bổ trợ nhau với <strong>chi phí 0đ LLM khi lưu kho</strong>:
+        </p>
+
+        <div class="grid-2" style="margin-bottom:18px;">
+          <div class="card">
+            <div class="card-title">1. Xương sống Visual Styles = Từ Mẫu Khách Đã Chốt</div>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:13.5px;">
+              <li>Bấm <strong>Nạp mẫu khách đã chốt</strong> để đưa các file artwork 2D sạch nhân viên đã thiết kế và khách đã duyệt in vào ngăn <code>full_design</code>.</li>
+              <li><strong>Chặn nạp lặp tự động:</strong> Python Engine đo <code>SHA-256</code> + <code>pHash / dHash</code> chặn các đơn bán lặp cùng 1 mẫu chỉ đổi SĐT/tên quán.</li>
+              <li><strong>Bảo vệ thương hiệu khách cũ 100%:</strong> Tự động khóa cứng <code>allow_image_gen_ref = false</code> và gột sạch tên quán, SĐT, email, logo riêng qua <code>content_exclusions</code>.</li>
+              <li><strong>Gợi ý thông minh:</strong> Nếu khớp <code>&ge; 82%</code> với Style sẵn có → gợi ý gắn bổ sung; nếu mới → 1 chạm <strong>Tạo Visual Style Nháp</strong> điền sẵn 8 DNA sạch.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-title">2. Chất liệu lẻ = Pinterest Cá nhân + Serper Google Lens</div>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:13.5px;">
+              <li><strong>Pinterest của tôi (API v5 OAuth 2.0):</strong> Đọc toàn bộ Board bạn đã tự tay pin (gồm cả <strong>Secret Board bí mật</strong>), ánh xạ từng Board cố định vào 1 ngăn chất liệu.</li>
+              <li><strong>✨ Tìm ảnh tương tự (Serper Google Lens):</strong> Ngay trên mỗi tấm Pin của bạn có nút <strong>Tương tự</strong> dùng thị giác Google Lens tìm thêm hàng chục mẫu chữ/hoa lá cùng gu trên Pinterest.</li>
+              <li><strong>Dán nhanh <code>Ctrl + V</code> &amp; Kéo chuột Crop:</strong> Chụp màn hình 1 cụm chữ hoặc hoa văn → bấm <code>Ctrl + V</code> lưu thẳng vào ngăn đang mở; mở <strong>Crop</strong> kéo chuột khoanh trực tiếp trên ảnh.</li>
+              <li><strong>Chốt chặn 0đ LLM:</strong> Khi đồng bộ hàng trăm Pin về kho chỉ chạy Python đo màu CIE Lab &amp; <code>pHash</code> (0 tốn token AI). Chỉ giải mã 8 DNA khi bạn tick chọn dùng!</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:16px;">
+          <table>
+            <caption>Bảng ánh xạ tự động 5 Ngăn Chất liệu sang Vai trò học DNA &amp; Phối động 3 lớp (<code>dna_sources</code>)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Ngăn trong Kho</th>
+                <th scope="col">Mã ngăn</th>
+                <th scope="col">Vai trò mặc định khi gắn vào Style</th>
+                <th scope="col">Nhóm DNA được phép đóng góp (Cô lập an toàn)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>1. Mẫu khách đã chốt</strong></td><td><code>full_design</code></td><td><code>overall</code></td><td>Trọn 8 nhóm DNA (khóa <code>allow_image_gen_ref = false</code>, đã gột tên/SĐT khách cũ)</td></tr>
+              <tr><td><strong>2. Kiểu chữ (Typography)</strong></td><td><code>typography</code></td><td><code>typography_only</code></td><td>Chỉ nhóm <code>typography</code> (nhóm font, độ đậm, đường uốn chữ, viền chữ)</td></tr>
+              <tr><td><strong>3. Bố cục &amp; Khung</strong></td><td><code>layout_frame</code></td><td><code>layout_only</code></td><td>Chỉ nhóm <code>composition</code> (bố cục huy hiệu/cột, căn lề, thứ bậc nội dung)</td></tr>
+              <tr><td><strong>4. Chất liệu Nền &amp; Màu</strong></td><td><code>background_texture</code></td><td><code>background_only</code></td><td>Nhóm <code>environment</code> + 4 trường bề mặt của <code>camera</code> (<code>surface_texture</code>, <code>texture_intensity</code>... — <strong>không đè ống kính</strong>)</td></tr>
+              <tr><td><strong>5. Họa tiết trang trí</strong></td><td><code>decoration_motif</code></td><td><code>decoration_only</code></td><td>Chỉ nhóm <code>decoration</code> (hoa lá, dễ thương, mật độ, vị trí đặt góc/viền)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout tip">
+          <strong>Cách cấu hình chìa khóa kết nối (không cần sửa file <code>.env</code> trên máy chủ):</strong>
+          Vào <strong>Cài đặt hệ thống › Pinterest &amp; Chất liệu</strong> (<code>/admin/settings/general?tab=pinterest</code>) để nhập <code>Pinterest App ID / App Secret</code> (hoặc <code>Personal Access Token</code>) và <code>Serper.dev API Key</code> (có sẵn 2.500 lượt tìm miễn phí cho cả Image Search lẫn Google Lens). Tất cả khóa bí mật đều được mã hóa trong cơ sở dữ liệu.
+        </div>
+      </section>
+
+      <!-- SECTION 8 -->
+      <section id="sec-engine-agent" class="doc-section" data-keywords="python engine cie lab phash dhash sha256 ai agent art director tool skill zalo">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 8</span>
+          <h2>Luồng chạy ngầm: Python Engine &amp; AI Agent Thiết kế</h2>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">A. Python Visual Styles Engine (<code>/api/visual-styles/*</code>)</div>
+            <p style="font-size:14px; color:var(--text-muted); margin:4px 0 10px;">
+              Chạy chung tiến trình FastAPI nhẹ RAM (OpenCV, Pillow, NumPy, scikit-learn — không cài CLIP/SigLIP nặng máy), bảo vệ bằng <code>X-Internal-Token</code> và path-jail <code>resolve_safe_path</code>:
+            </p>
+            <ul style="margin:0; padding-left:18px; font-size:13.5px;">
+              <li><code>POST /api/visual-styles/analyze-image</code>: Chuẩn hóa xoay EXIF → cắt đúng <code>crop_rect</code> → bỏ pixel nền trong suốt PNG → chạy <strong>K-Means trong không gian màu CIE Lab</strong> trả bảng màu + tỷ lệ <code>%</code> → đo độ sáng, độ bão hòa, mật độ cạnh Canny → tính <code>SHA-256</code>, <code>pHash</code>, <code>dHash</code>.</li>
+              <li><code>POST /api/visual-styles/check-duplicates</code>: Đối chiếu nhanh ảnh trùng y hệt (SHA-256) và ảnh gần trùng theo khoảng cách Hamming (pHash / dHash).</li>
+              <li><strong>Cơ chế Fail-safe:</strong> Nếu dịch vụ Python tạm tắt, Laravel <code>VisualStylePythonClient</code> tự fallback êm ái (vẫn check trùng <code>SHA-256</code> bằng PHP và chấm cosine Vector bằng PHP dot-product), không làm sập luồng vận hành.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-title">B. AI Agent <code>visual_style.art_director</code></div>
+            <p style="font-size:14px; color:var(--text-muted); margin:4px 0 10px;">
+              Được trang bị <strong>2 Tool chuyên dụng</strong> &amp; <strong>2 Skill</strong> theo chuẩn kiến trúc 4 tầng:
+            </p>
+            <ul style="margin:0; padding-left:18px; font-size:13.5px;">
+              <li><strong>Tool 1 · <code>visual_style.search</code>:</strong> Gọi <code>VisualStyleMatchService</code> tìm Top 3 Style + đánh giá chính sách tự chọn <code>auto_select</code>.</li>
+              <li><strong>Tool 2 · <code>visual_style.resolve_mix</code>:</strong> Chốt bản phối 3 lớp theo <code>case_id</code> &amp; <code>brief_version</code>, trả <code>prompt_payload</code> sạch (không kèm nội dung mẫu cũ).</li>
+              <li><strong>Skill 2D · <code>visual_style.print_2d_design</code>:</strong> Chuyên tem nhãn, logo, in lụa ly, bao bì — cấm chèn từ khóa máy ảnh/ống kính.</li>
+              <li><strong>Skill Nhiếp ảnh · <code>visual_style.landscape_photography</code>:</strong> Chuyên ảnh chụp thật / mockup sản phẩm.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="diagram-card">
+          <svg role="img" aria-label="Sơ đồ luồng phối hợp giữa Agent Tư vấn và Agent Thiết kế Art Director" viewBox="0 0 940 165" width="940" height="165">
+            <defs>
+              <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)"/>
+              </marker>
+            </defs>
+            <g font-family="Segoe UI, sans-serif" font-size="12" fill="var(--text)">
+              <rect x="12" y="28" width="150" height="76" rx="11" fill="var(--surface-alt)" stroke="var(--border)"/>
+              <text x="87" y="54" text-anchor="middle" font-weight="700">Agent Tư vấn</text>
+              <text x="87" y="72" text-anchor="middle" fill="var(--text-muted)" font-size="11">Gửi Brief + Ảnh khách</text>
+              <text x="87" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="11">(case_only)</text>
+
+              <rect x="195" y="28" width="165" height="76" rx="11" fill="var(--primary-soft)" stroke="var(--primary)"/>
+              <text x="277" y="54" text-anchor="middle" font-weight="700" fill="var(--primary)">1. visual_style.search</text>
+              <text x="277" y="72" text-anchor="middle" fill="var(--text-muted)" font-size="11">Top 3 / Clarify / No-Match</text>
+              <text x="277" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="11">+ kiểm tra auto_select</text>
+
+              <rect x="393" y="28" width="175" height="76" rx="11" fill="var(--info-soft)" stroke="var(--info)"/>
+              <text x="480" y="54" text-anchor="middle" font-weight="700" fill="var(--info)">2. visual_style.resolve_mix</text>
+              <text x="480" y="72" text-anchor="middle" fill="var(--text-muted)" font-size="11">Phối 3 lớp · Giữ case_id</text>
+              <text x="480" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="11">Xuất prompt_payload + OCR</text>
+
+              <rect x="601" y="28" width="155" height="76" rx="11" fill="var(--success-soft)" stroke="var(--success)"/>
+              <text x="678" y="54" text-anchor="middle" font-weight="700" fill="var(--success)">3. generate_image</text>
+              <text x="678" y="72" text-anchor="middle" fill="var(--text-muted)" font-size="11">Lưu vào Media Library</text>
+              <text x="678" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="11">Trả media_asset_id + URL</text>
+
+              <rect x="789" y="28" width="138" height="76" rx="11" fill="var(--warning-soft)" stroke="var(--warning)"/>
+              <text x="858" y="52" text-anchor="middle" font-weight="700" fill="var(--warning)">4. Trả kết quả</text>
+              <text x="858" y="70" text-anchor="middle" fill="var(--text-muted)" font-size="11">Báo kèm cảnh báo OCR</text>
+              <text x="858" y="88" text-anchor="middle" fill="var(--danger)" font-size="11" font-weight="700">KHÔNG gửi Zalo!</text>
+            </g>
+            <g stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#arr3)">
+              <path d="M 162 66 L 193 66"/>
+              <path d="M 360 66 L 391 66"/>
+              <path d="M 568 66 L 599 66"/>
+              <path d="M 756 66 L 787 66"/>
+            </g>
+            <path d="M 277 104 C 277 146, 87 146, 87 108" stroke="var(--warning)" stroke-width="1.7" stroke-dasharray="5 4" fill="none" marker-end="url(#arr3)"/>
+            <text x="182" y="152" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="var(--warning)" font-weight="600">Nếu needs_clarification → dừng ngay, trả câu hỏi lại khách</text>
+          </svg>
+          <div class="diagram-caption">Hình 3: Chuỗi hành động chuẩn của Agent <code>visual_style.art_director</code> — luôn kiểm soát ranh giới và cảnh báo OCR tiếng Việt.</div>
+        </div>
+      </section>
+
+      <!-- SECTION 9 -->
+      <section id="sec-rbac-api" class="doc-section" data-keywords="phan quyen rbac permission artisan cli benchmark backfill api endpoint rest">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 9</span>
+          <h2>Phân quyền RBAC, Lệnh Artisan &amp; Tra cứu nhanh REST API</h2>
+        </div>
+
+        <div class="grid-3">
+          <div class="card-flat">
+            <div class="card-title"><span class="badge info">Xem</span> <code>visual.style.view</code></div>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">
+              Xem danh sách &amp; chi tiết Style, xem lịch sử phiên bản, chạy <strong>Playground Tìm &amp; Phối (0đ)</strong>, xem KPI phản hồi và danh sách chính sách/đề xuất.
+            </p>
+          </div>
+          <div class="card-flat">
+            <div class="card-title"><span class="badge primary">Tạo &amp; Sửa</span> <code>visual.style.create</code></div>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">
+              Tạo/cập nhật Style, chạy Vision AI giải mã, chạy Phòng thử DNA, thêm/gắn/crop/phân tích ảnh tham chiếu, khóa trường, tổng hợp nháp Diff, khóa bản phối &amp; gửi phản hồi.
+            </p>
+          </div>
+          <div class="card-flat">
+            <div class="card-title"><span class="badge danger">Quản trị</span> <code>visual.style.manage</code></div>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">
+              <strong>Phát hành phiên bản mới (<code>publish</code>)</strong>, <strong>Rollback</strong>, xóa Style, sửa quyền/thu hồi ảnh (<code>revoke</code>), bật/tắt <strong>Công tắc tự chọn Agent</strong>, quét &amp; duyệt/từ chối biến thể.
+            </p>
+          </div>
+        </div>
+
+        <h3>Lệnh Artisan dành cho Kỹ thuật &amp; Kiểm thử</h3>
+        <pre><code># 1. Nâng cấp &amp; đồng bộ an toàn toàn bộ Style V1 cũ sang cấu trúc V2 (chạy lại nhiều lần không trùng)
+php artisan visual-style:backfill-v2
+
+# 2. Nạp bộ dữ liệu mẫu chuẩn 6 nhóm × 5 ảnh = 30 mẫu để thử nghiệm
+php artisan db:seed --class="Modules\VisualStyle\Database\Seeders\VisualStylePilotCorpusSeeder"
+
+# 3. Chạy đánh giá đối chứng A (5 DNA cũ) vs B (8 DNA mới) vs C (V2 đầy đủ + Mix 4 lớp) trên 30 brief độc lập
+php artisan visual-style:benchmark --modes=A,B,C
+php artisan visual-style:benchmark --modes=A,B,C --json</code></pre>
+
+        <h3>Bảng tra cứu REST API (Prefix: <code>/api/v1/admin/visual-style</code>)</h3>
+        <div class="pill-tabs" role="tablist" aria-label="Lọc nhóm REST API">
+          <button type="button" class="pill-tab" role="tab" aria-selected="true" data-api-filter="all">Tất cả</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-api-filter="core">CRUD &amp; DNA Lab</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-api-filter="refs">Đa ảnh, Crop &amp; Version</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-api-filter="playground">Playground &amp; Mix</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-api-filter="ingredients">Kho Chất liệu &amp; Pinterest</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-api-filter="gov">Phản hồi &amp; Tự chọn</button>
+        </div>
+
+        <div class="table-wrap">
+          <table id="apiTable">
+            <caption>Danh sách endpoint REST API chính thức của Module VisualStyle</caption>
+            <thead>
+              <tr>
+                <th scope="col">Method</th>
+                <th scope="col">Endpoint</th>
+                <th scope="col">Quyền</th>
+                <th scope="col">Chức năng</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-group="core"><td><span class="badge info">GET</span></td><td><code>/styles/options</code></td><td><code>view</code></td><td>Lấy schema 5 DNA cũ + 8 DNA V2, 6 Preset &amp; tỷ lệ khung hình</td></tr>
+              <tr data-group="core"><td><span class="badge primary">CRUD</span></td><td><code>/styles</code> &amp; <code>/styles/{id}</code></td><td><code>view / create / manage</code></td><td>Danh sách, chi tiết, tạo mới, cập nhật, xóa Visual Style</td></tr>
+              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles/analyze</code> · <code>GET /styles/analyses/{taskRun}</code></td><td><code>create / view</code></td><td>Giải mã DNA từ 1 ảnh (Job nền 202 + poll trạng thái)</td></tr>
+              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles/{id}/dna-lab</code> · <code>GET /styles/dna-lab/{taskRun}</code></td><td><code>create / view</code></td><td>Chạy Phòng thử DNA sinh ảnh thật qua Agent Art Director</td></tr>
+
+              <tr data-group="refs"><td><span class="badge info">GET/POST</span></td><td><code>/visual-references</code></td><td><code>view / create</code></td><td>Danh sách &amp; tạo ảnh tham chiếu độc lập (hỗ trợ <code>customer/upload/pinterest</code>)</td></tr>
+              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/visual-references/{ref}/crop</code></td><td><code>create</code></td><td>Cập nhật vùng Crop (tăng <code>revision</code>, đánh dấu stale &amp; phân tích lại)</td></tr>
+              <tr data-group="refs"><td><span class="badge info">GET/POST</span></td><td><code>/visual-references/{ref}/duplicates</code> · <code>/analyze</code></td><td><code>view / create</code></td><td>Kiểm tra ảnh trùng (Python hash) &amp; chạy phân tích 8 DNA V2</td></tr>
+              <tr data-group="refs"><td><span class="badge danger">PATCH/POST</span></td><td><code>/visual-references/{ref}/permissions</code> · <code>/revoke</code></td><td><code>manage</code></td><td>Đổi quyền dùng ảnh / thu hồi ngay lập tức (tự xóa vector)</td></tr>
+              <tr data-group="refs"><td><span class="badge primary">GET/POST/DEL</span></td><td><code>/styles/{id}/references</code> · <code>/{ref}</code></td><td><code>view / create</code></td><td>Gắn/gỡ ảnh tham chiếu vào Style kèm vai trò học</td></tr>
+              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/styles/{id}/locks</code></td><td><code>create</code></td><td>Lưu khóa trường <code>field_locks_json</code> &amp; Preset loại thiết kế</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/styles/{id}/aggregate</code> · <code>/publish</code></td><td><code>create / manage</code></td><td>Tổng hợp bản nháp Diff &amp; Phát hành phiên bản bất biến mới</td></tr>
+              <tr data-group="refs"><td><span class="badge warning">GET/POST</span></td><td><code>/styles/{id}/versions</code> · <code>/rollback/{ver}</code></td><td><code>view / manage</code></td><td>Xem lịch sử phiên bản &amp; Hoàn tác 1 chạm</td></tr>
+
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/match</code></td><td><code>view</code></td><td>Tìm Top 3 Style theo 3 kiểu (<code>text / image / hybrid</code>, 0đ)</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/mix/resolve</code></td><td><code>view</code></td><td>Phối trộn DNA 3 lớp theo <code>case_id</code>, xuất <code>prompt_payload</code> &amp; cảnh báo OCR</td></tr>
+              <tr data-group="playground"><td><span class="badge info">GET/POST</span></td><td><code>/styles/mixes/{caseId}</code> · <code>/mixes/{mix}/lock</code></td><td><code>view / create</code></td><td>Xem lịch sử phiên bản bản phối theo case &amp; khóa cứng bản phối</td></tr>
+
+              <tr data-group="ingredients"><td><span class="badge info">GET/POST/PATCH</span></td><td><code>/ingredients</code> · <code>/ingredients/batch</code> · <code>/ingredients/{ref}</code></td><td><code>view / create</code></td><td>Lọc Kho Chất liệu 5 ngăn, lưu lô ảnh dán <code>Ctrl+V</code> (0đ LLM) &amp; đổi ngăn/tiêu đề</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/approved-order</code> · <code>/ingredients/{ref}/draft-style</code></td><td><code>create</code></td><td>Nạp mẫu khách đã chốt (lọc trùng <code>pHash</code>, khóa riêng tư) &amp; tạo Style nháp 8 DNA sạch</td></tr>
+              <tr data-group="ingredients"><td><span class="badge primary">POST</span></td><td><code>/ingredients/discover/search</code> · <code>/similar</code> · <code>/import</code></td><td><code>view / create</code></td><td>Tìm chất liệu phẳng theo chủ đề, tìm ảnh tương tự Google Lens &amp; tải lưu chọn lọc (0đ LLM)</td></tr>
+              <tr data-group="ingredients"><td><span class="badge warning">GET/POST/PATCH</span></td><td><code>/pinterest/status</code> · <code>/test</code> · <code>/authorize-url</code> · <code>/boards</code> · <code>/boards/{id}/sync</code></td><td><code>view / create / manage</code></td><td>Kết nối OAuth 2.0 Pinterest API v5, đọc Secret Board, ánh xạ ngăn &amp; đồng bộ Pin nền</td></tr>
+
+              <tr data-group="gov"><td><span class="badge info">GET</span></td><td><code>/visual-matches</code> · <code>/visual-matches/metrics</code></td><td><code>view</code></td><td>Lịch sử tìm kiếm &amp; KPI tỷ lệ sai phong cách vs lỗi ngoài Style</td></tr>
+              <tr data-group="gov"><td><span class="badge success">POST</span></td><td><code>/visual-matches/{id}/feedback</code></td><td><code>create</code></td><td>Gửi phản hồi 5 lý do (<code>wrong_style</code>, <code>text_error</code>...)</td></tr>
+              <tr data-group="gov"><td><span class="badge warning">GET/PUT</span></td><td><code>/agent-policies</code> · <code>/agent-policies/{agentCode}</code></td><td><code>view / manage</code></td><td>Xem &amp; bật/tắt Công tắc tự chọn + ngưỡng điểm theo từng Agent</td></tr>
+              <tr data-group="gov"><td><span class="badge primary">GET/POST</span></td><td><code>/variant-proposals</code> · <code>/scan</code> · <code>/{id}/approve</code> · <code>/reject</code></td><td><code>view / manage</code></td><td>Quét (≥ 3 case <code>wrong_style</code>), duyệt tạo Style nháp hoặc từ chối</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 10 -->
+      <section id="sec-checklist" class="doc-section" data-keywords="checklist loi thuong gap faq hoi dap ocr tieng viet dau camera 2d sua sdt">
+        <div class="section-header">
+          <span class="section-tag">PHẦN 10</span>
+          <h2>Checklist vận hành chuẩn &amp; Giải đáp lỗi thường gặp (FAQ)</h2>
+        </div>
+
+        <h3>Checklist 8 bước chuẩn khi xây &amp; đưa 1 Visual Style mới vào chạy thật</h3>
+        <div class="checklist" id="sopChecklist">
+          <label class="check-row"><input type="checkbox" data-step="s1"><span class="check-text"><strong>Bước 1:</strong> Tạo hồ sơ mới, đặt tên rõ ngành hàng/phong cách (vd: <em>Tem trái cây màu nước</em>) và chọn đúng 1 trong <strong>6 Preset</strong> (<code>Tem nhãn 2D</code>, <code>In lụa ly</code>...).</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s2"><span class="check-text"><strong>Bước 2:</strong> Gắn tối thiểu <strong>3–5 ảnh tham chiếu từ các họ ảnh độc lập</strong> (điền <code>duplicate_family_key</code> nếu cùng bộ chụp).</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s3"><span class="check-text"><strong>Bước 3:</strong> Dùng công cụ <strong>Crop</strong> cắt gọn đúng phần tem/logo trên mọi ảnh mockup hoặc ảnh chụp ly để Python đo màu CIE Lab chính xác.</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s4"><span class="check-text"><strong>Bước 4:</strong> Phân vai trò chuẩn (<code>overall</code>, <code>typography_only</code>, <code>color_only</code>, <code>negative_example</code>) và đảm bảo mọi ảnh của khách gắn nguồn <code>customer</code>.</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s5"><span class="check-text"><strong>Bước 5:</strong> Chạy <strong>Tổng hợp bản nháp &amp; Xem Diff</strong>, rà soát kỹ 3 nhóm mới (<code>typography</code>, <code>illustration</code>, <code>decoration</code>) và khóa (🔒) các trường đã chốt tay.</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s6"><span class="check-text"><strong>Bước 6:</strong> Bấm <strong>Phát hành phiên bản mới</strong> (đồng thời chuyển trạng thái <code>Hoạt động</code>) để hệ thống tự đánh chỉ mục Vector 8 DNA.</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s7"><span class="check-text"><strong>Bước 7:</strong> Mở Tab <strong>Playground Tìm &amp; Phối (0đ)</strong>, thử 2–3 brief thực tế (chữ, ảnh, kết hợp) xác nhận Style mới lên Top 3 đúng ý.</span></label>
+          <label class="check-row"><input type="checkbox" data-step="s8"><span class="check-text"><strong>Bước 8:</strong> Chạy thử 1 ảnh trên <strong>Phòng thử DNA</strong> để kiểm tra thẩm mỹ thực tế; chỉ bật <strong>Công tắc Tự chọn</strong> sau khi tỷ lệ sai phong cách ổn định ở mức thấp.</span></label>
+        </div>
+        <button type="button" class="btn" id="resetChecklistBtn" style="margin-bottom:24px;">Đặt lại Checklist</button>
+
+        <h3>Hỏi đáp &amp; Xử lý sự cố thường gặp</h3>
+
+        <details class="faq-item">
+          <summary>Tại sao trước đây sinh ảnh tem nhãn 2D hay bị ra kiểu ảnh chụp có bokeh / ánh sáng studio, giờ tránh bằng cách nào?</summary>
+          <div class="faq-body">
+            Hãy chọn Preset <strong>Tem nhãn 2D</strong> (<code>print_label</code>), <strong>Logo</strong> (<code>logo</code>) hoặc <strong>In lụa ly</strong> (<code>cup_screen_print</code>) — đồng thời đặt <code>camera.render_mode = flat_2d</code> và <code>lighting.lighting_mode = flat</code>. Khi đó cả <code>VisualStyleSnapshotService</code>, <code>VisualStyleMixResolverService</code> lẫn Skill <code>visual_style.print_2d_design</code> sẽ <strong>tự động lọc sạch toàn bộ từ khóa ống kính/máy ảnh</strong> trước khi gửi sang model sinh ảnh.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Khách đã ưng mẫu thiết kế nhưng nhắn "giữ nguyên hết, chỉ sửa số điện thoại" — làm sao để AI không đổi Style hay bố cục?</summary>
+          <div class="faq-body">
+            Giữ nguyên đúng <strong><code>case_id</code></strong> cũ khi gọi Playground hoặc <code>visual_style.resolve_mix</code> (và có thể bấm <strong>Khóa bản phối</strong>). Hệ thống nhận diện lệnh chỉnh chi tiết nhỏ, tự chuyển bản phối cũ sang <code>superseded</code>, tăng <code>brief_version</code> (v1 → v2) nhưng <strong>khóa cứng 100% Style, phiên bản và bố cục đã chốt</strong>. Ngoài ra, nếu báo phản hồi lỗi SĐT hãy chọn lý do <code>text_error</code> (không chọn <code>wrong_style</code>).
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Tại sao hệ thống luôn hiện cảnh báo đỏ/vàng về OCR khi brief có tên như "CHÚT", "BẾP NHÀ MỠ", "TRÀ SỮA HẠT" hoặc SĐT?</summary>
+          <div class="faq-body">
+            Đó là <strong>chốt chặn an toàn bắt buộc của xưởng in</strong>! Các mô hình AI tạo ảnh thường dễ vẽ sai dấu tiếng Việt (mất dấu sắc/ngã/nặng) hoặc nhảy nhầm 1 số điện thoại. Cảnh báo này nhắc nhân viên thiết kế &amp; Agent tư vấn <strong>bắt buộc kiểm tra chính tả/OCR hoặc đặt lại lớp chữ vector sắc nét</strong> trước khi xuất file đem in hàng loạt.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Tại sao tôi đổi Crop trên một ảnh tham chiếu nhưng không thấy bản Style đang chạy thay đổi ngay?</summary>
+          <div class="faq-body">
+            Đó là thiết kế an toàn có chủ đích: sửa Crop chỉ đánh dấu phân tích cũ <code>is_stale</code> và chạy lại phân tích riêng cho ảnh đó. Muốn đưa thay đổi lên bản chính thức, bạn cần vào Tab <strong>Tổng hợp Diff &amp; Duyệt</strong> → bấm <strong>Tổng hợp bản nháp &amp; Xem Diff</strong> → rà soát bảng thay đổi → bấm <strong>Phát hành phiên bản mới</strong>.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Tại sao ảnh khách gửi ở mục Playground lại không xuất hiện để dùng cho đơn hàng của khách khác?</summary>
+          <div class="faq-body">
+            Mọi ảnh tải lên từ khách hàng (<code>source_type = customer</code>) đều tự động áp quyền riêng tư mặc định <code>usage_scope = case_only</code> và <code>allow_image_gen_ref = false</code>. Hệ thống chỉ dùng ảnh đó trong đúng phiên tư vấn/case hiện tại để trích màu và tìm Style gần giống, tuyệt đối không rò rỉ dữ liệu khách sang kho chung.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Tại sao nút "Chạy Phòng thử DNA" bị khóa không bấm được?</summary>
+          <div class="faq-body">
+            Phòng thử DNA yêu cầu hồ sơ Style phải ở trạng thái <strong>Đã giải mã (<code>analyzed</code>)</strong> hoặc <strong>Hoạt động (<code>active</code>)</strong> và công tắc bật đang mở. Nếu Style đang là <code>draft</code> hoặc <code>archived</code>, hãy giải mã DNA / khôi phục trạng thái trước.
+          </div>
+        </details>
+      </section>
+
+      <footer>
+        <span>Tài liệu hướng dẫn nội bộ · Module <code>Modules/VisualStyle</code> (V2 · 8 DNA · Kho Chất liệu &amp; Pinterest) · Malibu Print</span>
+        <span>Cập nhật đối chiếu trực tiếp từ mã nguồn, <code>docs/PLAN-visual-styles-v2.md</code> &amp; <code>docs/PLAN-visual-style-ingredients.md</code></span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      // 1. Dark / Light / System Theme Toggle (theo chuẩn Modern Web Guidance)
+      const STORAGE_KEY = 'vs-guide-color-scheme';
+      const metaColor = document.querySelector('meta[name="color-scheme"]');
+      const themeBtn = document.getElementById('themeBtn');
+      const themeIcon = document.getElementById('themeIcon');
+      const themeLabel = document.getElementById('themeLabel');
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+
+      function getStoredScheme() {
+        try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
+      }
+
+      function renderThemeUi() {
+        const stored = getStoredScheme();
+        const effective = stored || (mql.matches ? 'dark' : 'light');
+        metaColor.content = stored || 'light dark';
+        if (!stored) {
+          themeIcon.textContent = effective === 'dark' ? '☾' : '☀';
+          themeLabel.textContent = 'Hệ thống';
+        } else if (stored === 'dark') {
+          themeIcon.textContent = '☾';
+          themeLabel.textContent = 'Tối';
+        } else {
+          themeIcon.textContent = '☀';
+          themeLabel.textContent = 'Sáng';
+        }
+      }
+
+      themeBtn.addEventListener('click', () => {
+        const stored = getStoredScheme();
+        const system = mql.matches ? 'dark' : 'light';
+        const current = stored || system;
+        const target = current === 'dark' ? 'light' : 'dark';
+        try {
+          if (target === system) localStorage.removeItem(STORAGE_KEY);
+          else localStorage.setItem(STORAGE_KEY, target);
+        } catch {}
+        renderThemeUi();
+      });
+
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEY) renderThemeUi();
+      });
+      mql.addEventListener('change', renderThemeUi);
+      renderThemeUi();
+
+      // 2. Mobile Sidebar Drawer
+      const menuToggle = document.getElementById('menuToggle');
+      const sidebar = document.getElementById('tocSidebar');
+      menuToggle?.addEventListener('click', () => {
+        const open = sidebar.classList.toggle('open');
+        menuToggle.setAttribute('aria-expanded', String(open));
+      });
+      sidebar.querySelectorAll('.toc-link').forEach((link) => {
+        link.addEventListener('click', () => {
+          sidebar.classList.remove('open');
+          menuToggle?.setAttribute('aria-expanded', 'false');
+        });
+      });
+
+      // 3. Scroll-spy TOC
+      const sections = Array.from(document.querySelectorAll('.doc-section'));
+      const tocLinks = Array.from(document.querySelectorAll('.toc-link'));
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const id = entry.target.id;
+            tocLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${id}`));
+          }
+        }
+      }, { rootMargin: '-18% 0px -70% 0px' });
+      sections.forEach((s) => observer.observe(s));
+
+      // 4. Interactive 6 Presets × 8 DNA Explorer (dữ liệu chuẩn từ config/dna_v2.php)
+      const DNA_SECTIONS = {
+        composition: {
+          title: '1. Bố cục & phân cấp',
+          tag: 'DNA Gốc + 2D',
+          desc: 'Cấu trúc sắp xếp nhãn, điểm nhấn ưu tiên, thứ bậc chữ & tỷ lệ vùng chữ.',
+          fields: [
+            { key: 'composition.layout_mode', label: 'Chế độ bố cục 2D', v2: true },
+            { key: 'composition.focal_role', label: 'Điểm nhấn ưu tiên', v2: true },
+            { key: 'composition.alignment', label: 'Căn lề chính', v2: true },
+            { key: 'composition.hierarchy', label: 'Thứ bậc nội dung', v2: true },
+            { key: 'composition.aspect_variants', label: 'Biến thể tỷ lệ', v2: true },
+            { key: 'composition.depth_of_field', label: 'Độ sâu trường ảnh (DOF)' },
+            { key: 'composition.camera_angle', label: 'Góc máy ảnh' },
+          ],
+        },
+        typography: {
+          title: '6. Kiểu chữ (Typography)',
+          tag: 'MỚI V2',
+          desc: 'Nhóm font, độ đậm, hình dáng nét, đường cong dẫn chữ, viền chữ & cấu hình theo vai trò.',
+          fields: [
+            { key: 'typography.font_group', label: 'Nhóm font (viết tay / cọ / serif...)', v2: true },
+            { key: 'typography.weight', label: 'Độ đậm nét', v2: true },
+            { key: 'typography.letter_shape', label: 'Hình dáng nét chữ', v2: true },
+            { key: 'typography.path_style', label: 'Đường dẫn chữ (thẳng/vòm/tròn)', v2: true },
+            { key: 'typography.stroke_style', label: 'Viền chữ sticker', v2: true },
+            { key: 'typography.roles', label: 'Vai trò (brand/món/hotline)', v2: true },
+          ],
+        },
+        color_mood: {
+          title: '5. Bảng màu & sắc thái',
+          tag: 'DNA Gốc + Lab',
+          desc: 'Vai trò màu đo từ Python CIE Lab (background/text/primary/accent), bão hòa & cảm xúc.',
+          fields: [
+            { key: 'color_mood.color_roles', label: 'Vai trò màu + % Lab + khóa', v2: true },
+            { key: 'color_mood.saturation', label: 'Độ bão hòa màu', v2: true },
+            { key: 'color_mood.mood_group', label: 'Nhóm cảm xúc màu', v2: true },
+            { key: 'color_mood.palette', label: 'Bảng màu chủ đạo' },
+          ],
+        },
+        illustration: {
+          title: '7. Minh họa & tạo hình',
+          tag: 'MỚI V2',
+          desc: 'Tách riêng kỹ thuật vẽ (màu nước, line-art, vector) với kiểu tạo hình (chibi, bán tả thực).',
+          fields: [
+            { key: 'illustration.technique', label: 'Kỹ thuật vẽ', v2: true },
+            { key: 'illustration.stylization', label: 'Phong cách tạo hình', v2: true },
+            { key: 'illustration.stroke_width', label: 'Độ dày nét vẽ', v2: true },
+            { key: 'illustration.fill_style', label: 'Kiểu tô màu', v2: true },
+            { key: 'illustration.head_body_ratio', label: 'Tỷ lệ đầu/thân', v2: true },
+            { key: 'illustration.stroke_color', label: 'Màu nét (#HEX)', v2: true },
+          ],
+        },
+        environment: {
+          title: '4. Nền, không gian & khung',
+          tag: 'DNA Gốc + 2D',
+          desc: 'Kiểu nền, cách chia mảng màu, khung viền trang trí (tách riêng với đường bế).',
+          fields: [
+            { key: 'environment.background_type', label: 'Kiểu nền (solid/kraft/trong suốt)', v2: true },
+            { key: 'environment.layout_split', label: 'Chia mảng nền (2 tông/arch)', v2: true },
+            { key: 'environment.frame_style', label: 'Khung trang trí', v2: true },
+            { key: 'environment.corner_style', label: 'Kiểu góc khung', v2: true },
+            { key: 'environment.atmosphere', label: 'Không khí cảnh chụp' },
+          ],
+        },
+        decoration: {
+          title: '8. Họa tiết & trang trí',
+          tag: 'MỚI V2',
+          desc: 'Kiểm soát mật độ, vị trí, họa tiết bắt buộc & loại trừ (tự bắt xung đột).',
+          fields: [
+            { key: 'decoration.disable_all', label: 'Tắt toàn bộ họa tiết phụ', v2: true },
+            { key: 'decoration.density', label: 'Mật độ họa tiết', v2: true },
+            { key: 'decoration.placement', label: 'Vị trí đặt (góc/viền/quanh chủ thể)', v2: true },
+            { key: 'decoration.required_motifs', label: 'Họa tiết bắt buộc', v2: true },
+            { key: 'decoration.excluded_motifs', label: 'Họa tiết loại trừ', v2: true },
+          ],
+        },
+        camera: {
+          title: '2. Chất liệu & ống kính',
+          tag: 'DNA Gốc + 2D',
+          desc: 'Chế độ đồ họa phẳng 2D / ảnh chụp, vân giấy kraft/matte & thông số ống kính (khi chụp thật).',
+          fields: [
+            { key: 'camera.render_mode', label: 'Cách thể hiện (flat_2d / photo)', v2: true },
+            { key: 'camera.surface_texture', label: 'Bề mặt (giấy/kraft/matte)', v2: true },
+            { key: 'camera.detail_level', label: 'Mức độ chi tiết', v2: true },
+            { key: 'camera.lens_type', label: 'Loại ống kính (Lens)' },
+            { key: 'camera.photography_style', label: 'Phong cách nhiếp ảnh' },
+            { key: 'camera.perspective', label: 'Phối cảnh (Perspective)' },
+          ],
+        },
+        lighting: {
+          title: '3. Ánh sáng, bóng & chiều sâu',
+          tag: 'DNA Gốc + 2D',
+          desc: 'Chế độ phẳng 2D (tắt nguồn sáng), bóng đổ nội tại (retro/soft) và độ nổi.',
+          fields: [
+            { key: 'lighting.lighting_mode', label: 'Chế độ sáng (flat/natural/studio)', v2: true },
+            { key: 'lighting.drop_shadow', label: 'Bóng đổ nội tại', v2: true },
+            { key: 'lighting.emboss_depth', label: 'Độ nổi / Chiều sâu', v2: true },
+            { key: 'lighting.key_light', label: 'Nguồn sáng chính (Key light)' },
+          ],
+        },
+      };
+
+      const PRESETS = {
+        print_label: {
+          label: 'Tem nhãn 2D (print_label)',
+          note: 'Đồ họa phẳng 2D — Tự cắt toàn bộ từ khóa ống kính/máy ảnh khi xuất Prompt. Ưu tiên mở 6 nhóm cốt lõi cho tem nhãn decal.',
+          open: ['composition', 'typography', 'color_mood', 'illustration', 'environment', 'decoration'],
+          optional: ['camera', 'lighting'],
+          hidden: ['composition.depth_of_field', 'composition.camera_angle', 'camera.lens_type', 'camera.photography_style', 'camera.perspective'],
+        },
+        logo: {
+          label: 'Logo / Biểu tượng (logo)',
+          note: 'Đồ họa phẳng 2D — Tập trung tối đa vào Kiểu chữ, Minh họa biểu tượng, Bố cục & Bảng màu. Tự ẩn thông số máy ảnh & không khí cảnh.',
+          open: ['typography', 'illustration', 'composition', 'color_mood'],
+          optional: ['environment', 'decoration', 'camera', 'lighting'],
+          hidden: ['composition.depth_of_field', 'composition.camera_angle', 'camera.lens_type', 'camera.photography_style', 'camera.perspective', 'environment.atmosphere'],
+        },
+        cup_screen_print: {
+          label: 'In lụa ly (cup_screen_print)',
+          note: 'Đồ họa phẳng 2D — Tối ưu cho in 1–2 màu đơn sắc trên ly nhựa/giấy. Tự ẩn ống kính, nguồn sáng chính & không khí cảnh.',
+          open: ['composition', 'typography', 'illustration', 'color_mood'],
+          optional: ['decoration', 'environment', 'camera', 'lighting'],
+          hidden: ['composition.depth_of_field', 'composition.camera_angle', 'camera.lens_type', 'camera.photography_style', 'camera.perspective', 'lighting.key_light', 'environment.atmosphere'],
+        },
+        illustration: {
+          label: 'Minh họa / Tạo hình (illustration)',
+          note: 'Đồ họa phẳng 2D — Đặt nhóm Minh họa & tạo hình lên đầu tiên cùng Bảng màu và Chất liệu nét vẽ.',
+          open: ['illustration', 'color_mood', 'camera', 'composition'],
+          optional: ['typography', 'environment', 'decoration', 'lighting'],
+          hidden: ['camera.lens_type', 'camera.photography_style'],
+        },
+        packaging_menu: {
+          label: 'Bao bì / Menu (packaging_menu)',
+          note: 'Đồ họa phẳng 2D — Ưu tiên phân cấp thông tin (Bố cục + Kiểu chữ + Bảng màu + Chia mảng nền + Họa tiết).',
+          open: ['composition', 'typography', 'color_mood', 'environment', 'decoration'],
+          optional: ['illustration', 'camera', 'lighting'],
+          hidden: ['composition.depth_of_field', 'camera.lens_type', 'camera.photography_style'],
+        },
+        product_photo: {
+          label: 'Ảnh sản phẩm / Mockup (product_photo)',
+          note: 'Chế độ Nhiếp ảnh thật — Giữ nguyên 100% 5 nhóm DNA nhiếp ảnh gốc (ống kính, DOF, góc máy, ánh sáng) và để 3 nhóm 2D ở dạng tùy chọn.',
+          open: ['composition', 'camera', 'lighting', 'environment', 'color_mood'],
+          optional: ['typography', 'illustration', 'decoration'],
+          hidden: [],
+        },
+      };
+
+      const presetSummary = document.getElementById('presetSummary');
+      const dnaExplorerGrid = document.getElementById('dnaExplorerGrid');
+      const presetTabs = Array.from(document.querySelectorAll('[data-preset]'));
+
+      function renderPreset(key) {
+        const p = PRESETS[key];
+        presetTabs.forEach((btn) => btn.setAttribute('aria-selected', String(btn.dataset.preset === key)));
+        presetSummary.innerHTML = `<span class="callout-head">${p.label}</span>${p.note} <span style="display:block; margin-top:4px; font-size:12.5px;">Các thẻ có <strong>viền tím</strong> mở sẵn ưu tiên · Thẻ <strong>viền đứt</strong> thu gọn tùy chọn · Chip <span style="text-decoration:line-through; color:var(--danger);">gạch ngang</span> tự ẩn khỏi giao diện &amp; Prompt.</span>`;
+
+        const orderedKeys = [...p.open, ...p.optional];
+        dnaExplorerGrid.innerHTML = orderedKeys.map((secKey) => {
+          const sec = DNA_SECTIONS[secKey];
+          const isOpen = p.open.includes(secKey);
+          const chips = sec.fields.map((f) => {
+            const isHidden = p.hidden.includes(f.key);
+            const cls = isHidden ? 'dna-chip hidden-field' : (f.v2 ? 'dna-chip v2-new' : 'dna-chip');
+            return `<span class="${cls}">${f.label}</span>`;
+          }).join('');
+          return `
+            <div class="dna-card ${isOpen ? 'open-priority' : 'optional-dim'}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                <strong style="font-size:14px;">${sec.title}</strong>
+                <span class="badge ${isOpen ? 'primary' : ''}">${isOpen ? 'Mở sẵn' : 'Tùy chọn'}</span>
+              </div>
+              <div style="font-size:12.5px; color:var(--text-muted);">${sec.desc}</div>
+              <div class="dna-fields">${chips}</div>
+            </div>
+          `;
+        }).join('');
+      }
+      presetTabs.forEach((btn) => btn.addEventListener('click', () => renderPreset(btn.dataset.preset)));
+      renderPreset('print_label');
+
+      // 5. Interactive 3-Layer Mixer Demo (Ca CHÚT)
+      const MIX_SCENARIOS = {
+        v1: {
+          prompt: '<strong>Brief khách (<code>case_id: chut-001 · brief_version: 1</code>):</strong> "Kiểu chữ và nét vẽ như ảnh nhãn dâu này, đổi sang <strong>xoài</strong>, <strong>nền be</strong>, <strong>bỏ nhân vật</strong>, tên <strong>CHÚT</strong> lớn hơn, khổ 40×70mm, SĐT 0978 068 449."',
+          keep: [
+            'Phong cách chữ viết tay nét tròn (từ Style gốc)',
+            'Kỹ thuật vẽ màu nước dịu nhẹ (<code>watercolor</code>)',
+            'Khung viền mảnh & bố cục cân đối dọc 40×70mm',
+            'Tự lọc bỏ mọi từ khóa máy ảnh/bokeh (Preset <code>print_label</code>)',
+          ],
+          override: [
+            'Chủ thể: Dâu tây → <strong>Trái xoài chín tươi</strong> (<code>subject_swap</code>)',
+            'Màu nền: Hồng pastel → <strong>Màu be kem <code>#F5EFE0</code></strong> (tự tắt kênh màu Lab ảnh gốc)',
+            'Điểm nhấn ưu tiên (<code>focal_role</code>): Tăng cỡ chữ tên thương hiệu <strong>CHÚT</strong>',
+            'Khổ in Print Profile: <strong>40 × 70 mm</strong> + tràn lề 2 mm',
+          ],
+          exclude: [
+            'Nhân vật/mascot từ ảnh dâu mẫu (<code>remove_character</code>)',
+            'Tên quán cũ, chữ mẫu & SĐT từ ảnh tham khảo (<code>do_not_copy_from_samples</code>)',
+            'Không tự sửa Style gốc trong thư viện',
+          ],
+          warnings: [
+            '<strong>Cảnh báo OCR tiếng Việt có dấu:</strong> Tên thương hiệu <code>CHÚT</code> cần kiểm tra dấu sắc hoặc dựng bằng lớp chữ vector trước khi in.',
+            '<strong>Cảnh báo SĐT:</strong> <code>0978 068 449</code> bắt buộc đối chiếu từng chữ số trước khi xuất file in.',
+          ],
+        },
+        v2: {
+          prompt: '<strong>Brief khách (<code>case_id: chut-001 · brief_version: 2</code>):</strong> "Giữ nguyên mẫu trên nha shop, chỉ sửa số điện thoại thành <strong>0909 123 456</strong>."',
+          keep: [
+            '<strong>Khóa cứng 100% Style, phiên bản v1 &amp; bố cục cũ</strong> (tự chuyển bản phối v1 sang <code>superseded</code>)',
+            'Giữ nguyên chủ thể xoài, nền be <code>#F5EFE0</code>, cỡ chữ CHÚT, khổ 40×70mm',
+            'Không gọi lại bước tìm kiếm Style mới',
+          ],
+          override: [
+            'Cập nhật duy nhất trường SĐT: <code>0978 068 449</code> → <strong><code>0909 123 456</code></strong>',
+          ],
+          exclude: [
+            'Loại bỏ số điện thoại cũ <code>0978 068 449</code> khỏi prompt mới',
+            'Vẫn giữ danh sách loại trừ nhân vật &amp; nội dung mẫu cũ',
+          ],
+          warnings: [
+            '<strong>Cảnh báo SĐT mới:</strong> Kiểm tra kỹ dãy số <code>0909 123 456</code> trên bản duyệt trước khi đưa sang Bình File.',
+            'Nếu cần phản hồi lỗi chính tả SĐT, ghi nhận bằng <code>text_error</code> (không ảnh hưởng điểm Style).',
+          ],
+        },
+        silk: {
+          prompt: '<strong>Print Profile ghi đè cứng (<code>design_type: cup_screen_print · max_colors: 1</code>):</strong> Khách chọn Style màu nước nhiều màu nhưng đặt <strong>In lụa 1 màu xanh lá đậm lên ly nhựa</strong>.',
+          keep: [
+            'Giữ nguyên bố cục nhãn cong ôm thân ly &amp; nhóm chữ thương hiệu',
+            'Giữ cấu trúc phân cấp thông tin từ Style đã phát hành',
+          ],
+          override: [
+            '<strong>Ràng buộc cứng Cấp 1 (Print Profile) thắng Style:</strong> Ép về <strong>đơn sắc 1 màu mực</strong> (<code>max_colors = 1</code>), chuyển sang nét line-art rõ nét để chụp bản lụa.',
+            'Ẩn toàn bộ thông số ánh sáng, bóng đổ mềm và gradient.',
+          ],
+          exclude: [
+            'Cấm gradient chuyển sắc, cấm màu nước loang nhiều lớp, cấm nét quá mảnh dễ bít lưới lụa',
+          ],
+          warnings: [
+            '<strong>Cảnh báo kỹ thuật in lụa:</strong> Đã tự lược bỏ hiệu ứng màu nước đa sắc để bảo đảm in 1 màu sạch nét trên ly.',
+          ],
+        },
+      };
+
+      const mixTabs = Array.from(document.querySelectorAll('[data-mix]'));
+      const mixPromptBox = document.getElementById('mixPromptBox');
+      const mixResultCols = document.getElementById('mixResultCols');
+
+      function renderMix(key) {
+        const m = MIX_SCENARIOS[key];
+        mixTabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mix === key)));
+        mixPromptBox.innerHTML = m.prompt;
+        mixResultCols.innerHTML = `
+          <div class="mix-col"><span class="badge success">1. Giữ lại từ Style</span><ul>${m.keep.map((i) => `<li>${i}</li>`).join('')}</ul></div>
+          <div class="mix-col"><span class="badge primary">2. Ghi đè theo Brief / Print</span><ul>${m.override.map((i) => `<li>${i}</li>`).join('')}</ul></div>
+          <div class="mix-col"><span class="badge danger">3. Loại trừ tuyệt đối</span><ul>${m.exclude.map((i) => `<li>${i}</li>`).join('')}</ul></div>
+          <div class="mix-col"><span class="badge warning">4. Cảnh báo &amp; OCR</span><ul>${m.warnings.map((i) => `<li>${i}</li>`).join('')}</ul></div>
+        `;
+      }
+      mixTabs.forEach((b) => b.addEventListener('click', () => renderMix(b.dataset.mix)));
+      renderMix('v1');
+
+      // 6. REST API Table Group Filter
+      const apiTabs = Array.from(document.querySelectorAll('[data-api-filter]'));
+      const apiRows = Array.from(document.querySelectorAll('#apiTable tbody tr'));
+      apiTabs.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const grp = btn.dataset.apiFilter;
+          apiTabs.forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+          apiRows.forEach((row) => {
+            row.style.display = (grp === 'all' || row.dataset.group === grp) ? '' : 'none';
+          });
+        });
+      });
+
+      // 7. Interactive SOP Checklist (persisted in localStorage)
+      const CHECK_KEY = 'vs-guide-checklist-v2';
+      const checks = Array.from(document.querySelectorAll('#sopChecklist input[type="checkbox"]'));
+      const counterEl = document.getElementById('checklistCounter');
+      const barEl = document.getElementById('checklistBar');
+
+      function loadChecklist() {
+        let saved = {};
+        try { saved = JSON.parse(localStorage.getItem(CHECK_KEY) || '{}'); } catch {}
+        checks.forEach((cb) => { cb.checked = Boolean(saved[cb.dataset.step]); });
+        updateChecklistProgress();
+      }
+
+      function updateChecklistProgress() {
+        const done = checks.filter((cb) => cb.checked).length;
+        const pct = Math.round((done / checks.length) * 100);
+        counterEl.textContent = `${done} / ${checks.length} bước hoàn thành (${pct}%)`;
+        barEl.style.width = `${pct}%`;
+        const data = {};
+        checks.forEach((cb) => { data[cb.dataset.step] = cb.checked; });
+        try { localStorage.setItem(CHECK_KEY, JSON.stringify(data)); } catch {}
+      }
+
+      checks.forEach((cb) => cb.addEventListener('change', updateChecklistProgress));
+      document.getElementById('resetChecklistBtn').addEventListener('click', () => {
+        checks.forEach((cb) => { cb.checked = false; });
+        updateChecklistProgress();
+      });
+      loadChecklist();
+
+      // 8. Live Quick Search
+      const searchInput = document.getElementById('guideSearch');
+      const searchBanner = document.getElementById('searchBanner');
+      const searchBannerText = document.getElementById('searchBannerText');
+      const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+      function normalizeVi(str) {
+        return (str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+      }
+
+      function applySearch() {
+        const q = normalizeVi(searchInput.value.trim());
+        if (!q) {
+          sections.forEach((s) => s.classList.remove('search-hidden'));
+          searchBanner.classList.remove('visible');
+          return;
+        }
+        let matched = 0;
+        sections.forEach((s) => {
+          const hay = normalizeVi(`${s.dataset.keywords || ''} ${s.textContent}`);
+          const hit = hay.includes(q);
+          s.classList.toggle('search-hidden', !hit);
+          if (hit) matched += 1;
+        });
+        searchBanner.classList.add('visible');
+        searchBannerText.textContent = matched > 0
+          ? `Tìm thấy ${matched} phần liên quan đến "${searchInput.value.trim()}".`
+          : `Không có mục nào khớp "${searchInput.value.trim()}" — hãy thử từ khóa ngắn hơn (vd: crop, diff, CHÚT, rollback, API).`;
+      }
+
+      searchInput.addEventListener('input', applySearch);
+      clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        applySearch();
+        searchInput.focus();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === '/' && document.activeElement !== searchInput && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+          e.preventDefault();
+          searchInput.focus();
+        } else if (e.key === 'Escape' && document.activeElement === searchInput) {
+          searchInput.value = '';
+          applySearch();
+          searchInput.blur();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

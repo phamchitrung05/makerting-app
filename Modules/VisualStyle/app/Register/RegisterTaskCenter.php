@@ -7,6 +7,7 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\TaskCenter\Registries\TaskRunAdapterRegistry;
 use Modules\VisualStyle\Adapters\VisualStyleAnalyzeTaskCenterAdapter;
 use Modules\VisualStyle\Adapters\VisualStyleDnaLabTaskCenterAdapter;
+use Modules\VisualStyle\Adapters\VisualStylePinterestSyncTaskCenterAdapter;
 
 /**
  * =====================================================================
@@ -46,6 +47,7 @@ class RegisterTaskCenter implements ModuleRegistrarContract
         foreach ([
             new VisualStyleAnalyzeTaskCenterAdapter(),
             new VisualStyleDnaLabTaskCenterAdapter(),
+            new VisualStylePinterestSyncTaskCenterAdapter(),
         ] as $adapter) {
             if (! $registry->has($adapter->module(), $adapter->taskType())) {
                 $registry->register($adapter);

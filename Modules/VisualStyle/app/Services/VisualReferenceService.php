@@ -4,6 +4,7 @@ namespace Modules\VisualStyle\Services;
 
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Enums\VisualReferenceSource;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
@@ -30,18 +31,22 @@ class VisualReferenceService
 
     /**
      * CHỨC NĂNG: Tạo mới 1 bản ghi `VisualReference`.
-     * Ảnh từ khách hàng (`source_type = customer`) tự mặc định `usage_scope = case_only`
-     * và `allow_image_gen_ref = false` trừ khi nhân viên chủ động cấp quyền lại.
+     * - Ảnh khách gửi (`customer`): mặc định `usage_scope = case_only`, `allow_image_gen_ref = false`.
+     * - Mẫu khách đã chốt (`approved_order`) & ảnh sưu tầm (`pinterest` / `web_search`): mặc định
+     *   `usage_scope = library_shared`, `allow_image_gen_ref = false` (chỉ học DNA, không đính kèm ảnh gốc).
      *
      * @param  array<string, mixed>  $data
      */
     public function createReference(array $data, ?int $userId = null): VisualReference
     {
-        $sourceType = in_array((string) ($data['source_type'] ?? ''), VisualReferenceSource::values(), true)
-            ? (string) $data['source_type']
-            : VisualReferenceSource::Upload->value;
+        $sourceEnum = VisualReferenceSource::tryFrom((string) ($data['source_type'] ?? ''))
+            ?? VisualReferenceSource::Upload;
+        $sourceType = $sourceEnum->value;
 
-        $defaultScope = $sourceType === VisualReferenceSource::Customer->value
+        $categoryEnum = VisualIngredientCategory::tryFrom((string) ($data['ingredient_category'] ?? ''))
+            ?? VisualIngredientCategory::FullDesign;
+
+        $defaultScope = $sourceEnum === VisualReferenceSource::Customer
             ? VisualReferenceUsageScope::CaseOnly->value
             : VisualReferenceUsageScope::LibraryShared->value;
 
@@ -49,23 +54,39 @@ class VisualReferenceService
             ? (string) $data['usage_scope']
             : $defaultScope;
 
-        $allowImageGen = array_key_exists('allow_image_gen_ref', $data)
+        $allowImageGen = array_key_exists('allow_image_gen_ref', $data) && $data['allow_image_gen_ref'] !== null
             ? (bool) $data['allow_image_gen_ref']
-            : ($usageScope === VisualReferenceUsageScope::LibraryShared->value);
+            : ($usageScope === VisualReferenceUsageScope::LibraryShared->value && $sourceEnum->defaultAllowImageGenRef());
 
         $cropRect = $this->normalizeCropRect($data['crop_rect'] ?? $data['crop_rect_json'] ?? null);
+        $tags = is_array($data['tags_json'] ?? $data['tags'] ?? null)
+            ? array_values(array_unique(array_filter(
+                array_map(static fn ($t): string => trim((string) $t), $data['tags_json'] ?? $data['tags']),
+                static fn (string $t): bool => $t !== '',
+            )))
+            : null;
 
         return VisualReference::query()->create([
             'media_asset_id'       => isset($data['media_asset_id']) ? (int) $data['media_asset_id'] : null,
+            'title'                => isset($data['title']) ? (mb_substr(trim((string) $data['title']), 0, 180) ?: null) : null,
+            'ingredient_category'  => $categoryEnum->value,
             'source_type'          => $sourceType,
             'source_url'           => isset($data['source_url']) ? trim((string) $data['source_url']) ?: null : null,
+            'external_source_id'   => isset($data['external_source_id']) ? trim((string) $data['external_source_id']) ?: null : null,
+            'pinterest_board_id'   => isset($data['pinterest_board_id']) ? (int) $data['pinterest_board_id'] : null,
+            'order_id'             => isset($data['order_id']) ? (int) $data['order_id'] : null,
             'source_note'          => isset($data['source_note']) ? trim((string) $data['source_note']) ?: null : null,
+            'tags_json'            => $tags !== [] ? $tags : null,
             'usage_scope'          => $usageScope,
             'allow_image_gen_ref'  => $allowImageGen,
             'crop_rect_json'       => $cropRect,
+            'sha256'               => isset($data['sha256']) ? trim((string) $data['sha256']) ?: null : null,
+            'phash'                => isset($data['phash']) ? trim((string) $data['phash']) ?: null : null,
+            'dhash'                => isset($data['dhash']) ? trim((string) $data['dhash']) ?: null : null,
             'duplicate_family_key' => isset($data['duplicate_family_key']) ? trim((string) $data['duplicate_family_key']) ?: null : null,
+            'python_metrics_json'  => is_array($data['python_metrics_json'] ?? null) ? $data['python_metrics_json'] : null,
             'revision'             => 1,
-            'status'               => VisualReference::STATUS_PENDING,
+            'status'               => isset($data['status']) && is_string($data['status']) ? $data['status'] : VisualReference::STATUS_PENDING,
             'created_by'           => $userId,
         ]);
     }
@@ -147,7 +168,12 @@ class VisualReferenceService
         array $options = [],
         ?int $userId = null,
     ): VisualStyleReference {
-        $roleValue = (string) ($options['role'] ?? VisualReferenceRole::Overall->value);
+        $defaultRole = VisualIngredientCategory::tryFrom((string) ($reference->ingredient_category ?? ''))
+            ?->defaultRole()
+            ?? VisualReferenceRole::Overall;
+        $roleValue = isset($options['role']) && trim((string) $options['role']) !== ''
+            ? (string) $options['role']
+            : $defaultRole->value;
         $role = VisualReferenceRole::tryFrom($roleValue)
             ?? throw new InvalidArgumentException("Vai trò ảnh tham chiếu '{$roleValue}' không hợp lệ.");
 

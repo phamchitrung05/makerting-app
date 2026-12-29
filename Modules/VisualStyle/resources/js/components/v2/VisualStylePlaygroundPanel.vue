@@ -7,8 +7,9 @@
   =====================================================================
 -->
 <script setup>
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
+import VisualIngredientPickerDialog from '../dialogs/VisualIngredientPickerDialog.vue'
 import { useVisualStylePlayground } from '../../composables/useVisualStylePlayground'
 import VisualStylePlaygroundFormCard from './VisualStylePlaygroundFormCard.vue'
 import VisualStylePlaygroundResultsPanel from './VisualStylePlaygroundResultsPanel.vue'
@@ -21,6 +22,8 @@ defineProps({
 })
 
 const mediaPickerRef = ref(null)
+const ingredientPickerOpen = shallowRef(false)
+const pickingSlot = ref({ section: 'decoration', category: 'decoration_motif', label: 'Họa tiết' })
 
 const {
   caseId,
@@ -36,6 +39,7 @@ const {
   queryReferenceId,
   queryReferencePreview,
   referenceBusy,
+  designatedIngredients,
   matching,
   resolvingMix,
   lockingMix,
@@ -49,6 +53,8 @@ const {
   openMediaPicker,
   handleMediaPicked,
   clearReference,
+  setDesignatedIngredient,
+  clearDesignatedIngredient,
   runMatch,
   runResolveMix,
   lockCurrentMix,
@@ -56,6 +62,16 @@ const {
   loadChutSample,
   resetPlayground,
 } = useVisualStylePlayground({ mediaPickerRef })
+
+function openIngredientSlotPicker(slot) {
+  pickingSlot.value = slot
+  ingredientPickerOpen.value = true
+}
+
+function onIngredientSlotPicked({ reference }) {
+  if (pickingSlot.value?.section && reference)
+    setDesignatedIngredient(pickingSlot.value.section, reference)
+}
 </script>
 
 <template>
@@ -79,12 +95,15 @@ const {
           :query-reference-id="queryReferenceId"
           :query-reference-preview="queryReferencePreview"
           :reference-busy="referenceBusy"
+          :designated-ingredients="designatedIngredients"
           :matching="matching"
           :resolving-mix="resolvingMix"
           :can-match="hasQueryInput"
           :design-type-presets="designTypePresets"
           @pick-reference="openMediaPicker"
           @clear-reference="clearReference"
+          @pick-ingredient-slot="openIngredientSlotPicker"
+          @clear-ingredient-slot="clearDesignatedIngredient"
           @run-match="runMatch"
           @run-resolve-mix="runResolveMix"
           @load-chut-sample="loadChutSample"
@@ -117,6 +136,14 @@ const {
       :allowed-kinds="['image']"
       title="Chọn ảnh tham khảo cho Playground (case_only)"
       @select="handleMediaPicked"
+    />
+
+    <VisualIngredientPickerDialog
+      v-model="ingredientPickerOpen"
+      :initial-category="pickingSlot.category"
+      :require-analyzed="true"
+      :title="`Chọn chất liệu đã giải mã cho khe: ${pickingSlot.label}`"
+      @select="onIngredientSlotPicked"
     />
   </div>
 </template>

@@ -22,6 +22,7 @@ const props = defineProps({
   queryReferenceId: { type: Number, default: null },
   queryReferencePreview: { type: String, default: '' },
   referenceBusy: { type: Boolean, default: false },
+  designatedIngredients: { type: Object, default: () => ({}) },
   matching: { type: Boolean, default: false },
   resolvingMix: { type: Boolean, default: false },
   canMatch: { type: Boolean, default: false },
@@ -41,6 +42,8 @@ const emit = defineEmits([
   'update:phone',
   'pickReference',
   'clearReference',
+  'pickIngredientSlot',
+  'clearIngredientSlot',
   'runMatch',
   'runResolveMix',
   'loadChutSample',
@@ -71,6 +74,13 @@ const maxColorOptions = [
   { title: 'In 1 màu đơn sắc (in lụa)', value: 1 },
   { title: 'Tối đa 2 màu', value: 2 },
   { title: 'Tối đa 4 màu (CMYK)', value: 4 },
+]
+
+const ingredientSlots = [
+  { section: 'typography', category: 'typography', label: 'Mượn Kiểu chữ', icon: 'tabler-typography' },
+  { section: 'composition', category: 'layout_frame', label: 'Mượn Bố cục / Khung', icon: 'tabler-frame' },
+  { section: 'environment', category: 'background_texture', label: 'Mượn Chất liệu Nền', icon: 'tabler-palette' },
+  { section: 'decoration', category: 'decoration_motif', label: 'Mượn Họa tiết / Hoa lá', icon: 'tabler-flower' },
 ]
 </script>
 
@@ -166,6 +176,76 @@ const maxColorOptions = [
             Reference #{{ queryReferenceId }} (case_only)
           </VChip>
         </div>
+      </div>
+
+      <!-- Phối thêm chất liệu lẻ (dna_sources) từ Kho Chất liệu & Pinterest (0đ) -->
+      <div class="pg-ref-box pa-3 rounded border">
+        <div class="text-body-2 font-weight-medium mb-1">
+          Phối thêm chất liệu lẻ từ Kho &amp; Pinterest (<code>dna_sources</code> · 0đ)
+        </div>
+        <div class="text-caption text-medium-emphasis mb-3">
+          Ghép 1 Visual Style gốc của xưởng với Chữ, Khung, Nền hoặc Hoa lá đã giải mã trong Kho Chất liệu.
+        </div>
+
+        <VRow dense>
+          <VCol
+            v-for="slot in ingredientSlots"
+            :key="slot.section"
+            cols="12"
+            sm="6"
+          >
+            <div class="d-flex align-center justify-space-between gap-2 pa-2 rounded border bg-surface">
+              <div class="d-flex align-center gap-2 min-width-0">
+                <VImg
+                  v-if="designatedIngredients?.[slot.section]?.media?.thumb_url || designatedIngredients?.[slot.section]?.media?.url"
+                  :src="designatedIngredients[slot.section].media.thumb_url || designatedIngredients[slot.section].media.url"
+                  width="32"
+                  height="32"
+                  cover
+                  class="rounded flex-shrink-0"
+                />
+                <VIcon
+                  v-else
+                  :icon="slot.icon"
+                  size="18"
+                  class="text-medium-emphasis flex-shrink-0"
+                />
+                <div class="text-truncate">
+                  <div class="text-caption font-weight-semibold text-truncate">
+                    {{ slot.label }}
+                  </div>
+                  <div
+                    v-if="designatedIngredients?.[slot.section]"
+                    class="text-caption text-primary text-truncate"
+                  >
+                    #{{ designatedIngredients[slot.section].id }} · {{ designatedIngredients[slot.section].title || 'Đã chọn' }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="d-flex align-center flex-shrink-0">
+                <VBtn
+                  type="button"
+                  size="x-small"
+                  variant="tonal"
+                  color="primary"
+                  @click="emit('pickIngredientSlot', slot)"
+                >
+                  {{ designatedIngredients?.[slot.section] ? 'Đổi' : 'Chọn' }}
+                </VBtn>
+                <VBtn
+                  v-if="designatedIngredients?.[slot.section]"
+                  type="button"
+                  size="x-small"
+                  variant="text"
+                  color="error"
+                  icon="tabler-x"
+                  @click="emit('clearIngredientSlot', slot.section)"
+                />
+              </div>
+            </div>
+          </VCol>
+        </VRow>
       </div>
 
       <VRow dense>
