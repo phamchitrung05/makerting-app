@@ -51,7 +51,7 @@ class VisualReferenceAnalysis extends Model
             'content_exclusions_json' => 'array',
             'metrics_json'            => 'array',
             'confidence'              => 'float',
-            'ai_run_id'               => 'integer',
+            'ai_run_id'               => 'string',
             'is_stale'                => 'boolean',
             'diagnostics_json'        => 'array',
         ];
