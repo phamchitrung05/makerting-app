@@ -255,6 +255,7 @@ class VisualIngredientController extends Controller
             'ingredient_category' => ['nullable', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
             'site_filter'         => ['nullable', 'string', 'max:100'],
             'limit'               => ['nullable', 'integer', 'min:1', 'max:60'],
+            'page'                => ['nullable', 'integer', 'min:1', 'max:10'],
             'exclude_terms'       => ['nullable', 'array'],
             'exclude_terms.*'     => ['string', 'max:60'],
         ]);
@@ -267,6 +268,7 @@ class VisualIngredientController extends Controller
                 limit: (int) ($validated['limit'] ?? 24),
                 userId: $request->user()?->id ? (int) $request->user()->id : null,
                 extraExcludeTerms: $validated['exclude_terms'] ?? [],
+                page: (int) ($validated['page'] ?? 1),
             );
         } catch (AiGatewayException|InvalidArgumentException $e) {
             return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -280,7 +282,7 @@ class VisualIngredientController extends Controller
         $validated = $request->validate([
             'visual_reference_id' => ['nullable', 'integer', 'exists:visual_references,id'],
             'image_url'           => ['nullable', 'string', 'url', 'max:1500'],
-            'query_hint'          => ['nullable', 'string', 'max:160'],
+            'query_hint'          => ['nullable', 'string', 'max:500'],
             'ingredient_category' => ['nullable', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
             'limit'               => ['nullable', 'integer', 'min:1', 'max:60'],
         ]);

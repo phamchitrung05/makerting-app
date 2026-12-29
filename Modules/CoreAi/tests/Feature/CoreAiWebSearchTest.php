@@ -219,6 +219,13 @@ class CoreAiWebSearchTest extends TestCase
         $this->assertSame(2, $res->creditsUsed);
         $this->assertSame('https://i.pinimg.com/736x/99/88/77.jpg', $res->items[0]->imageUrl);
 
+        // Mặc định chạy thuần thị giác: KHÔNG gửi `q` vào Serper `/lens` để tránh trả rỗng `organic: []`
+        Http::assertSent(static function (Request $req): bool {
+            return $req->url() === 'https://google.serper.dev/lens'
+                && ($req['url'] ?? null) === 'https://i.pinimg.com/originals/aa/bb/cc.jpg'
+                && ! array_key_exists('q', $req->data());
+        });
+
         // Chặn SSRF vào localhost / IP nội bộ
         foreach (['http://127.0.0.1:8000/secret.png', 'http://localhost/a.png', 'http://192.168.1.25/x.jpg'] as $badUrl) {
             try {
@@ -313,5 +320,38 @@ class CoreAiWebSearchTest extends TestCase
         // Ảnh có từ "Mockup"/"Bottle" bị lọc bỏ và ảnh Pinterest được đẩy lên đầu
         $this->assertCount(2, $res->items);
         $this->assertSame('pinterest.com', $res->items[0]->domain);
+    }
+
+    public function test_search_images_forwards_pagination_page_parameter_to_serper(): void
+    {
+        config(['coreai.web_search.serper.api_key' => 'serper-page-key']);
+
+        Http::fake([
+            'https://google.serper.dev/images' => Http::response([
+                'images' => [[
+                    'title'    => 'Vintage Tet Typography Page 2',
+                    'imageUrl' => 'https://i.pinimg.com/736x/22/33/44.jpg',
+                    'domain'   => 'pinterest.com',
+                    'position' => 1,
+                ]],
+                'credits' => 1,
+            ], 200),
+        ]);
+
+        /** @var CoreAiWebSearchContract $search */
+        $search = app(CoreAiWebSearchContract::class);
+        $res = $search->searchImages(new AiImageSearchRequestDto(
+            query: 'tết hoài cổ typography',
+            num: 24,
+            siteFilter: 'pinterest.com',
+            page: 2,
+        ));
+
+        $this->assertCount(1, $res->items);
+        Http::assertSent(static function (Request $req): bool {
+            return $req->url() === 'https://google.serper.dev/images'
+                && (int) ($req['page'] ?? 0) === 2
+                && (int) ($req['num'] ?? 0) === 24;
+        });
     }
 }

@@ -67,6 +67,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
 
   // 3. Khu vực Tìm & Khám phá mới (Serper Topic + Google Lens)
   const discovering = shallowRef(false)
+  const discoverLoadingMore = shallowRef(false)
   const importingDiscover = shallowRef(false)
   const discoverForm = reactive({
     query: '',
@@ -76,6 +77,9 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
   })
   const discoverMeta = ref(null)
   const discoverItems = ref([])
+  const discoverPage = shallowRef(1)
+  const discoverHasMore = shallowRef(false)
+  const discoverHistorySnapshot = ref(null)
   const selectedDiscoverUrls = ref([])
 
   const activeBoard = computed(() =>
@@ -245,47 +249,101 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     }
   }
 
-  async function runTopicDiscovery() {
+  async function runTopicDiscovery({ page = 1, append = false } = {}) {
     if (!discoverForm.query.trim())
-      return
+      return { addedCount: 0, page: 1 }
 
-    discovering.value = true
-    selectedDiscoverUrls.value = []
+    const targetPage = Math.max(1, Math.min(10, Number(page) || 1))
+    if (append) {
+      discoverLoadingMore.value = true
+    }
+    else {
+      discovering.value = true
+      selectedDiscoverUrls.value = []
+      discoverHistorySnapshot.value = null
+    }
+
     try {
       const res = await visualIngredientApi.searchTopic({
         query: discoverForm.query.trim(),
         ingredient_category: discoverForm.ingredient_category,
         site_filter: discoverForm.site_filter || null,
-        limit: discoverForm.limit,
+        limit: Number(discoverForm.limit) || 24,
+        page: targetPage,
+      })
+      const incoming = Array.isArray(res?.items) ? res.items : []
+      discoverMeta.value = res
+      discoverPage.value = Number(res?.page || targetPage)
+      discoverHasMore.value = Boolean(res?.has_more)
+
+      if (append) {
+        const seen = new Set(discoverItems.value.map(i => i.image_url))
+        const uniqueNew = incoming.filter(i => i?.image_url && !seen.has(i.image_url))
+        discoverItems.value = [...discoverItems.value, ...uniqueNew]
+
+        return { addedCount: uniqueNew.length, page: discoverPage.value }
+      }
+
+      discoverItems.value = incoming
+      activeArea.value = 'discover'
+
+      return { addedCount: incoming.length, page: discoverPage.value }
+    }
+    finally {
+      discovering.value = false
+      discoverLoadingMore.value = false
+    }
+  }
+
+  async function runSimilarDiscovery({ referenceId = null, imageUrl = null, titleHint = '', category = 'decoration_motif' }) {
+    if (discoverMeta.value?.mode === 'topic_search' && discoverItems.value.length > 0) {
+      discoverHistorySnapshot.value = {
+        meta: discoverMeta.value,
+        items: [...discoverItems.value],
+        page: discoverPage.value,
+        hasMore: discoverHasMore.value,
+        selectedUrls: [...selectedDiscoverUrls.value],
+      }
+    }
+
+    discovering.value = true
+    selectedDiscoverUrls.value = []
+    activeArea.value = 'discover'
+    discoverForm.ingredient_category = category || 'decoration_motif'
+    discoverPage.value = 1
+    discoverHasMore.value = false
+    try {
+      const cleanHint = typeof titleHint === 'string' ? titleHint.trim().slice(0, 240) : ''
+      const res = await visualIngredientApi.searchSimilar({
+        visual_reference_id: referenceId || undefined,
+        image_url: imageUrl || undefined,
+        query_hint: cleanHint || undefined,
+        ingredient_category: discoverForm.ingredient_category,
+        limit: Number(discoverForm.limit) || 24,
       })
       discoverMeta.value = res
       discoverItems.value = Array.isArray(res?.items) ? res.items : []
-      activeArea.value = 'discover'
+
+      return res
     }
     finally {
       discovering.value = false
     }
   }
 
-  async function runSimilarDiscovery({ referenceId = null, imageUrl = null, titleHint = '', category = 'decoration_motif' }) {
-    discovering.value = true
-    selectedDiscoverUrls.value = []
-    activeArea.value = 'discover'
-    discoverForm.ingredient_category = category || 'decoration_motif'
-    try {
-      const res = await visualIngredientApi.searchSimilar({
-        visual_reference_id: referenceId || undefined,
-        image_url: imageUrl || undefined,
-        query_hint: titleHint || undefined,
-        ingredient_category: discoverForm.ingredient_category,
-        limit: 24,
-      })
-      discoverMeta.value = res
-      discoverItems.value = Array.isArray(res?.items) ? res.items : []
-    }
-    finally {
-      discovering.value = false
-    }
+  function restorePreviousDiscovery() {
+    const snap = discoverHistorySnapshot.value
+    if (!snap)
+      return false
+
+    discoverMeta.value = snap.meta
+    discoverItems.value = snap.items
+    discoverPage.value = snap.page
+    discoverHasMore.value = snap.hasMore
+    selectedDiscoverUrls.value = snap.selectedUrls
+    discoverHistorySnapshot.value = null
+
+    return true
   }
 
   async function importChosenDiscoverItems(itemsToImport, targetCategory = null) {
@@ -334,10 +392,14 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     boardPins,
     boardPinsBookmark,
     discovering,
+    discoverLoadingMore,
     importingDiscover,
     discoverForm,
     discoverMeta,
     discoverItems,
+    discoverPage,
+    discoverHasMore,
+    discoverHistorySnapshot,
     selectedDiscoverUrls,
     targetPasteCategory,
     fetchLibrary,
@@ -351,6 +413,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     triggerBoardSync,
     runTopicDiscovery,
     runSimilarDiscovery,
+    restorePreviousDiscovery,
     importChosenDiscoverItems,
   }
 })

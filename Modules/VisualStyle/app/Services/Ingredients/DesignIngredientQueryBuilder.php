@@ -37,22 +37,37 @@ class DesignIngredientQueryBuilder
 
     /** @var array<string, string> Mở rộng từ khóa tiếng Việt thông dụng sang thuật ngữ thiết kế quốc tế. */
     private const VIETNAMESE_DESIGN_EXPANSIONS = [
-        'hoa lá'      => 'floral botanical leaves',
-        'hoa nhí'     => 'ditsy floral tiny flowers',
-        'dễ thương'   => 'cute pastel kawaii',
-        'cổ điển'     => 'vintage retro',
-        'viết tay'    => 'handwritten script',
-        'thư pháp'    => 'calligraphy brush',
-        'tối giản'    => 'minimalist clean',
-        'sang trọng'  => 'luxury elegant gold',
-        'mộc mạc'     => 'rustic organic craft',
-        'giấy kraft'  => 'kraft paper texture',
-        'màu nước'    => 'watercolor wash',
-        'nét mảnh'    => 'fine line art',
-        'tết'         => 'lunar new year festive blossom',
-        'trung thu'   => 'mid autumn festival',
-        'trà sữa'     => 'milk tea cafe',
-        'ăn vặt'      => 'snack food doodle',
+        'hoa lá'       => 'floral botanical leaves',
+        'hoa nhí'      => 'ditsy floral tiny flowers',
+        'dễ thương'    => 'cute pastel kawaii',
+        'hoài cổ'      => 'retro vintage nostalgic',
+        'cổ điển'      => 'vintage retro classic',
+        'truyền thống' => 'traditional heritage classic',
+        'đông dương'   => 'indochine vintage heritage',
+        'bao cấp'      => 'vietnam retro poster nostalgic',
+        'hiện đại'     => 'modern contemporary clean',
+        'viết tay'     => 'handwritten script',
+        'vẽ tay'       => 'hand drawn sketch',
+        'thư pháp'     => 'calligraphy brush',
+        'tối giản'     => 'minimalist clean',
+        'sang trọng'   => 'luxury elegant gold',
+        'sang chảnh'   => 'luxury chic elegant',
+        'mộc mạc'      => 'rustic organic craft',
+        'giấy kraft'   => 'kraft paper texture',
+        'màu nước'     => 'watercolor wash',
+        'nét mảnh'     => 'fine line art',
+        'tết'          => 'lunar new year festive blossom',
+        'trung thu'    => 'mid autumn festival',
+        'noel'         => 'christmas holiday festive',
+        'giáng sinh'   => 'christmas holiday festive',
+        'valentine'    => 'valentine love romantic',
+        'trà sữa'      => 'milk tea cafe',
+        'trà trái cây' => 'fruit tea tropical fresh',
+        'cà phê'       => 'coffee cafe',
+        'matcha'       => 'matcha green tea japanese',
+        'mỹ phẩm'      => 'cosmetic skincare minimal',
+        'bánh kẹo'     => 'bakery pastry sweet',
+        'ăn vặt'       => 'snack food doodle',
     ];
 
     /**
@@ -160,6 +175,30 @@ class DesignIngredientQueryBuilder
         }
 
         return self::CATEGORY_QUALIFIERS[$categoryEnum->value] ?? 'flat graphic design element';
+    }
+
+    /**
+     * CHỨC NĂNG: Rút gọn tiêu đề bài đăng web (Behance/Pinterest/Facebook) thành từ khóa sạch 5–8 từ
+     * để làm truy vấn dự phòng khi Google Lens bị chặn tải ảnh nguồn hoặc trả về rỗng.
+     */
+    public function sanitizeLensFallbackQuery(string $rawHint): string
+    {
+        $clean = trim($rawHint);
+        if ($clean === '') {
+            return '';
+        }
+
+        // Bỏ phần hậu tố tiêu đề trang web kiểu ":: Photos, videos... :: Behance", "| Pinterest", "- Dribbble"
+        $clean = preg_replace('/\s*(?:::|\||—|–)\s*.*$/u', '', $clean) ?? $clean;
+        $clean = preg_replace('/\b(?:behance|pinterest|dribbble|facebook|instagram|projects?|photos?|videos?|branding)\b/iu', ' ', $clean) ?? $clean;
+        $clean = preg_replace('/https?:\/\/\S+/iu', ' ', $clean) ?? $clean;
+        $clean = preg_replace('/(?:\+?84|0)(?:[\s.\-]?\d){8,10}\b/u', ' ', $clean) ?? $clean;
+        $clean = trim(preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $clean) ?? '');
+        $clean = trim(preg_replace('/\s+/u', ' ', $clean) ?? '');
+
+        $words = preg_split('/\s+/u', $clean) ?: [];
+
+        return mb_substr(implode(' ', array_slice($words, 0, 8)), 0, 90);
     }
 
     private function resolveVietnameseExpansions(string $query): string

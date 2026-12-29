@@ -22,6 +22,7 @@ readonly class AiImageSearchRequestDto
         public string $module = 'core_ai',
         public string $operation = 'image_search',
         public ?int $initiatedBy = null,
+        public int $page = 1,
     ) {}
 
     /**
@@ -55,6 +56,7 @@ readonly class AiImageSearchRequestDto
             'query'           => $this->query,
             'effective_query' => $this->buildEffectiveQuery(),
             'num'             => $this->num,
+            'page'            => max(1, $this->page),
             'country'         => $this->country,
             'language'        => $this->language,
             'site_filter'     => $this->siteFilter,

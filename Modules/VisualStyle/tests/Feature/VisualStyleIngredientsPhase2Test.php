@@ -528,4 +528,59 @@ class VisualStyleIngredientsPhase2Test extends TestCase
                 && ($req['url'] ?? null) === 'https://i.pinimg.com/originals/aa/bb/cc/aabbcc11.png';
         });
     }
+
+    public function test_task_2_3_pagination_hoai_co_expansion_and_empty_lens_topic_fallback(): void
+    {
+        config(['coreai.web_search.serper.api_key' => 'test-serper-key']);
+
+        /** @var DesignIngredientQueryBuilder $qb */
+        $qb = app(DesignIngredientQueryBuilder::class);
+        $built = $qb->build('tết hoài cổ', VisualIngredientCategory::Typography, 'pinterest.com');
+        $this->assertStringContainsString('retro vintage nostalgic', $built['query']);
+        $this->assertStringContainsString('lunar new year festive blossom', $built['query']);
+
+        $sanitized = $qb->sanitizeLensFallbackQuery(
+            'Typography Tết Lunar New Year Projects :: Photos, videos, logos, illustrations and branding :: Behance'
+        );
+        $this->assertSame('Typography Tết Lunar New Year', $sanitized);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'google.serper.dev/lens' => Http::response([
+                'credits' => 1,
+                'organic' => [],
+            ], 200),
+            'google.serper.dev/images' => Http::response([
+                'credits' => 1,
+                'images'  => [
+                    [
+                        'title'    => 'Vintage Tet Typography Specimen',
+                        'imageUrl' => 'https://i.pinimg.com/736x/11/22/33/tet-retro.jpg',
+                        'link'     => 'https://www.pinterest.com/pin/4455667788/',
+                        'domain'   => 'pinterest.com',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        /** @var VisualIngredientDiscoveryService $discovery */
+        $discovery = app(VisualIngredientDiscoveryService::class);
+
+        // 1. Phân trang page=2
+        $page2 = $discovery->searchByTopic('tết hoài cổ', 'typography', 'pinterest.com', 24, null, [], 2);
+        $this->assertSame(2, $page2['page']);
+        $this->assertSame(24, $page2['limit']);
+        $this->assertCount(1, $page2['items']);
+
+        // 2. Khi Lens trả rỗng -> tự rơi về topic_fallback với tiêu đề đã làm sạch
+        $sim = $discovery->findSimilarByImageUrl(
+            imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/404/sample.png',
+            queryHint: 'Typography Tết Lunar New Year Projects :: Photos, videos :: Behance',
+            ingredientCategory: 'typography',
+            limit: 24,
+        );
+        $this->assertSame('topic_fallback', $sim['mode']);
+        $this->assertCount(1, $sim['items']);
+        $this->assertSame('https://mir-s3-cdn-cf.behance.net/projects/404/sample.png', $sim['lens_image_url']);
+    }
 }

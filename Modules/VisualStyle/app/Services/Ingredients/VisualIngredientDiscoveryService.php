@@ -64,9 +64,11 @@ class VisualIngredientDiscoveryService
         int $limit = 24,
         ?int $userId = null,
         array $extraExcludeTerms = [],
+        int $page = 1,
     ): array {
         $built = $this->queryBuilder->build($query, $ingredientCategory, $siteFilter, $extraExcludeTerms);
         $num = max(1, min(60, $limit));
+        $resolvedPage = max(1, min(10, $page));
 
         $response = $this->webSearch->searchImages(new AiImageSearchRequestDto(
             query: $built['query'],
@@ -78,7 +80,10 @@ class VisualIngredientDiscoveryService
             module: 'visual_style',
             operation: 'ingredient_topic_search',
             initiatedBy: $userId,
+            page: $resolvedPage,
         ));
+
+        $annotated = $this->annotateExistingItems($response->items);
 
         return [
             'mode'                => 'topic_search',
@@ -86,10 +91,13 @@ class VisualIngredientDiscoveryService
             'raw_query'           => $built['raw_query'],
             'effective_query'     => $response->effectiveQuery,
             'site_filter'         => $built['site_filter'],
+            'page'                => $resolvedPage,
+            'limit'               => $num,
+            'has_more'            => $resolvedPage < 10 && count($annotated) >= max(6, (int) floor($num * 0.4)),
             'provider'            => $response->providerKey,
             'credits_used'        => $response->creditsUsed,
             'ai_run_id'           => $response->aiRunId,
-            'items'               => $this->annotateExistingItems($response->items),
+            'items'               => $annotated,
         ];
     }
 
@@ -123,24 +131,32 @@ class VisualIngredientDiscoveryService
                 module: 'visual_style',
                 operation: 'ingredient_visual_lens',
                 initiatedBy: $userId,
+                useQueryFilter: false,
             ));
 
-            return [
-                'mode'                => 'visual_lens',
-                'source_reference_id' => (int) $reference->id,
-                'lens_image_url'      => $publicImageUrl,
-                'query_hint'          => $hint,
-                'ingredient_category' => (string) ($reference->ingredient_category ?: VisualIngredientCategory::FullDesign->value),
-                'effective_query'     => $response->effectiveQuery,
-                'provider'            => $response->providerKey,
-                'credits_used'        => $response->creditsUsed,
-                'ai_run_id'           => $response->aiRunId,
-                'items'               => $this->annotateExistingItems($response->items),
-            ];
+            if ($response->items !== []) {
+                return [
+                    'mode'                => 'visual_lens',
+                    'source_reference_id' => (int) $reference->id,
+                    'lens_image_url'      => $publicImageUrl,
+                    'query_hint'          => $hint,
+                    'ingredient_category' => (string) ($reference->ingredient_category ?: VisualIngredientCategory::FullDesign->value),
+                    'effective_query'     => $response->effectiveQuery,
+                    'provider'            => $response->providerKey,
+                    'credits_used'        => $response->creditsUsed,
+                    'ai_run_id'           => $response->aiRunId,
+                    'items'               => $this->annotateExistingItems($response->items),
+                ];
+            }
+        }
+
+        $fallbackQuery = $this->queryBuilder->sanitizeLensFallbackQuery($hint);
+        if ($fallbackQuery === '') {
+            $fallbackQuery = $this->queryBuilder->buildHintFromReference($reference);
         }
 
         $fallback = $this->searchByTopic(
-            query: $hint,
+            query: $fallbackQuery,
             ingredientCategory: (string) ($reference->ingredient_category ?: VisualIngredientCategory::DecorationMotif->value),
             siteFilter: 'pinterest.com',
             limit: $num,
@@ -148,6 +164,8 @@ class VisualIngredientDiscoveryService
         );
         $fallback['mode'] = 'topic_fallback';
         $fallback['source_reference_id'] = (int) $reference->id;
+        $fallback['lens_image_url'] = $publicImageUrl;
+        $fallback['query_hint'] = $hint;
 
         return $fallback;
     }
@@ -180,7 +198,27 @@ class VisualIngredientDiscoveryService
             module: 'visual_style',
             operation: 'ingredient_visual_lens',
             initiatedBy: $userId,
+            useQueryFilter: false,
         ));
+
+        if ($response->items === []) {
+            $fallbackQuery = $this->queryBuilder->sanitizeLensFallbackQuery($hint);
+            if ($fallbackQuery !== '') {
+                $fallback = $this->searchByTopic(
+                    query: $fallbackQuery,
+                    ingredientCategory: $category->value,
+                    siteFilter: 'pinterest.com',
+                    limit: $num,
+                    userId: $userId,
+                );
+                $fallback['mode'] = 'topic_fallback';
+                $fallback['source_reference_id'] = null;
+                $fallback['lens_image_url'] = $safeUrl;
+                $fallback['query_hint'] = $hint;
+
+                return $fallback;
+            }
+        }
 
         return [
             'mode'                => 'visual_lens',

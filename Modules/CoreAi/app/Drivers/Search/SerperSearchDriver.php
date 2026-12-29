@@ -102,11 +102,13 @@ class SerperSearchDriver implements CoreAiWebSearchContract
         }
 
         $num = max(1, min(100, $request->num));
+        $page = max(1, min(10, $request->page));
         $payload = [
-            'q'   => $effectiveQuery,
-            'num' => $num,
-            'gl'  => strtolower(trim($request->country)) ?: 'vn',
-            'hl'  => strtolower(trim($request->language)) ?: 'vi',
+            'q'    => $effectiveQuery,
+            'num'  => $num,
+            'page' => $page,
+            'gl'   => strtolower(trim($request->country)) ?: 'vn',
+            'hl'   => strtolower(trim($request->language)) ?: 'vi',
         ];
 
         $fallbackQuery = $this->parser->buildFreeTierFallbackQuery($request->query, $request->siteFilter);
@@ -154,8 +156,10 @@ class SerperSearchDriver implements CoreAiWebSearchContract
             'gl'  => strtolower(trim($request->country)) ?: 'vn',
             'hl'  => strtolower(trim($request->language)) ?: 'vi',
         ];
-        if ($request->queryHint !== null && trim($request->queryHint) !== '') {
-            $payload['q'] = trim($request->queryHint);
+        // Mặc định để Google Lens chạy thuần thị giác theo ảnh gốc (không gửi `q`) vì Serper `/lens`
+        // kèm chuỗi tiêu đề dài sẽ lọc chữ quá gắt và trả về `organic: []`.
+        if ($request->useQueryFilter && $request->queryHint !== null && trim($request->queryHint) !== '') {
+            $payload['q'] = mb_substr(trim($request->queryHint), 0, 80);
         }
 
         [$body, $latencyMs, $run] = $this->executeCall(

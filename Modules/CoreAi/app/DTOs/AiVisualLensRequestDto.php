@@ -19,17 +19,19 @@ readonly class AiVisualLensRequestDto
         public string $module = 'core_ai',
         public string $operation = 'visual_lens',
         public ?int $initiatedBy = null,
+        public bool $useQueryFilter = false,
     ) {}
 
     /** @return array<string, mixed> */
     public function toRunInput(): array
     {
         return [
-            'image_url'  => $this->imageUrl,
-            'query_hint' => $this->queryHint,
-            'num'        => $this->num,
-            'country'    => $this->country,
-            'language'   => $this->language,
+            'image_url'        => $this->imageUrl,
+            'query_hint'       => $this->queryHint,
+            'use_query_filter' => $this->useQueryFilter,
+            'num'              => $this->num,
+            'country'          => $this->country,
+            'language'         => $this->language,
         ];
     }
 }

@@ -171,11 +171,13 @@ async function handleRevokeOne(item) {
 
 async function handleFindSimilarFromRef(item) {
   try {
-    await store.runSimilarDiscovery({
+    const res = await store.runSimilarDiscovery({
       referenceId: item.id,
       titleHint: item.title || '',
       category: item.ingredient_category,
     })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    notifySimilarResult(res)
   }
   catch (e) {
     snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh tương tự.')
@@ -184,14 +186,26 @@ async function handleFindSimilarFromRef(item) {
 
 async function handleFindSimilarFromPin(pin) {
   try {
-    await store.runSimilarDiscovery({
+    const res = await store.runSimilarDiscovery({
       imageUrl: pin.image_url,
       titleHint: pin.title || '',
       category: pin.mapped_category || store.activeBoard?.mapped_category || 'decoration_motif',
     })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    notifySimilarResult(res)
   }
   catch (e) {
     snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh tương tự qua Google Lens.')
+  }
+}
+
+function notifySimilarResult(res) {
+  const count = Array.isArray(res?.items) ? res.items.length : 0
+  if (count === 0) {
+    snackbar.info('Google Lens chưa tìm thấy ảnh tương tự cho mẫu này, bạn có thể thử ảnh khác hoặc tìm theo chủ đề.')
+  }
+  else if (res?.mode === 'topic_fallback') {
+    snackbar.info(`Ảnh gốc không có kết quả Lens trực tiếp — đã tự động gợi ý ${count} ảnh cùng chủ đề.`)
   }
 }
 
@@ -282,7 +296,7 @@ async function handleTopicSearch() {
   }
 
   try {
-    await store.runTopicDiscovery()
+    await store.runTopicDiscovery({ page: 1, append: false })
     if (!store.discoverItems.length)
       snackbar.info('Không tìm thấy ảnh phù hợp với từ khóa này, hãy thử từ khóa ngắn hơn.')
   }
@@ -291,17 +305,62 @@ async function handleTopicSearch() {
   }
 }
 
+async function handleLoadMoreDiscover() {
+  try {
+    const { addedCount, page } = await store.runTopicDiscovery({
+      page: store.discoverPage + 1,
+      append: true,
+    })
+    if (addedCount > 0)
+      snackbar.success(`Đã tải thêm ${addedCount} ảnh mới (Trang ${page}).`)
+    else
+      snackbar.info('Trang tiếp theo không có ảnh mới khác biệt — bạn hãy thử các chip Mở rộng góc tìm kiếm.')
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || 'Không thể tải thêm ảnh trang tiếp theo.')
+  }
+}
+
+async function handleChangeDiscoverPage(page) {
+  try {
+    await store.runTopicDiscovery({ page, append: false })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e) || `Không thể tải trang ${page}.`)
+  }
+}
+
+async function handleRefineDiscover({ appendKeyword = '', siteFilter } = {}) {
+  if (typeof siteFilter === 'string')
+    store.discoverForm.site_filter = siteFilter
+
+  if (appendKeyword) {
+    const cur = store.discoverForm.query.trim()
+    if (!cur.toLowerCase().includes(appendKeyword.toLowerCase()))
+      store.discoverForm.query = cur ? `${cur} ${appendKeyword}` : appendKeyword
+  }
+
+  await handleTopicSearch()
+}
+
 async function handleFindSimilarFromDiscover(item) {
   try {
-    await store.runSimilarDiscovery({
+    const res = await store.runSimilarDiscovery({
       imageUrl: item.image_url,
       titleHint: item.title,
       category: store.discoverForm.ingredient_category,
     })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    notifySimilarResult(res)
   }
   catch (e) {
     snackbar.error(firstErrorMessage(e) || 'Không tìm được ảnh tương tự qua Google Lens.')
   }
+}
+
+function handleRestorePreviousDiscover() {
+  store.restorePreviousDiscovery()
 }
 
 function goPinterestSettings() {
@@ -435,8 +494,16 @@ onMounted(async () => {
       :selected-urls="store.selectedDiscoverUrls"
       :web-search-configured="store.webSearchConfigured"
       :loading="store.discovering"
+      :loading-more="store.discoverLoadingMore"
       :importing="store.importingDiscover"
+      :current-page="store.discoverPage"
+      :has-more="store.discoverHasMore"
+      :can-go-back="Boolean(store.discoverHistorySnapshot)"
       @search="handleTopicSearch"
+      @load-more="handleLoadMoreDiscover"
+      @change-page="handleChangeDiscoverPage"
+      @refine-search="handleRefineDiscover"
+      @restore-previous="handleRestorePreviousDiscover"
       @toggle-select-url="toggleDiscoverUrl"
       @select-all-unsaved="selectAllUnsavedDiscover"
       @import-selected="handleImportSelectedDiscover"
