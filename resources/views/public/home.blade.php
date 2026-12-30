@@ -35,6 +35,7 @@
     color: #64748b;
     font-size: 0.975rem;
   }
+  .public-link { display: inline-block; margin-top: 20px; color: #1d4ed8; }
 </style>
 @endpush
 
@@ -46,5 +47,6 @@
         Website đang được cập nhật nội dung. Vui lòng quay lại sau.
       </p>
     </section>
+    <a class="public-link" href="{{ route('public.privacy') }}">Chính sách quyền riêng tư</a>
   </main>
 @endsection

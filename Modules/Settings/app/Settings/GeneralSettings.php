@@ -283,4 +283,27 @@ class GeneralSettings extends Settings implements ModularSettingsContract
 
         return $safe;
     }
+
+    /**
+     * CHỨC NĂNG: Đọc an toàn thông tin liên hệ công khai cho trang public.
+     * INPUT : không. OUTPUT: array{name, email, phone, address}, thiếu thì chuỗi rỗng.
+     * SIDE EFFECT: không. EXCEPTION: không ném lỗi, kể cả khi CSDL chưa migrate.
+     *
+     * @return array{name: string, email: string, phone: string, address: string}
+     */
+    public static function safePublicContact(): array
+    {
+        try {
+            $site = app(self::class);
+
+            return [
+                'name'    => trim((string) $site->site_name) ?: 'Malibu Print',
+                'email'   => trim((string) $site->contact_email),
+                'phone'   => trim((string) $site->contact_phone),
+                'address' => trim((string) $site->contact_address),
+            ];
+        } catch (\Throwable) {
+            return ['name' => 'Malibu Print', 'email' => '', 'phone' => '', 'address' => ''];
+        }
+    }
 }

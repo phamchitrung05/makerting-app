@@ -31,6 +31,14 @@ Route::get('/', function () {
 })->name('public.home');
 
 /*
+ * Chính sách quyền riêng tư (khai báo khi đăng ký ứng dụng Pinterest, Facebook, Zalo).
+ */
+Route::get('privacy-policy', function () {
+    return view('public.privacy');
+})->name('public.privacy');
+Route::permanentRedirect('chinh-sach-quyen-rieng-tu', '/privacy-policy');
+
+/*
  * Trang xem thử màn hình Loading (chỉ bật ở môi trường local).
  */
 if (app()->isLocal()) {
