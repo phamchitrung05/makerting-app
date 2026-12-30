@@ -75,3 +75,7 @@ python-engine/.venv/
 python-engine/**/__pycache__/
 python-engine/.pytest_cache/
 *.pyc
+
+# Claude Code: đề bài tạm và cấu hình cá nhân
+/.claude/tasks/
+/.claude/settings.local.json
