@@ -5,6 +5,9 @@ namespace Modules\AiWorkflow\Services\Nodes;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\Core\Contracts\HasWorkflowNodeDefinitionContract;
 use Modules\Core\Contracts\WorkflowNodeExecutorContract;
+use Modules\Core\DTOs\WorkflowDispatchInputDto;
+use Modules\CoreAi\Exceptions\AiGatewayException;
+use Throwable;
 
 /**
  * =====================================================================
@@ -68,5 +71,19 @@ abstract class AbstractWorkflowNodeExecutor implements HasWorkflowNodeDefinition
     protected function builtinEnum(): ?WorkflowNodeType
     {
         return WorkflowNodeType::tryFrom($this->type());
+    }
+
+    /**
+     * CHỨC NĂNG: Cho phép lỗi AI tạm thời (`provider_error`/`timeout`/`rate_limit`/`network`)
+     * truyền ngược lên `WorkflowGraphRunner` → `ProcessInboundDebounceJob` để queue tự retry
+     * trên luồng chat thật (`live`), thay vì bị nuốt và chốt chết Workflow.
+     */
+    protected function shouldPropagateTransientAiError(Throwable $e, WorkflowDispatchInputDto $input): bool
+    {
+        return ! $input->isSandbox
+            && ! $input->isShadow
+            && $input->triggerType !== 'timeout'
+            && $e instanceof AiGatewayException
+            && $e->isTransient();
     }
 }

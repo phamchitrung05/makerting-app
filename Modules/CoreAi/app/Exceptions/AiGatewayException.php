@@ -30,6 +30,16 @@ use RuntimeException;
  */
 class AiGatewayException extends RuntimeException
 {
+    /** @var list<string> Các mã lỗi tạm thời từ AI provider / mạng có thể retry an toàn. */
+    public const TRANSIENT_ERROR_CODES = [
+        'provider_error',
+        'network',
+        'timeout',
+        'rate_limit',
+        'provider_timeout',
+        'rate_limited',
+    ];
+
     /**
      * CHỨC NĂNG: khởi tạo exception kèm errorCode + context.
      * INPUT: message, errorCode, context, ?previous, code.
@@ -49,6 +59,15 @@ class AiGatewayException extends RuntimeException
     public function errorCode(): string
     {
         return $this->errorCode;
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra lỗi hiện tại có phải lỗi tạm thời (overloaded/rate_limit/timeout/network) nên retry hay không.
+     * INPUT: không. OUTPUT: bool.
+     */
+    public function isTransient(): bool
+    {
+        return in_array($this->errorCode, self::TRANSIENT_ERROR_CODES, true);
     }
 
     /** INPUT: không. OUTPUT: array ngữ cảnh (provider/model/status...). */

@@ -133,6 +133,10 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
                 aiExecutionId: $classified['ai_run_id'],
             );
         } catch (Throwable $e) {
+            if ($this->shouldPropagateTransientAiError($e, $input)) {
+                throw $e;
+            }
+
             $wiredHandles = is_array($context['wired_handles'] ?? null) ? $context['wired_handles'] : [];
             if (in_array($defaultHandle, $wiredHandles, true)) {
                 return WorkflowStepResultDto::succeeded(

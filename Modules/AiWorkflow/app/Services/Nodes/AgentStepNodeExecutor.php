@@ -186,6 +186,10 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         try {
             $result = $this->invokeScopedAgent($agentCode, $data, $state, $input, $context, $isBackgroundSpecialist);
         } catch (Throwable $e) {
+            if ($this->shouldPropagateTransientAiError($e, $input)) {
+                throw $e;
+            }
+
             return WorkflowStepResultDto::failed('Lỗi thực thi Agent Step: ' . $e->getMessage());
         }
 
@@ -282,6 +286,10 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
                 wiredHandles: $wiredHandles,
             );
         } catch (Throwable $e) {
+            if ($this->shouldPropagateTransientAiError($e, $input)) {
+                throw $e;
+            }
+
             return WorkflowStepResultDto::failed('Lỗi phân loại phản hồi tại Agent Step: ' . $e->getMessage());
         }
 
@@ -295,6 +303,10 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             try {
                 $followResult = $this->invokeScopedAgent($agentCode, $data, $state, $input, $context, false, isFollowupTurn: true);
             } catch (Throwable $e) {
+                if ($this->shouldPropagateTransientAiError($e, $input)) {
+                    throw $e;
+                }
+
                 return WorkflowStepResultDto::failed('Lỗi trả lời câu hỏi phụ tại Agent Step: ' . $e->getMessage());
             }
 

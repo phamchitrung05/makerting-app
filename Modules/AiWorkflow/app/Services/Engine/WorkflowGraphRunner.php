@@ -14,6 +14,7 @@ use Modules\Core\Contracts\WorkflowNodeRegistryContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\Core\Services\QuietHoursCalculator;
+use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
 use Throwable;
@@ -88,9 +89,13 @@ class WorkflowGraphRunner
         }
 
         $isTimeoutTick = $input->triggerType === 'timeout';
+        $statusBeforeTick = (string) $run->status;
+        $stateBeforeTick = is_array($run->state_json) ? $run->state_json : [];
         $originNodeIdBeforeTick = $run->current_node_id;
         $missingSlotsBeforeTick = is_array($run->missing_slots_json) ? $run->missing_slots_json : [];
         $reminderCountBeforeTick = (int) $run->reminder_count;
+        $timeoutAtBeforeTick = $run->timeout_at;
+        $timeoutHandleBeforeTick = $run->timeout_handle;
 
         $isResumingFirstStep = false;
         $currentNodeId = $this->navigator->resolveEntryNodeId($run, $nodeMap, $outgoing, $input, $isResumingFirstStep);
@@ -124,19 +129,77 @@ class WorkflowGraphRunner
             [$remindedTarget] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], 'reminded');
             $startedAt = microtime(true);
 
-            $result = $executor->execute($node, $state, $input, [
-                'run_id'                   => (int) $run->id,
-                'workflow_id'              => (int) $run->workflow_id,
-                'workflow_owner_id'        => $workflow?->updated_by ?? $workflow?->created_by,
-                'wired_handles'            => $wiredHandles,
-                'is_resuming_current_node' => $isResumingFirstStep,
-                'workflow_settings'        => $settings,
-                'origin_node_id'           => $originNodeIdBeforeTick,
-                'origin_node'              => $originNodeIdBeforeTick !== null ? ($nodeMap[$originNodeIdBeforeTick] ?? null) : null,
-                'current_missing_slots'    => $missingSlotsBeforeTick,
-                'reminder_count'           => (int) $run->reminder_count,
-                'reminded_target'          => $remindedTarget,
-            ]);
+            try {
+                $result = $executor->execute($node, $state, $input, [
+                    'run_id'                   => (int) $run->id,
+                    'workflow_id'              => (int) $run->workflow_id,
+                    'workflow_owner_id'        => $workflow?->updated_by ?? $workflow?->created_by,
+                    'wired_handles'            => $wiredHandles,
+                    'is_resuming_current_node' => $isResumingFirstStep,
+                    'workflow_settings'        => $settings,
+                    'origin_node_id'           => $originNodeIdBeforeTick,
+                    'origin_node'              => $originNodeIdBeforeTick !== null ? ($nodeMap[$originNodeIdBeforeTick] ?? null) : null,
+                    'current_missing_slots'    => $missingSlotsBeforeTick,
+                    'reminder_count'           => (int) $run->reminder_count,
+                    'reminded_target'          => $remindedTarget,
+                ]);
+            } catch (AiGatewayException $e) {
+                $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
+                $canRetryTick = ! $input->isSandbox
+                    && ! $input->isShadow
+                    && ! $isTimeoutTick
+                    && $e->isTransient()
+                    && $replies === [];
+
+                if ($canRetryTick) {
+                    $stepRow = AiWorkflowRunStep::query()->create([
+                        'run_id'            => $run->id,
+                        'step_no'           => ++$stepSeq,
+                        'node_id'           => $currentNodeId,
+                        'node_type'         => $nodeType,
+                        'execution_mode'    => $executor->executionMode(),
+                        'status'            => WorkflowStepResultDto::STATUS_FAILED,
+                        'input_json'        => [
+                            'message' => $input->messageText,
+                            'slots'   => $state['slots'] ?? [],
+                        ],
+                        'output_json'       => [
+                            'transient_retry' => true,
+                            'error_code'      => $e->errorCode(),
+                        ],
+                        'edge_handle_taken' => null,
+                        'ai_execution_id'   => null,
+                        'duration_ms'       => $durationMs,
+                        'error_message'     => 'Lỗi AI tạm thời (sẽ thử lại): ' . $e->getMessage(),
+                        'created_at'        => now(),
+                    ]);
+                    $this->safeBroadcast($run, $stepRow);
+
+                    $this->restoreRunForTransientRetry(
+                        run: $run,
+                        statusBeforeTick: $statusBeforeTick,
+                        originNodeIdBeforeTick: $originNodeIdBeforeTick,
+                        stateBeforeTick: $stateBeforeTick,
+                        missingSlotsBeforeTick: $missingSlotsBeforeTick,
+                        reminderCountBeforeTick: $reminderCountBeforeTick,
+                        timeoutAtBeforeTick: $timeoutAtBeforeTick,
+                        timeoutHandleBeforeTick: $timeoutHandleBeforeTick,
+                        errorMessage: $e->getMessage(),
+                    );
+
+                    throw $e;
+                }
+
+                return $this->failRun(
+                    $run,
+                    $workflow,
+                    'Lỗi AI Gateway tại node `' . $currentNodeId . '`: ' . $e->getMessage(),
+                    $state,
+                    $replies,
+                    $stepsExecuted,
+                    $currentNodeId,
+                );
+            }
             $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
             $isResumingFirstStep = false;
 
@@ -384,6 +447,58 @@ class WorkflowGraphRunner
         }
 
         return $this->formatSummary($run->fresh(), $replies, $stepsExecuted);
+    }
+
+    /**
+     * CHỨC NĂNG: Khôi phục trạng thái neo trước tick khi gặp lỗi AI tạm thời trên luồng live
+     * (chưa gửi tin nhắn nào ra khách) để `ProcessInboundDebounceJob` có thể retry lại sạch sẽ:
+     * - Phiên đang `waiting_input`/`waiting_approval`: trả về đúng node & trạng thái neo cũ.
+     * - Phiên mới tinh vừa tạo: hủy sạch (`cancelled`) để tránh để lại zombie `running`.
+     *
+     * @param  array<string, mixed>  $stateBeforeTick
+     * @param  list<string>  $missingSlotsBeforeTick
+     */
+    private function restoreRunForTransientRetry(
+        AiWorkflowRun $run,
+        string $statusBeforeTick,
+        ?string $originNodeIdBeforeTick,
+        array $stateBeforeTick,
+        array $missingSlotsBeforeTick,
+        int $reminderCountBeforeTick,
+        mixed $timeoutAtBeforeTick,
+        ?string $timeoutHandleBeforeTick,
+        string $errorMessage,
+    ): void {
+        $wasPaused = in_array($statusBeforeTick, [
+            WorkflowRunStatus::WaitingInput->value,
+            WorkflowRunStatus::WaitingApproval->value,
+        ], true) && $originNodeIdBeforeTick !== null;
+
+        if ($wasPaused) {
+            $run->update([
+                'status'             => $statusBeforeTick,
+                'current_node_id'    => $originNodeIdBeforeTick,
+                'state_json'         => $stateBeforeTick,
+                'missing_slots_json' => $missingSlotsBeforeTick !== [] ? $missingSlotsBeforeTick : null,
+                'reminder_count'     => $reminderCountBeforeTick,
+                'timeout_at'         => $timeoutAtBeforeTick,
+                'timeout_handle'     => $timeoutHandleBeforeTick,
+                'last_error'         => $errorMessage,
+                'last_activity_at'   => now(),
+            ]);
+
+            return;
+        }
+
+        $run->update([
+            'status'           => WorkflowRunStatus::Cancelled->value,
+            'current_node_id'  => null,
+            'timeout_at'       => null,
+            'timeout_handle'   => null,
+            'last_error'       => 'Tạm hủy để thử lại do lỗi AI tạm thời: ' . $errorMessage,
+            'completed_at'     => now(),
+            'last_activity_at' => now(),
+        ]);
     }
 
     /**

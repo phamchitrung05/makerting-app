@@ -134,8 +134,7 @@ class ProcessInboundDebounceJob implements ShouldQueue
                 analysisOnly: $this->analysisOnly,
             );
         } catch (AiGatewayException $e) {
-            $retryableCodes = ['provider_error', 'network', 'timeout', 'rate_limit', 'provider_timeout', 'rate_limited'];
-            $isTransient = in_array($e->errorCode(), $retryableCodes, true);
+            $isTransient = $e->isTransient();
             $gatewayAttempt = $this->incrementGatewayAttempt();
 
             if ($isTransient && $this->job !== null && $gatewayAttempt < self::MAX_GATEWAY_ATTEMPTS) {

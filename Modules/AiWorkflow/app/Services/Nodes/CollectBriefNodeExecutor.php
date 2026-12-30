@@ -179,6 +179,10 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 isOwnerSummon: $isOwnerSummon,
             );
         } catch (Throwable $e) {
+            if ($this->shouldPropagateTransientAiError($e, $input)) {
+                throw $e;
+            }
+
             return WorkflowStepResultDto::failed('Lỗi trích xuất thông số CollectBrief: ' . $e->getMessage());
         }
 
