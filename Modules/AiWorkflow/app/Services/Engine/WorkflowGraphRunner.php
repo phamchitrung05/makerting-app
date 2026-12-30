@@ -440,7 +440,7 @@ class WorkflowGraphRunner
                         'error'       => $errorMessage,
                     ],
                 ));
-                $tracker->fail($task->id, $errorMessage);
+                $tracker->fail($task->id, 'workflow_run_failed', $errorMessage);
             } catch (Throwable) {
                 // Không làm gián đoạn phản hồi nếu TaskCenter chưa migrate trong test cô lập.
             }

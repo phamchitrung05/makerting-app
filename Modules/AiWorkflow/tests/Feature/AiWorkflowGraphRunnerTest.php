@@ -258,4 +258,62 @@ class AiWorkflowGraphRunnerTest extends TestCase
         $this->assertStringContainsString('4 bước', (string) $res['last_error']);
         $this->assertInstanceOf(AiWorkflowRun::class, AiWorkflowRun::query()->find($res['run_id']));
     }
+
+    public function test_non_sandbox_failed_run_marks_task_center_entry_as_failed(): void
+    {
+        $service = app(AiWorkflowService::class);
+        $workflow = $service->create([
+            'code'          => 'wf_live_fail_taskcenter',
+            'name'          => 'Test ghi TaskCenter failed',
+            'settings_json' => ['max_steps_per_tick' => 3],
+            'graph_json'    => [
+                'nodes' => [
+                    ['id' => 't1', 'type' => 'trigger', 'data' => []],
+                    ['id' => 'c1', 'type' => 'condition', 'data' => ['expression' => '1 == 1']],
+                ],
+                'edges' => [
+                    ['id' => 'e1', 'source' => 't1', 'sourceHandle' => 'out', 'target' => 'c1'],
+                    ['id' => 'e2', 'source' => 'c1', 'sourceHandle' => 'true', 'target' => 'c1'],
+                ],
+            ],
+        ]);
+
+        \Modules\AiWorkflow\Models\AiWorkflowVersion::query()->create([
+            'workflow_id'  => $workflow->id,
+            'version'      => 1,
+            'name'         => $workflow->name,
+            'graph_json'   => $workflow->graph_json,
+            'checksum'     => hash('sha256', (string) json_encode($workflow->graph_json)),
+            'published_at' => now(),
+        ]);
+        $workflow->update([
+            'status'            => 'published',
+            'is_active'         => true,
+            'published_version' => 1,
+        ]);
+
+        /** @var WorkflowDispatcherContract $dispatcher */
+        $dispatcher = app(WorkflowDispatcherContract::class);
+        $res = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+            triggerType: 'manual',
+            correlationType: 'inbox_conversation',
+            correlationId: 901,
+            workflowId: $workflow->id,
+            isSandbox: false,
+        ));
+
+        $this->assertSame(WorkflowRunStatus::Failed->value, $res['status']);
+
+        $task = \Modules\TaskCenter\Models\SystemTaskRun::query()
+            ->where('module', 'aiworkflow')
+            ->where('task_type', 'workflow.run_failed')
+            ->where('taskable_id', (string) $res['run_id'])
+            ->first();
+
+        $this->assertNotNull($task);
+        $this->assertSame(\Modules\TaskCenter\Models\SystemTaskRun::STATUS_FAILED, $task->status);
+        $this->assertSame('workflow_run_failed', $task->error_code);
+        $this->assertStringContainsString('3 bước', (string) $task->error_message);
+        $this->assertNotNull($task->completed_at);
+    }
 }
