@@ -33,14 +33,6 @@ class VisualStyleDnaDefinition
         return is_array($fields[$section] ?? null) ? $fields[$section] : null;
     }
 
-    /** CHỨC NĂNG: Enum giá trị cho phép của 1 field trong 1 nhóm (rỗng = tự do). */
-    public static function fieldValues(string $section, string $field): array
-    {
-        $def = self::sectionDefinition($section);
-
-        return (array) ($def['fields'][$field]['values'] ?? []);
-    }
-
     /** CHỨC NĂNG: Danh sách tỷ lệ khung hình hỗ trợ của pack hiện hành. */
     public static function aspectRatios(): array
     {
@@ -398,11 +390,5 @@ class VisualStyleDnaDefinition
     public static function normalizeDnaV2(array $raw, ?string $designType = null): array
     {
         return VisualStyleDnaV2SchemaService::normalizeDnaV2($raw, $designType);
-    }
-
-    /** CHỨC NĂNG: Kiểm tra tỷ lệ khung hình có thuộc danh sách hỗ trợ không. */
-    public static function isValidAspectRatio(string $ratio): bool
-    {
-        return in_array($ratio, self::aspectRatios(), true);
     }
 }

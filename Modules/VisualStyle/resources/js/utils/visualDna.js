@@ -8,7 +8,6 @@
  * Nguồn dữ liệu duy nhất (Single Source of Truth) nằm ở Backend `config/dna_field.php`
  * (`dna_fields` trả qua `GET /v1/admin/visual-style/styles/options`):
  * - `dnaSectionLabel()`          : đọc tên nhóm DNA từ Backend, có fallback.
- * - `dnaFieldLabel()`            : đọc tên field DNA từ Backend, có fallback.
  * - `dnaValueLabel()`            : đọc nhãn tiếng Việt của enum từ `value_labels` Backend.
  * - `dnaFieldOptions()`          : tạo mảng `{ title, value }` từ `values` + `value_labels` Backend.
  * - `createEmptyDna()`           : tạo khung DNA rỗng hợp lệ cho form tạo mới.
@@ -16,7 +15,6 @@
  * - `serializeDnaForApi()`       : chuẩn hóa DNA từ form thành payload sạch gửi Backend.
  * - `confidenceToPercent()`      : quy đổi confidence (0..1 hoặc 0..100) sang % (0..100).
  * - `buildClientPromptPreview()` : ghép chuỗi tóm tắt DNA 5 phân vùng khi chỉnh tay.
- * - `toSlugFallback()`           : chuẩn hóa chuỗi tiếng Việt sang slug kebab-case dự phòng.
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
  * - INPUT : `dna_fields` từ `/styles/options`, `dna_json` từ API hoặc form reactive.
@@ -43,15 +41,6 @@ export function dnaValueLabel(section, field, value, dnaFields = null) {
  */
 export function dnaSectionLabel(dnaFields, section, fallback = '') {
   return dnaFields?.[section]?.label || fallback || section
-}
-
-/*
- * CHỨC NĂNG: Đọc tên hiển thị của 1 field DNA từ `dna_fields` (v1.php), có fallback.
- * INPUT: dnaFields (Object), section (string), field (string), fallback (string).
- * OUTPUT: string nhãn field DNA.
- */
-export function dnaFieldLabel(dnaFields, section, field, fallback = '') {
-  return dnaFields?.[section]?.fields?.[field]?.label || fallback || field
 }
 
 /*
@@ -412,19 +401,4 @@ export function buildClientPromptPreview(dna, styleName = '', negativePrompt = '
     parts.push(`Loại trừ: ${neg}`)
 
   return `${parts.join(' • ')}.`
-}
-
-/*
- * CHỨC NĂNG: Chuyển chuỗi tiếng Việt sang slug kebab-case dự phòng khi offline.
- * INPUT: source (string).
- * OUTPUT: string slug chỉ gồm [a-z0-9-].
- */
-export function toSlugFallback(source) {
-  return String(source || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036F]/g, '')
-    .replace(/đ/gi, 'd')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
 }

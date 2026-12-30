@@ -20,6 +20,7 @@ use Modules\VisualStyle\Services\Governance\VisualStyleVariantProposalService;
  */
 class VisualStyleGovernanceController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly VisualStyleAutoSelectPolicyService $policyService,
         protected readonly VisualStyleVariantProposalService $proposalService,

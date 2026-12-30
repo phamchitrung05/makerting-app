@@ -146,9 +146,11 @@ async function loadRecord(id) {
     form.newTags = []
     form.negativePrompt = record.negative_prompt || ''
     form.isActive = record.status === 'active'
+
     const sourceDna = record.draft_dna_json && typeof record.draft_dna_json === 'object'
       ? record.draft_dna_json
       : record.dna_json
+
     form.dna = hydrateDnaFromApi(sourceDna)
 
     referencePreviewUrl.value = record.reference_media?.conversions?.featured
@@ -256,6 +258,7 @@ async function handleToggleLock(sectionKey) {
     ...(form.fieldLocks || {}),
     [sectionKey]: !form.fieldLocks?.[sectionKey],
   }
+
   updateFormField('fieldLocks', next)
   if (!styleId.value)
     return

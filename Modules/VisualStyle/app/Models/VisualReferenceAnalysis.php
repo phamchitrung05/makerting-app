@@ -40,6 +40,7 @@ class VisualReferenceAnalysis extends Model
         'is_stale'           => false,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -57,6 +58,7 @@ class VisualReferenceAnalysis extends Model
         ];
     }
 
+    /** CHỨC NĂNG: Ảnh tham chiếu liên quan. */
     public function reference(): BelongsTo
     {
         return $this->belongsTo(VisualReference::class, 'visual_reference_id');

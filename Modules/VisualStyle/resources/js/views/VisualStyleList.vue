@@ -463,189 +463,189 @@ onBeforeUnmount(() => {
     />
 
     <template v-else>
-    <!-- 4 KPI Cards -->
-    <VRow class="mb-6">
-      <VCol
-        v-for="kpi in kpiCards"
-        :key="kpi.label"
-        cols="12"
-        sm="6"
-        md="3"
-      >
-        <VCard class="h-100">
-          <VCardText class="d-flex align-center">
-            <VAvatar
-              :color="kpi.color"
-              variant="tonal"
-              size="44"
-              rounded
-              class="me-3"
-            >
-              <VIcon
-                :icon="kpi.icon"
-                size="24"
-              />
-            </VAvatar>
-
-            <div>
-              <div class="text-body-2 text-medium-emphasis">
-                {{ kpi.label }}
-              </div>
-              <div class="text-h4 font-weight-medium">
-                {{ kpi.value }}
-              </div>
-            </div>
-          </VCardText>
-        </VCard>
-      </VCol>
-    </VRow>
-
-    <!-- Bộ lọc trạng thái & thanh tìm kiếm -->
-    <VisualStyleFilterToolbar
-      v-model:status="selectedStatus"
-      v-model:search="searchQuery"
-      v-model:ratio="selectedRatio"
-      v-model:lighting="selectedLighting"
-      v-model:sort="sortBy"
-      :loading="store.loading && initialLoaded"
-      :status-tabs="statusTabs"
-      :aspect-ratio-options="aspectRatioOptions"
-      :lighting-options="lightingOptions"
-      :sort-options="VISUAL_STYLE_SORT_OPTIONS"
-    />
-
-    <!-- Trạng thái lỗi kết nối API -->
-    <VAlert
-      v-if="loadError"
-      type="error"
-      variant="tonal"
-      class="mb-6"
-    >
-      <div class="d-flex align-center justify-space-between flex-wrap gap-3">
-        <span>{{ loadError }}</span>
-        <VBtn
-          size="small"
-          color="error"
-          variant="flat"
-          prepend-icon="tabler-refresh"
-          @click="loadStyles"
+      <!-- 4 KPI Cards -->
+      <VRow class="mb-6">
+        <VCol
+          v-for="kpi in kpiCards"
+          :key="kpi.label"
+          cols="12"
+          sm="6"
+          md="3"
         >
-          Thử lại
-        </VBtn>
-      </div>
-    </VAlert>
+          <VCard class="h-100">
+            <VCardText class="d-flex align-center">
+              <VAvatar
+                :color="kpi.color"
+                variant="tonal"
+                size="44"
+                rounded
+                class="me-3"
+              >
+                <VIcon
+                  :icon="kpi.icon"
+                  size="24"
+                />
+              </VAvatar>
 
-    <!-- Skeleton khi tải dữ liệu lần đầu -->
-    <div
-      v-if="store.loading && !initialLoaded"
-      class="visual-style-grid"
-    >
-      <VCard
-        v-for="n in 6"
-        :key="`skeleton-${n}`"
-        class="overflow-hidden"
-      >
-        <VSkeletonLoader type="image, article" />
-      </VCard>
-    </div>
+              <div>
+                <div class="text-body-2 text-medium-emphasis">
+                  {{ kpi.label }}
+                </div>
+                <div class="text-h4 font-weight-medium">
+                  {{ kpi.value }}
+                </div>
+              </div>
+            </VCardText>
+          </VCard>
+        </VCol>
+      </VRow>
 
-    <!-- Lưới thẻ Visual Style -->
-    <div
-      v-else-if="styleCards.length"
-      class="visual-style-grid"
-    >
-      <VisualDnaCard
-        v-for="item in styleCards"
-        :key="item.id"
-        :style-item="item"
-        @preview="openPreview"
-        @edit="handleEditStyle"
-        @duplicate="handleDuplicate"
-        @toggle-archive="handleToggleArchive"
-        @delete="openDeleteDialog"
+      <!-- Bộ lọc trạng thái & thanh tìm kiếm -->
+      <VisualStyleFilterToolbar
+        v-model:status="selectedStatus"
+        v-model:search="searchQuery"
+        v-model:ratio="selectedRatio"
+        v-model:lighting="selectedLighting"
+        v-model:sort="sortBy"
+        :loading="store.loading && initialLoaded"
+        :status-tabs="statusTabs"
+        :aspect-ratio-options="aspectRatioOptions"
+        :lighting-options="lightingOptions"
+        :sort-options="VISUAL_STYLE_SORT_OPTIONS"
       />
-    </div>
 
-    <!-- Trạng thái rỗng: chưa có bản ghi nào hoặc không khớp bộ lọc -->
-    <VCard v-else-if="!loadError">
-      <VCardText class="text-center py-12">
-        <VAvatar
-          color="primary"
-          variant="tonal"
-          size="64"
-          class="mb-4"
-        >
-          <VIcon
-            icon="tabler-photo-spark"
-            size="32"
-          />
-        </VAvatar>
-
-        <template v-if="statusCounts.all === 0 && !hasActiveFilters">
-          <div class="text-subtitle-1 font-weight-medium mb-2">
-            Chưa có hồ sơ Visual Style nào
-          </div>
-          <div class="text-body-2 text-medium-emphasis mb-6">
-            Hãy tải lên một ảnh mẫu để Vision AI giải mã 8 nhóm DNA hoặc tự thiết lập phong cách đầu tiên của bạn.
-          </div>
-
+      <!-- Trạng thái lỗi kết nối API -->
+      <VAlert
+        v-if="loadError"
+        type="error"
+        variant="tonal"
+        class="mb-6"
+      >
+        <div class="d-flex align-center justify-space-between flex-wrap gap-3">
+          <span>{{ loadError }}</span>
           <VBtn
-            color="primary"
-            prepend-icon="tabler-plus"
-            @click="goToCreate"
-          >
-            Tạo Visual Style đầu tiên
-          </VBtn>
-        </template>
-
-        <template v-else>
-          <div class="text-subtitle-1 font-weight-medium mb-2">
-            Không tìm thấy hồ sơ Visual Style phù hợp
-          </div>
-          <div class="text-body-2 text-medium-emphasis mb-6">
-            Hãy thử thay đổi từ khóa tìm kiếm, tab trạng thái hoặc bỏ lọc tỷ lệ khung hình / ánh sáng.
-          </div>
-
-          <VBtn
-            variant="tonal"
-            color="primary"
+            size="small"
+            color="error"
+            variant="flat"
             prepend-icon="tabler-refresh"
-            @click="resetFilters"
+            @click="loadStyles"
           >
-            Xóa bộ lọc
+            Thử lại
           </VBtn>
-        </template>
-      </VCardText>
-    </VCard>
+        </div>
+      </VAlert>
 
-    <!-- Phân trang server-side -->
-    <VCard
-      v-if="store.total > itemsPerPage"
-      class="mt-6"
-    >
-      <TablePagination
-        v-model:page="page"
-        :items-per-page="itemsPerPage"
-        :total-items="store.total"
+      <!-- Skeleton khi tải dữ liệu lần đầu -->
+      <div
+        v-if="store.loading && !initialLoaded"
+        class="visual-style-grid"
+      >
+        <VCard
+          v-for="n in 6"
+          :key="`skeleton-${n}`"
+          class="overflow-hidden"
+        >
+          <VSkeletonLoader type="image, article" />
+        </VCard>
+      </div>
+
+      <!-- Lưới thẻ Visual Style -->
+      <div
+        v-else-if="styleCards.length"
+        class="visual-style-grid"
+      >
+        <VisualDnaCard
+          v-for="item in styleCards"
+          :key="item.id"
+          :style-item="item"
+          @preview="openPreview"
+          @edit="handleEditStyle"
+          @duplicate="handleDuplicate"
+          @toggle-archive="handleToggleArchive"
+          @delete="openDeleteDialog"
+        />
+      </div>
+
+      <!-- Trạng thái rỗng: chưa có bản ghi nào hoặc không khớp bộ lọc -->
+      <VCard v-else-if="!loadError">
+        <VCardText class="text-center py-12">
+          <VAvatar
+            color="primary"
+            variant="tonal"
+            size="64"
+            class="mb-4"
+          >
+            <VIcon
+              icon="tabler-photo-spark"
+              size="32"
+            />
+          </VAvatar>
+
+          <template v-if="statusCounts.all === 0 && !hasActiveFilters">
+            <div class="text-subtitle-1 font-weight-medium mb-2">
+              Chưa có hồ sơ Visual Style nào
+            </div>
+            <div class="text-body-2 text-medium-emphasis mb-6">
+              Hãy tải lên một ảnh mẫu để Vision AI giải mã 8 nhóm DNA hoặc tự thiết lập phong cách đầu tiên của bạn.
+            </div>
+
+            <VBtn
+              color="primary"
+              prepend-icon="tabler-plus"
+              @click="goToCreate"
+            >
+              Tạo Visual Style đầu tiên
+            </VBtn>
+          </template>
+
+          <template v-else>
+            <div class="text-subtitle-1 font-weight-medium mb-2">
+              Không tìm thấy hồ sơ Visual Style phù hợp
+            </div>
+            <div class="text-body-2 text-medium-emphasis mb-6">
+              Hãy thử thay đổi từ khóa tìm kiếm, tab trạng thái hoặc bỏ lọc tỷ lệ khung hình / ánh sáng.
+            </div>
+
+            <VBtn
+              variant="tonal"
+              color="primary"
+              prepend-icon="tabler-refresh"
+              @click="resetFilters"
+            >
+              Xóa bộ lọc
+            </VBtn>
+          </template>
+        </VCardText>
+      </VCard>
+
+      <!-- Phân trang server-side -->
+      <VCard
+        v-if="store.total > itemsPerPage"
+        class="mt-6"
+      >
+        <TablePagination
+          v-model:page="page"
+          :items-per-page="itemsPerPage"
+          :total-items="store.total"
+        />
+      </VCard>
+
+      <!-- Hộp thoại xem chi tiết Visual Style (chuẩn AppDialogLayout) -->
+      <VisualStyleDetailDialog
+        v-model="previewDialog"
+        :style-item="activePreviewItem"
+        :dna-fields="dnaFields"
+        @edit="handleEditStyle"
       />
-    </VCard>
 
-    <!-- Hộp thoại xem chi tiết Visual Style (chuẩn AppDialogLayout) -->
-    <VisualStyleDetailDialog
-      v-model="previewDialog"
-      :style-item="activePreviewItem"
-      :dna-fields="dnaFields"
-      @edit="handleEditStyle"
-    />
-
-    <!-- Hộp thoại xác nhận xóa hồ sơ (chuẩn AppDialogLayout 3 vùng) -->
-    <VisualStyleDeleteDialog
-      v-model="deleteDialog"
-      :item="deletingItem"
-      :deleting="deleting"
-      @confirm="confirmDelete"
-      @after-leave="resetDeleteAfterLeave"
-    />
+      <!-- Hộp thoại xác nhận xóa hồ sơ (chuẩn AppDialogLayout 3 vùng) -->
+      <VisualStyleDeleteDialog
+        v-model="deleteDialog"
+        :item="deletingItem"
+        :deleting="deleting"
+        @confirm="confirmDelete"
+        @after-leave="resetDeleteAfterLeave"
+      />
     </template>
   </div>
 </template>

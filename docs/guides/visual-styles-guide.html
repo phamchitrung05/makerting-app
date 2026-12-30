@@ -815,6 +815,7 @@
         <li><a class="toc-link" href="#sec-create-refs"><span class="toc-num">4</span>Tạo Style, Đa ảnh tham chiếu &amp; Crop</a></li>
         <li><a class="toc-link" href="#sec-diff-publish"><span class="toc-num">5</span>Khóa trường, Diff, Phát hành &amp; Rollback</a></li>
         <li><a class="toc-link" href="#sec-playground"><span class="toc-num">6</span>Playground (0đ) &amp; Phòng thử DNA</a></li>
+        <li><a class="toc-link" href="#sec-exploration"><span class="toc-num">★</span>Phối nhiều mẫu &amp; Chốt gu khách</a></li>
         <li><a class="toc-link" href="#sec-governance"><span class="toc-num">7</span>Phản hồi, Tự chọn Agent &amp; Biến thể</a></li>
       </ul>
 
@@ -1021,9 +1022,10 @@
 
         <div class="grid-2">
           <div class="card">
-            <div class="card-title">A. 3 Tab chính tại trang Danh sách (<code>/list</code>)</div>
+            <div class="card-title">A. 4 Tab chính tại trang Danh sách (<code>/list</code>)</div>
             <ol style="margin:6px 0 0; padding-left:18px;">
               <li><strong>Thư viện Visual Styles:</strong> Xem 4 thẻ KPI (<em>Tổng hồ sơ DNA</em>, <em>Đang hoạt động</em>, <em>Chờ duyệt &amp; Nháp</em>, <em>Đã lưu trữ</em>), thanh lọc server-side (trạng thái, tìm kiếm, tỷ lệ khung hình, tông ánh sáng, sắp xếp) và lưới thẻ <code>VisualDnaCard</code> (Xem chi tiết / Phòng thử DNA, Sửa, Nhân bản, Lưu trữ, Xóa).</li>
+              <li><strong>Phối nhiều mẫu &amp; chốt gu:</strong> Lập 3, 4 hoặc 6 phương án để khách chọn, tạo ảnh từng mẫu, chốt mẫu và nhớ gu khách. Xem <a href="#sec-exploration">hướng dẫn chi tiết</a>.</li>
               <li><strong>Playground Tìm &amp; Phối Style (0đ):</strong> Khu vực thử nghiệm nhập brief tiếng Việt + ảnh khách gửi + Print Profile để xem ngay <strong>Top 3 Style đề xuất</strong> và bản phối DNA 3 lớp mà không tốn tiền sinh ảnh.</li>
               <li><strong>Vận hành &amp; Tự chọn:</strong> Theo dõi KPI tỷ lệ từ chối Style từ phản hồi nhân viên, bật/tắt <strong>Công tắc Tự chọn theo từng Agent</strong> và quét/duyệt phiếu <strong>Đề xuất tách Biến thể Style mới</strong>.</li>
             </ol>
@@ -1359,7 +1361,7 @@
             <thead>
               <tr>
                 <th scope="col">Tiêu chí</th>
-                <th scope="col">Playground Tìm &amp; Phối Style (Tab 2 ngoài Danh sách)</th>
+                <th scope="col">Playground Tìm &amp; Phối Style (Tab 3 ngoài Danh sách)</th>
                 <th scope="col">Phòng thử DNA (bên trong Dialog Chi tiết Style)</th>
               </tr>
             </thead>
@@ -1434,6 +1436,109 @@
             <li><strong>Cấp 4:</strong> Bộ 8 DNA từ phiên bản Style đã phát hành (<code>VisualStyleVersion</code>).</li>
           </ol>
         </div>
+      </section>
+
+      <!-- PHỐI NHIỀU MẪU & CHỐT GU -->
+      <section id="sec-exploration" class="doc-section" data-keywords="phoi nhieu mau da phuong an chot gu khach hang bat gu 2 vong 3 mau 4 mau 6 mau tao anh co phi ghep mau case_id ho so gu">
+        <div class="section-header">
+          <span class="section-tag">MỚI · PHỐI NHIỀU MẪU</span>
+          <h2>Phối Đa Phương Án &amp; Hồ sơ Gu Khách hàng (2 Vòng Bắt Gu)</h2>
+        </div>
+
+        <p>Khách chọn bằng mắt nhanh hơn tả bằng lời. Thay vì tạo 1 ảnh rồi sửa nhiều lần, tab <strong>Phối nhiều mẫu &amp; chốt gu</strong> (<code>/admin/visual-style/list</code>) lập sẵn 3, 4 hoặc 6 hướng khác nhau để khách chọn, sau đó khóa hướng đã chọn và nhớ gu cho đơn sau.</p>
+
+        <h3>Vòng 1: Lập phương án và tạo ảnh</h3>
+        <ol class="steps">
+          <li class="step-item">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h4>Nhập yêu cầu, bấm <em>Lập công thức</em> <span class="badge success">chưa tốn phí tạo ảnh</span></h4>
+              <ul>
+                <li>Điền <strong>Yêu cầu của khách</strong>, <strong>Loại ấn phẩm</strong>, khổ in, tên thương hiệu và số điện thoại in trên tem.</li>
+                <li>Chọn đúng <strong>Khách hàng</strong> nếu là khách cũ: hệ thống chỉ dùng và lưu gu khi có khách hàng.</li>
+                <li>Chọn số mẫu: <strong>3 mẫu nhanh</strong>, <strong>4 mẫu chuẩn (nên dùng)</strong> hoặc <strong>6 mẫu mở rộng</strong>. Kho ít mẫu thì số phương án có thể ít hơn, vì hệ thống không tạo hai công thức trùng nhau.</li>
+              </ul>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h4>Bỏ tick mẫu không cần, bấm <em>Tạo ảnh … mẫu đã chọn (có phí)</em></h4>
+              <ul>
+                <li>Mỗi mẫu được tick là <strong>1 ảnh tính phí</strong>. Đọc phần giải thích trên thẻ trước để bỏ bớt mẫu không hợp.</li>
+                <li>Hệ thống tạo tối đa 2 ảnh cùng lúc và <strong>không tự thử lại</strong> khi lỗi. Mẫu lỗi thì bấm <strong>Tạo lại ảnh</strong> trên riêng thẻ đó; các mẫu khác không bị ảnh hưởng.</li>
+                <li>Bấm <strong>Tạo lại ảnh</strong> trên mẫu đã có ảnh cũng tính thêm phí.</li>
+              </ul>
+            </div>
+          </li>
+        </ol>
+
+        <div class="table-wrap">
+          <table>
+            <caption>Các phương án khác nhau ở điểm nào (khi kho đủ mẫu)</caption>
+            <thead><tr><th scope="col">Mẫu</th><th scope="col">Hướng phối</th></tr></thead>
+            <tbody>
+              <tr><td><strong>A</strong></td><td>Sát yêu cầu nhất</td></tr>
+              <tr><td><strong>B</strong></td><td>Giữ phong cách nền của A, đổi kiểu chữ và khung</td></tr>
+              <tr><td><strong>C</strong></td><td>Đổi phong cách nền và tông màu</td></tr>
+              <tr><td><strong>D</strong></td><td>Đổi họa tiết trang trí</td></tr>
+              <tr><td><strong>E, F</strong></td><td>Chỉ có khi chọn 6 mẫu: thêm tổ hợp khác. Khách cũ sẽ có 1 mẫu theo gu đã chốt lần trước nếu mẫu đó còn dùng được.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Vòng 2: Chốt mẫu và sửa chi tiết</h3>
+        <ol class="steps">
+          <li class="step-item">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h4>Bấm <em>Chốt mẫu này</em> trên thẻ khách ưng</h4>
+              <ul>
+                <li>Khách muốn ghép, ví dụ <em>"lấy mẫu B nhưng chữ của mẫu A"</em>: chốt mẫu B rồi ở phần <strong>Mượn từ mẫu khác</strong> chọn <strong>Kiểu chữ</strong> của mẫu A. Có thể mượn kiểu chữ, bố cục &amp; khung, chất liệu nền, họa tiết và màu sắc.</li>
+                <li>Khách đổi ý thì bấm <strong>Đổi sang mẫu này</strong> trên thẻ khác. Gu của khách được tính lại theo lần chốt mới.</li>
+              </ul>
+            </div>
+          </li>
+          <li class="step-item">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h4>Sửa tiếp hoặc tạo bản cuối: nhắn AI Art Director kèm mã ca</h4>
+              <ul>
+                <li>Sau khi chốt, màn hình hiện mã dạng <code>px-…</code>. Gửi kèm mã này, ví dụ: <em>"Ca px-…: giữ nguyên mẫu, chỉ sửa số điện thoại thành …"</em>.</li>
+                <li>Có đủ cụm <em>"giữ nguyên"</em> hoặc <em>"chỉ sửa"</em> cùng phần cần sửa (số điện thoại, địa chỉ, tên quán, chữ, giá) thì công thức đã chốt được giữ nguyên.</li>
+              </ul>
+            </div>
+          </li>
+        </ol>
+
+        <div class="callout warning">
+          <span class="callout-head">Chốt kiểu ghép thì ảnh đang xem chưa phải bản cuối</span>
+          Ảnh trên thẻ được tạo trước khi ghép nên chưa có phần mượn. Màn hình này chưa có nút tạo ảnh bản cuối, hãy nhờ AI Art Director tạo và cho khách xem lại trước khi in. Luôn kiểm tra dấu tiếng Việt và số điện thoại trên ảnh.
+        </div>
+
+        <h3>Hệ thống nhớ gu khách như thế nào?</h3>
+        <ul>
+          <li><strong>Riêng từng loại ấn phẩm:</strong> gu chốt ở tem nhãn không áp sang logo hay bao bì.</li>
+          <li><strong>Chỉ là điểm cộng nhẹ:</strong> tối đa 0,15 điểm, giảm một nửa sau mỗi 90 ngày. Mẫu không hợp yêu cầu sẽ không bị kéo lên chỉ vì khách từng chọn.</li>
+          <li><strong>Muốn làm mới:</strong> ghi rõ trong yêu cầu, ví dụ <em>"đổi phong cách mới"</em> hoặc <em>"khác mẫu cũ"</em>. Lần đó hệ thống bỏ qua gu cũ.</li>
+          <li><strong>Không lộ thông tin khách khác:</strong> ảnh chưa được phép dùng để tạo ảnh (Pinterest, mẫu khách cũ) không được gửi cho AI, chỉ gửi mô tả đã lọc tên và số điện thoại.</li>
+        </ul>
+
+        <h3>Cấu hình chi phí (dành cho kỹ thuật)</h3>
+        <div class="table-wrap">
+          <table>
+            <caption>Khối <code>exploration</code> trong <code>Modules/VisualStyle/config/config.php</code></caption>
+            <thead><tr><th scope="col">Khóa</th><th scope="col">Mặc định</th><th scope="col">Ý nghĩa</th></tr></thead>
+            <tbody>
+              <tr><td><code>max_variants</code></td><td>7</td><td>Số phương án tối đa mỗi bộ (<code>VISUAL_STYLE_MAX_VARIANTS</code>). Hạ xuống 4 thì "6 mẫu mở rộng" cũng chỉ ra 4.</td></tr>
+              <tr><td><code>min_variants</code> · <code>default_variants</code></td><td>3 · 4</td><td>Chỉ áp dụng khi gọi API với chiến lược <code>custom</code>.</td></tr>
+              <tr><td><code>max_concurrency</code></td><td>2</td><td>Số ảnh tạo cùng lúc (<code>VISUAL_STYLE_IMAGE_CONCURRENCY</code>).</td></tr>
+              <tr><td><code>max_reference_images</code></td><td>3</td><td>Số ảnh mẫu được phép đính kèm mỗi lần tạo.</td></tr>
+              <tr><td><code>taste_half_life_days</code></td><td>90</td><td>Số ngày để điểm gu giảm một nửa. Trần điểm nằm ở <code>matching.ingredients.max_taste_boost</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Ảnh chỉ được tạo khi worker của hàng đợi <code>ai-media</code> đang chạy. Nếu máy có tin nhắn cũ tồn trong hàng đợi, chỉ chạy riêng hàng đợi này: <code>php artisan queue:work --queue=ai-media --tries=1 --timeout=360</code>.</p>
       </section>
 
       <!-- SECTION 7 -->
@@ -1607,11 +1712,14 @@
           <div class="card">
             <div class="card-title">B. AI Agent <code>visual_style.art_director</code></div>
             <p style="font-size:14px; color:var(--text-muted); margin:4px 0 10px;">
-              Được trang bị <strong>2 Tool chuyên dụng</strong> &amp; <strong>2 Skill</strong> theo chuẩn kiến trúc 4 tầng:
+              Được trang bị <strong>4 Tool chuyên dụng</strong> &amp; <strong>2 Skill</strong> theo chuẩn kiến trúc 4 tầng:
             </p>
             <ul style="margin:0; padding-left:18px; font-size:13.5px;">
               <li><strong>Tool 1 · <code>visual_style.search</code>:</strong> Gọi <code>VisualStyleMatchService</code> tìm Top 3 Style + đánh giá chính sách tự chọn <code>auto_select</code>.</li>
               <li><strong>Tool 2 · <code>visual_style.resolve_mix</code>:</strong> Chốt bản phối 3 lớp theo <code>case_id</code> &amp; <code>brief_version</code>, trả <code>prompt_payload</code> sạch (không kèm nội dung mẫu cũ).</li>
+              <li><strong>Tool 3 · <code>visual_style.propose_exploration_pack</code>:</strong> Lập nhiều phương án cho 1 ca; chỉ tạo ảnh có phí khi được yêu cầu rõ.</li>
+              <li><strong>Tool 4 · <code>visual_style.select_taste_variant</code>:</strong> Chốt mẫu khách chọn, kể cả ghép (<em>"nền mẫu B, chữ mẫu A"</em>), và lưu gu khách.</li>
+              <li><em>Agent đã có sẵn từ trước không tự nhận Tool 3 và 4:</em> tick thêm hoặc khôi phục mặc định trong AI Agent Studio (khôi phục sẽ ghi đè phần đã chỉnh).</li>
               <li><strong>Skill 2D · <code>visual_style.print_2d_design</code>:</strong> Chuyên tem nhãn, logo, in lụa ly, bao bì — cấm chèn từ khóa máy ảnh/ống kính.</li>
               <li><strong>Skill Nhiếp ảnh · <code>visual_style.landscape_photography</code>:</strong> Chuyên ảnh chụp thật / mockup sản phẩm.</li>
             </ul>
@@ -1701,7 +1809,10 @@ php artisan db:seed --class="Modules\VisualStyle\Database\Seeders\VisualStylePil
 
 # 3. Chạy đánh giá đối chứng A (5 DNA cũ) vs B (8 DNA mới) vs C (V2 đầy đủ + Mix 4 lớp) trên 30 brief độc lập
 php artisan visual-style:benchmark --modes=A,B,C
-php artisan visual-style:benchmark --modes=A,B,C --json</code></pre>
+php artisan visual-style:benchmark --modes=A,B,C --json
+
+# 4. Đồng bộ vector cho chất liệu đã giải mã (chạy sau khi nạp nhiều mẫu hoặc đổi model embedding)
+php artisan visual-style:sync-ingredient-vectors</code></pre>
 
         <h3>Bảng tra cứu REST API (Prefix: <code>/api/v1/admin/visual-style</code>)</h3>
         <div class="pill-tabs" role="tablist" aria-label="Lọc nhóm REST API">
@@ -1742,6 +1853,10 @@ php artisan visual-style:benchmark --modes=A,B,C --json</code></pre>
               <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/match</code></td><td><code>view</code></td><td>Tìm Top 3 Style theo 3 kiểu (<code>text / image / hybrid</code>, 0đ)</td></tr>
               <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/mix/resolve</code></td><td><code>view</code></td><td>Phối trộn DNA 3 lớp theo <code>case_id</code>, xuất <code>prompt_payload</code> &amp; cảnh báo OCR</td></tr>
               <tr data-group="playground"><td><span class="badge info">GET/POST</span></td><td><code>/styles/mixes/{caseId}</code> · <code>/mixes/{mix}/lock</code></td><td><code>view / create</code></td><td>Xem lịch sử phiên bản bản phối theo case &amp; khóa cứng bản phối</td></tr>
+              <tr data-group="playground"><td><span class="badge info">GET</span></td><td><code>/explorations</code> · <code>/explorations/{pack}</code></td><td><code>view</code></td><td>Danh sách bộ phương án gần đây &amp; chi tiết 1 bộ</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/plan</code></td><td><code>view</code></td><td>Lập công thức nhiều phương án (chưa tạo ảnh)</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/{pack}/generate</code> · <code>/select</code></td><td><code>create</code></td><td>Tạo ảnh cả bộ hoặc theo <code>variant_ids</code> (có phí, trả 202) &amp; chốt mẫu, ghép qua <code>hybrid_sections</code></td></tr>
+              <tr data-group="playground"><td><span class="badge info">GET</span></td><td><code>/customers/{customerId}/taste-profile</code></td><td><code>view</code></td><td>Gu đã nhớ của khách theo từng loại ấn phẩm</td></tr>
 
               <tr data-group="ingredients"><td><span class="badge info">GET/POST/PATCH</span></td><td><code>/ingredients</code> · <code>/ingredients/batch</code> · <code>/ingredients/{ref}</code></td><td><code>view / create</code></td><td>Lọc Kho Chất liệu 5 ngăn, lưu lô ảnh dán <code>Ctrl+V</code> (0đ LLM) &amp; đổi ngăn/tiêu đề</td></tr>
               <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/approved-order</code> · <code>/ingredients/{ref}/draft-style</code></td><td><code>create</code></td><td>Nạp mẫu khách đã chốt (lọc trùng <code>pHash</code>, khóa riêng tư) &amp; tạo Style nháp 8 DNA sạch</td></tr>

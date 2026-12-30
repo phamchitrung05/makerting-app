@@ -26,6 +26,7 @@ declare global {
   const EffectScope: typeof import('vue')['EffectScope']
   const IMPACT_LEVEL_FILTER_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_FILTER_OPTIONS']
   const IMPACT_LEVEL_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_META']
+  const INGREDIENT_CATEGORIES: typeof import('./Modules/VisualStyle/resources/js/stores/visualIngredient.js')['INGREDIENT_CATEGORIES']
   const KIND_ICONS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']
   const KIND_LABELS: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']
   const MAPPING_MODE_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['MAPPING_MODE_META']
@@ -541,6 +542,11 @@ declare global {
   const useVModels: typeof import('@vueuse/core')['useVModels']
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
+  const useVisualCropDrag: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualCropDrag.js')['useVisualCropDrag']
+  const useVisualExplorationPolling: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualExplorationPolling.js')['useVisualExplorationPolling']
+  const useVisualExplorationStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualExploration.js')['useVisualExplorationStore']
+  const useVisualIngredientPaste: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualIngredientPaste.js')['useVisualIngredientPaste']
+  const useVisualIngredientStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualIngredient.js')['useVisualIngredientStore']
   const useVisualStyleEditor: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']
   const useVisualStyleGovernance: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleGovernance.js')['useVisualStyleGovernance']
   const useVisualStyleLab: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']
@@ -608,6 +614,7 @@ declare module 'vue' {
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly IMPACT_LEVEL_FILTER_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_FILTER_OPTIONS']>
     readonly IMPACT_LEVEL_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['IMPACT_LEVEL_META']>
+    readonly INGREDIENT_CATEGORIES: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualIngredient.js')['INGREDIENT_CATEGORIES']>
     readonly KIND_ICONS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_ICONS']>
     readonly KIND_LABELS: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['KIND_LABELS']>
     readonly MAPPING_MODE_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['MAPPING_MODE_META']>
@@ -697,7 +704,6 @@ declare module 'vue' {
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
     readonly deriveAspectRatio: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['deriveAspectRatio']>
     readonly detectMappingMode: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['detectMappingMode']>
-    readonly dnaFieldLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldLabel']>
     readonly dnaFieldOptions: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaFieldOptions']>
     readonly dnaSectionLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']>
     readonly dnaValueLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaValueLabel']>
@@ -893,7 +899,6 @@ declare module 'vue' {
     readonly toReactive: UnwrapRef<typeof import('@vueuse/core')['toReactive']>
     readonly toRef: UnwrapRef<typeof import('vue')['toRef']>
     readonly toRefs: UnwrapRef<typeof import('vue')['toRefs']>
-    readonly toSlugFallback: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['toSlugFallback']>
     readonly toValue: UnwrapRef<typeof import('vue')['toValue']>
     readonly toWritingSlugFallback: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['toWritingSlugFallback']>
     readonly triggerRef: UnwrapRef<typeof import('vue')['triggerRef']>
@@ -1123,6 +1128,11 @@ declare module 'vue' {
     readonly useVModels: UnwrapRef<typeof import('@vueuse/core')['useVModels']>
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
+    readonly useVisualCropDrag: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualCropDrag.js')['useVisualCropDrag']>
+    readonly useVisualExplorationPolling: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualExplorationPolling.js')['useVisualExplorationPolling']>
+    readonly useVisualExplorationStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualExploration.js')['useVisualExplorationStore']>
+    readonly useVisualIngredientPaste: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualIngredientPaste.js')['useVisualIngredientPaste']>
+    readonly useVisualIngredientStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualIngredient.js')['useVisualIngredientStore']>
     readonly useVisualStyleEditor: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']>
     readonly useVisualStyleGovernance: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleGovernance.js')['useVisualStyleGovernance']>
     readonly useVisualStyleLab: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']>

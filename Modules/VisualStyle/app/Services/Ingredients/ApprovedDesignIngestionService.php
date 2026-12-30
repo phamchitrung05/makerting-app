@@ -49,6 +49,7 @@ class ApprovedDesignIngestionService
 {
     private readonly VisualContentScrubber $scrubber;
 
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly MediaUsageServiceContract $media,
         private readonly VisualStylePythonClient $pythonClient,
@@ -287,6 +288,7 @@ class ApprovedDesignIngestionService
         return $style->fresh(['referenceMedia', 'categories', 'tags', 'styleReferences.reference']);
     }
 
+    /** CHỨC NĂNG: Đọc nội dung file ảnh qua service của Media. */
     private function readMediaBinary(int $mediaAssetId): string
     {
         $maxBytes = (int) config('visualstyle.analysis.max_reference_bytes', 8 * 1024 * 1024);
@@ -386,6 +388,7 @@ class ApprovedDesignIngestionService
         ];
     }
 
+    /** CHỨC NĂNG: Tạo tiến trình và xếp hàng giải mã DNA cho mẫu khách đã chốt. */
     private function dispatchQueuedAnalysis(VisualReference $reference, string $designType, ?int $userId): ?string
     {
         $taskRunId = null;

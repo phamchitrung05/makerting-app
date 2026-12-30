@@ -34,6 +34,10 @@ export const visualStyleV2Api = {
     })
   },
 
+  revokeReference(referenceId, reason = null) {
+    return $api(`${REF_BASE}/${referenceId}/revoke`, { method: 'POST', body: { reason } })
+  },
+
   analyzeReference(referenceId, designType = null) {
     return $api(`${REF_BASE}/${referenceId}/analyze`, {
       method: 'POST',

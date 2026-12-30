@@ -40,6 +40,7 @@ class PinterestSettings extends Settings implements ModularSettingsContract
 
     public bool $pinterest_include_secret_boards;
 
+    /** CHỨC NĂNG: Trả tên nhóm cài đặt. */
     public static function group(): string
     {
         return 'pinterest';
@@ -66,6 +67,7 @@ class PinterestSettings extends Settings implements ModularSettingsContract
         return is_array($fields) ? $fields : [];
     }
 
+    /** CHỨC NĂNG: Trả giá trị mặc định của các cài đặt. */
     public static function defaults(): array
     {
         $defaults = [];
@@ -76,6 +78,7 @@ class PinterestSettings extends Settings implements ModularSettingsContract
         return $defaults;
     }
 
+    /** CHỨC NĂNG: Trả luật kiểm tra của các cài đặt. */
     public static function validationRules(): array
     {
         $rules = [];
@@ -90,6 +93,7 @@ class PinterestSettings extends Settings implements ModularSettingsContract
         return $rules;
     }
 
+    /** CHỨC NĂNG: Trả các trường bí mật cần mã hóa và che khi hiển thị. */
     public static function secretProperties(): array
     {
         $secrets = [];
@@ -108,6 +112,7 @@ class PinterestSettings extends Settings implements ModularSettingsContract
         return self::secretProperties();
     }
 
+    /** CHỨC NĂNG: Trả nhóm quyền của màn hình cài đặt. */
     public static function permission(): string
     {
         return 'settings.pinterest';

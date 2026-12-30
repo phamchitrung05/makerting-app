@@ -202,32 +202,6 @@ class VisualStyleDnaAdapter
     }
 
     /**
-     * CHỨC NĂNG: Trích bản tương thích ngược 5 nhóm DNA gốc + `subject_rules`.
-     *
-     * @param  array<string, mixed>  $dna
-     * @return array<string, mixed>
-     */
-    public static function toLegacyV1Compatible(array $dna): array
-    {
-        $legacy = [];
-        foreach (self::LEGACY_SECTIONS as $section) {
-            $legacy[$section] = is_array($dna[$section] ?? null) ? $dna[$section] : [];
-        }
-
-        $sr = is_array($dna['subject_rules'] ?? null) ? $dna['subject_rules'] : [];
-        $legacy['subject_rules'] = [
-            'preserve'  => array_values(array_filter(is_array($sr['preserve'] ?? null) ? $sr['preserve'] : [], 'is_string')),
-            'forbidden' => array_values(array_filter(is_array($sr['forbidden'] ?? null) ? $sr['forbidden'] : [], 'is_string')),
-        ];
-        $legacy['style_constraints'] = is_string($dna['style_constraints'] ?? null) ? $dna['style_constraints'] : '';
-        $legacy['style_summary'] = is_string($dna['style_summary'] ?? null) ? $dna['style_summary'] : '';
-        $legacy['confidence'] = is_numeric($dna['confidence'] ?? null) ? (float) $dna['confidence'] : null;
-        $legacy['taxonomy_suggestion'] = is_array($dna['taxonomy_suggestion'] ?? null) ? array_values($dna['taxonomy_suggestion']) : [];
-
-        return $legacy;
-    }
-
-    /**
      * CHỨC NĂNG: Dò xung đột giữa họa tiết bắt buộc và họa tiết bị loại trừ.
      *
      * @param  array<string, mixed>  $decoration
@@ -249,6 +223,7 @@ class VisualStyleDnaAdapter
         return $conflicts;
     }
 
+    /** CHỨC NĂNG: Cho biết giá trị có nội dung thật hay chỉ là rỗng. */
     private static function hasMeaningfulValue(mixed $value): bool
     {
         if ($value === null || $value === '' || $value === []) {

@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\VisualStyle\Http\Controllers\ImageDnaAnalyzeController;
 use Modules\VisualStyle\Http\Controllers\VisualExplorationController;
 use Modules\VisualStyle\Http\Controllers\VisualIngredientController;
+use Modules\VisualStyle\Http\Controllers\VisualIngredientDiscoveryController;
 use Modules\VisualStyle\Http\Controllers\VisualMatchFeedbackController;
 use Modules\VisualStyle\Http\Controllers\VisualPinterestController;
 use Modules\VisualStyle\Http\Controllers\VisualReferenceController;
@@ -195,13 +196,13 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
     Route::post('ingredients/batch-analyze', [VisualIngredientController::class, 'batchAnalyze'])
         ->middleware('permission:visual.style.create')
         ->name('ingredients.batch-analyze');
-    Route::post('ingredients/discover/search', [VisualIngredientController::class, 'searchTopic'])
+    Route::post('ingredients/discover/search', [VisualIngredientDiscoveryController::class, 'searchTopic'])
         ->middleware('permission:visual.style.view')
         ->name('ingredients.discover.search');
-    Route::post('ingredients/discover/similar', [VisualIngredientController::class, 'searchSimilar'])
+    Route::post('ingredients/discover/similar', [VisualIngredientDiscoveryController::class, 'searchSimilar'])
         ->middleware('permission:visual.style.view')
         ->name('ingredients.discover.similar');
-    Route::post('ingredients/discover/import', [VisualIngredientController::class, 'importSelected'])
+    Route::post('ingredients/discover/import', [VisualIngredientDiscoveryController::class, 'importSelected'])
         ->middleware('permission:visual.style.create')
         ->name('ingredients.discover.import');
     Route::patch('ingredients/{reference}', [VisualIngredientController::class, 'update'])

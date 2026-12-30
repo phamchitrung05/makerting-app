@@ -40,6 +40,7 @@ class VisualPinterestBoard extends Model
         'auto_sync'       => false,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -50,11 +51,13 @@ class VisualPinterestBoard extends Model
         ];
     }
 
+    /** CHỨC NĂNG: Tài khoản Pinterest sở hữu Board. */
     public function connection(): BelongsTo
     {
         return $this->belongsTo(VisualPinterestConnection::class, 'connection_id');
     }
 
+    /** CHỨC NĂNG: Các chất liệu đã lưu từ Board. */
     public function references(): HasMany
     {
         return $this->hasMany(VisualReference::class, 'pinterest_board_id');

@@ -21,6 +21,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  */
 class VisualStyleMatchScorer
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualBriefSignalParser $parser,
         private readonly VisualStyleEmbeddingService $embeddingService,

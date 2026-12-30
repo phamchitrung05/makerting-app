@@ -8,6 +8,7 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase -- tên trường theo API backend */
 import { onMounted, shallowRef } from 'vue'
 import { useVisualStyleGovernance } from '../../composables/useVisualStyleGovernance'
 

@@ -27,6 +27,7 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
 
     public int $timeout = 300;
 
+    /** CHỨC NĂNG: Nhận tham số tác vụ và chọn hàng đợi. */
     public function __construct(
         public readonly int $visualReferenceId,
         public readonly ?string $designType = null,
@@ -36,6 +37,7 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
         $this->onQueue((string) config('visualstyle.analysis.queue', 'ai-agent'));
     }
 
+    /** CHỨC NĂNG: Phân tích DNA của ảnh và cập nhật tiến trình. */
     public function handle(
         VisualStyleAnalyzerService $analyzer,
         TaskTrackerContract $tracker,

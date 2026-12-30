@@ -31,6 +31,7 @@ export function useVisualIngredientPaste(options = {}) {
         if (blob) {
           const ext = (blob.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '')
           const namedFile = new File([blob], `clipboard-${Date.now()}.${ext}`, { type: blob.type })
+
           imageFiles.push(namedFile)
         }
       }

@@ -6,9 +6,9 @@
   - Lọc theo 5 ngăn, nguồn ảnh, trạng thái giải mã DNA & từ khóa.
   - Hỗ trợ kéo thả file / chọn ảnh tải lên / Dán nhanh `Ctrl + V` (0đ LLM).
   - Mỗi thẻ hiển thị ảnh thoáng rộng (Masonry/Grid), nhãn trạng thái DNA &
-    Vector tìm theo nghĩa, mô tả tìm kiếm rút gọn, bảng màu CIE Lab,
-    nút Cắt ảnh, Tương tự (Google Lens) và một nút chính (Giải mã DNA hoặc
-    Tạo Style nháp); việc phụ (sửa, giải mã lại, gỡ) nằm trong menu ba chấm.
+  Vector tìm theo nghĩa, mô tả tìm kiếm rút gọn, bảng màu CIE Lab,
+  nút Cắt ảnh, Tương tự (Google Lens) và một nút chính (Giải mã DNA hoặc
+  Tạo Style nháp); việc phụ (sửa, giải mã lại, gỡ) nằm trong menu ba chấm.
   =====================================================================
 -->
 <script setup>
@@ -18,7 +18,6 @@ import { INGREDIENT_CATEGORIES } from '../../stores/visualIngredient'
 const props = defineProps({
   items: { type: Array, default: () => [] },
   categoryCounts: { type: Object, default: () => ({}) },
-  filters: { type: Object, required: true },
   pagination: { type: Object, required: true },
   selectedIds: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
@@ -42,6 +41,9 @@ const emit = defineEmits([
   'revokeOne',
 ])
 
+// Bộ lọc của component cha, sửa trực tiếp từng trường (liên kết 2 chiều)
+const filters = defineModel('filters', { type: Object, required: true })
+
 const fileInputEl = useTemplateRef('fileInputEl')
 
 const sourceFilterItems = [
@@ -60,7 +62,7 @@ const analyzedFilterItems = [
 ]
 
 const activeCategoryMeta = computed(() =>
-  INGREDIENT_CATEGORIES.find(c => c.value === props.filters.ingredient_category) || INGREDIENT_CATEGORIES[0],
+  INGREDIENT_CATEGORIES.find(c => c.value === filters.value.ingredient_category) || INGREDIENT_CATEGORIES[0],
 )
 
 function categoryLabel(catVal) {

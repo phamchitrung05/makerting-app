@@ -124,6 +124,7 @@ class PinterestV5OAuthClient
         ];
     }
 
+    /** CHỨC NĂNG: Cho biết đã đủ khóa cho chế độ kết nối đang chọn chưa. */
     public function isConfigured(array $overrides = []): bool
     {
         $cfg = $this->resolveRuntimeConfig($overrides);
@@ -133,6 +134,7 @@ class PinterestV5OAuthClient
             : ($cfg['app_id'] !== '' && $cfg['app_secret'] !== '');
     }
 
+    /** CHỨC NĂNG: Cho biết đã có đủ App ID và App Secret chưa. */
     public function isOAuthAppConfigured(array $overrides = []): bool
     {
         $cfg = $this->resolveRuntimeConfig($overrides);
@@ -140,6 +142,7 @@ class PinterestV5OAuthClient
         return $cfg['app_id'] !== '' && $cfg['app_secret'] !== '';
     }
 
+    /** CHỨC NĂNG: Trả Redirect URI đang áp dụng. */
     public function redirectUri(array $overrides = []): string
     {
         return $this->resolveRuntimeConfig($overrides)['redirect_uri'];
@@ -389,6 +392,7 @@ class PinterestV5OAuthClient
         ];
     }
 
+    /** CHỨC NĂNG: Lấy chuỗi đã bỏ khoảng trắng, rỗng thì trả null. */
     private function pickString(mixed $value): ?string
     {
         if (! is_string($value)) {
@@ -399,21 +403,25 @@ class PinterestV5OAuthClient
         return $trimmed !== '' ? $trimmed : null;
     }
 
+    /** CHỨC NĂNG: Trả địa chỉ gốc của Pinterest API. */
     private function apiBaseUrl(): string
     {
         return rtrim((string) config('visualstyle.pinterest.api_base_url', 'https://api.pinterest.com/v5'), '/');
     }
 
+    /** CHỨC NĂNG: Trả thời gian chờ tối đa (giây) khi gọi Pinterest. */
     private function timeout(): int
     {
         return max(5, (int) config('visualstyle.pinterest.timeout', 20));
     }
 
+    /** CHỨC NĂNG: Ký mã dùng một lần để chống giả mạo callback. */
     private function signNonce(string $nonce): string
     {
         return hash_hmac('sha256', $nonce, (string) config('app.key', 'visual-pinterest-oauth'));
     }
 
+    /** CHỨC NĂNG: Chỉ cho phép đường dẫn nội bộ, tránh chuyển hướng ra ngoài. */
     private function sanitizeRelativeReturnPath(?string $path): string
     {
         $default = (string) config('visualstyle.pinterest.frontend_return_url', '/admin/visual-style/ingredients?tab=pinterest');

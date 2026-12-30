@@ -10,10 +10,6 @@ defineProps({
     type: Boolean,
     default: false,
   },
-  form: {
-    type: Object,
-    required: true,
-  },
   roleOptions: {
     type: Array,
     default: () => [],
@@ -29,15 +25,23 @@ defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'confirm'])
+
+// Form của component cha, sửa trực tiếp từng trường (liên kết 2 chiều)
+const form = defineModel('form', { type: Object, required: true })
 </script>
 
 <template>
   <VDialog
     :model-value="modelValue"
     max-width="520"
+    :persistent="loading"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard title="Gắn ảnh tham chiếu vào Visual Style">
+    <AppDialogLayout
+      title="Gắn ảnh tham chiếu vào Visual Style"
+      :close-disabled="loading"
+      @close="emit('update:modelValue', false)"
+    >
       <VCardText>
         <AppSelect
           v-model="form.role"
@@ -68,22 +72,25 @@ const emit = defineEmits(['update:modelValue', 'confirm'])
           label="Tự chạy giải mã 8 DNA V2 & đo màu Python ngay sau khi thêm"
         />
       </VCardText>
-      <VCardActions class="justify-end pa-4 pt-0">
-        <VBtn
-          variant="tonal"
-          color="secondary"
-          @click="emit('update:modelValue', false)"
-        >
-          Hủy
-        </VBtn>
-        <VBtn
-          color="primary"
-          :loading="loading"
-          @click="emit('confirm')"
-        >
-          Xác nhận thêm
-        </VBtn>
-      </VCardActions>
-    </VCard>
+
+      <template #footer>
+        <VCardActions class="justify-end">
+          <VBtn
+            variant="tonal"
+            color="secondary"
+            @click="emit('update:modelValue', false)"
+          >
+            Hủy
+          </VBtn>
+          <VBtn
+            color="primary"
+            :loading="loading"
+            @click="emit('confirm')"
+          >
+            Xác nhận thêm
+          </VBtn>
+        </VCardActions>
+      </template>
+    </AppDialogLayout>
   </VDialog>
 </template>

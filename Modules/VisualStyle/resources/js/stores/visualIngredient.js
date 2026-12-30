@@ -34,6 +34,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
   const items = ref([])
   const selectedIds = ref([])
   const webSearchConfigured = shallowRef(false)
+
   const categoryCounts = ref({
     all: 0,
     full_design: 0,
@@ -42,12 +43,14 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     background_texture: 0,
     decoration_motif: 0,
   })
+
   const pagination = reactive({
     current_page: 1,
     last_page: 1,
     per_page: 24,
     total: 0,
   })
+
   const filters = reactive({
     ingredient_category: 'all',
     source_type: '',
@@ -69,12 +72,14 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
   const discovering = shallowRef(false)
   const discoverLoadingMore = shallowRef(false)
   const importingDiscover = shallowRef(false)
+
   const discoverForm = reactive({
     query: '',
     ingredient_category: 'decoration_motif',
     site_filter: 'pinterest.com',
     limit: 24,
   })
+
   const discoverMeta = ref(null)
   const discoverItems = ref([])
   const discoverPage = shallowRef(1)
@@ -99,6 +104,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
         page,
         per_page: pagination.per_page,
       }
+
       if (filters.ingredient_category && filters.ingredient_category !== 'all')
         params.ingredient_category = filters.ingredient_category
       if (filters.source_type)
@@ -109,6 +115,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
         params.search = filters.search.trim()
 
       const res = await visualIngredientApi.list(params)
+
       items.value = Array.isArray(res?.items) ? res.items : []
       if (res?.category_counts)
         categoryCounts.value = { ...categoryCounts.value, ...res.category_counts }
@@ -128,15 +135,18 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
       return []
 
     const destCategory = category || targetPasteCategory.value
+
     uploadingPaste.value = true
     try {
       const uploaded = await mediaApi.uploadMany(fileList, {
         folder: 'visual-ingredients',
         visibility: 'public',
       })
+
       const assetList = Array.isArray(uploaded)
         ? uploaded
         : (Array.isArray(uploaded?.items) ? uploaded.items : (uploaded?.id ? [uploaded] : []))
+
       const assetIds = assetList.map(a => Number(a.id)).filter(id => id > 0)
       if (!assetIds.length)
         return []
@@ -146,6 +156,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
         ingredient_category: destCategory,
         source_type: 'upload',
       })
+
       await fetchLibrary(1)
 
       return Array.isArray(batchRes?.items) ? batchRes.items : []
@@ -157,25 +168,16 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
 
   async function updateIngredient(referenceId, payload) {
     const res = await visualIngredientApi.update(referenceId, payload)
+
     await fetchLibrary(pagination.current_page)
 
     return res?.reference || null
   }
 
   async function revokeIngredient(referenceId) {
-    await visualStyleV2Api.listReferences // keep module link
-    await $revokeRef(referenceId)
+    await visualStyleV2Api.revokeReference(referenceId, 'Thu hồi từ Kho Chất liệu')
     selectedIds.value = selectedIds.value.filter(id => id !== referenceId)
     await fetchLibrary(pagination.current_page)
-  }
-
-  async function $revokeRef(referenceId) {
-    const { $api } = await import('@/utils/api')
-
-    return $api(`/v1/admin/visual-style/visual-references/${referenceId}/revoke`, {
-      method: 'POST',
-      body: { reason: 'Thu hồi từ Kho Chất liệu' },
-    })
   }
 
   async function batchAnalyzeSelected(referenceIds, designType = 'print_label') {
@@ -183,6 +185,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
       reference_ids: referenceIds,
       design_type: designType,
     })
+
     await fetchLibrary(pagination.current_page)
 
     return res
@@ -192,9 +195,11 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     loadingPinterest.value = true
     try {
       const status = await visualIngredientApi.pinterestStatus()
+
       pinterestStatus.value = status
       if (status?.connected) {
         const boardRes = await visualIngredientApi.listBoards(forceRefreshBoards)
+
         boards.value = Array.isArray(boardRes?.items) ? boardRes.items : []
         if (!activeBoardId.value && boards.value.length)
           await selectBoard(boards.value[0].id)
@@ -219,6 +224,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
 
       const res = await visualIngredientApi.listBoardPins(boardId, params)
       const incoming = Array.isArray(res?.items) ? res.items : []
+
       boardPins.value = append ? [...boardPins.value, ...incoming] : incoming
       boardPinsBookmark.value = res?.bookmark || null
     }
@@ -231,6 +237,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     const res = await visualIngredientApi.updateBoard(boardId, {
       mapped_category: mappedCategory,
     })
+
     const updated = res?.board
     if (updated) {
       boards.value = boards.value.map(b => (Number(b.id) === Number(boardId) ? updated : b))
@@ -271,7 +278,9 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
         limit: Number(discoverForm.limit) || 24,
         page: targetPage,
       })
+
       const incoming = Array.isArray(res?.items) ? res.items : []
+
       discoverMeta.value = res
       discoverPage.value = Number(res?.page || targetPage)
       discoverHasMore.value = Boolean(res?.has_more)
@@ -279,6 +288,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
       if (append) {
         const seen = new Set(discoverItems.value.map(i => i.image_url))
         const uniqueNew = incoming.filter(i => i?.image_url && !seen.has(i.image_url))
+
         discoverItems.value = [...discoverItems.value, ...uniqueNew]
 
         return { addedCount: uniqueNew.length, page: discoverPage.value }
@@ -314,6 +324,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     discoverHasMore.value = false
     try {
       const cleanHint = typeof titleHint === 'string' ? titleHint.trim().slice(0, 240) : ''
+
       const res = await visualIngredientApi.searchSimilar({
         visual_reference_id: referenceId || undefined,
         image_url: imageUrl || undefined,
@@ -321,6 +332,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
         ingredient_category: discoverForm.ingredient_category,
         limit: Number(discoverForm.limit) || 24,
       })
+
       discoverMeta.value = res
       discoverItems.value = Array.isArray(res?.items) ? res.items : []
 
@@ -348,6 +360,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
 
   async function importChosenDiscoverItems(itemsToImport, targetCategory = null) {
     const category = targetCategory || discoverForm.ingredient_category || 'decoration_motif'
+
     importingDiscover.value = true
     try {
       const summary = await visualIngredientApi.importSelected({
@@ -356,6 +369,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
       })
 
       const savedUrls = new Set(itemsToImport.map(i => i.image_url))
+
       discoverItems.value = discoverItems.value.map(item => (
         savedUrls.has(item.image_url) ? { ...item, already_saved: true } : item
       ))

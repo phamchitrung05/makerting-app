@@ -40,6 +40,7 @@ use Modules\VisualStyle\Services\Dna\VisualStyleV2AnalyzerService;
  */
 class VisualStyleAnalyzerService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly AgentStudioRunner $runner,
         protected readonly MediaUsageServiceContract $media,
@@ -161,6 +162,7 @@ class VisualStyleAnalyzerService
         return $this->v2Analyzer()->analyzeReferenceV2($reference, $attachment, $designType, $channelGroupId, $userId);
     }
 
+    /** CHỨC NĂNG: Tạo bộ phân tích DNA V2. */
     private function v2Analyzer(): VisualStyleV2AnalyzerService
     {
         return new VisualStyleV2AnalyzerService($this->runner, $this->presetRegistry, $this->presetSync, $this);

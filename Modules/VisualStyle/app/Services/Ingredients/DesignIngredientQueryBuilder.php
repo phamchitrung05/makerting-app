@@ -201,6 +201,7 @@ class DesignIngredientQueryBuilder
         return mb_substr(implode(' ', array_slice($words, 0, 8)), 0, 90);
     }
 
+    /** CHỨC NĂNG: Bổ sung từ khóa tiếng Anh tương ứng với cụm tiếng Việt trong yêu cầu. */
     private function resolveVietnameseExpansions(string $query): string
     {
         $low = mb_strtolower($query, 'UTF-8');
@@ -215,6 +216,7 @@ class DesignIngredientQueryBuilder
         return implode(' ', array_slice($matched, 0, 4));
     }
 
+    /** CHỨC NĂNG: Chuẩn hóa tên miền dùng để lọc kết quả. */
     private function normalizeSiteFilter(?string $siteFilter): ?string
     {
         if ($siteFilter === null) {

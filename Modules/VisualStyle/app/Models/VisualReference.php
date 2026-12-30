@@ -63,6 +63,7 @@ class VisualReference extends Model
         'status'              => self::STATUS_READY,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -95,16 +96,19 @@ class VisualReference extends Model
         return $includeStyleImages ? $query : $query->where('source_type', '!=', $legacy);
     }
 
+    /** CHỨC NĂNG: File ảnh trong Media. */
     public function mediaAsset(): BelongsTo
     {
         return $this->belongsTo(MediaAsset::class, 'media_asset_id');
     }
 
+    /** CHỨC NĂNG: Các liên kết từ ảnh tới Style. */
     public function styleLinks(): HasMany
     {
         return $this->hasMany(VisualStyleReference::class, 'visual_reference_id');
     }
 
+    /** CHỨC NĂNG: Các Style đang dùng ảnh này. */
     public function styles(): BelongsToMany
     {
         return $this->belongsToMany(VisualStyle::class, 'visual_style_references', 'visual_reference_id', 'visual_style_id')
@@ -112,6 +116,7 @@ class VisualReference extends Model
             ->withTimestamps();
     }
 
+    /** CHỨC NĂNG: Toàn bộ lần phân tích DNA của ảnh. */
     public function analyses(): HasMany
     {
         return $this->hasMany(VisualReferenceAnalysis::class, 'visual_reference_id')
@@ -119,6 +124,7 @@ class VisualReference extends Model
             ->orderByDesc('id');
     }
 
+    /** CHỨC NĂNG: Lần phân tích DNA mới nhất. */
     public function latestAnalysis(): HasOne
     {
         return $this->hasOne(VisualReferenceAnalysis::class, 'visual_reference_id')

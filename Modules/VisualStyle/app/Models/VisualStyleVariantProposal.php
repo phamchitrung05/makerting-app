@@ -40,6 +40,7 @@ class VisualStyleVariantProposal extends Model
         'distinct_case_count' => 0,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -57,11 +58,13 @@ class VisualStyleVariantProposal extends Model
         ];
     }
 
+    /** CHỨC NĂNG: Style gốc của đề xuất. */
     public function baseStyle(): BelongsTo
     {
         return $this->belongsTo(VisualStyle::class, 'base_style_id');
     }
 
+    /** CHỨC NĂNG: Style được tạo khi duyệt đề xuất. */
     public function createdStyle(): BelongsTo
     {
         return $this->belongsTo(VisualStyle::class, 'created_style_id');

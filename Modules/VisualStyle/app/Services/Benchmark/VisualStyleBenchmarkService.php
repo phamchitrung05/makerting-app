@@ -38,6 +38,7 @@ class VisualStyleBenchmarkService
 {
     public const PILOT_TOP3_TARGET = 80.0;
 
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly VisualStylePilotDatasetService $datasetService,
         protected readonly VisualBriefSignalParser $parser,
@@ -299,8 +300,10 @@ class VisualStyleBenchmarkService
         // Tắt vector & màu CIE Lab ở cả A và B để đo riêng hiệu quả 5 DNA vs 8 DNA
         $disabledEmbedding = new class extends VisualStyleEmbeddingService
         {
+            /** CHỨC NĂNG: Khởi tạo đối tượng. */
             public function __construct() {}
 
+            /** CHỨC NĂNG: Luôn tắt embedding trong chế độ so sánh này. */
             public function isEnabled(): bool
             {
                 return false;
@@ -367,6 +370,7 @@ class VisualStyleBenchmarkService
         return $this->auditor->audit($brief, $mix, $queryRef);
     }
 
+    /** CHỨC NĂNG: Tạo bản sao Style chỉ còn DNA kiểu V1 để so sánh. */
     private function cloneAsLegacyV1Style(VisualStyle $style): VisualStyle
     {
         $clone = $style->replicate();
@@ -382,6 +386,7 @@ class VisualStyleBenchmarkService
         return $clone;
     }
 
+    /** CHỨC NĂNG: Tạo bản sao ảnh tham chiếu chỉ còn DNA kiểu V1 để so sánh. */
     private function cloneAsLegacyV1Reference(VisualReference $ref): VisualReference
     {
         $clone = $ref->replicate();

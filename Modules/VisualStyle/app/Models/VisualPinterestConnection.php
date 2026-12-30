@@ -47,6 +47,7 @@ class VisualPinterestConnection extends Model
         'status' => self::STATUS_ACTIVE,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -60,11 +61,13 @@ class VisualPinterestConnection extends Model
         ];
     }
 
+    /** CHỨC NĂNG: Các Board thuộc tài khoản này. */
     public function boards(): HasMany
     {
         return $this->hasMany(VisualPinterestBoard::class, 'connection_id')->orderBy('name');
     }
 
+    /** CHỨC NĂNG: Cho biết token sắp hết hạn trong khoảng đệm hay chưa. */
     public function isTokenExpiringSoon(int $bufferSeconds = 300): bool
     {
         if ($this->token_expires_at === null) {

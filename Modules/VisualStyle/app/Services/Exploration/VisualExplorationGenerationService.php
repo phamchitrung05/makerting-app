@@ -49,6 +49,7 @@ class VisualExplorationGenerationService
     /** Có nhà cung cấp dùng chế độ sửa ảnh khi có ảnh tham chiếu, nên phải dặn rõ để không chép nguyên ảnh mẫu. */
     private const REFERENCE_NOTICE = 'ATTACHED IMAGES: style references only. Create a new design; do not reproduce their text, logos, people or full layout.';
 
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly CoreAiGatewayContract $gateway,
         private readonly GenerateAiPreviewImagesAction $imageModelResolver,

@@ -7,8 +7,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use Modules\Core\Http\Responses\BaseResponse;
-use Modules\VisualStyle\Enums\VisualDesignType;
-use Modules\VisualStyle\Enums\VisualReferenceRole;
+use Modules\VisualStyle\Http\Requests\AttachVisualStyleReferenceRequest;
+use Modules\VisualStyle\Http\Requests\PublishVisualStyleRequest;
+use Modules\VisualStyle\Http\Requests\UpdateVisualStyleLocksRequest;
 use Modules\VisualStyle\Http\Resources\VisualReferenceResource;
 use Modules\VisualStyle\Http\Resources\VisualStyleResource;
 use Modules\VisualStyle\Models\VisualReference;
@@ -27,12 +28,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class VisualStyleV2Controller extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualReferenceService $referenceService,
         private readonly VisualStyleAggregationService $aggregator,
         private readonly VisualStyleVersionService $versions,
     ) {}
 
+    /** CHỨC NĂNG: Trả các ảnh tham chiếu đã gắn vào Style. */
     public function listReferences(Request $request, VisualStyle $visualStyle): JsonResponse
     {
         $links = $visualStyle->styleReferences()
@@ -58,18 +61,10 @@ class VisualStyleV2Controller extends Controller
         return BaseResponse::success(['items' => $items]);
     }
 
-    public function attachReference(Request $request, VisualStyle $visualStyle): JsonResponse
+    /** CHỨC NĂNG: Gắn 1 ảnh tham chiếu vào Style. */
+    public function attachReference(AttachVisualStyleReferenceRequest $request, VisualStyle $visualStyle): JsonResponse
     {
-        $validated = $request->validate([
-            'visual_reference_id' => ['required', 'integer', 'exists:visual_references,id'],
-            'role'                => ['nullable', 'string', 'in:' . implode(',', VisualReferenceRole::values())],
-            'allowed_traits'      => ['nullable', 'array'],
-            'allowed_traits.*'    => ['string'],
-            'is_negative_example' => ['nullable', 'boolean'],
-            'review_state'        => ['nullable', 'string', 'in:pending,approved,rejected'],
-            'sort_order'          => ['nullable', 'integer', 'min:0'],
-            'note'                => ['nullable', 'string', 'max:1000'],
-        ]);
+        $validated = $request->validated();
 
         $reference = VisualReference::query()->findOrFail((int) $validated['visual_reference_id']);
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
@@ -91,6 +86,7 @@ class VisualStyleV2Controller extends Controller
         ], 'Đã gắn ảnh tham chiếu vào Visual Style.');
     }
 
+    /** CHỨC NĂNG: Gỡ ảnh khỏi Style, vẫn giữ ảnh gốc. */
     public function detachReference(VisualStyle $visualStyle, VisualReference $reference): JsonResponse
     {
         $this->referenceService->detachFromStyle($visualStyle, $reference);
@@ -98,12 +94,10 @@ class VisualStyleV2Controller extends Controller
         return BaseResponse::success(['detached' => true], 'Đã gỡ ảnh tham chiếu khỏi Visual Style (ảnh gốc vẫn được giữ lại).');
     }
 
-    public function updateLocksAndPreset(Request $request, VisualStyle $visualStyle): JsonResponse
+    /** CHỨC NĂNG: Cập nhật loại ấn phẩm và các trường DNA bị khóa. */
+    public function updateLocksAndPreset(UpdateVisualStyleLocksRequest $request, VisualStyle $visualStyle): JsonResponse
     {
-        $validated = $request->validate([
-            'design_type'      => ['sometimes', 'string', 'in:' . implode(',', VisualDesignType::values())],
-            'field_locks_json' => ['sometimes', 'array'],
-        ]);
+        $validated = $request->validated();
 
         $patch = [];
         if (array_key_exists('design_type', $validated)) {
@@ -122,6 +116,7 @@ class VisualStyleV2Controller extends Controller
         );
     }
 
+    /** CHỨC NĂNG: Tổng hợp DNA nháp từ các ảnh và trả bảng thay đổi. */
     public function aggregate(VisualStyle $visualStyle): JsonResponse
     {
         $result = $this->aggregator->aggregateToDraft($visualStyle);
@@ -129,12 +124,10 @@ class VisualStyleV2Controller extends Controller
         return BaseResponse::success($result, 'Đã tổng hợp bản nháp 8 DNA và tạo bảng diff thay đổi.');
     }
 
-    public function publish(Request $request, VisualStyle $visualStyle): JsonResponse
+    /** CHỨC NĂNG: Phát hành DNA nháp thành phiên bản mới. */
+    public function publish(PublishVisualStyleRequest $request, VisualStyle $visualStyle): JsonResponse
     {
-        $validated = $request->validate([
-            'change_note' => ['nullable', 'string', 'max:1000'],
-            'dna_json'    => ['nullable', 'array'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
 
@@ -163,6 +156,7 @@ class VisualStyleV2Controller extends Controller
         ], "Đã phát hành phiên bản v{$version->version_number}.");
     }
 
+    /** CHỨC NĂNG: Trả lịch sử phiên bản của Style. */
     public function listVersions(VisualStyle $visualStyle): JsonResponse
     {
         $versions = $this->versions->listVersions($visualStyle)->map(static fn ($v): array => [
@@ -187,6 +181,7 @@ class VisualStyleV2Controller extends Controller
         ]);
     }
 
+    /** CHỨC NĂNG: Khôi phục Style về 1 phiên bản cũ. */
     public function rollback(Request $request, VisualStyle $visualStyle, int $version): JsonResponse
     {
         $userId = $request->user()?->id ? (int) $request->user()->id : null;

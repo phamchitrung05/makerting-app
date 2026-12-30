@@ -37,6 +37,7 @@ use Throwable;
  */
 class VisualExplorationLaneCoordinator
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly TaskTrackerContract $taskTracker,
         private readonly Dispatcher $dispatcher,

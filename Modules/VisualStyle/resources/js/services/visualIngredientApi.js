@@ -51,6 +51,10 @@ export const visualIngredientApi = {
     return $api(`${PIN_BASE}/status`, { method: 'GET' })
   },
 
+  pinterestTest(payload) {
+    return $api(`${PIN_BASE}/test`, { method: 'POST', body: payload })
+  },
+
   pinterestAuthorizeUrl(returnPath = '/admin/visual-style/ingredients?tab=pinterest') {
     return $api(`${PIN_BASE}/authorize-url`, {
       method: 'GET',

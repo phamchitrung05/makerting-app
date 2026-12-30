@@ -93,10 +93,9 @@ return [
 
     /* Cấu hình mặc định khi tạo tài nguyên hiển thị cho Visual Style. */
     'generation' => [
-        'default_aspect_ratio' => '16:9',
-        'folder'               => 'root',
-        'dna_lab_folder'       => env('VISUAL_STYLE_DNA_LAB_FOLDER', 'dna-lab'),
-        'visibility'           => 'public',
+        'folder'         => 'root',
+        'dna_lab_folder' => env('VISUAL_STYLE_DNA_LAB_FOLDER', 'dna-lab'),
+        'visibility'     => 'public',
     ],
 
     /* Cấu hình chỉ mục Vector 8 DNA (Giai đoạn 2 — dùng CoreAiEmbeddingContract, 0 MB RAM VPS). */
@@ -143,6 +142,14 @@ return [
         'job_timeout'          => 300,
         'max_reference_images' => 3,
         'folder'               => 'visual-explorations',
+
+        /* Số phương án mỗi bộ. `max_variants` là chốt chặn chi phí: hạ xuống thì mọi lựa chọn, kể cả "6 mẫu mở rộng", đều bị cắt theo. Trần cứng là 7 (slot A..G). */
+        'default_variants'     => 4,
+        'min_variants'         => 3,
+        'max_variants'         => (int) env('VISUAL_STYLE_MAX_VARIANTS', 7),
+
+        /* Gu khách giảm còn một nửa sau số ngày này. Trần điểm cộng nằm ở `matching.ingredients.max_taste_boost`. */
+        'taste_half_life_days' => 90,
     ],
 
     /* Cấu hình Kết nối Pinterest API v5 OAuth2 cho Kho Chất liệu cá nhân (PLAN-VISUAL-STYLE-INGREDIENTS). */

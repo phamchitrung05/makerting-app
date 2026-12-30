@@ -4,7 +4,6 @@ namespace Modules\VisualStyle\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * =====================================================================
@@ -15,7 +14,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - casts(): ép kiểu ID, các mảng JSON gu thẩm mỹ, số lần chốt và thời gian.
- * - lastSelectedPack(): quan hệ `BelongsTo` tới bộ phương án chốt gần nhất.
  * - scopeForCustomer(): lọc hồ sơ gu theo `customer_id`.
  * =====================================================================
  */
@@ -57,15 +55,6 @@ class VisualCustomerTasteProfile extends Model
             'last_selected_pack_id'         => 'integer',
             'last_selected_at'              => 'datetime',
         ];
-    }
-
-    /**
-     * CHỨC NĂNG: Quan hệ tới bộ phương án gần nhất mà khách đã chốt mẫu.
-     * INPUT : không. OUTPUT: BelongsTo<VisualExplorationPack, VisualCustomerTasteProfile>. SIDE EFFECT: không.
-     */
-    public function lastSelectedPack(): BelongsTo
-    {
-        return $this->belongsTo(VisualExplorationPack::class, 'last_selected_pack_id');
     }
 
     /**

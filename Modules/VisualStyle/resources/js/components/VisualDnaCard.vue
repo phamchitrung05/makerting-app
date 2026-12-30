@@ -62,9 +62,11 @@ const cardMetaSummary = computed(() => {
   const dna = props.styleItem?.dna || {}
   const toneLabel = dna?.lighting?.toneLabel || ''
   const lensLabel = dna?.camera?.lensLabel || ''
+
   const typoSummary = dna?.typography?.summaryLabel && dna.typography.summaryLabel !== 'Chưa thiết lập'
     ? dna.typography.summaryLabel
     : ''
+
   const illusSummary = dna?.illustration?.summaryLabel && dna.illustration.summaryLabel !== 'Chưa thiết lập'
     ? dna.illustration.summaryLabel
     : ''

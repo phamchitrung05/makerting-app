@@ -32,6 +32,7 @@ class VisualStyleAgentPolicy extends Model
         'require_zero_conflicts' => true,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [

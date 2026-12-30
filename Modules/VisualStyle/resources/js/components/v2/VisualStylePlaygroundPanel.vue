@@ -141,7 +141,7 @@ function onIngredientSlotPicked({ reference }) {
     <VisualIngredientPickerDialog
       v-model="ingredientPickerOpen"
       :initial-category="pickingSlot.category"
-      :require-analyzed="true"
+      require-analyzed
       :title="`Chọn chất liệu đã giải mã cho khe: ${pickingSlot.label}`"
       @select="onIngredientSlotPicked"
     />

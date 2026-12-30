@@ -44,6 +44,7 @@ class VisualExplorationController extends Controller
         'variants.mediaAsset.media',
     ];
 
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualExplorationPackService $packService,
         private readonly VisualExplorationGenerationService $generationService,

@@ -45,6 +45,7 @@ use Throwable;
  */
 class VisualStyleV2AnalyzerService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly AgentStudioRunner $runner,
         private readonly AgentPresetRegistry $presetRegistry,
@@ -253,6 +254,7 @@ class VisualStyleV2AnalyzerService
         }
     }
 
+    /** CHỨC NĂNG: Bảo đảm Agent phân tích DNA tồn tại. */
     private function ensureAnalyzerAgent(): AiAgent
     {
         return ($this->analyzerService ?? app(VisualStyleAnalyzerService::class))->ensureAnalyzerAgent();

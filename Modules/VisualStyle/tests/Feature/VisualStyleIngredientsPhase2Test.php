@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
 use Mockery;
 use Modules\Media\Actions\StoreGeneratedMediaAction;
 use Modules\Media\DTOs\StoreGeneratedMediaDto;
@@ -22,6 +23,7 @@ use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Services\Ingredients\ApprovedDesignIngestionService;
 use Modules\VisualStyle\Services\Ingredients\DesignIngredientQueryBuilder;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientDiscoveryService;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientImageDownloader;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStyleAggregationService;
 use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
@@ -527,6 +529,34 @@ class VisualStyleIngredientsPhase2Test extends TestCase
             return str_contains($req->url(), 'google.serper.dev/lens')
                 && ($req['url'] ?? null) === 'https://i.pinimg.com/originals/aa/bb/cc/aabbcc11.png';
         });
+    }
+
+    /**
+     * CHỨC NĂNG: Mọi cách viết địa chỉ nội bộ đều bị chặn trước khi gửi request; URL công khai vẫn hợp lệ.
+     * INPUT : không. OUTPUT: void. SIDE EFFECT: không (HTTP bị chặn hoàn toàn).
+     */
+    public function test_import_rejects_every_spelling_of_internal_address(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake();
+        $downloader = app(VisualIngredientImageDownloader::class);
+
+        foreach ([
+            'http://localhost/a.png', 'http://localhost./a.png', 'http://[::1]:8001/a.png', 'http://[::ffff:127.0.0.1]/a.png',
+            'http://2130706433/a.png', 'http://0x7f.1/a.png', 'http://127.1/a.png', 'http://192.168.1.5/a.png',
+            'http://169.254.169.254/latest', 'http://db.internal/a.png', 'ftp://example.com/a.png',
+        ] as $url) {
+            try {
+                $downloader->assertSafeUrl($url);
+                $this->fail("Phải chặn {$url}");
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame('https://i.pinimg.com/a.png', $downloader->assertSafeUrl(' https://i.pinimg.com/a.png '));
+        $this->assertSame('https://123rf.com/a.png', $downloader->assertSafeUrl('https://123rf.com/a.png'));
+        Http::assertNothingSent();
     }
 
     public function test_task_2_3_pagination_hoai_co_expansion_and_empty_lens_topic_fallback(): void

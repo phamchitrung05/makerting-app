@@ -10,16 +10,16 @@ namespace Modules\VisualStyle\Enums;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - label(): trả nhãn tiếng Việt hiển thị trên UI.
+ * - minVariants() / maxVariants(): đọc giới hạn số phương án từ cấu hình.
  * - resolveVariantCount(): quy đổi chiến lược và số lượng yêu cầu sang
- *   số phương án thực tế (kẹp trong khoảng 3..7 với chiến lược Custom).
+ *   số phương án thực tế (không vượt `max_variants` với mọi chiến lược).
  * - values(): trả danh sách toàn bộ giá trị hợp lệ cho validation.
  * =====================================================================
  */
 enum VisualExplorationStrategy: string
 {
-    public const MIN_VARIANTS = 3;
-
-    public const MAX_VARIANTS = 7;
+    /** Trần cứng theo số slot A..G, cấu hình không vượt qua được. */
+    private const SLOT_LIMIT = 7;
 
     case Quick3 = 'quick_3';
     case Balanced4 = 'balanced_4';
@@ -41,20 +41,38 @@ enum VisualExplorationStrategy: string
     }
 
     /**
+     * CHỨC NĂNG: Số phương án tối đa mỗi bộ (`visualstyle.exploration.max_variants`), luôn trong 1..7.
+     * INPUT : không. OUTPUT: int. SIDE EFFECT: đọc config.
+     */
+    public static function maxVariants(): int
+    {
+        return max(1, min(self::SLOT_LIMIT, (int) config('visualstyle.exploration.max_variants', self::SLOT_LIMIT)));
+    }
+
+    /**
+     * CHỨC NĂNG: Số phương án tối thiểu mỗi bộ (`visualstyle.exploration.min_variants`), không vượt mức tối đa.
+     * INPUT : không. OUTPUT: int. SIDE EFFECT: đọc config.
+     */
+    public static function minVariants(): int
+    {
+        return max(1, min(self::maxVariants(), (int) config('visualstyle.exploration.min_variants', 3)));
+    }
+
+    /**
      * CHỨC NĂNG: Tính số lượng biến thể cần sinh theo chiến lược hiện tại.
      * INPUT : ?int $requested (chỉ áp dụng khi chiến lược là `Custom`).
-     * OUTPUT: int (3..7). SIDE EFFECT: không.
+     * OUTPUT: int, không vượt `maxVariants()`. SIDE EFFECT: đọc config.
      */
     public function resolveVariantCount(?int $requested = null): int
     {
-        return match ($this) {
+        $count = match ($this) {
             self::Quick3    => 3,
             self::Balanced4 => 4,
             self::Wide6     => 6,
-            self::Custom    => $requested === null
-                ? 4
-                : max(self::MIN_VARIANTS, min(self::MAX_VARIANTS, $requested)),
+            self::Custom    => max(self::minVariants(), $requested ?? (int) config('visualstyle.exploration.default_variants', 4)),
         };
+
+        return min(self::maxVariants(), $count);
     }
 
     /**

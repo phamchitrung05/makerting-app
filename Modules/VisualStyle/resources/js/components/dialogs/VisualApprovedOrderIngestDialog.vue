@@ -115,9 +115,14 @@ function closeDialog() {
   <VDialog
     :model-value="props.modelValue"
     max-width="640"
+    :persistent="submitting"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard title="Nạp Mẫu Thiết Kế Khách Đã Chốt (Nuôi Visual Styles)">
+    <AppDialogLayout
+      title="Nạp Mẫu Thiết Kế Khách Đã Chốt (Nuôi Visual Styles)"
+      :close-disabled="submitting"
+      @close="closeDialog"
+    >
       <VCardText class="d-flex flex-column gap-4">
         <VAlert
           type="info"
@@ -255,26 +260,28 @@ function closeDialog() {
         </VAlert>
       </VCardText>
 
-      <VCardActions class="justify-end pa-4 pt-0">
-        <VBtn
-          type="button"
-          variant="tonal"
-          color="secondary"
-          @click="closeDialog"
-        >
-          Đóng
-        </VBtn>
-        <VBtn
-          type="button"
-          color="primary"
-          prepend-icon="tabler-shield-check"
-          :loading="submitting"
-          @click="handleSubmit"
-        >
-          Nạp Mẫu Chốt An Toàn
-        </VBtn>
-      </VCardActions>
-    </VCard>
+      <template #footer>
+        <VCardActions class="justify-end">
+          <VBtn
+            type="button"
+            variant="tonal"
+            color="secondary"
+            @click="closeDialog"
+          >
+            Đóng
+          </VBtn>
+          <VBtn
+            type="button"
+            color="primary"
+            prepend-icon="tabler-shield-check"
+            :loading="submitting"
+            @click="handleSubmit"
+          >
+            Nạp Mẫu Chốt An Toàn
+          </VBtn>
+        </VCardActions>
+      </template>
+    </AppDialogLayout>
 
     <MediaPickerDialog
       ref="mediaPickerRef"

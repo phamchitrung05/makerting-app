@@ -4,6 +4,7 @@ namespace Modules\VisualStyle\Services\Embedding;
 
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\CoreAi\DTOs\AiEmbeddingRequest;
@@ -36,11 +37,11 @@ use Throwable;
  *   ảnh & đồng bộ lại mọi Style liên quan.
  * - deleteForStyle() / deleteForReference(): xóa sạch vector khỏi chỉ mục & xóa `indexed_at`.
  * - searchTopK(): tìm Top-K vector tương đồng bằng Python NumPy (fallback PHP dot-product).
- * - syncAllActiveStyles(): tiện ích đồng bộ lại toàn bộ Style đang hoạt động.
  * =====================================================================
  */
 class VisualStyleEmbeddingService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStyleEmbeddingTextBuilder $textBuilder,
         private readonly ?CoreAiEmbeddingContract $embeddingGateway = null,
@@ -281,26 +282,6 @@ class VisualStyleEmbeddingService
     }
 
     /**
-     * CHỨC NĂNG: Đồng bộ chỉ mục vector cho toàn bộ các Visual Style đang hoạt động.
-     * INPUT : không. OUTPUT: array{total: int, synced: int, skipped: int}. SIDE EFFECT: ghi DB.
-     *
-     * @return array{total: int, synced: int, skipped: int}
-     */
-    public function syncAllActiveStyles(): array
-    {
-        $styles = VisualStyle::query()->active()->get();
-        $synced = 0;
-
-        foreach ($styles as $style) {
-            if ($this->syncStyle($style, includeReferences: true) !== null) {
-                $synced++;
-            }
-        }
-
-        return ['total' => $styles->count(), 'synced' => $synced, 'skipped' => $styles->count() - $synced];
-    }
-
-    /**
      * CHỨC NĂNG: Ghi hoặc cập nhật 1 `StyleEmbeddingDocumentDto` (bỏ qua gọi API nếu `content_hash` chưa đổi).
      * INPUT : StyleEmbeddingDocumentDto $doc. OUTPUT: ?VisualStyleEmbedding. SIDE EFFECT: gọi API Embedding & ghi DB.
      */
@@ -386,7 +367,9 @@ class VisualStyleEmbeddingService
                 . ':' . max(count($vec), (int) $res->dimensions);
 
             return ['vector' => $vec, 'profile_key' => $profileKey];
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Log::warning('Không tạo được vector cho Visual Style.', ['task_type' => $taskType, 'error' => $e->getMessage()]);
+
             return null;
         }
     }

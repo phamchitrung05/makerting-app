@@ -266,11 +266,13 @@ class VisualBriefSignalParser
         return $out;
     }
 
+    /** CHỨC NĂNG: Kiểm tra câu có chứa trọn cụm từ không. */
     private function hasPhrase(string $ascii, string $phrase): bool
     {
         return preg_match('/(?<![a-z0-9])' . preg_quote($phrase, '/') . '(?![a-z0-9])/i', $ascii) === 1;
     }
 
+    /** CHỨC NĂNG: Đoán loại ấn phẩm từ từ khóa trong yêu cầu. */
     private function inferDesignType(string $ascii): ?string
     {
         foreach (self::DESIGN_TYPE_KEYWORDS as $type => $keywords) {

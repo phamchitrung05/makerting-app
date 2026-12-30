@@ -18,6 +18,7 @@ use Modules\VisualStyle\Enums\VisualDesignType;
  */
 class MatchVisualStyleRequest extends FormRequest
 {
+    /** CHỨC NĂNG: Luôn cho qua vì quyền đã được middleware của route kiểm tra. */
     public function authorize(): bool
     {
         return true;

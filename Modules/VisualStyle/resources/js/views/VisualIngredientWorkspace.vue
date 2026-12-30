@@ -10,6 +10,7 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase -- tên trường theo API backend */
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import { useSnackbar } from '@/composables/useSnackbar'
@@ -92,6 +93,7 @@ async function handleBatchAnalyze() {
 
   try {
     const res = await store.batchAnalyzeSelected(store.selectedIds)
+
     store.selectedIds = []
     taskCenterStore.startPolling(4000, false)
     snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho ${res?.tasks?.length || 0} chất liệu.`)
@@ -103,7 +105,9 @@ async function handleBatchAnalyze() {
 
 function openCropDialog(item) {
   croppingRef.value = item
+
   const r = item?.crop_rect_json
+
   cropForm.value = r
     ? { x: Number(r.x ?? 0), y: Number(r.y ?? 0), width: Number(r.width ?? 1), height: Number(r.height ?? 1) }
     : { x: 0, y: 0, width: 1, height: 1 }
@@ -158,6 +162,7 @@ async function handleCreateDraftStyle(item) {
   try {
     const res = await visualIngredientApi.createDraftStyle(item.id, { design_type: 'print_label' })
     const newId = res?.style?.id
+
     snackbar.success(`Đã tạo Visual Style Nháp "${res?.style?.name || ''}".`)
     if (newId)
       router.push(`/admin/visual-style/edit/${newId}`)
@@ -227,6 +232,7 @@ async function handleSaveMeta(payload) {
   savingMeta.value = true
   try {
     const updated = await store.updateIngredient(editingRef.value.id, payload)
+
     metaDialogOpen.value = false
     snackbar.success('Đã lưu thông tin chất liệu.')
 
@@ -248,6 +254,7 @@ async function handleFindSimilarFromRef(item) {
       titleHint: item.title || '',
       category: item.ingredient_category,
     })
+
     window.scrollTo({ top: 0, behavior: 'smooth' })
     notifySimilarResult(res)
   }
@@ -263,6 +270,7 @@ async function handleFindSimilarFromPin(pin) {
       titleHint: pin.title || '',
       category: pin.mapped_category || store.activeBoard?.mapped_category || 'decoration_motif',
     })
+
     window.scrollTo({ top: 0, behavior: 'smooth' })
     notifySimilarResult(res)
   }
@@ -285,6 +293,7 @@ async function handleSaveSinglePin(pin) {
   importingPinUrl.value = pin.image_url
   try {
     const targetCat = pin.mapped_category || store.activeBoard?.mapped_category || 'decoration_motif'
+
     const summary = await store.importChosenDiscoverItems([{
       image_url: pin.image_url,
       title: pin.title,
@@ -349,11 +358,13 @@ async function handleImportSelectedDiscover() {
       source_link: i.source_link,
       external_source_id: i.external_source_id || null,
     }))
+
   if (!chosen.length)
     return
 
   try {
     const res = await store.importChosenDiscoverItems(chosen)
+
     snackbar.success(`Đã lưu ${res?.imported_count || 0} chất liệu vào kho (bỏ qua ${res?.skipped_duplicate_count || 0} ảnh trùng).`)
   }
   catch (e) {
@@ -384,6 +395,7 @@ async function handleLoadMoreDiscover() {
       page: store.discoverPage + 1,
       append: true,
     })
+
     if (addedCount > 0)
       snackbar.success(`Đã tải thêm ${addedCount} ảnh mới (Trang ${page}).`)
     else
@@ -424,6 +436,7 @@ async function handleFindSimilarFromDiscover(item) {
       titleHint: item.title,
       category: store.discoverForm.ingredient_category,
     })
+
     window.scrollTo({ top: 0, behavior: 'smooth' })
     notifySimilarResult(res)
   }

@@ -20,36 +20,43 @@ class VisualStylePinterestSyncTaskCenterAdapter extends BaseTaskRunAdapter
     public const MODULE    = 'visualstyle';
     public const TASK_TYPE = 'visual_style.pinterest_sync';
 
+    /** CHỨC NĂNG: Trả mã module sở hữu. */
     public function module(): string
     {
         return self::MODULE;
     }
 
+    /** CHỨC NĂNG: Trả mã loại tác vụ trong TaskCenter. */
     public function taskType(): string
     {
         return self::TASK_TYPE;
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
     public function label(): string
     {
         return 'Đồng bộ Pin Pinterest';
     }
 
+    /** CHỨC NĂNG: Trả icon hiển thị. */
     public function icon(): string
     {
         return 'tabler-brand-pinterest';
     }
 
+    /** CHỨC NĂNG: Trả nhóm tác vụ trong TaskCenter. */
     public function category(): string
     {
         return self::CATEGORY_NORMAL;
     }
 
+    /** CHỨC NĂNG: Trả đường dẫn mở màn hình liên quan tới tác vụ. */
     public function detailRoute(?SystemTaskRun $task = null): string|array|null
     {
         return 'admin-visual-style-ingredients';
     }
 
+    /** CHỨC NĂNG: Dựng tiêu đề tác vụ từ ngữ cảnh. */
     public function formatTitle(array $context = []): string
     {
         $boardName = trim((string) ($context['board_name'] ?? $context['name'] ?? $context['title'] ?? ''));
@@ -60,6 +67,7 @@ class VisualStylePinterestSyncTaskCenterAdapter extends BaseTaskRunAdapter
         return 'Đồng bộ Pin Pinterest — ' . Str::limit($boardName, 110, '');
     }
 
+    /** CHỨC NĂNG: Suy ra các bước hiển thị từ tiến độ tác vụ. */
     public function steps(SystemTaskRun $task): array
     {
         $meta = is_array($task->meta_json) ? $task->meta_json : [];

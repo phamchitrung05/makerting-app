@@ -19,7 +19,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * - casts(): Khai báo kiểu cast JSON và số nguyên.
  * - style(): Khai báo quan hệ về VisualStyle cha.
  * - scopeActive(): Lọc shot đang bật (is_active=true).
- * - effectiveAspectRatio(): Trả tỷ lệ được override hoặc fallback.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Thuộc tính visual_style_shots và quan hệ Eloquent.
@@ -132,27 +131,4 @@ class VisualStyleShot extends Model
     /* =====================================================================
      * LOGIC
      * ===================================================================== */
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Trả tỷ lệ khung hình được override hoặc fallback
-     * =====================================================================
-     *
-     * INPUT:
-     * - string $fallback — tỷ lệ mặc định khi shot không khai báo.
-     *
-     * OUTPUT:
-     * - string 'W:H' — tỷ lệ có hiệu lực để sinh ảnh.
-     *
-     * SIDE EFFECT:
-     * - Đọc dữ liệu thuộc tính; không ghi DB.
-     *
-     * EXCEPTION/TRANSACTION:
-     * - Không mở transaction.
-     * =====================================================================
-     */
-    public function effectiveAspectRatio(string $fallback = '16:9'): string
-    {
-        return $this->suggested_aspect_ratio ?: $fallback;
-    }
 }

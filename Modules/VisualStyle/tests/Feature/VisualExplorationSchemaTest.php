@@ -32,6 +32,7 @@ use Tests\TestCase;
  * - test_customer_taste_profile_unique_customer_id_and_json_casts(): kiểm tra unique customer_id và ép kiểu JSON hồ sơ gu.
  * - test_make_branch_case_id_format_and_utf8_truncation(): kiểm tra chuẩn hóa và cắt chuỗi UTF-8 ≤ 120 ký tự.
  * - test_strategy_resolve_variant_count_covers_all_branches(): kiểm tra đủ nhánh resolveVariantCount.
+ * - test_configured_max_variants_caps_every_strategy(): `max_variants` chặn mọi chiến lược, cấu hình sai không vượt 1..7.
  * =====================================================================
  */
 class VisualExplorationSchemaTest extends TestCase
@@ -287,5 +288,31 @@ class VisualExplorationSchemaTest extends TestCase
         $this->assertSame(3, VisualExplorationStrategy::Custom->resolveVariantCount(1));
         $this->assertSame(5, VisualExplorationStrategy::Custom->resolveVariantCount(5));
         $this->assertSame(7, VisualExplorationStrategy::Custom->resolveVariantCount(99));
+    }
+
+    /**
+     * CHỨC NĂNG: Hạ `max_variants` thì mọi chiến lược đều bị cắt theo; cấu hình sai vẫn nằm trong 1..7.
+     * INPUT : không. OUTPUT: void. SIDE EFFECT: đổi config trong test.
+     */
+    public function test_configured_max_variants_caps_every_strategy(): void
+    {
+        config()->set('visualstyle.exploration.max_variants', 3);
+        $this->assertSame(3, VisualExplorationStrategy::Wide6->resolveVariantCount());
+        $this->assertSame(3, VisualExplorationStrategy::Balanced4->resolveVariantCount());
+        $this->assertSame(3, VisualExplorationStrategy::Custom->resolveVariantCount(6));
+        $this->assertSame(3, VisualExplorationStrategy::Custom->resolveVariantCount());
+
+        // Tối thiểu không được lớn hơn tối đa.
+        config()->set('visualstyle.exploration.max_variants', 2);
+        $this->assertSame(2, VisualExplorationStrategy::minVariants());
+
+        config()->set('visualstyle.exploration.max_variants', 50);
+        $this->assertSame(7, VisualExplorationStrategy::maxVariants());
+        config()->set('visualstyle.exploration.max_variants', 0);
+        $this->assertSame(1, VisualExplorationStrategy::maxVariants());
+
+        config()->set('visualstyle.exploration.max_variants', 7);
+        config()->set('visualstyle.exploration.default_variants', 5);
+        $this->assertSame(5, VisualExplorationStrategy::Custom->resolveVariantCount());
     }
 }

@@ -9,8 +9,9 @@ use Illuminate\Http\Request;
 use InvalidArgumentException;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\VisualStyle\Drivers\Pinterest\PinterestV5OAuthClient;
-use Modules\VisualStyle\Enums\VisualIngredientCategory;
-use Modules\VisualStyle\Enums\VisualReferenceRole;
+use Modules\VisualStyle\Http\Requests\SyncVisualPinterestBoardRequest;
+use Modules\VisualStyle\Http\Requests\TestVisualPinterestConnectionRequest;
+use Modules\VisualStyle\Http\Requests\UpdateVisualPinterestBoardRequest;
 use Modules\VisualStyle\Models\VisualPinterestBoard;
 use Modules\VisualStyle\Models\VisualPinterestConnection;
 use Modules\VisualStyle\Services\Ingredients\PinterestBoardSyncService;
@@ -25,11 +26,13 @@ use Throwable;
  */
 class VisualPinterestController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly PinterestV5OAuthClient $oauthClient,
         private readonly PinterestBoardSyncService $syncService,
     ) {}
 
+    /** CHỨC NĂNG: Trả trạng thái cấu hình và kết nối Pinterest. */
     public function status(): JsonResponse
     {
         $cfg = $this->oauthClient->resolveRuntimeConfig();
@@ -48,18 +51,10 @@ class VisualPinterestController extends Controller
         ]);
     }
 
-    public function testConnection(Request $request): JsonResponse
+    /** CHỨC NĂNG: Kiểm tra kết nối Pinterest, kể cả cấu hình chưa lưu. */
+    public function testConnection(TestVisualPinterestConnectionRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'pinterest_auth_mode'             => ['nullable', 'string', 'in:oauth2,access_token'],
-            'pinterest_app_id'                => ['nullable', 'string', 'max:190'],
-            'pinterest_app_secret'            => ['nullable', 'string', 'max:500'],
-            'pinterest_redirect_uri'          => ['nullable', 'string', 'url', 'max:500'],
-            'pinterest_access_token'          => ['nullable', 'string', 'max:2500'],
-            'pinterest_scopes'                => ['nullable', 'string', 'max:500'],
-            'pinterest_include_secret_boards' => ['nullable', 'boolean'],
-            'connect_token'                   => ['nullable', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $result = $this->syncService->testSettingsConnection(
@@ -80,6 +75,7 @@ class VisualPinterestController extends Controller
         return BaseResponse::success($result, (string) $result['message']);
     }
 
+    /** CHỨC NĂNG: Tạo URL để người dùng ủy quyền Pinterest. */
     public function authorizeUrl(Request $request): JsonResponse
     {
         $returnPath = is_string($request->query('return_path')) ? $request->query('return_path') : null;
@@ -94,6 +90,7 @@ class VisualPinterestController extends Controller
         return BaseResponse::success($payload);
     }
 
+    /** CHỨC NĂNG: Nhận kết quả ủy quyền từ Pinterest rồi chuyển về giao diện. */
     public function callback(Request $request): JsonResponse|RedirectResponse
     {
         $wantsJson = $request->expectsJson() || $request->query('format') === 'json';
@@ -138,6 +135,7 @@ class VisualPinterestController extends Controller
         return redirect()->to($this->appendQuery($completed['return_path'], ['pinterest_connected' => '1']));
     }
 
+    /** CHỨC NĂNG: Ngắt kết nối Pinterest và xóa token đã lưu. */
     public function disconnect(): JsonResponse
     {
         $connection = $this->syncService->getActiveConnection();
@@ -150,6 +148,7 @@ class VisualPinterestController extends Controller
         return BaseResponse::success(['disconnected' => true], 'Đã ngắt kết nối tài khoản Pinterest.');
     }
 
+    /** CHỨC NĂNG: Trả danh sách Board, làm mới từ Pinterest nếu được yêu cầu. */
     public function boards(Request $request): JsonResponse
     {
         $connection = $this->syncService->getActiveConnection();
@@ -171,6 +170,7 @@ class VisualPinterestController extends Controller
         ]);
     }
 
+    /** CHỨC NĂNG: Tải lại danh sách Board từ Pinterest. */
     public function refreshBoards(): JsonResponse
     {
         $connection = $this->syncService->getActiveConnection();
@@ -189,13 +189,10 @@ class VisualPinterestController extends Controller
         ], 'Đã làm mới danh sách Board từ Pinterest.');
     }
 
-    public function updateBoard(Request $request, VisualPinterestBoard $board): JsonResponse
+    /** CHỨC NĂNG: Đổi ngăn chất liệu, vai trò hoặc chế độ tự đồng bộ của Board. */
+    public function updateBoard(UpdateVisualPinterestBoardRequest $request, VisualPinterestBoard $board): JsonResponse
     {
-        $validated = $request->validate([
-            'mapped_category' => ['sometimes', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'default_role'    => ['sometimes', 'string', 'in:' . implode(',', VisualReferenceRole::values())],
-            'auto_sync'       => ['sometimes', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $updated = $this->syncService->updateBoardMapping($board, $validated);
         $updated->loadCount('references');
@@ -205,6 +202,7 @@ class VisualPinterestController extends Controller
         ], 'Đã cập nhật ánh xạ Board sang ngăn chất liệu.');
     }
 
+    /** CHỨC NĂNG: Trả các Pin của 1 Board theo trang. */
     public function boardPins(Request $request, VisualPinterestBoard $board): JsonResponse
     {
         $bookmark = is_string($request->query('bookmark')) ? $request->query('bookmark') : null;
@@ -224,11 +222,10 @@ class VisualPinterestController extends Controller
         ]);
     }
 
-    public function syncBoard(Request $request, VisualPinterestBoard $board): JsonResponse
+    /** CHỨC NĂNG: Bắt đầu đồng bộ Pin của 1 Board ở nền. */
+    public function syncBoard(SyncVisualPinterestBoardRequest $request, VisualPinterestBoard $board): JsonResponse
     {
-        $validated = $request->validate([
-            'max_pins' => ['nullable', 'integer', 'min:1', 'max:300'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $taskRun = $this->syncService->dispatchBoardSync(

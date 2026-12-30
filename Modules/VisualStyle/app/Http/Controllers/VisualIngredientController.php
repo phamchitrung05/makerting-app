@@ -6,23 +6,24 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
-use Modules\Core\Http\Responses\BaseResponse;
 use Modules\CoreAi\Contracts\CoreAiWebSearchContract;
-use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\Core\Http\Responses\BaseResponse;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
-use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Enums\VisualReferenceSource;
+use Modules\VisualStyle\Http\Requests\BatchAnalyzeVisualIngredientRequest;
+use Modules\VisualStyle\Http\Requests\CreateVisualDraftStyleRequest;
+use Modules\VisualStyle\Http\Requests\IngestApprovedVisualDesignRequest;
+use Modules\VisualStyle\Http\Requests\StoreVisualIngredientBatchRequest;
 use Modules\VisualStyle\Http\Requests\UpdateVisualIngredientRequest;
 use Modules\VisualStyle\Http\Resources\VisualReferenceResource;
 use Modules\VisualStyle\Http\Resources\VisualStyleResource;
 use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Services\Ingredients\ApprovedDesignIngestionService;
-use Modules\VisualStyle\Services\Ingredients\VisualIngredientDiscoveryService;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientMetadataService;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
@@ -31,16 +32,16 @@ use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Controller quản trị Kho Chất liệu Thiết kế 5 Ngăn,
- * Nạp Mẫu Khách Đã Chốt & Khám phá/Lưu Chất liệu Phẳng (`< 320` dòng).
+ * CHỨC NĂNG FILE: Controller quản trị Kho Chất liệu Thiết kế 5 Ngăn &
+ * Nạp Mẫu Khách Đã Chốt. Tìm và lưu ảnh từ web: `VisualIngredientDiscoveryController`.
  * =====================================================================
  */
 class VisualIngredientController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualReferenceService $referenceService,
         private readonly ApprovedDesignIngestionService $approvedIngestion,
-        private readonly VisualIngredientDiscoveryService $discovery,
         private readonly VisualIngredientMetadataService $metadataService,
         private readonly VisualStylePythonClient $pythonClient,
         private readonly MediaUsageServiceContract $media,
@@ -48,6 +49,7 @@ class VisualIngredientController extends Controller
         private readonly CoreAiWebSearchContract $webSearch,
     ) {}
 
+    /** CHỨC NĂNG: Trả danh sách có lọc và phân trang. */
     public function index(Request $request): JsonResponse
     {
         $perPage = max(1, min(100, (int) $request->integer('per_page', 24)));
@@ -121,19 +123,9 @@ class VisualIngredientController extends Controller
     }
 
     /** Lưu nhanh lô ảnh từ Dán `Ctrl + V` / Kéo thả (`media_asset_ids`) vào ngăn chất liệu ở chế độ 0đ LLM. */
-    public function storeBatch(Request $request): JsonResponse
+    public function storeBatch(StoreVisualIngredientBatchRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'media_asset_ids'     => ['required', 'array', 'min:1', 'max:30'],
-            'media_asset_ids.*'   => ['required', 'integer', 'exists:media_assets,id'],
-            'ingredient_category' => ['required', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'source_type'         => ['nullable', 'string', 'in:' . implode(',', VisualReferenceSource::values())],
-            'title_prefix'        => ['nullable', 'string', 'max:140'],
-            'tags'                => ['nullable', 'array'],
-            'tags.*'              => ['string', 'max:60'],
-            'run_analysis'        => ['nullable', 'boolean'],
-            'design_type'         => ['nullable', 'string', 'in:' . implode(',', VisualDesignType::values())],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $created = [];
@@ -183,22 +175,10 @@ class VisualIngredientController extends Controller
         ], 'Đã cập nhật thông tin chất liệu.');
     }
 
-    public function ingestApprovedOrder(Request $request): JsonResponse
+    /** CHỨC NĂNG: Nạp mẫu khách đã chốt vào kho và trả đề xuất gắn Style. */
+    public function ingestApprovedOrder(IngestApprovedVisualDesignRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'media_asset_id'            => ['required', 'integer', 'exists:media_assets,id'],
-            'order_id'                  => ['nullable', 'integer', 'min:1'],
-            'title'                     => ['nullable', 'string', 'max:180'],
-            'source_note'               => ['nullable', 'string', 'max:2000'],
-            'tags'                      => ['nullable', 'array'],
-            'tags.*'                    => ['string', 'max:60'],
-            'design_type'               => ['nullable', 'string', 'in:' . implode(',', VisualDesignType::values())],
-            'analyze_sync'              => ['nullable', 'boolean'],
-            'auto_create_draft_style'   => ['nullable', 'boolean'],
-            'auto_attach_matched_style' => ['nullable', 'boolean'],
-            'draft_style_name'          => ['nullable', 'string', 'max:180'],
-            'force'                     => ['nullable', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $result = $this->approvedIngestion->ingestApprovedDesign($validated, $userId);
@@ -220,13 +200,10 @@ class VisualIngredientController extends Controller
             : 'Đã nạp mẫu thiết kế khách đã chốt an toàn (khóa riêng tư thương hiệu).');
     }
 
-    public function createDraftStyle(Request $request, VisualReference $reference): JsonResponse
+    /** CHỨC NĂNG: Tạo Style nháp từ DNA của 1 chất liệu. */
+    public function createDraftStyle(CreateVisualDraftStyleRequest $request, VisualReference $reference): JsonResponse
     {
-        $validated = $request->validate([
-            'name'        => ['nullable', 'string', 'max:180'],
-            'description' => ['nullable', 'string', 'max:2000'],
-            'design_type' => ['nullable', 'string', 'in:' . implode(',', VisualDesignType::values())],
-        ]);
+        $validated = $request->validated();
 
         try {
             $userId = $request->user()?->id ? (int) $request->user()->id : null;
@@ -240,105 +217,10 @@ class VisualIngredientController extends Controller
         ], 'Đã tạo hồ sơ Visual Style nháp điền sẵn 8 DNA sạch.');
     }
 
-    public function searchTopic(Request $request): JsonResponse
+    /** CHỨC NĂNG: Xếp hàng giải mã DNA cho nhiều chất liệu. */
+    public function batchAnalyze(BatchAnalyzeVisualIngredientRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'query'               => ['required', 'string', 'max:200'],
-            'ingredient_category' => ['nullable', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'site_filter'         => ['nullable', 'string', 'max:100'],
-            'limit'               => ['nullable', 'integer', 'min:1', 'max:60'],
-            'page'                => ['nullable', 'integer', 'min:1', 'max:10'],
-            'exclude_terms'       => ['nullable', 'array'],
-            'exclude_terms.*'     => ['string', 'max:60'],
-        ]);
-
-        try {
-            $res = $this->discovery->searchByTopic(
-                query: $validated['query'],
-                ingredientCategory: $validated['ingredient_category'] ?? VisualIngredientCategory::DecorationMotif->value,
-                siteFilter: array_key_exists('site_filter', $validated) ? $validated['site_filter'] : 'pinterest.com',
-                limit: (int) ($validated['limit'] ?? 24),
-                userId: $request->user()?->id ? (int) $request->user()->id : null,
-                extraExcludeTerms: $validated['exclude_terms'] ?? [],
-                page: (int) ($validated['page'] ?? 1),
-            );
-        } catch (AiGatewayException|InvalidArgumentException $e) {
-            return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
-        return BaseResponse::success($res);
-    }
-
-    public function searchSimilar(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'visual_reference_id' => ['nullable', 'integer', 'exists:visual_references,id'],
-            'image_url'           => ['nullable', 'string', 'url', 'max:1500'],
-            'query_hint'          => ['nullable', 'string', 'max:500'],
-            'ingredient_category' => ['nullable', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'limit'               => ['nullable', 'integer', 'min:1', 'max:60'],
-        ]);
-
-        if (empty($validated['visual_reference_id']) && empty($validated['image_url'])) {
-            return BaseResponse::error('Cần truyền visual_reference_id hoặc image_url để tìm ảnh tương tự.', Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
-        $userId = $request->user()?->id ? (int) $request->user()->id : null;
-        $limit = (int) ($validated['limit'] ?? 24);
-
-        try {
-            if (! empty($validated['visual_reference_id'])) {
-                $ref = VisualReference::query()->findOrFail((int) $validated['visual_reference_id']);
-                $res = $this->discovery->findSimilarFromReference($ref, $validated['query_hint'] ?? null, $limit, $userId);
-            } else {
-                $res = $this->discovery->findSimilarByImageUrl(
-                    imageUrl: (string) $validated['image_url'],
-                    queryHint: $validated['query_hint'] ?? null,
-                    ingredientCategory: $validated['ingredient_category'] ?? VisualIngredientCategory::DecorationMotif->value,
-                    limit: $limit,
-                    userId: $userId,
-                );
-            }
-        } catch (AiGatewayException|InvalidArgumentException $e) {
-            return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
-        return BaseResponse::success($res);
-    }
-
-    public function importSelected(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'ingredient_category'       => ['required', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'items'                     => ['required', 'array', 'min:1', 'max:30'],
-            'items.*.image_url'         => ['required', 'string', 'max:1500'],
-            'items.*.title'             => ['nullable', 'string', 'max:200'],
-            'items.*.source_link'       => ['nullable', 'string', 'max:1500'],
-            'items.*.external_source_id'=> ['nullable', 'string', 'max:100'],
-            'items.*.pinterest_board_id'=> ['nullable', 'integer', 'min:1'],
-            'items.*.tags'              => ['nullable', 'array'],
-        ]);
-
-        $userId = $request->user()?->id ? (int) $request->user()->id : null;
-        $summary = $this->discovery->importSelectedImages($validated['items'], $validated['ingredient_category'], $userId);
-
-        return BaseResponse::created([
-            'imported_count'          => $summary['imported_count'],
-            'skipped_duplicate_count' => $summary['skipped_duplicate_count'],
-            'failed_count'            => $summary['failed_count'],
-            'imported'                => VisualReferenceResource::collection($summary['imported'])->resolve($request),
-            'skipped'                 => $summary['skipped'],
-            'failed'                  => $summary['failed'],
-        ], "Đã lưu {$summary['imported_count']} chất liệu vào kho (0đ LLM).");
-    }
-
-    public function batchAnalyze(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'reference_ids'   => ['required', 'array', 'min:1', 'max:20'],
-            'reference_ids.*' => ['required', 'integer', 'exists:visual_references,id'],
-            'design_type'     => ['nullable', 'string', 'in:' . implode(',', VisualDesignType::values())],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $refs = VisualReference::query()->whereIn('id', $validated['reference_ids'])->get();
@@ -375,6 +257,7 @@ class VisualIngredientController extends Controller
         }
     }
 
+    /** CHỨC NĂNG: Tạo tiến trình TaskCenter và xếp hàng giải mã DNA cho 1 chất liệu. */
     private function queueAnalysis(VisualReference $ref, ?string $designType, ?int $userId): string
     {
         $taskRun = $this->taskTracker->create(new CreateTaskRunDto(

@@ -37,36 +37,43 @@ class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMet
 {
     public const KEY = 'visual_style.propose_exploration_pack';
 
+    /** CHỨC NĂNG: Trả mã định danh của công cụ. */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /** CHỨC NĂNG: Trả mã module sở hữu. */
     public function module(): string
     {
         return 'visualstyle';
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
     public function label(): string
     {
         return 'Phối nhiều phương án thiết kế';
     }
 
+    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
     public function description(): string
     {
         return 'Lập bộ 3, 4 hoặc 6 phương án thiết kế khác nhau (A, B, C...) cho 1 yêu cầu để khách so sánh và chọn. Mặc định chỉ lập công thức, chưa tốn phí tạo ảnh. Chỉ đặt generate_images=true khi người dùng nói rõ muốn tạo ảnh, vì mỗi phương án tốn phí 1 ảnh.';
     }
 
+    /** CHỨC NĂNG: Trả quyền người dùng cần có để gọi công cụ. */
     public function requiredPermission(): ?string
     {
         return 'visual.style.create';
     }
 
+    /** CHỨC NĂNG: Trả loại công cụ. */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
+    /** CHỨC NĂNG: Trả mức độ ảnh hưởng (đọc hoặc ghi) của công cụ. */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_WRITE;
@@ -79,21 +86,25 @@ class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMet
 
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo đối tượng. */
             public function __construct(
                 protected ProposeVisualExplorationPackTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executePropose($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. */
             public function schema(JsonSchema $schema): array
             {
                 return [

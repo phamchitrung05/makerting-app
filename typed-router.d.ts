@@ -74,6 +74,7 @@ declare module 'vue-router/auto-routes' {
     'admin-taxonomy-tags': RouteRecordInfo<'admin-taxonomy-tags', '/admin/taxonomy/tags', Record<never, never>, Record<never, never>>,
     'admin-visual-style-create': RouteRecordInfo<'admin-visual-style-create', '/admin/visual-style/create', Record<never, never>, Record<never, never>>,
     'admin-visual-style-edit-id': RouteRecordInfo<'admin-visual-style-edit-id', '/admin/visual-style/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    'admin-visual-style-ingredients': RouteRecordInfo<'admin-visual-style-ingredients', '/admin/visual-style/ingredients', Record<never, never>, Record<never, never>>,
     'admin-visual-style-list': RouteRecordInfo<'admin-visual-style-list', '/admin/visual-style/list', Record<never, never>, Record<never, never>>,
     'admin-writing-style-writing-profiles-create': RouteRecordInfo<'admin-writing-style-writing-profiles-create', '/admin/writing-style/writing-profiles/create', Record<never, never>, Record<never, never>>,
     'admin-writing-style-writing-profiles-edit-id': RouteRecordInfo<'admin-writing-style-writing-profiles-edit-id', '/admin/writing-style/writing-profiles/edit/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,

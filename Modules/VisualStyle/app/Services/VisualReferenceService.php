@@ -25,6 +25,7 @@ use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
  */
 class VisualReferenceService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStylePythonClient $pythonClient,
         private readonly ?VisualStyleEmbeddingService $embeddingService = null,

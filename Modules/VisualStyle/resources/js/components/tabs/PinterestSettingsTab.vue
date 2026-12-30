@@ -3,20 +3,21 @@
   CHỨC NĂNG FILE: Tab "Pinterest & Chất liệu" trong Cài đặt hệ thống.
   =====================================================================
   - Kết nối nhóm cài đặt 'pinterest' (`Modules/VisualStyle` -> bảng `settings`)
-    qua `useSettingsGroup('pinterest')`, đồng bộ chuẩn với `StorageTab.vue`
-    của Google Drive.
+  qua `useSettingsGroup('pinterest')`, đồng bộ chuẩn với `StorageTab.vue`
+  của Google Drive.
   - Hỗ trợ 2 chế độ xác thực:
-    1) OAuth 2.0 (App ID + App Secret mã hóa + nút Ủy quyền 1 chạm).
-    2) Personal Access Token trực tiếp (mã hóa DB).
+  1) OAuth 2.0 (App ID + App Secret mã hóa + nút Ủy quyền 1 chạm).
+  2) Personal Access Token trực tiếp (mã hóa DB).
   - Có nút sao chép nhanh Redirect URI, nút "Kiểm tra kết nối Pinterest"
-    (`POST /v1/admin/visual-style/pinterest/test`) và thẻ quản lý tài khoản.
+  (`POST /v1/admin/visual-style/pinterest/test`) và thẻ quản lý tài khoản.
   =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useSettingsGroup } from '@modules/Settings/resources/js/composables/useSettingsGroup'
-import { $api, firstErrorMessage } from '@/utils/api'
+import { firstErrorMessage } from '@/utils/api'
+import { visualIngredientApi } from '../../services/visualIngredientApi'
 import PinterestAccountStatusCard from '../PinterestAccountStatusCard.vue'
 import PinterestSerperSearchCard from '../PinterestSerperSearchCard.vue'
 
@@ -76,7 +77,8 @@ const accessTokenPlaceholder = computed(() => (
 
 async function loadConnectionStatus() {
   try {
-    const res = await $api('/v1/admin/visual-style/pinterest/status')
+    const res = await visualIngredientApi.pinterestStatus()
+
     statusData.value = res?.data ?? res ?? null
   }
   catch {
@@ -109,21 +111,19 @@ async function testPinterestConnection(connectToken = false) {
         return
     }
 
-    const res = await $api('/v1/admin/visual-style/pinterest/test', {
-      method: 'POST',
-      body: {
-        pinterest_auth_mode: form.value.pinterest_auth_mode || 'oauth2',
-        pinterest_app_id: form.value.pinterest_app_id || null,
-        pinterest_app_secret: form.value.pinterest_app_secret || null,
-        pinterest_redirect_uri: form.value.pinterest_redirect_uri || null,
-        pinterest_access_token: form.value.pinterest_access_token || null,
-        pinterest_scopes: form.value.pinterest_scopes || null,
-        pinterest_include_secret_boards: Boolean(form.value.pinterest_include_secret_boards ?? true),
-        connect_token: connectToken,
-      },
+    const res = await visualIngredientApi.pinterestTest({
+      pinterest_auth_mode: form.value.pinterest_auth_mode || 'oauth2',
+      pinterest_app_id: form.value.pinterest_app_id || null,
+      pinterest_app_secret: form.value.pinterest_app_secret || null,
+      pinterest_redirect_uri: form.value.pinterest_redirect_uri || null,
+      pinterest_access_token: form.value.pinterest_access_token || null,
+      pinterest_scopes: form.value.pinterest_scopes || null,
+      pinterest_include_secret_boards: Boolean(form.value.pinterest_include_secret_boards ?? true),
+      connect_token: connectToken,
     })
 
     const payload = res?.data ?? res ?? {}
+
     testResult.value = {
       ok: true,
       message: res?.message || payload?.message || 'Kiểm tra kết nối Pinterest thành công.',
@@ -154,7 +154,7 @@ async function startOAuthConnect() {
       return
 
     const returnPath = '/admin/settings/general?tab=pinterest'
-    const res = await $api(`/v1/admin/visual-style/pinterest/authorize-url?return_path=${encodeURIComponent(returnPath)}`)
+    const res = await visualIngredientApi.pinterestAuthorizeUrl(returnPath)
     const authorizeUrl = res?.data?.authorize_url || res?.authorize_url
     if (authorizeUrl && typeof window !== 'undefined') {
       window.location.href = authorizeUrl
@@ -174,7 +174,7 @@ async function startOAuthConnect() {
 async function handleRefreshBoards() {
   syncingBoards.value = true
   try {
-    await $api('/v1/admin/visual-style/pinterest/boards/refresh', { method: 'POST' })
+    await visualIngredientApi.refreshBoards()
     await loadConnectionStatus()
     notify('Đã cập nhật danh sách Board cá nhân từ Pinterest.')
   }
@@ -189,7 +189,7 @@ async function handleRefreshBoards() {
 async function handleDisconnect() {
   disconnecting.value = true
   try {
-    await $api('/v1/admin/visual-style/pinterest/disconnect', { method: 'POST' })
+    await visualIngredientApi.pinterestDisconnect()
     await loadConnectionStatus()
     testResult.value = null
     notify('Đã ngắt kết nối tài khoản Pinterest.')
@@ -204,6 +204,7 @@ async function handleDisconnect() {
 
 async function saveSettings() {
   const maxPins = Number(form.value.pinterest_sync_max_pins)
+
   form.value.pinterest_sync_max_pins = Number.isFinite(maxPins)
     ? Math.max(10, Math.min(300, Math.trunc(maxPins)))
     : 120

@@ -23,6 +23,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class VisualStyleDnaLabController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly VisualStyleLabService $labService,
     ) {}

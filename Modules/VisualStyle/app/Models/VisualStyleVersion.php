@@ -40,6 +40,7 @@ class VisualStyleVersion extends Model
         'status'         => 'published',
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -55,11 +56,13 @@ class VisualStyleVersion extends Model
         ];
     }
 
+    /** CHỨC NĂNG: Style liên quan. */
     public function style(): BelongsTo
     {
         return $this->belongsTo(VisualStyle::class, 'visual_style_id');
     }
 
+    /** CHỨC NĂNG: Chỉ lấy phiên bản đã phát hành. */
     public function scopePublished(Builder $query): Builder
     {
         return $query->where('status', VisualStyleVersionStatus::Published->value);

@@ -26,6 +26,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  */
 class VisualStyleMixLayerMerger
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStyleMixGuard $guard,
     ) {}
@@ -279,6 +280,7 @@ class VisualStyleMixLayerMerger
         ];
     }
 
+    /** CHỨC NĂNG: Lấy ID ảnh tham chiếu từ dạng số, mảng hoặc `ref:<id>`. */
     private function parseReferenceId(mixed $spec): ?int
     {
         if (is_int($spec) && $spec > 0) {

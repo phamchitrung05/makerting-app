@@ -42,6 +42,7 @@ class VisualStylePilotDatasetService
 
     public const BRIEFS_RELATIVE_PATH = 'Modules/VisualStyle/resources/benchmarks/pilot_briefs_30.json';
 
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly VisualBriefSignalParser $parser,
         protected readonly ?VisualStyleEmbeddingService $embeddingService = null,

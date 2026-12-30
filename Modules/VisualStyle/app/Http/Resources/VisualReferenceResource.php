@@ -6,7 +6,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
-use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Models\VisualReference;
 
 /**

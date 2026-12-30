@@ -89,6 +89,7 @@ export function useVisualCropDrag(formRef, containerRef) {
     if (dragMode.value === 'move') {
       const dx = nx - startNormX
       const dy = ny - startNormY
+
       applyBox(initialBox.x + dx, initialBox.y + dy, initialBox.width, initialBox.height)
 
       return
@@ -102,6 +103,7 @@ export function useVisualCropDrag(formRef, containerRef) {
 
     const left = Math.min(startNormX, nx)
     const top = Math.min(startNormY, ny)
+
     applyBox(left, top, Math.max(0.04, rawW), Math.max(0.04, rawH))
   }
 

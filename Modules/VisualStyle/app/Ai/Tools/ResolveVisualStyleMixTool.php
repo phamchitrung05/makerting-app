@@ -34,62 +34,74 @@ class ResolveVisualStyleMixTool implements StudioToolContract, HasToolMetadataCo
 {
     public const KEY = 'visual_style.resolve_mix';
 
+    /** CHỨC NĂNG: Trả mã định danh của công cụ. */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /** CHỨC NĂNG: Trả mã module sở hữu. */
     public function module(): string
     {
         return 'visualstyle';
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
     public function label(): string
     {
         return 'Phối trộn DNA 3 lớp & Chốt Bản phối Thiết kế';
     }
 
+    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
     public function description(): string
     {
         return 'Chốt bản phối DNA 3 lớp theo case_id và brief_version (ưu tiên: Quyền & Print Profile → Ghi đè mới nhất của khách → Nguồn ảnh từng nhóm dna_sources → Style đã phát hành). Tự bỏ thông số camera cho thiết kế 2D, giữ nguyên Style/bố cục khi khách chỉ sửa chi tiết nhỏ (như SĐT), kiểm tra xung đột/OCR tiếng Việt và trả prompt_payload gọn sạch để gọi media.generate_image.';
     }
 
+    /** CHỨC NĂNG: Trả quyền người dùng cần có để gọi công cụ. */
     public function requiredPermission(): ?string
     {
         return 'visual.style.view';
     }
 
+    /** CHỨC NĂNG: Trả loại công cụ. */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
+    /** CHỨC NĂNG: Trả mức độ ảnh hưởng (đọc hoặc ghi) của công cụ. */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_WRITE;
     }
 
+    /** CHỨC NĂNG: Tạo công cụ gắn với ngữ cảnh của lượt chạy Agent. */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
 
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo đối tượng. */
             public function __construct(
                 protected ResolveVisualStyleMixTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executeResolveMix($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. */
             public function schema(JsonSchema $schema): array
             {
                 return [

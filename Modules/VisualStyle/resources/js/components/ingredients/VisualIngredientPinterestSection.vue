@@ -3,11 +3,11 @@
   CHỨC NĂNG FILE: Khu vực 2 — Pinterest của tôi (`VisualIngredientPinterestSection`).
   =====================================================================
   - Cột trái: Danh sách toàn bộ Board cá nhân (kể cả Secret Board), cho
-    phép chọn ánh xạ Board → Ngăn Chất liệu và bấm "Đồng bộ (0đ LLM)".
+  phép chọn ánh xạ Board → Ngăn Chất liệu và bấm "Đồng bộ (0đ LLM)".
   - Cột phải: Duyệt trực tiếp toàn bộ Pin trong Board với 3 thao tác:
-    1) ✨ Tìm ảnh tương tự ngay tại đây (qua Serper Google Lens `/lens`)
-    2) Lưu Pin chọn lọc về ngăn đã ánh xạ (0đ LLM)
-    3) Mở Pin gốc trên Pinterest ↗
+  1) ✨ Tìm ảnh tương tự ngay tại đây (qua Serper Google Lens `/lens`)
+  2) Lưu Pin chọn lọc về ngăn đã ánh xạ (0đ LLM)
+  3) Mở Pin gốc trên Pinterest ↗
   =====================================================================
 -->
 <script setup>

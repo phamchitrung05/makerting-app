@@ -39,6 +39,7 @@ class VisualStyleReference extends Model
         'sort_order'          => 0,
     ];
 
+    /** CHỨC NĂNG: Khai báo kiểu dữ liệu cho các cột. */
     protected function casts(): array
     {
         return [
@@ -51,11 +52,13 @@ class VisualStyleReference extends Model
         ];
     }
 
+    /** CHỨC NĂNG: Style liên quan. */
     public function style(): BelongsTo
     {
         return $this->belongsTo(VisualStyle::class, 'visual_style_id');
     }
 
+    /** CHỨC NĂNG: Ảnh tham chiếu liên quan. */
     public function reference(): BelongsTo
     {
         return $this->belongsTo(VisualReference::class, 'visual_reference_id');

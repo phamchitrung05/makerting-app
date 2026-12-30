@@ -36,6 +36,7 @@ use Throwable;
  */
 class VisualExplorationSelectionService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStyleMixResolverService $mixResolver,
         private readonly VisualContentScrubber $scrubber,

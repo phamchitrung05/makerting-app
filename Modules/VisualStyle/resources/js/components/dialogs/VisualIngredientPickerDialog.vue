@@ -55,6 +55,7 @@ const roleOptions = [
 
 const categoryLabelMap = computed(() => {
   const m = {}
+
   INGREDIENT_CATEGORIES.forEach(c => { m[c.value] = c.label })
 
   return m
@@ -72,6 +73,7 @@ async function loadItems() {
       params.search = searchText.value.trim()
 
     const res = await visualIngredientApi.list(params)
+
     items.value = Array.isArray(res?.items) ? res.items : []
   }
   catch (e) {
@@ -108,7 +110,10 @@ watch(() => props.modelValue, isOpen => {
     scrollable
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard :title="props.title">
+    <AppDialogLayout
+      :title="props.title"
+      @close="emit('update:modelValue', false)"
+    >
       <VCardText class="d-flex flex-column gap-4 pt-3">
         <div class="d-flex flex-wrap gap-2">
           <VBtn
@@ -224,18 +229,7 @@ watch(() => props.modelValue, isOpen => {
           </VCol>
         </VRow>
       </VCardText>
-
-      <VCardActions class="justify-end pa-4 pt-0">
-        <VBtn
-          type="button"
-          variant="tonal"
-          color="secondary"
-          @click="emit('update:modelValue', false)"
-        >
-          Đóng
-        </VBtn>
-      </VCardActions>
-    </VCard>
+    </AppDialogLayout>
   </VDialog>
 </template>
 

@@ -21,6 +21,7 @@ use Throwable;
  */
 class VisualStylePythonClient
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly PythonEngineClientContract $pythonEngine,
     ) {}
@@ -39,32 +40,6 @@ class VisualStylePythonClient
     ): ?array {
         $payload = [
             'image_base64' => $imageBase64,
-            'palette_size' => max(2, min(10, $paletteSize)),
-        ];
-        if ($cropRect !== null) {
-            $payload['crop_rect'] = $cropRect;
-        }
-
-        try {
-            return $this->pythonEngine->postJson('/api/visual-styles/analyze-image', $payload, 20);
-        } catch (PythonEngineException|Throwable) {
-            return null;
-        }
-    }
-
-    /**
-     * CHỨC NĂNG: Phân tích ảnh qua đường dẫn an toàn (đã nằm trong `ALLOWED_BASE_DIRS`).
-     *
-     * @param  array{x: float, y: float, width: float, height: float}|null  $cropRect
-     * @return array<string, mixed>|null
-     */
-    public function analyzeImagePath(
-        string $filePath,
-        ?array $cropRect = null,
-        int $paletteSize = 6,
-    ): ?array {
-        $payload = [
-            'file_path'    => $filePath,
             'palette_size' => max(2, min(10, $paletteSize)),
         ];
         if ($cropRect !== null) {

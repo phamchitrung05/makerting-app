@@ -12,6 +12,7 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class UpsertVisualStyleAgentPolicyRequest extends FormRequest
 {
+    /** CHỨC NĂNG: Luôn cho qua vì quyền đã được middleware của route kiểm tra. */
     public function authorize(): bool
     {
         return true;

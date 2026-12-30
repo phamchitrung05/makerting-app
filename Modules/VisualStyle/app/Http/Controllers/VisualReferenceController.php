@@ -8,9 +8,9 @@ use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
-use Modules\VisualStyle\Enums\VisualIngredientCategory;
-use Modules\VisualStyle\Enums\VisualReferenceSource;
-use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
+use Modules\VisualStyle\Http\Requests\AnalyzeVisualReferenceRequest;
+use Modules\VisualStyle\Http\Requests\StoreVisualReferenceRequest;
+use Modules\VisualStyle\Http\Requests\UpdateVisualReferenceCropRequest;
 use Modules\VisualStyle\Http\Requests\UpdateVisualReferencePermissionsRequest;
 use Modules\VisualStyle\Http\Resources\VisualReferenceResource;
 use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
@@ -25,11 +25,13 @@ use Modules\VisualStyle\Services\VisualReferenceService;
  */
 class VisualReferenceController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualReferenceService $referenceService,
         private readonly TaskTrackerContract $taskTracker,
     ) {}
 
+    /** CHỨC NĂNG: Trả danh sách có lọc và phân trang. */
     public function index(Request $request): JsonResponse
     {
         $perPage = max(1, min(100, (int) $request->integer('per_page', 20)));
@@ -70,30 +72,10 @@ class VisualReferenceController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    /** CHỨC NĂNG: Tạo ảnh tham chiếu và phân tích DNA nếu được yêu cầu. */
+    public function store(StoreVisualReferenceRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'media_asset_id'       => ['required', 'integer', 'exists:media_assets,id'],
-            'title'                => ['nullable', 'string', 'max:180'],
-            'ingredient_category'  => ['nullable', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'source_type'          => ['nullable', 'string', 'in:' . implode(',', VisualReferenceSource::values())],
-            'source_url'           => ['nullable', 'string', 'max:1000'],
-            'external_source_id'   => ['nullable', 'string', 'max:100'],
-            'order_id'             => ['nullable', 'integer', 'min:1'],
-            'source_note'          => ['nullable', 'string', 'max:2000'],
-            'tags'                 => ['nullable', 'array'],
-            'tags.*'               => ['string', 'max:60'],
-            'usage_scope'          => ['nullable', 'string', 'in:' . implode(',', VisualReferenceUsageScope::values())],
-            'allow_image_gen_ref'  => ['nullable', 'boolean'],
-            'crop_rect'            => ['nullable', 'array'],
-            'crop_rect.x'          => ['required_with:crop_rect', 'numeric', 'between:0,1'],
-            'crop_rect.y'          => ['required_with:crop_rect', 'numeric', 'between:0,1'],
-            'crop_rect.width'      => ['required_with:crop_rect', 'numeric', 'between:0.01,1'],
-            'crop_rect.height'     => ['required_with:crop_rect', 'numeric', 'between:0.01,1'],
-            'duplicate_family_key' => ['nullable', 'string', 'max:80'],
-            'run_analysis'         => ['nullable', 'boolean'],
-            'design_type'          => ['nullable', 'string', 'max:32'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $ref = $this->referenceService->createReference($validated, $userId);
@@ -110,17 +92,10 @@ class VisualReferenceController extends Controller
         ], 'Đã tạo ảnh tham chiếu.');
     }
 
-    public function updateCrop(Request $request, VisualReference $reference): JsonResponse
+    /** CHỨC NĂNG: Đổi vùng cắt ảnh và phân tích lại nếu được yêu cầu. */
+    public function updateCrop(UpdateVisualReferenceCropRequest $request, VisualReference $reference): JsonResponse
     {
-        $validated = $request->validate([
-            'crop_rect'        => ['nullable', 'array'],
-            'crop_rect.x'      => ['required_with:crop_rect', 'numeric', 'between:0,1'],
-            'crop_rect.y'      => ['required_with:crop_rect', 'numeric', 'between:0,1'],
-            'crop_rect.width'  => ['required_with:crop_rect', 'numeric', 'between:0.01,1'],
-            'crop_rect.height' => ['required_with:crop_rect', 'numeric', 'between:0.01,1'],
-            'reanalyze'        => ['nullable', 'boolean'],
-            'design_type'      => ['nullable', 'string', 'max:32'],
-        ]);
+        $validated = $request->validated();
 
         $updated = $this->referenceService->updateCrop($reference, $validated['crop_rect'] ?? null);
         $taskRunId = null;
@@ -135,6 +110,7 @@ class VisualReferenceController extends Controller
         ], 'Đã cập nhật vùng crop và tăng revision.');
     }
 
+    /** CHỨC NĂNG: Trả các ảnh trùng hoặc gần trùng. */
     public function duplicates(Request $request, VisualReference $reference): JsonResponse
     {
         $maxHamming = max(0, min(32, (int) $request->integer('max_hamming_distance', 8)));
@@ -142,11 +118,10 @@ class VisualReferenceController extends Controller
         return BaseResponse::success($this->referenceService->findDuplicatesFor($reference, $maxHamming));
     }
 
-    public function analyze(Request $request, VisualReference $reference): JsonResponse
+    /** CHỨC NĂNG: Xếp hàng phân tích DNA cho 1 ảnh. */
+    public function analyze(AnalyzeVisualReferenceRequest $request, VisualReference $reference): JsonResponse
     {
-        $validated = $request->validate([
-            'design_type' => ['nullable', 'string', 'max:32'],
-        ]);
+        $validated = $request->validated();
 
         $userId = $request->user()?->id ? (int) $request->user()->id : null;
         $taskRun = $this->dispatchAnalysis($reference, $validated['design_type'] ?? null, $userId);
@@ -190,6 +165,7 @@ class VisualReferenceController extends Controller
         ], 'Đã thu hồi quyền ảnh tham chiếu và gỡ khỏi chỉ mục tìm kiếm.');
     }
 
+    /** CHỨC NĂNG: Tạo tiến trình TaskCenter và xếp hàng phân tích DNA. */
     private function dispatchAnalysis(VisualReference $reference, ?string $designType, ?int $userId)
     {
         $taskRun = $this->taskTracker->create(new CreateTaskRunDto(

@@ -14,6 +14,7 @@ enum VisualStyleVariantProposalStatus: string
     case Approved = 'approved';
     case Rejected = 'rejected';
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
     public function label(): string
     {
         return match ($this) {

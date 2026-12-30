@@ -3,7 +3,7 @@
 - **Mã tài liệu:** `PLAN-VISUAL-STYLE-TASTE-LOOP`
 - **Phiên bản:** `v1.1` *(Đã hiệu chỉnh khắc phục 6 chốt kỹ thuật & bảo mật thực tế từ codebase)*
 - **Ngày cập nhật:** 30/12/2026
-- **Trạng thái:** **ĐANG TRIỂN KHAI (Giai đoạn 1 ✅ · Giai đoạn 2 ✅ · Giai đoạn 3 ⏳) — xem docs/BAN-GIAO.md**
+- **Trạng thái:** **ĐÃ XONG CẢ 3 GIAI ĐOẠN (chưa thử với AI thật) — xem docs/BAN-GIAO.md**
 - **Kế thừa trực tiếp từ:**
   - [PLAN-visual-styles-v2.md](PLAN-visual-styles-v2.md) (8 DNA, 6 Preset, `visual_style_embeddings`, `visual_style_mixes`, khóa bố cục theo `case_id`)
   - [PLAN-visual-style-ingredients.md](PLAN-visual-style-ingredients.md) (Kho Chất liệu 5 ngăn, Pinterest API v5, Serper Search & Google Lens)
@@ -229,7 +229,7 @@ flowchart TD
 
 ### Giai đoạn 3 — Kiểm thử Tự động 6 Chốt Kỹ thuật, Kiểm soát Chi phí & Tài liệu Vận hành (2 Tasks)
 
-- [ ] **Task 3.1 — Bộ Feature Test toàn diện (Bao phủ đủ 6 Chốt Kỹ thuật)**
+- [x] **Task 3.1 — Bộ Feature Test toàn diện (Bao phủ đủ 6 Chốt Kỹ thuật)**
   - `VisualStyleSemanticIngredientsTest.php`:
     - **Kiểm chứng Chốt #5:** `AnalyzeVisualReferenceJob` tự sinh `search_description` & `tags_json` đã gột sạch 100% tên thương hiệu, SĐT, email nằm trong `content_exclusions`, đồng thời tự đánh dấu `indexed_at != null`. Sửa tay qua `PATCH /ingredients/{id}` cũng tự gột sạch & re-index vector.
     - **Kiểm chứng Chốt #1 & #4:** Chất liệu rời chưa gắn `VisualStyle` được lập chỉ mục với `design_type = null`, giữ đủ DNA `typography`/`decoration`, và tìm thấy chính xác khi truy vấn cho `print_label`, `packaging_menu`, `logo`... kể cả bằng ngữ nghĩa tiếng Việt không trùng từ khóa tiếng Anh.
@@ -239,10 +239,13 @@ flowchart TD
     - **Kiểm chứng Chốt #3:** `GenerateVisualExplorationPackJob` gọi trực tiếp `CoreAiGatewayContract::generateImage()` (0 gọi `AgentStudioRunner`), giữ chặt `referenceImages = []` cho ảnh Pinterest/khách cũ (`allow_image_gen_ref = false`), và chịu lỗi cục bộ (1 slot lỗi → `partial`, các slot khác `ready`, retry riêng được slot lỗi).
     - **Kiểm chứng Chốt #6:** Khách chốt gu ở `print_label` sẽ được boost đúng Style/Chất liệu ở đơn `print_label` kế tiếp, nhưng **không bị boost chéo** khi khách đó đặt đơn `logo` hoặc `packaging_menu`, và điểm gu cũ giảm dần theo thời gian (recency decay).
 
-- [ ] **Task 3.2 — Cấu hình Chốt chặn Chi phí & Cập nhật Hướng dẫn sử dụng**
+  - **Điều chỉnh khi triển khai (2026-12-30):** phần lớn hành vi đã có test ở các file `VisualExploration*Test`, `CustomerVisualTaste*Test`, `VisualStyleIngredient*Test` nên không viết lại. `VisualStyleExplorationAndTasteLoopTest.php` chỉ chạy nối tiếp các service thật (lập → tạo ảnh → chốt ghép → sửa SĐT → đơn sau) và tìm chất liệu theo nghĩa cho 3 loại ấn phẩm.
+
+- [x] **Task 3.2 — Cấu hình Chốt chặn Chi phí & Cập nhật Hướng dẫn sử dụng**
   - Khai báo khối `visualstyle.exploration` trong `Modules/VisualStyle/config/config.php`:
     - `default_variants = 4`, `min_variants = 2`, `max_variants = 7`, `max_concurrency = 2`, `taste_max_boost = 0.15`, `taste_half_life_days = 90`, `folder = 'visual-explorations'`.
   - Cập nhật thêm chương **"Phối Đa Phương Án & Hồ sơ Gu Khách hàng (2 Vòng Bắt Gu)"** vào [docs/guides/visual-styles-guide.html](guides/visual-styles-guide.html).
+  - **Điều chỉnh khi triển khai (2026-12-30):** `min_variants = 3` (không phải 2) cho khớp giao diện và API đang chạy. `max_variants` chặn mọi chiến lược, đổi được qua `VISUAL_STYLE_MAX_VARIANTS`. Trần điểm gu giữ ở `matching.ingredients.max_taste_boost`, không khai báo lặp.
 
 ---
 

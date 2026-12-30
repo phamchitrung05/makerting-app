@@ -234,6 +234,12 @@ class CustomerVisualTasteServiceTest extends TestCase
         $this->travelTo($baseTime->copy()->addDays(90));
         $this->assertSame([$typo->id => 0.075], $service->buildBoostMapForDesignType($customerId, 'print_label'));
 
+        // Đổi chu kỳ trong config có tác dụng; giá trị sai (0) quay về 90 ngày thay vì chia cho 0.
+        config()->set('visualstyle.exploration.taste_half_life_days', 45);
+        $this->assertSame([$typo->id => 0.0375], $service->buildBoostMapForDesignType($customerId, 'print_label'));
+        config()->set('visualstyle.exploration.taste_half_life_days', 0);
+        $this->assertSame([$typo->id => 0.075], $service->buildBoostMapForDesignType($customerId, 'print_label'));
+
         // Kẹp theo trần config và bỏ qua mục sai định dạng / điểm quá nhỏ (< 0.005).
         $this->travelTo($baseTime);
         config()->set('visualstyle.matching.ingredients.max_taste_boost', 0.10);

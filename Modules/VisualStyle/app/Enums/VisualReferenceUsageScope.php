@@ -20,6 +20,7 @@ enum VisualReferenceUsageScope: string
         return array_column(self::cases(), 'value');
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
     public function label(): string
     {
         return match ($this) {

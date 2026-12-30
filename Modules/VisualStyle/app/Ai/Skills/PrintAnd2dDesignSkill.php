@@ -29,26 +29,31 @@ class PrintAnd2dDesignSkill implements StudioSkillContract, HasSkillDependencies
 {
     public const CODE = 'visual_style.print_2d_design';
 
+    /** CHỨC NĂNG: Trả mã định danh của Skill. */
     public function code(): string
     {
         return self::CODE;
     }
 
+    /** CHỨC NĂNG: Trả mã module sở hữu. */
     public function module(): string
     {
         return 'visualstyle';
     }
 
+    /** CHỨC NĂNG: Trả tên hiển thị. */
     public function name(): string
     {
         return 'Thiết kế Tem nhãn, Logo, In lụa & Bao bì 2D';
     }
 
+    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
     public function description(): string
     {
         return 'Cẩm nang chuyên môn thiết kế in ấn 2D (tem nhãn decal, logo thương hiệu, in lụa 1 màu trên ly nhựa/giấy, minh họa 2D, bao bì & menu): chọn Style qua visual_style.search, chốt bản phối 3 lớp qua visual_style.resolve_mix, loại bỏ từ khóa ống kính/nhiếp ảnh và bảo vệ chữ tiếng Việt có dấu + SĐT.';
     }
 
+    /** CHỨC NĂNG: Trả nội dung hướng dẫn gửi cho AI. */
     public function instructions(): string
     {
         return <<<'MARKDOWN'
@@ -81,11 +86,13 @@ class PrintAnd2dDesignSkill implements StudioSkillContract, HasSkillDependencies
 MARKDOWN;
     }
 
+    /** CHỨC NĂNG: Trả danh sách file đính kèm Skill. */
     public function files(): array
     {
         return [];
     }
 
+    /** CHỨC NĂNG: Khai báo công cụ và nguồn dữ liệu Skill cần. */
     public function dependencies(): SkillDependencySetDto
     {
         return new SkillDependencySetDto(

@@ -35,6 +35,7 @@ class BackfillVisualStyleV2Command extends Command
 
     protected $description = 'Chuyển dữ liệu Visual Style cũ (v1) sang visual_references, visual_style_references và visual_style_versions (idempotent).';
 
+    /** CHỨC NĂNG: Nâng Style cũ lên cấu trúc DNA V2. */
     public function handle(): int
     {
         if (

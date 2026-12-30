@@ -27,6 +27,7 @@ class RunVisualStyleBenchmarkCommand extends Command
 
     protected $description = 'Chạy đánh giá so sánh A/B/C và chấm KPI Top-1/Top-3/0 vi phạm trên bộ 30 brief độc lập (VisualStyle V2 Task 3.2)';
 
+    /** CHỨC NĂNG: Chạy bộ đo chất lượng tìm Style và in kết quả. */
     public function handle(VisualStyleBenchmarkService $benchmark): int
     {
         $modes = array_filter(array_map('trim', explode(',', (string) $this->option('modes'))));

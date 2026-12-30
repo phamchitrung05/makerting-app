@@ -582,6 +582,12 @@
     "useArtboardViewport": true,
     "useImpositionStore": true,
     "useVisualStylePlayground": true,
-    "useVisualStyleGovernance": true
+    "useVisualStyleGovernance": true,
+    "INGREDIENT_CATEGORIES": true,
+    "useVisualCropDrag": true,
+    "useVisualExplorationPolling": true,
+    "useVisualExplorationStore": true,
+    "useVisualIngredientPaste": true,
+    "useVisualIngredientStore": true
   }
 }

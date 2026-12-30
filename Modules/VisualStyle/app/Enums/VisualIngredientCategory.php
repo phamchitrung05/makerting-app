@@ -40,6 +40,7 @@ enum VisualIngredientCategory: string
         );
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
     public function label(): string
     {
         return match ($this) {
@@ -51,6 +52,7 @@ enum VisualIngredientCategory: string
         };
     }
 
+    /** CHỨC NĂNG: Trả vai trò học DNA mặc định của ngăn chất liệu. */
     public function defaultRole(): VisualReferenceRole
     {
         return match ($this) {

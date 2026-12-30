@@ -29,6 +29,7 @@ async function loadVersions() {
   loading.value = true
   try {
     const res = await visualStyleV2Api.listVersions(props.styleId)
+
     activeVersion.value = Number(res?.active_version_number ?? 1)
     versions.value = Array.isArray(res?.items) ? res.items : []
   } catch (e) {
@@ -42,6 +43,7 @@ async function handleRollback(ver) {
   busyVersion.value = ver.version_number
   try {
     const res = await visualStyleV2Api.rollback(props.styleId, ver.version_number)
+
     snackbar.success(`Đã khôi phục về v${ver.version_number} (ghi nhận audit v${res?.version?.version_number}).`)
     await loadVersions()
     emit('rolledBack', res)

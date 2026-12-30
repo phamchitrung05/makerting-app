@@ -91,21 +91,25 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
 
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo đối tượng. */
             public function __construct(
                 protected SearchVisualStyleTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executeSearch($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. */
             public function schema(JsonSchema $schema): array
             {
                 return [

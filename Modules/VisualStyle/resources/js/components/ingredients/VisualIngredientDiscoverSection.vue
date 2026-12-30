@@ -6,11 +6,11 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase -- tên trường theo API backend */
 import { computed } from 'vue'
 import { INGREDIENT_CATEGORIES } from '../../stores/visualIngredient'
 
 const props = defineProps({
-  form: { type: Object, required: true },
   items: { type: Array, default: () => [] },
   meta: { type: Object, default: null },
   selectedUrls: { type: Array, default: () => [] },
@@ -35,6 +35,9 @@ const emit = defineEmits([
   'findSimilarUrl',
   'goSettings',
 ])
+
+// Form của component cha, sửa trực tiếp từng trường (liên kết 2 chiều)
+const form = defineModel('form', { type: Object, required: true })
 
 const categoryItems = computed(() =>
   INGREDIENT_CATEGORIES.filter(c => c.value !== 'all').map(c => ({
@@ -99,11 +102,12 @@ const CATEGORY_REFINEMENT_ANGLES = {
 }
 
 const refinementAngles = computed(() =>
-  CATEGORY_REFINEMENT_ANGLES[props.form.ingredient_category] || CATEGORY_REFINEMENT_ANGLES.decoration_motif,
+  CATEGORY_REFINEMENT_ANGLES[form.value.ingredient_category] || CATEGORY_REFINEMENT_ANGLES.decoration_motif,
 )
 
 const isTopicMode = computed(() => props.meta?.mode === 'topic_search')
 const isLensMode = computed(() => props.meta?.mode === 'visual_lens' || props.meta?.mode === 'topic_fallback')
+
 const pageNumbers = computed(() => {
   const maxVisible = Math.min(10, Math.max(5, props.currentPage + (props.hasMore ? 2 : 0)))
 
@@ -111,8 +115,8 @@ const pageNumbers = computed(() => {
 })
 
 function applyQuickPrompt(qp) {
-  props.form.query = qp.label
-  props.form.ingredient_category = qp.cat
+  form.value.query = qp.label
+  form.value.ingredient_category = qp.cat
   emit('search')
 }
 </script>

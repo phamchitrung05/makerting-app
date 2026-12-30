@@ -35,6 +35,7 @@ async function loadAiSearchKey() {
   try {
     const res = await settingsApi.get('ai')
     const values = res?.values || {}
+
     version.value = res?.version ?? 1
     keyConfigured.value = Boolean(values.serper_api_key_configured)
     form.value = {
@@ -58,6 +59,7 @@ async function saveSearchKey() {
     const payload = {
       serper_base_url: (form.value.serper_base_url || '').trim() || 'https://google.serper.dev',
     }
+
     if ((form.value.serper_api_key || '').trim() !== '')
       payload.serper_api_key = form.value.serper_api_key.trim()
 

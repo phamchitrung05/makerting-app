@@ -37,6 +37,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  */
 class VisualStyleMixResolverService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualBriefSignalParser $parser,
         private readonly VisualStyleMixGuard $guard,

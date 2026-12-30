@@ -273,9 +273,7 @@ const ingredientSlots = [
             @update:model-value="emit('update:caseId', $event)"
           />
         </VCol>
-        <VCol
-          cols="4"
-        >
+        <VCol cols="4">
           <AppTextField
             :model-value="widthMm"
             label="Rộng (mm)"
@@ -284,9 +282,7 @@ const ingredientSlots = [
             @update:model-value="emit('update:widthMm', $event)"
           />
         </VCol>
-        <VCol
-          cols="4"
-        >
+        <VCol cols="4">
           <AppTextField
             :model-value="heightMm"
             label="Cao (mm)"
@@ -295,9 +291,7 @@ const ingredientSlots = [
             @update:model-value="emit('update:heightMm', $event)"
           />
         </VCol>
-        <VCol
-          cols="4"
-        >
+        <VCol cols="4">
           <AppTextField
             :model-value="bleedMm"
             label="Tràn lề (mm)"

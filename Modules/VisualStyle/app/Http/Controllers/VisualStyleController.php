@@ -37,6 +37,7 @@ use Modules\VisualStyle\Services\VisualStyleLabService;
  */
 class VisualStyleController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStyleCrudService $crudService,
     ) {}

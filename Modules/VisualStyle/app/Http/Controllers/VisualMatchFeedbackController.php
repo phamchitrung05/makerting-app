@@ -23,6 +23,7 @@ use Modules\VisualStyle\Services\Feedback\VisualMatchFeedbackService;
  */
 class VisualMatchFeedbackController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly VisualMatchFeedbackService $feedbackService,
     ) {}

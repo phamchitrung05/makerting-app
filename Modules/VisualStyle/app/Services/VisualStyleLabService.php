@@ -50,6 +50,7 @@ use Throwable;
  */
 class VisualStyleLabService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         protected readonly AgentStudioRunner $runner,
         protected readonly AgentPresetRegistry $presetRegistry,
@@ -309,6 +310,7 @@ class VisualStyleLabService
         return $this->runner->resolveAgent(VisualStyleArtDirectorPreset::CODE);
     }
 
+    /** CHỨC NĂNG: Trả bộ chuyển đổi kết quả DNA Lab. */
     private function mapper(): VisualStyleLabResultMapper
     {
         return $this->resultMapper ?? new VisualStyleLabResultMapper;

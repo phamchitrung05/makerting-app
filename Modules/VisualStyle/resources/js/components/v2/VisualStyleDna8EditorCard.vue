@@ -4,12 +4,13 @@
   trường (`Lock`) + Quy tắc chủ thể độc lập** (`VisualStyleDna8EditorCard.vue`).
   =====================================================================
   - Đổi Preset chỉ sắp xếp lại thứ tự nhóm mở & ẩn trường ống kính thừa
-    cho thiết kế 2D — TUYỆT ĐỐI không xóa dữ liệu đã nhập.
+  cho thiết kế 2D — TUYỆT ĐỐI không xóa dữ liệu đã nhập.
   - Có nút "Hiện tất cả 8 DNA" để xem/chỉnh toàn bộ.
   - Có nút Khóa (`Lock`) trên từng nhóm DNA để bảo vệ khi tổng hợp lại.
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase -- tên trường theo API backend */
 import { computed, ref, shallowRef } from 'vue'
 
 const props = defineProps({
@@ -98,10 +99,8 @@ function visibleFieldsOf(sectionKey) {
   return Object.entries(fields).filter(([fieldKey, meta]) => {
     if (hiddenFieldSet.value.has(`${sectionKey}.${fieldKey}`))
       return false
-    if (['object', 'color_roles', 'typography_roles'].includes(meta?.type))
-      return false
 
-    return true
+    return !['object', 'color_roles', 'typography_roles'].includes(meta?.type)
   })
 }
 
@@ -127,6 +126,7 @@ function updateField(sectionKey, fieldKey, val) {
       [fieldKey]: val,
     },
   }
+
   emit('update:dna', nextDna)
 }
 
@@ -142,9 +142,11 @@ function toggleSubjectRuleSuggestion(bucket, item) {
     return
 
   const current = Array.isArray(props.dna?.subject_rules?.[bucket]) ? props.dna.subject_rules[bucket] : []
+
   const next = current.includes(item)
     ? current.filter(v => v !== item)
     : [...current, item]
+
   updateField('subject_rules', bucket, next)
 }
 
@@ -167,6 +169,7 @@ function isSectionLocked(sectionKey) {
 
 function handlePresetChange(nextType) {
   emit('update:designType', nextType)
+
   const preset = props.designTypePresets?.[nextType]
   if (preset?.open_sections?.length && !preset.open_sections.includes(activeTab.value) && !showAllSections.value)
     activeTab.value = preset.open_sections[0]

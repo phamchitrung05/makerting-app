@@ -5,6 +5,7 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase -- tên trường theo API backend */
 import { ref, shallowRef } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
@@ -45,6 +46,7 @@ async function handleAggregate() {
   aggregating.value = true
   try {
     const res = await visualStyleV2Api.aggregateDraft(props.styleId)
+
     diffRows.value = Array.isArray(res?.diff) ? res.diff : []
     meta.value = res?.meta ?? null
     snackbar.success('Đã tổng hợp bản nháp 8 DNA (chưa ảnh hưởng bản đang phát hành).')
@@ -62,6 +64,7 @@ async function handlePublish() {
     const res = await visualStyleV2Api.publish(props.styleId, {
       change_note: changeNote.value.trim() || null,
     })
+
     changeNote.value = ''
     diffRows.value = []
     snackbar.success(`Đã phát hành phiên bản v${res?.version?.version_number}.`)

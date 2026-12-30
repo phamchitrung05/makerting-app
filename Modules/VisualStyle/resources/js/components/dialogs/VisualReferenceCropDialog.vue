@@ -6,7 +6,7 @@
   =====================================================================
 -->
 <script setup>
-import { computed, toRef, useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useVisualCropDrag } from '../../composables/useVisualCropDrag'
 
 const props = defineProps({
@@ -18,10 +18,6 @@ const props = defineProps({
     type: Object,
     default: null,
   },
-  form: {
-    type: Object,
-    required: true,
-  },
   loading: {
     type: Boolean,
     default: false,
@@ -30,8 +26,10 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'save'])
 
+// Form của component cha, sửa trực tiếp từng trường (liên kết 2 chiều)
+const form = defineModel('form', { type: Object, required: true })
+
 const surfaceEl = useTemplateRef('surfaceEl')
-const formRef = toRef(props, 'form')
 
 const {
   dragMode,
@@ -41,17 +39,17 @@ const {
   onLostPointerCapture,
   onHandleKeyDown,
   applyPreset,
-} = useVisualCropDrag(formRef, surfaceEl)
+} = useVisualCropDrag(form, surfaceEl)
 
 const imageUrl = computed(() =>
   props.reference?.media?.url || props.reference?.media?.thumb_url || '',
 )
 
 const cropOverlayStyle = computed(() => ({
-  left: `${Math.max(0, Math.min(100, (Number(props.form.x) || 0) * 100))}%`,
-  top: `${Math.max(0, Math.min(100, (Number(props.form.y) || 0) * 100))}%`,
-  width: `${Math.max(1, Math.min(100, (Number(props.form.width) || 1) * 100))}%`,
-  height: `${Math.max(1, Math.min(100, (Number(props.form.height) || 1) * 100))}%`,
+  left: `${Math.max(0, Math.min(100, (Number(form.value.x) || 0) * 100))}%`,
+  top: `${Math.max(0, Math.min(100, (Number(form.value.y) || 0) * 100))}%`,
+  width: `${Math.max(1, Math.min(100, (Number(form.value.width) || 1) * 100))}%`,
+  height: `${Math.max(1, Math.min(100, (Number(form.value.height) || 1) * 100))}%`,
 }))
 </script>
 
@@ -59,9 +57,14 @@ const cropOverlayStyle = computed(() => ({
   <VDialog
     :model-value="modelValue"
     max-width="640"
+    :persistent="loading"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard title="Chọn vùng chất liệu / thiết kế (Kéo chuột để Crop)">
+    <AppDialogLayout
+      title="Chọn vùng chất liệu / thiết kế (Kéo chuột để Crop)"
+      :close-disabled="loading"
+      @close="emit('update:modelValue', false)"
+    >
       <VCardText>
         <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
           <span class="text-caption text-medium-emphasis">
@@ -190,34 +193,36 @@ const cropOverlayStyle = computed(() => ({
         </VRow>
       </VCardText>
 
-      <VCardActions class="justify-end pa-4 pt-0">
-        <VBtn
-          type="button"
-          variant="tonal"
-          color="secondary"
-          @click="emit('update:modelValue', false)"
-        >
-          Đóng
-        </VBtn>
-        <VBtn
-          type="button"
-          variant="tonal"
-          color="info"
-          :loading="loading"
-          @click="emit('save', false)"
-        >
-          Chỉ lưu crop
-        </VBtn>
-        <VBtn
-          type="button"
-          color="primary"
-          :loading="loading"
-          @click="emit('save', true)"
-        >
-          Lưu &amp; Phân tích lại 8 DNA
-        </VBtn>
-      </VCardActions>
-    </VCard>
+      <template #footer>
+        <VCardActions class="justify-end">
+          <VBtn
+            type="button"
+            variant="tonal"
+            color="secondary"
+            @click="emit('update:modelValue', false)"
+          >
+            Đóng
+          </VBtn>
+          <VBtn
+            type="button"
+            variant="tonal"
+            color="info"
+            :loading="loading"
+            @click="emit('save', false)"
+          >
+            Chỉ lưu crop
+          </VBtn>
+          <VBtn
+            type="button"
+            color="primary"
+            :loading="loading"
+            @click="emit('save', true)"
+          >
+            Lưu &amp; Phân tích lại 8 DNA
+          </VBtn>
+        </VCardActions>
+      </template>
+    </AppDialogLayout>
   </VDialog>
 </template>
 

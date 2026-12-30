@@ -7,6 +7,7 @@
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase -- tên trường theo API backend */
 import { onMounted, ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
@@ -40,6 +41,7 @@ const items = ref([])
 const duplicateResult = ref({})
 
 const attachDialogOpen = shallowRef(false)
+
 const attachForm = ref({
   media_asset_id: null,
   media_preview: '',
@@ -94,6 +96,7 @@ async function loadRefs() {
   loading.value = true
   try {
     const res = await visualStyleV2Api.listStyleReferences(props.styleId)
+
     items.value = Array.isArray(res?.items) ? res.items : []
   } catch (e) {
     snackbar.error(firstErrorMessage(e))
@@ -159,7 +162,9 @@ async function confirmAttach() {
 
 function openCropDialog(refObj) {
   croppingRef.value = refObj
+
   const r = refObj?.crop_rect_json
+
   cropForm.value = r
     ? { x: Number(r.x ?? 0), y: Number(r.y ?? 0), width: Number(r.width ?? 1), height: Number(r.height ?? 1) }
     : { x: 0, y: 0, width: 1, height: 1 }
@@ -214,10 +219,12 @@ async function handleCheckDuplicates(refObj) {
   busyId.value = refObj.id
   try {
     const res = await visualStyleV2Api.checkDuplicates(refObj.id)
+
     duplicateResult.value = {
       ...duplicateResult.value,
       [refObj.id]: res,
     }
+
     const exactCount = res?.exact_duplicates?.length ?? 0
     const nearCount = res?.near_duplicates?.length ?? 0
     if (exactCount === 0 && nearCount === 0)

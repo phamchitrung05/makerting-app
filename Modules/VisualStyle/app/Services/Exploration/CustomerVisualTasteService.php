@@ -16,7 +16,7 @@ use Throwable;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Dịch vụ tính hồ sơ gu thẩm mỹ khách hàng từ lịch sử pack đã chốt
- * (`CustomerVisualTasteService`): tính lại từ đầu, tính boost suy giảm 90 ngày,
+ * (`CustomerVisualTasteService`): tính lại từ đầu, tính boost giảm dần theo thời gian,
  * lấy công thức gu cũ còn hiệu lực và nhận diện brief đổi phong cách mới.
  * CÁC HÀM/METHOD: rebuildProfile(), buildBoostMapForDesignType(), historyFormula(),
  * briefRequestsFreshStyle() và các hàm tổng hợp nội bộ.
@@ -29,7 +29,7 @@ class CustomerVisualTasteService
     private const MAX_PALETTE_PER_TYPE = 6;
     private const MAX_SUMMARY_LENGTH = 1000;
     private const DEFAULT_MAX_TASTE_BOOST = 0.15;
-    private const BOOST_HALF_LIFE_DAYS = 90.0;
+    private const DEFAULT_HALF_LIFE_DAYS = 90.0;
     private const MIN_BOOST_THRESHOLD = 0.005;
 
     /** @var array<string, string> Ánh xạ nhóm DNA sang 4 ngăn chất liệu trong hồ sơ gu. */
@@ -112,7 +112,7 @@ class CustomerVisualTasteService
     }
 
     /**
-     * CHỨC NĂNG: Tính map `[reference_id => boost]` theo loại ấn phẩm, suy giảm bán rã 90 ngày.
+     * CHỨC NĂNG: Tính map `[reference_id => boost]` theo loại ấn phẩm, giảm một nửa sau mỗi `taste_half_life_days` ngày.
      * INPUT : int $customerId, string $designType. OUTPUT: array<int, float>.
      * SIDE EFFECT: Đọc `visual_customer_taste_profiles`.
      *
@@ -125,6 +125,8 @@ class CustomerVisualTasteService
         $ingredientsByCategory = $profile?->preferred_ingredient_ids_json;
         $configuredMax = config('visualstyle.matching.ingredients.max_taste_boost', self::DEFAULT_MAX_TASTE_BOOST);
         $maxBoost = is_numeric($configuredMax) ? max(0.0, (float) $configuredMax) : self::DEFAULT_MAX_TASTE_BOOST;
+        $configuredHalfLife = config('visualstyle.exploration.taste_half_life_days', self::DEFAULT_HALF_LIFE_DAYS);
+        $halfLifeDays = is_numeric($configuredHalfLife) && $configuredHalfLife > 0 ? (float) $configuredHalfLife : self::DEFAULT_HALF_LIFE_DAYS;
         if (! is_array($ingredientsByCategory) || $maxBoost <= 0.0) {
             return [];
         }
@@ -148,7 +150,7 @@ class CustomerVisualTasteService
                 } catch (Throwable) {
                     continue;
                 }
-                $boost = round(min($maxBoost, $score * (0.5 ** ($days / self::BOOST_HALF_LIFE_DAYS)) * $maxBoost), 4);
+                $boost = round(min($maxBoost, $score * (0.5 ** ($days / $halfLifeDays)) * $maxBoost), 4);
                 if ($boost >= self::MIN_BOOST_THRESHOLD) {
                     $boostMap[$refId] = max($boostMap[$refId] ?? 0.0, $boost);
                 }

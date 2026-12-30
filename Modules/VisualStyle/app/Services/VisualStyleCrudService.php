@@ -33,6 +33,7 @@ use Throwable;
  */
 class VisualStyleCrudService
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly ?VisualStyleEmbeddingService $embeddingService = null,
     ) {}
@@ -287,6 +288,7 @@ class VisualStyleCrudService
         return [is_array($meta['analysis_meta_json'] ?? null) ? $meta['analysis_meta_json'] : null, $taskRun->completed_at ?? now()];
     }
 
+    /** CHỨC NĂNG: Ghi nguồn gốc AI của DNA; lỗi thì bỏ qua để không chặn lưu Style. */
     private function recordProvenanceSafe(VisualStyle $style, array $dna, ?array $analysisMeta, ?int $userId): void
     {
         if (empty($analysisMeta['ai_run_id']) || $style->dna_json === null) {
@@ -302,6 +304,7 @@ class VisualStyleCrudService
         }
     }
 
+    /** CHỨC NĂNG: Đồng bộ danh mục và nhãn của Style. */
     private function syncTaxonomy(VisualStyle $style, array $data): void
     {
         $payload = [];
@@ -315,6 +318,7 @@ class VisualStyleCrudService
         }
     }
 
+    /** CHỨC NĂNG: Đồng bộ danh sách góc chụp của Style. */
     private function syncShots(VisualStyle $style, array $shots): void
     {
         $keptCodes = [];

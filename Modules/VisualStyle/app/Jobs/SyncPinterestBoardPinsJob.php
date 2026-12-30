@@ -26,6 +26,7 @@ class SyncPinterestBoardPinsJob implements ShouldQueue
 
     public int $timeout = 300;
 
+    /** CHỨC NĂNG: Nhận tham số tác vụ và chọn hàng đợi. */
     public function __construct(
         public readonly int $pinterestBoardId,
         public readonly ?string $taskRunId = null,
@@ -35,6 +36,7 @@ class SyncPinterestBoardPinsJob implements ShouldQueue
         $this->onQueue((string) config('visualstyle.analysis.queue', 'ai-agent'));
     }
 
+    /** CHỨC NĂNG: Đồng bộ Pin của Board và cập nhật tiến trình. */
     public function handle(
         PinterestBoardSyncService $syncService,
         TaskTrackerContract $tracker,

@@ -31,6 +31,7 @@ use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
  */
 class VisualStylePlaygroundController extends Controller
 {
+    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStyleMatchService $matchService,
         private readonly VisualStyleMixResolverService $mixResolver,

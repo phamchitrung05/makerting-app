@@ -15,6 +15,7 @@ use Modules\VisualStyle\Enums\VisualMatchFeedbackReason;
  */
 class SubmitVisualMatchFeedbackRequest extends FormRequest
 {
+    /** CHỨC NĂNG: Luôn cho qua vì quyền đã được middleware của route kiểm tra. */
     public function authorize(): bool
     {
         return true;
@@ -31,6 +32,7 @@ class SubmitVisualMatchFeedbackRequest extends FormRequest
         ];
     }
 
+    /** CHỨC NĂNG: Bắt buộc có ít nhất 1 lý do phản hồi hoặc 1 Style được chọn. */
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
