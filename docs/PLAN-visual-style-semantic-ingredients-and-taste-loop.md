@@ -3,7 +3,7 @@
 - **Mã tài liệu:** `PLAN-VISUAL-STYLE-TASTE-LOOP`
 - **Phiên bản:** `v1.1` *(Đã hiệu chỉnh khắc phục 6 chốt kỹ thuật & bảo mật thực tế từ codebase)*
 - **Ngày cập nhật:** 30/12/2026
-- **Trạng thái:** **SẴN SÀNG TRIỂN KHAI (Giai đoạn 1 ⏳ · Giai đoạn 2 ⏳ · Giai đoạn 3 ⏳)**
+- **Trạng thái:** **ĐANG TRIỂN KHAI (Giai đoạn 1 ✅ · Giai đoạn 2 ✅ · Giai đoạn 3 ⏳) — xem docs/BAN-GIAO.md**
 - **Kế thừa trực tiếp từ:**
   - [PLAN-visual-styles-v2.md](PLAN-visual-styles-v2.md) (8 DNA, 6 Preset, `visual_style_embeddings`, `visual_style_mixes`, khóa bố cục theo `case_id`)
   - [PLAN-visual-style-ingredients.md](PLAN-visual-style-ingredients.md) (Kho Chất liệu 5 ngăn, Pinterest API v5, Serper Search & Google Lens)
@@ -129,7 +129,7 @@ flowchart TD
 
 ### Giai đoạn 1 — Tự động Mô tả Sạch & Chỉ mục Vector Ngữ nghĩa cho Kho Chất liệu (4 Tasks)
 
-- [ ] **Task 1.1 — Mở bộ lọc bảo mật `scrubWithExclusions()`, Migration `search_description` & Tự động sinh mô tả + lập chỉ mục Vector sau khi giải mã 8 DNA**
+- [x] **Task 1.1 — Mở bộ lọc bảo mật `scrubWithExclusions()`, Migration `search_description` & Tự động sinh mô tả + lập chỉ mục Vector sau khi giải mã 8 DNA**
   - Mở `public` phương thức `scrubWithExclusions(string $text, mixed ...$exclusionSources): string` trên `VisualStyleEmbeddingTextBuilder` (gom `collectExcludedTerms` + `dedupeTerms` + `scrubText` xóa SĐT/Email/URL & tên thương hiệu khách cũ) để dùng chung toàn module (**khắc phục Chốt #5**).
   - Tạo migration bổ sung `search_description` + `indexed_at` vào `visual_references`; cập nhật `Models/VisualReference.php` (`$fillable`, `$casts` cho `indexed_at => 'datetime'`) và `Http/Resources/VisualReferenceResource.php` (`search_description`, `indexed_at`, `has_vector`).
   - Cập nhật `Services/Dna/VisualStyleV2AnalyzerService.php`:
@@ -140,7 +140,7 @@ flowchart TD
   - Cập nhật `VisualStyleEmbeddingService::syncReference()` & `deleteForReference()` tự động cập nhật cột `visual_references.indexed_at` (`now()` khi ghi vector thành công, `null` khi xóa vector/thu hồi quyền).
   - Cập nhật `VisualIngredientController::update()` (`PATCH /ingredients/{reference}`): nhận thêm `search_description` (tự gột qua `scrubWithExclusions()` với `latestAnalysis->content_exclusions_json` nếu có), và tự gọi `syncReference()` khi `title`, `search_description`, `tags` hoặc `ingredient_category` thay đổi. Hỗ trợ tìm kiếm từ khóa trên cả cột `search_description` trong `VisualIngredientController::index()`.
 
-- [ ] **Task 1.2 — Nâng cấp `VisualStyleEmbeddingTextBuilder::buildForReference()` (Chốt #1) & Công cụ Đồng bộ hàng loạt Vector Chất liệu**
+- [x] **Task 1.2 — Nâng cấp `VisualStyleEmbeddingTextBuilder::buildForReference()` (Chốt #1) & Công cụ Đồng bộ hàng loạt Vector Chất liệu**
   - Nâng cấp `Services/Embedding/VisualStyleEmbeddingTextBuilder.php::buildForReference()` (**khắc phục Chốt #1**):
     - Phân biệt rõ 2 trường hợp:
       - Ảnh tham chiếu gắn vào `VisualStyle` cụ thể (`$resolvedStyleId !== null` hoặc truyền tường minh `$designType`): lọc DNA theo `$designType` như hiện tại.
@@ -149,7 +149,7 @@ flowchart TD
     - Lưu `ingredient_category` và `title` vào `metadata_json` của `visual_style_embeddings` để bộ tìm kiếm lọc nhanh theo ngăn.
   - Bổ sung `VisualStyleEmbeddingService::syncAllAnalyzedIngredients(?string $category = null, bool $force = false): array` + Artisan command `php artisan visual-style:sync-ingredient-vectors {--category=} {--force}` để đồng bộ hàng loạt toàn bộ chất liệu đã giải mã 8 DNA trong kho.
 
-- [ ] **Task 1.3 — Nâng cấp `VisualIngredientMatcherService` lên Hybrid Search (Vector + Keyword + Lab Color + RRF), Top-2 / Ngăn & Khử trùng Họ ảnh**
+- [x] **Task 1.3 — Nâng cấp `VisualIngredientMatcherService` lên Hybrid Search (Vector + Keyword + Lab Color + RRF), Top-2 / Ngăn & Khử trùng Họ ảnh**
   - Nâng cấp `Services/Matching/VisualIngredientMatcherService.php` (`< 360` dòng):
     - Chạy 2 kênh song song rồi hợp nhất bằng **RRF (Reciprocal Rank Fusion, `k = 60`)**:
       1. **Kênh Vector Ngữ nghĩa:** nhúng câu brief qua `VisualStyleEmbeddingService::embedQueryText()`, gọi `searchTopK(queryVector, entityTypes: [TYPE_REFERENCE_DNA], designType: null, topK: 60, profileKey: ...)` (chạy qua `/api/learning/similarity` NumPy, tự fallback PHP — **Chốt #1 & #4**).
@@ -159,7 +159,7 @@ flowchart TD
     - Bổ sung method `matchCandidatesBySection(?string $queryText, array $parsedBrief = [], int $perCategoryLimit = 2, array $tasteBoostByRefId = []): array` trả về `['typography' => [...], 'composition' => [...], 'environment' => [...], 'decoration' => [...]]` (Top 1–2 mẫu mỗi nhóm DNA), đồng thời giữ tương thích ngược 100% hàm `matchForBrief()` (lấy Top 1 mỗi nhóm).
   - Cập nhật `SearchVisualStyleTool`: trả cả `matched_ingredients` (Top 1 mỗi nhóm cho phối đơn) lẫn `ingredient_candidates_by_section` (Top 2 mỗi nhóm cho phối đa phương án).
 
-- [ ] **Task 1.4 — UI Chỉnh nhanh Mô tả Tìm kiếm & Badge `Vector ✓` trong Kho Chất liệu**
+- [x] **Task 1.4 — UI Chỉnh nhanh Mô tả Tìm kiếm & Badge `Vector ✓` trong Kho Chất liệu**
   - Trong `Modules/VisualStyle/resources/js/components/ingredients/` (`VisualIngredientLibrarySection.vue` + tách gọn `VisualIngredientMetaDialog.vue`):
     - Hiển thị badge `Vector ✓` (màu `success`) bên cạnh badge `8 DNA` khi `has_vector / indexed_at` có giá trị, cùng dòng preview 1–2 dòng `search_description` ngay trên thẻ.
     - Nút bút chì trên thẻ mở dialog sửa nhanh **Tên gợi nhớ (`title`)**, **Ngăn chất liệu (`ingredient_category`)**, **Mô tả ngữ nghĩa tìm kiếm (`search_description`)** và **Thẻ tags (`tags`)** → lưu qua `PATCH /api/v1/admin/visual-style/ingredients/{id}` (tự đồng bộ lại vector ngầm và trả về `indexed_at` mới).
@@ -168,13 +168,13 @@ flowchart TD
 
 ### Giai đoạn 2 — Bộ Phối Đa Phương Án (3–4 đến 7 mẫu) & Hồ sơ Gu Khách hàng Theo Loại Ấn phẩm (4 Tasks)
 
-- [ ] **Task 2.1 — Migration, Models, Enums & Mở rộng `ignorePreviousMix` cho `VisualStyleMixResolverService` (Chốt #2)**
+- [x] **Task 2.1 — Migration, Models, Enums & Mở rộng `ignorePreviousMix` cho `VisualStyleMixResolverService` (Chốt #2)**
   - Tạo migration `2026_12_30_000002_create_visual_exploration_and_taste_tables.php`.
   - Tạo Models: `VisualExplorationPack`, `VisualExplorationVariant`, `VisualCustomerTasteProfile`.
   - Tạo Enums: `VisualExplorationStrategy` (`quick_3`, `balanced_4`, `wide_6`, `custom`), `VisualExplorationAngle` (`best_fit`, `alt_typography`, `alt_style_palette`, `alt_motif_creative`, `customer_history`, `custom_hybrid`).
   - Mở rộng nhẹ `VisualStyleMixRequestDto` thêm tham số `public bool $ignorePreviousMix = false` (mặc định `false` để không ảnh hưởng luồng cũ); khi `ignorePreviousMix === true`, `VisualStyleMixResolverService::resolve()` bỏ qua tra cứu `previousMix`, tạo bản phối độc lập trên `branch_case_id` mà không đánh dấu `superseded` bản khác (**khắc phục Chốt #2**).
 
-- [ ] **Task 2.2 — Dịch vụ Lập Ma trận Phương Án 0đ (`VisualExplorationPackService`) & Sinh ảnh Trực tiếp qua `CoreAiGatewayContract` (Chốt #3)**
+- [x] **Task 2.2 — Dịch vụ Lập Ma trận Phương Án 0đ (`VisualExplorationPackService`) & Sinh ảnh Trực tiếp qua `CoreAiGatewayContract` (Chốt #3)**
   - Tạo `Services/Exploration/VisualExplorationPackService.php` (`< 360` dòng):
     - `planPack(VisualExplorationPackRequestDto $dto): VisualExplorationPack` (**chi phí 0đ AI sinh ảnh**):
       1. Nếu có `customer_id` và brief không chứa tín hiệu yêu cầu *"đổi mới hoàn toàn / khác mẫu cũ"*, đọc `CustomerVisualTasteService::buildBoostMapForDesignType($customerId, $designType)` để lấy điểm boost nhẹ (`<= +0.15`) theo đúng `design_type`.
@@ -194,7 +194,7 @@ flowchart TD
 
   - **Điều chỉnh khi triển khai (2026-12-30):** mỗi job tạo đúng 1 ảnh (`GenerateVisualExplorationVariantJob`), chạy song song tối đa `max_concurrency` thay cho 1 job cả bộ; không tự thử lại; tên khách cũ bị gột khỏi prompt chứ không đưa vào `negativePrompt`; không truyền tỷ lệ ảnh thì tự chọn theo khổ in. Phần đọc gu khách (bước 1) và slot `customer_history` làm cùng Task 2.3.
 
-- [ ] **Task 2.3 — Dịch vụ Chốt Gu, Khóa về `case_id` Gốc & Học Hồ sơ Khách theo `design_type` (`CustomerVisualTasteService` — Chốt #2 & #6)**
+- [x] **Task 2.3 — Dịch vụ Chốt Gu, Khóa về `case_id` Gốc & Học Hồ sơ Khách theo `design_type` (`CustomerVisualTasteService` — Chốt #2 & #6)**
   - Tạo `Services/Exploration/CustomerVisualTasteService.php` (`< 320` dòng):
     - `selectVariant(VisualExplorationPack $pack, VisualExplorationVariant $variant, ?string $feedback = null, ?array $hybridDnaSources = null, ?int $userId = null): array`:
       1. Đánh dấu `variant.is_selected = true`, `pack.status = 'selected'`, `pack.selected_variant_id = variant.id`.
@@ -206,7 +206,7 @@ flowchart TD
 
   - **Điều chỉnh khi triển khai (2026-12-30):** `selectVariant()` nằm ở `VisualExplorationSelectionService` riêng; `CustomerVisualTasteService` chỉ lo hồ sơ gu. Khóa bằng `adoptLockedMix()` (chép đúng công thức khách đã xem) thay vì phối lại bằng `resolve()`. Ghép chéo truyền theo slot (`['typography' => 'A']`). Hồ sơ gu tính lại từ các pack đã chốt, không cộng dồn, nên khách đổi ý vẫn đúng. Không cho chốt phương án dùng ảnh đã bị thu hồi quyền.
 
-- [ ] **Task 2.4 — REST API (Phân quyền chặt), AI Agent Tools & Giao diện "Phối Đa Phương Án & Chốt Gu"**
+- [x] **Task 2.4 — REST API (Phân quyền chặt), AI Agent Tools & Giao diện "Phối Đa Phương Án & Chốt Gu"**
   - **REST API** (`Http/Controllers/VisualExplorationController.php`, `< 300` dòng, đăng ký trong `routes/api.php` với permission chuẩn):
     - `POST /api/v1/admin/visual-style/explorations/plan` (`permission:visual.style.view`) — Lập ma trận 3–7 phương án (0đ sinh ảnh).
     - `GET /api/v1/admin/visual-style/explorations/{pack}` (`permission:visual.style.view`) — Xem chi tiết bộ phương án, công thức, ảnh đã sinh, chi phí & cảnh báo.

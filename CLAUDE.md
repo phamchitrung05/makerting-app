@@ -10,3 +10,5 @@
 - Không commit, push hay gộp nhánh khi người dùng chưa đồng ý.
 - Việc giao cho Gemini hoặc subagent làm ở nhánh riêng. Việc người dùng giao trực tiếp cho Claude thì sửa thẳng trên `main`.
 - Quy ước chung sửa ở `AGENTS.md`, không chép lại vào file này.
+- Trước khi viết code, viết đề bài hoặc review: đối chiếu với `docs/architecture/`.
+- Bắt đầu phiên mới trên máy khác, hoặc khi người dùng hỏi việc đang dở: đọc `docs/BAN-GIAO.md`.
