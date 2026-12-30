@@ -203,12 +203,12 @@ class VisualStyleDnaV2SchemaService
             'category_suggestions' => [
                 'type'        => 'array',
                 'items'       => ['type' => 'string'],
-                'description' => '1-3 tên danh mục tiếng Việt phù hợp (ưu tiên chọn từ available_categories nếu khớp).',
+                'description' => '1-3 tên danh mục tiếng Việt tự đặt theo những gì nhìn thấy; chỉ dùng tên trong available_categories khi mô tả đúng ảnh, không đoán ngành hàng khi ảnh không cho thấy rõ.',
             ],
             'tag_suggestions' => [
                 'type'        => 'array',
                 'items'       => ['type' => 'string'],
-                'description' => 'Tối đa 5 thẻ từ khóa chi tiết bằng tiếng Việt (ưu tiên chọn từ available_tags nếu khớp).',
+                'description' => 'Tối đa 5 thẻ từ khóa chi tiết bằng tiếng Việt tự đặt theo những gì nhìn thấy; chỉ dùng tên trong available_tags khi mô tả đúng ảnh, không đoán ngành hàng khi ảnh không cho thấy rõ.',
             ],
         ]));
     }

@@ -642,6 +642,110 @@ class VisualExplorationGenerationServiceTest extends TestCase
         }
     }
 
+    /**
+     * Case 12: Ảnh tham chiếu có `crop_rect_json` hợp lệ được cắt sang JPEG đúng kích thước,
+     * không lộ vùng ngoài crop, và hai chất liệu cùng `media_asset_id` nhưng khác vùng cắt vẫn gửi cả hai.
+     */
+    public function test_valid_cropped_reference_image_is_sent_as_cropped_jpeg_with_expected_dimensions(): void
+    {
+        config(['queue.default' => 'sync']);
+
+        // Tạo ảnh PNG 100x60: nửa trái đỏ (220, 30, 30), nửa phải xanh (20, 80, 220)
+        $canvas = imagecreatetruecolor(100, 60);
+        try {
+            $red = imagecolorallocate($canvas, 220, 30, 30);
+            $blue = imagecolorallocate($canvas, 20, 80, 220);
+            imagefilledrectangle($canvas, 0, 0, 49, 59, $red);
+            imagefilledrectangle($canvas, 50, 0, 99, 59, $blue);
+
+            ob_start();
+            imagepng($canvas);
+            $splitBinary = (string) ob_get_clean();
+        } finally {
+            imagedestroy($canvas);
+        }
+
+        $rightCropRef = $this->createVisualReference($splitBinary, [
+            'allow_image_gen_ref' => true,
+            'status'              => VisualReference::STATUS_READY,
+            'crop_rect_json'      => ['x' => 0.5, 'y' => 0.0, 'width' => 0.5, 'height' => 1.0],
+        ]);
+
+        // Cùng media_asset_id và cùng vùng cắt -> phải chống trùng
+        $sameCropSameAssetRef = VisualReference::create([
+            'media_asset_id'      => $rightCropRef->media_asset_id,
+            'title'               => 'Duplicate Crop Ref',
+            'allow_image_gen_ref' => true,
+            'status'              => VisualReference::STATUS_READY,
+            'crop_rect_json'      => ['x' => 0.5, 'y' => 0.0, 'width' => 0.5, 'height' => 1.0],
+        ]);
+
+        // Cùng media_asset_id nhưng vùng cắt khác (góc trên bên trái 50x30 màu đỏ) -> là ảnh khác, vẫn phải gửi
+        $topLeftCropSameAssetRef = VisualReference::create([
+            'media_asset_id'      => $rightCropRef->media_asset_id,
+            'title'               => 'Different Crop Same Asset Ref',
+            'allow_image_gen_ref' => true,
+            'status'              => VisualReference::STATUS_READY,
+            'crop_rect_json'      => ['x' => 0.0, 'y' => 0.0, 'width' => 0.5, 'height' => 0.5],
+        ]);
+
+        /** @var AiImageRequest|null $capturedReq */
+        $capturedReq = null;
+        $this->bindFakeImageGateway(function (AiImageRequest $req) use (&$capturedReq): AiImageResponse {
+            $capturedReq = $req;
+
+            return new AiImageResponse(
+                images: [['mime' => 'image/png', 'data' => $this->pngBinary()]],
+            );
+        });
+
+        [$pack, $variants] = $this->createPackWithVariants(1);
+        $variants[0]->update([
+            'dna_sources_json' => [
+                'typography'   => "ref:{$rightCropRef->id}",
+                'decoration'   => "ref:{$sameCropSameAssetRef->id}",
+                'illustration' => "ref:{$topLeftCropSameAssetRef->id}",
+            ],
+        ]);
+
+        app(VisualExplorationGenerationService::class)->requestGeneration($pack);
+
+        $this->assertNotNull($capturedReq);
+        $this->assertCount(2, $capturedReq->referenceImages);
+
+        // Ảnh 1: nửa phải 50x60 màu xanh dạng JPEG
+        $this->assertSame('image/jpeg', $capturedReq->referenceImages[0]['mime']);
+        $firstDecoded = base64_decode($capturedReq->referenceImages[0]['data'], true);
+        $this->assertIsString($firstDecoded);
+        $firstImg = imagecreatefromstring($firstDecoded);
+        $this->assertNotFalse($firstImg);
+        try {
+            $this->assertSame(50, imagesx($firstImg));
+            $this->assertSame(60, imagesy($firstImg));
+            $rgb = imagecolorat($firstImg, 25, 30);
+            $this->assertLessThan(60, ($rgb >> 16) & 0xFF);
+            $this->assertGreaterThan(180, $rgb & 0xFF);
+        } finally {
+            imagedestroy($firstImg);
+        }
+
+        // Ảnh 2: góc trên trái 50x30 màu đỏ dạng JPEG (cùng media_asset_id nhưng khác vùng cắt)
+        $this->assertSame('image/jpeg', $capturedReq->referenceImages[1]['mime']);
+        $secondDecoded = base64_decode($capturedReq->referenceImages[1]['data'], true);
+        $this->assertIsString($secondDecoded);
+        $secondImg = imagecreatefromstring($secondDecoded);
+        $this->assertNotFalse($secondImg);
+        try {
+            $this->assertSame(50, imagesx($secondImg));
+            $this->assertSame(30, imagesy($secondImg));
+            $rgb2 = imagecolorat($secondImg, 25, 15);
+            $this->assertGreaterThan(180, ($rgb2 >> 16) & 0xFF);
+            $this->assertLessThan(60, $rgb2 & 0xFF);
+        } finally {
+            imagedestroy($secondImg);
+        }
+    }
+
     /* =====================================================================
      * Helpers tạo dữ liệu test & giả lập Gateway
      * ===================================================================== */

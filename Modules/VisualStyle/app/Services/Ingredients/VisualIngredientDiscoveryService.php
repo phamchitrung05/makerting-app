@@ -9,6 +9,7 @@ use Modules\CoreAi\DTOs\AiVisualLensRequestDto;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Services\Imaging\VisualReferenceCropImageService;
 use Throwable;
 
 /**
@@ -31,6 +32,7 @@ class VisualIngredientDiscoveryService
         private readonly DesignIngredientQueryBuilder $queryBuilder,
         private readonly VisualIngredientImageDownloader $downloader,
         private readonly VisualIngredientImportService $importer,
+        private readonly VisualReferenceCropImageService $cropImageService,
     ) {}
 
     /**
@@ -294,9 +296,28 @@ class VisualIngredientDiscoveryService
         return $out;
     }
 
-    /** CHỨC NĂNG: Chọn URL ảnh công khai đầu tiên mà Google Lens truy cập được, không có thì trả null. */
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Chọn URL ảnh công khai đầu tiên mà Google Lens truy cập được,
+     *            không có thì trả null. Khi chất liệu có vùng cắt thật thì chỉ
+     *            dùng URL ký tạm của vùng đã cắt, tuyệt đối không rơi về ảnh gốc.
+     * =====================================================================
+     * INPUT : VisualReference $reference.
+     * OUTPUT: ?string URL hợp lệ cho Google Lens, hoặc null để rơi về tìm chủ đề.
+     * SIDE EFFECT: không.
+     * =====================================================================
+     */
     private function resolvePublicImageUrlForLens(VisualReference $reference): ?string
     {
+        if ($this->cropImageService->hasEffectiveCrop($reference)) {
+            $croppedUrl = $this->cropImageService->temporaryUrl($reference);
+            if ($croppedUrl === null) {
+                return null;
+            }
+
+            return $this->validatePublicLensUrl($croppedUrl);
+        }
+
         $candidates = [];
         if (is_string($reference->source_url) && $this->downloader->looksLikeDirectImageUrl($reference->source_url)) {
             $candidates[] = trim($reference->source_url);
@@ -306,23 +327,34 @@ class VisualIngredientDiscoveryService
         }
         if ($reference->mediaAsset !== null) {
             $dto = MediaItemDto::fromModel($reference->mediaAsset);
-            if ($dto->url !== '') {
+            if ($dto->url !== null && $dto->url !== '') {
                 $candidates[] = $dto->url;
             }
         }
 
         foreach ($candidates as $url) {
-            try {
-                $safe = $this->downloader->assertSafeUrl($url);
-                $host = strtolower((string) parse_url($safe, PHP_URL_HOST));
-                if (! str_ends_with($host, '.test')) {
-                    return $safe;
-                }
-            } catch (Throwable) {
-                continue;
+            $safe = $this->validatePublicLensUrl($url);
+            if ($safe !== null) {
+                return $safe;
             }
         }
 
         return null;
+    }
+
+    /**
+     * CHỨC NĂNG: Xác thực URL qua `assertSafeUrl()` và loại bỏ host `.test`.
+     * INPUT : string $url. OUTPUT: ?string URL an toàn cho Lens hoặc null. SIDE EFFECT: không.
+     */
+    private function validatePublicLensUrl(string $url): ?string
+    {
+        try {
+            $safe = $this->downloader->assertSafeUrl($url);
+            $host = strtolower((string) parse_url($safe, PHP_URL_HOST));
+
+            return str_ends_with($host, '.test') ? null : $safe;
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

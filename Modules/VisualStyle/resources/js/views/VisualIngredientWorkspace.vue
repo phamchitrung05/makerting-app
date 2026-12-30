@@ -114,23 +114,38 @@ function openCropDialog(item) {
   cropDialogOpen.value = true
 }
 
+/**
+ * Chỉ gửi loại thiết kế `print_label` với chất liệu là mẫu hoàn chỉnh (`full_design`).
+ */
+function resolveAnalyzeDesignType(item) {
+  return item?.ingredient_category === 'full_design' ? 'print_label' : null
+}
+
 async function handleSaveCrop(reanalyze = false) {
   if (!croppingRef.value?.id)
     return
 
-  busyId.value = croppingRef.value.id
+  const currentRef = croppingRef.value
+  const hadAnalysis = Boolean(currentRef.latest_analysis || currentRef.needs_reanalysis)
+
+  busyId.value = currentRef.id
   try {
-    await visualStyleV2Api.updateCrop(croppingRef.value.id, {
+    await visualStyleV2Api.updateCrop(currentRef.id, {
       crop_rect: { ...cropForm.value },
       reanalyze,
-      design_type: 'print_label',
+      design_type: resolveAnalyzeDesignType(currentRef),
     })
     cropDialogOpen.value = false
-    if (reanalyze)
+    if (reanalyze) {
       taskCenterStore.startPolling(4000, false)
-    snackbar.success(reanalyze
-      ? 'Đã lưu vùng crop & xếp hàng giải mã lại 8 DNA.'
-      : 'Đã cập nhật vùng crop cho chất liệu.')
+      snackbar.success('Đã lưu vùng crop & xếp hàng giải mã lại 8 DNA.')
+    }
+    else if (hadAnalysis) {
+      snackbar.success('Đã cập nhật vùng crop. Ảnh cần giải mã lại để đồng bộ 8 DNA với vùng mới.')
+    }
+    else {
+      snackbar.success('Đã cập nhật vùng crop cho chất liệu.')
+    }
     await store.fetchLibrary(store.pagination.current_page)
   }
   catch (e) {
@@ -144,7 +159,7 @@ async function handleSaveCrop(reanalyze = false) {
 async function handleAnalyzeOne(item) {
   busyId.value = item.id
   try {
-    await visualStyleV2Api.analyzeReference(item.id, 'print_label')
+    await visualStyleV2Api.analyzeReference(item.id, resolveAnalyzeDesignType(item))
     taskCenterStore.startPolling(4000, false)
     snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho chất liệu #${item.id}.`)
     await store.fetchLibrary(store.pagination.current_page)

@@ -588,6 +588,7 @@
     "useVisualExplorationPolling": true,
     "useVisualExplorationStore": true,
     "useVisualIngredientPaste": true,
-    "useVisualIngredientStore": true
+    "useVisualIngredientStore": true,
+    "visualIngredientDnaBadge": true
   }
 }

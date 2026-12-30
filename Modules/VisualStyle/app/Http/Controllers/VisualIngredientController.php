@@ -71,6 +71,7 @@ class VisualIngredientController extends Controller
 
         $query = VisualReference::query()
             ->with(['mediaAsset', 'latestAnalysis'])
+            ->withExists('analyses')
             ->forLibrary($sourceType, $includeStyleImages)
             ->latest('id');
 

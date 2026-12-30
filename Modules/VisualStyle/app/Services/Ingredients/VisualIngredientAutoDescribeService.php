@@ -13,18 +13,20 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Tự sinh mô tả tìm kiếm tiếng Việt sạch và điền thẻ gợi ý
- * cho chất liệu thiết kế sau khi giải mã 8 DNA V2 (`VisualIngredientAutoDescribeService`),
- * không tốn thêm lượt gọi LLM và không ghi đè dữ liệu nhân viên đã nhập.
+ * CHỨC NĂNG FILE: Tự sinh mô tả tìm kiếm tiếng Việt sạch và cập nhật thẻ
+ * gợi ý cho chất liệu thiết kế sau khi giải mã 8 DNA V2 (`VisualIngredientAutoDescribeService`),
+ * không tốn thêm lượt gọi LLM; tự cập nhật lại bản máy từng viết khi giải
+ * mã lại và tuyệt đối giữ nguyên nội dung nhân viên đã sửa.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): nạp `VisualContentScrubber` dùng chung.
+ * - __construct(): nạp `VisualContentScrubber` và `VisualIngredientAutoMetadataResolver`.
  * - buildDescription(): hàm thuần ghép 1–3 câu tiếng Việt (<= 600 ký tự,
  *   cắt ở ranh giới từ) từ `style_summary` và nhóm DNA chính của từng ngăn,
  *   dùng nhãn tiếng Việt trong `fieldCatalogV2()` và lọc qua `VisualContentScrubber`.
- * - fillMissing(): kiểm tra lại trên DB trong transaction có khóa dòng, chỉ
- *   điền `search_description` và `tags_json` khi cột đó đang trống.
+ * - fillMissing(): kiểm tra trên DB trong transaction có khóa dòng, điền
+ *   cột trống hoặc thay bản máy từng viết qua resolver, đồng thời lưu
+ *   `diagnostics_json['auto_metadata']` vào bản phân tích hiện tại.
  * - sectionsForCategory() / buildSectionClause() / renderCatalogFieldValue():
  *   ánh xạ ngăn → nhóm DNA và kết xuất nhãn tiếng Việt sạch.
  * - resolveExcludedTerms() / extractCleanTags() / scrubCleanText() /
@@ -55,14 +57,16 @@ class VisualIngredientAutoDescribeService
     ];
 
     private readonly VisualContentScrubber $scrubber;
+    private readonly VisualIngredientAutoMetadataResolver $metadataResolver;
 
     /**
-     * CHỨC NĂNG: Khởi tạo dịch vụ tự sinh mô tả chất liệu với bộ lọc dùng chung.
-     * INPUT : ?VisualContentScrubber $scrubber. OUTPUT: void. SIDE EFFECT: không.
+     * CHỨC NĂNG: Khởi tạo dịch vụ tự sinh mô tả chất liệu với bộ lọc và resolver dùng chung.
+     * INPUT : ?VisualContentScrubber $scrubber, ?VisualIngredientAutoMetadataResolver $metadataResolver. OUTPUT: void.
      */
-    public function __construct(?VisualContentScrubber $scrubber = null)
+    public function __construct(?VisualContentScrubber $scrubber = null, ?VisualIngredientAutoMetadataResolver $metadataResolver = null)
     {
         $this->scrubber = $scrubber ?? new VisualContentScrubber();
+        $this->metadataResolver = $metadataResolver ?? new VisualIngredientAutoMetadataResolver();
     }
 
     /**
@@ -122,12 +126,14 @@ class VisualIngredientAutoDescribeService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Tự điền `search_description` và `tags_json` cho `VisualReference`
-     *            chỉ khi giá trị hiện tại trên DB đang trống (an toàn đa tiến trình).
+     * CHỨC NĂNG: Tự điền hoặc cập nhật `search_description` và `tags_json`
+     *            cho `VisualReference` nếu cột đang trống hoặc đang giữ đúng
+     *            bản máy viết trước đó; giữ nguyên nội dung nhân viên sửa và
+     *            lưu dấu vết `auto_metadata` vào `diagnostics_json`.
      * =====================================================================
      * INPUT : VisualReference $reference, VisualReferenceAnalysis $analysis.
      * OUTPUT: VisualReference mới nhất từ DB.
-     * SIDE EFFECT: ghi DB `visual_references` nếu có cột đang trống và có dữ liệu tự sinh.
+     * SIDE EFFECT: ghi DB `visual_references` và `visual_reference_analyses.diagnostics_json`.
      * EXCEPTION/TRANSACTION: chạy trong `DB::transaction` kết hợp `lockForUpdate()`.
      * =====================================================================
      */
@@ -138,39 +144,33 @@ class VisualIngredientAutoDescribeService
         }
 
         $rawDna = is_array($analysis->raw_dna_json) ? $analysis->raw_dna_json : [];
-        $exclusionSources = [
-            $rawDna['content_exclusions'] ?? null,
-            $analysis->content_exclusions_json ?? null,
-        ];
-        $excludedTerms = $this->resolveExcludedTerms($rawDna, $exclusionSources);
-        $cleanTags = $this->extractCleanTags($rawDna, $excludedTerms);
+        $exclusionSources = [$rawDna['content_exclusions'] ?? null, $analysis->content_exclusions_json ?? null];
+        $cleanTags = $this->extractCleanTags($rawDna, $this->resolveExcludedTerms($rawDna, $exclusionSources));
         $hasSearchDescColumn = Schema::hasColumn('visual_references', 'search_description');
+        $rebuild = function (VisualReferenceAnalysis $previous, string $category): array {
+            $prevDna = is_array($previous->raw_dna_json) ? $previous->raw_dna_json : [];
+            $prevExclusions = [$prevDna['content_exclusions'] ?? null, $previous->content_exclusions_json ?? null];
 
-        DB::transaction(function () use ($reference, $rawDna, $exclusionSources, $cleanTags, $hasSearchDescColumn): void {
+            return [
+                'description' => $this->buildDescription($category, $prevDna, $prevExclusions),
+                'tags'        => $this->extractCleanTags($prevDna, $this->resolveExcludedTerms($prevDna, $prevExclusions)),
+            ];
+        };
+
+        DB::transaction(function () use ($reference, $analysis, $rawDna, $exclusionSources, $cleanTags, $hasSearchDescColumn, $rebuild): void {
             $locked = VisualReference::query()->whereKey($reference->id)->lockForUpdate()->first();
             if ($locked === null) {
                 return;
             }
 
-            $patch = [];
-            if ($hasSearchDescColumn && trim((string) ($locked->search_description ?? '')) === '') {
-                $category = (string) ($locked->ingredient_category ?: VisualIngredientCategory::FullDesign->value);
-                $autoDesc = $this->buildDescription($category, $rawDna, $exclusionSources);
-                if ($autoDesc !== '') {
-                    $patch['search_description'] = $autoDesc;
-                }
-            }
-
-            $existingTags = is_array($locked->tags_json)
-                ? array_values(array_filter($locked->tags_json, static fn ($t): bool => is_string($t) && trim($t) !== ''))
-                : [];
-            if ($existingTags === [] && $cleanTags !== []) {
-                $patch['tags_json'] = $cleanTags;
-            }
-
+            $category = (string) ($locked->ingredient_category ?: VisualIngredientCategory::FullDesign->value);
+            $autoDesc = $hasSearchDescColumn ? $this->buildDescription($category, $rawDna, $exclusionSources) : '';
+            $patch = $this->metadataResolver->resolvePatch($locked, $autoDesc, $cleanTags, $hasSearchDescColumn, $rebuild);
             if ($patch !== []) {
                 $locked->update($patch);
             }
+
+            $this->metadataResolver->rememberMachineVersion($analysis, $autoDesc, $cleanTags);
         });
 
         return $reference->fresh(['mediaAsset', 'latestAnalysis']) ?? $reference;

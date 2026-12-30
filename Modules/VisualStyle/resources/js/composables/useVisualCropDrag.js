@@ -76,7 +76,10 @@ export function useVisualCropDrag(formRef, containerRef) {
       height: clamp(Number(form.height) || 1, 0.04, 1),
     }
 
-    dragMode.value = isInsideHandle ? 'move' : 'draw'
+    // Khung phủ toàn ảnh thì không có chỗ để dịch: kéo là vẽ vùng mới.
+    const canMove = initialBox.width < 0.995 || initialBox.height < 0.995
+
+    dragMode.value = isInsideHandle && canMove ? 'move' : 'draw'
     event.currentTarget?.setPointerCapture?.(event.pointerId)
   }
 

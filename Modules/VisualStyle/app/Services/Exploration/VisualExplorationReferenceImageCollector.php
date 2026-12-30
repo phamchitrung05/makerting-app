@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Log;
 use Modules\Media\Contracts\MediaUsageServiceContract;
 use Modules\VisualStyle\Models\VisualExplorationVariant;
 use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Services\Imaging\VisualReferenceImageProcessor;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixGuard;
 use Throwable;
 
@@ -16,14 +17,16 @@ use Throwable;
  * =====================================================================
  *
  * Kiểm tra lại quyền ảnh qua `VisualStyleMixGuard::inspectReferencePermission`,
- * giới hạn `max_reference_images`, chống trùng lặp, bỏ ảnh có vùng crop
- * (`crop_rect_json`), ảnh rỗng hoặc quá giới hạn dung lượng; bỏ qua an toàn
- * nếu đọc stream lỗi để không làm gián đoạn việc tạo ảnh.
+ * giới hạn `max_reference_images`, chống trùng lặp theo `(media_asset_id, vùng cắt)`,
+ * cắt ảnh có `crop_rect_json` sang JPEG (bỏ qua nếu vùng cắt lỗi hoặc ảnh hỏng
+ * để không lộ thương hiệu ngoài vùng cắt; vùng cắt toàn ảnh coi như không cắt),
+ * bỏ qua an toàn nếu đọc stream lỗi để không làm gián đoạn việc tạo ảnh.
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - collect()            : trả danh sách `['mime' => ..., 'data' => base64]`.
  * - extractRefSections() : trích map `refId => section` không trùng.
- * - readImageAttachment(): đọc stream ảnh, kiểm tra dung lượng/MIME và mã hóa base64.
+ * - buildDedupeKey()     : tạo khóa chống trùng gồm `media_asset_id` và vùng cắt hiệu lực.
+ * - readImageAttachment(): đọc stream ảnh, cắt sang JPEG nếu có vùng cắt hoặc giữ nguyên byte gốc.
  * =====================================================================
  */
 class VisualExplorationReferenceImageCollector
@@ -32,6 +35,7 @@ class VisualExplorationReferenceImageCollector
     public function __construct(
         private readonly MediaUsageServiceContract $mediaUsage,
         private readonly VisualStyleMixGuard $mixGuard,
+        private readonly ?VisualReferenceImageProcessor $imageProcessor = null,
     ) {}
 
     /**
@@ -62,7 +66,8 @@ class VisualExplorationReferenceImageCollector
             ->keyBy('id');
 
         $images = [];
-        $seenMediaIds = [];
+        $seenKeys = [];
+        $processor = $this->imageProcessor ?? app(VisualReferenceImageProcessor::class);
 
         foreach ($refSectionMap as $refId => $section) {
             if (count($images) >= $maxImages) {
@@ -76,18 +81,30 @@ class VisualExplorationReferenceImageCollector
                 continue;
             }
 
-            if (! empty($ref->crop_rect_json)) {
-                continue;
+            $rawCrop = $ref->crop_rect_json;
+            $effectiveCrop = null;
+            if (! empty($rawCrop)) {
+                if (! is_array($rawCrop) || ! $processor->isValidCropRect($rawCrop)) {
+                    continue;
+                }
+                if ($processor->hasEffectiveCrop($rawCrop)) {
+                    $effectiveCrop = $rawCrop;
+                }
             }
 
             $mediaAssetId = (int) ($ref->media_asset_id ?? 0);
-            if ($mediaAssetId <= 0 || isset($seenMediaIds[$mediaAssetId])) {
+            if ($mediaAssetId <= 0) {
                 continue;
             }
 
-            $attachment = $this->readImageAttachment($variant->id, $ref, $mediaAssetId, $maxBytes);
+            $dedupeKey = $this->buildDedupeKey($mediaAssetId, $effectiveCrop);
+            if (isset($seenKeys[$dedupeKey])) {
+                continue;
+            }
+
+            $attachment = $this->readImageAttachment($variant->id, $ref, $mediaAssetId, $maxBytes, $effectiveCrop, $processor);
             if ($attachment !== null) {
-                $seenMediaIds[$mediaAssetId] = true;
+                $seenKeys[$dedupeKey] = true;
                 $images[] = $attachment;
             }
         }
@@ -117,12 +134,41 @@ class VisualExplorationReferenceImageCollector
         return $refSectionMap;
     }
 
-    /** Mở stream đọc ảnh tham chiếu, kiểm tra dung lượng/MIME và đóng stream an toàn. */
+    /**
+     * CHỨC NĂNG: Tạo khóa chống trùng gồm `media_asset_id` và vùng cắt hiệu lực.
+     *
+     * @param  array<string, mixed>|null  $effectiveCrop
+     */
+    private function buildDedupeKey(int $mediaAssetId, ?array $effectiveCrop): string
+    {
+        if ($effectiveCrop === null) {
+            return "{$mediaAssetId}|full";
+        }
+
+        return sprintf(
+            '%d|%.4f,%.4f,%.4f,%.4f',
+            $mediaAssetId,
+            (float) $effectiveCrop['x'],
+            (float) $effectiveCrop['y'],
+            (float) $effectiveCrop['width'],
+            (float) $effectiveCrop['height'],
+        );
+    }
+
+    /**
+     * CHỨC NĂNG: Mở stream đọc ảnh tham chiếu, kiểm tra dung lượng, cắt sang JPEG nếu có vùng cắt
+     *            (bỏ qua nếu cắt thất bại) hoặc giữ nguyên byte gốc khi không cắt.
+     *
+     * @param  array<string, mixed>|null  $effectiveCrop
+     * @return array{mime: string, data: string}|null
+     */
     private function readImageAttachment(
         int $variantId,
         VisualReference $ref,
         int $mediaAssetId,
         int $maxBytes,
+        ?array $effectiveCrop,
+        VisualReferenceImageProcessor $processor,
     ): ?array {
         try {
             $stream = $this->mediaUsage->openReadStream($mediaAssetId);
@@ -138,6 +184,18 @@ class VisualExplorationReferenceImageCollector
 
             if (! is_string($binary) || $binary === '' || strlen($binary) > $maxBytes) {
                 return null;
+            }
+
+            if ($effectiveCrop !== null) {
+                $croppedJpeg = $processor->toJpeg($binary, $effectiveCrop);
+                if ($croppedJpeg === null) {
+                    return null;
+                }
+
+                return [
+                    'mime' => 'image/jpeg',
+                    'data' => base64_encode($croppedJpeg),
+                ];
             }
 
             $mime = (string) ($ref->mediaAsset?->mediaFile()?->mime_type ?? '');

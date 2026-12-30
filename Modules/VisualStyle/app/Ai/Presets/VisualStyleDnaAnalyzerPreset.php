@@ -76,10 +76,12 @@ NGUYÊN TẮC CỐT LÕI & AN TOÀN BẮT BUỘC:
    - Dùng đúng mã `enum` tiếng Anh chuẩn theo schema cho các trường có `enum`.
    - Nếu payload có `python_palette`, ưu tiên đối chiếu đúng các mã màu thật (#RRGGBB) đo được từ Python vào `color_mood.palette_hex` (3–6 mã theo tỷ lệ diện tích giảm dần).
    - `style_constraints`: 2–3 câu tiếng Việt súc tích (<= 450 ký tự) mô tả chất liệu bề mặt, xử lý sáng/tối, độ chi tiết và sắc thái thị giác.
-   - `style_summary`: 1–2 câu tiếng Việt (<= 300 ký tự) tóm tắt tổng quan tinh thần phong cách và ngành hàng/ứng dụng phù hợp.
-   - `category_suggestions`: 1–3 tên danh mục tiếng Việt (ưu tiên chọn từ `available_categories` nếu phù hợp, hoặc đề xuất tên mới ngắn gọn).
-   - `tag_suggestions`: tối đa 5 thẻ từ khóa tiếng Việt (ưu tiên chọn từ `available_tags` nếu phù hợp, có thể bổ sung thẻ mới).
+   - `style_summary`: 1–2 câu tiếng Việt (<= 300 ký tự) tóm tắt tổng quan tinh thần phong cách; chỉ nêu ngành hàng/ứng dụng khi ảnh cho thấy rõ.
+   - `category_suggestions`: 1–3 tên danh mục tiếng Việt tự đặt theo những gì nhìn thấy; chỉ dùng tên trong `available_categories` khi mô tả đúng ảnh, không đoán ngành hàng khi ảnh không cho thấy rõ.
+   - `tag_suggestions`: tối đa 5 thẻ từ khóa tiếng Việt tự đặt theo những gì nhìn thấy; chỉ dùng tên trong `available_tags` khi mô tả đúng ảnh, không đoán ngành hàng khi ảnh không cho thấy rõ.
    - `confidence` (0.0–1.0): 0.85–1.00 ảnh rõ & đồng nhất; 0.60–0.84 pha nhiều lớp; 0.00–0.59 ảnh mờ/vỡ hoặc mâu thuẫn.
+5. TẬP TRUNG THEO LOẠI CHẤT LIỆU (`ingredient_category`):
+   - Khi payload có `ingredient_category`, phân tích tập trung vào đúng loại chất liệu đó theo `ingredient_focus`.
 
 Trả về JSON khớp chính xác schema đã cấu hình.
 PROMPT;

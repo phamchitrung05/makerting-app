@@ -21,6 +21,8 @@ use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Imaging\VisualPaletteRoleDetector;
+use Modules\VisualStyle\Services\Imaging\VisualReferenceImageProcessor;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientAutoDescribeService;
 use Modules\VisualStyle\Services\VisualPromptPack;
 use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
@@ -35,10 +37,10 @@ use Throwable;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - analyzeAttachmentV2(): giải mã ảnh bất kỳ (Create/Edit stateless) thành
+ * - analyzeAttachmentV2(): giải mã ảnh theo ngữ cảnh ngăn chất liệu hoặc Style thành
  *   8 DNA V2 + `content_exclusions` + gợi ý Category/Tag + bảng màu Python.
  * - analyzeReferenceV2(): giải mã 1 `VisualReference` có bảo vệ `reference_revision`,
- *   tự điền mô tả/thẻ còn trống và đồng bộ vector khi kết quả không stale.
+ *   truyền ngăn chất liệu, tự điền mô tả/thẻ còn trống và đồng bộ vector khi không stale.
  * - syncAutoMetadataAndVector(): hậu xử lý fail-safe đặt `indexed_at = null`,
  *   gọi `fillMissing()` và `syncReference()`.
  * =====================================================================
@@ -53,10 +55,11 @@ class VisualStyleV2AnalyzerService
         private readonly ?VisualStyleAnalyzerService $analyzerService = null,
         private readonly ?VisualIngredientAutoDescribeService $autoDescribeService = null,
         private readonly ?VisualStyleEmbeddingService $embeddingService = null,
+        private readonly ?VisualReferenceImageProcessor $imageProcessor = null,
     ) {}
 
     /**
-     * CHỨC NĂNG: Giải mã ảnh base64 thành **8 DNA V2** + bảng màu Python (cho Create/Edit).
+     * CHỨC NĂNG: Giải mã ảnh base64 thành **8 DNA V2** + bảng màu Python theo ngữ cảnh Style hoặc ngăn chất liệu.
      *
      * @param  array{mime: string, data: string}  $attachment
      * @param  array<string, mixed>|null  $cropRect
@@ -68,26 +71,33 @@ class VisualStyleV2AnalyzerService
         ?array $cropRect = null,
         ?int $channelGroupId = null,
         ?int $userId = null,
+        ?string $ingredientCategory = null,
     ): array {
         $pythonMetrics = null;
         if (app()->bound(VisualStylePythonClient::class)) {
             $pythonMetrics = app(VisualStylePythonClient::class)->analyzeImageBase64($attachment['data'], $cropRect, 6);
         }
 
+        $resolvedCategory = ($ingredientCategory !== null && $ingredientCategory !== '')
+            ? VisualIngredientCategory::tryFrom($ingredientCategory)
+            : null;
+        $isIsolatedIngredient = $resolvedCategory !== null
+            && $resolvedCategory !== VisualIngredientCategory::FullDesign;
+        $effectiveDesignType = $isIsolatedIngredient ? null : $designType;
+        $pythonPalette = is_array($pythonMetrics['palette'] ?? null) ? $pythonMetrics['palette'] : null;
+
+        $visionAttachment = $this->prepareVisionAttachment($attachment, $cropRect);
+        // Ảnh gửi đi đã cắt sẵn thì không gửi tọa độ nữa, tránh AI tự cắt thêm lần hai.
+        $promptCrop = $visionAttachment === $attachment ? $cropRect : null;
+
         $agent = $this->ensureAnalyzerAgent();
-        $userPrompt = VisualPromptPack::json([
-            'task'                 => 'analyze_reference_image_v2',
-            'design_type'          => $designType,
-            'crop_rect'            => $cropRect,
-            'python_palette'       => is_array($pythonMetrics['palette'] ?? null) ? $pythonMetrics['palette'] : null,
-            'available_categories' => $this->listAvailableTaxonomyNames(Category::class),
-            'available_tags'       => $this->listAvailableTaxonomyNames(Tag::class),
-            'instructions'         => 'Phân tích ảnh tham chiếu thành đúng 8 nhóm DNA V2 kèm section_states, content_exclusions tách biệt và gợi ý category_suggestions / tag_suggestions.',
-        ]);
+        $userPrompt = VisualPromptPack::json(
+            $this->buildAnalysisPromptPayload($resolvedCategory, $isIsolatedIngredient, $effectiveDesignType, $promptCrop, $pythonPalette),
+        );
         VisualPromptPack::checkContext((string) $agent->system_prompt, $userPrompt);
 
         $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
-        $visionAttachment = $this->prepareVisionAttachment($attachment, $cropRect);
+        $preparedBinary = base64_decode((string) ($visionAttachment['data'] ?? ''), true);
         $sdkAttachment = new Base64Image(
             (string) ($visionAttachment['data'] ?? ''),
             (string) ($visionAttachment['mime'] ?? 'image/jpeg'),
@@ -118,8 +128,13 @@ class VisualStyleV2AnalyzerService
             throw AiGatewayException::withCode('truncated_output', 'Agent giải mã DNA V2 không trả về dữ liệu JSON hợp lệ.');
         }
 
-        $normalized = VisualStyleDnaDefinition::normalizeDnaV2($raw, $designType);
-        $normalized = $this->enrichPythonColorRoles($normalized, $pythonMetrics);
+        $normalized = VisualStyleDnaDefinition::normalizeDnaV2($raw, $effectiveDesignType);
+        $normalized = $this->enrichPythonColorRoles(
+            $normalized,
+            $pythonMetrics,
+            is_string($preparedBinary) && $preparedBinary !== '' ? $preparedBinary : null,
+            $resolvedCategory?->value,
+        );
         $normalized = ($this->analyzerService ?? app(VisualStyleAnalyzerService::class))
             ->applyScopedTaxonomyNormalization($normalized);
 
@@ -165,7 +180,7 @@ class VisualStyleV2AnalyzerService
         $expectedRevision = (int) $reference->revision;
         $cropRect = is_array($reference->crop_rect_json) ? $reference->crop_rect_json : null;
 
-        $out = $this->analyzeAttachmentV2($attachment, $designType, $cropRect, $channelGroupId, $userId);
+        $out = $this->analyzeAttachmentV2($attachment, $designType, $cropRect, $channelGroupId, $userId, (string) $reference->ingredient_category);
         $normalized = $out['dna'];
         $pythonMetrics = $out['python_metrics'];
         $diag = $out['diagnostics'];
@@ -261,10 +276,54 @@ class VisualStyleV2AnalyzerService
     }
 
     /**
-     * CHỨC NĂNG: Tối ưu ảnh trước khi gửi Vision AI — tự cắt đúng `crop_rect` (nếu có),
-     *            thu gọn cạnh dài <= 1280px và xuất JPEG sạch metadata (loại bỏ khối C2PA/EXIF
-     *            hàng MB) giúp giảm thời gian gọi Vision & không phình DB `agent_conversation_messages`.
-     *            Nếu GD không đọc được ảnh (vd ảnh mock trong test), giữ nguyên `$attachment` gốc.
+     * CHỨC NĂNG: Dựng payload JSON cho user prompt giải mã 8 DNA V2 theo ngăn chất liệu.
+     *
+     * @param  array<string, mixed>|null  $cropRect
+     * @param  list<array<string, mixed>>|null  $pythonPalette
+     * @return array<string, mixed>
+     */
+    private function buildAnalysisPromptPayload(
+        ?VisualIngredientCategory $category,
+        bool $isIsolatedIngredient,
+        ?string $effectiveDesignType,
+        ?array $cropRect,
+        ?array $pythonPalette,
+    ): array {
+        $base = 'Phân tích ảnh tham chiếu thành đúng 8 nhóm DNA V2 kèm section_states, content_exclusions tách biệt và gợi ý category_suggestions / tag_suggestions.';
+
+        if ($isIsolatedIngredient && $category !== null) {
+            $focus = match ($category) {
+                VisualIngredientCategory::Typography => 'Đây là ảnh mẫu CHỮ; tập trung mô tả hình dáng chữ, nét trang trí gắn liền chữ, hiệu ứng, cách xếp dòng, dấu tiếng Việt và cảm xúc của chữ; phân biệt chữ vẽ riêng (custom_lettering) với font có sẵn; nền chỉ là phụ.',
+                VisualIngredientCategory::LayoutFrame => 'Đây là ảnh mẫu BỐ CỤC & KHUNG; tập trung mô tả cấu trúc phân vùng, khung viền, tỷ lệ khoảng âm, trục căn chỉnh, phân cấp thị giác và cách đóng khung; chữ hay chi tiết bên trong chỉ là phụ.',
+                VisualIngredientCategory::BackgroundTexture => 'Đây là ảnh mẫu CHẤT LIỆU NỀN & MÀU; tập trung mô tả bề mặt chất liệu (giấy, vải, hạt, loang màu, chuyển sắc), hòa sắc chủ đạo, ánh sáng bề mặt và cảm giác xúc giác của nền; chữ hay hình đè lên chỉ là phụ.',
+                VisualIngredientCategory::DecorationMotif => 'Đây là ảnh mẫu HỌA TIẾT TRANG TRÍ; tập trung mô tả nét vẽ, kỹ thuật minh họa, hình thái motif, mật độ, vị trí điểm xuyết và phong cách cách điệu của họa tiết; nền và chữ xung quanh chỉ là phụ.',
+                VisualIngredientCategory::FullDesign => '',
+            };
+
+            return [
+                'task'                => 'analyze_reference_image_v2',
+                'ingredient_category' => $category->value,
+                'ingredient_label'    => $category->label(),
+                'ingredient_focus'    => $focus,
+                'crop_rect'           => $cropRect,
+                'python_palette'      => $pythonPalette,
+                'instructions'        => $base . ' Tự đặt tối đa 5 thẻ tiếng Việt mô tả đúng những gì nhìn thấy; không đoán ngành hàng hay sản phẩm khi ảnh không cho thấy rõ; style_summary nói về phong cách của chất liệu; không ghi lại nội dung chữ trong ảnh ngoài content_exclusions.',
+            ];
+        }
+
+        return [
+            'task'                 => 'analyze_reference_image_v2',
+            'design_type'          => $effectiveDesignType,
+            'crop_rect'            => $cropRect,
+            'python_palette'       => $pythonPalette,
+            'available_categories' => $this->listAvailableTaxonomyNames(Category::class),
+            'available_tags'       => $this->listAvailableTaxonomyNames(Tag::class),
+            'instructions'         => $base . ' Chỉ dùng thẻ trong available_tags khi mô tả đúng ảnh, còn lại tự đặt thẻ mới.',
+        ];
+    }
+
+    /**
+     * CHỨC NĂNG: Tối ưu ảnh trước khi gửi Vision AI qua `VisualReferenceImageProcessor`.
      *
      * @param  array{mime: string, data: string}  $attachment
      * @param  array<string, mixed>|null  $cropRect
@@ -272,103 +331,35 @@ class VisualStyleV2AnalyzerService
      */
     private function prepareVisionAttachment(array $attachment, ?array $cropRect = null): array
     {
-        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
-            return $attachment;
-        }
-
         $rawB64 = (string) ($attachment['data'] ?? '');
-        if ($rawB64 === '') {
+        $binary = $rawB64 !== '' ? base64_decode($rawB64, true) : false;
+        if (! is_string($binary) || strlen($binary) < 64) {
             return $attachment;
         }
 
-        $binary = base64_decode($rawB64, true);
-        if ($binary === false || strlen($binary) < 64) {
-            return $attachment;
-        }
-
-        $hasCrop = is_array($cropRect)
-            && isset($cropRect['x'], $cropRect['y'], $cropRect['width'], $cropRect['height'])
-            && (
-                (float) $cropRect['x'] > 0.001
-                || (float) $cropRect['y'] > 0.001
-                || (float) $cropRect['width'] < 0.999
-                || (float) $cropRect['height'] < 0.999
-            );
-
-        // Ảnh đã rất nhẹ (< 120 KB) và không cần crop -> giữ nguyên để tiết kiệm CPU
+        $processor = $this->imageProcessor ?? app(VisualReferenceImageProcessor::class);
+        $hasCrop = $processor->hasEffectiveCrop($cropRect);
         if (! $hasCrop && strlen($binary) <= 120 * 1024) {
             return $attachment;
         }
 
-        $src = @imagecreatefromstring($binary);
-        if ($src === false) {
-            return $attachment;
-        }
+        $jpegBytes = $processor->toJpeg($binary, $hasCrop ? $cropRect : null);
 
-        try {
-            $srcW = imagesx($src);
-            $srcH = imagesy($src);
-            if ($srcW <= 1 || $srcH <= 1) {
-                return $attachment;
-            }
-
-            $sx = 0;
-            $sy = 0;
-            $sw = $srcW;
-            $sh = $srcH;
-            if ($hasCrop) {
-                $sx = max(0, min($srcW - 1, (int) round((float) $cropRect['x'] * $srcW)));
-                $sy = max(0, min($srcH - 1, (int) round((float) $cropRect['y'] * $srcH)));
-                $sw = max(1, min($srcW - $sx, (int) round((float) $cropRect['width'] * $srcW)));
-                $sh = max(1, min($srcH - $sy, (int) round((float) $cropRect['height'] * $srcH)));
-            }
-
-            $maxDim = 1280;
-            $scale = min(1.0, $maxDim / (float) max($sw, $sh));
-            $dstW = max(1, (int) round($sw * $scale));
-            $dstH = max(1, (int) round($sh * $scale));
-
-            $dst = imagecreatetruecolor($dstW, $dstH);
-            if ($dst === false) {
-                return $attachment;
-            }
-
-            try {
-                // Nền trắng sạch nếu ảnh PNG trong suốt
-                $white = imagecolorallocate($dst, 255, 255, 255);
-                imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $white);
-                imagecopyresampled($dst, $src, 0, 0, $sx, $sy, $dstW, $dstH, $sw, $sh);
-
-                ob_start();
-                imagejpeg($dst, null, 85);
-                $jpegBytes = (string) ob_get_clean();
-            } finally {
-                imagedestroy($dst);
-            }
-
-            if ($jpegBytes === '') {
-                return $attachment;
-            }
-
-            return [
-                'mime' => 'image/jpeg',
-                'data' => base64_encode($jpegBytes),
-            ];
-        } finally {
-            imagedestroy($src);
-        }
+        return $jpegBytes === null
+            ? $attachment
+            : ['mime' => 'image/jpeg', 'data' => base64_encode($jpegBytes)];
     }
 
     /**
+     * CHỨC NĂNG: Lấy danh sách tên phân loại đang hoạt động thuộc `visual_style` hoặc dùng chung.
+     *
      * @param  class-string<\Illuminate\Database\Eloquent\Model>  $modelClass
      * @return list<string>
      */
     private function listAvailableTaxonomyNames(string $modelClass): array
     {
         return $modelClass::query()
-            ->where(function ($q) {
-                $q->whereNull('scope')->orWhere('scope', 'visual_style');
-            })
+            ->where(fn ($q) => $q->whereNull('scope')->orWhere('scope', 'visual_style'))
             ->where('status', 'active')
             ->orderBy('name')
             ->limit(100)
@@ -379,22 +370,56 @@ class VisualStyleV2AnalyzerService
     }
 
     /**
+     * CHỨC NĂNG: Điền `color_roles` và `palette_hex` từ bảng màu Python khi AI chưa có `color_roles`,
+     *            nhận màu nền từ dải viền ảnh đã cắt và chọn màu chữ tương phản nhất cho `typography`.
+     *
      * @param  array<string, mixed>  $normalized
      * @param  array<string, mixed>|null  $pythonMetrics
      * @return array<string, mixed>
      */
-    private function enrichPythonColorRoles(array $normalized, ?array $pythonMetrics): array
-    {
+    private function enrichPythonColorRoles(
+        array $normalized,
+        ?array $pythonMetrics,
+        ?string $preparedImageBinary = null,
+        ?string $ingredientCategory = null,
+    ): array {
         if (! is_array($pythonMetrics['palette'] ?? null) || $pythonMetrics['palette'] === []) {
             return $normalized;
         }
+
         if (empty($normalized['color_mood']['color_roles'])) {
-            $defaultRoles = ['background', 'primary', 'secondary', 'accent', 'text'];
+            $detector = new VisualPaletteRoleDetector();
+            $swatches = array_values(array_slice($pythonMetrics['palette'], 0, 5));
+            $hexList = array_map(static fn (array $sw): string => strtoupper((string) ($sw['hex'] ?? '#000000')), $swatches);
+
+            $borderHex = ($preparedImageBinary !== null && $preparedImageBinary !== '')
+                ? $detector->dominantBorderHex($preparedImageBinary, $hexList)
+                : null;
+
+            $bgIndex = $borderHex !== null ? array_search($borderHex, $hexList, true) : false;
+            if ($bgIndex === false) {
+                $bgIndex = 0;
+                foreach ($swatches as $idx => $sw) {
+                    if ((float) ($sw['ratio'] ?? 0.0) > (float) ($swatches[$bgIndex]['ratio'] ?? 0.0)) {
+                        $bgIndex = $idx;
+                    }
+                }
+            }
+
+            $assigned = [(int) $bgIndex => 'background'];
+            if ($ingredientCategory === VisualIngredientCategory::Typography->value && count($swatches) > 1) {
+                $textIndex = $detector->mostContrastingSwatchIndex($swatches, $hexList, (int) $bgIndex);
+                if ($textIndex !== null) {
+                    $assigned[$textIndex] = 'text';
+                }
+            }
+
+            $queue = array_values(array_diff(['primary', 'secondary', 'accent', 'text'], array_values($assigned)));
             $roles = [];
-            foreach (array_slice($pythonMetrics['palette'], 0, 5) as $idx => $sw) {
+            foreach ($swatches as $idx => $sw) {
                 $roles[] = [
-                    'role'           => $defaultRoles[$idx] ?? 'accent',
-                    'hex'            => strtoupper((string) ($sw['hex'] ?? '#000000')),
+                    'role'           => $assigned[$idx] ?? (array_shift($queue) ?? 'accent'),
+                    'hex'            => $hexList[$idx],
                     'ratio'          => (float) ($sw['ratio'] ?? 0.0),
                     'locked'         => false,
                     'allow_override' => true,
@@ -402,6 +427,7 @@ class VisualStyleV2AnalyzerService
             }
             $normalized['color_mood']['color_roles'] = $roles;
         }
+
         if (empty($normalized['color_mood']['palette_hex'])) {
             $normalized['color_mood']['palette_hex'] = array_values(array_filter(array_map(
                 static fn (array $sw): string => strtoupper((string) ($sw['hex'] ?? '')),

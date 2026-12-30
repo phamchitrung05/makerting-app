@@ -14,6 +14,8 @@
 <script setup>
 import { computed, useTemplateRef } from 'vue'
 import { INGREDIENT_CATEGORIES } from '../../stores/visualIngredient'
+import { visualIngredientDnaBadge } from '../../utils/visualIngredientStatus'
+import VisualReferenceThumb from '../VisualReferenceThumb.vue'
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -287,22 +289,13 @@ function onDropFiles(event) {
         border
       >
         <div class="position-relative">
-          <img
-            v-if="item.media?.featured_url || item.media?.url"
-            :src="item.media.featured_url || item.media.url"
+          <VisualReferenceThumb
+            :reference="item"
             :alt="item.title || `Chất liệu #${item.id}`"
-            loading="lazy"
-            class="w-100 d-block ingredient-img"
-          >
-          <div
-            v-else
-            class="d-flex align-center justify-center py-10 bg-var-theme-background"
-          >
-            <VIcon
-              icon="tabler-photo"
-              size="32"
-            />
-          </div>
+            fit="natural"
+            source="featured"
+            class="ingredient-thumb"
+          />
 
           <div class="card-top-badges d-flex align-center justify-space-between pa-2">
             <VCheckboxBtn
@@ -321,10 +314,11 @@ function onDropFiles(event) {
               </VChip>
               <VChip
                 size="x-small"
-                :color="item.latest_analysis ? 'success' : 'secondary'"
+                :color="visualIngredientDnaBadge(item).color"
+                :title="visualIngredientDnaBadge(item).title"
                 variant="flat"
               >
-                {{ item.latest_analysis ? '8 DNA' : '0đ Lab' }}
+                {{ visualIngredientDnaBadge(item).label }}
               </VChip>
               <VChip
                 v-if="item.has_vector"
@@ -459,12 +453,12 @@ function onDropFiles(event) {
             type="button"
             size="small"
             block
-            :variant="item.latest_analysis ? 'tonal' : 'flat'"
+            :variant="item.latest_analysis && !item.needs_reanalysis ? 'tonal' : 'flat'"
             prepend-icon="tabler-dna-2"
             :loading="busyId === item.id"
             @click="emit('analyzeOne', item)"
           >
-            {{ item.latest_analysis ? 'Giải mã lại' : 'Giải mã DNA' }}
+            {{ item.latest_analysis || item.needs_reanalysis ? 'Giải mã lại' : 'Giải mã DNA' }}
           </VBtn>
         </VCardText>
       </VCard>
@@ -512,9 +506,8 @@ function onDropFiles(event) {
   break-inside: avoid;
 }
 
-.ingredient-img {
+.ingredient-thumb {
   max-block-size: 480px;
-  object-fit: cover;
 }
 
 .card-top-badges {

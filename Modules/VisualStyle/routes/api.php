@@ -8,6 +8,7 @@ use Modules\VisualStyle\Http\Controllers\VisualIngredientDiscoveryController;
 use Modules\VisualStyle\Http\Controllers\VisualMatchFeedbackController;
 use Modules\VisualStyle\Http\Controllers\VisualPinterestController;
 use Modules\VisualStyle\Http\Controllers\VisualReferenceController;
+use Modules\VisualStyle\Http\Controllers\VisualReferenceCropImageController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleDnaLabController;
 use Modules\VisualStyle\Http\Controllers\VisualStyleGovernanceController;
@@ -24,6 +25,8 @@ use Modules\VisualStyle\Http\Controllers\VisualStyleV2Controller;
  * - POST   /styles/{visual_style}/dna-lab : chạy Phòng thử DNA qua Agent (202 + job)
  * - GET    /styles/dna-lab/{taskRun}      : poll trạng thái & ảnh Phòng thử DNA
  * - GET/POST/PUT/DELETE /styles           : CRUD hồ sơ Visual Style
+ * - GET    /api/v1/visual-style/reference-crops/{reference}/{revision}
+ *                                         : ảnh JPEG vùng đã cắt ký tạm thời (signed, không cần đăng nhập) cho Google Lens
  *
  * Route tĩnh (options/analyze/analyses/dna-lab/{taskRun}) khai báo TRƯỚC
  * apiResource để tránh bị parameter `{visual_style}` nuốt.
@@ -258,3 +261,11 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
 // Callback OAuth2 Pinterest v5 (trình duyệt redirect trực tiếp từ pinterest.com, xác thực qua one-time signed state).
 Route::get('v1/admin/visual-style/pinterest/callback', [VisualPinterestController::class, 'callback'])
     ->name('visual-style.pinterest.callback');
+
+// Ảnh JPEG vùng đã cắt phục vụ Google Lens (Serper /lens) truy cập từ ngoài nên không yêu cầu đăng nhập;
+// được bảo vệ bằng URL ký tạm 15 phút (`signed:relative`), giới hạn tốc độ (`throttle:60,1`), khớp `revision` và trạng thái chưa thu hồi.
+Route::get('v1/visual-style/reference-crops/{reference}/{revision}', [VisualReferenceCropImageController::class, 'show'])
+    ->whereNumber('reference')
+    ->whereNumber('revision')
+    ->middleware(['signed:relative', 'throttle:60,1'])
+    ->name('visual-style.reference-crops.show');

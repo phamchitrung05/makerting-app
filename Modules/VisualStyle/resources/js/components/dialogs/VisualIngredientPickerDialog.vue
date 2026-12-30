@@ -12,6 +12,8 @@ import { firstErrorMessage } from '@/utils/api'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { visualIngredientApi } from '../../services/visualIngredientApi'
 import { INGREDIENT_CATEGORIES } from '../../stores/visualIngredient'
+import { visualIngredientDnaBadge } from '../../utils/visualIngredientStatus'
+import VisualReferenceThumb from '../VisualReferenceThumb.vue'
 
 const props = defineProps({
   modelValue: {
@@ -198,12 +200,14 @@ watch(() => props.modelValue, isOpen => {
               class="h-100 cursor-pointer picker-card"
               @click="chooseItem(item)"
             >
-              <img
-                v-if="item.media?.thumb_url || item.media?.url"
-                :src="item.media.thumb_url || item.media.url"
-                :alt="item.title || `Ref #${item.id}`"
-                class="w-100 d-block picker-thumb"
-              >
+              <div class="picker-thumb overflow-hidden">
+                <VisualReferenceThumb
+                  :reference="item"
+                  :alt="item.title || `Ref #${item.id}`"
+                  fit="cover"
+                  source="thumb"
+                />
+              </div>
               <div class="pa-2">
                 <div class="text-caption font-weight-semibold text-truncate">
                   {{ item.title || item.media?.title || `Chất liệu #${item.id}` }}
@@ -218,10 +222,11 @@ watch(() => props.modelValue, isOpen => {
                   </VChip>
                   <VChip
                     size="x-small"
-                    :color="item.latest_analysis ? 'success' : 'secondary'"
+                    :color="visualIngredientDnaBadge(item).color"
+                    :title="visualIngredientDnaBadge(item).title"
                     variant="tonal"
                   >
-                    {{ item.latest_analysis ? '8 DNA' : '0đ Lab' }}
+                    {{ visualIngredientDnaBadge(item).label }}
                   </VChip>
                 </div>
               </div>
@@ -236,7 +241,7 @@ watch(() => props.modelValue, isOpen => {
 <style scoped>
 .picker-thumb {
   block-size: 132px;
-  object-fit: cover;
+  inline-size: 100%;
 }
 .picker-card:hover {
   border-color: rgb(var(--v-theme-primary)) !important;

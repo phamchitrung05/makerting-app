@@ -11,7 +11,8 @@ use Modules\VisualStyle\Models\VisualReference;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Resource chuẩn hóa dữ liệu trả về cho 1 chất liệu/ảnh
- * tham chiếu (`VisualReference`), gồm mô tả tìm kiếm và trạng thái vector.
+ * tham chiếu (`VisualReference`), gồm mô tả tìm kiếm, trạng thái vector
+ * và cờ `needs_reanalysis` báo cần giải mã lại khi các phân tích cũ đã stale.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -75,6 +76,9 @@ class VisualReferenceResource extends JsonResource
             'status'               => (string) $this->status,
             'indexed_at'           => $this->indexed_at?->toIso8601String(),
             'has_vector'           => $this->indexed_at !== null,
+            'needs_reanalysis'     => $this->relationLoaded('latestAnalysis')
+                && $this->resource->getRelation('latestAnalysis') === null
+                && (bool) $this->resource->getAttribute('analyses_exists'),
             'latest_analysis'      => $this->whenLoaded('latestAnalysis', function () {
                 if ($this->latestAnalysis === null) {
                     return null;

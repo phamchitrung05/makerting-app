@@ -564,6 +564,7 @@ declare global {
   const useWritingProfileLab: typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']
   const useWritingStyleStore: typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']
   const usedSkuMapForProduct: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']
+  const visualIngredientDnaBadge: typeof import('./Modules/VisualStyle/resources/js/utils/visualIngredientStatus.js')['visualIngredientDnaBadge']
   const watch: typeof import('vue')['watch']
   const watchArray: typeof import('@vueuse/core')['watchArray']
   const watchAtMost: typeof import('@vueuse/core')['watchAtMost']
@@ -1150,6 +1151,7 @@ declare module 'vue' {
     readonly useWritingProfileLab: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']>
     readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
     readonly usedSkuMapForProduct: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']>
+    readonly visualIngredientDnaBadge: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualIngredientStatus.js')['visualIngredientDnaBadge']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>

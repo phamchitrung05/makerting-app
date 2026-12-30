@@ -37,6 +37,7 @@ class VisualReferenceController extends Controller
         $perPage = max(1, min(100, (int) $request->integer('per_page', 20)));
         $query = VisualReference::query()
             ->with(['mediaAsset', 'latestAnalysis'])
+            ->withExists('analyses')
             ->latest('id');
 
         if ($request->filled('source_type')) {
@@ -104,8 +105,10 @@ class VisualReferenceController extends Controller
             $taskRunId = $this->dispatchAnalysis($updated, $validated['design_type'] ?? null, $userId)->id;
         }
 
+        $updated->load(['mediaAsset', 'latestAnalysis'])->loadExists('analyses');
+
         return BaseResponse::success([
-            'reference'   => (new VisualReferenceResource($updated->load(['mediaAsset', 'latestAnalysis'])))->resolve($request),
+            'reference'   => (new VisualReferenceResource($updated))->resolve($request),
             'task_run_id' => $taskRunId,
         ], 'Đã cập nhật vùng crop và tăng revision.');
     }

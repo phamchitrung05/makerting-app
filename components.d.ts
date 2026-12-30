@@ -332,6 +332,7 @@ declare module 'vue' {
     VisualIngredientWorkspace: typeof import('./Modules/VisualStyle/resources/js/views/VisualIngredientWorkspace.vue')['default']
     VisualReferenceAttachDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualReferenceAttachDialog.vue')['default']
     VisualReferenceCropDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualReferenceCropDialog.vue')['default']
+    VisualReferenceThumb: typeof import('./Modules/VisualStyle/resources/js/components/VisualReferenceThumb.vue')['default']
     VisualStyleCreate: typeof import('./Modules/VisualStyle/resources/js/views/VisualStyleCreate.vue')['default']
     VisualStyleDeleteDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualStyleDeleteDialog.vue')['default']
     VisualStyleDetailDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualStyleDetailDialog.vue')['default']

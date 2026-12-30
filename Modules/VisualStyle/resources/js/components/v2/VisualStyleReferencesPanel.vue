@@ -16,6 +16,7 @@ import { firstErrorMessage } from '@/utils/api'
 import VisualIngredientPickerDialog from '../dialogs/VisualIngredientPickerDialog.vue'
 import VisualReferenceAttachDialog from '../dialogs/VisualReferenceAttachDialog.vue'
 import VisualReferenceCropDialog from '../dialogs/VisualReferenceCropDialog.vue'
+import VisualReferenceThumb from '../VisualReferenceThumb.vue'
 import { visualStyleV2Api } from '../../services/visualStyleV2Api'
 
 const props = defineProps({
@@ -340,18 +341,12 @@ onMounted(loadRefs)
               <VCardText>
                 <div class="d-flex gap-3">
                   <div class="ref-thumb rounded overflow-hidden flex-shrink-0">
-                    <img
-                      v-if="link.reference?.media?.thumb_url || link.reference?.media?.url"
-                      :src="link.reference.media.thumb_url || link.reference.media.url"
+                    <VisualReferenceThumb
+                      :reference="link.reference || {}"
                       alt="Reference"
-                      class="w-100 h-100 object-cover"
-                    >
-                    <div
-                      v-else
-                      class="w-100 h-100 d-flex align-center justify-center bg-var-theme-background"
-                    >
-                      <VIcon icon="tabler-photo" />
-                    </div>
+                      fit="cover"
+                      source="thumb"
+                    />
                   </div>
 
                   <div class="flex-grow-1 min-width-0">
@@ -498,10 +493,6 @@ onMounted(loadRefs)
 .ref-thumb {
   block-size: 92px;
   inline-size: 92px;
-}
-
-.object-cover {
-  object-fit: cover;
 }
 
 .swatch-mini {
