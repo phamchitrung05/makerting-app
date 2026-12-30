@@ -35,6 +35,7 @@ import VisualDnaCard from '../components/VisualDnaCard.vue'
 import VisualStyleFilterToolbar from '../components/VisualStyleFilterToolbar.vue'
 import VisualStyleDeleteDialog from '../components/dialogs/VisualStyleDeleteDialog.vue'
 import VisualStyleDetailDialog from '../components/dialogs/VisualStyleDetailDialog.vue'
+import VisualExplorationPackTab from '../components/tabs/VisualExplorationPackTab.vue'
 import VisualStyleGovernancePanel from '../components/v2/VisualStyleGovernancePanel.vue'
 import VisualStylePlaygroundPanel from '../components/v2/VisualStylePlaygroundPanel.vue'
 import {
@@ -425,6 +426,12 @@ onBeforeUnmount(() => {
         Thư viện Visual Styles
       </VTab>
       <VTab
+        value="exploration"
+        prepend-icon="tabler-layout-grid-add"
+      >
+        Phối nhiều mẫu &amp; chốt gu
+      </VTab>
+      <VTab
         value="playground"
         prepend-icon="tabler-flask-2"
       >
@@ -441,6 +448,13 @@ onBeforeUnmount(() => {
     <VisualStylePlaygroundPanel
       v-if="workspaceTab === 'playground'"
       :design-type-presets="store.options?.design_type_presets || {}"
+    />
+
+    <VisualExplorationPackTab
+      v-else-if="workspaceTab === 'exploration'"
+      :design-type-presets="store.options?.design_type_presets || {}"
+      :image-models="store.options?.image_models || []"
+      :aspect-ratios="store.options?.image_aspect_ratios || []"
     />
 
     <VisualStyleGovernancePanel

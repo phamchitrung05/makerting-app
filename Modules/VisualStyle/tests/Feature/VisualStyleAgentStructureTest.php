@@ -25,8 +25,10 @@ use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
 use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
+use Modules\VisualStyle\Ai\Tools\ProposeVisualExplorationPackTool;
 use Modules\VisualStyle\Ai\Tools\ResolveVisualStyleMixTool;
 use Modules\VisualStyle\Ai\Tools\SearchVisualStyleTool;
+use Modules\VisualStyle\Ai\Tools\SelectVisualTasteVariantTool;
 use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Models\VisualStyle;
@@ -139,6 +141,8 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertFalse($toolRegistry->has('visual_style.generate_image'));
         $this->assertTrue($toolRegistry->has(SearchVisualStyleTool::KEY));
         $this->assertTrue($toolRegistry->has(ResolveVisualStyleMixTool::KEY));
+        $this->assertTrue($toolRegistry->has(ProposeVisualExplorationPackTool::KEY));
+        $this->assertTrue($toolRegistry->has(SelectVisualTasteVariantTool::KEY));
 
         /** @var QueryableEntityRegistryContract $entityRegistry */
         $entityRegistry = app(QueryableEntityRegistryContract::class);
@@ -301,7 +305,7 @@ class VisualStyleAgentStructureTest extends TestCase
 
         // Kiểm chứng mọi tool khả dụng của Art Director dựng được JSON Schema an toàn qua SDK wrapper.
         $schemaFactory = new JsonSchemaTypeFactory();
-        foreach ([SearchVisualStyleTool::KEY, ResolveVisualStyleMixTool::KEY, QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
+        foreach ([SearchVisualStyleTool::KEY, ResolveVisualStyleMixTool::KEY, ProposeVisualExplorationPackTool::KEY, SelectVisualTasteVariantTool::KEY, QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
             $wrapper = new AuthorizedSdkToolWrapper($registry->get($toolKey), $viewerCtx, new ToolTraceCollector());
             $this->assertIsArray($wrapper->schema($schemaFactory));
         }

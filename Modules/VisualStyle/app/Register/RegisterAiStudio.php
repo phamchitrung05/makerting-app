@@ -13,13 +13,16 @@ use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
 use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
+use Modules\VisualStyle\Ai\Tools\ProposeVisualExplorationPackTool;
 use Modules\VisualStyle\Ai\Tools\ResolveVisualStyleMixTool;
 use Modules\VisualStyle\Ai\Tools\SearchVisualStyleTool;
+use Modules\VisualStyle\Ai\Tools\SelectVisualTasteVariantTool;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Đăng ký QueryableEntity, Tools (`visual_style.search`,
- * `visual_style.resolve_mix`), Skills và Agent Presets của VisualStyle
+ * `visual_style.resolve_mix`, `visual_style.propose_exploration_pack`,
+ * `visual_style.select_taste_variant`), Skills và Agent Presets của VisualStyle
  * vào module AiAgentStudio một cách an toàn.
  * =====================================================================
  *
@@ -43,6 +46,8 @@ class RegisterAiStudio implements ModuleRegistrarContract
             $toolRegistry = $app->make(AgentToolRegistryContract::class);
             $toolRegistry->register(new SearchVisualStyleTool());
             $toolRegistry->register(new ResolveVisualStyleMixTool());
+            $toolRegistry->register(new ProposeVisualExplorationPackTool());
+            $toolRegistry->register(new SelectVisualTasteVariantTool());
         }
 
         if ($app->bound(AgentSkillRegistryContract::class)) {

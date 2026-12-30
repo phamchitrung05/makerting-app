@@ -1,0 +1,199 @@
+<?php
+
+namespace Modules\VisualStyle\Ai\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Validator;
+use InvalidArgumentException;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+use Modules\Core\Contracts\AgentExecutionContextContract;
+use Modules\Core\Contracts\HasToolMetadataContract;
+use Modules\Core\Contracts\StudioToolContract;
+use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\VisualStyle\DTOs\VisualExplorationPackRequestDto;
+use Modules\VisualStyle\Http\Requests\PlanVisualExplorationRequest;
+use Modules\VisualStyle\Models\VisualExplorationPack;
+use Modules\VisualStyle\Models\VisualExplorationVariant;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationGenerationService;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationPackService;
+use Modules\VisualStyle\Support\VisualStyleToolPayloadHelper;
+use Stringable;
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Tool `visual_style.propose_exploration_pack` — lập bộ
+ * 3–6 phương án thiết kế khác nhau cho 1 yêu cầu; chỉ tạo ảnh (có phí)
+ * khi `generate_images = true`.
+ * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
+ * - toolType() / impactLevel(): phân loại `specific` + `write`.
+ * - toSdkTool() / executePropose(): lập công thức và (tùy chọn) xếp hàng tạo ảnh.
+ * =====================================================================
+ */
+class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMetadataContract
+{
+    public const KEY = 'visual_style.propose_exploration_pack';
+
+    public function key(): string
+    {
+        return self::KEY;
+    }
+
+    public function module(): string
+    {
+        return 'visualstyle';
+    }
+
+    public function label(): string
+    {
+        return 'Phối nhiều phương án thiết kế';
+    }
+
+    public function description(): string
+    {
+        return 'Lập bộ 3, 4 hoặc 6 phương án thiết kế khác nhau (A, B, C...) cho 1 yêu cầu để khách so sánh và chọn. Mặc định chỉ lập công thức, chưa tốn phí tạo ảnh. Chỉ đặt generate_images=true khi người dùng nói rõ muốn tạo ảnh, vì mỗi phương án tốn phí 1 ảnh.';
+    }
+
+    public function requiredPermission(): ?string
+    {
+        return 'visual.style.create';
+    }
+
+    public function toolType(): string
+    {
+        return HasToolMetadataContract::TYPE_SPECIFIC;
+    }
+
+    public function impactLevel(): string
+    {
+        return HasToolMetadataContract::IMPACT_WRITE;
+    }
+
+    /** CHỨC NĂNG: Dựng Tool `laravel/ai` theo ngữ cảnh chạy. INPUT: $context. OUTPUT: Tool. */
+    public function toSdkTool(AgentExecutionContextContract $context): Tool
+    {
+        $owner = $this;
+
+        return new class($owner, $context) implements Tool
+        {
+            public function __construct(
+                protected ProposeVisualExplorationPackTool $owner,
+                protected AgentExecutionContextContract $context,
+            ) {}
+
+            public function description(): Stringable|string
+            {
+                return $this->owner->description();
+            }
+
+            public function handle(Request $request): Stringable|string
+            {
+                return $this->owner->executePropose($request->all(), $this->context);
+            }
+
+            public function schema(JsonSchema $schema): array
+            {
+                return [
+                    'case_id' => $schema->string()
+                        ->required()
+                        ->description('Mã ca thiết kế / mã hội thoại, dùng xuyên suốt các bước sau.'),
+                    'brief_text' => $schema->string()
+                        ->required()
+                        ->description('Yêu cầu thiết kế của khách bằng tiếng Việt.'),
+                    'design_type' => $schema->string()
+                        ->description('Loại thiết kế: print_label, logo, cup_screen_print, illustration, packaging_menu hoặc product_photo.'),
+                    'strategy' => $schema->string()
+                        ->description('Số phương án: quick_3 (3 mẫu), balanced_4 (4 mẫu, mặc định) hoặc wide_6 (6 mẫu).'),
+                    'customer_id' => $schema->integer()
+                        ->min(1)
+                        ->description('ID khách hàng trong CRM nếu đã biết chắc, để ưu tiên gu khách từng chốt. Không đoán.'),
+                    'brief_json' => $schema->string()
+                        ->description('Chuỗi JSON nội dung cần in: brand_name, product_name, slogan, phone, address, website.'),
+                    'print_profile_json' => $schema->string()
+                        ->description('Chuỗi JSON khổ in (vd: {"width_mm":40,"height_mm":70,"max_colors":1}).'),
+                    'aspect_ratio' => $schema->string()
+                        ->description('Tỷ lệ ảnh (vd 1:1, 9:16). Bỏ trống để tự chọn theo khổ in.'),
+                    'generate_images' => $schema->boolean()
+                        ->description('true = tạo ảnh ngay cho mọi phương án (CÓ PHÍ). Mặc định false.'),
+                ];
+            }
+        };
+    }
+
+    /**
+     * CHỨC NĂNG: Lập bộ phương án và (tùy chọn) xếp hàng tạo ảnh, trả JSON gọn cho Agent.
+     * INPUT : array<string, mixed> $args, AgentExecutionContextContract $context. OUTPUT: string JSON.
+     * SIDE EFFECT: ghi `visual_exploration_packs`/`variants`/`visual_style_mixes`; dispatch job tạo ảnh khi được yêu cầu.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    public function executePropose(array $args, AgentExecutionContextContract $context): string
+    {
+        $input = array_filter([
+            'case_id'       => trim((string) ($args['case_id'] ?? '')),
+            'brief_text'    => trim((string) ($args['brief_text'] ?? '')),
+            'design_type'   => $args['design_type'] ?? null,
+            'strategy'      => $args['strategy'] ?? null,
+            'customer_id'   => $args['customer_id'] ?? null,
+            'aspect_ratio'  => $args['aspect_ratio'] ?? null,
+            'brief'         => VisualStyleToolPayloadHelper::decodeJsonObject($args['brief_json'] ?? null),
+            'print_profile' => VisualStyleToolPayloadHelper::decodeJsonObject($args['print_profile_json'] ?? null),
+        ], static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
+
+        // Dùng chung quy tắc với API để Agent không truyền được mã khách, số mẫu hay tỷ lệ sai.
+        $validator = Validator::make($input, (new PlanVisualExplorationRequest())->rules());
+        if ($validator->fails()) {
+            return $this->json(['ok' => false, 'error' => 'invalid_input', 'message' => $validator->errors()->first()]);
+        }
+
+        try {
+            $pack = app(VisualExplorationPackService::class)
+                ->planPack(VisualExplorationPackRequestDto::fromArray($validator->validated(), $context->userId()));
+        } catch (InvalidArgumentException|AiGatewayException $e) {
+            return $this->json(['ok' => false, 'error' => 'plan_failed', 'message' => $e->getMessage()]);
+        }
+
+        $taskRunId = null;
+        $generationError = null;
+        if (($args['generate_images'] ?? false) === true) {
+            try {
+                $taskRunId = (string) app(VisualExplorationGenerationService::class)
+                    ->requestGeneration($pack, null, $context->userId())->id;
+            } catch (InvalidArgumentException|AiGatewayException $e) {
+                $generationError = $e->getMessage();
+            }
+        }
+
+        return $this->json([
+            'ok'               => true,
+            'pack_id'          => (int) $pack->id,
+            'case_id'          => (string) $pack->case_id,
+            'design_type'      => (string) $pack->design_type,
+            'aspect_ratio'     => (string) $pack->aspect_ratio,
+            'variants'         => $this->describeVariants($pack),
+            'images_queued'    => $taskRunId !== null,
+            'task_run_id'      => $taskRunId,
+            'generation_error' => $generationError,
+            'where_to_view'    => 'Visual Styles → tab "Phối nhiều mẫu & chốt gu" → "Mở lại bộ gần đây".',
+        ]);
+    }
+
+    /** CHỨC NĂNG: Rút gọn danh sách phương án cho Agent. INPUT: $pack. OUTPUT: list<array<string, string>>. */
+    private function describeVariants(VisualExplorationPack $pack): array
+    {
+        return $pack->variants->map(static fn (VisualExplorationVariant $variant): array => [
+            'slot_code' => (string) $variant->slot_code,
+            'label'     => (string) $variant->label,
+            'rationale' => (string) $variant->rationale_text,
+        ])->values()->all();
+    }
+
+    /** CHỨC NĂNG: Mã hóa JSON giữ nguyên tiếng Việt. INPUT: array $data. OUTPUT: string. */
+    private function json(array $data): string
+    {
+        return (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+}

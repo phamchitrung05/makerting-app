@@ -136,6 +136,15 @@ return [
         ],
     ],
 
+    /* Cấu hình Phối nhiều phương án (Task 2.2): mỗi job tạo đúng 1 ảnh, chạy song song tối đa `max_concurrency` job. */
+    'exploration' => [
+        'queue'                => env('VISUAL_STYLE_IMAGE_QUEUE', 'ai-media'),
+        'max_concurrency'      => (int) env('VISUAL_STYLE_IMAGE_CONCURRENCY', 2),
+        'job_timeout'          => 300,
+        'max_reference_images' => 3,
+        'folder'               => 'visual-explorations',
+    ],
+
     /* Cấu hình Kết nối Pinterest API v5 OAuth2 cho Kho Chất liệu cá nhân (PLAN-VISUAL-STYLE-INGREDIENTS). */
     'pinterest' => [
         'app_id'             => env('PINTEREST_APP_ID', ''),
