@@ -36,6 +36,7 @@ class VisualReference extends Model
         'pinterest_board_id',
         'order_id',
         'source_note',
+        'search_description',
         'tags_json',
         'usage_scope',
         'allow_image_gen_ref',
@@ -47,6 +48,7 @@ class VisualReference extends Model
         'duplicate_family_key',
         'python_metrics_json',
         'status',
+        'indexed_at',
         'created_by',
     ];
 
@@ -70,6 +72,7 @@ class VisualReference extends Model
             'crop_rect_json'      => 'array',
             'revision'            => 'integer',
             'python_metrics_json' => 'array',
+            'indexed_at'          => 'datetime',
             'created_by'          => 'integer',
         ];
     }

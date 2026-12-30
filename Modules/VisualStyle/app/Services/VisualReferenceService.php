@@ -3,6 +3,7 @@
 namespace Modules\VisualStyle\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceRole;
@@ -92,9 +93,9 @@ class VisualReferenceService
     }
 
     /**
-     * CHỨC NĂNG: Cập nhật vùng crop của ảnh tham chiếu -> tăng `revision`
-     * và đánh dấu các kết quả phân tích cũ là `is_stale = true` để job cũ về
-     * muộn không ghi đè bản mới.
+     * CHỨC NĂNG: Cập nhật vùng crop của ảnh tham chiếu -> tăng `revision`,
+     * đánh dấu các kết quả phân tích cũ là `is_stale = true` và xóa `indexed_at`
+     * để job cũ về muộn không ghi đè bản mới.
      *
      * @param  array{x: float, y: float, width: float, height: float}|null  $cropRect
      */
@@ -109,11 +110,16 @@ class VisualReferenceService
                 ->where('visual_reference_id', $reference->id)
                 ->update(['is_stale' => true]);
 
-            $reference->update([
+            $payload = [
                 'crop_rect_json' => $normalized,
                 'revision'       => $nextRevision,
                 'status'         => VisualReference::STATUS_PENDING,
-            ]);
+            ];
+            if (Schema::hasColumn('visual_references', 'indexed_at')) {
+                $payload['indexed_at'] = null;
+            }
+
+            $reference->update($payload);
 
             return $reference->fresh();
         });

@@ -2,181 +2,344 @@
 
 namespace Modules\VisualStyle\Services\Matching;
 
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
 use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Models\VisualReferenceAnalysis;
+use Modules\VisualStyle\Models\VisualStyleEmbedding;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Gợi ý các chất liệu thành phần đã giải mã 8 DNA trong
- * Kho Chất liệu (`matched_ingredients`) khi Agent Thiết kế gọi `visual_style.search`.
+ * CHỨC NĂNG FILE: Dịch vụ tìm kiếm chất liệu thành phần đa kênh theo ngữ nghĩa
+ * (`vector` + `keyword` + `color`) và xếp hạng RRF trong từng ngăn cho
+ * Kho Chất liệu (`VisualIngredientMatcherService`).
  * =====================================================================
  *
- * Giúp `visual_style.art_director` tự động mượn thêm Kiểu chữ (`typography`),
- * Khung bố cục (`composition`), Chất liệu nền (`environment`) hoặc Họa tiết
- * hoa lá (`decoration`) từ Kho Pinterest / Kho nội bộ đưa vào `dna_sources`
- * của `visual_style.resolve_mix`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nạp dịch vụ embedding, parser brief và bộ chấm điểm chất liệu.
+ * - matchCandidatesBySection(): tìm danh sách ứng viên chất liệu theo 4 nhóm DNA.
+ * - matchForBrief(): lớp mỏng tương thích ngược, trả tối đa 1 ứng viên đầu mỗi nhóm.
+ * - extractTopPerSection(): rút ứng viên điểm cao nhất mỗi nhóm từ kết quả đã tính.
+ * - collectVectorCandidatesByCategory(): lấy điểm vector theo từng ngăn (fail-safe).
+ * - loadCandidatePool() / baseEligibleReferenceQuery() / loadLatestAnalysesByRefIds() /
+ *   resolveReferenceSelectColumns() / emptySectionsTemplate(): nạp ứng viên tối ưu (0 N+1).
+ * =====================================================================
  */
 class VisualIngredientMatcherService
 {
     /** @var array<string, string> Ánh xạ ngăn chất liệu thành phần -> nhóm DNA trong `dna_sources`. */
     private const CATEGORY_TO_DNA_SECTION = [
-        'typography'         => 'typography',
-        'layout_frame'       => 'composition',
-        'background_texture' => 'environment',
-        'decoration_motif'   => 'decoration',
+        VisualIngredientCategory::Typography->value        => 'typography',
+        VisualIngredientCategory::LayoutFrame->value       => 'composition',
+        VisualIngredientCategory::BackgroundTexture->value => 'environment',
+        VisualIngredientCategory::DecorationMotif->value   => 'decoration',
     ];
 
     /**
+     * CHỨC NĂNG: Khởi tạo dịch vụ tìm kiếm chất liệu thành phần đa kênh.
+     * INPUT : VisualStyleEmbeddingService $embeddingService, VisualBriefSignalParser $parser, VisualIngredientScorer $scorer.
+     * OUTPUT: void. SIDE EFFECT: không.
+     */
+    public function __construct(
+        private readonly VisualStyleEmbeddingService $embeddingService,
+        private readonly VisualBriefSignalParser $parser,
+        private readonly VisualIngredientScorer $scorer,
+    ) {}
+
+    /**
+     * CHỨC NĂNG: Tìm kiếm và xếp hạng nhiều ứng viên chất liệu cho đủ 4 nhóm DNA.
+     * INPUT : ?string $queryText, array $parsedBrief, int $perCategoryLimit, array $tasteBoostByRefId.
+     * OUTPUT: array<string, list<array<string, mixed>>> đủ 4 khóa `typography`, `composition`, `environment`, `decoration`.
+     * SIDE EFFECT: chỉ đọc DB và tùy chọn gọi 1 lượt API Embedding (fail-safe khi tắt/lỗi).
+     *
+     * @param  array<string, mixed>  $parsedBrief
+     * @param  array<int|string, mixed>  $tasteBoostByRefId
+     * @return array{typography: list<array<string, mixed>>, composition: list<array<string, mixed>>, environment: list<array<string, mixed>>, decoration: list<array<string, mixed>>}
+     */
+    public function matchCandidatesBySection(
+        ?string $queryText,
+        array $parsedBrief = [],
+        int $perCategoryLimit = 2,
+        array $tasteBoostByRefId = [],
+    ): array {
+        $sections = $this->emptySectionsTemplate();
+        if (
+            $perCategoryLimit <= 0
+            || ! Schema::hasTable('visual_references')
+            || ! Schema::hasTable('visual_reference_analyses')
+            || ! Schema::hasColumn('visual_references', 'ingredient_category')
+        ) {
+            return $sections;
+        }
+
+        $cleanQuery = trim((string) ($queryText ?? ($parsedBrief['raw_text'] ?? '')));
+        $effectiveBrief = ($parsedBrief === [] && $cleanQuery !== '')
+            ? $this->parser->parse($cleanQuery)
+            : $parsedBrief;
+
+        $queryTokens = $this->scorer->extractQueryTokens($cleanQuery, $effectiveBrief);
+        if ($cleanQuery === '' && $queryTokens === []) {
+            return $sections;
+        }
+
+        [$vectorActive, $vectorScoresByCategory] = $this->collectVectorCandidatesByCategory($cleanQuery);
+        if (! $vectorActive && $queryTokens === []) {
+            return $sections;
+        }
+
+        [$refsByCategory, $analysesByRefId] = $this->loadCandidatePool($vectorScoresByCategory, $queryTokens !== []);
+        if ($refsByCategory === [] || $analysesByRefId === []) {
+            return $sections;
+        }
+
+        $targetPaletteLab = $this->scorer->resolveTargetPaletteLab($effectiveBrief);
+
+        foreach (self::CATEGORY_TO_DNA_SECTION as $category => $dnaSection) {
+            $categoryRefs = $refsByCategory[$category] ?? [];
+            if ($categoryRefs === []) {
+                continue;
+            }
+
+            $sections[$dnaSection] = $this->scorer->rankSectionCandidates(
+                category: $category,
+                dnaSection: $dnaSection,
+                references: $categoryRefs,
+                analysesByRefId: $analysesByRefId,
+                vectorScores: $vectorScoresByCategory[$category] ?? [],
+                queryTokens: $queryTokens,
+                targetPaletteLab: $targetPaletteLab,
+                vectorActive: $vectorActive,
+                tasteBoostByRefId: $tasteBoostByRefId,
+                limit: $perCategoryLimit,
+                accentedQuery: preg_match('/[^\x00-\x7F]/', $cleanQuery) === 1,
+            );
+        }
+
+        return $sections;
+    }
+
+    /**
+     * CHỨC NĂNG: Lớp mỏng tương thích ngược — lấy ứng viên đầu của mỗi nhóm DNA, xếp theo `score`.
+     * INPUT : ?string $queryText, array $parsedBrief, int $limit.
+     * OUTPUT: list<array<string, mixed>>. SIDE EFFECT: chỉ đọc DB và tùy chọn gọi 1 lượt API Embedding.
+     *
      * @param  array<string, mixed>  $parsedBrief
      * @return list<array<string, mixed>>
      */
     public function matchForBrief(?string $queryText, array $parsedBrief = [], int $limit = 4): array
     {
-        $cleanQuery = trim((string) ($queryText ?? ''));
-        if ($cleanQuery === '' || ! Schema::hasTable('visual_references') || ! Schema::hasColumn('visual_references', 'ingredient_category')) {
-            return [];
-        }
+        $candidatesBySection = $this->matchCandidatesBySection($queryText, $parsedBrief, perCategoryLimit: 1);
 
-        $tokens = $this->extractQueryTokens($cleanQuery, $parsedBrief);
-        if ($tokens === []) {
-            return [];
-        }
-
-        $candidates = VisualReference::query()
-            ->where('status', '!=', VisualReference::STATUS_REVOKED)
-            ->where('usage_scope', VisualReferenceUsageScope::LibraryShared->value)
-            ->whereIn('ingredient_category', array_keys(self::CATEGORY_TO_DNA_SECTION))
-            ->whereHas('latestAnalysis')
-            ->with('latestAnalysis')
-            ->latest('id')
-            ->limit(120)
-            ->get();
-
-        if ($candidates->isEmpty()) {
-            return [];
-        }
-
-        $scored = [];
-        foreach ($candidates as $ref) {
-            $analysis = $ref->latestAnalysis;
-            if ($analysis === null || $analysis->is_stale || ! is_array($analysis->raw_dna_json)) {
-                continue;
-            }
-
-            $haystack = $this->buildSearchableHaystack($ref, $analysis->raw_dna_json);
-            $hits = 0;
-            $matchedTokens = [];
-            foreach ($tokens as $tok) {
-                if (str_contains($haystack, $tok)) {
-                    $hits++;
-                    $matchedTokens[] = $tok;
-                }
-            }
-
-            if ($hits === 0) {
-                continue;
-            }
-
-            $score = round(min(1.0, $hits / max(2, min(5, count($tokens)))), 3);
-            if ($score < 0.25) {
-                continue;
-            }
-
-            $cat = (string) $ref->ingredient_category;
-            $section = self::CATEGORY_TO_DNA_SECTION[$cat] ?? 'decoration';
-
-            $scored[] = [
-                'reference_id'            => (int) $ref->id,
-                'dna_source_token'        => "ref:{$ref->id}",
-                'ingredient_category'     => $cat,
-                'category_label'          => VisualIngredientCategory::tryFrom($cat)?->label() ?? $cat,
-                'recommended_dna_section' => $section,
-                'title'                   => $ref->title ?: ("Chất liệu #{$ref->id}"),
-                'score'                   => $score,
-                'matched_keywords'        => array_slice(array_values(array_unique($matchedTokens)), 0, 5),
-                'section_preview'         => is_array($analysis->raw_dna_json[$section] ?? null)
-                    ? $analysis->raw_dna_json[$section]
-                    : [],
-            ];
-        }
-
-        usort($scored, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
-
-        // Mỗi nhóm DNA lấy tối đa 1 chất liệu điểm cao nhất để Agent dễ ghép `dna_sources`
-        $bestPerSection = [];
-        foreach ($scored as $item) {
-            $sec = $item['recommended_dna_section'];
-            if (! isset($bestPerSection[$sec])) {
-                $bestPerSection[$sec] = $item;
-            }
-            if (count($bestPerSection) >= max(1, $limit)) {
-                break;
-            }
-        }
-
-        return array_values($bestPerSection);
+        return $this->extractTopPerSection($candidatesBySection, $limit);
     }
 
     /**
-     * @param  array<string, mixed>  $parsedBrief
-     * @return list<string>
+     * CHỨC NĂNG: Rút ứng viên đầu bảng của mỗi nhóm từ kết quả đã tính và xếp theo `score` (0 gọi API/DB).
+     * INPUT : array $candidatesBySection, int $limit. OUTPUT: list<array<string, mixed>>. SIDE EFFECT: không.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $candidatesBySection
+     * @return list<array<string, mixed>>
      */
-    private function extractQueryTokens(string $queryText, array $parsedBrief): array
+    public function extractTopPerSection(array $candidatesBySection, int $limit = 4): array
     {
-        $stopWords = [
-            'như', 'của', 'cho', 'với', 'làm', 'mẫu', 'ảnh', 'tem', 'nhãn', 'đổi', 'sang',
-            'thêm', 'kiểu', 'theo', 'khổ', 'này', 'cần', 'giúp', 'mình', 'em', 'anh', 'chị',
-        ];
-
-        $low = mb_strtolower($queryText, 'UTF-8');
-        $words = preg_split('/[^\p{L}\p{N}_]+/u', $low) ?: [];
-        $tokens = [];
-
-        foreach ($words as $w) {
-            $w = trim($w);
-            if (mb_strlen($w, 'UTF-8') >= 3 && ! in_array($w, $stopWords, true) && ! is_numeric($w)) {
-                $tokens[] = $w;
+        $topItems = [];
+        foreach (self::CATEGORY_TO_DNA_SECTION as $dnaSection) {
+            $first = $candidatesBySection[$dnaSection][0] ?? null;
+            if (is_array($first)) {
+                $topItems[] = $first;
             }
         }
 
-        $signals = is_array($parsedBrief['dna_signals'] ?? null) ? $parsedBrief['dna_signals'] : [];
-        foreach ($signals as $group) {
-            if (! is_array($group)) {
-                continue;
+        usort(
+            $topItems,
+            static fn (array $a, array $b): int => (($b['score'] ?? 0.0) <=> ($a['score'] ?? 0.0))
+                ?: (((int) ($b['reference_id'] ?? 0)) <=> ((int) ($a['reference_id'] ?? 0))),
+        );
+
+        return array_slice($topItems, 0, max(1, $limit));
+    }
+
+    /**
+     * CHỨC NĂNG: Nhúng câu truy vấn đúng 1 lần và tìm Top-K vector tương đồng riêng cho từng ngăn (fail-safe).
+     *
+     * @return array{0: bool, 1: array<string, array<int, float>>}
+     */
+    private function collectVectorCandidatesByCategory(string $cleanQuery): array
+    {
+        if ($cleanQuery === '') {
+            return [false, []];
+        }
+
+        $topK = max(1, (int) config('visualstyle.matching.ingredients.top_k', 60));
+        $minVectorScore = (float) config('visualstyle.matching.ingredients.min_vector_score', 0.55);
+
+        try {
+            if (! $this->embeddingService->isEnabled()) {
+                return [false, []];
             }
-            foreach ($group as $val) {
-                if (is_string($val) && trim($val) !== '') {
-                    $tokens[] = mb_strtolower(trim($val), 'UTF-8');
-                } elseif (is_array($val)) {
-                    foreach ($val as $sub) {
-                        if (is_string($sub) && trim($sub) !== '') {
-                            $tokens[] = mb_strtolower(trim($sub), 'UTF-8');
-                        }
+
+            $embedded = $this->embeddingService->embedQueryText($cleanQuery);
+            if (! is_array($embedded) || empty($embedded['vector']) || ! is_array($embedded['vector'])) {
+                return [false, []];
+            }
+
+            $byCategory = [];
+            foreach (array_keys(self::CATEGORY_TO_DNA_SECTION) as $category) {
+                $hits = $this->embeddingService->searchTopK(
+                    queryVector: $embedded['vector'],
+                    entityTypes: [VisualStyleEmbedding::TYPE_REFERENCE_DNA],
+                    designType: null,
+                    topK: $topK,
+                    minScore: $minVectorScore,
+                    profileKey: isset($embedded['profile_key']) ? (string) $embedded['profile_key'] : null,
+                    ingredientCategories: [$category],
+                );
+
+                foreach ($hits as $hit) {
+                    $refId = (int) ($hit['visual_reference_id'] ?? $hit['entity_id'] ?? 0);
+                    $score = max(0.0, min(1.0, (float) ($hit['score'] ?? 0.0)));
+                    if ($refId > 0 && $score >= $minVectorScore) {
+                        $byCategory[$category][$refId] = max($byCategory[$category][$refId] ?? 0.0, $score);
                     }
+                }
+            }
+
+            return [true, $byCategory];
+        } catch (Throwable $e) {
+            Log::warning('visual_style.ingredient_vector_search_failed', ['error_type' => $e::class]);
+
+            return [false, []];
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Nạp hợp ứng viên của vector và quét từ khóa từng ngăn, chỉ chọn cột cần dùng (không N+1).
+     *
+     * @param  array<string, array<int, float>>  $vectorScoresByCategory
+     * @return array{0: array<string, array<int, VisualReference>>, 1: array<int, VisualReferenceAnalysis>}
+     */
+    private function loadCandidatePool(array $vectorScoresByCategory, bool $runKeywordScan): array
+    {
+        $scanLimit = max(1, (int) config('visualstyle.matching.ingredients.keyword_scan_limit', 200));
+        $refColumns = $this->resolveReferenceSelectColumns();
+        $refsByCategory = [];
+        $allRefIds = [];
+
+        if ($runKeywordScan) {
+            foreach (array_keys(self::CATEGORY_TO_DNA_SECTION) as $category) {
+                $rows = $this->baseEligibleReferenceQuery($refColumns)
+                    ->where('ingredient_category', $category)
+                    ->orderByDesc('id')
+                    ->limit($scanLimit)
+                    ->get();
+
+                foreach ($rows as $ref) {
+                    $rid = (int) $ref->id;
+                    $refsByCategory[$category][$rid] = $ref;
+                    $allRefIds[$rid] = $rid;
                 }
             }
         }
 
-        return array_values(array_unique($tokens));
+        $missingVectorIds = [];
+        foreach ($vectorScoresByCategory as $category => $scoresByRefId) {
+            foreach (array_keys($scoresByRefId) as $rid) {
+                if (! isset($refsByCategory[$category][$rid])) {
+                    $missingVectorIds[$rid] = (int) $rid;
+                }
+            }
+        }
+
+        if ($missingVectorIds !== []) {
+            $extraRefs = $this->baseEligibleReferenceQuery($refColumns)
+                ->whereIn('ingredient_category', array_keys(self::CATEGORY_TO_DNA_SECTION))
+                ->whereIn('id', array_values($missingVectorIds))
+                ->get();
+
+            foreach ($extraRefs as $ref) {
+                $cat = (string) $ref->ingredient_category;
+                $rid = (int) $ref->id;
+                if (isset(self::CATEGORY_TO_DNA_SECTION[$cat])) {
+                    $refsByCategory[$cat][$rid] = $ref;
+                    $allRefIds[$rid] = $rid;
+                }
+            }
+        }
+
+        if ($allRefIds === []) {
+            return [[], []];
+        }
+
+        return [$refsByCategory, $this->loadLatestAnalysesByRefIds(array_values($allRefIds))];
     }
 
-    /** @param array<string, mixed> $rawDna */
-    private function buildSearchableHaystack(VisualReference $ref, array $rawDna): string
+    /**
+     * CHỨC NĂNG: Dựng query gốc cho các `VisualReference` đủ điều kiện (`library_shared`, chưa `revoked`, có DNA).
+     *
+     * @param  list<string>  $columns
+     * @return Builder<VisualReference>
+     */
+    private function baseEligibleReferenceQuery(array $columns): Builder
     {
-        $parts = [
-            (string) ($ref->title ?? ''),
-            is_array($ref->tags_json) ? implode(' ', array_map('strval', $ref->tags_json)) : '',
-            (string) ($rawDna['style_summary'] ?? ''),
-            json_encode([
-                $rawDna['typography'] ?? [],
-                $rawDna['composition'] ?? [],
-                $rawDna['environment'] ?? [],
-                $rawDna['decoration'] ?? [],
-            ], JSON_UNESCAPED_UNICODE) ?: '',
-        ];
+        return VisualReference::query()
+            ->select($columns)
+            ->where('status', '!=', VisualReference::STATUS_REVOKED)
+            ->where('usage_scope', VisualReferenceUsageScope::LibraryShared->value)
+            ->whereExists(static function ($sub): void {
+                $sub->selectRaw('1')
+                    ->from('visual_reference_analyses')
+                    ->whereColumn('visual_reference_analyses.visual_reference_id', 'visual_references.id')
+                    ->where('visual_reference_analyses.is_stale', false)
+                    ->whereNotNull('visual_reference_analyses.raw_dna_json');
+            });
+    }
 
-        return mb_strtolower(implode(' ', $parts), 'UTF-8');
+    /**
+     * CHỨC NĂNG: Nạp theo lô bản phân tích mới nhất không stale cho tập `reference_id` trong 1 truy vấn.
+     *
+     * @param  list<int>  $refIds
+     * @return array<int, VisualReferenceAnalysis>
+     */
+    private function loadLatestAnalysesByRefIds(array $refIds): array
+    {
+        $rows = VisualReferenceAnalysis::query()
+            ->select(['id', 'visual_reference_id', 'raw_dna_json', 'content_exclusions_json', 'is_stale'])
+            ->whereIn('visual_reference_id', $refIds)
+            ->where('is_stale', false)
+            ->orderByDesc('id')
+            ->get();
+
+        $latestByRefId = [];
+        foreach ($rows as $analysis) {
+            $rid = (int) $analysis->visual_reference_id;
+            $latestByRefId[$rid] ??= $analysis;
+        }
+
+        return $latestByRefId;
+    }
+
+    /** @return list<string> Danh sách cột cần nạp trên bảng `visual_references`. */
+    private function resolveReferenceSelectColumns(): array
+    {
+        $columns = [
+            'id', 'title', 'ingredient_category', 'tags_json',
+            'usage_scope', 'duplicate_family_key', 'python_metrics_json', 'status',
+        ];
+        if (Schema::hasColumn('visual_references', 'search_description')) {
+            $columns[] = 'search_description';
+        }
+
+        return $columns;
+    }
+
+    /** @return array{typography: list<array<string, mixed>>, composition: list<array<string, mixed>>, environment: list<array<string, mixed>>, decoration: list<array<string, mixed>>} Khung kết quả mặc định đủ 4 nhóm DNA rỗng. */
+    private function emptySectionsTemplate(): array
+    {
+        return ['typography' => [], 'composition' => [], 'environment' => [], 'decoration' => []];
     }
 }

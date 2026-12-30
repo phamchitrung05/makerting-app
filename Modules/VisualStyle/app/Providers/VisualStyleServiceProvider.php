@@ -7,6 +7,7 @@ use Modules\Core\Contracts\PythonEngineClientContract;
 use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\VisualStyle\Console\Commands\BackfillVisualStyleV2Command;
 use Modules\VisualStyle\Console\Commands\RunVisualStyleBenchmarkCommand;
+use Modules\VisualStyle\Console\Commands\SyncVisualIngredientVectorsCommand;
 use Modules\VisualStyle\Drivers\Pinterest\PinterestV5ApiClient;
 use Modules\VisualStyle\Drivers\Pinterest\PinterestV5OAuthClient;
 use Modules\VisualStyle\Register\RegisterAiStudio;
@@ -17,6 +18,8 @@ use Modules\VisualStyle\Services\Benchmark\VisualStyleBenchmarkService;
 use Modules\VisualStyle\Services\Benchmark\VisualStyleConstraintAuditor;
 use Modules\VisualStyle\Services\Benchmark\VisualStylePilotDatasetService;
 use Modules\VisualStyle\Services\Dna\VisualStyleLabResultMapper;
+use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
+use Modules\VisualStyle\Services\Embedding\VisualIngredientVectorSyncService;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingTextBuilder;
 use Modules\VisualStyle\Services\Feedback\VisualMatchFeedbackService;
@@ -25,7 +28,9 @@ use Modules\VisualStyle\Services\Governance\VisualStyleVariantProposalService;
 use Modules\VisualStyle\Services\Ingredients\ApprovedDesignIngestionService;
 use Modules\VisualStyle\Services\Ingredients\DesignIngredientQueryBuilder;
 use Modules\VisualStyle\Services\Ingredients\PinterestBoardSyncService;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientAutoDescribeService;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientDiscoveryService;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientMetadataService;
 use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
 use Modules\VisualStyle\Services\Matching\VisualIngredientMatcherService;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchScorer;
@@ -87,6 +92,7 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
     protected array $commands = [
         BackfillVisualStyleV2Command::class,
         RunVisualStyleBenchmarkCommand::class,
+        SyncVisualIngredientVectorsCommand::class,
     ];
 
     /**
@@ -122,6 +128,7 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
             VisualStylePythonClient::class,
             fn ($app) => new VisualStylePythonClient($app->make(PythonEngineClientContract::class)),
         );
+        $this->app->singleton(VisualContentScrubber::class);
         $this->app->singleton(VisualStyleEmbeddingTextBuilder::class);
         $this->app->singleton(
             VisualStyleEmbeddingService::class,
@@ -194,7 +201,10 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         $this->app->singleton(VisualStyleAutoSelectPolicyService::class);
         $this->app->singleton(VisualStyleVariantProposalService::class);
         $this->app->singleton(DesignIngredientQueryBuilder::class);
+        $this->app->singleton(VisualIngredientAutoDescribeService::class);
+        $this->app->singleton(VisualIngredientVectorSyncService::class);
         $this->app->singleton(VisualIngredientDiscoveryService::class);
+        $this->app->singleton(VisualIngredientMetadataService::class);
         $this->app->singleton(ApprovedDesignIngestionService::class);
         $this->app->singleton(PinterestV5OAuthClient::class);
         $this->app->singleton(PinterestV5ApiClient::class);

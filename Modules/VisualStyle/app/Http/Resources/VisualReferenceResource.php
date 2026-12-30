@@ -10,11 +10,25 @@ use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Models\VisualReference;
 
 /**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Resource chuẩn hóa dữ liệu trả về cho 1 chất liệu/ảnh
+ * tham chiếu (`VisualReference`), gồm mô tả tìm kiếm và trạng thái vector.
+ * =====================================================================
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - toArray(): xuất JSON chi tiết của `VisualReference`.
+ * =====================================================================
+ *
  * @mixin VisualReference
  */
 class VisualReferenceResource extends JsonResource
 {
-    /** @return array<string, mixed> */
+    /**
+     * CHỨC NĂNG: Chuyển model `VisualReference` sang mảng JSON API.
+     * INPUT : Request $request. OUTPUT: array<string, mixed>. SIDE EFFECT: không.
+     *
+     * @return array<string, mixed>
+     */
     public function toArray(Request $request): array
     {
         $category = VisualIngredientCategory::tryFrom((string) ($this->ingredient_category ?: 'full_design'))
@@ -47,6 +61,7 @@ class VisualReferenceResource extends JsonResource
             'pinterest_board_id'   => $this->pinterest_board_id,
             'order_id'             => $this->order_id,
             'source_note'          => $this->source_note,
+            'search_description'   => $this->search_description,
             'tags_json'            => is_array($this->tags_json) ? array_values($this->tags_json) : [],
             'usage_scope'          => (string) $this->usage_scope,
             'allow_image_gen_ref'  => (bool) $this->allow_image_gen_ref,
@@ -58,6 +73,8 @@ class VisualReferenceResource extends JsonResource
             'duplicate_family_key' => $this->duplicate_family_key,
             'python_metrics_json'  => $this->python_metrics_json,
             'status'               => (string) $this->status,
+            'indexed_at'           => $this->indexed_at?->toIso8601String(),
+            'has_vector'           => $this->indexed_at !== null,
             'latest_analysis'      => $this->whenLoaded('latestAnalysis', function () {
                 if ($this->latestAnalysis === null) {
                     return null;

@@ -4,17 +4,18 @@
   (`/admin/visual-style/ingredients` -> `VisualIngredientWorkspace`).
   =====================================================================
   Điều phối 3 khu vực chuyển mượt qua `useVisualIngredientStore`:
-  1. Kho Chất liệu đã lưu (5 ngăn + dán nhanh Ctrl+V + Crop kéo chuột)
+  1. Kho Chất liệu đã lưu (5 ngăn + dán nhanh Ctrl+V + Crop + sửa nhanh thông tin)
   2. Pinterest của tôi (Boards cá nhân & Secret Boards + Google Lens)
   3. Tìm & Khám phá mới (Serper Image Search + Google Lens)
   =====================================================================
 -->
 <script setup>
-import { onMounted, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/taskCenter'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import VisualApprovedOrderIngestDialog from '../components/dialogs/VisualApprovedOrderIngestDialog.vue'
+import VisualIngredientMetaDialog from '../components/dialogs/VisualIngredientMetaDialog.vue'
 import VisualReferenceCropDialog from '../components/dialogs/VisualReferenceCropDialog.vue'
 import VisualIngredientDiscoverSection from '../components/ingredients/VisualIngredientDiscoverSection.vue'
 import VisualIngredientLibrarySection from '../components/ingredients/VisualIngredientLibrarySection.vue'
@@ -34,11 +35,15 @@ const approvedDialogOpen = shallowRef(false)
 const cropDialogOpen = shallowRef(false)
 const croppingRef = ref(null)
 const cropForm = ref({ x: 0, y: 0, width: 1, height: 1 })
+const metaDialogOpen = shallowRef(false)
+const editingRef = ref(null)
+const savingMeta = shallowRef(false)
 const busyId = shallowRef(null)
 const importingPinUrl = shallowRef('')
+let vectorRefreshTimer = null
 
 useVisualIngredientPaste({
-  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value,
+  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value && !metaDialogOpen.value,
   onFilesPasted: async files => {
     try {
       const created = await store.uploadFilesToCategory(files)
@@ -172,6 +177,67 @@ async function handleRevokeOne(item) {
   }
   catch (e) {
     snackbar.error(firstErrorMessage(e))
+  }
+}
+
+/**
+ * Hủy hẹn giờ nạp lại danh sách chờ cập nhật vector nếu đang tồn tại.
+ */
+function clearVectorRefreshTimer() {
+  if (vectorRefreshTimer !== null) {
+    clearTimeout(vectorRefreshTimer)
+    vectorRefreshTimer = null
+  }
+}
+
+/**
+ * Lên lịch nạp lại danh sách một lần sau 6 giây để cập nhật trạng thái vector nền.
+ */
+function scheduleVectorRefresh() {
+  clearVectorRefreshTimer()
+  vectorRefreshTimer = setTimeout(async () => {
+    vectorRefreshTimer = null
+    if (store.activeArea !== 'library')
+      return
+
+    try {
+      await store.fetchLibrary(store.pagination.current_page)
+    }
+    catch {
+      // Bắt lỗi im lặng cho lần nạp nền tự động cập nhật vector.
+    }
+  }, 6000)
+}
+
+/**
+ * Mở dialog sửa nhanh thông tin mô tả, ngăn và thẻ cho một chất liệu.
+ */
+function openMetaDialog(item) {
+  editingRef.value = item
+  metaDialogOpen.value = true
+}
+
+/**
+ * Lưu thông tin metadata chất liệu qua store và hẹn nạp lại nếu đang chờ tạo vector nền.
+ */
+async function handleSaveMeta(payload) {
+  if (!editingRef.value?.id)
+    return
+
+  savingMeta.value = true
+  try {
+    const updated = await store.updateIngredient(editingRef.value.id, payload)
+    metaDialogOpen.value = false
+    snackbar.success('Đã lưu thông tin chất liệu.')
+
+    if (updated?.latest_analysis && !updated.has_vector)
+      scheduleVectorRefresh()
+  }
+  catch (e) {
+    snackbar.error(firstErrorMessage(e))
+  }
+  finally {
+    savingMeta.value = false
   }
 }
 
@@ -385,6 +451,10 @@ onMounted(async () => {
   if (store.activeArea === 'pinterest')
     await store.loadPinterestWorkspace(false)
 })
+
+onBeforeUnmount(() => {
+  clearVectorRefreshTimer()
+})
 </script>
 
 <template>
@@ -469,6 +539,7 @@ onMounted(async () => {
       @analyze-one="handleAnalyzeOne"
       @find-similar="handleFindSimilarFromRef"
       @create-draft-style="handleCreateDraftStyle"
+      @edit-meta="openMetaDialog"
       @revoke-one="handleRevokeOne"
     />
 
@@ -529,6 +600,13 @@ onMounted(async () => {
       :form="cropForm"
       :loading="Boolean(croppingRef?.id && busyId === croppingRef.id)"
       @save="handleSaveCrop"
+    />
+
+    <VisualIngredientMetaDialog
+      v-model="metaDialogOpen"
+      :ingredient="editingRef"
+      :loading="savingMeta"
+      @save="handleSaveMeta"
     />
   </div>
 </template>

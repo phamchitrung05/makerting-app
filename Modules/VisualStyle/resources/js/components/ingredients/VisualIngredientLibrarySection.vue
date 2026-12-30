@@ -5,9 +5,10 @@
   =====================================================================
   - Lọc theo 5 ngăn, nguồn ảnh, trạng thái giải mã DNA & từ khóa.
   - Hỗ trợ kéo thả file / chọn ảnh tải lên / Dán nhanh `Ctrl + V` (0đ LLM).
-  - Mỗi thẻ hiển thị ảnh thoáng rộng (Masonry/Grid), bảng màu CIE Lab,
-    nút Crop kéo chuột, `✨ Tìm ảnh tương tự` (Google Lens), `Giải mã DNA`,
-    và `Tạo Style nháp` (cho mẫu khách chốt đã giải mã).
+  - Mỗi thẻ hiển thị ảnh thoáng rộng (Masonry/Grid), nhãn trạng thái DNA &
+    Vector tìm theo nghĩa, mô tả tìm kiếm rút gọn, bảng màu CIE Lab,
+    nút sửa nhanh thông tin, Crop kéo chuột, `✨ Tìm ảnh tương tự`
+    (Google Lens), `Giải mã DNA`, `Tạo Style nháp` (mẫu khách đã giải mã).
   =====================================================================
 -->
 <script setup>
@@ -37,6 +38,7 @@ const emit = defineEmits([
   'analyzeOne',
   'findSimilar',
   'createDraftStyle',
+  'editMeta',
   'revokeOne',
 ])
 
@@ -181,7 +183,7 @@ function onDropFiles(event) {
           >
             <AppTextField
               v-model="filters.search"
-              placeholder="Tìm theo tên chất liệu, ghi chú, link nguồn..."
+              placeholder="Tìm theo tên, mô tả, ghi chú, link nguồn..."
               prepend-inner-icon="tabler-search"
               clearable
               @keyup.enter="emit('applyFilters')"
@@ -299,7 +301,7 @@ function onDropFiles(event) {
               class="bg-surface rounded-circle"
               @update:model-value="emit('toggleSelect', item.id)"
             />
-            <div class="d-flex gap-1">
+            <div class="d-flex flex-wrap justify-end gap-1">
               <VChip
                 size="x-small"
                 :color="categoryColor(item.ingredient_category)"
@@ -313,6 +315,24 @@ function onDropFiles(event) {
                 variant="flat"
               >
                 {{ item.latest_analysis ? '8 DNA' : '0đ Lab' }}
+              </VChip>
+              <VChip
+                v-if="item.has_vector"
+                size="x-small"
+                color="success"
+                variant="flat"
+                title="Đã tìm được theo nghĩa"
+              >
+                Vector ✓
+              </VChip>
+              <VChip
+                v-else-if="item.latest_analysis"
+                size="x-small"
+                color="warning"
+                variant="flat"
+                title="Chưa có dữ liệu tìm theo nghĩa"
+              >
+                Chờ vector
               </VChip>
             </div>
           </div>
@@ -335,6 +355,14 @@ function onDropFiles(event) {
               Nguồn ↗
             </a>
           </div>
+
+          <p
+            v-if="item.search_description"
+            class="description-clamp text-body-2 text-medium-emphasis mb-2"
+            :title="item.search_description"
+          >
+            {{ item.search_description }}
+          </p>
 
           <!-- Dải màu CIE Lab từ Python -->
           <div
@@ -394,6 +422,15 @@ function onDropFiles(event) {
             >
               Tạo Style nháp
             </VBtn>
+            <VBtn
+              type="button"
+              size="x-small"
+              variant="text"
+              color="secondary"
+              icon="tabler-pencil"
+              aria-label="Sửa thông tin chất liệu"
+              @click="emit('editMeta', item)"
+            />
             <VBtn
               type="button"
               size="x-small"
@@ -463,5 +500,13 @@ function onDropFiles(event) {
 .palette-dot {
   display: inline-block;
   block-size: 12px;
+}
+
+.description-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 </style>

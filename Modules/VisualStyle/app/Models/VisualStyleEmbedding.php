@@ -5,6 +5,7 @@ namespace Modules\VisualStyle\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
 
 /**
  * =====================================================================
@@ -16,7 +17,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * CÁC HÀM/METHOD TRONG FILE:
  * - casts(): ép kiểu số nguyên và `metadata_json`.
  * - style() / reference(): quan hệ `BelongsTo` về Style và Ảnh tham chiếu.
- * - scopeForEntityTypes() / scopeForDesignType() / scopeForProfile(): bộ lọc truy vấn.
+ * - scopeForEntityTypes() / scopeForDesignType() / scopeForProfile()
+ *   / scopeForIngredientCategories() / scopeRequireStyle(): bộ lọc truy vấn.
  * - packVector() / unpackVector(): nén/giải nén mảng số thực sang float32 little-endian.
  * =====================================================================
  */
@@ -111,6 +113,44 @@ class VisualStyleEmbedding extends Model
         }
 
         return $query->where('profile_key', trim($profileKey));
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc vector của ảnh tham chiếu thuộc danh sách ngăn chất liệu (`library_shared`, chưa `revoked`).
+     * INPUT : Builder $query, ?array<int, string> $ingredientCategories. OUTPUT: Builder. SIDE EFFECT: không.
+     *
+     * @param  array<int, string>|null  $ingredientCategories
+     */
+    public function scopeForIngredientCategories(Builder $query, ?array $ingredientCategories): Builder
+    {
+        if ($ingredientCategories === null) {
+            return $query;
+        }
+
+        $categories = array_values(array_unique(array_filter(
+            array_map(static fn ($c): string => trim((string) $c), $ingredientCategories),
+            static fn (string $c): bool => $c !== '',
+        )));
+
+        if ($categories === []) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereHas('reference', static function (Builder $refQuery) use ($categories): void {
+            $refQuery
+                ->whereIn('ingredient_category', $categories)
+                ->where('usage_scope', VisualReferenceUsageScope::LibraryShared->value)
+                ->where('status', '!=', VisualReference::STATUS_REVOKED);
+        });
+    }
+
+    /**
+     * CHỨC NĂNG: Chỉ lấy các bản ghi vector có gắn `visual_style_id` khi `$requireStyle = true`.
+     * INPUT : Builder $query, bool $requireStyle. OUTPUT: Builder. SIDE EFFECT: không.
+     */
+    public function scopeRequireStyle(Builder $query, bool $requireStyle = true): Builder
+    {
+        return $requireStyle ? $query->whereNotNull('visual_style_id') : $query;
     }
 
     /**

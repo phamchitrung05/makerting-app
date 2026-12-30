@@ -16,12 +16,14 @@ use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Enums\VisualReferenceSource;
+use Modules\VisualStyle\Http\Requests\UpdateVisualIngredientRequest;
 use Modules\VisualStyle\Http\Resources\VisualReferenceResource;
 use Modules\VisualStyle\Http\Resources\VisualStyleResource;
 use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Services\Ingredients\ApprovedDesignIngestionService;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientDiscoveryService;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientMetadataService;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
 use Symfony\Component\HttpFoundation\Response;
@@ -39,6 +41,7 @@ class VisualIngredientController extends Controller
         private readonly VisualReferenceService $referenceService,
         private readonly ApprovedDesignIngestionService $approvedIngestion,
         private readonly VisualIngredientDiscoveryService $discovery,
+        private readonly VisualIngredientMetadataService $metadataService,
         private readonly VisualStylePythonClient $pythonClient,
         private readonly MediaUsageServiceContract $media,
         private readonly TaskTrackerContract $taskTracker,
@@ -88,6 +91,7 @@ class VisualIngredientController extends Controller
             $search = trim((string) $request->query('search'));
             $query->where(static function ($sub) use ($search): void {
                 $sub->where('title', 'like', "%{$search}%")
+                    ->orWhere('search_description', 'like', "%{$search}%")
                     ->orWhere('source_note', 'like', "%{$search}%")
                     ->orWhere('source_url', 'like', "%{$search}%");
             });
@@ -161,33 +165,17 @@ class VisualIngredientController extends Controller
         ], 'Đã nạp ' . count($created) . ' chất liệu vào kho.');
     }
 
-    public function update(Request $request, VisualReference $reference): JsonResponse
+    /**
+     * CHỨC NĂNG: Cập nhật metadata & mô tả tìm kiếm chất liệu qua `VisualIngredientMetadataService`.
+     * INPUT : UpdateVisualIngredientRequest $request, VisualReference $reference.
+     * OUTPUT: JsonResponse. SIDE EFFECT: ghi DB và có thể xếp hàng đồng bộ vector ở job nền.
+     */
+    public function update(UpdateVisualIngredientRequest $request, VisualReference $reference): JsonResponse
     {
-        $validated = $request->validate([
-            'title'               => ['sometimes', 'nullable', 'string', 'max:180'],
-            'ingredient_category' => ['sometimes', 'string', 'in:' . implode(',', VisualIngredientCategory::values())],
-            'source_note'         => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'tags'                => ['sometimes', 'nullable', 'array'],
-            'tags.*'              => ['string', 'max:60'],
-        ]);
-
-        $patch = [];
-        foreach (['title', 'ingredient_category', 'source_note'] as $field) {
-            if (array_key_exists($field, $validated)) {
-                $patch[$field] = is_string($validated[$field]) ? (trim($validated[$field]) ?: null) : $validated[$field];
-            }
-        }
-        if (array_key_exists('tags', $validated)) {
-            $patch['tags_json'] = is_array($validated['tags'])
-                ? array_values(array_unique(array_filter(array_map('trim', $validated['tags']))))
-                : null;
-        }
-        if ($patch !== []) {
-            $reference->update($patch);
-        }
+        $updated = $this->metadataService->update($reference, $request->validated());
 
         return BaseResponse::success([
-            'reference' => (new VisualReferenceResource($reference->fresh(['mediaAsset', 'latestAnalysis'])))->resolve($request),
+            'reference' => (new VisualReferenceResource($updated))->resolve($request),
         ], 'Đã cập nhật thông tin chất liệu.');
     }
 

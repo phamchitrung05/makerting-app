@@ -39,41 +39,52 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
 {
     public const KEY = 'visual_style.search';
 
+    /** CHỨC NĂNG: Trả định danh duy nhất của tool trong Studio (`visual_style.search`). */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /** CHỨC NĂNG: Trả mã module sở hữu tool (`visualstyle`). */
     public function module(): string
     {
         return 'visualstyle';
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt hiển thị trên giao diện quản trị Agent Studio. */
     public function label(): string
     {
         return 'Tìm kiếm Visual Style 3 kiểu (Top 3 RRF)';
     }
 
+    /**
+     * CHỨC NĂNG: Trả mô tả chức năng và đầu ra của tool cho LLM Agent.
+     * INPUT : không. OUTPUT: string. SIDE EFFECT: không.
+     */
     public function description(): string
     {
-        return 'Tìm kiếm và xếp hạng tối đa Top 3 Visual Style phù hợp nhất từ thư viện theo mô tả văn bản, ảnh tham khảo (query_reference_id) hoặc kết hợp cả hai. Tự động vô hiệu tiêu chí ảnh mẫu đã bị khách ghi đè, khử trùng họ ảnh và trả về quyết định an toàn (matched / no_match / needs_clarification kèm câu hỏi làm rõ).';
+        return 'Tìm kiếm và xếp hạng tối đa Top 3 Visual Style phù hợp nhất từ thư viện theo mô tả văn bản, ảnh tham khảo (query_reference_id) hoặc kết hợp cả hai. Tự động vô hiệu tiêu chí ảnh mẫu đã bị khách ghi đè, khử trùng họ ảnh và trả về quyết định an toàn (matched / no_match / needs_clarification kèm câu hỏi làm rõ). Đồng thời gợi ý ứng viên chất liệu thành phần theo từng nhóm DNA (ingredient_candidates_by_section và matched_ingredients) để phối trộn qua visual_style.resolve_mix.';
     }
 
+    /** CHỨC NĂNG: Quyền RBAC bắt buộc để Agent được phép gọi tool (`visual.style.view`). */
     public function requiredPermission(): ?string
     {
         return 'visual.style.view';
     }
 
+    /** CHỨC NĂNG: Phân loại tool chuyên biệt theo module (`specific`). */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
+    /** CHỨC NĂNG: Mức tác động của tool (`read` — chỉ tra cứu và ghi vết audit). */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_READ;
     }
 
+    /** CHỨC NĂNG: Đóng gói `StudioToolContract` sang instance `Laravel\Ai\Contracts\Tool` cho SDK. */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
@@ -121,7 +132,9 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
     }
 
     /**
-     * CHỨC NĂNG: Gọi `VisualStyleMatchService::match()` và trả JSON gọn cho LLM Agent.
+     * CHỨC NĂNG: Gọi `VisualStyleMatchService::match()` cùng `VisualIngredientMatcherService`
+     *            (chỉ tính 1 lần cho cả `ingredient_candidates_by_section` và `matched_ingredients`)
+     *            và trả JSON gọn cho LLM Agent.
      * INPUT : array<string, mixed> $args, AgentExecutionContextContract $context.
      * OUTPUT: string JSON. SIDE EFFECT: Ghi audit vào `visual_matches`.
      *
@@ -158,15 +171,20 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
 
         /** @var VisualIngredientMatcherService $ingredientMatcher */
         $ingredientMatcher = app(VisualIngredientMatcherService::class);
-        $matchedIngredients = $ingredientMatcher->matchForBrief($dto->queryText, $result->parsedBrief, 4);
+        $ingredientCandidatesBySection = $ingredientMatcher->matchCandidatesBySection(
+            queryText: $dto->queryText,
+            parsedBrief: $result->parsedBrief,
+        );
+        $matchedIngredients = $ingredientMatcher->extractTopPerSection($ingredientCandidatesBySection, 4);
 
         return (string) json_encode(
             array_merge(
                 ['ok' => true],
                 $result->toArray(),
                 [
-                    'auto_select'         => $autoSelect,
-                    'matched_ingredients' => $matchedIngredients,
+                    'auto_select'                      => $autoSelect,
+                    'matched_ingredients'              => $matchedIngredients,
+                    'ingredient_candidates_by_section' => $ingredientCandidatesBySection,
                 ],
             ),
             JSON_UNESCAPED_UNICODE,

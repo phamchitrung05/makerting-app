@@ -2,6 +2,8 @@
 
 namespace Modules\VisualStyle\Services\Embedding;
 
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\CoreAi\DTOs\AiEmbeddingRequest;
@@ -28,11 +30,11 @@ use Throwable;
  * - embedQueryText(): sinh vector cho chuỗi truy vấn tìm kiếm (dùng cho Task 2.2).
  * - syncStyle(): đồng bộ vector 8 DNA cho 1 Style (và các ảnh `library_shared` đã duyệt);
  *   tự xóa vector nếu Style ngừng hoạt động hoặc bị ẩn.
- * - syncReference(): đồng bộ vector cho 1 ảnh tham chiếu; tự xóa ngay nếu ảnh bị thu hồi
- *   (`revoked`) hoặc hạ về `case_only`.
+ * - syncReference(): đồng bộ vector cho 1 ảnh tham chiếu & cập nhật `indexed_at`;
+ *   tự xóa ngay nếu ảnh bị thu hồi (`revoked`) hoặc hạ về `case_only`.
  * - handleReferencePermissionChanged(): xử lý ngay khi thu hồi/đổi quyền ảnh -> xóa vector
  *   ảnh & đồng bộ lại mọi Style liên quan.
- * - deleteForStyle() / deleteForReference(): xóa sạch vector khỏi chỉ mục.
+ * - deleteForStyle() / deleteForReference(): xóa sạch vector khỏi chỉ mục & xóa `indexed_at`.
  * - searchTopK(): tìm Top-K vector tương đồng bằng Python NumPy (fallback PHP dot-product).
  * - syncAllActiveStyles(): tiện ích đồng bộ lại toàn bộ Style đang hoạt động.
  * =====================================================================
@@ -112,15 +114,18 @@ class VisualStyleEmbeddingService
         }
         if ($reference->status === VisualReference::STATUS_REVOKED || $reference->usage_scope !== VisualReferenceUsageScope::LibraryShared->value) {
             $this->deleteForReference((int) $reference->id);
-
+            $this->markReferenceIndexedAt((int) $reference->id, null, $reference, true);
             return null;
         }
         $reference->loadMissing('latestAnalysis');
         if ($reference->latestAnalysis === null || $reference->latestAnalysis->is_stale) {
             return null;
         }
-
-        return $this->upsertDocument($this->textBuilder->buildForReference($reference, $primaryStyleId, $designType));
+        $saved = $this->upsertDocument($this->textBuilder->buildForReference($reference, $primaryStyleId, $designType));
+        if ($saved !== null) {
+            $this->markReferenceIndexedAt((int) $reference->id, now(), $reference);
+        }
+        return $saved;
     }
 
     /**
@@ -178,29 +183,39 @@ class VisualStyleEmbeddingService
             return 0;
         }
 
-        return VisualStyleEmbedding::query()
-            ->where('entity_type', VisualStyleEmbedding::TYPE_REFERENCE_DNA)
-            ->where('entity_id', $referenceId)
-            ->delete();
+        $deleted = VisualStyleEmbedding::query()->where('entity_type', VisualStyleEmbedding::TYPE_REFERENCE_DNA)->where('entity_id', $referenceId)->delete();
+        $this->markReferenceIndexedAt($referenceId, null);
+        return $deleted;
     }
 
     /**
-     * CHỨC NĂNG: Tìm Top-K bản ghi tương đồng cosine trong `visual_style_embeddings` (dùng cho Task 2.2).
+     * CHỨC NĂNG: Cập nhật `indexed_at` không đổi `updated_at`/event và đồng bộ model (an toàn khi chưa migrate).
+     */
+    private function markReferenceIndexedAt(int $referenceId, ?CarbonInterface $indexedAt, ?VisualReference $model = null, bool $modelOnly = false): void
+    {
+        if (! Schema::hasTable('visual_references') || ! Schema::hasColumn('visual_references', 'indexed_at')) {
+            return;
+        }
+        if (! $modelOnly) {
+            DB::table('visual_references')->where('id', $referenceId)->update(['indexed_at' => $indexedAt?->toDateTimeString()]);
+        }
+        if ($model !== null) {
+            $model->setAttribute('indexed_at', $indexedAt);
+            $model->syncOriginalAttribute('indexed_at');
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Tìm Top-K bản ghi tương đồng cosine trong `visual_style_embeddings` (dùng cho Task 2.2 & chất liệu).
      *            Ưu tiên tính ma trận bằng Python NumPy qua `VisualStylePythonClient`, fallback PHP thuần.
-     * INPUT : list<float> $queryVector, list<string> $entityTypes, ?string $designType, int $topK, float $minScore, ?string $profileKey.
+     * INPUT : list<float> $queryVector, list<string> $entityTypes, ?string $designType, int $topK, float $minScore,
+     *         ?string $profileKey, ?list<string> $ingredientCategories, bool $requireStyle.
      * OUTPUT: list<array<string, mixed>>. SIDE EFFECT: chỉ đọc DB & tùy chọn gọi HTTP Python.
      *
      * @param  list<float>  $queryVector
      * @param  list<string>  $entityTypes
-     * @return list<array{
-     *   entity_type: string,
-     *   entity_id: int,
-     *   visual_style_id: ?int,
-     *   visual_reference_id: ?int,
-     *   design_type: ?string,
-     *   score: float,
-     *   metadata: array<string, mixed>
-     * }>
+     * @param  array<int, string>|null  $ingredientCategories
+     * @return list<array{entity_type: string, entity_id: int, visual_style_id: ?int, visual_reference_id: ?int, design_type: ?string, score: float, metadata: array<string, mixed>}>
      */
     public function searchTopK(
         array $queryVector,
@@ -209,6 +224,8 @@ class VisualStyleEmbeddingService
         int $topK = 10,
         float $minScore = 0.0,
         ?string $profileKey = null,
+        ?array $ingredientCategories = null,
+        bool $requireStyle = false,
     ): array {
         if ($queryVector === [] || $entityTypes === [] || ! Schema::hasTable('visual_style_embeddings')) {
             return [];
@@ -216,12 +233,9 @@ class VisualStyleEmbeddingService
 
         $dim = count($queryVector);
         $rows = VisualStyleEmbedding::query()
-            ->forEntityTypes($entityTypes)
-            ->forDesignType($designType)
-            ->forProfile($profileKey)
-            ->where('dimensions', $dim)
-            ->limit(3000)
-            ->get();
+            ->forEntityTypes($entityTypes)->forDesignType($designType)->forProfile($profileKey)
+            ->forIngredientCategories($ingredientCategories)->requireStyle($requireStyle)
+            ->where('dimensions', $dim)->limit(3000)->get();
 
         if ($rows->isEmpty()) {
             return [];

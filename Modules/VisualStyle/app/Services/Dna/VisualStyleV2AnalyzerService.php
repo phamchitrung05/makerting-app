@@ -3,6 +3,9 @@
 namespace Modules\VisualStyle\Services\Dna;
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Ai\Files\Base64Image;
 use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
 use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
@@ -14,13 +17,16 @@ use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\CoreAi\Models\AiRun;
 use Modules\Taxonomy\Models\Category;
 use Modules\Taxonomy\Models\Tag;
-use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientAutoDescribeService;
 use Modules\VisualStyle\Services\VisualPromptPack;
 use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
+use Throwable;
 
 /**
  * =====================================================================
@@ -28,11 +34,13 @@ use Modules\VisualStyle\Services\VisualStylePythonClient;
  * chạy qua Agent thống nhất `visual_style.dna_analyzer`.
  * =====================================================================
  *
- * Hỗ trợ 2 chế độ:
- * 1) `analyzeAttachmentV2()`: giải mã ảnh bất kỳ (Create/Edit stateless) thành
- *    8 DNA V2 + `content_exclusions` + gợi ý Category/Tag + bảng màu thật từ Python Engine.
- * 2) `analyzeReferenceV2()`: giải mã 1 `VisualReference` kèm bảo vệ chống ghi đè
- *    kết quả trễ theo `reference_revision`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - analyzeAttachmentV2(): giải mã ảnh bất kỳ (Create/Edit stateless) thành
+ *   8 DNA V2 + `content_exclusions` + gợi ý Category/Tag + bảng màu Python.
+ * - analyzeReferenceV2(): giải mã 1 `VisualReference` có bảo vệ `reference_revision`,
+ *   tự điền mô tả/thẻ còn trống và đồng bộ vector khi kết quả không stale.
+ * - syncAutoMetadataAndVector(): hậu xử lý fail-safe đặt `indexed_at = null`,
+ *   gọi `fillMissing()` và `syncReference()`.
  * =====================================================================
  */
 class VisualStyleV2AnalyzerService
@@ -42,6 +50,8 @@ class VisualStyleV2AnalyzerService
         private readonly AgentPresetRegistry $presetRegistry,
         private readonly AgentPresetSyncService $presetSync,
         private readonly ?VisualStyleAnalyzerService $analyzerService = null,
+        private readonly ?VisualIngredientAutoDescribeService $autoDescribeService = null,
+        private readonly ?VisualStyleEmbeddingService $embeddingService = null,
     ) {}
 
     /**
@@ -135,7 +145,12 @@ class VisualStyleV2AnalyzerService
     }
 
     /**
-     * CHỨC NĂNG: Giải mã 1 `VisualReference` theo 8 DNA V2 có bảo vệ `reference_revision`.
+     * CHỨC NĂNG: Giải mã 1 `VisualReference` theo 8 DNA V2 có bảo vệ `reference_revision`,
+     *            sau đó tự điền mô tả/thẻ còn trống và đồng bộ vector nếu kết quả không stale.
+     * INPUT : VisualReference $reference, array{mime: string, data: string} $attachment,
+     *         ?string $designType, ?int $channelGroupId, ?int $userId.
+     * OUTPUT: VisualReferenceAnalysis.
+     * SIDE EFFECT: tạo `visual_reference_analyses`, cập nhật `visual_references` và đồng bộ `visual_style_embeddings`.
      *
      * @param  array{mime: string, data: string}  $attachment
      */
@@ -193,9 +208,49 @@ class VisualStyleV2AnalyzerService
                 $patch['dhash'] = $pythonMetrics['dhash'] ?? $freshRef->dhash;
             }
             $freshRef->update($patch);
+
+            $this->syncAutoMetadataAndVector($freshRef, $analysis, $designType);
         }
 
         return $analysis;
+    }
+
+    /**
+     * CHỨC NĂNG: Tự điền mô tả/thẻ còn trống và đồng bộ vector sau khi giải mã 8 DNA (fail-safe).
+     * INPUT : VisualReference $reference, VisualReferenceAnalysis $analysis, ?string $designType.
+     * OUTPUT: void.
+     * SIDE EFFECT: đặt `indexed_at = null`, gọi `fillMissing()` + `syncReference()`, ghi `Log::warning` nếu lỗi.
+     */
+    private function syncAutoMetadataAndVector(
+        VisualReference $reference,
+        VisualReferenceAnalysis $analysis,
+        ?string $designType,
+    ): void {
+        try {
+            if (Schema::hasTable('visual_references') && Schema::hasColumn('visual_references', 'indexed_at')) {
+                DB::table('visual_references')
+                    ->where('id', $reference->id)
+                    ->update(['indexed_at' => null]);
+                $reference->setAttribute('indexed_at', null);
+                $reference->syncOriginalAttribute('indexed_at');
+            }
+
+            $autoDescriber = $this->autoDescribeService ?? app(VisualIngredientAutoDescribeService::class);
+            $updatedRef = $autoDescriber->fillMissing($reference, $analysis);
+
+            $syncDesignType = ($updatedRef->ingredient_category === VisualIngredientCategory::FullDesign->value
+                && ! $updatedRef->styleLinks()->exists())
+                ? $designType
+                : null;
+
+            $embeddingService = $this->embeddingService ?? app(VisualStyleEmbeddingService::class);
+            $embeddingService->syncReference($updatedRef, null, $syncDesignType);
+        } catch (Throwable $e) {
+            Log::warning('visual_style.reference_post_analyze_sync_failed', [
+                'visual_reference_id' => (int) $reference->id,
+                'error_type'          => $e::class,
+            ]);
+        }
     }
 
     private function ensureAnalyzerAgent(): AiAgent

@@ -107,7 +107,7 @@ return [
         'dimensions'   => env('VISUAL_STYLE_EMBEDDING_DIMENSIONS') ? (int) env('VISUAL_STYLE_EMBEDDING_DIMENSIONS') : null,
     ],
 
-    /* Cấu hình Tìm kiếm & Xếp hạng RRF có trọng số (Task 2.2). */
+    /* Cấu hình Tìm kiếm & Xếp hạng RRF có trọng số (Task 2.2 & Task 1.3). */
     'matching' => [
         'rrf_k'            => 10,
         'max_candidates'   => 3,
@@ -118,6 +118,21 @@ return [
             'dna_traits'   => 2.0,
             'color_lab'    => 1.0,
             'image_vector' => 3.0,
+        ],
+
+        /* Cấu hình Tìm kiếm Chất liệu thành phần theo ngữ nghĩa & RRF từng ngăn (Task 1.3). */
+        'ingredients'      => [
+            'rrf_k'              => 60,
+            'top_k'              => 60,
+            'min_vector_score'   => 0.55,
+            'min_keyword_score'  => 0.25,
+            'keyword_scan_limit' => 200,
+            'max_taste_boost'    => 0.15,
+            'weights'            => [
+                'vector'  => 3.0,
+                'keyword' => 2.0,
+                'color'   => 1.0,
+            ],
         ],
     ],
 

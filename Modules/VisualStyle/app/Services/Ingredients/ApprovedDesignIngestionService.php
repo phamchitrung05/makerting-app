@@ -17,7 +17,7 @@ use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleReference;
-use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchService;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
@@ -47,14 +47,7 @@ use RuntimeException;
  */
 class ApprovedDesignIngestionService
 {
-    /** @var list<string> Các nhóm từ khóa riêng của khách cũ bắt buộc gột sạch. */
-    private const EXCLUSION_BUCKETS = [
-        'brand_names',
-        'product_names',
-        'contact_info',
-        'characters_or_mascots',
-        'sample_text',
-    ];
+    private readonly VisualContentScrubber $scrubber;
 
     public function __construct(
         private readonly MediaUsageServiceContract $media,
@@ -63,9 +56,11 @@ class ApprovedDesignIngestionService
         private readonly VisualStyleAnalyzerService $analyzerService,
         private readonly VisualStyleMatchService $matchService,
         private readonly VisualStyleCrudService $crudService,
-        private readonly VisualStyleEmbeddingService $embeddingService,
         private readonly ?TaskTrackerContract $taskTracker = null,
-    ) {}
+        ?VisualContentScrubber $scrubber = null,
+    ) {
+        $this->scrubber = $scrubber ?? new VisualContentScrubber();
+    }
 
     /**
      * CHỨC NĂNG: Nạp 1 file thiết kế 2D khách đã chốt vào ngăn `full_design`,
@@ -169,9 +164,9 @@ class ApprovedDesignIngestionService
             ];
         }
 
+        // analyzeReferenceV2 đã tự điền mô tả/thẻ còn trống và đồng bộ vector theo đúng $designType.
         $this->analyzerService->analyzeReferenceV2($reference, $designType, null, $userId);
         $reference = $reference->fresh(['mediaAsset', 'latestAnalysis']) ?? $reference;
-        $this->embeddingService->syncReference($reference, null, $designType);
 
         $recommendation = $this->evaluateStyleRecommendation($reference, $designType, $similarityThreshold, $userId);
         $attachedLink = null;
@@ -243,22 +238,23 @@ class ApprovedDesignIngestionService
             ? (string) ($overrides['design_type'] ?? $rawDna['design_type'])
             : VisualDesignType::PrintLabel->value;
 
-        $excludedTerms = $this->collectExcludedTerms(
-            $rawDna['content_exclusions'] ?? $analysis->content_exclusions_json ?? [],
+        $excludedTerms = $this->scrubber->collectTerms(
+            $rawDna['content_exclusions'] ?? null,
+            $analysis->content_exclusions_json ?? null,
         );
 
         $cleanDna = VisualStyleDnaDefinition::normalizeDnaV2($rawDna, $designType);
-        $cleanDna['style_summary'] = $this->scrubCustomerIdentifiers((string) ($cleanDna['style_summary'] ?? ''), $excludedTerms);
-        $cleanDna['style_constraints'] = $this->scrubCustomerIdentifiers((string) ($cleanDna['style_constraints'] ?? ''), $excludedTerms);
+        $cleanDna['style_summary'] = $this->scrubber->scrub((string) ($cleanDna['style_summary'] ?? ''), $excludedTerms);
+        $cleanDna['style_constraints'] = $this->scrubber->scrub((string) ($cleanDna['style_constraints'] ?? ''), $excludedTerms);
 
         $rawName = trim((string) ($overrides['name'] ?? ''));
-        $cleanName = $rawName !== '' ? $this->scrubCustomerIdentifiers($rawName, $excludedTerms) : '';
+        $cleanName = $rawName !== '' ? $this->scrubber->scrub($rawName, $excludedTerms) : '';
         if ($cleanName === '') {
             $cleanName = "Style nháp từ mẫu chốt #{$reference->id}";
         }
 
         $rawDescription = trim((string) ($overrides['description'] ?? $cleanDna['style_summary'] ?? ''));
-        $cleanDescription = $this->scrubCustomerIdentifiers($rawDescription, $excludedTerms);
+        $cleanDescription = $this->scrubber->scrub($rawDescription, $excludedTerms);
 
         $cleanCategories = $this->scrubStringList(
             is_array($cleanDna['category_suggestions'] ?? null) ? $cleanDna['category_suggestions'] : [],
@@ -422,59 +418,10 @@ class ApprovedDesignIngestionService
         return $taskRunId;
     }
 
-    /** @return list<string> */
-    private function collectExcludedTerms(mixed $rawExclusions): array
-    {
-        if (! is_array($rawExclusions)) {
-            return [];
-        }
-
-        $map = [];
-        foreach (self::EXCLUSION_BUCKETS as $bucketKey) {
-            $items = $rawExclusions[$bucketKey] ?? [];
-            if (is_string($items)) {
-                $items = [$items];
-            }
-            if (! is_array($items)) {
-                continue;
-            }
-            foreach ($items as $item) {
-                $clean = trim((string) $item);
-                if (mb_strlen($clean, 'UTF-8') >= 2) {
-                    $map[mb_strtolower($clean, 'UTF-8')] = $clean;
-                }
-            }
-        }
-
-        $terms = array_values($map);
-        usort($terms, static fn (string $a, string $b): int => mb_strlen($b, 'UTF-8') <=> mb_strlen($a, 'UTF-8'));
-
-        return $terms;
-    }
-
-    /** @param list<string> $excludedTerms */
-    private function scrubCustomerIdentifiers(string $text, array $excludedTerms): string
-    {
-        $clean = trim($text);
-        if ($clean === '') {
-            return '';
-        }
-
-        $clean = preg_replace('/https?:\/\/\S+|www\.\S+/iu', ' ', $clean) ?? $clean;
-        $clean = preg_replace('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/iu', ' ', $clean) ?? $clean;
-        $clean = preg_replace('/(?:\+?84|0)(?:[\s.\-]?\d){8,10}\b/u', ' ', $clean) ?? $clean;
-
-        foreach ($excludedTerms as $term) {
-            $escaped = preg_quote($term, '/');
-            $clean = preg_replace('/(?<!\p{L}\p{N})' . $escaped . '(?!\p{L}\p{N})/iu', ' ', $clean) ?? $clean;
-        }
-
-        $clean = preg_replace('/\s+/u', ' ', $clean) ?? $clean;
-
-        return trim($clean, " \t\n\r\0\x0B,;|/-");
-    }
-
     /**
+     * CHỨC NĂNG: Gột sạch danh sách chuỗi gợi ý danh mục/nhãn bằng bộ lọc `VisualContentScrubber`.
+     * INPUT : array<int, mixed> $items, list<string> $excludedTerms. OUTPUT: list<string>. SIDE EFFECT: không.
+     *
      * @param  array<int, mixed>  $items
      * @param  list<string>  $excludedTerms
      * @return list<string>
@@ -486,7 +433,7 @@ class ApprovedDesignIngestionService
             if (! is_string($item)) {
                 continue;
             }
-            $scrubbed = $this->scrubCustomerIdentifiers($item, $excludedTerms);
+            $scrubbed = $this->scrubber->scrub($item, $excludedTerms);
             if ($scrubbed !== '' && ! in_array($scrubbed, $out, true)) {
                 $out[] = $scrubbed;
             }

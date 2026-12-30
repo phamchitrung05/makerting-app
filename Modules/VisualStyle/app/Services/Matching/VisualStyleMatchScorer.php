@@ -170,6 +170,7 @@ class VisualStyleMatchScorer
             topK: 40,
             minScore: 0.15,
             profileKey: $q['profile_key'],
+            requireStyle: true,
         );
 
         $styleScores = [];

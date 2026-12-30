@@ -4,6 +4,7 @@ namespace Modules\VisualStyle\Services\Embedding;
 
 use Modules\VisualStyle\DTOs\StyleEmbeddingDocumentDto;
 use Modules\VisualStyle\Enums\VisualDesignType;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
 use Modules\VisualStyle\Models\VisualReference;
@@ -30,19 +31,39 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * CÁC HÀM/METHOD TRONG FILE:
  * - buildForStyle(): dựng `StyleEmbeddingDocumentDto` cho 1 `VisualStyle`.
  * - buildForReference(): dựng `StyleEmbeddingDocumentDto` cho 1 `VisualReference`.
- * - collectExcludedTerms() / scrubText() / formatDnaSections() / extractPaletteMeta(): helper nội bộ.
+ * - scrubWithExclusions(): ủy quyền gột sạch văn bản sang `VisualContentScrubber`.
+ * - formatDnaSections() / renderFieldValue() / extractPaletteMeta(): helper nội bộ.
  * =====================================================================
  */
 class VisualStyleEmbeddingTextBuilder
 {
-    /** @var list<string> Các khóa con thuộc `content_exclusions` cần loại sạch khỏi chỉ mục. */
-    private const EXCLUSION_KEYS = [
-        'brand_names',
-        'product_names',
-        'contact_info',
-        'characters_or_mascots',
-        'sample_text',
+    /** @var list<string> 4 ngăn chất liệu rời dùng chung cho mọi loại ấn phẩm khi chưa gắn Style. */
+    private const STANDALONE_INGREDIENT_CATEGORIES = [
+        VisualIngredientCategory::Typography->value,
+        VisualIngredientCategory::LayoutFrame->value,
+        VisualIngredientCategory::BackgroundTexture->value,
+        VisualIngredientCategory::DecorationMotif->value,
     ];
+
+    private readonly VisualContentScrubber $scrubber;
+
+    /**
+     * CHỨC NĂNG: Khởi tạo builder văn bản chỉ mục vector với bộ lọc dùng chung.
+     * INPUT : ?VisualContentScrubber $scrubber. OUTPUT: void. SIDE EFFECT: không.
+     */
+    public function __construct(?VisualContentScrubber $scrubber = null)
+    {
+        $this->scrubber = $scrubber ?? new VisualContentScrubber();
+    }
+
+    /**
+     * CHỨC NĂNG: Gột sạch văn bản theo một hoặc nhiều nguồn `content_exclusions` (ủy quyền sang `VisualContentScrubber`).
+     * INPUT : string $text, mixed ...$exclusionSources. OUTPUT: string. SIDE EFFECT: không.
+     */
+    public function scrubWithExclusions(string $text, mixed ...$exclusionSources): string
+    {
+        return $this->scrubber->scrubWithExclusions($text, ...$exclusionSources);
+    }
 
     /**
      * CHỨC NĂNG: Dựng tài liệu văn bản sạch 8 DNA + metadata màu/họ ảnh cho 1 `VisualStyle`.
@@ -68,7 +89,7 @@ class VisualStyleEmbeddingTextBuilder
         $filtered = VisualStyleDnaAdapter::forDesignType($canonical, $designType);
 
         // Gom toàn bộ cụm loại trừ từ DNA của Style + tất cả ảnh tham chiếu tích cực đã gắn
-        $excludedTerms = $this->collectExcludedTerms($canonical['content_exclusions'] ?? []);
+        $exclusionSources = [$canonical['content_exclusions'] ?? []];
         $paletteLab = [];
         $paletteHex = [];
         $familyKeys = [];
@@ -91,10 +112,7 @@ class VisualStyleEmbeddingTextBuilder
 
             $analysis = $ref->latestAnalysis;
             if ($analysis instanceof VisualReferenceAnalysis && ! $analysis->is_stale) {
-                $excludedTerms = array_merge(
-                    $excludedTerms,
-                    $this->collectExcludedTerms($analysis->content_exclusions_json ?? []),
-                );
+                $exclusionSources[] = $analysis->content_exclusions_json ?? [];
             }
 
             [$refHex, $refLab] = $this->extractPaletteMeta($ref->python_metrics_json);
@@ -102,7 +120,7 @@ class VisualStyleEmbeddingTextBuilder
             $paletteLab = array_merge($paletteLab, $refLab);
         }
 
-        $excludedTerms = $this->dedupeTerms($excludedTerms);
+        $excludedTerms = $this->scrubber->collectTerms(...$exclusionSources);
         $dnaPaletteHex = is_array($filtered['color_mood']['palette_hex'] ?? null)
             ? array_values(array_filter(array_map('strval', $filtered['color_mood']['palette_hex'])))
             : [];
@@ -112,22 +130,22 @@ class VisualStyleEmbeddingTextBuilder
         $preset = VisualStyleDnaAdapter::resolvePreset($designType);
         $lines[] = 'design_type: ' . $designType . ' (' . (string) ($preset['label'] ?? $designType) . ')';
 
-        $cleanName = $this->scrubText((string) $style->name, $excludedTerms);
+        $cleanName = $this->scrubber->scrub((string) $style->name, $excludedTerms);
         if ($cleanName !== '') {
             $lines[] = 'style_name: ' . $cleanName;
         }
 
-        $cleanDesc = $this->scrubText((string) ($style->description ?? ''), $excludedTerms);
+        $cleanDesc = $this->scrubber->scrub((string) ($style->description ?? ''), $excludedTerms);
         if ($cleanDesc !== '') {
             $lines[] = 'description: ' . $cleanDesc;
         }
 
-        $cleanSummary = $this->scrubText((string) ($filtered['style_summary'] ?? ''), $excludedTerms);
+        $cleanSummary = $this->scrubber->scrub((string) ($filtered['style_summary'] ?? ''), $excludedTerms);
         if ($cleanSummary !== '') {
             $lines[] = 'style_summary: ' . $cleanSummary;
         }
 
-        $cleanConstraints = $this->scrubText((string) ($filtered['style_constraints'] ?? ''), $excludedTerms);
+        $cleanConstraints = $this->scrubber->scrub((string) ($filtered['style_constraints'] ?? ''), $excludedTerms);
         if ($cleanConstraints !== '') {
             $lines[] = 'style_constraints: ' . $cleanConstraints;
         }
@@ -142,7 +160,7 @@ class VisualStyleEmbeddingTextBuilder
             is_array($filtered['tag_suggestions'] ?? null) ? array_map('strval', $filtered['tag_suggestions']) : [],
         ))));
         $cleanTags = array_values(array_filter(array_map(
-            fn (string $t): string => $this->scrubText($t, $excludedTerms),
+            fn (string $t): string => $this->scrubber->scrub($t, $excludedTerms),
             $tagNames,
         )));
         if ($cleanTags !== []) {
@@ -177,6 +195,8 @@ class VisualStyleEmbeddingTextBuilder
 
     /**
      * CHỨC NĂNG: Dựng tài liệu văn bản sạch 8 DNA cho 1 `VisualReference` hợp lệ (`library_shared`).
+     *            Chất liệu rời (4 ngăn rời, không gắn Style, không truyền `$designType`) giữ `designType = null`,
+     *            không gọi `forDesignType()`, không in `design_type:` và luôn giữ nhóm DNA chính của ngăn.
      * INPUT : VisualReference $reference, ?int $primaryStyleId, ?string $designType.
      * OUTPUT: StyleEmbeddingDocumentDto. SIDE EFFECT: chỉ đọc DB/quan hệ.
      */
@@ -188,8 +208,14 @@ class VisualStyleEmbeddingTextBuilder
         $reference->loadMissing(['latestAnalysis', 'styleLinks.style']);
         $analysis = $reference->latestAnalysis;
 
+        $categoryEnum = VisualIngredientCategory::tryFrom((string) ($reference->ingredient_category ?? ''))
+            ?? VisualIngredientCategory::FullDesign;
+        $categoryCode = $categoryEnum->value;
+        $categoryLabel = $categoryEnum->label();
+        $isIngredientCategory = in_array($categoryCode, self::STANDALONE_INGREDIENT_CATEGORIES, true);
+
         $resolvedStyleId = $primaryStyleId;
-        $resolvedDesignType = $designType;
+        $resolvedDesignType = ($designType !== null && trim($designType) !== '') ? trim($designType) : null;
         if ($resolvedStyleId === null || $resolvedDesignType === null) {
             $firstLink = $reference->styleLinks
                 ->first(static fn (VisualStyleReference $l): bool => ! $l->is_negative_example && $l->style !== null);
@@ -198,34 +224,58 @@ class VisualStyleEmbeddingTextBuilder
                 $resolvedDesignType ??= (string) ($firstLink->style->design_type ?: VisualDesignType::ProductPhoto->value);
             }
         }
-        $resolvedDesignType = $resolvedDesignType ?: VisualDesignType::ProductPhoto->value;
 
-        $rawDna = ($analysis instanceof VisualReferenceAnalysis && ! $analysis->is_stale && is_array($analysis->raw_dna_json))
-            ? $analysis->raw_dna_json
-            : [];
+        $isStandaloneIngredient = $isIngredientCategory && $resolvedStyleId === null && $resolvedDesignType === null;
+        if (! $isStandaloneIngredient) {
+            $resolvedDesignType = $resolvedDesignType ?: VisualDesignType::ProductPhoto->value;
+        }
+
+        $hasFreshAnalysis = $analysis instanceof VisualReferenceAnalysis && ! $analysis->is_stale;
+        $rawDna = ($hasFreshAnalysis && is_array($analysis->raw_dna_json)) ? $analysis->raw_dna_json : [];
+        if ($hasFreshAnalysis && is_array($analysis->section_states_json) && $analysis->section_states_json !== [] && ! is_array($rawDna['section_states'] ?? null)) {
+            $rawDna['section_states'] = $analysis->section_states_json;
+        }
+
         $canonical = VisualStyleDnaAdapter::toCanonicalV2($rawDna, '2.0', $resolvedDesignType);
-        $filtered = VisualStyleDnaAdapter::forDesignType($canonical, $resolvedDesignType);
-
-        $excludedTerms = $this->dedupeTerms(array_merge(
-            $this->collectExcludedTerms($canonical['content_exclusions'] ?? []),
-            $this->collectExcludedTerms($analysis?->content_exclusions_json ?? []),
-        ));
+        $dnaForIndex = $isStandaloneIngredient ? $canonical : VisualStyleDnaAdapter::forDesignType($canonical, $resolvedDesignType);
+        $excludedTerms = $this->scrubber->collectTerms($canonical['content_exclusions'] ?? [], $analysis?->content_exclusions_json ?? []);
 
         $lines = [];
-        $preset = VisualStyleDnaAdapter::resolvePreset($resolvedDesignType);
-        $lines[] = 'design_type: ' . $resolvedDesignType . ' (' . (string) ($preset['label'] ?? $resolvedDesignType) . ')';
-
-        $cleanSummary = $this->scrubText((string) ($filtered['style_summary'] ?? ''), $excludedTerms);
+        if (! $isStandaloneIngredient && $resolvedDesignType !== null) {
+            $preset = VisualStyleDnaAdapter::resolvePreset($resolvedDesignType);
+            $lines[] = 'design_type: ' . $resolvedDesignType . ' (' . (string) ($preset['label'] ?? $resolvedDesignType) . ')';
+        }
+        $cleanCategory = $this->scrubber->scrub("{$categoryCode} ({$categoryLabel})", $excludedTerms);
+        if ($cleanCategory !== '') {
+            $lines[] = 'ingredient_category: ' . $cleanCategory;
+        }
+        $cleanTitle = $this->scrubber->scrub((string) ($reference->title ?? ''), $excludedTerms);
+        if ($cleanTitle !== '') {
+            $lines[] = 'title: ' . $cleanTitle;
+        }
+        $cleanSearchDescription = $this->scrubber->scrub((string) ($reference->search_description ?? ''), $excludedTerms);
+        if ($cleanSearchDescription !== '') {
+            $lines[] = 'search_description: ' . $cleanSearchDescription;
+        }
+        $cleanSummary = $this->scrubber->scrub((string) ($dnaForIndex['style_summary'] ?? ''), $excludedTerms);
         if ($cleanSummary !== '') {
             $lines[] = 'style_summary: ' . $cleanSummary;
         }
-
-        foreach ($this->formatDnaSections($filtered, $excludedTerms) as $sectionLine) {
+        foreach ($this->formatDnaSections($dnaForIndex, $excludedTerms, $this->primarySectionsForCategory($categoryEnum)) as $sectionLine) {
             $lines[] = $sectionLine;
+        }
+
+        $cleanTags = array_values(array_unique(array_filter(array_map(
+            fn ($tag): string => is_scalar($tag) ? $this->scrubber->scrub((string) $tag, $excludedTerms) : '',
+            is_array($reference->tags_json) ? $reference->tags_json : [],
+        ), static fn (string $t): bool => $t !== '')));
+        if ($cleanTags !== []) {
+            $lines[] = 'tags: ' . implode(', ', $cleanTags);
         }
 
         [$paletteHex, $paletteLab] = $this->extractPaletteMeta($reference->python_metrics_json);
         $indexedText = trim(implode("\n", $lines));
+        $designTypeHashPart = $resolvedDesignType ?? 'null';
 
         return new StyleEmbeddingDocumentDto(
             entityType: VisualStyleEmbedding::TYPE_REFERENCE_DNA,
@@ -235,12 +285,14 @@ class VisualStyleEmbeddingTextBuilder
             styleVersionNumber: null,
             designType: $resolvedDesignType,
             indexedText: $indexedText,
-            contentHash: hash('sha256', "ref:{$reference->revision}:{$resolvedDesignType}:{$indexedText}"),
+            contentHash: hash('sha256', "ref:{$reference->revision}:{$categoryCode}:{$designTypeHashPart}:{$indexedText}"),
             metadata: [
                 'visual_reference_id'  => (int) $reference->id,
                 'visual_style_id'      => $resolvedStyleId,
                 'reference_revision'   => (int) $reference->revision,
                 'design_type'          => $resolvedDesignType,
+                'ingredient_category'  => $categoryCode,
+                'title'                => $cleanTitle !== '' ? $cleanTitle : null,
                 'duplicate_family_key' => $reference->duplicate_family_key ?: ('ref_' . $reference->id),
                 'palette_hex'          => array_slice($paletteHex, 0, 8),
                 'palette_lab'          => array_slice($paletteLab, 0, 8),
@@ -250,102 +302,41 @@ class VisualStyleEmbeddingTextBuilder
     }
 
     /**
-     * CHỨC NĂNG: Gom danh sách cụm từ thuộc `content_exclusions` (thương hiệu, SĐT, chủ thể, chữ mẫu).
-     * INPUT : mixed $rawExclusions. OUTPUT: list<string>. SIDE EFFECT: không.
+     * CHỨC NĂNG: Trả danh sách nhóm DNA chính của ngăn chất liệu cần luôn giữ khi có dữ liệu
+     *            (kể cả khi `section_states` đánh dấu `not_applicable`).
+     * INPUT : VisualIngredientCategory $category. OUTPUT: list<string>. SIDE EFFECT: không.
      *
      * @return list<string>
      */
-    private function collectExcludedTerms(mixed $rawExclusions): array
+    private function primarySectionsForCategory(VisualIngredientCategory $category): array
     {
-        if (! is_array($rawExclusions)) {
-            return [];
-        }
-
-        $terms = [];
-        foreach (self::EXCLUSION_KEYS as $key) {
-            $bucket = $rawExclusions[$key] ?? null;
-            if (is_array($bucket)) {
-                foreach ($bucket as $item) {
-                    $clean = trim((string) $item);
-                    if (mb_strlen($clean, 'UTF-8') >= 2) {
-                        $terms[] = $clean;
-                    }
-                }
-            } elseif (is_string($bucket) && mb_strlen(trim($bucket), 'UTF-8') >= 2) {
-                $terms[] = trim($bucket);
-            }
-        }
-
-        return $terms;
-    }
-
-    /**
-     * CHỨC NĂNG: Khử trùng và sắp xếp danh sách cụm từ loại trừ từ dài tới ngắn để tránh sót tiền tố.
-     * INPUT : list<string> $terms. OUTPUT: list<string>. SIDE EFFECT: không.
-     *
-     * @param  list<string>  $terms
-     * @return list<string>
-     */
-    private function dedupeTerms(array $terms): array
-    {
-        $map = [];
-        foreach ($terms as $t) {
-            $clean = trim($t);
-            if (mb_strlen($clean, 'UTF-8') < 2) {
-                continue;
-            }
-            $map[mb_strtolower($clean, 'UTF-8')] = $clean;
-        }
-
-        $unique = array_values($map);
-        usort($unique, static fn (string $a, string $b): int => mb_strlen($b, 'UTF-8') <=> mb_strlen($a, 'UTF-8'));
-
-        return $unique;
-    }
-
-    /**
-     * CHỨC NĂNG: Gột sạch toàn bộ cụm từ nằm trong `content_exclusions` + SĐT/Email/URL khỏi văn bản chỉ mục.
-     * INPUT : string $text, list<string> $excludedTerms. OUTPUT: string. SIDE EFFECT: không.
-     *
-     * @param  list<string>  $excludedTerms
-     */
-    private function scrubText(string $text, array $excludedTerms): string
-    {
-        $clean = trim($text);
-        if ($clean === '') {
-            return '';
-        }
-
-        // Xóa SĐT Việt Nam/quốc tế, email và URL trước
-        $clean = preg_replace('/https?:\/\/\S+|www\.\S+/iu', ' ', $clean) ?? $clean;
-        $clean = preg_replace('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/iu', ' ', $clean) ?? $clean;
-        $clean = preg_replace('/(?:\+?84|0)(?:[\s.\-]?\d){8,10}\b/u', ' ', $clean) ?? $clean;
-
-        foreach ($excludedTerms as $term) {
-            $escaped = preg_quote($term, '/');
-            $clean = preg_replace('/(?<!\p{L}\p{N})' . $escaped . '(?!\p{L}\p{N})/iu', ' ', $clean) ?? $clean;
-        }
-
-        $clean = preg_replace('/\s+/u', ' ', $clean) ?? $clean;
-
-        return trim($clean, " \t\n\r\0\x0B,;|/-");
+        return match ($category) {
+            VisualIngredientCategory::Typography        => ['typography'],
+            VisualIngredientCategory::LayoutFrame       => ['composition'],
+            VisualIngredientCategory::BackgroundTexture => ['environment', 'color_mood', 'camera'],
+            VisualIngredientCategory::DecorationMotif   => ['decoration'],
+            VisualIngredientCategory::FullDesign        => [],
+        };
     }
 
     /**
      * CHỨC NĂNG: Trích xuất 8 nhóm DNA thành các dòng gọn, có cấu trúc để Embedding hiểu rõ phong cách.
-     * INPUT : array<string, mixed> $dna, list<string> $excludedTerms. OUTPUT: list<string>. SIDE EFFECT: không.
+     * INPUT : array<string, mixed> $dna, list<string> $excludedTerms, list<string> $forcedSections.
+     * OUTPUT: list<string>. SIDE EFFECT: không.
      *
      * @param  array<string, mixed>  $dna
      * @param  list<string>  $excludedTerms
+     * @param  list<string>  $forcedSections
      * @return list<string>
      */
-    private function formatDnaSections(array $dna, array $excludedTerms): array
+    private function formatDnaSections(array $dna, array $excludedTerms, array $forcedSections = []): array
     {
         $states = is_array($dna['section_states'] ?? null) ? $dna['section_states'] : [];
         $lines = [];
 
         foreach (VisualStyleDnaAdapter::allSections() as $section) {
-            if (($states[$section] ?? null) === VisualStyleDnaAdapter::STATE_NOT_APPLICABLE) {
+            $isForced = in_array($section, $forcedSections, true);
+            if (! $isForced && ($states[$section] ?? null) === VisualStyleDnaAdapter::STATE_NOT_APPLICABLE) {
                 continue;
             }
             $group = is_array($dna[$section] ?? null) ? $dna[$section] : [];
@@ -390,7 +381,7 @@ class VisualStyleEmbeddingTextBuilder
             return (string) $value;
         }
         if (is_string($value)) {
-            return $this->scrubText($value, $excludedTerms);
+            return $this->scrubber->scrub($value, $excludedTerms);
         }
         if (is_array($value)) {
             $flat = [];
