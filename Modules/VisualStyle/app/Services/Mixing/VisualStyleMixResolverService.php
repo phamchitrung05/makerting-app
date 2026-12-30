@@ -29,6 +29,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * CÁC HÀM/METHOD TRONG FILE:
  * - resolve(): tổng hợp bản phối 3 lớp, lưu lịch sử `(case_id, brief_version)` & trả DTO.
  * - listByCase(): lấy toàn bộ lịch sử phiên bản bản phối thuộc 1 `case_id`.
+ * - adoptLockedMix(): ghi & khóa nguyên công thức của 1 phương án đã chốt vào `case_id` gốc.
  * - lockMix(): khóa cố định 1 bản phối do nhân viên/người dùng chốt.
  * - resolvePreservedMinorEdit(): giữ nguyên Style/bố cục khi khách chỉ sửa SĐT/chi tiết nhỏ.
  * - persistMix(): ghi phiên bản mới trong transaction & chuyển bản cũ sang `superseded`.
@@ -47,10 +48,11 @@ class VisualStyleMixResolverService
      * INPUT : VisualStyleMixRequestDto $request.
      * OUTPUT: VisualStyleMixResultDto.
      * SIDE EFFECT: Ghi 1 phiên bản `brief_version` mới vào `visual_style_mixes` khi `persist = true`.
+     * Khi `ignorePreviousMix = true`: không kế thừa bản phối cũ và không chuyển bản cũ sang `superseded`.
      */
     public function resolve(VisualStyleMixRequestDto $request): VisualStyleMixResultDto
     {
-        $previousMix = Schema::hasTable('visual_style_mixes')
+        $previousMix = ! $request->ignorePreviousMix && Schema::hasTable('visual_style_mixes')
             ? VisualStyleMix::query()->forCase($request->caseId)->first()
             : null;
 
@@ -96,9 +98,19 @@ class VisualStyleMixResolverService
         }
 
         // Lớp 3: Nguồn ảnh chỉ định cho từng nhóm DNA
-        $dnaSources = $request->dnaSources !== []
-            ? $request->dnaSources
-            : (is_array($previousMix?->dna_sources_json) ? $previousMix->dna_sources_json : []);
+        $previousSources = is_array($previousMix?->dna_sources_json) ? $previousMix->dna_sources_json : [];
+        $dnaSources = $request->dnaSources !== [] ? $request->dnaSources : $previousSources;
+
+        // Bản đã khóa và khách không đổi Style/nguồn ảnh: dựa trên đúng DNA đã chốt (gồm cả phần ghép chéo),
+        // không dựng lại từ Style gốc. Vẫn chạy Lớp 3 để kiểm tra lại quyền ảnh.
+        $lockedDna = $previousMix !== null
+            && $previousMix->isLocked()
+            && $previousMix->style_id === $targetStyleId
+            && $dnaSources == $previousSources
+            && $designType === $previousMix->design_type
+            && is_array($previousMix->resolved_dna_json)
+                ? $previousMix->resolved_dna_json
+                : [];
 
         [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy] = $this->merger->applyDesignatedDnaSources(
             resolvedDna: $resolvedDna,
@@ -108,6 +120,18 @@ class VisualStyleMixResolverService
             excludedSummary: $excludedSummary,
             warnings: $warnings,
         );
+
+        if ($lockedDna !== []) {
+            // Nhóm lấy từ ảnh đã bị thu hồi quyền thì dùng lại DNA của Style nền thay vì bản đã chốt.
+            foreach ($this->merger->revokedSections($dnaSources) as $sec) {
+                $lockedDna[$sec] = $resolvedDna[$sec] ?? [];
+            }
+            $resolvedDna = $lockedDna;
+            $keptSummary[] = "Giữ phong cách đã chốt ở bản phối v{$previousMix->brief_version}";
+            foreach (VisualStyleDnaAdapter::allSections() as $sec) {
+                $provenance[$sec] = "locked_mix_v{$previousMix->brief_version}";
+            }
+        }
 
         // Lớp 2: Yêu cầu mới nhất của khách theo từng trường
         $mergedBrief = array_merge(
@@ -204,6 +228,45 @@ class VisualStyleMixResolverService
     }
 
     /**
+     * CHỨC NĂNG: Ghi & khóa nguyên công thức của phương án khách đã chốt thành phiên bản mới của `case_id` gốc.
+     * Không phối lại, nên kết quả đúng với mẫu khách đã xem dù Style gốc vừa được sửa.
+     * INPUT : string $caseId, VisualStyleMix $source, array $resolvedDna, array $dnaSources (đã ghép chéo nếu có), ?int $userId.
+     * OUTPUT: VisualStyleMix đã khóa. SIDE EFFECT: ghi bản mới, chuyển bản cũ của `case_id` sang `superseded`.
+     *
+     * @param  array<string, mixed>  $resolvedDna
+     * @param  array<string, mixed>  $dnaSources
+     */
+    public function adoptLockedMix(string $caseId, VisualStyleMix $source, array $resolvedDna, array $dnaSources, ?int $userId = null): VisualStyleMix
+    {
+        return DB::transaction(static function () use ($caseId, $source, $resolvedDna, $dnaSources, $userId): VisualStyleMix {
+            $previous = VisualStyleMix::query()->forCase($caseId)->lockForUpdate()->first();
+            VisualStyleMix::query()
+                ->where('case_id', $caseId)
+                ->whereIn('status', [VisualStyleMixStatus::Draft->value, VisualStyleMixStatus::Resolved->value, VisualStyleMixStatus::Locked->value])
+                ->update(['status' => VisualStyleMixStatus::Superseded->value]);
+
+            return VisualStyleMix::query()->create([
+                'case_id'            => $caseId,
+                'brief_version'      => (int) ($previous?->brief_version ?? 0) + 1,
+                'style_id'           => $source->style_id,
+                'style_version'      => $source->style_version,
+                'design_type'        => $source->design_type,
+                'brief_json'         => array_merge((array) ($previous?->brief_json ?? []), (array) ($source->brief_json ?? [])),
+                'dna_sources_json'   => $dnaSources,
+                'overrides_json'     => $source->overrides_json ?? [],
+                'print_profile_json' => array_merge((array) ($previous?->print_profile_json ?? []), (array) ($source->print_profile_json ?? [])),
+                'resolved_dna_json'  => $resolvedDna,
+                'warnings_json'      => $source->warnings_json ?? [],
+                'status'             => VisualStyleMixStatus::Locked->value,
+                'locked_by_user'     => true,
+                'locked_by'          => $userId,
+                'locked_at'          => now(),
+                'created_by'         => $userId,
+            ]);
+        });
+    }
+
+    /**
      * CHỨC NĂNG: Khóa cố định 1 bản phối DNA đã chốt để các lượt sửa nhỏ sau giữ nguyên Style & bố cục.
      * INPUT : int $mixId, ?int $userId. OUTPUT: VisualStyleMix. SIDE EFFECT: cập nhật DB.
      */
@@ -272,7 +335,13 @@ class VisualStyleMixResolverService
         );
     }
 
-    /** @return array{0: ?int, 1: int} */
+    /**
+     * CHỨC NĂNG: Ghi phiên bản bản phối mới; chuyển bản cũ sang `superseded` trừ khi `ignorePreviousMix = true`.
+     * INPUT : yêu cầu gốc, bản phối trước (nếu có) và dữ liệu đã hợp nhất. OUTPUT: [mixId, briefVersion].
+     * SIDE EFFECT: Ghi `visual_style_mixes` trong transaction khi `persist = true`.
+     *
+     * @return array{0: ?int, 1: int}
+     */
     private function persistMix(
         VisualStyleMixRequestDto $request,
         ?VisualStyleMix $previousMix,
@@ -292,16 +361,22 @@ class VisualStyleMixResolverService
         if (! $request->persist || ! Schema::hasTable('visual_style_mixes')) {
             return [null, $nextVersion];
         }
+        if ($request->ignorePreviousMix) {
+            // Bản cũ không được nạp, nhưng (case_id, brief_version) là duy nhất nên vẫn phải nối tiếp số phiên bản.
+            $nextVersion = (int) VisualStyleMix::query()->where('case_id', $request->caseId)->max('brief_version') + 1;
+        }
 
         /** @var VisualStyleMix $saved */
         $saved = DB::transaction(static function () use (
             $request, $nextVersion, $styleId, $styleVersion, $designType, $brief,
             $dnaSources, $overrides, $printProfile, $resolvedDna, $warnings, $status, $locked,
         ): VisualStyleMix {
-            VisualStyleMix::query()
-                ->where('case_id', $request->caseId)
-                ->whereIn('status', [VisualStyleMixStatus::Draft->value, VisualStyleMixStatus::Resolved->value, VisualStyleMixStatus::Locked->value])
-                ->update(['status' => VisualStyleMixStatus::Superseded->value]);
+            if (! $request->ignorePreviousMix) {
+                VisualStyleMix::query()
+                    ->where('case_id', $request->caseId)
+                    ->whereIn('status', [VisualStyleMixStatus::Draft->value, VisualStyleMixStatus::Resolved->value, VisualStyleMixStatus::Locked->value])
+                    ->update(['status' => VisualStyleMixStatus::Superseded->value]);
+            }
 
             return VisualStyleMix::query()->create([
                 'case_id'            => $request->caseId,

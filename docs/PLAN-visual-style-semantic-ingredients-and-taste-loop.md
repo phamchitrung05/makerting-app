@@ -94,7 +94,7 @@ flowchart TD
 
 2. **Migration 2 — Bộ phương án phối trộn & Hồ sơ Gu Khách hàng (`2026_12_30_000002_create_visual_exploration_and_taste_tables.php`):**
    - **Bảng `visual_exploration_packs`:**
-     - `id`, `case_id` (`string(100)`, index — mã hồ sơ/hội thoại gốc), `customer_id` (`unsignedBigInteger`, nullable, index), `conversation_id` (`unsignedBigInteger`, nullable, index), `design_type` (`string(32)`).
+     - `id`, `case_id` (`string(120)`, index — mã hồ sơ/hội thoại gốc), `customer_id` (`unsignedBigInteger`, nullable, index), `conversation_id` (`unsignedBigInteger`, nullable, index), `design_type` (`string(32)`).
      - `brief_text` (`text`), `brief_json` (`json`, nullable), `print_profile_json` (`json`, nullable).
      - `strategy` (`string(32)`, default `'balanced_4'` — `quick_3` | `balanced_4` | `wide_6` | `custom`).
      - `variant_count` (`unsignedTinyInteger`, default `4`).
@@ -104,7 +104,7 @@ flowchart TD
      - `generation_attempts` (`unsignedSmallInteger`, default `0`), `estimated_cost_usd` (`decimal(10, 6)`, default `0`), `task_run_id` (`string(64)`, nullable, index), `created_by` (`unsignedBigInteger`, nullable), `timestamps`.
    - **Bảng `visual_exploration_variants`:**
      - `id`, `pack_id` (FK cascade `visual_exploration_packs.id`), `slot_code` (`string(16)` — `'A'`, `'B'`, `'C'`, `'D'`, `'E'`, `'F'`, `'G'`).
-     - `branch_case_id` (`string(140)`, index — VD `CASE-101:pack-12:slot-A`, tách biệt khỏi `case_id` gốc).
+     - `branch_case_id` (`string(120)` cho khớp `visual_style_mixes.case_id`, tự cắt phần mã gốc nếu quá dài, index — VD `CASE-101:pack-12:slot-A`, tách biệt khỏi `case_id` gốc).
      - `label` (`string(120)` — VD: *"Phương án A — Đúng sát brief nhất"*, *"Phương án B — Đổi kiểu chữ & khung"*).
      - `angle_key` (`string(40)` — `best_fit` | `alt_typography` | `alt_style_palette` | `alt_motif_creative` | `customer_history` | `custom_hybrid`).
      - `visual_style_mix_id` (FK nullable `visual_style_mixes.id` nullOnDelete), `style_id` (`unsignedBigInteger`, nullable), `dna_sources_json` (`json`, nullable — VD `{"typography":"ref:22","decoration":"ref:18"}`).
@@ -192,6 +192,8 @@ flowchart TD
     - Xử lý tuần tự theo chùm tối đa `config('visualstyle.exploration.max_concurrency', 2)` ảnh để tránh lỗi Rate Limit 429; cập nhật tiến độ `1/N → N/N` lên TaskCenter.
     - Lỗi cục bộ 1 slot chỉ đánh dấu slot đó `failed` (pack chuyển `partial`, các ảnh khác vẫn `ready`), cho phép bấm **Sinh lại riêng slot lỗi** (`variant_ids = [id]`). Tự động cộng dồn `generation_attempts` & `estimated_cost_usd` từ `AiUsageLog`.
 
+  - **Điều chỉnh khi triển khai (2026-12-30):** mỗi job tạo đúng 1 ảnh (`GenerateVisualExplorationVariantJob`), chạy song song tối đa `max_concurrency` thay cho 1 job cả bộ; không tự thử lại; tên khách cũ bị gột khỏi prompt chứ không đưa vào `negativePrompt`; không truyền tỷ lệ ảnh thì tự chọn theo khổ in. Phần đọc gu khách (bước 1) và slot `customer_history` làm cùng Task 2.3.
+
 - [ ] **Task 2.3 — Dịch vụ Chốt Gu, Khóa về `case_id` Gốc & Học Hồ sơ Khách theo `design_type` (`CustomerVisualTasteService` — Chốt #2 & #6)**
   - Tạo `Services/Exploration/CustomerVisualTasteService.php` (`< 320` dòng):
     - `selectVariant(VisualExplorationPack $pack, VisualExplorationVariant $variant, ?string $feedback = null, ?array $hybridDnaSources = null, ?int $userId = null): array`:
@@ -201,6 +203,8 @@ flowchart TD
          - Cập nhật điểm trong `preferred_style_ids_json`, `preferred_ingredient_ids_json` và `preferred_palette_hex_json` **gắn kèm `design_type = $pack->design_type` và `last_selected_at = now()`**.
          - Khi tính `buildBoostMapForDesignType(int $customerId, string $designType)`: chỉ lấy các mục khớp đúng `$designType`, nhân hệ số suy giảm thời gian `decay = pow(0.5, $daysSinceSelected / 90)` và kẹp trần `min(0.15, normalizedScore * 0.15)`.
          - Tự sinh `taste_summary` tiếng Việt 1–2 câu tách rõ theo từng loại ấn phẩm (0 tốn LLM).
+
+  - **Điều chỉnh khi triển khai (2026-12-30):** `selectVariant()` nằm ở `VisualExplorationSelectionService` riêng; `CustomerVisualTasteService` chỉ lo hồ sơ gu. Khóa bằng `adoptLockedMix()` (chép đúng công thức khách đã xem) thay vì phối lại bằng `resolve()`. Ghép chéo truyền theo slot (`['typography' => 'A']`). Hồ sơ gu tính lại từ các pack đã chốt, không cộng dồn, nên khách đổi ý vẫn đúng. Không cho chốt phương án dùng ảnh đã bị thu hồi quyền.
 
 - [ ] **Task 2.4 — REST API (Phân quyền chặt), AI Agent Tools & Giao diện "Phối Đa Phương Án & Chốt Gu"**
   - **REST API** (`Http/Controllers/VisualExplorationController.php`, `< 300` dòng, đăng ký trong `routes/api.php` với permission chuẩn):
@@ -219,6 +223,7 @@ flowchart TD
       - Nút **"1. Lập công thức đa phương án (0đ)"** → hiện lưới thẻ `A, B, C, D...` hiển thị rõ `Style nền + Chữ #id + Khung #id + Nền #id + Họa tiết #id`, lý do phối và checkbox chọn mẫu muốn vẽ.
       - Nút **"2. Sinh ảnh các phương án đã tick"** → theo dõi tiến độ qua TaskCenter, ảnh hiện ngay trên từng thẻ, có nút **"Sinh lại"** riêng nếu 1 thẻ bị lỗi.
       - Trên mỗi thẻ có nút **"✓ Chốt mẫu này (Khóa gu Vòng 2)"** (kèm tùy chọn mượn chéo nhóm DNA từ thẻ khác & nhập yêu cầu sửa chi tiết nhỏ).
+  - **Điều chỉnh khi triển khai (2026-12-30):** tab nằm cạnh Playground trong màn hình Visual Styles (`/admin/visual-style/list`), dùng store `visualExploration`; thêm `GET /explorations` để mở lại bộ cũ sau khi tải lại trang; ghép chéo gửi qua `hybrid_sections`; mã ca (`case_id`) tự sinh, chỉ hiện sau khi chốt. Agent `visual_style.art_director` đã có sẵn trong CSDL không tự nhận công cụ mới, Admin phải khôi phục mặc định hoặc tick thêm trong AI Agent Studio.
 
 ---
 

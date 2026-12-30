@@ -19,7 +19,9 @@ readonly class VisualStyleMixRequestDto
     /**
      * CHỨC NĂNG: Khởi tạo yêu cầu tổng hợp bản phối DNA 3 lớp.
      * INPUT : caseId, styleId, styleVersion, designType, briefText, brief,
-     *         dnaSources, overrides, printProfile, lockByUser, persist, userId.
+     *         dnaSources, overrides, printProfile, lockByUser, persist, userId,
+     *         ignorePreviousMix (chỉ dùng nội bộ khi lập nhiều phương án: phối độc lập,
+     *         không kế thừa và không thay thế bản phối cũ; cố ý không nhận từ `fromArray()`).
      * OUTPUT: Instance bất biến `VisualStyleMixRequestDto`. SIDE EFFECT: không.
      *
      * @param  array<string, mixed>  $brief
@@ -40,6 +42,7 @@ readonly class VisualStyleMixRequestDto
         public bool $lockByUser = false,
         public bool $persist = true,
         public ?int $userId = null,
+        public bool $ignorePreviousMix = false,
     ) {}
 
     /**

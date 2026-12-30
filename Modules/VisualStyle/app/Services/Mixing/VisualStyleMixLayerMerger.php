@@ -65,6 +65,25 @@ class VisualStyleMixLayerMerger
     }
 
     /**
+     * CHỨC NĂNG: Liệt kê các nhóm DNA đang lấy từ ảnh đã bị thu hồi quyền dùng.
+     * INPUT : array $dnaSources (vd `['typography' => 'ref:22']`). OUTPUT: list<string>. SIDE EFFECT: không.
+     *
+     * @param  array<string, mixed>  $dnaSources
+     * @return list<string>
+     */
+    public function revokedSections(array $dnaSources): array
+    {
+        $refIds = array_filter(array_map(fn (mixed $spec): ?int => $this->parseReferenceId($spec), $dnaSources));
+        $revoked = $refIds === [] ? [] : VisualReference::query()
+            ->whereIn('id', array_values($refIds))
+            ->where('status', VisualReference::STATUS_REVOKED)
+            ->pluck('id')
+            ->all();
+
+        return array_keys(array_intersect($refIds, $revoked));
+    }
+
+    /**
      * CHỨC NĂNG: Hợp nhất Lớp 3 — nạp thông số từng nhóm DNA từ nguồn ảnh chỉ định (`dna_sources`).
      * INPUT : array $resolvedDna, array $dnaSources, array $provenance, list $keptSummary, list $excludedSummary, list $warnings.
      * OUTPUT: array{0: array, 1: array, 2: list, 3: list, 4: list, 5: list<int>, 6: list<string>}. SIDE EFFECT: không.

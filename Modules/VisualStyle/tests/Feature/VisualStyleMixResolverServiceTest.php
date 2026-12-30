@@ -202,6 +202,131 @@ class VisualStyleMixResolverServiceTest extends TestCase
         $this->assertContains('phone_number_verification_required', $warningCodes);
     }
 
+    /**
+     * CHỨC NĂNG: `ignorePreviousMix = true` phối độc lập — không kế thừa bản cũ, không thay thế bản cũ
+     * và vẫn nối tiếp `brief_version` để không trùng khóa duy nhất.
+     */
+    public function test_ignore_previous_mix_resolves_independently_without_superseding(): void
+    {
+        $lockedStyle = VisualStyle::query()->create([
+            'name'        => 'Style đã khóa',
+            'design_type' => VisualDesignType::PrintLabel->value,
+            'status'      => VisualStyleStatus::Active->value,
+            'is_enabled'  => true,
+            'dna_json'    => ['typography' => ['style' => 'serif']],
+        ]);
+        $refTypo = $this->makeRefWithDna('Ref chữ cũ', ['typography' => ['style' => 'handwritten']]);
+
+        /** @var VisualStyleMixResolverService $resolver */
+        $resolver = app(VisualStyleMixResolverService::class);
+        $locked = $resolver->resolve(new VisualStyleMixRequestDto(
+            caseId: 'case-doc-lap',
+            styleId: $lockedStyle->id,
+            designType: VisualDesignType::PrintLabel->value,
+            brief: ['brand_name' => 'QUÁN CŨ'],
+            dnaSources: ['typography' => "ref:{$refTypo->id}"],
+            lockByUser: true,
+        ));
+
+        // Câu sửa chi tiết nhỏ bình thường sẽ giữ nguyên bản cũ; ở chế độ độc lập thì không.
+        $request = new VisualStyleMixRequestDto(
+            caseId: 'case-doc-lap',
+            designType: VisualDesignType::PrintLabel->value,
+            briefText: 'giữ nguyên bố cục, chỉ sửa số điện thoại thành 0988777666',
+            ignorePreviousMix: true,
+        );
+        $second = $resolver->resolve($request);
+        $third = $resolver->resolve($request);
+
+        $this->assertFalse($second->preservedPreviousLayout);
+        $this->assertFalse($second->lockedByUser);
+        $this->assertNull($second->styleId);
+        $this->assertSame([], $second->dnaSources);
+        $this->assertArrayNotHasKey('brand_name', $second->brief);
+        $this->assertSame([1, 2, 3], [$locked->briefVersion, $second->briefVersion, $third->briefVersion]);
+        $this->assertSame(VisualStyleMixStatus::Locked, VisualStyleMix::query()->find($locked->mixId)?->status);
+        $this->assertSame(VisualStyleMixStatus::Resolved, VisualStyleMix::query()->find($second->mixId)?->status);
+
+        // API và công cụ AI không bật được cờ nội bộ này.
+        $this->assertFalse(VisualStyleMixRequestDto::fromArray(['case_id' => 'x', 'ignore_previous_mix' => true])->ignorePreviousMix);
+    }
+
+    /**
+     * CHỨC NĂNG: Sau khi chốt phương án ghép chéo, yêu cầu đổi màu vẫn giữ chữ/khung đã chốt
+     * dù Style gốc bị sửa; bản cũ của case thành `superseded`.
+     */
+    public function test_adopted_locked_mix_is_kept_when_customer_changes_only_color(): void
+    {
+        $style = VisualStyle::query()->create([
+            'name'        => 'Style nền B',
+            'design_type' => VisualDesignType::PrintLabel->value,
+            'status'      => VisualStyleStatus::Active->value,
+            'is_enabled'  => true,
+            'dna_json'    => ['typography' => ['style' => 'serif'], 'composition' => ['framing' => 'oval_badge']],
+        ]);
+
+        /** @var VisualStyleMixResolverService $resolver */
+        $resolver = app(VisualStyleMixResolverService::class);
+        $old = $resolver->resolve(new VisualStyleMixRequestDto(caseId: 'case-chot', designType: 'print_label', brief: ['phone' => '0901234567']));
+        $branch = $resolver->resolve(new VisualStyleMixRequestDto(
+            caseId: 'case-chot:pack-1:slot-B',
+            styleId: $style->id,
+            designType: 'print_label',
+            brief: ['brand_name' => 'CHÚT'],
+            ignorePreviousMix: true,
+        ));
+
+        $source = VisualStyleMix::query()->findOrFail($branch->mixId);
+        $hybridDna = $source->resolved_dna_json;
+        $hybridDna['typography'] = ['style' => 'handwritten_from_a'];
+        $locked = $resolver->adoptLockedMix('case-chot', $source, $hybridDna, [], 7);
+
+        $this->assertTrue($locked->isLocked());
+        $this->assertSame(2, $locked->brief_version);
+        $this->assertSame('0901234567', $locked->brief_json['phone']);
+        $this->assertSame('CHÚT', $locked->brief_json['brand_name']);
+        $this->assertSame(VisualStyleMixStatus::Superseded, VisualStyleMix::query()->find($old->mixId)?->status);
+
+        $style->update(['dna_json' => ['typography' => ['style' => 'da_bi_sua'], 'composition' => ['framing' => 'da_bi_sua']]]);
+        foreach ([null, $style->id] as $styleId) {
+            $next = $resolver->resolve(new VisualStyleMixRequestDto(
+                caseId: 'case-chot',
+                styleId: $styleId,
+                designType: 'print_label',
+                briefText: 'đổi sang tông xanh',
+                overrides: ['color_mood' => ['palette_hex' => ['#1E88E5']]],
+            ));
+            $this->assertTrue($next->lockedByUser);
+            $this->assertSame('handwritten_from_a', $next->resolvedDna['typography']['style']);
+            $this->assertSame('oval_badge', $next->resolvedDna['composition']['framing']);
+            $this->assertSame(['#1E88E5'], $next->resolvedDna['color_mood']['palette_hex']);
+        }
+    }
+
+    /** CHỨC NĂNG: Ảnh bị thu hồi quyền sau khi khóa thì lần phối sau dùng lại DNA của Style nền cho nhóm đó. */
+    public function test_locked_mix_drops_section_of_reference_revoked_after_locking(): void
+    {
+        $style = VisualStyle::query()->create([
+            'name'        => 'Style nền',
+            'design_type' => VisualDesignType::PrintLabel->value,
+            'status'      => VisualStyleStatus::Active->value,
+            'is_enabled'  => true,
+            'dna_json'    => ['typography' => ['style' => 'serif_goc'], 'composition' => ['framing' => 'oval']],
+        ]);
+        $ref = $this->makeRefWithDna('Chữ sẽ bị thu hồi', ['typography' => ['style' => 'chu_anh']], allowImageGen: false, status: VisualReference::STATUS_READY);
+
+        $resolver = app(VisualStyleMixResolverService::class);
+        $request = fn (array $extra): VisualStyleMixRequestDto => new VisualStyleMixRequestDto(...['caseId' => 'case-thu-hoi', 'designType' => 'print_label', ...$extra]);
+        $locked = $resolver->resolve($request(['styleId' => $style->id, 'dnaSources' => ['typography' => "ref:{$ref->id}"], 'lockByUser' => true]));
+        $this->assertSame('chu_anh', $locked->resolvedDna['typography']['style']);
+
+        $ref->update(['status' => VisualReference::STATUS_REVOKED]);
+        $next = $resolver->resolve($request(['briefText' => 'đổi sang tông xanh', 'overrides' => ['color_mood' => ['palette_hex' => ['#1E88E5']]]]));
+
+        $this->assertSame('serif_goc', $next->resolvedDna['typography']['style']);
+        $this->assertSame('oval', $next->resolvedDna['composition']['framing']);
+    }
+
     public function test_layer1_enforces_revoked_reference_block_image_gen_permission_single_color_and_decoration_conflict(): void
     {
         $style = VisualStyle::query()->create([

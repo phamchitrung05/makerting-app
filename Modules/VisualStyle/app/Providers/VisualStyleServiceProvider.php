@@ -22,6 +22,11 @@ use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
 use Modules\VisualStyle\Services\Embedding\VisualIngredientVectorSyncService;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingTextBuilder;
+use Modules\VisualStyle\Services\Exploration\CustomerVisualTasteService;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationMatrixBuilder;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationPackService;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationPromptCompiler;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationSelectionService;
 use Modules\VisualStyle\Services\Feedback\VisualMatchFeedbackService;
 use Modules\VisualStyle\Services\Governance\VisualStyleAutoSelectPolicyService;
 use Modules\VisualStyle\Services\Governance\VisualStyleVariantProposalService;
@@ -210,6 +215,11 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
         $this->app->singleton(PinterestV5ApiClient::class);
         $this->app->singleton(PinterestBoardSyncService::class);
         $this->app->singleton(VisualIngredientMatcherService::class);
+        $this->app->singleton(VisualExplorationMatrixBuilder::class);
+        $this->app->singleton(VisualExplorationPromptCompiler::class);
+        $this->app->singleton(VisualExplorationPackService::class);
+        $this->app->singleton(CustomerVisualTasteService::class);
+        $this->app->singleton(VisualExplorationSelectionService::class);
         $this->app->singleton(
             VisualStyleBenchmarkService::class,
             fn ($app) => new VisualStyleBenchmarkService(

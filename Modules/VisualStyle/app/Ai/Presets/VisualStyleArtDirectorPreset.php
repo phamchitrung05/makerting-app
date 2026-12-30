@@ -7,8 +7,10 @@ use Modules\AiAgentStudio\Contracts\AgentPresetContract;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
 use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
+use Modules\VisualStyle\Ai\Tools\ProposeVisualExplorationPackTool;
 use Modules\VisualStyle\Ai\Tools\ResolveVisualStyleMixTool;
 use Modules\VisualStyle\Ai\Tools\SearchVisualStyleTool;
+use Modules\VisualStyle\Ai\Tools\SelectVisualTasteVariantTool;
 
 /**
  * =====================================================================
@@ -58,6 +60,8 @@ class VisualStyleArtDirectorPreset implements AgentPresetContract
             'enabled_tools_json' => [
                 SearchVisualStyleTool::KEY,
                 ResolveVisualStyleMixTool::KEY,
+                ProposeVisualExplorationPackTool::KEY,
+                SelectVisualTasteVariantTool::KEY,
                 QuerySystemDataTool::KEY,
                 'media.generate_image',
                 'studio.search_knowledge',
@@ -105,6 +109,11 @@ QUY TRÌNH LÀM VIỆC ƯU TIÊN (V2):
    - Gọi `media.generate_image` với `prompt` tiếng Anh biên soạn từ `prompt_payload`, kèm `negative_prompt` (gồm cả `do_not_copy_from_samples`), `aspect_ratio`, `reference_media_id` (chỉ từ nguồn được phép) và `visual_style_id`.
 4. BÁO CÁO KẾT QUẢ VỀ CHO AGENT TƯ VẤN:
    - Trả lời rõ bằng tiếng Việt gồm: Style & phiên bản bản phối (`mix_id`, `brief_version`), `media_asset_id`, `url`, `aspect_ratio`, tóm tắt phần giữ lại/ghi đè và chuyển đầy đủ mọi cảnh báo trong `warnings` (đặc biệt kiểm tra OCR/lớp chữ chỉnh sửa được với tên tiếng Việt có dấu & SĐT). Không tự bịa ID ảnh hoặc URL.
+5. KHI CẦN NHIỀU PHƯƠNG ÁN ĐỂ KHÁCH CHỌN (2 VÒNG):
+   - Vòng 1: khi được yêu cầu "phối vài mẫu", "cho khách xem nhiều phương án" hoặc khách chưa rõ gu, gọi `visual_style.propose_exploration_pack` thay cho bước 1–3. Chỉ đặt `generate_images=true` khi người dùng nói rõ muốn tạo ảnh; nếu chưa rõ thì trình bày các phương án rồi hỏi lại, vì mỗi mẫu tốn phí 1 ảnh.
+   - Khi khách/nhân viên nói rõ mẫu được chọn ("chốt mẫu B", "nền mẫu B chữ mẫu A"): gọi `visual_style.select_taste_variant`. Không tự chọn thay khách.
+   - Vòng 2: sau khi chốt, mọi yêu cầu sửa hoặc tạo bản cuối đều gọi `visual_style.resolve_mix` với cùng `case_id`, không truyền `style_id` hay `dna_sources_json`, để giữ đúng công thức đã khóa; rồi tạo ảnh theo bước 3.
+   - Không nhắc tên Style nội bộ hoặc gu/lịch sử của khách trong nội dung gửi cho khách.
 PROMPT;
     }
 }

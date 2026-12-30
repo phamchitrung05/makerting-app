@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\VisualStyle\Http\Controllers\ImageDnaAnalyzeController;
+use Modules\VisualStyle\Http\Controllers\VisualExplorationController;
 use Modules\VisualStyle\Http\Controllers\VisualIngredientController;
 use Modules\VisualStyle\Http\Controllers\VisualMatchFeedbackController;
 use Modules\VisualStyle\Http\Controllers\VisualPinterestController;
@@ -62,6 +63,35 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
     Route::post('styles/mixes/{mix}/lock', [VisualStylePlaygroundController::class, 'lockMix'])
         ->middleware('permission:visual.style.create')
         ->name('styles.mixes.lock');
+
+    // Visual Style V2 — Phối đa phương án (Exploration Pack) & Hồ sơ gu khách hàng.
+    Route::get('explorations', [VisualExplorationController::class, 'index'])
+        ->middleware('permission:visual.style.view')
+        ->name('explorations.index');
+
+    Route::post('explorations/plan', [VisualExplorationController::class, 'store'])
+        ->middleware('permission:visual.style.view')
+        ->name('explorations.plan');
+
+    Route::get('explorations/{pack}', [VisualExplorationController::class, 'show'])
+        ->whereNumber('pack')
+        ->middleware('permission:visual.style.view')
+        ->name('explorations.show');
+
+    Route::post('explorations/{pack}/generate', [VisualExplorationController::class, 'generate'])
+        ->whereNumber('pack')
+        ->middleware('permission:visual.style.create')
+        ->name('explorations.generate');
+
+    Route::post('explorations/{pack}/select', [VisualExplorationController::class, 'select'])
+        ->whereNumber('pack')
+        ->middleware('permission:visual.style.create')
+        ->name('explorations.select');
+
+    Route::get('customers/{customerId}/taste-profile', [VisualExplorationController::class, 'tasteProfile'])
+        ->whereNumber('customerId')
+        ->middleware('permission:visual.style.view')
+        ->name('customers.taste-profile');
 
     // Visual Style V2 Phase 3 — Vòng phản hồi vận hành (`visual_matches`) & thống kê KPI.
     Route::get('visual-matches/metrics', [VisualMatchFeedbackController::class, 'metrics'])

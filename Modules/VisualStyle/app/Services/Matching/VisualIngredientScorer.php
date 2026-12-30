@@ -255,17 +255,19 @@ class VisualIngredientScorer
             }
 
             $tasteBoost = $this->resolveTasteBoost($rid, $tasteBoostByRefId, $maxBoost);
-            $finalScore = round(min(1.0, min(1.0, $rrf / $maxPossibleRrf) + $tasteBoost), 4);
-            $scoredItems[] = $this->formatCandidateItem($entry, $category, $catLabel, $dnaSection, $finalScore, $tasteBoost);
+            $rankScore = round(min(1.0, $rrf / $maxPossibleRrf) + $tasteBoost, 4);
+            // Xếp hạng theo điểm chưa kẹp trần, nếu không gu khách sẽ mất tác dụng khi nhiều mẫu cùng đạt 1.0.
+            $scoredItems[] = ['_rank_score' => $rankScore]
+                + $this->formatCandidateItem($entry, $category, $catLabel, $dnaSection, min(1.0, $rankScore), $tasteBoost);
         }
 
-        usort($scoredItems, static fn (array $a, array $b): int => ($b['score'] <=> $a['score']) ?: ($b['reference_id'] <=> $a['reference_id']));
+        usort($scoredItems, static fn (array $a, array $b): int => ($b['_rank_score'] <=> $a['_rank_score']) ?: ($b['reference_id'] <=> $a['reference_id']));
 
         $deduped = [];
         $seenFamilies = [];
         foreach ($scoredItems as $item) {
             $familyKey = (string) $item['_family_key'];
-            unset($item['_family_key']);
+            unset($item['_family_key'], $item['_rank_score']);
             if ($familyKey !== '') {
                 if (isset($seenFamilies[$familyKey])) {
                     continue;
