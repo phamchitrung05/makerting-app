@@ -278,8 +278,8 @@ function onDropFiles(event) {
       >
         <div class="position-relative">
           <img
-            v-if="item.media?.thumb_url || item.media?.url"
-            :src="item.media.thumb_url || item.media.url"
+            v-if="item.media?.featured_url || item.media?.url"
+            :src="item.media.featured_url || item.media.url"
             :alt="item.title || `Chất liệu #${item.id}`"
             loading="lazy"
             class="w-100 d-block ingredient-img"
@@ -298,7 +298,7 @@ function onDropFiles(event) {
             <VCheckboxBtn
               :model-value="selectedIds.includes(item.id)"
               color="primary"
-              class="bg-surface rounded-circle"
+              class="flex-0-0 bg-surface rounded-circle"
               @update:model-value="emit('toggleSelect', item.id)"
             />
             <div class="d-flex flex-wrap justify-end gap-1">
@@ -487,7 +487,7 @@ function onDropFiles(event) {
 }
 
 .ingredient-img {
-  max-block-size: 360px;
+  max-block-size: 480px;
   object-fit: cover;
 }
 

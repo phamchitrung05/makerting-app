@@ -47,12 +47,13 @@ class VisualReferenceResource extends JsonResource
                 $dto = MediaItemDto::fromModel($this->mediaAsset);
 
                 return [
-                    'id'        => $dto->id,
-                    'title'     => $dto->title,
-                    'url'       => $dto->url,
-                    'thumb_url' => $dto->conversions['thumb'] ?? $dto->url,
-                    'width'     => $dto->width,
-                    'height'    => $dto->height,
+                    'id'           => $dto->id,
+                    'title'        => $dto->title,
+                    'url'          => $dto->url,
+                    'thumb_url'    => $dto->conversions['thumb'] ?? $dto->url,
+                    'featured_url' => $dto->conversions['featured'] ?? $dto->url,
+                    'width'        => $dto->width,
+                    'height'       => $dto->height,
                 ];
             }),
             'source_type'          => (string) $this->source_type,

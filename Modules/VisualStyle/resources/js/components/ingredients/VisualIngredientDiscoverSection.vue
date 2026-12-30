@@ -409,7 +409,7 @@ function applyQuickPrompt(qp) {
               :model-value="item.already_saved || selectedUrls.includes(item.image_url)"
               :disabled="item.already_saved"
               color="success"
-              class="bg-surface rounded-circle"
+              class="flex-0-0 bg-surface rounded-circle"
               @update:model-value="emit('toggleSelectUrl', item.image_url)"
             />
             <VChip
