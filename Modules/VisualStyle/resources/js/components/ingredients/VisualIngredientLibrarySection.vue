@@ -7,8 +7,8 @@
   - Hỗ trợ kéo thả file / chọn ảnh tải lên / Dán nhanh `Ctrl + V` (0đ LLM).
   - Mỗi thẻ hiển thị ảnh thoáng rộng (Masonry/Grid), nhãn trạng thái DNA &
     Vector tìm theo nghĩa, mô tả tìm kiếm rút gọn, bảng màu CIE Lab,
-    nút sửa nhanh thông tin, Crop kéo chuột, `✨ Tìm ảnh tương tự`
-    (Google Lens), `Giải mã DNA`, `Tạo Style nháp` (mẫu khách đã giải mã).
+    nút Cắt ảnh, Tương tự (Google Lens) và một nút chính (Giải mã DNA hoặc
+    Tạo Style nháp); việc phụ (sửa, giải mã lại, gỡ) nằm trong menu ba chấm.
   =====================================================================
 -->
 <script setup>
@@ -50,6 +50,7 @@ const sourceFilterItems = [
   { title: 'Pinterest cá nhân', value: 'pinterest' },
   { title: 'Tìm kiếm Web', value: 'web_search' },
   { title: 'Nhân viên tải lên / Ctrl+V', value: 'upload' },
+  { title: 'Ảnh từ Visual Style', value: 'legacy' },
 ]
 
 const analyzedFilterItems = [
@@ -68,6 +69,13 @@ function categoryLabel(catVal) {
 
 function categoryColor(catVal) {
   return INGREDIENT_CATEGORIES.find(c => c.value === catVal)?.color || 'primary'
+}
+
+/**
+ * Mẫu khách đã chốt và đã giải mã DNA thì được tạo Style nháp.
+ */
+function canCreateDraftStyle(item) {
+  return item.ingredient_category === 'full_design' && Boolean(item.latest_analysis)
 }
 
 function triggerUploadClick() {
@@ -304,10 +312,10 @@ function onDropFiles(event) {
             <div class="d-flex flex-wrap justify-end gap-1">
               <VChip
                 size="x-small"
-                :color="categoryColor(item.ingredient_category)"
+                :color="item.source_type === 'legacy' ? 'secondary' : categoryColor(item.ingredient_category)"
                 variant="flat"
               >
-                {{ categoryLabel(item.ingredient_category) }}
+                {{ item.source_type === 'legacy' ? 'Ảnh từ Visual Style' : categoryLabel(item.ingredient_category) }}
               </VChip>
               <VChip
                 size="x-small"
@@ -339,8 +347,39 @@ function onDropFiles(event) {
         </div>
 
         <VCardText class="pa-3">
-          <div class="text-body-2 font-weight-medium text-truncate mb-1">
-            {{ item.title || item.media?.title || `Chất liệu #${item.id}` }}
+          <div class="d-flex align-center justify-space-between gap-2 mb-1">
+            <div class="text-body-1 font-weight-medium text-truncate">
+              {{ item.title || item.media?.title || `Chất liệu #${item.id}` }}
+            </div>
+            <IconBtn
+              size="small"
+              class="flex-shrink-0"
+              aria-label="Thao tác khác với chất liệu"
+            >
+              <VIcon icon="tabler-dots-vertical" />
+              <VMenu activator="parent">
+                <VList>
+                  <VListItem
+                    prepend-icon="tabler-pencil"
+                    title="Sửa thông tin"
+                    @click="emit('editMeta', item)"
+                  />
+                  <VListItem
+                    v-if="canCreateDraftStyle(item)"
+                    prepend-icon="tabler-dna-2"
+                    title="Giải mã lại DNA"
+                    @click="emit('analyzeOne', item)"
+                  />
+                  <VDivider class="my-1" />
+                  <VListItem
+                    prepend-icon="tabler-trash"
+                    title="Gỡ khỏi kho"
+                    base-color="error"
+                    @click="emit('revokeOne', item)"
+                  />
+                </VList>
+              </VMenu>
+            </IconBtn>
           </div>
 
           <div class="d-flex align-center justify-space-between text-caption text-medium-emphasis mb-2">
@@ -378,68 +417,53 @@ function onDropFiles(event) {
             />
           </div>
 
-          <div class="d-flex flex-wrap gap-1">
+          <div class="d-flex gap-2 mb-2">
             <VBtn
               type="button"
-              size="x-small"
+              size="small"
               variant="tonal"
-              color="info"
+              color="secondary"
+              class="flex-1-1-0"
               prepend-icon="tabler-crop"
               @click="emit('openCrop', item)"
             >
-              Crop
+              Cắt ảnh
             </VBtn>
             <VBtn
               type="button"
-              size="x-small"
+              size="small"
               variant="tonal"
-              color="warning"
+              color="secondary"
+              class="flex-1-1-0"
               prepend-icon="tabler-photo-search"
               @click="emit('findSimilar', item)"
             >
               Tương tự
             </VBtn>
-            <VBtn
-              type="button"
-              size="x-small"
-              variant="tonal"
-              color="primary"
-              prepend-icon="tabler-dna-2"
-              :loading="busyId === item.id"
-              @click="emit('analyzeOne', item)"
-            >
-              {{ item.latest_analysis ? 'Giải mã lại' : 'Giải mã DNA' }}
-            </VBtn>
-            <VBtn
-              v-if="item.ingredient_category === 'full_design' && item.latest_analysis"
-              type="button"
-              size="x-small"
-              variant="tonal"
-              color="success"
-              prepend-icon="tabler-wand"
-              :loading="busyId === `draft-${item.id}`"
-              @click="emit('createDraftStyle', item)"
-            >
-              Tạo Style nháp
-            </VBtn>
-            <VBtn
-              type="button"
-              size="x-small"
-              variant="text"
-              color="secondary"
-              icon="tabler-pencil"
-              aria-label="Sửa thông tin chất liệu"
-              @click="emit('editMeta', item)"
-            />
-            <VBtn
-              type="button"
-              size="x-small"
-              variant="text"
-              color="error"
-              icon="tabler-trash"
-              @click="emit('revokeOne', item)"
-            />
           </div>
+          <VBtn
+            v-if="canCreateDraftStyle(item)"
+            type="button"
+            size="small"
+            block
+            prepend-icon="tabler-wand"
+            :loading="busyId === `draft-${item.id}` || busyId === item.id"
+            @click="emit('createDraftStyle', item)"
+          >
+            Tạo Style nháp
+          </VBtn>
+          <VBtn
+            v-else
+            type="button"
+            size="small"
+            block
+            :variant="item.latest_analysis ? 'tonal' : 'flat'"
+            prepend-icon="tabler-dna-2"
+            :loading="busyId === item.id"
+            @click="emit('analyzeOne', item)"
+          >
+            {{ item.latest_analysis ? 'Giải mã lại' : 'Giải mã DNA' }}
+          </VBtn>
         </VCardText>
       </VCard>
     </div>

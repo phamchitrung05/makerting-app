@@ -63,7 +63,7 @@ const categoryLabelMap = computed(() => {
 async function loadItems() {
   loading.value = true
   try {
-    const params = { per_page: 36 }
+    const params = { per_page: 36, include_style_images: 1 }
     if (activeCategory.value && activeCategory.value !== 'all')
       params.ingredient_category = activeCategory.value
     if (onlyAnalyzed.value)
@@ -209,7 +209,7 @@ watch(() => props.modelValue, isOpen => {
                     color="primary"
                     variant="tonal"
                   >
-                    {{ categoryLabelMap[item.ingredient_category] || item.ingredient_category }}
+                    {{ item.source_type === 'legacy' ? 'Ảnh từ Visual Style' : (categoryLabelMap[item.ingredient_category] || item.ingredient_category) }}
                   </VChip>
                   <VChip
                     size="x-small"

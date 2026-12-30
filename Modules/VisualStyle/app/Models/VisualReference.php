@@ -2,12 +2,14 @@
 
 namespace Modules\VisualStyle\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Modules\Media\Models\MediaAsset;
+use Modules\VisualStyle\Enums\VisualReferenceSource;
 
 /**
  * =====================================================================
@@ -75,6 +77,22 @@ class VisualReference extends Model
             'indexed_at'          => 'datetime',
             'created_by'          => 'integer',
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Lọc theo nguồn cho danh sách Kho chất liệu. Ảnh tự chuyển từ Visual Style (`legacy`)
+     * bị ẩn mặc định, chỉ hiện khi chọn đúng nguồn đó hoặc khi `$includeStyleImages = true`.
+     * INPUT : Builder $query, ?string $sourceType, bool $includeStyleImages. OUTPUT: Builder. SIDE EFFECT: không.
+     */
+    public function scopeForLibrary(Builder $query, ?string $sourceType = null, bool $includeStyleImages = false): Builder
+    {
+        $legacy = VisualReferenceSource::Legacy->value;
+
+        if ($sourceType === $legacy) {
+            return $query->where('source_type', $legacy);
+        }
+
+        return $includeStyleImages ? $query : $query->where('source_type', '!=', $legacy);
     }
 
     public function mediaAsset(): BelongsTo

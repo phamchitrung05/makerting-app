@@ -541,6 +541,47 @@ class VisualStyleSemanticIngredientsTest extends TestCase
     }
 
     /**
+     * CHỨC NĂNG: Ảnh tự chuyển từ Visual Style ẩn khỏi danh sách và số đếm mặc định,
+     * chỉ hiện khi lọc đúng nguồn hoặc khi hộp chọn chất liệu xin kèm.
+     */
+    public function test_index_hides_style_images_unless_requested(): void
+    {
+        $headers = $this->authHeaders();
+        $category = VisualIngredientCategory::FullDesign->value;
+
+        $styleImage = $this->makeReference(attributes: [
+            'ingredient_category' => $category,
+            'source_type'         => VisualReferenceSource::Legacy->value,
+        ]);
+        $customerDesign = $this->makeReference(attributes: [
+            'ingredient_category' => $category,
+            'source_type'         => VisualReferenceSource::ApprovedOrder->value,
+        ]);
+
+        $cases = [
+            ''                                        => [$customerDesign->id],
+            '?ingredient_category=' . $category       => [$customerDesign->id],
+            '?source_type=approved_order'             => [$customerDesign->id],
+            '?source_type=legacy'                     => [$styleImage->id],
+            '?include_style_images=1'                 => [$customerDesign->id, $styleImage->id],
+            '?include_style_images=1&source_type=approved_order' => [$customerDesign->id],
+        ];
+
+        foreach ($cases as $queryString => $expectedIds) {
+            $res = $this->withHeaders($headers)
+                ->getJson('/api/v1/admin/visual-style/ingredients' . $queryString)
+                ->assertOk();
+
+            $this->assertSame($expectedIds, array_column($res->json('data.items'), 'id'), "Sai danh sách: {$queryString}");
+        }
+
+        $this->withHeaders($headers)
+            ->getJson('/api/v1/admin/visual-style/ingredients')
+            ->assertJsonPath('data.category_counts.all', 1)
+            ->assertJsonPath('data.category_counts.' . $category, 1);
+    }
+
+    /**
      * CHỨC NĂNG: Trả về attachment ảnh PNG 1x1 hợp lệ dùng cho giải mã Vision giả lập.
      * INPUT : không. OUTPUT: array{mime: string, data: string}. SIDE EFFECT: không.
      *

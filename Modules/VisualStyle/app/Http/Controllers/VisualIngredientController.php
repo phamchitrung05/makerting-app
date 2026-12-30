@@ -51,7 +51,10 @@ class VisualIngredientController extends Controller
     public function index(Request $request): JsonResponse
     {
         $perPage = max(1, min(100, (int) $request->integer('per_page', 24)));
+        $sourceType = $request->filled('source_type') ? (string) $request->query('source_type') : null;
+        $includeStyleImages = $request->boolean('include_style_images');
         $rawCounts = VisualReference::query()
+            ->forLibrary($sourceType, $includeStyleImages)
             ->where('status', '!=', VisualReference::STATUS_REVOKED)
             ->selectRaw('ingredient_category, COUNT(*) as aggregate')
             ->groupBy('ingredient_category')
@@ -66,6 +69,7 @@ class VisualIngredientController extends Controller
 
         $query = VisualReference::query()
             ->with(['mediaAsset', 'latestAnalysis'])
+            ->forLibrary($sourceType, $includeStyleImages)
             ->latest('id');
 
         if ($request->filled('status')) {
@@ -77,8 +81,8 @@ class VisualIngredientController extends Controller
         if ($request->filled('ingredient_category') && $request->query('ingredient_category') !== 'all') {
             $query->where('ingredient_category', (string) $request->query('ingredient_category'));
         }
-        if ($request->filled('source_type')) {
-            $query->where('source_type', (string) $request->query('source_type'));
+        if ($sourceType !== null) {
+            $query->where('source_type', $sourceType);
         }
         if ($request->filled('pinterest_board_id')) {
             $query->where('pinterest_board_id', (int) $request->integer('pinterest_board_id'));

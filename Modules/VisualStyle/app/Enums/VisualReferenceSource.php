@@ -30,7 +30,7 @@ enum VisualReferenceSource: string
             self::ApprovedOrder => 'Mẫu thiết kế khách đã chốt',
             self::Pinterest     => 'Nguồn Pinterest',
             self::WebSearch     => 'Tìm kiếm Web thiết kế',
-            self::Legacy        => 'Ảnh Style cũ (v1)',
+            self::Legacy        => 'Ảnh từ Visual Style',
         };
     }
 
