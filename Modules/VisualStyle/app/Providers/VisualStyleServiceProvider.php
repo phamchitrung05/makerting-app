@@ -17,6 +17,7 @@ use Modules\VisualStyle\Register\RegisterTaskCenter;
 use Modules\VisualStyle\Services\Benchmark\VisualStyleBenchmarkService;
 use Modules\VisualStyle\Services\Benchmark\VisualStyleConstraintAuditor;
 use Modules\VisualStyle\Services\Benchmark\VisualStylePilotDatasetService;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaBridge;
 use Modules\VisualStyle\Services\Dna\VisualStyleLabResultMapper;
 use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
 use Modules\VisualStyle\Services\Embedding\VisualIngredientVectorSyncService;
@@ -43,6 +44,7 @@ use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
 use Modules\VisualStyle\Services\Matching\VisualIngredientMatcherService;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchScorer;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchService;
+use Modules\VisualStyle\Services\Mixing\VisualColorRoleResolver;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixGuard;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixLayerMerger;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
@@ -182,11 +184,15 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
                 scorer: $app->make(VisualStyleMatchScorer::class),
             ),
         );
+        $this->app->singleton(VisualColorRoleResolver::class);
         $this->app->singleton(VisualStyleMixGuard::class);
+        $this->app->singleton(VisualIngredientDnaBridge::class);
         $this->app->singleton(
             VisualStyleMixLayerMerger::class,
             fn ($app) => new VisualStyleMixLayerMerger(
                 guard: $app->make(VisualStyleMixGuard::class),
+                colorRoles: $app->make(VisualColorRoleResolver::class),
+                bridge: $app->make(VisualIngredientDnaBridge::class),
             ),
         );
         $this->app->singleton(

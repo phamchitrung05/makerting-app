@@ -223,6 +223,11 @@ class VisualStyleIngredientAwareAnalysisTest extends TestCase
     private function sampleDnaPayload(): array
     {
         return [
+            'fields' => [
+                'font_group' => 'custom_lettering',
+                'weight'     => 'bold',
+                'path_style' => 'arc_up',
+            ],
             'composition' => [
                 'layout_mode'    => 'centered',
                 'framing_rule'   => 'centered',

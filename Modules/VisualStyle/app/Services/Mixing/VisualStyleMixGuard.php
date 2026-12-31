@@ -32,6 +32,11 @@ class VisualStyleMixGuard
     /** Pattern phát hiện số điện thoại Việt Nam (0xxx / +84xxx, 9–11 chữ số). */
     private const PHONE_REGEX = '/(?:\+84|0)(?:[\s.\-]*\d){8,10}/';
 
+    /** CHỨC NĂNG: Nhận bộ xử lý màu qua DI để rút bảng màu khi in 1 màu. */
+    public function __construct(
+        private readonly VisualColorRoleResolver $colorRoles,
+    ) {}
+
     /**
      * CHỨC NĂNG: Nhận diện khách đang yêu cầu giữ nguyên Style & bố cục đã chốt,
      * chỉ sửa chi tiết nhỏ như số điện thoại, địa chỉ hoặc câu chữ ngắn.
@@ -171,13 +176,9 @@ class VisualStyleMixGuard
         // Giới hạn số màu in (vd in lụa 1 màu đơn sắc)
         $maxColors = is_numeric($printProfile['max_colors'] ?? null) ? (int) $printProfile['max_colors'] : null;
         if ($maxColors !== null && $maxColors === 1) {
-            $dna['color_mood'] = is_array($dna['color_mood'] ?? null) ? $dna['color_mood'] : [];
-            $origPalette = is_array($dna['color_mood']['palette_hex'] ?? null) ? $dna['color_mood']['palette_hex'] : [];
+            $dna['color_mood'] = $this->colorRoles->limitToSingleInk(is_array($dna['color_mood'] ?? null) ? $dna['color_mood'] : []);
             $dna['color_mood']['temperature'] = 'monochrome';
             $dna['color_mood']['gradient_allowed'] = false;
-            if (count($origPalette) > 2) {
-                $dna['color_mood']['palette_hex'] = array_slice($origPalette, 0, 1);
-            }
             $applied[] = 'max_colors:1';
             $warnings[] = [
                 'code'     => 'print_profile_single_color_enforced',

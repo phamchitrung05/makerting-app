@@ -7,12 +7,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaPresenter;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaSchemaService;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Resource chuẩn hóa dữ liệu trả về cho 1 chất liệu/ảnh
- * tham chiếu (`VisualReference`), gồm mô tả tìm kiếm, trạng thái vector
- * và cờ `needs_reanalysis` báo cần giải mã lại khi các phân tích cũ đã stale.
+ * tham chiếu (`VisualReference`), gồm mô tả tìm kiếm, trạng thái vector,
+ * DNA riêng theo ngăn chất liệu, `dna_view` dựng sẵn nhãn tiếng Việt và cờ `needs_reanalysis` báo cần giải mã
+ * lại khi phân tích cũ đã stale hoặc đổi sang ngăn có danh mục khác.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -33,6 +36,17 @@ class VisualReferenceResource extends JsonResource
     {
         $category = VisualIngredientCategory::tryFrom((string) ($this->ingredient_category ?: 'full_design'))
             ?? VisualIngredientCategory::FullDesign;
+
+        $needsReanalysis = false;
+        if ($this->relationLoaded('latestAnalysis')) {
+            $latestAnalysis = $this->resource->getRelation('latestAnalysis');
+            $needsReanalysis = $latestAnalysis === null
+                ? (bool) $this->resource->getAttribute('analyses_exists')
+                : app(VisualIngredientDnaSchemaService::class)->requiresReanalysis(
+                    $latestAnalysis->ingredient_category,
+                    $category->value,
+                );
+        }
 
         return [
             'id'                   => (int) $this->id,
@@ -76,26 +90,31 @@ class VisualReferenceResource extends JsonResource
             'status'               => (string) $this->status,
             'indexed_at'           => $this->indexed_at?->toIso8601String(),
             'has_vector'           => $this->indexed_at !== null,
-            'needs_reanalysis'     => $this->relationLoaded('latestAnalysis')
-                && $this->resource->getRelation('latestAnalysis') === null
-                && (bool) $this->resource->getAttribute('analyses_exists'),
-            'latest_analysis'      => $this->whenLoaded('latestAnalysis', function () {
+            'needs_reanalysis'     => $needsReanalysis,
+            'latest_analysis'      => $this->whenLoaded('latestAnalysis', function () use ($category) {
                 if ($this->latestAnalysis === null) {
                     return null;
                 }
 
                 return [
-                    'id'                 => (int) $this->latestAnalysis->id,
-                    'reference_revision' => (int) $this->latestAnalysis->reference_revision,
-                    'schema_version'     => (string) $this->latestAnalysis->schema_version,
-                    'raw_dna_json'       => $this->latestAnalysis->raw_dna_json,
-                    'section_states'     => $this->latestAnalysis->section_states_json,
-                    'content_exclusions' => $this->latestAnalysis->content_exclusions_json,
-                    'confidence'         => $this->latestAnalysis->confidence,
-                    'is_stale'           => (bool) $this->latestAnalysis->is_stale,
-                    'model_name'         => $this->latestAnalysis->model_name,
-                    'provider_key'       => $this->latestAnalysis->provider_key,
-                    'created_at'         => $this->latestAnalysis->created_at?->toIso8601String(),
+                    'id'                  => (int) $this->latestAnalysis->id,
+                    'reference_revision'  => (int) $this->latestAnalysis->reference_revision,
+                    'schema_version'      => (string) $this->latestAnalysis->schema_version,
+                    'ingredient_category' => $this->latestAnalysis->ingredient_category,
+                    'ingredient_dna'      => $this->latestAnalysis->ingredient_dna_json,
+                    'dna_view'            => app(VisualIngredientDnaPresenter::class)->present(
+                        $category->value,
+                        is_array($this->latestAnalysis->raw_dna_json) ? $this->latestAnalysis->raw_dna_json : [],
+                        $this->latestAnalysis->ingredient_dna_json,
+                    ),
+                    'raw_dna_json'        => $this->latestAnalysis->raw_dna_json,
+                    'section_states'      => $this->latestAnalysis->section_states_json,
+                    'content_exclusions'  => $this->latestAnalysis->content_exclusions_json,
+                    'confidence'          => $this->latestAnalysis->confidence,
+                    'is_stale'            => (bool) $this->latestAnalysis->is_stale,
+                    'model_name'          => $this->latestAnalysis->model_name,
+                    'provider_key'        => $this->latestAnalysis->provider_key,
+                    'created_at'          => $this->latestAnalysis->created_at?->toIso8601String(),
                 ];
             }),
             'created_at'           => $this->created_at?->toIso8601String(),

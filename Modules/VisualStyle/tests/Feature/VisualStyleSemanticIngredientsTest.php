@@ -605,6 +605,8 @@ class VisualStyleSemanticIngredientsTest extends TestCase
     private function sampleV2DnaPayload(array $overrides = []): array
     {
         $base = [
+            // Ngăn có danh mục DNA riêng (Kiểu chữ) đọc khóa này, luồng 8 DNA bỏ qua.
+            'fields'      => ['font_group' => 'brush_script', 'weight' => 'bold'],
             'composition' => [
                 'layout_mode'    => 'badge',
                 'framing_rule'   => 'centered',

@@ -4,7 +4,7 @@
   (`/admin/visual-style/ingredients` -> `VisualIngredientWorkspace`).
   =====================================================================
   Điều phối 3 khu vực chuyển mượt qua `useVisualIngredientStore`:
-  1. Kho Chất liệu đã lưu (5 ngăn + dán nhanh Ctrl+V + Crop + sửa nhanh thông tin)
+  1. Kho Chất liệu đã lưu (5 ngăn + dán nhanh Ctrl+V + Crop + xem DNA + sửa nhanh thông tin)
   2. Pinterest của tôi (Boards cá nhân & Secret Boards + Google Lens)
   3. Tìm & Khám phá mới (Serper Image Search + Google Lens)
   =====================================================================
@@ -16,6 +16,7 @@ import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/task
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import VisualApprovedOrderIngestDialog from '../components/dialogs/VisualApprovedOrderIngestDialog.vue'
+import VisualIngredientDnaDialog from '../components/dialogs/VisualIngredientDnaDialog.vue'
 import VisualIngredientMetaDialog from '../components/dialogs/VisualIngredientMetaDialog.vue'
 import VisualReferenceCropDialog from '../components/dialogs/VisualReferenceCropDialog.vue'
 import VisualIngredientDiscoverSection from '../components/ingredients/VisualIngredientDiscoverSection.vue'
@@ -39,12 +40,14 @@ const cropForm = ref({ x: 0, y: 0, width: 1, height: 1 })
 const metaDialogOpen = shallowRef(false)
 const editingRef = ref(null)
 const savingMeta = shallowRef(false)
+const dnaDialogOpen = shallowRef(false)
+const viewingRef = ref(null)
 const busyId = shallowRef(null)
 const importingPinUrl = shallowRef('')
 let vectorRefreshTimer = null
 
 useVisualIngredientPaste({
-  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value && !metaDialogOpen.value,
+  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value && !metaDialogOpen.value && !dnaDialogOpen.value,
   onFilesPasted: async files => {
     try {
       const created = await store.uploadFilesToCategory(files)
@@ -96,7 +99,7 @@ async function handleBatchAnalyze() {
 
     store.selectedIds = []
     taskCenterStore.startPolling(4000, false)
-    snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho ${res?.tasks?.length || 0} chất liệu.`)
+    snackbar.success(`Đã xếp hàng giải mã DNA cho ${res?.tasks?.length || 0} chất liệu.`)
   }
   catch (e) {
     snackbar.error(firstErrorMessage(e))
@@ -138,10 +141,10 @@ async function handleSaveCrop(reanalyze = false) {
     cropDialogOpen.value = false
     if (reanalyze) {
       taskCenterStore.startPolling(4000, false)
-      snackbar.success('Đã lưu vùng crop & xếp hàng giải mã lại 8 DNA.')
+      snackbar.success('Đã lưu vùng crop & xếp hàng giải mã lại DNA.')
     }
     else if (hadAnalysis) {
-      snackbar.success('Đã cập nhật vùng crop. Ảnh cần giải mã lại để đồng bộ 8 DNA với vùng mới.')
+      snackbar.success('Đã cập nhật vùng crop. Ảnh cần giải mã lại để đồng bộ DNA với vùng mới.')
     }
     else {
       snackbar.success('Đã cập nhật vùng crop cho chất liệu.')
@@ -161,7 +164,7 @@ async function handleAnalyzeOne(item) {
   try {
     await visualStyleV2Api.analyzeReference(item.id, resolveAnalyzeDesignType(item))
     taskCenterStore.startPolling(4000, false)
-    snackbar.success(`Đã xếp hàng giải mã 8 DNA V2 cho chất liệu #${item.id}.`)
+    snackbar.success(`Đã xếp hàng giải mã DNA cho chất liệu #${item.id}.`)
     await store.fetchLibrary(store.pagination.current_page)
   }
   catch (e) {
@@ -227,6 +230,28 @@ function scheduleVectorRefresh() {
       // Bắt lỗi im lặng cho lần nạp nền tự động cập nhật vector.
     }
   }, 6000)
+}
+
+/**
+ * Mở dialog xem chi tiết kết quả giải mã DNA của một chất liệu.
+ */
+function openDnaDialog(item) {
+  if (!item?.latest_analysis)
+    return
+
+  viewingRef.value = item
+  dnaDialogOpen.value = true
+}
+
+/**
+ * Kích hoạt giải mã lại DNA ngay từ dialog xem DNA rồi đóng dialog.
+ */
+async function handleReanalyzeFromDnaDialog(ingredient) {
+  if (!ingredient?.id)
+    return
+
+  await handleAnalyzeOne(ingredient)
+  dnaDialogOpen.value = false
 }
 
 /**
@@ -567,6 +592,7 @@ onBeforeUnmount(() => {
       @analyze-one="handleAnalyzeOne"
       @find-similar="handleFindSimilarFromRef"
       @create-draft-style="handleCreateDraftStyle"
+      @view-dna="openDnaDialog"
       @edit-meta="openMetaDialog"
       @revoke-one="handleRevokeOne"
     />
@@ -635,6 +661,13 @@ onBeforeUnmount(() => {
       :ingredient="editingRef"
       :loading="savingMeta"
       @save="handleSaveMeta"
+    />
+
+    <VisualIngredientDnaDialog
+      v-model="dnaDialogOpen"
+      :ingredient="viewingRef"
+      :loading="Boolean(viewingRef?.id && busyId === viewingRef.id)"
+      @analyze="handleReanalyzeFromDnaDialog"
     />
   </div>
 </template>

@@ -185,6 +185,7 @@ class VisualStyleAgentStructureTest extends TestCase
         /** @var AgentPresetRegistry $presetRegistry */
         $presetRegistry = app(AgentPresetRegistry::class);
         $this->assertTrue($presetRegistry->has(VisualStyleDnaAnalyzerPreset::CODE));
+        $this->assertTrue($presetRegistry->has('visual_style.ingredient_analyzer'));
         $this->assertFalse($presetRegistry->has('visual_style.dna_analyzer_v2'));
         $this->assertTrue($presetRegistry->has(VisualStyleArtDirectorPreset::CODE));
 
@@ -192,9 +193,9 @@ class VisualStyleAgentStructureTest extends TestCase
         $syncService = app(AgentPresetSyncService::class);
         $summary = $syncService->syncAll();
 
-        $this->assertGreaterThanOrEqual(2, $summary['created']);
+        $this->assertGreaterThanOrEqual(3, $summary['created']);
         $this->assertSame(
-            2,
+            3,
             AiAgent::query()
                 ->where('module_scope', AiAgent::SCOPE_VISUAL_STYLE)
                 ->where('is_system', true)

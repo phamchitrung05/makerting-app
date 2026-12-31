@@ -315,15 +315,15 @@ class VisualBriefSignalParser
     private function detectOverrides(string $raw, string $ascii, array $explicitOverrides): array
     {
         $colorOverride = isset($explicitOverrides['color_mood'])
-            || isset($explicitOverrides['background'])
-            || isset($explicitOverrides['background_color'])
+            || isset($explicitOverrides['background']) || isset($explicitOverrides['background_color'])
+            || preg_match('/(?:đổi|chuyển)\s+sang\s+(?:màu|tông|nền)\b/iu', $raw) === 1
             || preg_match('/\b(nen\s+(?:be|trang|den|toi|kem|xanh|vang|cam|hong|nau|do)|doi\s+(?:mau|nen|tong)|tong\s+mau)\b/i', $ascii) === 1;
 
         $removeCharacter = (bool) ($explicitOverrides['remove_character'] ?? false)
             || preg_match('/\b(bo|khong|ko|xoa)\s+(?:nhan\s+vat|mascot|linh\s+vat|con\s+vat|be\s+\w+)\b/i', $ascii) === 1;
 
         $subjectSwap = isset($explicitOverrides['subject']) ? trim((string) $explicitOverrides['subject']) : null;
-        if ($subjectSwap === null && preg_match('/(?:đổi\s+sang|thay\s+bằng|chuyển\s+sang)\s+([^,.;\n]+)/iu', $raw, $m) === 1) {
+        if ($subjectSwap === null && preg_match('/(?:đổi\s+sang|thay\s+bằng|chuyển\s+sang)\s+(?!(?:màu|tông|nền)\b)([^,.;\n]+)/iu', $raw, $m) === 1) {
             $subjectSwap = trim($m[1]);
         }
 

@@ -325,6 +325,7 @@ declare module 'vue' {
     VisualExplorationTasteCard: typeof import('./Modules/VisualStyle/resources/js/components/exploration/VisualExplorationTasteCard.vue')['default']
     VisualExplorationVariantCard: typeof import('./Modules/VisualStyle/resources/js/components/exploration/VisualExplorationVariantCard.vue')['default']
     VisualIngredientDiscoverSection: typeof import('./Modules/VisualStyle/resources/js/components/ingredients/VisualIngredientDiscoverSection.vue')['default']
+    VisualIngredientDnaDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualIngredientDnaDialog.vue')['default']
     VisualIngredientLibrarySection: typeof import('./Modules/VisualStyle/resources/js/components/ingredients/VisualIngredientLibrarySection.vue')['default']
     VisualIngredientMetaDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualIngredientMetaDialog.vue')['default']
     VisualIngredientPickerDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualIngredientPickerDialog.vue')['default']

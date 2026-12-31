@@ -335,6 +335,18 @@ return [
                     ],
                     'hint' => 'Nhóm phong cách chữ tổng quát. Chọn custom_lettering khi chữ được vẽ riêng (nét kéo dài, biến dạng thành hình, các chữ lồng vào nhau); chỉ chọn nhóm font khi trông như font có sẵn.',
                 ],
+                'pictorial_elements' => [
+                    'label'  => 'Hình ẩn trong chữ',
+                    'values' => [],
+                    'type'   => 'string_list',
+                    'hint'   => 'Hình vật do chính nét chữ tạo thành, gọi đúng tên vật và vị trí (vd: mái cổng cong ở trên cùng). Để null khi không thấy rõ; không ghi nội dung chữ.',
+                ],
+                'attached_ornaments' => [
+                    'label'  => 'Chi tiết đi kèm chữ',
+                    'values' => [],
+                    'type'   => 'string_list',
+                    'hint'   => 'Hình nhỏ vẽ quanh chữ nhưng tách khỏi nét chữ (vd: ngôi sao bốn cánh dưới cùng, đốm lửa hai bên). Để null khi không có.',
+                ],
                 'decorative_strokes' => [
                     'label'  => 'Nét trang trí của chữ',
                     'values' => [],
@@ -357,6 +369,11 @@ return [
                         'shaped'      => 'Xếp theo hình khối',
                     ],
                     'hint' => 'Cách sắp xếp các dòng chữ trong cụm chữ.',
+                ],
+                'size_hierarchy' => [
+                    'label'  => 'Phân cấp cỡ chữ',
+                    'values' => [],
+                    'hint'   => 'Một câu ngắn tả phần chữ to, phần chữ nhỏ và cách đặt cạnh nhau; không trích nội dung chữ.',
                 ],
                 'lettering_mood' => [
                     'label'  => 'Cảm xúc của chữ',

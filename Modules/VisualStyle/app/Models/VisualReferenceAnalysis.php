@@ -8,8 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Model `visual_reference_analyses` — Kết quả phân tích
- * 8 DNA, trạng thái áp dụng từng nhóm, ngoại lệ nội dung mẫu & số đo
- * Python theo từng `reference_revision`.
+ * 8 DNA, DNA riêng theo ngăn chất liệu (`ingredient_category`,
+ * `ingredient_dna_json`), trạng thái áp dụng từng nhóm, ngoại lệ nội dung
+ * mẫu & số đo Python theo từng `reference_revision`.
  * =====================================================================
  */
 class VisualReferenceAnalysis extends Model
@@ -20,6 +21,8 @@ class VisualReferenceAnalysis extends Model
         'visual_reference_id',
         'reference_revision',
         'schema_version',
+        'ingredient_category',
+        'ingredient_dna_json',
         'raw_dna_json',
         'section_states_json',
         'normalized_traits_json',
@@ -46,6 +49,7 @@ class VisualReferenceAnalysis extends Model
         return [
             'visual_reference_id'     => 'integer',
             'reference_revision'      => 'integer',
+            'ingredient_dna_json'     => 'array',
             'raw_dna_json'            => 'array',
             'section_states_json'     => 'array',
             'normalized_traits_json'  => 'array',

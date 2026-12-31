@@ -2,19 +2,13 @@
 
 namespace Modules\VisualStyle\Services\Dna;
 
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
-use Laravel\Ai\Files\Base64Image;
-use Modules\AiAgentStudio\DTOs\AgentExecutionContext;
-use Modules\AiAgentStudio\DTOs\AgentRunInputDto;
 use Modules\AiAgentStudio\Models\AiAgent;
 use Modules\AiAgentStudio\Registries\AgentPresetRegistry;
 use Modules\AiAgentStudio\Services\AgentPresetSyncService;
 use Modules\AiAgentStudio\Services\AgentStudioRunner;
-use Modules\CoreAi\Exceptions\AiGatewayException;
-use Modules\CoreAi\Models\AiRun;
 use Modules\Taxonomy\Models\Category;
 use Modules\Taxonomy\Models\Tag;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
@@ -24,23 +18,24 @@ use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 use Modules\VisualStyle\Services\Imaging\VisualPaletteRoleDetector;
 use Modules\VisualStyle\Services\Imaging\VisualReferenceImageProcessor;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientAutoDescribeService;
-use Modules\VisualStyle\Services\VisualPromptPack;
 use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
+use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 use Modules\VisualStyle\Services\VisualStyleDnaDefinition;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
 use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Bộ giải mã Vision AI **8 DNA V2** (`VisualStyleV2AnalyzerService`)
- * chạy qua Agent thống nhất `visual_style.dna_analyzer`.
+ * CHỨC NĂNG FILE: Bộ giải mã Vision AI **8 DNA V2** (`VisualStyleV2AnalyzerService`):
+ * ngăn có danh mục DNA riêng gọi `VisualIngredientDnaAnalyzerService` + cầu nối
+ * `VisualIngredientDnaBridge`; ngăn còn lại chạy qua `visual_style.dna_analyzer`.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - analyzeAttachmentV2(): giải mã ảnh theo ngữ cảnh ngăn chất liệu hoặc Style thành
- *   8 DNA V2 + `content_exclusions` + gợi ý Category/Tag + bảng màu Python.
- * - analyzeReferenceV2(): giải mã 1 `VisualReference` có bảo vệ `reference_revision`,
- *   truyền ngăn chất liệu, tự điền mô tả/thẻ còn trống và đồng bộ vector khi không stale.
+ * - analyzeAttachmentV2(): giải mã ảnh theo nhánh DNA riêng hoặc 8 DNA V2 cũ + bảng màu Python.
+ * - analyzeReferenceV2(): giải mã 1 `VisualReference`, lưu `ingredient_category`/`ingredient_dna_json`,
+ *   bảo vệ `reference_revision`, tự điền mô tả/thẻ và đồng bộ vector khi không stale.
+ * - analyzeWithIngredientDna() / analyzeWithLegacyDna(): hai nhánh gọi Vision AI.
  * - syncAutoMetadataAndVector(): hậu xử lý fail-safe đặt `indexed_at = null`,
  *   gọi `fillMissing()` và `syncReference()`.
  * =====================================================================
@@ -59,11 +54,11 @@ class VisualStyleV2AnalyzerService
     ) {}
 
     /**
-     * CHỨC NĂNG: Giải mã ảnh base64 thành **8 DNA V2** + bảng màu Python theo ngữ cảnh Style hoặc ngăn chất liệu.
+     * CHỨC NĂNG: Giải mã ảnh base64 thành 8 DNA V2 (+ DNA riêng nếu ngăn có danh mục) + bảng màu Python.
      *
      * @param  array{mime: string, data: string}  $attachment
      * @param  array<string, mixed>|null  $cropRect
-     * @return array{dna: array<string, mixed>, python_metrics: ?array<string, mixed>, diagnostics: array<string, mixed>}
+     * @return array{dna: array<string, mixed>, ingredient_dna: ?array<string, mixed>, python_metrics: ?array<string, mixed>, diagnostics: array<string, mixed>}
      */
     public function analyzeAttachmentV2(
         array $attachment,
@@ -73,100 +68,105 @@ class VisualStyleV2AnalyzerService
         ?int $userId = null,
         ?string $ingredientCategory = null,
     ): array {
-        $pythonMetrics = null;
-        if (app()->bound(VisualStylePythonClient::class)) {
-            $pythonMetrics = app(VisualStylePythonClient::class)->analyzeImageBase64($attachment['data'], $cropRect, 6);
-        }
+        $pythonMetrics = app()->bound(VisualStylePythonClient::class)
+            ? app(VisualStylePythonClient::class)->analyzeImageBase64($attachment['data'], $cropRect, 6)
+            : null;
 
         $resolvedCategory = ($ingredientCategory !== null && $ingredientCategory !== '')
             ? VisualIngredientCategory::tryFrom($ingredientCategory)
             : null;
-        $isIsolatedIngredient = $resolvedCategory !== null
-            && $resolvedCategory !== VisualIngredientCategory::FullDesign;
+        $isIsolatedIngredient = $resolvedCategory !== null && $resolvedCategory !== VisualIngredientCategory::FullDesign;
         $effectiveDesignType = $isIsolatedIngredient ? null : $designType;
         $pythonPalette = is_array($pythonMetrics['palette'] ?? null) ? $pythonMetrics['palette'] : null;
 
         $visionAttachment = $this->prepareVisionAttachment($attachment, $cropRect);
         // Ảnh gửi đi đã cắt sẵn thì không gửi tọa độ nữa, tránh AI tự cắt thêm lần hai.
         $promptCrop = $visionAttachment === $attachment ? $cropRect : null;
-
-        $agent = $this->ensureAnalyzerAgent();
-        $userPrompt = VisualPromptPack::json(
-            $this->buildAnalysisPromptPayload($resolvedCategory, $isIsolatedIngredient, $effectiveDesignType, $promptCrop, $pythonPalette),
-        );
-        VisualPromptPack::checkContext((string) $agent->system_prompt, $userPrompt);
-
-        $resolvedUserId = $userId ?? (Auth::guard('admin')->id() ?? Auth::id());
         $preparedBinary = base64_decode((string) ($visionAttachment['data'] ?? ''), true);
-        $sdkAttachment = new Base64Image(
-            (string) ($visionAttachment['data'] ?? ''),
-            (string) ($visionAttachment['mime'] ?? 'image/jpeg'),
-        );
 
-        $startedAt = microtime(true);
-        $result = $this->runner->runSync(new AgentRunInputDto(
-            agentCodeOrId: $agent->code,
-            prompt: $userPrompt,
-            attachments: [$sdkAttachment],
-            context: new AgentExecutionContext(
-                userId: is_numeric($resolvedUserId) ? (int) $resolvedUserId : null,
-                channelGroupId: $channelGroupId,
-            ),
-            operation: 'analyze-dna-v2',
-            overrideOutputSchema: VisualStyleDnaDefinition::schemaV2(),
-        ));
-        $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
+        $ingredientAnalyzer = app(VisualIngredientDnaAnalyzerService::class);
+        $useIngredientDna = $resolvedCategory !== null && $ingredientAnalyzer->supports($resolvedCategory);
 
-        $raw = is_array($result->structuredData) ? $result->structuredData : [];
-        if ($raw === [] && trim($result->text) !== '') {
-            $decoded = json_decode($result->text, true);
-            if (is_array($decoded)) {
-                $raw = $decoded;
-            }
-        }
-        if ($raw === []) {
-            throw AiGatewayException::withCode('truncated_output', 'Agent giải mã DNA V2 không trả về dữ liệu JSON hợp lệ.');
+        if ($useIngredientDna) {
+            ['normalized' => $normalized, 'ingredient_dna' => $ingredientDna, 'diagnostics' => $diagnostics] =
+                $this->analyzeWithIngredientDna($ingredientAnalyzer, $resolvedCategory, $visionAttachment, $promptCrop, $channelGroupId, $userId);
+        } else {
+            ['normalized' => $normalized, 'diagnostics' => $diagnostics] =
+                $this->analyzeWithLegacyDna($resolvedCategory, $isIsolatedIngredient, $effectiveDesignType, $visionAttachment, $promptCrop, $pythonPalette, $channelGroupId, $userId);
+            $ingredientDna = null;
         }
 
-        $normalized = VisualStyleDnaDefinition::normalizeDnaV2($raw, $effectiveDesignType);
         $normalized = $this->enrichPythonColorRoles(
             $normalized,
             $pythonMetrics,
             is_string($preparedBinary) && $preparedBinary !== '' ? $preparedBinary : null,
             $resolvedCategory?->value,
         );
+        if ($useIngredientDna && ! empty($normalized['color_mood']['color_roles'])) {
+            $normalized['section_states'] = is_array($normalized['section_states'] ?? null) ? $normalized['section_states'] : [];
+            $normalized['section_states']['color_mood'] = VisualStyleDnaAdapter::STATE_APPLICABLE;
+        }
         $normalized = ($this->analyzerService ?? app(VisualStyleAnalyzerService::class))
             ->applyScopedTaxonomyNormalization($normalized);
 
-        $aiRun = $result->aiRunId ? AiRun::query()->find($result->aiRunId) : null;
-        $aiDiag = is_array($aiRun?->diagnostics_json) ? $aiRun->diagnostics_json : [];
-        $aiSnap = is_array($aiRun?->connection_snapshot_json) ? $aiRun->connection_snapshot_json : [];
-
         return [
             'dna'            => $normalized,
+            'ingredient_dna' => $ingredientDna,
             'python_metrics' => $pythonMetrics,
-            'diagnostics'    => [
-                'ai_run_id'    => $result->aiRunId,
-                'execution_id' => $result->executionId,
-                'agent_code'   => $result->agentCode,
-                'model'        => $aiDiag['model'] ?? $aiSnap['remote_model_id'] ?? $agent->model?->remote_model_id,
-                'provider'     => $aiDiag['provider'] ?? $aiSnap['provider_key'] ?? $agent->provider?->key,
-                'tokens'       => [
-                    'input'  => $result->usage['input_tokens'] ?? null,
-                    'output' => $result->usage['output_tokens'] ?? null,
-                ],
-                'latency_ms'   => $aiDiag['latency_ms'] ?? $elapsedMs,
-            ],
+            'diagnostics'    => $diagnostics,
         ];
+    }
+
+    /** CHỨC NĂNG: Giải mã ngăn chất liệu có danh mục DNA riêng và đổi sang khuôn 8 nhóm chuẩn. */
+    private function analyzeWithIngredientDna(
+        VisualIngredientDnaAnalyzerService $ingredientAnalyzer,
+        VisualIngredientCategory $category,
+        array $visionAttachment,
+        ?array $promptCrop,
+        ?int $channelGroupId,
+        ?int $userId,
+    ): array {
+        $result = $ingredientAnalyzer->analyze($category, $visionAttachment, $promptCrop, $channelGroupId, $userId);
+
+        return [
+            'normalized'     => app(VisualIngredientDnaBridge::class)->toCanonical($category->value, $result['ingredient_dna']),
+            'ingredient_dna' => $result['ingredient_dna'],
+            'diagnostics'    => $result['diagnostics'],
+        ];
+    }
+
+    /** CHỨC NĂNG: Giải mã ảnh theo luồng 8 DNA V2 cũ qua `visual_style.dna_analyzer`. */
+    private function analyzeWithLegacyDna(
+        ?VisualIngredientCategory $resolvedCategory,
+        bool $isIsolatedIngredient,
+        ?string $effectiveDesignType,
+        array $visionAttachment,
+        ?array $promptCrop,
+        ?array $pythonPalette,
+        ?int $channelGroupId,
+        ?int $userId,
+    ): array {
+        $visionResult = (new VisualDnaVisionRunner($this->runner))->run(
+            agent: $this->ensureAnalyzerAgent(),
+            promptPayload: $this->buildAnalysisPromptPayload($resolvedCategory, $isIsolatedIngredient, $effectiveDesignType, $promptCrop, $pythonPalette),
+            outputSchema: VisualStyleDnaDefinition::schemaV2(),
+            attachment: $visionAttachment,
+            operation: 'analyze-dna-v2',
+            channelGroupId: $channelGroupId,
+            userId: $userId,
+        );
+
+        $normalized = VisualStyleDnaDefinition::normalizeDnaV2($visionResult['raw'], $effectiveDesignType);
+        if ($isIsolatedIngredient) {
+            $normalized['design_type'] = null;
+        }
+
+        return ['normalized' => $normalized, 'diagnostics' => $visionResult['diagnostics']];
     }
 
     /**
      * CHỨC NĂNG: Giải mã 1 `VisualReference` theo 8 DNA V2 có bảo vệ `reference_revision`,
-     *            sau đó tự điền mô tả/thẻ còn trống và đồng bộ vector nếu kết quả không stale.
-     * INPUT : VisualReference $reference, array{mime: string, data: string} $attachment,
-     *         ?string $designType, ?int $channelGroupId, ?int $userId.
-     * OUTPUT: VisualReferenceAnalysis.
-     * SIDE EFFECT: tạo `visual_reference_analyses`, cập nhật `visual_references` và đồng bộ `visual_style_embeddings`.
+     *            lưu `ingredient_category`/`ingredient_dna_json`, tự điền mô tả/thẻ và đồng bộ vector.
      *
      * @param  array{mime: string, data: string}  $attachment
      */
@@ -179,11 +179,10 @@ class VisualStyleV2AnalyzerService
     ): VisualReferenceAnalysis {
         $expectedRevision = (int) $reference->revision;
         $cropRect = is_array($reference->crop_rect_json) ? $reference->crop_rect_json : null;
+        $analyzedCategory = trim((string) ($reference->ingredient_category ?? '')) ?: null;
 
-        $out = $this->analyzeAttachmentV2($attachment, $designType, $cropRect, $channelGroupId, $userId, (string) $reference->ingredient_category);
-        $normalized = $out['dna'];
-        $pythonMetrics = $out['python_metrics'];
-        $diag = $out['diagnostics'];
+        ['dna' => $normalized, 'ingredient_dna' => $ingredientDna, 'python_metrics' => $pythonMetrics, 'diagnostics' => $diag] =
+            $this->analyzeAttachmentV2($attachment, $designType, $cropRect, $channelGroupId, $userId, $analyzedCategory);
 
         $freshRef = $reference->fresh();
         $isStale = $freshRef === null || ((int) $freshRef->revision !== $expectedRevision);
@@ -196,6 +195,8 @@ class VisualStyleV2AnalyzerService
             'visual_reference_id'     => (int) $reference->id,
             'reference_revision'      => $expectedRevision,
             'schema_version'          => '2.0',
+            'ingredient_category'     => $analyzedCategory,
+            'ingredient_dna_json'     => $ingredientDna,
             'raw_dna_json'            => $normalized,
             'section_states_json'     => is_array($normalized['section_states'] ?? null) ? $normalized['section_states'] : [],
             'normalized_traits_json'  => [],
@@ -293,11 +294,10 @@ class VisualStyleV2AnalyzerService
 
         if ($isIsolatedIngredient && $category !== null) {
             $focus = match ($category) {
-                VisualIngredientCategory::Typography => 'Đây là ảnh mẫu CHỮ; tập trung mô tả hình dáng chữ, nét trang trí gắn liền chữ, hiệu ứng, cách xếp dòng, dấu tiếng Việt và cảm xúc của chữ; phân biệt chữ vẽ riêng (custom_lettering) với font có sẵn; nền chỉ là phụ.',
                 VisualIngredientCategory::LayoutFrame => 'Đây là ảnh mẫu BỐ CỤC & KHUNG; tập trung mô tả cấu trúc phân vùng, khung viền, tỷ lệ khoảng âm, trục căn chỉnh, phân cấp thị giác và cách đóng khung; chữ hay chi tiết bên trong chỉ là phụ.',
                 VisualIngredientCategory::BackgroundTexture => 'Đây là ảnh mẫu CHẤT LIỆU NỀN & MÀU; tập trung mô tả bề mặt chất liệu (giấy, vải, hạt, loang màu, chuyển sắc), hòa sắc chủ đạo, ánh sáng bề mặt và cảm giác xúc giác của nền; chữ hay hình đè lên chỉ là phụ.',
                 VisualIngredientCategory::DecorationMotif => 'Đây là ảnh mẫu HỌA TIẾT TRANG TRÍ; tập trung mô tả nét vẽ, kỹ thuật minh họa, hình thái motif, mật độ, vị trí điểm xuyết và phong cách cách điệu của họa tiết; nền và chữ xung quanh chỉ là phụ.',
-                VisualIngredientCategory::FullDesign => '',
+                VisualIngredientCategory::Typography, VisualIngredientCategory::FullDesign => '',
             };
 
             return [

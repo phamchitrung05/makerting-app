@@ -39,6 +39,7 @@ const emit = defineEmits([
   'analyzeOne',
   'findSimilar',
   'createDraftStyle',
+  'viewDna',
   'editMeta',
   'revokeOne',
 ])
@@ -59,7 +60,7 @@ const sourceFilterItems = [
 
 const analyzedFilterItems = [
   { title: 'Mọi trạng thái DNA', value: '' },
-  { title: 'Đã giải mã 8 DNA', value: '1' },
+  { title: 'Đã giải mã DNA', value: '1' },
   { title: 'Chưa giải mã (0đ LLM)', value: '0' },
 ]
 
@@ -254,7 +255,7 @@ function onDropFiles(event) {
             prepend-icon="tabler-sparkles"
             @click="emit('batchAnalyze')"
           >
-            Giải mã 8 DNA cho {{ selectedIds.length }} ảnh đã chọn
+            Giải mã DNA cho {{ selectedIds.length }} ảnh đã chọn
           </VBtn>
         </div>
       </VCardText>
@@ -316,7 +317,9 @@ function onDropFiles(event) {
                 size="x-small"
                 :color="visualIngredientDnaBadge(item).color"
                 :title="visualIngredientDnaBadge(item).title"
+                :link="Boolean(item.latest_analysis)"
                 variant="flat"
+                @click="item.latest_analysis && emit('viewDna', item)"
               >
                 {{ visualIngredientDnaBadge(item).label }}
               </VChip>
@@ -355,6 +358,12 @@ function onDropFiles(event) {
               <VIcon icon="tabler-dots-vertical" />
               <VMenu activator="parent">
                 <VList>
+                  <VListItem
+                    v-if="item.latest_analysis"
+                    prepend-icon="tabler-list-details"
+                    title="Xem DNA"
+                    @click="emit('viewDna', item)"
+                  />
                   <VListItem
                     prepend-icon="tabler-pencil"
                     title="Sửa thông tin"

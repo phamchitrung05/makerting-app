@@ -15,7 +15,8 @@ use Tests\TestCase;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - test_schema_v2_contains_custom_lettering_and_six_new_typography_fields():
- *   Kiểm tra `schemaV2()` có `custom_lettering`, đủ 6 trường mới đúng thứ tự,
+ *   Kiểm tra `schemaV2()` có `custom_lettering`, đủ các trường typography mới
+ *   (gồm `pictorial_elements`, `attached_ornaments`, `size_hierarchy`) đúng thứ tự,
  *   đúng kiểu/enum và mọi trường nằm trong `required` của object.
  * - test_normalize_dna_v2_keeps_valid_new_typography_fields_and_drops_invalid_enums():
  *   Kiểm tra `normalizeDnaV2()` giữ nguyên 6 trường mới hợp lệ và loại enum sai.
@@ -62,12 +63,15 @@ class VisualStyleTypographyCatalogTest extends TestCase
         $this->assertContains('handwritten', $props['font_group']['enum']);
         $this->assertContains('calligraphy', $props['font_group']['enum']);
 
-        // 6 trường mới đứng ngay sau font_group, theo đúng thứ tự trước các trường cũ.
+        // Các trường mới đứng đúng thứ tự ngay sau font_group trước các trường cũ.
         $this->assertSame([
             'font_group',
+            'pictorial_elements',
+            'attached_ornaments',
             'decorative_strokes',
             'letter_effects',
             'line_arrangement',
+            'size_hierarchy',
             'lettering_mood',
             'stroke_contrast',
             'diacritic_style',
@@ -79,10 +83,13 @@ class VisualStyleTypographyCatalogTest extends TestCase
             'stroke_style',
         ], array_keys($props));
 
-        foreach (['decorative_strokes', 'letter_effects', 'lettering_mood'] as $listField) {
+        foreach (['pictorial_elements', 'attached_ornaments', 'decorative_strokes', 'letter_effects', 'lettering_mood'] as $listField) {
             $this->assertSame(['array', 'null'], $props[$listField]['type']);
             $this->assertSame(['type' => 'string'], $props[$listField]['items']);
         }
+
+        $this->assertSame(['string', 'null'], $props['size_hierarchy']['type']);
+        $this->assertArrayNotHasKey('enum', $props['size_hierarchy']);
 
         $this->assertSame(['string', 'null'], $props['line_arrangement']['type']);
         $this->assertSame(['single_line', 'stacked', 'interlocked', 'shaped', null], $props['line_arrangement']['enum']);
@@ -197,9 +204,9 @@ class VisualStyleTypographyCatalogTest extends TestCase
         $this->assertStringContainsString('đuôi chữ lượn như ngọn lửa', $description);
         $this->assertLessThanOrEqual(VisualIngredientAutoDescribeService::MAX_DESCRIPTION_CHARS, mb_strlen($description, 'UTF-8'));
 
-        // Khi nội dung rất dài (> 600 ký tự), kết quả vẫn bị cắt <= 600 ký tự và vẫn giữ nhóm font + nét trang trí ở đầu.
+        // Khi nội dung rất dài (> 600 ký tự), kết quả vẫn bị cắt <= 600 ký tự và vẫn giữ nhóm font + nét trang trí (đứng sau hiệu ứng, xếp dòng, cảm xúc).
         $longDna = [
-            'style_summary'  => str_repeat('Phong cách chữ vẽ thủ công ấn tượng cho tiêu đề lễ hội. ', 5),
+            'style_summary'  => str_repeat('Phong cách chữ vẽ thủ công ấn tượng cho tiêu đề lễ hội. ', 4),
             'section_states' => ['typography' => 'applicable'],
             'typography'     => [
                 'font_group'         => 'custom_lettering',

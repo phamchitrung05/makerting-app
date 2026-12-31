@@ -10,7 +10,9 @@
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Trả thông tin nhãn trạng thái giải mã 8 DNA của một chất liệu.
+ * CHỨC NĂNG: Trả thông tin nhãn trạng thái giải mã DNA của một chất liệu
+ * (ưu tiên trạng thái cần giải mã lại trước kết quả hiện có; phân biệt
+ * DNA riêng của ngăn và bộ 8 DNA chung).
  * =====================================================================
  * INPUT : item (Object | null | undefined) — bản ghi chất liệu từ API.
  * OUTPUT: { label: string, color: string, title: string | undefined }
@@ -18,19 +20,21 @@
  * =====================================================================
  */
 export function visualIngredientDnaBadge(item) {
-  if (item?.latest_analysis) {
-    return {
-      label: '8 DNA',
-      color: 'success',
-      title: undefined,
-    }
-  }
-
   if (item?.needs_reanalysis) {
     return {
       label: 'Cần giải mã lại',
       color: 'warning',
-      title: 'Ảnh đã đổi vùng cắt sau lần giải mã trước',
+      title: 'Ảnh đã đổi vùng cắt hoặc đổi ngăn sau lần giải mã trước',
+    }
+  }
+
+  if (item?.latest_analysis) {
+    const isIngredientDna = item.latest_analysis.dna_view?.source === 'ingredient'
+
+    return {
+      label: isIngredientDna ? 'DNA riêng' : '8 DNA',
+      color: 'success',
+      title: undefined,
     }
   }
 

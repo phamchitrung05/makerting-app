@@ -3,25 +3,28 @@
 namespace Modules\VisualStyle\Services\Mixing;
 
 use Illuminate\Support\Facades\Schema;
-use Modules\VisualStyle\Enums\VisualIngredientCategory;
-use Modules\VisualStyle\Enums\VisualReferenceRole;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleVersion;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaBridge;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Bộ hợp nhất các lớp DNA (Lớp 4 Style phát hành →
- * Lớp 3 nguồn ảnh chỉ định `dna_sources` → Lớp 2 ghi đè từ brief khách)
- * và dựng `prompt_payload` gọn sạch cho `VisualStyleMixResolverService`.
+ * Lớp 3 nguồn ảnh chỉ định `dna_sources` theo phạm vi ngăn chất liệu →
+ * Lớp 2 ghi đè từ brief khách) và dựng `prompt_payload` gọn sạch cho
+ * `VisualStyleMixResolverService`.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - resolveBaseStyleSnapshot(): đọc DNA bản phát hành của Style (không đọc nháp).
- * - applyDesignatedDnaSources(): nạp DNA theo từng nhóm ảnh chỉ định có qua `VisualStyleMixGuard`.
+ * - revokedSections(): liệt kê nhóm DNA đang trỏ tới ảnh đã thu hồi quyền.
+ * - applyDesignatedDnaSources(): nạp DNA theo từng nhóm ảnh chỉ định qua Guard & Bridge.
  * - applyCustomerOverrides(): áp dụng ghi đè từ brief tiếng Việt & mảng `overrides`.
  * - buildPromptPayload(): đóng gói JSON sạch cho Agent (0 rò rỉ thương hiệu/SĐT mẫu).
+ * - extractReferenceDna() / mergeDesignatedSection() / applyPendingCompanions(): phụ trợ ghép ngăn.
+ * - parseReferenceId() / flattenContentExclusions(): phụ trợ chuẩn hóa nguồn & loại trừ.
  * =====================================================================
  */
 class VisualStyleMixLayerMerger
@@ -29,6 +32,8 @@ class VisualStyleMixLayerMerger
     /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
     public function __construct(
         private readonly VisualStyleMixGuard $guard,
+        private readonly VisualColorRoleResolver $colorRoles,
+        private readonly VisualIngredientDnaBridge $bridge,
     ) {}
 
     /**
@@ -107,6 +112,7 @@ class VisualStyleMixLayerMerger
     ): array {
         $allowedImgRefs = [];
         $doNotCopy = [];
+        $pendingCompanions = [];
         $validSections = VisualStyleDnaAdapter::allSections();
 
         foreach ($dnaSources as $section => $sourceSpec) {
@@ -135,28 +141,33 @@ class VisualStyleMixLayerMerger
                 $allowedImgRefs[] = (int) $ref->id;
             }
 
-            $rawRefDna = ($ref->latestAnalysis !== null && ! $ref->latestAnalysis->is_stale && is_array($ref->latestAnalysis->raw_dna_json))
-                ? $ref->latestAnalysis->raw_dna_json
-                : [];
+            $rawRefDna = $this->extractReferenceDna($ref);
             $doNotCopy = array_merge($doNotCopy, $this->flattenContentExclusions($rawRefDna['content_exclusions'] ?? []));
 
-            $sectionTraits = is_array($rawRefDna[$section] ?? null) ? $rawRefDna[$section] : [];
-            if (
-                $section === 'camera'
-                && $ref->ingredient_category === VisualIngredientCategory::BackgroundTexture->value
-            ) {
-                $sectionTraits = array_intersect_key(
-                    $sectionTraits,
-                    array_flip(VisualReferenceRole::BACKGROUND_CAMERA_SURFACE_FIELDS),
-                );
-            }
-            if ($sectionTraits !== []) {
-                $resolvedDna[$section] = array_merge(is_array($resolvedDna[$section] ?? null) ? $resolvedDna[$section] : [], $sectionTraits);
+            $mergedTraits = $this->mergeDesignatedSection($section, $ref, $resolvedDna, $rawRefDna);
+            if ($mergedTraits !== null) {
+                $resolvedDna[$section] = $mergedTraits;
                 $resolvedDna['section_states'][$section] = VisualStyleDnaAdapter::STATE_APPLICABLE;
                 $provenance[$section] = "layer_3_dna_source:ref_{$ref->id}";
                 $keptSummary[] = "Giữ nhóm {$section} từ ảnh tham khảo #{$ref->id}";
             }
+
+            $companions = $this->bridge->companionFields($ref->ingredient_category, $section);
+            if ($companions !== []) {
+                $pendingCompanions[] = [
+                    'ref_id'     => (int) $ref->id,
+                    'raw_dna'    => $rawRefDna,
+                    'companions' => $companions,
+                ];
+            }
         }
+
+        [$resolvedDna, $provenance, $keptSummary] = $this->applyPendingCompanions(
+            $resolvedDna,
+            $provenance,
+            $keptSummary,
+            $pendingCompanions,
+        );
 
         return [
             $resolvedDna,
@@ -191,13 +202,12 @@ class VisualStyleMixLayerMerger
         array $excludedSummary,
     ): array {
         $ov = (array) ($parsedBrief['overrides'] ?? []);
+        $customerColors = [];
 
         if (! empty($ov['color_overridden'])) {
             $hexes = (array) ($parsedBrief['target_colors_hex'] ?? []);
-            $resolvedDna['color_mood'] = is_array($resolvedDna['color_mood'] ?? null) ? $resolvedDna['color_mood'] : [];
             if ($hexes !== []) {
-                $resolvedDna['color_mood']['background_color'] = $hexes[0];
-                $resolvedDna['color_mood']['palette_hex'] = $hexes;
+                $customerColors = ['background_color' => $hexes[0], 'palette_hex' => $hexes];
             }
             $provenance['color_mood'] = 'layer_2_customer_override';
             $overriddenSummary[] = 'Ghi đè màu nền/bảng màu theo brief' . ($hexes !== [] ? ' (' . implode(', ', $hexes) . ')' : '');
@@ -228,11 +238,23 @@ class VisualStyleMixLayerMerger
 
         foreach (VisualStyleDnaAdapter::allSections() as $sec) {
             if (is_array($explicitOverrides[$sec] ?? null) && $explicitOverrides[$sec] !== []) {
-                $resolvedDna[$sec] = array_merge(is_array($resolvedDna[$sec] ?? null) ? $resolvedDna[$sec] : [], $explicitOverrides[$sec]);
+                if ($sec === 'color_mood') {
+                    // Màu ghi đè tường minh thắng màu đọc từ brief trong cùng lượt.
+                    $customerColors = array_merge($customerColors, $explicitOverrides[$sec]);
+                } else {
+                    $resolvedDna[$sec] = array_merge(is_array($resolvedDna[$sec] ?? null) ? $resolvedDna[$sec] : [], $explicitOverrides[$sec]);
+                }
                 $resolvedDna['section_states'][$sec] = VisualStyleDnaAdapter::STATE_APPLICABLE;
                 $provenance[$sec] = 'layer_2_customer_override';
                 $overriddenSummary[] = "Ghi đè nhóm {$sec}: " . implode(', ', array_keys($explicitOverrides[$sec]));
             }
+        }
+
+        if ($customerColors !== []) {
+            $resolvedDna['color_mood'] = $this->colorRoles->mergeLayer(
+                is_array($resolvedDna['color_mood'] ?? null) ? $resolvedDna['color_mood'] : [],
+                $customerColors,
+            );
         }
 
         return [$resolvedDna, $provenance, $overriddenSummary, $excludedSummary];
@@ -278,6 +300,104 @@ class VisualStyleMixLayerMerger
             'do_not_copy_from_samples' => $doNotCopy,
             'warnings'                 => array_column($warnings, 'message'),
         ];
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc mảng DNA thô từ bản phân tích mới nhất còn hiệu lực của ảnh tham chiếu.
+     *
+     * @return array<string, mixed>
+     */
+    private function extractReferenceDna(VisualReference $ref): array
+    {
+        return ($ref->latestAnalysis !== null && ! $ref->latestAnalysis->is_stale && is_array($ref->latestAnalysis->raw_dna_json))
+            ? $ref->latestAnalysis->raw_dna_json
+            : [];
+    }
+
+    /**
+     * CHỨC NĂNG: Ghép một nhóm DNA chính từ ảnh tham chiếu; trả `null` nếu ảnh không đóng góp được trường nào.
+     *
+     * @param  array<string, mixed>  $resolvedDna
+     * @param  array<string, mixed>  $rawRefDna
+     * @return array<string, mixed>|null
+     */
+    private function mergeDesignatedSection(
+        string $section,
+        VisualReference $ref,
+        array $resolvedDna,
+        array $rawRefDna,
+    ): ?array {
+        $sectionTraits = is_array($rawRefDna[$section] ?? null) ? $rawRefDna[$section] : [];
+        if ($sectionTraits === []) {
+            return null;
+        }
+
+        $currentTraits = is_array($resolvedDna[$section] ?? null) ? $resolvedDna[$section] : [];
+        if ($section === 'color_mood') {
+            return $this->colorRoles->mergeLayer($currentTraits, $sectionTraits);
+        }
+
+        if ($this->bridge->applyTraits($ref->ingredient_category, $section, [], $sectionTraits) === []) {
+            return null;
+        }
+
+        return $this->bridge->applyTraits($ref->ingredient_category, $section, $currentTraits, $sectionTraits);
+    }
+
+    /**
+     * CHỨC NĂNG: Áp dụng trường đi kèm ở nhóm khác (vd 3 trường khung của `environment` khi chọn ảnh khung
+     *            cho `composition`) sau khi đã duyệt xong mọi nguồn chính để không phụ thuộc thứ tự chọn ảnh.
+     *
+     * @param  array<string, mixed>  $resolvedDna
+     * @param  array<string, string>  $provenance
+     * @param  list<string>  $keptSummary
+     * @param  list<array{ref_id: int, raw_dna: array<string, mixed>, companions: array<string, list<string>>}>  $pendingCompanions
+     * @return array{0: array<string, mixed>, 1: array<string, string>, 2: list<string>}
+     */
+    private function applyPendingCompanions(
+        array $resolvedDna,
+        array $provenance,
+        array $keptSummary,
+        array $pendingCompanions,
+    ): array {
+        if ($pendingCompanions === []) {
+            return [$resolvedDna, $provenance, $keptSummary];
+        }
+
+        $validSections = VisualStyleDnaAdapter::allSections();
+
+        foreach ($pendingCompanions as $item) {
+            $refId = $item['ref_id'];
+            $rawDna = $item['raw_dna'];
+
+            foreach ($item['companions'] as $targetSection => $fields) {
+                if (! in_array($targetSection, $validSections, true) || $fields === []) {
+                    continue;
+                }
+
+                $sourceTraits = is_array($rawDna[$targetSection] ?? null) ? $rawDna[$targetSection] : [];
+                $allowedKeys = array_flip($fields);
+                $incoming = array_intersect_key($sourceTraits, $allowedKeys);
+                if ($incoming === []) {
+                    continue;
+                }
+
+                $currentTarget = is_array($resolvedDna[$targetSection] ?? null) ? $resolvedDna[$targetSection] : [];
+                $resolvedDna[$targetSection] = array_merge(
+                    array_diff_key($currentTarget, $allowedKeys),
+                    $incoming,
+                );
+                $resolvedDna['section_states'][$targetSection] = VisualStyleDnaAdapter::STATE_APPLICABLE;
+
+                if (! str_starts_with($provenance[$targetSection] ?? '', 'layer_3_dna_source:')) {
+                    $provenance[$targetSection] = "layer_3_dna_source:ref_{$refId}";
+                }
+
+                $keptSummary[] = "Giữ kiểu khung viền từ ảnh tham khảo #{$refId}";
+            }
+        }
+
+        return [$resolvedDna, $provenance, $keptSummary];
     }
 
     /** CHỨC NĂNG: Lấy ID ảnh tham chiếu từ dạng số, mảng hoặc `ref:<id>`. */
