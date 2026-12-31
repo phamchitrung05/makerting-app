@@ -3,6 +3,7 @@
 namespace Modules\AiWorkflow\Services\Nodes;
 
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
+use Modules\AiWorkflow\Services\Schedule\WorkflowScheduleConfig;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 
@@ -48,6 +49,8 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
             ['key' => 'allow_attachment_entry', 'type' => 'boolean', 'label' => 'Khách gửi ảnh mẫu tự vào quy trình'],
             ['key' => 'ai_entry_fallback', 'type' => 'boolean', 'label' => 'Dùng AI phân loại nhẹ cho câu dài mơ hồ'],
             ['key' => 'entry_instruction', 'type' => 'textarea', 'label' => 'Hướng dẫn lọc tín hiệu bổ sung'],
+            ['key' => 'schedule', 'type' => 'schedule', 'label' => 'Lịch chạy (giờ Việt Nam)'],
+            ['key' => 'room_id', 'type' => 'owner_room_picker', 'label' => 'Phòng Điều hành nhận tin'],
         ];
     }
 
@@ -56,6 +59,14 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
         $entryMode = strtolower(trim((string) ($data['entry_mode'] ?? 'always')));
         if ($entryMode !== '' && ! in_array($entryMode, ['always', 'buying_signal'], true)) {
             return [['code' => 'invalid_entry_mode', 'message' => "Chế độ cổng vào `{$entryMode}` không hợp lệ (chỉ nhận `always` hoặc `buying_signal`)."]];
+        }
+
+        // Bản nháp được lưu dở; chỉ bắt buộc đủ lịch khi xuất bản.
+        if ($strict && ($data['trigger_type'] ?? null) === WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON) {
+            return array_map(
+                static fn (string $message): array => ['code' => 'invalid_schedule', 'message' => $message],
+                WorkflowScheduleConfig::errors($data),
+            );
         }
 
         return [];

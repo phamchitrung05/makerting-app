@@ -3,10 +3,13 @@
 namespace Modules\AiWorkflow\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Modules\AiWorkflow\Console\InstallSystemWorkflowsCommand;
 use Modules\AiWorkflow\Console\ProcessWorkflowTimeoutsCommand;
+use Modules\AiWorkflow\Console\RunScheduledWorkflowsCommand;
 use Modules\AiWorkflow\Register\RegisterAiStudio;
 use Modules\AiWorkflow\Register\RegisterCore;
 use Modules\AiWorkflow\Register\RegisterTaskCenter;
+use Modules\AiWorkflow\Registries\SystemWorkflowRegistry;
 use Modules\AiWorkflow\Registries\WorkflowChannelResponderRegistry;
 use Modules\AiWorkflow\Registries\WorkflowNodeRegistry;
 use Modules\AiWorkflow\Registries\WorkflowTriggerRegistry;
@@ -33,6 +36,7 @@ use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\AiWorkflow\Services\Nodes\ToolActionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\TriggerNodeExecutor;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Core\Contracts\SystemWorkflowRegistryContract;
 use Modules\Core\Contracts\WorkflowChannelResponderRegistryContract;
 use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\Contracts\WorkflowNodeRegistryContract;
@@ -74,6 +78,8 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
      */
     protected array $commands = [
         ProcessWorkflowTimeoutsCommand::class,
+        RunScheduledWorkflowsCommand::class,
+        InstallSystemWorkflowsCommand::class,
     ];
 
     /**
@@ -95,6 +101,7 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $this->app->singleton(WorkflowTriggerRegistryContract::class, WorkflowTriggerRegistry::class);
         $this->app->singleton(WorkflowChannelResponderRegistry::class);
         $this->app->singleton(WorkflowChannelResponderRegistryContract::class, WorkflowChannelResponderRegistry::class);
+        $this->app->singleton(SystemWorkflowRegistryContract::class, SystemWorkflowRegistry::class);
         $this->app->singleton(WorkflowRunStateManager::class);
         $this->app->singleton(WorkflowStateInterpolator::class);
         $this->app->singleton(SafeExpressionEvaluator::class);
@@ -144,5 +151,10 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $schedule->command('ai-workflow:process-timeouts')
             ->everyMinute()
             ->withoutOverlapping();
+
+        // Hết hạn khóa sau 5 phút: lệnh bị dừng ngang thì lịch 10:00 không bị treo tới hôm sau.
+        $schedule->command('ai-workflow:run-scheduled')
+            ->everyMinute()
+            ->withoutOverlapping(5);
     }
 }

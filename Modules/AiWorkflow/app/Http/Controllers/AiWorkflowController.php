@@ -13,6 +13,7 @@ use Modules\AiWorkflow\Http\Resources\AiWorkflowVersionResource;
 use Modules\AiWorkflow\Models\AiWorkflow;
 use Modules\AiWorkflow\Services\AiWorkflowService;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphValidator;
+use Modules\AiWorkflow\Services\Schedule\WorkflowScheduleReader;
 use Modules\AiWorkflow\Tables\AiWorkflowTableSchemaProvider;
 use Modules\Core\Http\Responses\BaseResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,6 +31,7 @@ class AiWorkflowController extends Controller
     public function __construct(
         private readonly AiWorkflowService $workflowService,
         private readonly WorkflowGraphValidator $graphValidator,
+        private readonly WorkflowScheduleReader $scheduleReader,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -56,6 +58,7 @@ class AiWorkflowController extends Controller
         $sortDir = filter_var($request->query('sortDesc', true), FILTER_VALIDATE_BOOLEAN) ? 'desc' : 'asc';
 
         $paginator = $query->orderBy($sortColumn, $sortDir)->paginate($perPage, ['*'], 'page', $page);
+        $this->scheduleReader->attachSummaries($paginator->items());
 
         return BaseResponse::success([
             'items'         => AiWorkflowResource::collection($paginator->items())->resolve($request),
@@ -85,6 +88,7 @@ class AiWorkflowController extends Controller
                 ])->where('is_sandbox', false);
             },
         ]);
+        $this->scheduleReader->attachSummaries([$workflow]);
 
         return BaseResponse::success(
             (new AiWorkflowResource($workflow))->resolve($request),

@@ -9,8 +9,8 @@
   khung giờ nghỉ ban đêm (`AppDateTimePicker` 24h, giờ Việt Nam) và ghi chú khi bật tự gửi.
   - Thẻ 2 (Mẫu tin): 5 mẫu tin nhắn kèm gợi ý `{con_lai}` và nút "Dùng mẫu gốc"
   khi nội dung khác mặc định.
-  - Thẻ 3 (Báo nợ cho chủ shop): bật/tắt báo nợ, số ngày sau khi giao và trạng
-  thái phòng Điều hành nhận tin qua API `debt-alerts/status`.
+  - Thẻ 3 (Báo nợ cho chủ shop): `OrderDebtAlertWorkflowCard`, chỉ xem trạng thái
+  và mở quy trình hẹn giờ để chỉnh.
 
   CÁC HÀM/COMPUTED TRONG FILE:
   - normalizeTimeHm(value): chuẩn hóa chuỗi giờ về dạng `HH:mm`.
@@ -19,7 +19,6 @@
   - clearFieldError(field): xóa lỗi của một trường khi người dùng chỉnh sửa.
   - isTemplateModified(key): kiểm tra mẫu tin có khác mẫu gốc hay không.
   - resetTemplate(key): khôi phục một mẫu tin về nội dung gốc.
-  - loadDebtAlertStatus(): tải trạng thái kênh nhận tin báo nợ (lỗi thì ẩn).
   - loadSettings(): tải cấu hình nhóm và chuẩn hóa dữ liệu hiển thị.
   - validateForm(): kiểm tra dữ liệu tại chỗ trước khi gửi API.
   - saveSettings(): validate, chuẩn hóa kiểu dữ liệu và gọi lưu cấu hình.
@@ -27,9 +26,9 @@
 -->
 <script setup>
 /* eslint-disable camelcase */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useSettingsGroup } from '@modules/Settings/resources/js/composables/useSettingsGroup'
-import { orderCustomerNoticeApi } from '../../services/orderCustomerNoticeApi'
+import OrderDebtAlertWorkflowCard from '../OrderDebtAlertWorkflowCard.vue'
 
 defineOptions({ name: 'OrderNoticeSettingsTab' })
 
@@ -108,9 +107,6 @@ const {
 } = useSettingsGroup('order_notices')
 
 const localErrors = ref({})
-const debtAlertStatus = ref(null)
-
-let debtStatusController = null
 
 const hasAutoMode = computed(() =>
   form.value.completed_mode === 'auto' || form.value.delivered_mode === 'auto',
@@ -245,50 +241,17 @@ function normalizeLoadedTimes() {
 
 /**
  * =====================================================================
- * CHỨC NĂNG: Tải trạng thái nơi nhận tin báo nợ cho chủ shop.
+ * CHỨC NĂNG: Nạp lại toàn bộ cấu hình nhóm `order_notices`.
  * =====================================================================
  * INPUT : Không có.
  * OUTPUT: Promise<void>.
- * SIDE EFFECT: Gọi API `debt-alerts/status`; nếu lỗi thì đặt null để không hiện gì.
- * =====================================================================
- */
-async function loadDebtAlertStatus() {
-  if (debtStatusController)
-    debtStatusController.abort()
-
-  const controller = new AbortController()
-
-  debtStatusController = controller
-  try {
-    const res = await orderCustomerNoticeApi.getDebtAlertStatus({ signal: controller.signal })
-    if (controller.signal.aborted)
-      return
-
-    debtAlertStatus.value = res ?? null
-  } catch {
-    if (!controller.signal.aborted)
-      debtAlertStatus.value = null
-  } finally {
-    if (debtStatusController === controller)
-      debtStatusController = null
-  }
-}
-
-/**
- * =====================================================================
- * CHỨC NĂNG: Nạp lại toàn bộ cấu hình nhóm `order_notices` và trạng thái báo nợ.
- * =====================================================================
- * INPUT : Không có.
- * OUTPUT: Promise<void>.
- * SIDE EFFECT: Xóa lỗi tại chỗ, gọi API tải cấu hình và trạng thái báo nợ.
+ * SIDE EFFECT: Xóa lỗi tại chỗ, gọi API tải cấu hình.
  * =====================================================================
  */
 async function loadSettings() {
   localErrors.value = {}
-  await Promise.all([
-    load().then(() => normalizeLoadedTimes()),
-    loadDebtAlertStatus(),
-  ])
+  await load()
+  normalizeLoadedTimes()
 }
 
 /**
@@ -336,15 +299,6 @@ function validateForm() {
       nextErrors[item.key] = MONEY_TEMPLATE_MISSING_ERROR
   }
 
-  const rawDays = form.value.debt_alert_days
-  if (rawDays === '' || rawDays === null || rawDays === undefined) {
-    nextErrors.debt_alert_days = 'Vui lòng nhập số ngày báo nợ.'
-  } else {
-    const daysNum = Number(rawDays)
-    if (!Number.isFinite(daysNum) || !Number.isInteger(daysNum) || daysNum < 1 || daysNum > 90)
-      nextErrors.debt_alert_days = 'Số ngày phải là số nguyên từ 1 đến 90.'
-  }
-
   localErrors.value = nextErrors
 
   return Object.keys(nextErrors).length === 0
@@ -370,9 +324,7 @@ async function saveSettings() {
   }
 
   form.value.delay_minutes = Number(form.value.delay_minutes)
-  form.value.debt_alert_days = Number(form.value.debt_alert_days)
   form.value.quiet_hours_enabled = Boolean(form.value.quiet_hours_enabled)
-  form.value.debt_alert_enabled = Boolean(form.value.debt_alert_enabled)
 
   const normalizedStart = normalizeTimeHm(form.value.quiet_hours_start)
   const normalizedEnd = normalizeTimeHm(form.value.quiet_hours_end)
@@ -391,13 +343,6 @@ defineExpose({ saveSettings })
 
 onMounted(() => {
   loadSettings()
-})
-
-onBeforeUnmount(() => {
-  if (debtStatusController) {
-    debtStatusController.abort()
-    debtStatusController = null
-  }
 })
 </script>
 
@@ -613,80 +558,7 @@ onBeforeUnmount(() => {
     </VCard>
 
     <!-- Thẻ 3: Báo nợ cho chủ shop -->
-    <VCard :loading="loading">
-      <VCardTitle class="pa-5 pb-3">
-        <div class="text-h6 font-weight-medium">
-          Báo nợ cho chủ shop
-        </div>
-        <div class="text-body-2 text-medium-emphasis">
-          Nhắc chủ shop các đơn đã giao nhưng khách vẫn còn thiếu tiền.
-        </div>
-      </VCardTitle>
-
-      <VDivider />
-
-      <VCardText class="pa-5">
-        <VSwitch
-          v-model="form.debt_alert_enabled"
-          label="Nhắn tôi khi đơn đã giao mà khách chưa trả đủ"
-          color="primary"
-          hide-details
-          :disabled="loading"
-        />
-
-        <VRow class="mt-2">
-          <VCol
-            cols="12"
-            md="4"
-          >
-            <AppTextField
-              v-model="form.debt_alert_days"
-              type="number"
-              min="1"
-              max="90"
-              step="1"
-              label="Sau bao nhiêu ngày kể từ ngày giao"
-              suffix="ngày"
-              :disabled="loading || !form.debt_alert_enabled"
-              :error-messages="getFieldError('debt_alert_days')"
-              @update:model-value="clearFieldError('debt_alert_days')"
-            />
-          </VCol>
-        </VRow>
-
-        <div class="text-body-2 text-medium-emphasis mt-2">
-          Gộp một tin mỗi ngày lúc 10:00, mỗi đơn báo một lần. Khách không nhận tin này.
-        </div>
-
-        <div
-          v-if="debtAlertStatus"
-          class="mt-4"
-        >
-          <div
-            v-if="debtAlertStatus.room_available"
-            class="d-flex align-center gap-2 text-body-2 text-high-emphasis"
-          >
-            <VIcon
-              icon="tabler-message-2-check"
-              size="18"
-              color="success"
-              class="flex-shrink-0"
-            />
-            <span>Gửi vào: {{ debtAlertStatus.room_label }}</span>
-          </div>
-
-          <VAlert
-            v-else
-            type="warning"
-            variant="tonal"
-            density="compact"
-            class="mb-0"
-          >
-            Chưa có phòng Điều hành nên chưa gửi được. Mở Omni Inbox, vào đoạn chat của bạn và bật Phòng Điều hành.
-          </VAlert>
-        </div>
-      </VCardText>
-    </VCard>
+    <OrderDebtAlertWorkflowCard />
 
     <VSnackbar
       v-model="snack.show"

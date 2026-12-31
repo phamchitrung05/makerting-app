@@ -414,6 +414,36 @@ onBeforeUnmount(() => {
           </VChip>
         </template>
 
+        <template #item.schedule_summary="{ item }">
+          <div
+            v-if="item.schedule_summary"
+            class="py-2 text-body-2"
+          >
+            <div class="text-high-emphasis">
+              {{ item.schedule_summary.label }}
+            </div>
+            <div
+              v-if="item.schedule_summary.next_run_at"
+              class="text-caption text-medium-emphasis"
+            >
+              Lần tới: {{ formatDateTime(item.schedule_summary.next_run_at, '—') }}
+            </div>
+            <VChip
+              v-if="item.schedule_summary.last_slot"
+              size="x-small"
+              variant="tonal"
+              :color="item.schedule_summary.last_slot.status_color"
+              :title="item.schedule_summary.last_slot.error || undefined"
+            >
+              Lần trước: {{ item.schedule_summary.last_slot.status_label }}
+            </VChip>
+          </div>
+          <span
+            v-else
+            class="text-disabled"
+          >—</span>
+        </template>
+
         <template #item.graph_summary="{ item }">
           <div class="d-flex align-center gap-2">
             <span class="text-body-2 font-weight-medium text-high-emphasis">

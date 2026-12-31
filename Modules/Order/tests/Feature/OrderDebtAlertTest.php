@@ -28,7 +28,7 @@ use Tests\TestCase;
  * =====================================================================
  * CHỨC NĂNG FILE: Feature test kiểm chứng toàn bộ luồng báo nợ chủ shop
  * sau giao hàng (`OrderDebtAlertService`, command `order:send-debt-alert`,
- * API `debt-alerts/status` và lịch chạy 10:00 giờ Việt Nam).
+ * quy trình hệ thống chạy 10:00 giờ Việt Nam).
  * =====================================================================
  *
  * CÁC NHÓM KIỂM CHỨNG:
@@ -38,7 +38,7 @@ use Tests\TestCase;
  * - Chống báo trùng lần hai; báo lại khi lần trước gửi thật bị `failed`.
  * - Gộp tối đa 20 đơn mỗi tin (25 đơn -> 20 đơn + dòng "Còn 5 đơn nữa", hôm sau báo 5 đơn).
  * - Không ghi DB khi `send()` trả `ok=false`, không có phòng Điều hành, hoặc cài đặt đang tắt.
- * - Endpoint `GET /api/v1/admin/order/debt-alerts/status` kèm phân quyền 403.
+ * - Quy trình `order_debt_alert_daily` thay cho lịch cứng, không gửi trùng.
  * - Lịch chạy định kỳ `order:send-debt-alert` lúc 10:00 múi giờ `Asia/Ho_Chi_Minh`.
  * =====================================================================
  */
@@ -616,72 +616,53 @@ class OrderDebtAlertTest extends TestCase
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Kiểm chứng endpoint `GET /api/v1/admin/order/debt-alerts/status`
-     * trả đúng dữ liệu với quyền hợp lệ và trả 403 khi thiếu quyền.
+     * CHỨC NĂNG: Báo nợ không còn lịch cứng; quy trình hệ thống lấy đúng số ngày và
+     * trạng thái đang lưu, tới 10:00 thì gửi đúng một tin vào phòng Điều hành.
      * =====================================================================
      */
-    public function test_status_endpoint_returns_room_and_due_count_and_enforces_permission(): void
+    public function test_debt_alert_runs_from_system_workflow_instead_of_hard_coded_schedule(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-12-31 10:00:00', OrderNoticeConfig::TIMEZONE));
+        $scheduled = collect($this->app->make(Schedule::class)->events())
+            ->filter(static fn ($event): bool => str_contains((string) $event->command, 'order:send-debt-alert'));
+        $this->assertCount(0, $scheduled);
+
+        $settings = app(OrderNoticeSettings::class);
+        $settings->debt_alert_enabled = true;
+        $settings->debt_alert_days = 7;
+        $settings->save();
+
+        Carbon::setTestNow(Carbon::parse('2026-12-31 15:00:00', OrderNoticeConfig::TIMEZONE));
+        $this->artisan('ai-workflow:install-system')->assertSuccessful();
 
         $customer = $this->makeCustomer('Anh Tuấn');
-        $order = $this->makeOrder($customer, [
-            'order_code'   => 'ODR-STAT-1',
-            'total_amount' => 250000,
-            'paid_amount'  => 50000,
-        ]);
-
+        $due = $this->makeOrder($customer, ['order_code' => 'ODR-WF-DUE', 'total_amount' => 250000, 'paid_amount' => 50000]);
+        $notYet = $this->makeOrder($customer, ['order_code' => 'ODR-WF-EARLY', 'total_amount' => 250000, 'paid_amount' => 50000]);
         $this->mockDeliveryWorkflow([
-            $order->id => '2026-12-20T03:00:00+00:00',
+            $due->id    => '2026-12-24T03:00:00+00:00',
+            $notYet->id => '2026-12-26T03:00:00+00:00',
         ]);
         $this->mockConversationMessenger();
 
-        $ownerRoomMock = Mockery::mock(OwnerRoomMessengerContract::class);
-        $ownerRoomMock->shouldReceive('describeRoom')
-            ->andReturn(['id' => 10, 'label' => 'Phòng Điều hành', 'channel_name' => 'Zalo']);
-        $this->app->instance(OwnerRoomMessengerContract::class, $ownerRoomMock);
+        $sent = [];
+        $room = Mockery::mock(OwnerRoomMessengerContract::class);
+        $room->shouldReceive('listRooms')->andReturn([['id' => 10, 'label' => 'Phòng', 'channel_name' => null, 'admin_user_id' => null]]);
+        $room->shouldReceive('sendToRoom')->andReturnUsing(static function (int $roomId, string $text) use (&$sent): array {
+            $sent[] = [$roomId, $text];
 
-        // User có quyền `settings.order_notices.view` -> 200
-        $settingsViewer = $this->makeAdmin(['settings.order_notices.view']);
-        $this->actingAs($settingsViewer, 'sanctum')
-            ->getJson('/api/v1/admin/order/debt-alerts/status')
-            ->assertOk()
-            ->assertJsonPath('data.room_available', true)
-            ->assertJsonPath('data.room_label', 'Phòng Điều hành')
-            ->assertJsonPath('data.due_count', 1);
+            return ['ok' => true, 'message_id' => null, 'reason' => null, 'message' => null];
+        });
+        $this->app->instance(OwnerRoomMessengerContract::class, $room);
 
-        // User có quyền `order.manage` -> 200
-        $orderManager = $this->makeAdmin(['order.manage']);
-        $this->actingAs($orderManager, 'sanctum')
-            ->getJson('/api/v1/admin/order/debt-alerts/status')
-            ->assertOk()
-            ->assertJsonPath('data.due_count', 1);
+        foreach (['2027-01-01 10:00:05', '2027-01-01 10:01:05', '2027-01-02 09:59:00'] as $time) {
+            Carbon::setTestNow(Carbon::parse($time, OrderNoticeConfig::TIMEZONE));
+            $this->artisan('ai-workflow:run-scheduled')->assertSuccessful();
+        }
 
-        // User chỉ có `order.view` (thiếu cả 2 quyền) -> 403
-        $orderViewer = $this->makeAdmin(['order.view']);
-        $this->actingAs($orderViewer, 'sanctum')
-            ->getJson('/api/v1/admin/order/debt-alerts/status')
-            ->assertForbidden();
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Kiểm chứng lệnh `order:send-debt-alert` được đăng ký lịch chạy
-     * hằng ngày lúc 10:00 theo múi giờ `Asia/Ho_Chi_Minh` kèm `withoutOverlapping`.
-     * =====================================================================
-     */
-    public function test_debt_alert_command_is_scheduled_daily_at_10am_vietnam_time(): void
-    {
-        /** @var Schedule $schedule */
-        $schedule = $this->app->make(Schedule::class);
-
-        $event = collect($schedule->events())->first(
-            static fn ($scheduledEvent): bool => str_contains((string) $scheduledEvent->command, 'order:send-debt-alert'),
-        );
-
-        $this->assertNotNull($event);
-        $this->assertSame('0 10 * * *', $event->expression);
-        $this->assertSame('Asia/Ho_Chi_Minh', $event->timezone);
-        $this->assertTrue($event->withoutOverlapping);
+        $this->assertCount(1, $sent);
+        $this->assertSame(10, $sent[0][0]);
+        $this->assertStringContainsString('ODR-WF-DUE', $sent[0][1]);
+        $this->assertStringNotContainsString('ODR-WF-EARLY', $sent[0][1]);
+        $this->assertSame([$due->id], OrderDebtAlert::query()->pluck('order_id')->all());
+        $this->assertDatabaseHas('ai_workflow_schedule_slots', ['status' => 'completed']);
     }
 }

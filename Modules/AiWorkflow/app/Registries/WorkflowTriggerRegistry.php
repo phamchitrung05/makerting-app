@@ -60,8 +60,8 @@ class WorkflowTriggerRegistry implements WorkflowTriggerRegistryContract
         ]);
 
         $this->register('schedule_cron', [
-            'label'       => 'Lịch định kỳ (Cron)',
-            'description' => 'Tự động kích hoạt theo lịch hẹn giờ do Laravel Scheduler điều phối.',
+            'label'       => 'Chạy theo lịch',
+            'description' => 'Tự chạy theo giờ đã hẹn và gửi kết quả vào phòng Điều hành.',
             'module'      => 'ai_workflow',
         ]);
 

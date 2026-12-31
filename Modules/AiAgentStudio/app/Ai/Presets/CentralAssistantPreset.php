@@ -82,6 +82,7 @@ class CentralAssistantPreset implements AgentPresetContract
                 'workflow.inspect_runs',
                 'workflow.control_run',
                 'workflow.toggle_status',
+                'order.list_due_debts',
             ],
             'enabled_skills_json' => [
                 CentralAssistantSkill::CODE,

@@ -90,6 +90,7 @@ class OrderServiceProvider extends ModuleServiceProvider
 
     /**
      * CHỨC NĂNG: Khai báo lịch chạy định kỳ cho các lệnh nền của module Order.
+     * Báo nợ cho chủ shop không nằm ở đây mà do quy trình `order_debt_alert_daily` hẹn giờ.
      * INPUT: Schedule $schedule. OUTPUT: void.
      */
     protected function configureSchedules(Schedule $schedule): void
@@ -100,11 +101,6 @@ class OrderServiceProvider extends ModuleServiceProvider
 
         $schedule->command('order:prepare-customer-notices')
             ->everyMinute()
-            ->withoutOverlapping();
-
-        $schedule->command('order:send-debt-alert')
-            ->dailyAt('10:00')
-            ->timezone('Asia/Ho_Chi_Minh')
             ->withoutOverlapping();
     }
 }

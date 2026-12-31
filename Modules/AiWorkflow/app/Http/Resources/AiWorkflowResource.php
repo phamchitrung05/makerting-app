@@ -41,6 +41,7 @@ class AiWorkflowResource extends JsonResource
             'is_active'             => (bool) $this->is_active,
             'runs_count'            => isset($this->runs_count) ? (int) $this->runs_count : 0,
             'waiting_runs_count'    => isset($this->waiting_runs_count) ? (int) $this->waiting_runs_count : 0,
+            'schedule_summary'      => $this->resource->getAttribute('schedule_summary'),
             'created_by'            => $this->created_by ? (int) $this->created_by : null,
             'updated_by'            => $this->updated_by ? (int) $this->updated_by : null,
             'created_at'            => $this->created_at?->toIso8601String(),

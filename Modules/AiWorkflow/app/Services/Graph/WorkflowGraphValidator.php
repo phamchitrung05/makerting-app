@@ -3,6 +3,7 @@
 namespace Modules\AiWorkflow\Services\Graph;
 
 use Modules\Core\Contracts\WorkflowNodeRegistryContract;
+use Modules\Core\DTOs\WorkflowDispatchInputDto;
 
 /**
  * =====================================================================
@@ -158,6 +159,7 @@ class WorkflowGraphValidator
         }
 
         if ($strict && count($triggerIds) === 1) {
+            $this->checkScheduledGraph($nodeMap[$triggerIds[0]], $nodeMap, $errors);
             $this->checkReachability($triggerIds[0], $nodeMap, $adjacency, $errors);
             $this->checkInstantCycles($nodeMap, $adjacency, $errors);
         }
@@ -233,6 +235,27 @@ class WorkflowGraphValidator
         foreach (array_keys($nodeMap) as $nodeId) {
             if (($color[$nodeId] ?? 0) === 0) {
                 $dfs($nodeId);
+            }
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Quy trình chạy theo lịch không có ai trả lời, nên không được có bước dừng chờ phản hồi.
+     *
+     * @param  array<string, mixed>  $trigger
+     * @param  array<string, array<string, mixed>>  $nodeMap
+     * @param  list<array{node_id: ?string, edge_id: ?string, code: string, message: string}>  $errors
+     */
+    private function checkScheduledGraph(array $trigger, array $nodeMap, array &$errors): void
+    {
+        if (($trigger['data']['trigger_type'] ?? null) !== WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON) {
+            return;
+        }
+
+        foreach ($nodeMap as $nodeId => $node) {
+            $data = is_array($node['data'] ?? null) ? $node['data'] : [];
+            if ($this->nodeRegistry->pausesExecution((string) $node['type'], $data)) {
+                $errors[] = $this->error((string) $nodeId, null, 'schedule_cannot_wait', 'Quy trình chạy theo lịch không dùng được bước dừng chờ phản hồi.');
             }
         }
     }

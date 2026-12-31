@@ -3,7 +3,6 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Order\Http\Controllers\OrderController;
 use Modules\Order\Http\Controllers\OrderCustomerNoticeController;
-use Modules\Order\Http\Controllers\OrderDebtAlertController;
 use Modules\Order\Http\Controllers\OrderLookupController;
 use Modules\Order\Http\Controllers\OrderPrintController;
 use Modules\Order\Http\Controllers\OrderWorkflowController;
@@ -78,10 +77,6 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->g
     Route::get('customer-conversations', [OrderCustomerNoticeController::class, 'conversations'])
         ->middleware('permission:order.view|order.create|order.update')
         ->name('customer-conversations.index');
-
-    Route::get('debt-alerts/status', [OrderDebtAlertController::class, 'status'])
-        ->middleware('permission:settings.order_notices.view|order.manage')
-        ->name('debt-alerts.status');
 
     Route::apiResource('orders', OrderController::class)
         ->middlewareFor('index', 'permission:order.view')

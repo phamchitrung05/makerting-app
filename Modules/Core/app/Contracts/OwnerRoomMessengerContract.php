@@ -11,6 +11,8 @@ namespace Modules\Core\Contracts;
  * CÁC HÀM/METHOD TRONG FILE:
  * - describeRoom(): phòng sẽ nhận tin, `null` nếu shop chưa có phòng phù hợp.
  * - send(): gửi một tin chữ vào phòng đó.
+ * - listRooms(): mọi phòng Điều hành hợp lệ để chủ shop chọn nơi nhận tin.
+ * - sendToRoom(): gửi một tin chữ vào đúng phòng được chọn.
  * =====================================================================
  */
 interface OwnerRoomMessengerContract
@@ -31,4 +33,22 @@ interface OwnerRoomMessengerContract
      * @return array{ok: bool, message_id: ?int, reason: ?string, message: ?string}
      */
     public function send(string $text): array;
+
+    /**
+     * CHỨC NĂNG: Liệt kê các phòng Điều hành hợp lệ (cùng điều kiện với `describeRoom()`), mới nhất trước.
+     * OUTPUT: `admin_user_id` là tài khoản đại diện quyền của phòng, `null` nếu chưa gắn.
+     *
+     * @return list<array{id: int, label: string, channel_name: ?string, admin_user_id: ?int}>
+     */
+    public function listRooms(): array;
+
+    /**
+     * CHỨC NĂNG: Gửi một tin chữ vào đúng phòng `$roomId`; không tự chuyển sang phòng khác.
+     * INPUT: ID phòng, nội dung tin.
+     * OUTPUT: như `send()`; `reason=owner_room_missing` khi phòng không còn hợp lệ.
+     * SIDE EFFECT: như `send()`.
+     *
+     * @return array{ok: bool, message_id: ?int, reason: ?string, message: ?string}
+     */
+    public function sendToRoom(int $roomId, string $text): array;
 }

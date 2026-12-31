@@ -12,7 +12,7 @@
  * - send(id, opts): gửi (hoặc gửi lại) một tin báo khách.
  * - cancel(id, opts): hủy một tin báo khách đang chờ gửi.
  * - listCustomerConversations(params, opts): lấy danh sách đoạn chat của khách hàng.
- * - getDebtAlertStatus(opts): lấy trạng thái nơi nhận tin báo nợ cho chủ shop.
+ * - getDebtAlertWorkflow(opts): lấy quy trình hẹn giờ đang gửi tin báo nợ cho chủ shop.
  *
  * INPUT/OUTPUT CỦA FILE (tổng thể):
  * - INPUT : ID đơn hàng, ID hội thoại, ID tin báo, tham số tra cứu và `AbortSignal`.
@@ -24,7 +24,8 @@ import { $api } from '@/utils/api'
 
 const NOTICES_BASE = '/v1/admin/order/customer-notices'
 const CONVERSATIONS_BASE = '/v1/admin/order/customer-conversations'
-const DEBT_ALERTS_BASE = '/v1/admin/order/debt-alerts'
+const WORKFLOWS_BASE = '/v1/admin/ai-workflow/workflows'
+const DEBT_ALERT_WORKFLOW_CODE = 'order_debt_alert_daily'
 
 export const orderCustomerNoticeApi = {
   /**
@@ -117,16 +118,19 @@ export const orderCustomerNoticeApi = {
 
   /**
    * =====================================================================
-   * CHỨC NĂNG: Lấy trạng thái phòng nhận tin báo nợ cho chủ shop.
+   * CHỨC NĂNG: Lấy quy trình hệ thống "Báo nợ mỗi sáng" kèm lịch và kết quả lần trước.
    * =====================================================================
    * INPUT : opts ({ signal?: AbortSignal }).
-   * OUTPUT: Promise<{ room_available: boolean, room_label: string|null, due_count: number }>.
-   * SIDE EFFECT: Gửi request GET tới API.
+   * OUTPUT: Promise<object|null> (`null` khi quy trình chưa được tạo).
+   * SIDE EFFECT: Gửi request GET tới API của AiWorkflow.
    * =====================================================================
    */
-  getDebtAlertStatus(opts = {}) {
-    return $api(`${DEBT_ALERTS_BASE}/status`, {
+  async getDebtAlertWorkflow(opts = {}) {
+    const res = await $api(WORKFLOWS_BASE, {
+      params: { search: DEBT_ALERT_WORKFLOW_CODE },
       signal: opts.signal,
     })
+
+    return (res?.items || []).find(item => item.code === DEBT_ALERT_WORKFLOW_CODE) || null
   },
 }

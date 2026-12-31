@@ -24,6 +24,7 @@ import {
 } from '../utils/aiWorkflowMeta'
 import AiWorkflowAgentStepEditor from './inspector/AiWorkflowAgentStepEditor.vue'
 import AiWorkflowCollectBriefEditor from './inspector/AiWorkflowCollectBriefEditor.vue'
+import AiWorkflowScheduleTriggerEditor from './inspector/AiWorkflowScheduleTriggerEditor.vue'
 
 const emit = defineEmits(['validateExpression'])
 
@@ -438,7 +439,18 @@ function patchWorkflowSettings(nextSettings) {
             </div>
           </template>
 
-          <p class="text-caption text-medium-emphasis mb-0">
+          <AiWorkflowScheduleTriggerEditor
+            v-if="activeNode.data?.trigger_type === 'schedule_cron'"
+            :key="activeNode.id"
+            :data="activeNode.data"
+            :has-agent-step="canvasStore.nodes.some(node => node.type === 'agent_step')"
+            @patch="patchNodeData"
+          />
+
+          <p
+            v-else
+            class="text-caption text-medium-emphasis mb-0"
+          >
             Node Trigger tự nạp tin nhắn khách hàng vào <code>message</code>, thông tin liên hệ vào <code>contact</code> và khởi tạo bộ nhớ <code>slots</code>.
           </p>
         </template>

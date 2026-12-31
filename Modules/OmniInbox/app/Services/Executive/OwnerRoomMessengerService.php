@@ -3,6 +3,7 @@
 namespace Modules\OmniInbox\Services\Executive;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Core\Contracts\OwnerRoomMessengerContract;
@@ -22,15 +23,22 @@ use Modules\OmniInbox\Services\OmniInboxConfigService;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Cài đặt `OwnerRoomMessengerContract` cho module
- * `OmniInbox`, chọn đúng phòng Điều hành đã xác thực chủ shop và gửi
- * tin cảnh báo nội bộ (như công nợ khách) không bị nhầm sang người lạ.
+ * `OmniInbox`, liệt kê và chọn đúng phòng Điều hành đã xác thực chủ shop,
+ * đồng thời gửi tin nội bộ (cảnh báo công nợ, báo cáo workflow) mà không
+ * bị nhầm sang người lạ.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nhận `OmniInboxConfigService` và `InboxDriverManager`.
- * - describeRoom(): mô tả ngắn phòng Điều hành đang dùng được hoặc `null`.
- * - send(): kiểm tra nội dung/phòng/khung trả lời, ghi tin và dispatch job.
- * - resolveRoom(): duyệt tối đa 50 hội thoại điều hành mới nhất để chọn phòng hợp lệ.
+ * - describeRoom(): mô tả ngắn phòng Điều hành hợp lệ mới nhất hoặc `null`.
+ * - listRooms(): liệt kê các phòng Điều hành hợp lệ kèm `admin_user_id`.
+ * - send(): gửi tin vào phòng Điều hành hợp lệ mới nhất.
+ * - sendToRoom(): gửi tin vào đúng phòng theo ID, không tự chuyển phòng khác.
+ * - deliver(): kiểm tra khung trả lời, ghi tin trong transaction, dispatch job và event.
+ * - eligibleRoomQuery(): truy vấn nền lọc hội thoại điều hành đang hoạt động.
+ * - eligibleRooms(): duyệt tối đa 50 hội thoại mới nhất và lọc phòng hợp lệ.
+ * - resolveRoom(): trả phòng Điều hành hợp lệ mới nhất.
+ * - roomLabel(): tạo nhãn hiển thị dùng chung cho `describeRoom()` và `listRooms()`.
  * - isEligibleRoom(): xác thực phòng được bật tay hoặc đúng UID chủ shop.
  * - fail(): tạo mảng phản hồi lỗi chuẩn contract.
  * =====================================================================
@@ -65,25 +73,52 @@ class OwnerRoomMessengerService implements OwnerRoomMessengerContract
             return null;
         }
 
-        $displayName = trim((string) ($room->contact?->display_name ?? ''));
-        $label = $displayName !== '' ? $displayName : ('Phòng Điều hành #' . $room->id);
-
         return [
             'id'           => (int) $room->id,
-            'label'        => $label,
+            'label'        => $this->roomLabel($room),
             'channel_name' => $room->channel?->name !== null ? (string) $room->channel->name : null,
         ];
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Gửi một tin nhắn chữ vào phòng Điều hành hợp lệ của chủ shop.
+     * CHỨC NĂNG: Liệt kê toàn bộ phòng Điều hành hợp lệ (mới nhất trước)
+     * kèm tài khoản quản trị đại diện quyền (`admin_user_id`) để chọn nơi nhận tin.
+     * =====================================================================
+     * INPUT : Không có.
+     * OUTPUT: list<array{id: int, label: string, channel_name: ?string, admin_user_id: ?int}>.
+     * SIDE EFFECT: Không có (chỉ đọc DB).
+     * =====================================================================
+     *
+     * @return list<array{id: int, label: string, channel_name: ?string, admin_user_id: ?int}>
+     */
+    public function listRooms(): array
+    {
+        return $this->eligibleRooms()
+            ->map(function (InboxConversation $room): array {
+                /** @var InboxChannel $channel */
+                $channel = $room->channel;
+
+                return [
+                    'id'            => (int) $room->id,
+                    'label'         => $this->roomLabel($room),
+                    'channel_name'  => $channel->name !== null ? (string) $channel->name : null,
+                    'admin_user_id' => $this->config->executiveAdminUserId($channel, $room),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Gửi một tin nhắn chữ vào phòng Điều hành hợp lệ mới nhất của chủ shop.
      * =====================================================================
      * INPUT : string $text (nội dung tin nhắn).
      * OUTPUT: array{ok: bool, message_id: ?int, reason: ?string, message: ?string}.
      * SIDE EFFECT: Ghi `inbox_messages`, cập nhật preview/thời gian cuối trên `inbox_conversations`,
      *              dispatch `SendOutboundMessageJob` và `ConversationUpdated` sau commit.
-     * EXCEPTION/TRANSACTION: Ghi DB trong `DB::transaction`; job và event phát sau commit.
+     * EXCEPTION/TRANSACTION: Ủy quyền `deliver()` thực thi trong `DB::transaction`.
      * =====================================================================
      *
      * @return array{ok: bool, message_id: ?int, reason: ?string, message: ?string}
@@ -106,6 +141,64 @@ class OwnerRoomMessengerService implements OwnerRoomMessengerContract
             );
         }
 
+        return $this->deliver($room, $cleanText);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Gửi một tin nhắn chữ vào đúng phòng Điều hành `$roomId`;
+     * không tự chuyển sang phòng khác và không bị giới hạn 50 hội thoại.
+     * =====================================================================
+     * INPUT : int $roomId, string $text.
+     * OUTPUT: array{ok: bool, message_id: ?int, reason: ?string, message: ?string}.
+     * SIDE EFFECT: Ghi `inbox_messages`, cập nhật `inbox_conversations`,
+     *              dispatch `SendOutboundMessageJob` và `ConversationUpdated` sau commit.
+     * EXCEPTION/TRANSACTION: Ủy quyền `deliver()` thực thi trong `DB::transaction`.
+     * =====================================================================
+     *
+     * @return array{ok: bool, message_id: ?int, reason: ?string, message: ?string}
+     */
+    public function sendToRoom(int $roomId, string $text): array
+    {
+        $cleanText = trim($text);
+        if ($cleanText === '') {
+            return $this->fail(
+                'empty_message',
+                'Nội dung tin nhắn không được để trống.',
+            );
+        }
+
+        /** @var ?InboxConversation $room */
+        $room = $this->eligibleRoomQuery()
+            ->whereKey($roomId)
+            ->first();
+
+        if ($room === null || ! $this->isEligibleRoom($room)) {
+            return $this->fail(
+                'owner_room_missing',
+                'Phòng Điều hành đã chọn không còn nhận tin được.',
+            );
+        }
+
+        return $this->deliver($room, $cleanText);
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Thực thi gửi tin vào phòng đã được xác thực: kiểm tra khung
+     * trả lời miễn phí, lưu tin nhắn trong transaction, đẩy job và event sau commit.
+     * =====================================================================
+     * INPUT : InboxConversation $room (đã nạp `channel`), string $cleanText (đã trim).
+     * OUTPUT: array{ok: bool, message_id: ?int, reason: ?string, message: ?string}.
+     * SIDE EFFECT: Ghi `inbox_messages`, cập nhật `inbox_conversations`,
+     *              dispatch `SendOutboundMessageJob` và `ConversationUpdated` sau commit.
+     * EXCEPTION/TRANSACTION: Ghi DB trong `DB::transaction`; job và event phát sau commit.
+     * =====================================================================
+     *
+     * @return array{ok: bool, message_id: ?int, reason: ?string, message: ?string}
+     */
+    protected function deliver(InboxConversation $room, string $cleanText): array
+    {
         /** @var InboxChannel $channel */
         $channel = $room->channel;
         if ($this->drivers->supports((string) $channel->platform)) {
@@ -157,37 +250,86 @@ class OwnerRoomMessengerService implements OwnerRoomMessengerContract
     }
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Chọn phòng Điều hành hợp lệ mới nhất (duyệt tối đa 50 hội thoại
-     * có `is_executive_room = true`, không phải phòng train, có liên hệ và kênh đang bật).
-     * =====================================================================
+     * CHỨC NĂNG: Dựng truy vấn nền cho các hội thoại Điều hành (không phải phòng train,
+     * có liên hệ và thuộc kênh đang hoạt động).
      * INPUT : Không có.
-     * OUTPUT: ?InboxConversation (đã nạp sẵn `channel` và `contact`).
-     * SIDE EFFECT: Không có (chỉ đọc DB).
-     * =====================================================================
+     * OUTPUT: Builder<InboxConversation>.
      */
-    protected function resolveRoom(): ?InboxConversation
+    protected function eligibleRoomQuery(): Builder
     {
-        $candidates = InboxConversation::query()
+        return InboxConversation::query()
             ->with(['channel', 'contact'])
             ->where('is_executive_room', true)
             ->where('is_training', false)
             ->whereHas('contact')
             ->whereHas('channel', static function (Builder $query): void {
                 $query->where('status', ChannelStatus::Active->value);
-            })
+            });
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Duyệt tối đa 50 hội thoại điều hành mới nhất, lọc qua
+     * `isEligibleRoom()` và dừng sớm khi đủ `$limit` (nếu có).
+     * =====================================================================
+     * INPUT : ?int $limit (số phòng tối đa cần trả, `null` để lấy tất cả).
+     * OUTPUT: Collection<int, InboxConversation> (đã nạp sẵn `channel` và `contact`).
+     * SIDE EFFECT: Không có (chỉ đọc DB).
+     * =====================================================================
+     *
+     * @return Collection<int, InboxConversation>
+     */
+    protected function eligibleRooms(?int $limit = null): Collection
+    {
+        if ($limit !== null && $limit <= 0) {
+            return collect();
+        }
+
+        $candidates = $this->eligibleRoomQuery()
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
             ->limit(50)
             ->get();
 
+        $rooms = [];
         foreach ($candidates as $conversation) {
-            if ($this->isEligibleRoom($conversation)) {
-                return $conversation;
+            if (! $this->isEligibleRoom($conversation)) {
+                continue;
+            }
+
+            $rooms[] = $conversation;
+
+            if ($limit !== null && count($rooms) >= $limit) {
+                break;
             }
         }
 
-        return null;
+        return collect($rooms);
+    }
+
+    /**
+     * CHỨC NĂNG: Chọn phòng Điều hành hợp lệ mới nhất (phần tử đầu của `eligibleRooms(1)`).
+     * INPUT : Không có.
+     * OUTPUT: ?InboxConversation (đã nạp sẵn `channel` và `contact`).
+     */
+    protected function resolveRoom(): ?InboxConversation
+    {
+        /** @var ?InboxConversation $room */
+        $room = $this->eligibleRooms(1)->first();
+
+        return $room;
+    }
+
+    /**
+     * CHỨC NĂNG: Dựng nhãn hiển thị cho phòng Điều hành, fallback `Phòng Điều hành #<id>` khi tên trống.
+     * INPUT : InboxConversation $room.
+     * OUTPUT: string.
+     */
+    protected function roomLabel(InboxConversation $room): string
+    {
+        $displayName = trim((string) ($room->contact?->display_name ?? ''));
+
+        return $displayName !== '' ? $displayName : ('Phòng Điều hành #' . $room->id);
     }
 
     /**

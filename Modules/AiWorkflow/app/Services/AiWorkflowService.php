@@ -11,6 +11,8 @@ use Modules\AiWorkflow\Models\AiWorkflow;
 use Modules\AiWorkflow\Models\AiWorkflowRun;
 use Modules\AiWorkflow\Models\AiWorkflowVersion;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphValidator;
+use Modules\AiWorkflow\Services\Schedule\WorkflowScheduleReader;
+use Modules\Core\DTOs\WorkflowDispatchInputDto;
 
 /**
  * =====================================================================
@@ -23,6 +25,7 @@ class AiWorkflowService
     public function __construct(
         private readonly WorkflowGraphValidator $validator,
         private readonly AiWorkflowVersionService $versionService,
+        private readonly WorkflowScheduleReader $scheduleReader,
     ) {}
 
     /**
@@ -120,6 +123,11 @@ class AiWorkflowService
     public function publish(AiWorkflow $workflow, ?int $userId = null, ?string $changeNote = null): AiWorkflowVersion
     {
         $errors = $this->validator->validateForPublish($workflow->graph_json);
+        if ($errors === []
+            && $workflow->trigger_type === WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON
+            && $this->scheduleReader->configFromGraph($workflow->graph_json) === null) {
+            $errors[] = ['node_id' => null, 'edge_id' => null, 'code' => 'invalid_schedule', 'message' => 'Node Kích hoạt chưa có lịch chạy hợp lệ.'];
+        }
         if ($errors !== []) {
             $messages = array_map(
                 static fn (array $e): string => ($e['node_id'] !== null ? "[{$e['node_id']}] " : '') . $e['message'],

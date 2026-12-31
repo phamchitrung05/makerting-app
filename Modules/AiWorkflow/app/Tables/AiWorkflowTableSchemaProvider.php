@@ -112,6 +112,7 @@ class AiWorkflowTableSchemaProvider implements TableSchemaContract
             ['key' => 'name', 'title' => 'Quy trình & Mã', 'sortable' => true, 'default_visible' => true, 'locked' => true],
             ['key' => 'module_scope', 'title' => 'Phạm vi', 'sortable' => true, 'default_visible' => true, 'locked' => false],
             ['key' => 'trigger_type', 'title' => 'Nguồn kích hoạt', 'sortable' => true, 'default_visible' => true, 'locked' => false],
+            ['key' => 'schedule_summary', 'title' => 'Lịch chạy', 'sortable' => false, 'default_visible' => true, 'locked' => false],
             ['key' => 'graph_summary', 'title' => 'Cấu trúc Sơ đồ', 'sortable' => false, 'default_visible' => true, 'locked' => false],
             ['key' => 'status', 'title' => 'Xuất bản', 'sortable' => true, 'default_visible' => true, 'locked' => false],
             ['key' => 'waiting_runs_count', 'title' => 'Phiên đang chờ', 'sortable' => true, 'align' => 'center', 'default_visible' => true, 'locked' => false],
@@ -153,7 +154,7 @@ class AiWorkflowTableSchemaProvider implements TableSchemaContract
 
         return [
             ['title' => 'Tin nhắn Inbox mới', 'value' => 'inbox_message'],
-            ['title' => 'Lịch định kỳ (Cron)', 'value' => 'schedule_cron'],
+            ['title' => 'Chạy theo lịch', 'value' => 'schedule_cron'],
             ['title' => 'Sự kiện hệ thống', 'value' => 'domain_event'],
             ['title' => 'Chạy thủ công / Sandbox', 'value' => 'manual'],
         ];

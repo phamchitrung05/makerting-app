@@ -15,6 +15,7 @@ use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\AiWorkflow\Services\Nodes\Support\AgentStepResumeClassifier;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
+use Modules\AiWorkflow\Services\Nodes\Support\ReadOnlyToolPolicy;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
@@ -361,11 +362,10 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         }
 
         if ($input->isShadow) {
-            $scopedAgent->enabled_tools_json = array_values(array_filter(
-                $scopedAgent->enabledTools(),
-                static fn (string $k): bool => in_array(strtolower($k), ['studio.query_data', 'studio.search_knowledge', 'studio.executive_summary', 'media.attach_library_image'], true)
-                    || preg_match('/\.(?:query|search|list|get|inspect|lookup|read|summary|check)/', strtolower($k)) === 1,
-            ));
+            $scopedAgent->enabled_tools_json = ReadOnlyToolPolicy::forShadow($scopedAgent->enabledTools());
+        } elseif ($input->triggerType === WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON || (bool) ($input->payload['read_only_tools'] ?? false)) {
+            // Lượt theo lịch không có người giám sát (kể cả khi chạy thử): chỉ cho đọc dữ liệu.
+            $scopedAgent->enabled_tools_json = ReadOnlyToolPolicy::forSchedule($scopedAgent->enabledTools());
         }
 
         $resolvedWritingId = $this->personaResolver->resolveWritingProfileId($data, $state, $input, $baseAgent);

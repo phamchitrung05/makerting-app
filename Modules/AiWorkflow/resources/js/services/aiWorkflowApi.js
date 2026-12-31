@@ -20,6 +20,7 @@ import { $api } from '@/utils/api'
 
 const ROOT = '/v1/admin/ai-workflow'
 const BASE = `${ROOT}/workflows`
+const SCHEDULE_BASE = `${ROOT}/schedule`
 
 export const aiWorkflowApi = {
   /** CHỨC NĂNG: Lấy danh mục Node types, Triggers, Agents, Skills, Tools cho Sidebar/Canvas. */
@@ -163,6 +164,20 @@ export const aiWorkflowApi = {
     return $api(`${BASE}/${workflowId}/runs/${runId}/escalate`, {
       method: 'POST',
       body: { reason: reason || undefined },
+    })
+  },
+
+  /** CHỨC NĂNG: Lấy các phòng Điều hành có thể nhận kết quả của quy trình chạy theo lịch. */
+  listScheduleRooms(opts = {}) {
+    return $api(`${SCHEDULE_BASE}/rooms`, { signal: opts.signal })
+  },
+
+  /** CHỨC NĂNG: Kiểm tra lịch đang chọn và lấy các lần chạy tới. */
+  previewSchedule(schedule, opts = {}) {
+    return $api(`${SCHEDULE_BASE}/preview`, {
+      method: 'POST',
+      body: { schedule },
+      signal: opts.signal,
     })
   },
 }

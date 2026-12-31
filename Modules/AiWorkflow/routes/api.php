@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowCatalogController;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowController;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowRunController;
+use Modules\AiWorkflow\Http\Controllers\AiWorkflowScheduleController;
 use Modules\AiWorkflow\Http\Controllers\AiWorkflowVersionController;
 
 /*
@@ -20,6 +21,14 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-workflow')->name('ai_wo
     Route::get('catalog', [AiWorkflowCatalogController::class, 'index'])
         ->middleware('permission:workflow.view')
         ->name('catalog');
+
+    Route::get('schedule/rooms', [AiWorkflowScheduleController::class, 'rooms'])
+        ->middleware('permission:workflow.view')
+        ->name('schedule.rooms');
+
+    Route::post('schedule/preview', [AiWorkflowScheduleController::class, 'preview'])
+        ->middleware('permission:workflow.view')
+        ->name('schedule.preview');
 
     Route::post('workflows/validate-graph', [AiWorkflowController::class, 'validateGraph'])
         ->middleware('permission:workflow.view')

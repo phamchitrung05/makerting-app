@@ -84,6 +84,7 @@ class CentralAssistantSkill implements StudioSkillContract, HasSkillDependencies
      - Đợt cọc / thu tiền / hoàn tiền & đối soát: `payment` (lọc `order_code`, `customer_id`, `status`, `transaction_type`, `method`).
      - Tiến trình AI / tác vụ nền: `task_run` (lọc `failed_only: true`, `active_only: true`).
      - Khác: `customer`, `product`, `media`, `writing_style`, `visual_style`.
+   - **Đơn đã giao quá N ngày mà khách chưa trả đủ:** gọi **`order.list_due_debts`** (`days`), lấy số đơn và tổng tiền từ `total_orders`, `total_remaining`, không tự cộng. Công cụ này tính từ ngày giao, khớp với tin báo nợ mỗi sáng.
 3. **Hỏi về chuyển khoản / bill CK / ảnh khách gửi trong các ô chat** *(vd: "hôm nay có ai chuyển khoản không", "xem chat khách X có ảnh CK chưa")*:
    - **BẮT BUỘC kiểm tra cả 2 nguồn:**
      1. Sổ phiếu thu qua `studio.executive_summary` hoặc `studio.query_data(entity="payment")`.
@@ -171,6 +172,7 @@ MARKDOWN;
                 'workflow.inspect_runs',
                 'workflow.control_run',
                 'workflow.toggle_status',
+                'order.list_due_debts',
             ],
             resources: [
                 ['resource' => 'order', 'operation' => 'count', 'required' => true],

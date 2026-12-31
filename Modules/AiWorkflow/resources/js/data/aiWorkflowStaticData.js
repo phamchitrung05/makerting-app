@@ -26,6 +26,59 @@ export const AI_WORKFLOW_DEFAULT_SETTINGS = {
   },
 }
 
+/**
+ * CHỨC NĂNG: Dựng mẫu báo cáo theo lịch: tới giờ thì Center Agent tra số liệu và gửi vào phòng Điều hành.
+ * INPUT: { key, title, icon, description, highlights, schedule, prompt }. OUTPUT: mẫu quy trình.
+ */
+function createScheduledReportTemplate({ key, title, icon, description, highlights, schedule, prompt }) {
+  return {
+    key,
+    title,
+    badge: 'Báo cáo theo lịch',
+    badgeColor: 'info',
+    icon,
+    defaultName: title,
+    defaultCode: key,
+    module_scope: 'general',
+    trigger_type: 'schedule_cron',
+    description,
+    highlights,
+    variables_schema_json: [],
+    settings_json: { ...AI_WORKFLOW_DEFAULT_SETTINGS },
+    graph_json: {
+      viewport: { x: 80, y: 80, zoom: 1 },
+      nodes: [
+        {
+          id: 'report_trigger',
+          type: 'trigger',
+          position: { x: 120, y: 200 },
+          data: { label: 'Tới giờ báo cáo', trigger_type: 'schedule_cron', schedule, room_id: null },
+        },
+        {
+          id: 'report_agent',
+          type: 'agent_step',
+          position: { x: 480, y: 200 },
+          data: {
+            label: 'Center Agent viết báo cáo',
+            agent_code: 'studio.central_assistant',
+            skill_codes: [],
+            tool_keys: [],
+            output_key: 'report',
+            send_reply: true,
+            wait_for_reply: false,
+            prompt_template: prompt,
+          },
+        },
+      ],
+      edges: [
+        { id: 'e_report_1', source: 'report_trigger', sourceHandle: 'out', target: 'report_agent', label: 'Tới giờ' },
+      ],
+    },
+  }
+}
+
+const REPORT_RULES = 'Chỉ dùng số liệu tra được từ công cụ, không đoán. Viết ngắn, dễ đọc trên Zalo, không dùng Markdown. Không có gì cần báo thì nói rõ trong một câu.'
+
 export const AI_WORKFLOW_TEMPLATES = [
   {
     key: 'sales_multi_product_hub',
@@ -830,6 +883,33 @@ export const AI_WORKFLOW_TEMPLATES = [
       ],
     },
   },
+  createScheduledReportTemplate({
+    key: 'report_morning_summary',
+    title: 'Tóm tắt đầu ngày',
+    icon: 'tabler-sun',
+    description: 'Mỗi sáng 08:00, Center Agent tóm tắt đơn cần làm, đơn trễ hẹn và khách đang chờ nhân viên rồi gửi vào phòng Điều hành.',
+    highlights: ['Đơn cần giao hôm nay và đơn trễ hẹn', 'Khách đang chờ nhân viên trả lời', 'Đổi giờ và nội dung ngay trên quy trình'],
+    schedule: { frequency: 'daily', time: '08:00', weekdays: [], month_day: 1 },
+    prompt: `Tóm tắt đầu ngày cho chủ shop: đơn cần giao hôm nay, đơn đã trễ hẹn giao, đơn đang chờ xử lý và khách đang chờ nhân viên trả lời. Nêu việc gấp trước.\n\n${REPORT_RULES}`,
+  }),
+  createScheduledReportTemplate({
+    key: 'report_low_stock',
+    title: 'Báo tồn kho thấp',
+    icon: 'tabler-package-off',
+    description: 'Sáng Thứ 2 và Thứ 5 lúc 08:30, Center Agent liệt kê mặt hàng có số lượng khả dụng dưới 5.000.',
+    highlights: ['Tính theo số lượng còn dùng được, đã trừ hàng giữ chỗ', 'Mặt hàng còn ít nhất đứng đầu', 'Đổi mức 5.000 trong phần hướng dẫn'],
+    schedule: { frequency: 'weekly', time: '08:30', weekdays: [1, 4], month_day: 1 },
+    prompt: `Liệt kê các mặt hàng trong kho xưởng có số lượng khả dụng dưới 5.000, ít nhất đứng đầu, kèm tên, mã SKU và số còn lại. Không tính hàng khách ký gửi.\n\n${REPORT_RULES}`,
+  }),
+  createScheduledReportTemplate({
+    key: 'report_late_deliveries',
+    title: 'Báo đơn trễ hẹn giao',
+    icon: 'tabler-truck-delivery',
+    description: 'Mỗi chiều 16:00, Center Agent liệt kê đơn đã quá ngày hẹn giao để kịp xử lý trong ngày.',
+    highlights: ['Đơn trễ lâu nhất đứng đầu', 'Kèm mã đơn, khách và ngày hẹn', 'Có thêm ghi chú xưởng nếu có'],
+    schedule: { frequency: 'daily', time: '16:00', weekdays: [], month_day: 1 },
+    prompt: `Liệt kê các đơn đã quá ngày hẹn giao mà chưa giao, trễ lâu nhất đứng đầu, kèm mã đơn, tên khách, ngày hẹn, số ngày trễ và ghi chú xưởng nếu có.\n\n${REPORT_RULES}`,
+  }),
   {
     key: 'blank_canvas',
     title: 'Quy trình Trống (Blank Canvas)',

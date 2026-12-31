@@ -2,26 +2,19 @@
 
 namespace Modules\Order\Services\DebtAlert;
 
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Modules\Core\Contracts\ConversationMessengerContract;
 use Modules\Core\Contracts\OwnerRoomMessengerContract;
-use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
 use Modules\Order\DTOs\DueDebtOrderDto;
-use Modules\Order\Enums\OrderPaymentStatus;
-use Modules\Order\Enums\OrderStatus;
-use Modules\Order\Enums\OrderType;
 use Modules\Order\Models\Order;
 use Modules\Order\Models\OrderDebtAlert;
 use Modules\Order\Services\CustomerNotice\OrderNoticeConfig;
-use Throwable;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Dịch vụ tìm đơn nợ quá hạn sau giao hàng và gửi tin
- * tổng hợp hằng ngày cho chủ shop vào phòng Điều hành.
+ * tổng hợp cho chủ shop vào phòng Điều hành.
  * =====================================================================
  *
  * Quy tắc nghiệp vụ:
@@ -32,12 +25,10 @@ use Throwable;
  * - Khóa đơn bằng `lockForUpdate()` trong transaction trước khi soạn & gửi tin.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - dueOrders(): lọc danh sách đơn đủ điều kiện báo nợ (sắp ngày giao cũ nhất trước).
- * - sendDailyAlert(): tổng hợp tối đa 20 đơn và gửi vào phòng Điều hành.
- * - status(): trả trạng thái phòng Điều hành và số đơn đến hạn báo nợ cho API.
- * - loadExistingAlerts(): nạp bản ghi `order_debt_alerts` theo lô ID tránh N+1 và giới hạn SQLite.
- * - resolveDeliveryStatuses(): đọc trạng thái gửi thật theo lô `message_id`.
- * - isOrderEligibleForAlert(): kiểm tra lại điều kiện đơn sau khi khóa trong transaction.
+ * - dueOrders(): lọc danh sách đơn đủ điều kiện báo nợ theo cấu hình ngày hiện tại.
+ * - sendDailyAlert(): kiểm tra bật/tắt cấu hình hằng ngày rồi gọi `sendAlert()`.
+ * - sendAlert(): tổng hợp tối đa 20 đơn theo `$days` và gửi vào phòng mặc định hoặc `$roomId`.
+ * - previewAlert(): dựng trước nội dung tin báo nợ sẽ gửi mà không gửi và không ghi DB.
  * =====================================================================
  */
 class OrderDebtAlertService
@@ -45,14 +36,11 @@ class OrderDebtAlertService
     /** Số đơn tối đa liệt kê trong một tin báo nợ hằng ngày. */
     public const MAX_ORDERS_PER_MESSAGE = 20;
 
-    /** Kích thước lô ID khi truy vấn `whereIn` để tránh vượt giới hạn tham số SQLite. */
-    private const ID_CHUNK_SIZE = 500;
-
     /**
      * =====================================================================
-     * CHỨC NĂNG: Tiêm cấu hình tin báo đơn hàng và bộ soạn nội dung tin báo nợ.
+     * CHỨC NĂNG: Tiêm cấu hình tin báo đơn hàng, bộ soạn tin và bộ truy vấn đơn nợ quá hạn.
      * =====================================================================
-     * INPUT : OrderNoticeConfig $config, OrderDebtAlertMessageFormatter $formatter.
+     * INPUT : OrderNoticeConfig $config, OrderDebtAlertMessageFormatter $formatter, OverdueDebtOrderFinder $finder.
      * OUTPUT: instance OrderDebtAlertService.
      * SIDE EFFECT: Không có.
      * =====================================================================
@@ -60,6 +48,7 @@ class OrderDebtAlertService
     public function __construct(
         private readonly OrderNoticeConfig $config,
         private readonly OrderDebtAlertMessageFormatter $formatter,
+        private readonly OverdueDebtOrderFinder $finder,
     ) {}
 
     /**
@@ -75,118 +64,16 @@ class OrderDebtAlertService
      */
     public function dueOrders(): Collection
     {
-        if (! app()->bound(OrderDeliveryWorkflowContract::class)) {
-            return collect();
-        }
-
-        $candidates = Order::query()
-            ->with('customer:id,name')
-            ->where('status', '!=', OrderStatus::Cancelled->value)
-            ->where(static function (Builder $query): void {
-                $query->whereNull('payment_status')
-                    ->orWhere('payment_status', '!=', OrderPaymentStatus::Refunded->value);
-            })
-            ->where(static function (Builder $query): void {
-                $query->whereNull('order_type')
-                    ->orWhere('order_type', '!=', OrderType::Consignment->value);
-            })
-            ->whereRaw('COALESCE(total_amount, 0) > COALESCE(paid_amount, 0)')
-            ->get();
-
-        if ($candidates->isEmpty()) {
-            return collect();
-        }
-
-        $candidateIds = $candidates->pluck('id')->map(static fn ($id): int => (int) $id)->all();
-        $existingAlerts = $this->loadExistingAlerts($candidateIds);
-
-        $messageIds = $existingAlerts
-            ->pluck('message_id')
-            ->filter(static fn ($id): bool => $id !== null && (int) $id > 0)
-            ->map(static fn ($id): int => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
-
-        $deliveryStatuses = $this->resolveDeliveryStatuses($messageIds);
-
-        $unalertedCandidates = $candidates->filter(
-            static function (Order $order) use ($existingAlerts, $deliveryStatuses): bool {
-                /** @var OrderDebtAlert|null $alert */
-                $alert = $existingAlerts->get($order->id);
-                if ($alert === null) {
-                    return true;
-                }
-
-                if ($alert->message_id === null) {
-                    return false;
-                }
-
-                return ($deliveryStatuses[(int) $alert->message_id]['status'] ?? null) === 'failed';
-            },
-        )->values();
-
-        if ($unalertedCandidates->isEmpty()) {
-            return collect();
-        }
-
-        $unalertedIds = $unalertedCandidates->pluck('id')->map(static fn ($id): int => (int) $id)->all();
-
-        /** @var OrderDeliveryWorkflowContract $deliveryWorkflow */
-        $deliveryWorkflow = app(OrderDeliveryWorkflowContract::class);
-        $deliveredAtMap = $deliveryWorkflow->directDeliveredAtByOrderIds($unalertedIds);
-
-        if ($deliveredAtMap === []) {
-            return collect();
-        }
-
-        $cutoff = Carbon::now()->subDays($this->config->debtAlertDays());
-        $dueItems = collect();
-
-        foreach ($unalertedCandidates as $order) {
-            $deliveredAtRaw = $deliveredAtMap[$order->id] ?? null;
-            if (! is_string($deliveredAtRaw) || trim($deliveredAtRaw) === '') {
-                continue;
-            }
-
-            try {
-                $deliveredAt = Carbon::parse($deliveredAtRaw);
-            } catch (Throwable) {
-                continue;
-            }
-
-            if (! $deliveredAt->lessThanOrEqualTo($cutoff)) {
-                continue;
-            }
-
-            $remainingAmount = round((float) $order->total_amount - (float) $order->paid_amount, 2);
-            if ($remainingAmount <= 0) {
-                continue;
-            }
-
-            $dueItems->push(new DueDebtOrderDto($order, $deliveredAt, $remainingAmount));
-        }
-
-        return $dueItems
-            ->sort(static function (DueDebtOrderDto $a, DueDebtOrderDto $b): int {
-                $cmp = $a->deliveredAt->getTimestamp() <=> $b->deliveredAt->getTimestamp();
-                if ($cmp !== 0) {
-                    return $cmp;
-                }
-
-                return $a->order->id <=> $b->order->id;
-            })
-            ->values();
+        return $this->finder->unalerted($this->config->debtAlertDays());
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Gửi tin báo nợ hằng ngày (tối đa 20 đơn/tin) vào phòng Điều hành.
+     * CHỨC NĂNG: Gửi tin báo nợ hằng ngày (tối đa 20 đơn/tin) vào phòng Điều hành mặc định.
      * =====================================================================
      * INPUT : Không có.
      * OUTPUT: array{sent: bool, reason: ?string, count: int, remaining: int}.
-     * SIDE EFFECT: Khóa đơn, gọi `OwnerRoomMessengerContract::send()` và upsert bảng `order_debt_alerts`.
-     * EXCEPTION/TRANSACTION: Chạy toàn bộ bước đọc lại, gửi và ghi nhận trong `DB::transaction`.
+     * SIDE EFFECT: Nếu cấu hình bật, ủy quyền sang `sendAlert()` để gửi tin và ghi `order_debt_alerts`.
      * =====================================================================
      *
      * @return array{sent: bool, reason: ?string, count: int, remaining: int}
@@ -202,7 +89,24 @@ class OrderDebtAlertService
             ];
         }
 
-        $dueOrders = $this->dueOrders();
+        return $this->sendAlert($this->config->debtAlertDays());
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tổng hợp tối đa 20 đơn quá hạn theo `$days` và gửi tin báo nợ vào phòng Điều hành.
+     * =====================================================================
+     * INPUT : int $days — ngưỡng số ngày sau giao hàng; ?int $roomId — ID phòng cụ thể (null = phòng mặc định).
+     * OUTPUT: array{sent: bool, reason: ?string, count: int, remaining: int}.
+     * SIDE EFFECT: Khóa đơn, gọi `OwnerRoomMessengerContract::send()` hoặc `sendToRoom()` và upsert `order_debt_alerts`.
+     * EXCEPTION/TRANSACTION: Chạy toàn bộ bước đọc lại, gửi và ghi nhận trong `DB::transaction`.
+     * =====================================================================
+     *
+     * @return array{sent: bool, reason: ?string, count: int, remaining: int}
+     */
+    public function sendAlert(int $days, ?int $roomId = null): array
+    {
+        $dueOrders = $this->finder->unalerted($days);
         if ($dueOrders->isEmpty()) {
             return [
                 'sent'      => false,
@@ -223,7 +127,7 @@ class OrderDebtAlertService
 
         /** @var OwnerRoomMessengerContract $ownerRoom */
         $ownerRoom = app(OwnerRoomMessengerContract::class);
-        if ($ownerRoom->describeRoom() === null) {
+        if ($roomId === null && $ownerRoom->describeRoom() === null) {
             return [
                 'sent'      => false,
                 'reason'    => 'owner_room_missing',
@@ -234,7 +138,6 @@ class OrderDebtAlertService
 
         $batch = $dueOrders->take(self::MAX_ORDERS_PER_MESSAGE)->values();
         $overflowCount = $dueOrders->count() - $batch->count();
-        $days = $this->config->debtAlertDays();
 
         /** @var list<int> $batchOrderIds */
         $batchOrderIds = [];
@@ -246,7 +149,7 @@ class OrderDebtAlertService
             $deliveredAtByOrderId[$item->order->id] = $item->deliveredAt;
         }
 
-        return DB::transaction(function () use ($ownerRoom, $batchOrderIds, $deliveredAtByOrderId, $days, $overflowCount): array {
+        return DB::transaction(function () use ($ownerRoom, $roomId, $batchOrderIds, $deliveredAtByOrderId, $days, $overflowCount): array {
             $lockedOrders = Order::query()
                 ->with('customer:id,name')
                 ->whereIn('id', $batchOrderIds)
@@ -260,7 +163,7 @@ class OrderDebtAlertService
             foreach ($batchOrderIds as $orderId) {
                 /** @var Order|null $freshOrder */
                 $freshOrder = $lockedOrders->get($orderId);
-                if ($freshOrder === null || ! $this->isOrderEligibleForAlert($freshOrder)) {
+                if ($freshOrder === null || ! $this->finder->isOrderEligibleForAlert($freshOrder)) {
                     continue;
                 }
 
@@ -286,7 +189,9 @@ class OrderDebtAlertService
             }
 
             $messageText = $this->formatter->format($eligibleItems, $days, $overflowCount);
-            $sendResult = $ownerRoom->send($messageText);
+            $sendResult = $roomId !== null
+                ? $ownerRoom->sendToRoom($roomId, $messageText)
+                : $ownerRoom->send($messageText);
 
             if (! ($sendResult['ok'] ?? false)) {
                 return [
@@ -324,109 +229,34 @@ class OrderDebtAlertService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Trả trạng thái sẵn sàng của phòng Điều hành và số đơn nợ đến hạn báo.
+     * CHỨC NĂNG: Dựng nội dung xem trước tin báo nợ (tối đa 20 đơn), không gửi và không ghi DB.
      * =====================================================================
-     * INPUT : Không có.
-     * OUTPUT: array{room_available: bool, room_label: ?string, due_count: int}.
-     * SIDE EFFECT: Chỉ đọc trạng thái phòng và đếm đơn đến hạn.
+     * INPUT : int $days — ngưỡng số ngày sau giao hàng.
+     * OUTPUT: array{text: ?string, count: int, remaining: int}.
+     * SIDE EFFECT: Chỉ đọc DB và contract lấy ngày giao / trạng thái tin; không gửi, không ghi DB.
      * =====================================================================
      *
-     * @return array{room_available: bool, room_label: ?string, due_count: int}
+     * @return array{text: ?string, count: int, remaining: int}
      */
-    public function status(): array
+    public function previewAlert(int $days): array
     {
-        $room = app()->bound(OwnerRoomMessengerContract::class)
-            ? app(OwnerRoomMessengerContract::class)->describeRoom()
-            : null;
+        $dueOrders = $this->finder->unalerted($days);
+        if ($dueOrders->isEmpty()) {
+            return [
+                'text'      => null,
+                'count'     => 0,
+                'remaining' => 0,
+            ];
+        }
+
+        $batch = $dueOrders->take(self::MAX_ORDERS_PER_MESSAGE)->values();
+        $overflowCount = $dueOrders->count() - $batch->count();
+        $items = $batch->all();
 
         return [
-            'room_available' => $room !== null,
-            'room_label'     => $room['label'] ?? null,
-            'due_count'      => $this->dueOrders()->count(),
+            'text'      => $this->formatter->format($items, $days, $overflowCount),
+            'count'     => count($items),
+            'remaining' => $overflowCount,
         ];
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Nạp các dòng `order_debt_alerts` hiện có theo lô ID để tránh N+1 và giới hạn SQLite.
-     * =====================================================================
-     * INPUT : list<int> $orderIds.
-     * OUTPUT: Collection<int, OrderDebtAlert> đánh khóa theo `order_id`.
-     * SIDE EFFECT: Chỉ đọc bảng `order_debt_alerts`.
-     * =====================================================================
-     *
-     * @param  list<int>  $orderIds
-     * @return Collection<int, OrderDebtAlert>
-     */
-    private function loadExistingAlerts(array $orderIds): Collection
-    {
-        $alerts = collect();
-
-        foreach (array_chunk($orderIds, self::ID_CHUNK_SIZE) as $chunk) {
-            $rows = OrderDebtAlert::query()
-                ->whereIn('order_id', $chunk)
-                ->get(['id', 'order_id', 'message_id']);
-
-            foreach ($rows as $row) {
-                $alerts->put((int) $row->order_id, $row);
-            }
-        }
-
-        return $alerts;
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Đọc trạng thái gửi thật của danh sách `message_id` qua contract hội thoại.
-     * =====================================================================
-     * INPUT : list<int> $messageIds.
-     * OUTPUT: array<int, array{status: string, error: ?string}>.
-     * SIDE EFFECT: Gọi `ConversationMessengerContract::deliveryStatuses()` nếu đã bind.
-     * =====================================================================
-     *
-     * @param  list<int>  $messageIds
-     * @return array<int, array{status: string, error: ?string}>
-     */
-    private function resolveDeliveryStatuses(array $messageIds): array
-    {
-        if ($messageIds === [] || ! app()->bound(ConversationMessengerContract::class)) {
-            return [];
-        }
-
-        /** @var ConversationMessengerContract $messenger */
-        $messenger = app(ConversationMessengerContract::class);
-        $statuses = [];
-
-        foreach (array_chunk($messageIds, self::ID_CHUNK_SIZE) as $chunk) {
-            $statuses += $messenger->deliveryStatuses($chunk);
-        }
-
-        return $statuses;
-    }
-
-    /**
-     * =====================================================================
-     * CHỨC NĂNG: Kiểm tra lại một đơn hàng sau khi khóa vẫn còn thuộc diện báo nợ.
-     * =====================================================================
-     * INPUT : Order $order.
-     * OUTPUT: bool (`true` nếu chưa hủy, chưa hoàn tiền và không phải đơn ký gửi).
-     * SIDE EFFECT: Không có.
-     * =====================================================================
-     */
-    private function isOrderEligibleForAlert(Order $order): bool
-    {
-        if ((string) $order->status === OrderStatus::Cancelled->value) {
-            return false;
-        }
-
-        if ((string) $order->payment_status === OrderPaymentStatus::Refunded->value) {
-            return false;
-        }
-
-        if ((string) $order->order_type === OrderType::Consignment->value) {
-            return false;
-        }
-
-        return true;
     }
 }
