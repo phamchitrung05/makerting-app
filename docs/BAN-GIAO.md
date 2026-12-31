@@ -1,6 +1,6 @@
 # Bàn giao giữa các máy
 
-> Dành cho Claude ở phiên mới. Cập nhật lần cuối: 30/12/2026. Khi file này lệch với code hoặc git, tin code và git.
+> Dành cho Claude ở phiên mới. Cập nhật lần cuối: 31/12/2026. Khi file này lệch với code hoặc git, tin code và git.
 > Repo đang công khai: không ghi email, token, dữ liệu khách vào đây.
 
 ## 1. Cách làm việc đã thống nhất
@@ -28,6 +28,17 @@ Ngoài plan: sửa nút trên thẻ chất liệu, ảnh thẻ rõ hơn, ẩn �
 
 Rà soát module `VisualStyle` theo `docs/architecture/`: tách service và controller quá dài, chuyển kiểm tra đầu vào sang FormRequest, đủ comment cho method PHP, ESLint sạch, dialog dùng chung `AppDialogLayout`, bỏ code và file mẫu không dùng, chặn thêm các cách viết địa chỉ nội bộ khi tải ảnh từ web.
 
+## 2b. Đang làm: DNA riêng cho từng ngăn chất liệu
+
+Theo `docs/PLAN-visual-style-ingredient-dna.md`:
+
+- Task 0.1 và 1.1–1.5 xong, đã gộp và đưa lên VPS ngày 31/12/2026 (có 1 migration thêm 2 cột). Mới ngăn Kiểu chữ có DNA riêng; các ngăn khác vẫn dùng 8 DNA chung.
+- **Đang chờ mốc duyệt 1.6:** chủ dự án giải mã lại ảnh chữ #5 và 3–5 ảnh chữ khác kiểu trên VPS. Đạt mới làm giai đoạn 2; chưa đạt thì chỉnh hướng dẫn trong `config/ingredient_dna/typography.php`.
+- Kết quả thử ảnh #5 ngày 31/12/2026: **chưa đạt**. `claude-opus-5-5` (đang dùng, qua dịch vụ trung gian) đọc sai chữ mọi lần và hay bỏ sót hình ẩn, quầng sáng. `gpt-6.3-astra` nhận đúng mái cổng, đốm lửa, quầng sáng, dòng lồng nhau, nhưng vẫn hay đọc sai chữ và sót ngôi sao. Chờ chủ dự án quyết định đổi model của agent `visual_style.ingredient_analyzer`.
+- Đề xuất, chưa làm: cho nhân viên sửa "Chữ trên ảnh mẫu" khi AI đọc sai.
+- Thêm DNA cho ngăn mới: thêm một file trong `config/ingredient_dna/`, khai báo quyền ngăn ở `VisualIngredientDnaBridge`.
+- Chưa xử lý, để cho task 2.3: brief chỉ ghi tên màu ("nền đỏ", "nền trắng chữ đỏ") và mô tả tông màu cũ.
+
 ## 3. Quyết định nên nhớ
 
 - AI ở đây là **AI Art Director cho nhân viên dùng**, không phải AI chat với khách.
@@ -49,6 +60,6 @@ Rà soát module `VisualStyle` theo `docs/architecture/`: tách service và cont
 Git không mang theo: `.env`, CSDL, file ảnh, đề bài trong `.claude/tasks/`, hồ sơ đăng nhập Gemini và lịch sử trò chuyện của Claude.
 
 1. `git pull`, `composer install`, `npm install`. Cần PHP 8.3 trở lên: `php` của XAMPP có thể là 8.2 và làm `artisan` báo lỗi, khi đó gọi thẳng bản PHP mới hơn.
-2. Sao lưu CSDL của máy đó rồi chạy `php artisan migrate` (có 2 migration ngày 30/12/2026).
+2. Sao lưu CSDL của máy đó rồi chạy `php artisan migrate` (có 2 migration ngày 30/12/2026 và 1 migration ngày 31/12/2026).
 3. **Trước khi bật worker hoặc `composer dev`, xem bảng `jobs`:** tin nhắn cũ còn tồn trong hàng đợi có thể bị gửi thật cho khách. Chỉ cần tạo ảnh thì chạy `php artisan queue:work --queue=ai-media --tries=1 --timeout=360`.
 4. Muốn giao việc cho Gemini: cài `agy` và đăng nhập. Script tự tạo hồ sơ riêng `~/.agy-worker`; trên một máy đã thử, hồ sơ trống tự nhận đăng nhập có sẵn nhưng hạn mức khác hồ sơ chính, nên kiểm tra đúng tài khoản trước khi giao. Hồ sơ `agy` chính từng bị treo do chờ MCP. Kiểm tra bằng lệnh `agy usage` nêu trong skill.

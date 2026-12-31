@@ -1,7 +1,7 @@
 # Kế hoạch: DNA riêng cho từng ngăn chất liệu
 
 - **Ngày lập:** 30/12/2026
-- **Trạng thái:** Task 0.1 và 1.1–1.5 đã code, review và test xong, chưa commit. Đang chờ mốc duyệt 1.6. Giai đoạn 2 trở đi chưa bắt đầu
+- **Trạng thái:** Task 0.1 và 1.1–1.5 đã xong và lên VPS ngày 31/12/2026. Đang chờ mốc duyệt 1.6. Giai đoạn 2 trở đi chưa bắt đầu
 - **Module:** `Modules/VisualStyle`
 - **Nối tiếp:** `PLAN-visual-style-ingredients.md`, `PLAN-visual-style-semantic-ingredients-and-taste-loop.md`
 - **Quy chuẩn:** `AGENTS.md`, `docs/architecture/`
