@@ -6,7 +6,7 @@
   Quản lý cấu hình nhóm `order_notices` qua `useSettingsGroup('order_notices')`
   và expose `saveSettings()` cho nút "Lưu thay đổi" trên đầu trang Cài đặt:
   - Thẻ 1 (Tin gửi khách): chế độ gửi khi đơn làm xong / đã giao, số phút chờ,
-  khung giờ nghỉ ban đêm (HH:mm, giờ Việt Nam) và ghi chú khi bật tự gửi.
+  khung giờ nghỉ ban đêm (`AppDateTimePicker` 24h, giờ Việt Nam) và ghi chú khi bật tự gửi.
   - Thẻ 2 (Mẫu tin): 5 mẫu tin nhắn kèm gợi ý `{con_lai}` và nút "Dùng mẫu gốc"
   khi nội dung khác mặc định.
   - Thẻ 3 (Báo nợ cho chủ shop): bật/tắt báo nợ, số ngày sau khi giao và trạng
@@ -38,6 +38,15 @@ const MONEY_TEMPLATE_HINT = `Giữ nguyên ${CON_LAI_PLACEHOLDER}, hệ thống 
 const MONEY_TEMPLATE_MISSING_ERROR = `Mẫu này phải có ${CON_LAI_PLACEHOLDER}.`
 const DEFAULT_QUIET_START = '23:00'
 const DEFAULT_QUIET_END = '10:00'
+
+// Ô chọn giờ 24h, không kèm lịch; `disableMobile` để điện thoại hiển thị giống máy tính.
+const QUIET_TIME_PICKER_CONFIG = {
+  enableTime: true,
+  noCalendar: true,
+  time_24hr: true,
+  dateFormat: 'H:i',
+  disableMobile: true,
+}
 
 const MODE_OPTIONS = [
   { title: 'Không soạn tin', value: 'off' },
@@ -495,11 +504,12 @@ onBeforeUnmount(() => {
               sm="6"
               md="4"
             >
-              <AppTextField
+              <AppDateTimePicker
                 v-model="form.quiet_hours_start"
-                type="time"
-                step="60"
                 label="Từ"
+                placeholder="HH:mm"
+                :config="QUIET_TIME_PICKER_CONFIG"
+                append-inner-icon="tabler-clock"
                 :disabled="loading"
                 :error-messages="getFieldError('quiet_hours_start')"
                 @update:model-value="clearFieldError('quiet_hours_start')"
@@ -511,11 +521,12 @@ onBeforeUnmount(() => {
               sm="6"
               md="4"
             >
-              <AppTextField
+              <AppDateTimePicker
                 v-model="form.quiet_hours_end"
-                type="time"
-                step="60"
                 label="Đến"
+                placeholder="HH:mm"
+                :config="QUIET_TIME_PICKER_CONFIG"
+                append-inner-icon="tabler-clock"
                 :disabled="loading"
                 :error-messages="getFieldError('quiet_hours_end')"
                 @update:model-value="clearFieldError('quiet_hours_end')"
