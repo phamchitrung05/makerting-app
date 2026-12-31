@@ -1,7 +1,7 @@
 # Kế hoạch: Workflow hẹn lịch và chuyển báo nợ sang workflow
 
 - **Module chính:** `Modules/AiWorkflow`. Liên quan: `Core`, `OmniInbox`, `Order`, `Settings`
-- **Trạng thái:** Code xong cả 3 đợt trên nhánh `gemini/workflow-hen-lich`, chưa gộp vào `main`, chưa lên VPS
+- **Trạng thái:** Xong cả 3 đợt, đã gộp vào `main` và đưa lên VPS ngày 31/12/2026. Chưa thử báo cáo với AI thật
 - **Quy chuẩn:** `AGENTS.md`, `docs/architecture/`
 
 Lập ngày 31/12/2026.
