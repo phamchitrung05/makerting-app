@@ -124,10 +124,7 @@ class VisualStyleMixResolverService
 
         if ($lockedDna !== []) {
             // Nhóm lấy từ ảnh đã bị thu hồi quyền thì dùng lại DNA của Style nền thay vì bản đã chốt.
-            foreach ($this->merger->revokedSections($dnaSources) as $sec) {
-                $lockedDna[$sec] = $resolvedDna[$sec] ?? [];
-            }
-            $resolvedDna = $lockedDna;
+            $resolvedDna = $this->merger->revertRevokedSections($lockedDna, $resolvedDna, $dnaSources);
             $keptSummary[] = "Giữ phong cách đã chốt ở bản phối v{$previousMix->brief_version}";
             foreach (VisualStyleDnaAdapter::allSections() as $sec) {
                 $provenance[$sec] = "locked_mix_v{$previousMix->brief_version}";

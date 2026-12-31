@@ -16,6 +16,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * - toCanonical(): đổi DNA ngăn chất liệu sang khuôn 8 nhóm chuẩn v2.
  * - applyTraits(): chồng đặc trưng chất liệu lên nhóm DNA hiện có theo quyền.
  * - companionFields(): trả trường ở nhóm khác kéo theo khi chọn ngăn cho nhóm.
+ * - replaceFrameFields(): thay 3 trường khung của nhóm `environment` theo bố cục đi kèm.
  * - groupFieldsByTarget() / resolveSingleSource() / resolveMultipleSources(): ánh xạ trường.
  * - normalizeStringList() / mapEnumListToLabels() / ownsField() / mergeExcludedMotifs(): hàm phụ trợ.
  * =====================================================================
@@ -179,6 +180,38 @@ class VisualIngredientDnaBridge
         }
 
         return [];
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Thay 3 trường khung trong `environment` bằng khung của nguồn
+     *            cung cấp bố cục, giữ nguyên phần chất liệu nền.
+     * =====================================================================
+     * INPUT : array<string, mixed> $dna (DNA 8 nhóm cần sửa), array<string, mixed> $frameDna (DNA của nguồn bố cục).
+     * OUTPUT: array<string, mixed> DNA đã thay; trường khung nguồn không có thì bị bỏ.
+     * SIDE EFFECT: không.
+     * =====================================================================
+     *
+     * @param  array<string, mixed>  $dna
+     * @param  array<string, mixed>  $frameDna
+     * @return array<string, mixed>
+     */
+    public function replaceFrameFields(array $dna, array $frameDna): array
+    {
+        $frameKeys = array_flip(self::LAYOUT_FRAME_ENVIRONMENT_FIELDS);
+        $current = is_array($dna['environment'] ?? null) ? $dna['environment'] : [];
+        $frame = array_intersect_key(is_array($frameDna['environment'] ?? null) ? $frameDna['environment'] : [], $frameKeys);
+        if ($frame === [] && array_intersect_key($current, $frameKeys) === []) {
+            return $dna;
+        }
+
+        $dna['environment'] = array_merge(array_diff_key($current, $frameKeys), $frame);
+        if ($frame !== []) {
+            $dna['section_states'] = is_array($dna['section_states'] ?? null) ? $dna['section_states'] : [];
+            $dna['section_states']['environment'] = VisualStyleDnaAdapter::STATE_APPLICABLE;
+        }
+
+        return $dna;
     }
 
     /**

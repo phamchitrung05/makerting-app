@@ -13,6 +13,7 @@ use Modules\VisualStyle\Models\VisualExplorationVariant;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleMix;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaBridge;
 use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
@@ -27,7 +28,7 @@ use Throwable;
  * - selectVariant(): chốt mẫu (kèm ghép nhóm DNA nếu có) và khóa mix vào `case_id` gốc.
  * - resolveValidatedHybrids(): kiểm tra đầu vào ghép nhóm và ánh xạ sang variant nguồn.
  * - isAlreadyLocked() / assertSourcesNotRevoked(): nhận biết bấm trùng; chặn ảnh đã bị thu hồi quyền.
- * - mergeHybridFormula(): thay trọn nhóm DNA, `section_states` và `dna_sources` từ slot nguồn.
+ * - mergeHybridFormula(): thay nhóm DNA, `section_states` và `dna_sources` từ slot nguồn; kiểu khung đi theo bố cục.
  * - collectExclusionTerms(): gom cụm từ loại trừ từ Style nền và ảnh `ref:N` liên quan.
  * - scrubDnaSections(): gột sạch chuỗi trong 8 nhóm DNA mà không đụng số, bool, `section_states`.
  * - scrubArrayRecursive(): duyệt đệ quy mảng trong nhóm DNA để bỏ chuỗi rỗng sau scrub.
@@ -41,6 +42,7 @@ class VisualExplorationSelectionService
         private readonly VisualStyleMixResolverService $mixResolver,
         private readonly VisualContentScrubber $scrubber,
         private readonly CustomerVisualTasteService $tasteService,
+        private readonly VisualIngredientDnaBridge $dnaBridge,
     ) {}
 
     /**
@@ -185,7 +187,10 @@ class VisualExplorationSelectionService
         return $effective;
     }
 
-    /** Thay trọn từng nhóm DNA được ghép cùng `section_states` và `dna_sources` từ slot nguồn tương ứng. */
+    /**
+     * Thay từng nhóm DNA được ghép cùng `section_states` và `dna_sources` từ slot nguồn tương ứng.
+     * Kiểu khung nằm trong `environment` nhưng luôn lấy theo mẫu cung cấp bố cục, không theo mẫu cung cấp nền.
+     */
     private function mergeHybridFormula(VisualStyleMix $baseMix, array $effectiveHybrids): array
     {
         $finalDna = is_array($baseMix->resolved_dna_json) ? $baseMix->resolved_dna_json : [];
@@ -214,6 +219,11 @@ class VisualExplorationSelectionService
             } else {
                 unset($finalSources[$section]);
             }
+        }
+
+        if (isset($effectiveHybrids['composition']) || isset($effectiveHybrids['environment'])) {
+            $frameDna = ($effectiveHybrids['composition']->mix ?? $baseMix)->resolved_dna_json;
+            $finalDna = $this->dnaBridge->replaceFrameFields($finalDna, is_array($frameDna) ? $frameDna : []);
         }
 
         return [$finalDna, $finalSources];

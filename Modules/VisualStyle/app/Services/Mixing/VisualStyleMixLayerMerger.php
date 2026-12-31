@@ -19,7 +19,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - resolveBaseStyleSnapshot(): đọc DNA bản phát hành của Style (không đọc nháp).
- * - revokedSections(): liệt kê nhóm DNA đang trỏ tới ảnh đã thu hồi quyền.
+ * - revertRevokedSections(): trả nhóm lấy từ ảnh đã thu hồi quyền trong bản đã chốt về DNA nền.
  * - applyDesignatedDnaSources(): nạp DNA theo từng nhóm ảnh chỉ định qua Guard & Bridge.
  * - applyCustomerOverrides(): áp dụng ghi đè từ brief tiếng Việt & mảng `overrides`.
  * - buildPromptPayload(): đóng gói JSON sạch cho Agent (0 rò rỉ thương hiệu/SĐT mẫu).
@@ -71,13 +71,16 @@ class VisualStyleMixLayerMerger
     }
 
     /**
-     * CHỨC NĂNG: Liệt kê các nhóm DNA đang lấy từ ảnh đã bị thu hồi quyền dùng.
-     * INPUT : array $dnaSources (vd `['typography' => 'ref:22']`). OUTPUT: list<string>. SIDE EFFECT: không.
+     * CHỨC NĂNG: Trong bản đã chốt, thay nhóm lấy từ ảnh đã bị thu hồi quyền bằng DNA nền; bố cục kéo theo kiểu khung.
+     * INPUT : array $lockedDna, array $baseDna (DNA vừa phối lại, không còn ảnh thu hồi), array $dnaSources.
+     * OUTPUT: array<string, mixed>. SIDE EFFECT: đọc `visual_references`.
      *
+     * @param  array<string, mixed>  $lockedDna
+     * @param  array<string, mixed>  $baseDna
      * @param  array<string, mixed>  $dnaSources
-     * @return list<string>
+     * @return array<string, mixed>
      */
-    public function revokedSections(array $dnaSources): array
+    public function revertRevokedSections(array $lockedDna, array $baseDna, array $dnaSources): array
     {
         $refIds = array_filter(array_map(fn (mixed $spec): ?int => $this->parseReferenceId($spec), $dnaSources));
         $revoked = $refIds === [] ? [] : VisualReference::query()
@@ -86,7 +89,12 @@ class VisualStyleMixLayerMerger
             ->pluck('id')
             ->all();
 
-        return array_keys(array_intersect($refIds, $revoked));
+        $sections = array_keys(array_intersect($refIds, $revoked));
+        foreach ($sections as $section) {
+            $lockedDna[$section] = $baseDna[$section] ?? [];
+        }
+
+        return in_array('composition', $sections, true) ? $this->bridge->replaceFrameFields($lockedDna, $baseDna) : $lockedDna;
     }
 
     /**

@@ -32,6 +32,7 @@ use Tests\TestCase;
  * - test_select_variant_locks_mix_supersedes_previous_and_rebuilds_customer_taste(): chốt B, khóa mix gốc, superseded bản cũ.
  * - test_select_variant_merges_hybrid_sections_and_removes_missing_donor_sources(): ghép typography & color_mood từ A.
  * - test_select_variant_scrubs_exclusions_from_style_and_references_without_mutating_branch_mix(): xóa tên khách cũ, giữ hex/số.
+ * - test_hybrid_frame_fields_follow_composition_not_background(): kiểu khung đi theo mẫu cho bố cục, không theo mẫu cho nền.
  * - test_duplicate_selection_is_idempotent_and_switching_to_other_variant_relocks(): bấm trùng không tạo mix, đổi C tạo mix mới.
  * - test_invalid_inputs_throw_exception_and_leave_pack_and_mixes_unchanged(): mọi lỗi đầu vào đều ném ngoại lệ, không sửa DB.
  * - test_skips_taste_rebuild_without_customer_and_ignores_taste_rebuild_failure(): không có customer_id hoặc rebuild lỗi vẫn chốt.
@@ -334,6 +335,43 @@ class VisualExplorationSelectionServiceTest extends TestCase
     /**
      * CHỨC NĂNG: Ảnh bị thu hồi quyền sau khi lập phương án thì không cho chốt; ghép nhóm đó từ mẫu khác thì được.
      */
+    public function test_hybrid_frame_fields_follow_composition_not_background(): void
+    {
+        $style = $this->createStyle('Style ghép khung');
+        $pack = $this->createPack('case-ghep-khung', null);
+        $this->createVariantWithMix($pack, 'A', $style, [
+            'composition' => ['framing' => 'bo_cuc_a'],
+            'environment' => ['frame_style' => 'khung_a', 'surface_texture' => 'nen_a'],
+        ], [], 1);
+        [$variantB] = $this->createVariantWithMix($pack, 'B', $style, [
+            'composition' => ['framing' => 'bo_cuc_b'],
+            'environment' => ['frame_style' => 'khung_b', 'corner_style' => 'goc_b', 'surface_texture' => 'nen_b'],
+        ], [], 2);
+        $this->createVariantWithMix($pack, 'C', $style, ['composition' => ['framing' => 'bo_cuc_c']], [], 3);
+
+        // [phần mượn, bố cục, kiểu khung, góc, nền]
+        $cases = [
+            [['composition' => 'A'], 'bo_cuc_a', 'khung_a', null, 'nen_b'],
+            [['environment' => 'A'], 'bo_cuc_b', 'khung_b', 'goc_b', 'nen_a'],
+            [['composition' => 'A', 'environment' => 'A'], 'bo_cuc_a', 'khung_a', null, 'nen_a'],
+            [['environment' => 'A', 'composition' => 'C'], 'bo_cuc_c', null, null, 'nen_a'],
+            [['environment' => 'C'], 'bo_cuc_b', 'khung_b', 'goc_b', null],
+            [['typography' => 'A'], 'bo_cuc_b', 'khung_b', 'goc_b', 'nen_b'],
+        ];
+
+        foreach ($cases as [$hybrid, $framing, $frame, $corner, $surface]) {
+            $dna = app(VisualExplorationSelectionService::class)
+                ->selectVariant($pack->fresh(), $variantB, null, $hybrid)
+                ->lockedMix->resolved_dna_json;
+
+            $label = json_encode($hybrid);
+            $this->assertSame($framing, $dna['composition']['framing'], $label);
+            $this->assertSame($frame, $dna['environment']['frame_style'] ?? null, $label);
+            $this->assertSame($corner, $dna['environment']['corner_style'] ?? null, $label);
+            $this->assertSame($surface, $dna['environment']['surface_texture'] ?? null, $label);
+        }
+    }
+
     public function test_variant_using_revoked_reference_cannot_be_selected(): void
     {
         $style = $this->createStyle('Phong cách Thu Hồi');

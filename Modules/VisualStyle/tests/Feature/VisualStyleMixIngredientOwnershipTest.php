@@ -375,6 +375,42 @@ class VisualStyleMixIngredientOwnershipTest extends TestCase
         $this->assertSame($savedBefore, $mixAfter->resolved_dna_json);
     }
 
+    /** CHỨC NĂNG: Thu hồi ảnh khung thì bản đã chốt trả cả bố cục lẫn kiểu khung về Style nền, giữ nền và chữ đã chốt; thu hồi ảnh nền thì giữ khung. */
+    public function test_revoked_reference_in_locked_mix_reverts_only_its_own_fields(): void
+    {
+        $style = $this->makeStyle([
+            'composition' => ['framing' => 'bo_cuc_style'],
+            'environment' => ['frame_style' => 'khung_style', 'surface_texture' => 'nen_style'],
+        ]);
+
+        foreach (['frame' => ['bo_cuc_style', 'khung_style', 'giay_kraft'], 'background' => ['bo_cuc_anh', 'khung_anh', 'nen_style']] as $revoked => $expected) {
+            $refs = [
+                'frame'      => $this->makeReference(VisualIngredientCategory::LayoutFrame->value, [
+                    'composition' => ['framing' => 'bo_cuc_anh'],
+                    'environment' => ['frame_style' => 'khung_anh'],
+                ]),
+                'background' => $this->makeReference(VisualIngredientCategory::BackgroundTexture->value, [
+                    'environment' => ['surface_texture' => 'giay_kraft'],
+                ]),
+            ];
+            $this->resolve([
+                'caseId'     => "case-thu-hoi-{$revoked}",
+                'styleId'    => $style->id,
+                'dnaSources' => ['composition' => "ref:{$refs['frame']->id}", 'environment' => "ref:{$refs['background']->id}"],
+                'lockByUser' => true,
+            ]);
+            $refs[$revoked]->forceFill(['status' => VisualReference::STATUS_REVOKED])->save();
+
+            $dna = $this->resolve(['caseId' => "case-thu-hoi-{$revoked}", 'briefText' => 'Thêm hoa sen vào góc trái'])->resolvedDna;
+
+            $this->assertSame($expected, [
+                $dna['composition']['framing'],
+                $dna['environment']['frame_style'],
+                $dna['environment']['surface_texture'],
+            ], $revoked);
+        }
+    }
+
     /** CHỨC NĂNG: Ảnh không đóng góp trường hợp lệ không ghi provenance/keptSummary/section_states; companion khung không có ảnh nền vẫn ghi provenance theo ảnh khung. */
     public function test_non_contributing_traits_and_companion_provenance_edge_cases(): void
     {
