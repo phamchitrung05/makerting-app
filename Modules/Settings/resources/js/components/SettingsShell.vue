@@ -1,8 +1,8 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Khung sidebar menu 12 nhóm cài đặt (cột trái).
+  CHỨC NĂNG FILE: Khung sidebar menu 16 nhóm cài đặt (cột trái).
   =====================================================================
-  - Ô tìm kiếm + danh sách 12 mục; bấm mục -> emit('select', item.id).
+  - Ô tìm kiếm + danh sách 16 mục; bấm mục -> emit('select', item.id).
   - Tab nội bộ (không phải route): activeTab đánh dấu mục đang chọn.
   PROPS:  activeTab (string id đang chọn).
   EMITS:  select (item.id) -> trang cha chuyển tab.
@@ -25,6 +25,7 @@ const menuItems = [
   { id: 'appearance', title: 'Giao diện', subtitle: 'Logo, màu sắc, bố cục, giao diện', icon: 'tabler-palette' },
   { id: 'ai-models', title: 'AI & Mô hình', subtitle: 'Cấu hình AI, mẫu viết, tạo ảnh/video', icon: 'tabler-wand' },
   { id: 'imposition', title: 'Bình file & Phôi in', subtitle: 'Khổ giấy, phôi bon PDF/PLT', icon: 'tabler-layout-grid-add' },
+  { id: 'order-notices', title: 'Tin báo đơn hàng', subtitle: 'Tin gửi khách, báo nợ chủ shop', icon: 'tabler-message-2-check' },
   { id: 'pinterest', title: 'Pinterest & Chất liệu', subtitle: 'App Key, OAuth 2.0 & đồng bộ Pin', icon: 'tabler-brand-pinterest' },
   { id: 'social', title: 'Mạng xã hội', subtitle: 'Facebook, TikTok, Instagram, ...', icon: 'tabler-share' },
   { id: 'email-notify', title: 'Email & Thông báo', subtitle: 'SMTP, mẫu email, cảnh báo', icon: 'tabler-mail' },

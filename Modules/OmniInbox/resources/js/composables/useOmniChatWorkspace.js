@@ -65,6 +65,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
   const messageInput = ref('')
   const selectedConversationId = ref(null)
   const mediaPickerMode = ref('attach')
+  const orderNoticeRefreshKey = ref(0)
 
   let pollTimer = null
   let activePollAbort = null
@@ -455,12 +456,14 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
       if (payload?.event === 'inbox.conversation.typing')
         return
 
-      const eventConvId = payload?.message?.conversation_id || payload?.conversation?.id
+      const eventConvId = payload?.message?.conversation_id || payload?.conversation?.id || payload?.conversation_id
       const eventReason = payload?.meta?.reason || payload?.reason
       if (eventConvId && Number(eventConvId) === Number(selectedConversationId.value)) {
         store.fetchConversationMedia(eventConvId, { silent: true }).catch(() => {})
         if (eventReason === 'ai_learning_updated')
           store.fetchConversationQaExamples(eventConvId, { silent: true }).catch(() => {})
+        if (['order_notice_changed', 'staff_sent', 'outbound_failed'].includes(eventReason))
+          orderNoticeRefreshKey.value += 1
       }
     },
     onReconnect: () => {
@@ -1275,6 +1278,7 @@ export function useOmniChatWorkspace({ mediaPickerRef } = {}) {
     activeListFilter,
     messageInput,
     mediaPickerMode,
+    orderNoticeRefreshKey,
     currentAgentName,
     currentAgentAvatar,
     uiConversations,

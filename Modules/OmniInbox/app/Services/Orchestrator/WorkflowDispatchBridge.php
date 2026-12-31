@@ -379,6 +379,7 @@ class WorkflowDispatchBridge
             'is_owner_summon'              => $hasPendingOwnerSummon ? true : null,
             'speaker_role'                 => $hasPendingOwnerSummon ? 'owner_staff' : 'customer',
             'has_customer_attachments'     => $hasCustomerAttachments,
+            'has_confirmed_order'          => app(ConfirmedOrderSignalResolver::class)->hasConfirmedOrder($conversation) ? true : null,
             'inbox_channel_id'             => (int) $channel->id,
             'channel_name'                 => (string) $channel->name,
             'channel_group_id'             => $channel->channel_group_id ? (int) $channel->channel_group_id : null,

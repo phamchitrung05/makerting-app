@@ -108,6 +108,7 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
             'initiated_manual_draft',
             'bypass_entry_guard',
             'has_customer_attachments',
+            'has_confirmed_order',
         ]));
         if ($storablePayload !== []) {
             $patch['trigger_payload'] = $storablePayload;

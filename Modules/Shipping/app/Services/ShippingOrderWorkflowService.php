@@ -3,6 +3,7 @@
 namespace Modules\Shipping\Services;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Modules\CustomerStock\Enums\CustomerStockStatus;
 use Modules\CustomerStock\Models\CustomerStock;
@@ -24,6 +25,7 @@ use Modules\Shipping\Models\Shipment;
  * CÁC HÀM/METHOD TRONG FILE:
  * - confirmDirectOrderDelivery(int $orderId, ?int $userId = null): void.
  * - activeShipmentStatusesByOrderIds(array $orderIds): array<int, list<string>>.
+ * - directDeliveredAtByOrderIds(array $orderIds): array<int, string>.
  * - applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder.
  * =====================================================================
  */
@@ -126,6 +128,57 @@ class ShippingOrderWorkflowService implements OrderDeliveryWorkflowContract
         }
 
         return $grouped;
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy thời điểm giao mới nhất của các đơn có phiếu `direct_order` đã giao.
+     * =====================================================================
+     *
+     * INPUT : array<int, int> $orderIds (chia lô 500 ID để tương thích giới hạn tham số SQLite).
+     * OUTPUT: array<int, string> (map `order_id => ISO 8601`; thiếu `delivered_at` thì dùng `updated_at`).
+     * SIDE EFFECT: Chỉ đọc bảng `shipments` (bỏ qua phiếu đã xóa mềm, khác `direct_order`, khác `delivered`).
+     * =====================================================================
+     *
+     * @param  array<int, int>  $orderIds
+     * @return array<int, string>
+     */
+    public function directDeliveredAtByOrderIds(array $orderIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0)));
+        if ($cleanIds === []) {
+            return [];
+        }
+
+        /** @var array<int, Carbon> $latestByOrderId */
+        $latestByOrderId = [];
+
+        foreach (array_chunk($cleanIds, 500) as $chunk) {
+            $rows = Shipment::query()
+                ->whereIn('order_id', $chunk)
+                ->where('shipment_type', ShipmentType::DirectOrder->value)
+                ->where('status', ShipmentStatus::Delivered->value)
+                ->get(['order_id', 'delivered_at', 'updated_at']);
+
+            foreach ($rows as $row) {
+                $effectiveAt = $row->delivered_at ?? $row->updated_at;
+                if ($effectiveAt === null) {
+                    continue;
+                }
+
+                $orderId = (int) $row->order_id;
+                if (! isset($latestByOrderId[$orderId]) || $effectiveAt->greaterThan($latestByOrderId[$orderId])) {
+                    $latestByOrderId[$orderId] = $effectiveAt;
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($latestByOrderId as $orderId => $deliveredAt) {
+            $result[$orderId] = $deliveredAt->toIso8601String();
+        }
+
+        return $result;
     }
 
     /**

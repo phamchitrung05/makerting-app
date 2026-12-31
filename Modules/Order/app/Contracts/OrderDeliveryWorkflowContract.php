@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Builder;
  * CÁC HÀM/METHOD TRONG FILE:
  * - confirmDirectOrderDelivery(int $orderId, ?int $userId = null): void.
  * - activeShipmentStatusesByOrderIds(array $orderIds): array<int, list<string>>.
+ * - directDeliveredAtByOrderIds(array $orderIds): array<int, string>.
  * - applyDeliveryStatusFilter(Builder $query, string $deliveryStatus): Builder.
  * =====================================================================
  */
@@ -47,6 +48,22 @@ interface OrderDeliveryWorkflowContract
      * @return array<int, list<string>>
      */
     public function activeShipmentStatusesByOrderIds(array $orderIds): array;
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Lấy thời điểm giao của các đơn đang có phiếu `direct_order` ở trạng thái đã giao.
+     * =====================================================================
+     *
+     * INPUT: array<int, int> $orderIds.
+     * OUTPUT: array<int, string> (map `order_id => thời điểm giao ISO 8601`, nhiều phiếu thì lấy lần
+     *         giao mới nhất). Đơn chưa giao, phiếu đã xóa hoặc đã chuyển về chưa giao thì không có key.
+     * SIDE EFFECT: Chỉ đọc bảng `shipments`.
+     * =====================================================================
+     *
+     * @param  array<int, int>  $orderIds
+     * @return array<int, string>
+     */
+    public function directDeliveredAtByOrderIds(array $orderIds): array;
 
     /**
      * =====================================================================

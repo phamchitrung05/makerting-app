@@ -49,11 +49,14 @@ class OrderChatDraftService
     ) {}
 
     /**
-     * CHỨC NĂNG: Tạo mới hoặc cập nhật đơn nháp AI (`source = ai_agent`, `status = pending`) cho 1 hội thoại.
-     *
-     * INPUT: int $conversationId, array<string, mixed> $payload, ?int $userId.
+     * =====================================================================
+     * CHỨC NĂNG: Tạo mới hoặc cập nhật đơn nháp AI (`source = ai_agent`, `status = draft`) cho 1 hội thoại.
+     * =====================================================================
+     * INPUT : int $conversationId, array<string, mixed> $payload (hỗ trợ `is_new_order` khi khách đặt thêm đơn mới sau đơn đã xác nhận), ?int $userId.
      * OUTPUT: array<string, mixed>.
-     * EXCEPTION: ValidationException nếu dữ liệu không hợp lệ hoặc đơn hiện tại đã khóa chỉnh sửa.
+     * SIDE EFFECT: Tạo hoặc cập nhật `orders`/`order_items` trong transaction, có thể giải quyết/tạo khách CRM.
+     * EXCEPTION/TRANSACTION: DB::transaction; ném ValidationException nếu dữ liệu không hợp lệ, đơn nháp đã phát sinh thanh toán, hoặc đã có đơn xác nhận mà thiếu `is_new_order=true`.
+     * =====================================================================
      *
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
@@ -69,27 +72,25 @@ class OrderChatDraftService
         [$sanitizedItems, $priceOverrideNotes] = $this->sanitizeAndValidateItems($payload['items'] ?? []);
 
         return DB::transaction(function () use ($conversationId, $payload, $sanitizedItems, $priceOverrideNotes, $userId): array {
-            $existing = Order::query()
-                ->where('conversation_id', $conversationId)
-                ->where('source', OrderSource::AiAgent->value)
-                ->lockForUpdate()
-                ->latest('id')
-                ->first();
+            [$existing, $previous] = $this->resolveConversationAiOrders($conversationId);
 
-            $customerId = $this->resolveCustomerId($conversationId, $payload, $existing);
+            if ($existing === null && $previous !== null && empty($payload['is_new_order'])) {
+                $status = (string) $previous->status;
+
+                throw ValidationException::withMessages([
+                    'order' => [
+                        "Đơn #{$previous->order_code} đã chuyển sang trạng thái '{$status}', AI không thể chỉnh sửa. Vui lòng báo nhân viên cập nhật tay. Nếu khách muốn ĐẶT THÊM đơn khác thì gọi lại với is_new_order=true; nếu chưa rõ thì hỏi khách: \"Dạ mình đặt thêm đơn mới hay đổi đơn cũ ạ?\"",
+                    ],
+                ]);
+            }
+
+            $customerId = $this->resolveCustomerId($conversationId, $payload, $existing ?? $previous);
 
             $note = $this->nullableTrim($payload['note'] ?? null);
             $expectedDeliveryAt = $this->nullableTrim($payload['expected_delivery_at'] ?? null);
             $shippingMethodId = ! empty($payload['shipping_method_id']) ? (int) $payload['shipping_method_id'] : null;
 
             if ($existing !== null) {
-                $status = (string) $existing->status;
-                if ($status !== OrderStatus::Draft->value) {
-                    throw ValidationException::withMessages([
-                        'order' => ["Đơn #{$existing->order_code} đã chuyển sang trạng thái '{$status}', AI không thể chỉnh sửa. Vui lòng báo nhân viên cập nhật tay."],
-                    ]);
-                }
-
                 if (
                     (string) $existing->payment_status !== OrderPaymentStatus::Unpaid->value
                     || (float) $existing->paid_amount > 0
@@ -154,20 +155,60 @@ class OrderChatDraftService
                 $action = 'created';
             }
 
-        return [
-            'action'       => $action,
-            'order_id'     => (int) $order->id,
-            'order_code'   => (string) $order->order_code,
-            'status'       => (string) $order->status,
-            'source'       => (string) $order->source,
-            'customer_id'  => $order->customer_id ? (int) $order->customer_id : null,
-            'subtotal'     => (float) $order->subtotal,
-            'service_fee'  => (float) $order->service_fee,
-            'total_amount' => (float) $order->total_amount,
-            'items_count'  => $order->items->count(),
-            'order'        => $order,
-        ];
+            return [
+                'action'       => $action,
+                'order_id'     => (int) $order->id,
+                'order_code'   => (string) $order->order_code,
+                'status'       => (string) $order->status,
+                'source'       => (string) $order->source,
+                'customer_id'  => $order->customer_id ? (int) $order->customer_id : null,
+                'subtotal'     => (float) $order->subtotal,
+                'service_fee'  => (float) $order->service_fee,
+                'total_amount' => (float) $order->total_amount,
+                'items_count'  => $order->items->count(),
+                'order'        => $order,
+            ];
         });
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Tìm đơn nháp AI đang mở và (nếu không có) đơn AI gần nhất
+     * khác `draft`/`cancelled` của hội thoại.
+     * =====================================================================
+     * INPUT : int $conversationId (gọi bên trong DB::transaction).
+     * OUTPUT: array{0: ?Order, 1: ?Order} — [$existingDraft, $previousOrder].
+     * SIDE EFFECT: Khóa bản ghi bằng `lockForUpdate()`.
+     * =====================================================================
+     *
+     * @return array{0: ?Order, 1: ?Order}
+     */
+    protected function resolveConversationAiOrders(int $conversationId): array
+    {
+        $existing = Order::query()
+            ->where('conversation_id', $conversationId)
+            ->where('source', OrderSource::AiAgent->value)
+            ->where('status', OrderStatus::Draft->value)
+            ->lockForUpdate()
+            ->latest('id')
+            ->first();
+
+        if ($existing !== null) {
+            return [$existing, null];
+        }
+
+        $previous = Order::query()
+            ->where('conversation_id', $conversationId)
+            ->where('source', OrderSource::AiAgent->value)
+            ->whereNotIn('status', [
+                OrderStatus::Draft->value,
+                OrderStatus::Cancelled->value,
+            ])
+            ->lockForUpdate()
+            ->latest('id')
+            ->first();
+
+        return [null, $previous];
     }
 
     /**

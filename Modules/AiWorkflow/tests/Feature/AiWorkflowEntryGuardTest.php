@@ -12,8 +12,10 @@ use Modules\AiWorkflow\Services\Engine\WorkflowEntryGuardEvaluator;
 use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
+use Modules\CoreAi\DTOs\AiStructuredRequest;
 use Modules\CoreAi\DTOs\AiStructuredResponse;
 use Modules\Identity\Models\User;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -186,5 +188,164 @@ class AiWorkflowEntryGuardTest extends TestCase
         ));
         $this->assertTrue($llmDecision['allow']);
         $this->assertSame('llm_structured', $llmDecision['mode']);
+    }
+
+    public function test_confirmed_order_blocks_old_order_questions_and_attachments_but_allows_additional_order_and_owner_summon(): void
+    {
+        $wf = $this->makePublishedWorkflowWithTrigger('wf_entry_confirmed_order', [
+            'entry_mode'             => WorkflowEntryGuardEvaluator::ENTRY_MODE_BUYING_SIGNAL,
+            'allow_attachment_entry' => true,
+            'ai_entry_fallback'      => false,
+        ]);
+
+        /** @var WorkflowDispatcherContract $dispatcher */
+        $dispatcher = app(WorkflowDispatcherContract::class);
+
+        $declinedTurns = [
+            ['text' => 'decal của mình xong chưa em', 'payload' => ['has_confirmed_order' => true]],
+            ['text' => 'cho mình xin lại file thiết kế', 'payload' => ['has_confirmed_order' => true]],
+            ['text' => 'Em gửi ảnh chuyển khoản nhé', 'payload' => ['has_confirmed_order' => true, 'has_customer_attachments' => true]],
+            ['text' => '', 'payload' => ['has_confirmed_order' => true, 'has_customer_attachments' => true]],
+            ['text' => 'chị không đặt thêm đâu nha em', 'payload' => ['has_confirmed_order' => true]],
+        ];
+
+        foreach ($declinedTurns as $idx => $turn) {
+            $res = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+                triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+                correlationType: 'inbox_conversation',
+                correlationId: 700 + $idx,
+                workflowId: $wf->id,
+                messageText: $turn['text'],
+                payload: $turn['payload'],
+            ));
+
+            $this->assertSame('declined_entry_guard', $res['status'], "Phải từ chối ở lượt #{$idx}: {$turn['text']}");
+            $this->assertNull($res['run_id']);
+        }
+        $this->assertDatabaseCount('ai_workflow_runs', 0);
+
+        // Khách nói rõ muốn đặt thêm đơn -> mở phiên mới (và không lưu has_confirmed_order vào trigger_payload)
+        $additionalRes = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+            triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+            correlationType: 'inbox_conversation',
+            correlationId: 710,
+            workflowId: $wf->id,
+            messageText: 'chị muốn đặt thêm 500 tem decal',
+            payload: ['has_confirmed_order' => true],
+        ));
+
+        $this->assertSame(WorkflowRunStatus::WaitingApproval->value, $additionalRes['status']);
+        $this->assertNotNull($additionalRes['run_id']);
+        $createdRun = AiWorkflowRun::query()->findOrFail($additionalRes['run_id']);
+        $this->assertArrayNotHasKey('has_confirmed_order', $createdRun->state_json['trigger_payload'] ?? []);
+
+        // Cùng câu "decal của mình xong chưa em" nhưng không có cờ has_confirmed_order -> vẫn mở như cũ
+        $withoutFlagRes = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+            triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+            correlationType: 'inbox_conversation',
+            correlationId: 711,
+            workflowId: $wf->id,
+            messageText: 'decal của mình xong chưa em',
+        ));
+
+        $this->assertSame(WorkflowRunStatus::WaitingApproval->value, $withoutFlagRes['status']);
+        $this->assertNotNull($withoutFlagRes['run_id']);
+
+        // Cùng câu "decal của mình xong chưa em" khi có has_confirmed_order nhưng là chủ shop gọi (is_owner_summon) -> vẫn mở như cũ
+        $ownerSummonRes = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+            triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+            correlationType: 'inbox_conversation',
+            correlationId: 712,
+            workflowId: $wf->id,
+            messageText: 'decal của mình xong chưa em',
+            payload: [
+                'has_confirmed_order' => true,
+                'is_owner_summon'     => true,
+            ],
+        ));
+
+        $this->assertSame(WorkflowRunStatus::WaitingApproval->value, $ownerSummonRes['status']);
+        $this->assertNotNull($ownerSummonRes['run_id']);
+    }
+
+    public function test_confirmed_order_ai_entry_fallback_passes_history_and_fails_safe_on_error(): void
+    {
+        /** @var ?AiStructuredRequest $capturedRequest */
+        $capturedRequest = null;
+
+        $gatewayMock = Mockery::mock(CoreAiGatewayContract::class);
+        $gatewayMock->shouldReceive('executeStructured')
+            ->once()
+            ->withArgs(function (AiStructuredRequest $request) use (&$capturedRequest): bool {
+                $capturedRequest = $request;
+
+                return true;
+            })
+            ->andReturn(new AiStructuredResponse(
+                text: '{"should_enter_workflow":true,"reason":"Khách hỏi giá cho sản phẩm hộp giấy mới"}',
+                data: ['should_enter_workflow' => true, 'reason' => 'Khách hỏi giá cho sản phẩm hộp giấy mới'],
+            ));
+        $gatewayMock->shouldReceive('executeStructured')
+            ->once()
+            ->andThrow(new RuntimeException('AI gateway unavailable'));
+
+        $this->app->instance(CoreAiGatewayContract::class, $gatewayMock);
+        $this->app->forgetInstance(WorkflowEntryGuardEvaluator::class);
+        $this->app->forgetInstance(WorkflowDispatcherContract::class);
+
+        $wf = $this->makePublishedWorkflowWithTrigger('wf_entry_confirmed_llm', [
+            'entry_mode'             => WorkflowEntryGuardEvaluator::ENTRY_MODE_BUYING_SIGNAL,
+            'allow_attachment_entry' => true,
+            'ai_entry_fallback'      => true,
+        ]);
+
+        /** @var WorkflowDispatcherContract $dispatcher */
+        $dispatcher = app(WorkflowDispatcherContract::class);
+
+        $historyCompact = "[Khách]: Chốt in 1000 tem decal sữa nhé\n[Shop]: Dạ đơn DH-2026-88 của chị đã được xác nhận ạ.";
+        $latestMessage = 'Bên em có làm hộp giấy đựng bánh trung thu số lượng 300 hộp không?';
+
+        // 1. Gateway giả trả true -> mở phiên và prompt có chứa đoạn lịch sử tham khảo đặt trước tin mới nhất
+        $allowRes = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+            triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+            correlationType: 'inbox_conversation',
+            correlationId: 720,
+            workflowId: $wf->id,
+            messageText: $latestMessage,
+            payload: [
+                'has_confirmed_order'          => true,
+                'conversation_history_compact' => $historyCompact,
+            ],
+        ));
+
+        $this->assertSame(WorkflowRunStatus::WaitingApproval->value, $allowRes['status']);
+        $this->assertNotNull($allowRes['run_id']);
+        $this->assertNotNull($capturedRequest);
+        $this->assertSame('workflow.entry_guard', $capturedRequest->operation);
+
+        $userPrompt = (string) ($capturedRequest->messages[1]['content'] ?? '');
+        $this->assertStringContainsString('DH-2026-88', $userPrompt);
+        $this->assertStringContainsString($latestMessage, $userPrompt);
+        $this->assertLessThan(
+            strpos($userPrompt, $latestMessage),
+            strpos($userPrompt, 'DH-2026-88'),
+        );
+
+        // 2. Gateway ném lỗi -> từ chối an toàn
+        $errorRes = $dispatcher->dispatch(new WorkflowDispatchInputDto(
+            triggerType: WorkflowDispatchInputDto::TRIGGER_INBOX_MESSAGE,
+            correlationType: 'inbox_conversation',
+            correlationId: 721,
+            workflowId: $wf->id,
+            messageText: 'Bên em còn nhận làm túi giấy kraft kích thước lớn không shop?',
+            payload: [
+                'has_confirmed_order'          => true,
+                'conversation_history_compact' => $historyCompact,
+            ],
+        ));
+
+        $this->assertSame('declined_entry_guard', $errorRes['status']);
+        $this->assertNull($errorRes['run_id']);
+        $this->assertSame(1, AiWorkflowRun::query()->count());
     }
 }

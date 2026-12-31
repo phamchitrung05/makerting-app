@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Order\Http\Controllers\OrderController;
+use Modules\Order\Http\Controllers\OrderCustomerNoticeController;
+use Modules\Order\Http\Controllers\OrderDebtAlertController;
 use Modules\Order\Http\Controllers\OrderLookupController;
 use Modules\Order\Http\Controllers\OrderPrintController;
 use Modules\Order\Http\Controllers\OrderWorkflowController;
@@ -60,6 +62,26 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/order')->name('order.')->g
     Route::post('orders/{order}/workflow/confirm-delivery', [OrderWorkflowController::class, 'confirmDelivery'])
         ->middleware('permission:order.update')
         ->name('orders.workflow.confirm-delivery');
+
+    Route::get('customer-notices', [OrderCustomerNoticeController::class, 'index'])
+        ->middleware('permission:order.view')
+        ->name('customer-notices.index');
+
+    Route::post('customer-notices/{notice}/send', [OrderCustomerNoticeController::class, 'send'])
+        ->middleware('permission:order.update')
+        ->name('customer-notices.send');
+
+    Route::post('customer-notices/{notice}/cancel', [OrderCustomerNoticeController::class, 'cancel'])
+        ->middleware('permission:order.update')
+        ->name('customer-notices.cancel');
+
+    Route::get('customer-conversations', [OrderCustomerNoticeController::class, 'conversations'])
+        ->middleware('permission:order.view|order.create|order.update')
+        ->name('customer-conversations.index');
+
+    Route::get('debt-alerts/status', [OrderDebtAlertController::class, 'status'])
+        ->middleware('permission:settings.order_notices.view|order.manage')
+        ->name('debt-alerts.status');
 
     Route::apiResource('orders', OrderController::class)
         ->middlewareFor('index', 'permission:order.view')

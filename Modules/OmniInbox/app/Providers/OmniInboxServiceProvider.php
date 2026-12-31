@@ -4,6 +4,8 @@ namespace Modules\OmniInbox\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Modules\Core\Contracts\ConversationCustomerResolverContract;
+use Modules\Core\Contracts\ConversationMessengerContract;
+use Modules\Core\Contracts\OwnerRoomMessengerContract;
 use Modules\Customer\Contracts\CustomerInboxLinkContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\OmniInbox\Ai\Rules\AgentRuleAssembler;
@@ -28,7 +30,9 @@ use Modules\OmniInbox\Register\RegisterCore;
 use Modules\OmniInbox\Register\RegisterMedia;
 use Modules\OmniInbox\Register\RegisterTaskCenter;
 use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\OmniInbox\Services\ConversationMessengerService;
 use Modules\OmniInbox\Services\CustomerInboxLinkService;
+use Modules\OmniInbox\Services\Executive\OwnerRoomMessengerService;
 use Modules\OmniInbox\Services\InboundMessageIngestService;
 use Modules\OmniInbox\Services\InboxConversationCustomerResolver;
 use Modules\OmniInbox\Services\OmniInboxConfigService;
@@ -93,7 +97,9 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
      *
      * SIDE EFFECT:
      * - Bind singleton `InboxDriverManager` (đã nạp `FacebookMessengerDriver`),
-     *   `OmniInboxConfigService`, `ChannelTokenService`, `InboundMessageIngestService`.
+     *   `OmniInboxConfigService`, `ChannelTokenService`, `InboundMessageIngestService`,
+     *   `ConversationCustomerResolverContract`, `ConversationMessengerContract`
+     *   và `OwnerRoomMessengerContract`.
      * =====================================================================
      */
     public function register(): void
@@ -113,6 +119,8 @@ class OmniInboxServiceProvider extends ModuleServiceProvider
         $this->app->singleton(ChannelTokenService::class);
         $this->app->singleton(InboundMessageIngestService::class);
         $this->app->singleton(ConversationCustomerResolverContract::class, InboxConversationCustomerResolver::class);
+        $this->app->singleton(ConversationMessengerContract::class, ConversationMessengerService::class);
+        $this->app->singleton(OwnerRoomMessengerContract::class, OwnerRoomMessengerService::class);
         if (interface_exists(CustomerInboxLinkContract::class)) {
             $this->app->singleton(CustomerInboxLinkContract::class, CustomerInboxLinkService::class);
         }

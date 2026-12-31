@@ -224,6 +224,8 @@ class OrderQuoteImageService
             'discount'              => $document['discount'] ?? 0,
             'shipping_fee'          => $document['shipping_fee'] ?? 0,
             'total'                 => $document['total'] ?? 0,
+            'paid_amount'           => $document['paid_amount'] ?? null,
+            'remaining_amount'      => $document['remaining_amount'] ?? null,
             'source_stamp'          => $extraMeta['source_updated_at'] ?? '',
         ];
         $cacheKey = sha1((string) json_encode($cachePayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));

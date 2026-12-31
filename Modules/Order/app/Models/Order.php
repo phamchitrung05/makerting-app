@@ -27,7 +27,7 @@ use Modules\Order\Enums\OrderType;
  * tổng tiền, trạng thái xử lý & thanh toán và quan hệ 1-N `items()` tới `OrderItem`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - customer() / items() / attachmentUsages(): quan hệ Eloquent của đơn hàng.
+ * - customer() / items() / customerNotices() / attachmentUsages(): quan hệ Eloquent của đơn hàng.
  * - scopeSearch() / scopeStatus() / scopePaymentStatus() / scopeSource() / scopeOrderType().
  * - statusEnum() / paymentStatusEnum() / sourceEnum() / orderTypeEnum(): ánh xạ enum an toàn.
  * =====================================================================
@@ -141,6 +141,15 @@ class Order extends Model
         return $this->hasMany(OrderItem::class, 'order_id')
             ->orderBy('sort_order')
             ->orderBy('id');
+    }
+
+    /**
+     * CHỨC NĂNG: Danh sách các tin thông báo trạng thái đơn hàng cho khách.
+     * INPUT: không. OUTPUT: HasMany<OrderCustomerNotice, Order>.
+     */
+    public function customerNotices(): HasMany
+    {
+        return $this->hasMany(OrderCustomerNotice::class, 'order_id');
     }
 
     /**

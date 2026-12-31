@@ -749,6 +749,21 @@
             margin-top: .5mm;
         }
 
+        /* Đơn đã thu tiền: thêm hai dòng nên thu gọn khoảng cách, khung cao thêm khi thiếu chỗ. */
+        .bottom-grid--paid {
+            height: auto;
+            min-height: 43mm;
+        }
+
+        .bottom-grid--paid .summary-row {
+            padding-top: 1.1mm;
+            line-height: 1.35;
+        }
+
+        .bottom-grid--paid .summary-total {
+            padding: 1.8mm 3mm;
+        }
+
         .summary-words {
             text-align: center;
             font-size: 2.4725mm;
@@ -887,6 +902,8 @@
         $shippingFee = max(0, (float) ($document['shipping_fee'] ?? 0));
         $adjustment = (float) ($document['adjustment'] ?? 0);
         $total = max(0, (float) ($document['total'] ?? 0));
+        $paidAmount = $document['paid_amount'] ?? null;
+        $remainingAmount = max(0, (float) ($document['remaining_amount'] ?? 0));
         $shippingGroup = (string) ($document['shipping_group'] ?? $document['shipping_method'] ?? 'pickup');
         $shippingMethodLabel = (string) ($document['shipping_method_label'] ?? '');
         $trackingCode = (string) ($document['shipping_tracking_code'] ?? '');
@@ -1263,7 +1280,7 @@
              NOTES / PAYMENT / SUMMARY
         ================================= -->
 
-        <section class="bottom-grid">
+        <section class="bottom-grid {{ $paidAmount !== null ? 'bottom-grid--paid' : '' }}">
 
             <!-- NOTES -->
             <div class="bottom-box note-box">
@@ -1400,14 +1417,27 @@
                     </div>
                 @endif
 
+                @if ($paidAmount !== null)
+                    <div class="summary-row">
+                        <span>{{ Str::ucfirst(Str::lower($document['total_label'])) }}</span>
+                        <strong>{{ number_format($total, 0, ',', '.') }}</strong>
+                    </div>
+
+                    <div class="summary-row">
+                        <span>Đã thanh toán</span>
+                        <strong>{{ number_format((float) $paidAmount, 0, ',', '.') }}</strong>
+                    </div>
+                @endif
+
+                {{-- Ô số to: đơn đã cọc thì ghi số còn lại, để khách không chuyển nhầm cả tổng tiền. --}}
                 <div class="summary-total">
 
                     <div class="summary-total-label">
-                        {{ $document['total_label'] }}
+                        {{ $paidAmount !== null ? 'CÒN LẠI' : $document['total_label'] }}
                     </div>
 
                     <div class="summary-total-price">
-                        {{ number_format($total, 0, ',', '.') }} VNĐ
+                        {{ number_format($paidAmount !== null ? $remainingAmount : $total, 0, ',', '.') }} VNĐ
                     </div>
 
                 </div>

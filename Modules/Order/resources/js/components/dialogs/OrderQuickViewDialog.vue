@@ -3,12 +3,13 @@
   CHỨC NĂNG FILE: Hộp thoại Xem nhanh chi tiết đơn hàng (`OrderQuickViewDialog`).
   =====================================================================
 
-  Điều phối tổng quan đơn hàng dạng 2 tầng + 7 tab chi tiết mà không cần rời
-  màn danh sách đơn hàng. Nội dung khối tiến trình và 7 tab đã được tách sang
+  Điều phối tổng quan đơn hàng dạng 2 tầng + 8 tab chi tiết mà không cần rời
+  màn danh sách đơn hàng. Nội dung khối tiến trình và 8 tab đã được tách sang
   `OrderQuickViewProgressStrip` và `components/tabs/OrderQuickView*Tab.vue`.
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - loadFullDetails(targetOrder): nạp song song chi tiết đơn, thanh toán và phiếu giao.
+  - handleNoticesLoaded(count): cập nhật số tin báo khách đang chờ gửi để hiện trên tab.
   - handleCopy(): sao chép tóm tắt đơn hàng vào clipboard.
   - handlePrint(): mở cửa sổ in tóm tắt đơn hàng.
 
@@ -37,6 +38,7 @@ import OrderQuickViewGeneralTab from '../tabs/OrderQuickViewGeneralTab.vue'
 import OrderQuickViewHistoryTab from '../tabs/OrderQuickViewHistoryTab.vue'
 import OrderQuickViewItemsTab from '../tabs/OrderQuickViewItemsTab.vue'
 import OrderQuickViewNotesTab from '../tabs/OrderQuickViewNotesTab.vue'
+import OrderQuickViewNoticesTab from '../tabs/OrderQuickViewNoticesTab.vue'
 import OrderQuickViewPaymentsTab from '../tabs/OrderQuickViewPaymentsTab.vue'
 import OrderQuickViewShipmentsTab from '../tabs/OrderQuickViewShipmentsTab.vue'
 
@@ -55,6 +57,7 @@ const activeTab = shallowRef('general')
 const detailOrder = ref(null)
 const payments = ref([])
 const shipments = ref([])
+const pendingNoticesCount = shallowRef(0)
 const loadingExtra = shallowRef(false)
 const urgentBadgeRef = ref(null)
 let activeController = null
@@ -123,6 +126,7 @@ watch(
     if (!open) {
       urgentBadgeTween?.kill()
       abortPendingRequests()
+      pendingNoticesCount.value = 0
 
       return
     }
@@ -131,6 +135,7 @@ watch(
     detailOrder.value = nextOrder ? { ...nextOrder } : null
     payments.value = []
     shipments.value = []
+    pendingNoticesCount.value = 0
     loadFullDetails(nextOrder)
 
     if (nextOrder?.is_urgent && nextOrder?.status !== 'cancelled' && nextOrder?.status !== 'completed') {
@@ -177,6 +182,14 @@ const totalAttachmentsCount = computed(() => {
   return attachments.value.length + itemFiles
 })
 const timelineEvents = computed(() => buildOrderTimelineEvents(activeOrder.value, payments.value, shipments.value))
+
+/**
+ * CHỨC NĂNG: Cập nhật số lượng tin báo khách chờ gửi từ tab Tin báo khách.
+ * INPUT: count (number). OUTPUT: void.
+ */
+function handleNoticesLoaded(count) {
+  pendingNoticesCount.value = Math.max(0, Number(count) || 0)
+}
 
 /**
  * CHỨC NĂNG: Sao chép thông tin tóm tắt đơn hàng vào clipboard.
@@ -356,6 +369,23 @@ function handlePrint() {
               {{ shipments.length }}
             </VChip>
           </VTab>
+          <VTab value="notices">
+            <VIcon
+              icon="tabler-message-circle"
+              size="17"
+              class="me-2"
+            />
+            Tin báo khách
+            <VChip
+              v-if="pendingNoticesCount > 0"
+              size="x-small"
+              color="warning"
+              variant="tonal"
+              class="ms-2"
+            >
+              {{ pendingNoticesCount }}
+            </VChip>
+          </VTab>
           <VTab value="history">
             <VIcon
               icon="tabler-history"
@@ -424,6 +454,17 @@ function handlePrint() {
               :order="activeOrder"
               :shipments="shipments"
               :loading="loadingExtra"
+            />
+          </VWindowItem>
+
+          <VWindowItem
+            value="notices"
+            eager
+          >
+            <OrderQuickViewNoticesTab
+              v-if="isOpen && activeOrder?.id"
+              :order="activeOrder"
+              @loaded="handleNoticesLoaded"
             />
           </VWindowItem>
 

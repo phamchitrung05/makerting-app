@@ -92,11 +92,23 @@ Thực hiện tuần tự **đủ 3 bước**:
 - Gọi lại `order.upsert_draft_from_chat` với **toàn bộ danh sách món cập nhật** (hệ thống tự cập nhật đúng đơn nháp cũ, không tạo trùng).
 - Gọi lại `order.render_quote_image(order_id=<cùng order_id>, mode="quote")` để tự động xuất lại ảnh phiếu báo giá mới nhất (không dính cache cũ).
 
+### Kịch bản D — Khách cũ đặt thêm đơn
+Khi hội thoại đã có lịch sử đơn hàng, xử lý theo đúng 4 tình huống:
+
+| Tình huống | Cách xử lý |
+| :--- | :--- |
+| Đang có đơn nháp (`draft`) | Gọi `order.upsert_draft_from_chat` để cập nhật đúng đơn nháp đó (không tạo đơn trùng). |
+| Đơn trước đã xác nhận (`pending`/`processing`/`completed`) + khách nói rõ muốn **đặt thêm đơn mới** | Gọi `order.upsert_draft_from_chat` với `is_new_order=true` để tạo đơn nháp mới (giữ nguyên đơn cũ), rồi gọi `order.render_quote_image` theo `order_id` mới. |
+| Đơn trước đã xác nhận + khách muốn **sửa/đổi đơn cũ** | **Không** tạo đơn mới — báo khách chờ nhân viên xử lý và gọi `omni_inbox.escalate_to_staff` nếu đang có tool đó. |
+| Chưa rõ khách muốn đặt thêm hay đổi đơn cũ | **Chưa** gọi tool lên đơn — hỏi rõ khách: *"Dạ mình đặt thêm đơn mới hay đổi đơn cũ ạ?"* |
+
+- Số lượng, kích thước, quy cách và ghi chú của đơn mới **lấy theo lần đặt này** (không tự chép lại món/giá/ghi chú từ đơn cũ).
+
 ## 2. Quy tắc An toàn & Trình bày
 - **Không tự tạo đơn nháp** khi đang ở chế độ `analysis_only`, trong Phòng Train AI, hoặc khi khách mới hỏi tham khảo chưa chốt.
 - **Không tự bịa** `product_id`, `product_variant_id`, `media_asset_id`, hay đơn giá — chỉ dùng ID/số liệu thật từ `studio.query_data` và `order.upsert_draft_from_chat`.
 - **Không dán URL ảnh thô** trong `reply_text`: sau khi `media.attach_library_image` hoặc `order.render_quote_image` thành công, hệ thống tự đính kèm ảnh vào tin nhắn gửi khách. Chỉ viết 1–2 câu ngắn tự nhiên.
-- **Tôn trọng khóa trạng thái:** nếu `order.upsert_draft_from_chat` trả `ok: false` do đơn đã được nhân viên duyệt sang `pending`/`processing`/đã thu tiền, **không** tạo đơn mới thay thế — báo khách chờ nhân viên cập nhật và gọi `omni_inbox.escalate_to_staff` nếu đang có tool đó.
+- **Tôn trọng khóa trạng thái:** nếu `order.upsert_draft_from_chat` trả `ok: false` do đơn trước đã được nhân viên duyệt sang `pending`/`processing`/`completed` hoặc đã thu tiền, **không** tự sửa đơn cũ và **không** tạo đơn mới thay thế khi khách chỉ muốn đổi đơn cũ (báo khách chờ nhân viên cập nhật và gọi `omni_inbox.escalate_to_staff` nếu đang có tool đó). Chỉ gọi lại với `is_new_order=true` khi khách xác nhận rõ muốn **đặt thêm đơn mới**; nếu chưa rõ thì hỏi *"Dạ mình đặt thêm đơn mới hay đổi đơn cũ ạ?"*.
 - Khi cần xem mẫu JSON chi tiết cho các kịch bản: gọi `LoadSkill` với `name: "order.chat_draft_and_quote"` và `path: "references/examples-draft-and-quote.md"`.
 MARKDOWN;
     }

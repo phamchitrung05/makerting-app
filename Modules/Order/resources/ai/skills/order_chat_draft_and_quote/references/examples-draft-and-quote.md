@@ -76,9 +76,23 @@ Tài liệu tham chiếu cho skill `order.chat_draft_and_quote`. Nạp qua `Load
 - Gọi lại `order.upsert_draft_from_chat` với **TOÀN BỘ danh sách món mới** (tool sẽ **cập nhật đúng đơn nháp cũ**, không tạo trùng).
 - Gọi lại `order.render_quote_image(order_id=<cùng order_id>, mode="quote")` — server tự băm lại nội dung đơn nên luôn xuất **ảnh phiếu mới nhất**, không dính cache cũ.
 
+## Kịch bản 4: Khách cũ đặt thêm đơn mới khi đơn trước đã được xác nhận
+- Ví dụ: Đơn trước đã chuyển sang `pending`/`processing`/`completed`, khách nhắn *"Cho chị đặt thêm 1 combo 500 tem tròn 4x4cm mẫu mới nhé"*.
+- **Bước 1:** Gọi `studio.query_data(entity="product", includes=["variants"], ...)` lấy đúng `product_id`, `product_variant_id` theo quy cách lần đặt này (không chép lại món, giá, ghi chú từ đơn cũ).
+- **Bước 2:** Gọi `order.upsert_draft_from_chat` với `"is_new_order": true` (CHỈ bật khi khách nói rõ muốn đặt THÊM đơn khác; nếu khách muốn sửa đơn cũ thì KHÔNG bật):
+```json
+{
+  "is_new_order": true,
+  "items_json": "[{\"product_id\":32,\"product_variant_id\":19,\"quantity\":1,\"note\":\"Mẫu mới - tem tròn 4x4cm\"}]",
+  "note": "Khách đặt thêm đơn mới"
+}
+```
+- **Bước 3:** Gọi `order.render_quote_image(order_id=<order_id mới>, mode="quote")` để xuất ảnh phiếu báo giá cho đơn nháp vừa tạo (đơn cũ giữ nguyên).
+
 ## Xử lý khi tool trả lỗi
 - Nếu `order.upsert_draft_from_chat` trả `{"ok": false, "error": "...đã chuyển sang trạng thái 'pending'..."}` hoặc `"...đã phát sinh thanh toán..."`:
-  - **Không** cố tạo đơn khác hay bịa xác nhận.
-  - Báo khách rằng đơn đã được nhân viên tiếp nhận xử lý, shop sẽ cập nhật trực tiếp và gọi `omni_inbox.escalate_to_staff` nếu cần.
+  - Nếu khách chỉ muốn **sửa/đổi đơn cũ**: **không** tạo đơn mới thay thế hay bịa xác nhận — báo khách đơn đã được nhân viên tiếp nhận xử lý, shop sẽ cập nhật trực tiếp và gọi `omni_inbox.escalate_to_staff` nếu có.
+  - Nếu khách nói rõ muốn **đặt thêm đơn khác**: gọi lại `order.upsert_draft_from_chat` với `"is_new_order": true`.
+  - Nếu chưa rõ ý khách: hỏi *"Dạ mình đặt thêm đơn mới hay đổi đơn cũ ạ?"*.
 - Nếu sản phẩm/kích thước khách chọn không có trong `product` hoặc thiếu `product_id`/`product_variant_id`:
   - **Không** tự bịa ID hoặc đơn giá — hỏi lại khách làm rõ hoặc chuyển nhân viên kiểm tra.

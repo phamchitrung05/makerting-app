@@ -73,9 +73,15 @@ class CustomerProfileMemory
     }
 
     /**
+     * =====================================================================
      * CHỨC NĂNG: Nạp tóm tắt đơn hàng hiện có (tối đa 3 đơn chưa hủy) của đúng hội thoại này
-     * qua `ConversationOrderSummaryContract` để AI biết chính xác `order_id` & `order_code`
-     * khi cần xuất/gửi lại ảnh đơn đặt hàng mà không lộ đơn khách khác.
+     * qua `ConversationOrderSummaryContract` (gồm đã trả, còn lại, trạng thái giao hàng và
+     * nhắc quy tắc không tự sửa đơn đã xác nhận / đặt thêm bằng `is_new_order=true`).
+     * =====================================================================
+     * INPUT : InboxConversation $conversation.
+     * OUTPUT: list<string>.
+     * SIDE EFFECT: Không có (chỉ đọc).
+     * =====================================================================
      *
      * @return list<string>
      */
@@ -100,11 +106,31 @@ class CustomerProfileMemory
             return [];
         }
 
+        $hasConfirmedOrder = false;
+        $confirmedStatuses = ['pending', 'processing', 'completed'];
+
         $lines = ['- Đơn hàng hiện có của hội thoại này (CHỈ dùng để tra cứu / gọi `order.render_quote_image` gửi đúng khách này):'];
         foreach ($orders as $order) {
-            $totalFormatted = number_format((float) $order['total_amount'], 0, ',', '.') . 'đ';
-            $delivery = $order['expected_delivery_at'] ? " | Giao: {$order['expected_delivery_at']}" : '';
-            $lines[] = "  • ID: {$order['id']} | Mã: {$order['order_code']} | Trạng thái: {$order['status_label']} ({$order['status']}) | Thanh toán: {$order['payment_status']} | Tổng: {$totalFormatted}{$delivery} | Món: {$order['items_summary']}";
+            $totalAmount = (float) ($order['total_amount'] ?? 0);
+            $paidAmount = (float) ($order['paid_amount'] ?? 0);
+            $remainingAmount = (float) ($order['remaining_amount'] ?? max(0.0, $totalAmount - $paidAmount));
+            $deliveryStatusLabel = (string) ($order['delivery_status_label'] ?? 'Chưa giao');
+
+            $totalFormatted = number_format($totalAmount, 0, ',', '.') . 'đ';
+            $paidFormatted = number_format($paidAmount, 0, ',', '.') . 'đ';
+            $remainingFormatted = number_format($remainingAmount, 0, ',', '.') . 'đ';
+            $delivery = ! empty($order['expected_delivery_at']) ? " | Giao: {$order['expected_delivery_at']}" : '';
+
+            $status = (string) ($order['status'] ?? '');
+            if (in_array($status, $confirmedStatuses, true)) {
+                $hasConfirmedOrder = true;
+            }
+
+            $lines[] = "  • ID: {$order['id']} | Mã: {$order['order_code']} | Trạng thái: {$order['status_label']} ({$status}) | Thanh toán: {$order['payment_status']} | Tổng: {$totalFormatted} | Đã trả: {$paidFormatted} | Còn lại: {$remainingFormatted} | Giao hàng: {$deliveryStatusLabel}{$delivery} | Món: {$order['items_summary']}";
+        }
+
+        if ($hasConfirmedOrder) {
+            $lines[] = '  • Lưu ý: Đơn đã xác nhận (pending/processing/completed) AI không tự sửa; nếu khách muốn đổi đơn cũ thì báo nhân viên xử lý, còn nếu khách đặt thêm đơn mới thì gọi `order.upsert_draft_from_chat` với `is_new_order=true`.';
         }
 
         return $lines;

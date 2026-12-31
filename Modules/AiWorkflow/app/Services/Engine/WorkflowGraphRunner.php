@@ -36,14 +36,18 @@ class WorkflowGraphRunner
 {
     private readonly WorkflowRunStateManager $stateManager;
 
+    private readonly WorkflowRunCancellationGuard $cancellationGuard;
+
     public function __construct(
         private readonly WorkflowNodeRegistryContract $nodeRegistry,
         private readonly WorkflowChannelResponderRegistry $responderRegistry,
         private readonly WorkflowGraphNavigator $navigator,
         private readonly QuietHoursCalculator $quietHours,
         ?WorkflowRunStateManager $stateManager = null,
+        ?WorkflowRunCancellationGuard $cancellationGuard = null,
     ) {
         $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
+        $this->cancellationGuard = $cancellationGuard ?? new WorkflowRunCancellationGuard();
     }
 
     /**
@@ -103,13 +107,15 @@ class WorkflowGraphRunner
             return $this->failRun($run, $workflow, 'Không xác định được node bắt đầu hoặc node đang neo không còn trong phiên bản sơ đồ.', $state);
         }
 
-        $run->update([
+        if (! $this->cancellationGuard->updateUnlessCancelled($run, [
             'status'           => WorkflowRunStatus::Running->value,
             'timeout_at'       => null,
             'timeout_handle'   => null,
             'reminder_count'   => $isTimeoutTick ? $reminderCountBeforeTick : 0,
             'last_activity_at' => now(),
-        ]);
+        ])) {
+            return $this->formatSummary($run->fresh() ?? $run, [], 0);
+        }
 
         $stepSeq = (int) AiWorkflowRunStep::query()->where('run_id', $run->id)->max('step_no');
         $replies = [];
@@ -204,7 +210,15 @@ class WorkflowGraphRunner
             $isResumingFirstStep = false;
 
             $state = $this->stateManager->mergePatch($state, $result->statePatch);
+            $cancelledBeforeReply = $this->cancellationGuard->isCancelled($run);
+            if ($cancelledBeforeReply && $isTimeoutTick) {
+                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+            }
+
             $replySkipReason = $this->collectAndDispatchReply($run, $input, $result, $settings, $replies);
+            if ($cancelledBeforeReply || $this->cancellationGuard->isCancelled($run)) {
+                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+            }
 
             $nextNodeId = null;
             $takenHandle = null;
@@ -250,7 +264,7 @@ class WorkflowGraphRunner
                     $timeoutAt = $this->quietHours->scheduleAfterDelay(now(), $result->timeoutSeconds, $this->resolveQuietHoursConfig($settings));
                 }
 
-                $run->update([
+                $this->cancellationGuard->updateUnlessCancelled($run, [
                     'status'             => $pauseStatus,
                     'current_node_id'    => $anchorNodeId,
                     'state_json'         => $state,
@@ -261,22 +275,14 @@ class WorkflowGraphRunner
                     'last_activity_at'   => now(),
                 ]);
 
-                return $this->formatSummary($run->fresh(), $replies, $stepsExecuted);
+                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
             }
 
             if (($state['_terminal_status'] ?? null) === WorkflowRunStatus::Escalated->value) {
                 $reason = (string) ($state['escalate_reason'] ?? 'Chuyển nhân viên từ Workflow.');
                 unset($state['_terminal_status']);
 
-                if (! $input->isSandbox && ! $input->isShadow && $input->correlationId !== null) {
-                    $this->responderRegistry->get($input->correlationType)?->escalate($input->correlationId, $reason, [
-                        'workflow_id' => $run->workflow_id,
-                        'run_id'      => $run->id,
-                        'node_id'     => $currentNodeId,
-                    ]);
-                }
-
-                $run->update([
+                $escalatedUpdated = $this->cancellationGuard->updateUnlessCancelled($run, [
                     'status'             => WorkflowRunStatus::Escalated->value,
                     'current_node_id'    => $currentNodeId,
                     'state_json'         => $state,
@@ -286,11 +292,19 @@ class WorkflowGraphRunner
                     'last_activity_at'   => now(),
                 ]);
 
-                return $this->formatSummary($run->fresh(), $replies, $stepsExecuted);
+                if ($escalatedUpdated && ! $input->isSandbox && ! $input->isShadow && $input->correlationId !== null) {
+                    $this->responderRegistry->get($input->correlationType)?->escalate($input->correlationId, $reason, [
+                        'workflow_id' => $run->workflow_id,
+                        'run_id'      => $run->id,
+                        'node_id'     => $currentNodeId,
+                    ]);
+                }
+
+                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
             }
 
             if ($nextNodeId === null) {
-                $run->update([
+                $this->cancellationGuard->updateUnlessCancelled($run, [
                     'status'             => WorkflowRunStatus::Completed->value,
                     'current_node_id'    => $currentNodeId,
                     'state_json'         => $state,
@@ -300,7 +314,7 @@ class WorkflowGraphRunner
                     'last_activity_at'   => now(),
                 ]);
 
-                return $this->formatSummary($run->fresh(), $replies, $stepsExecuted);
+                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
             }
 
             $currentNodeId = $nextNodeId;
@@ -408,7 +422,7 @@ class WorkflowGraphRunner
         int $stepsExecuted = 0,
         ?string $nodeId = null,
     ): array {
-        $run->update([
+        if (! $this->cancellationGuard->updateUnlessCancelled($run, [
             'status'           => WorkflowRunStatus::Failed->value,
             'current_node_id'  => $nodeId ?? $run->current_node_id,
             'state_json'       => $state,
@@ -416,7 +430,9 @@ class WorkflowGraphRunner
             'last_error'       => $errorMessage,
             'completed_at'     => now(),
             'last_activity_at' => now(),
-        ]);
+        ])) {
+            return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+        }
 
         if (! $run->is_sandbox && ! $run->is_shadow && app()->bound(TaskTrackerContract::class)) {
             try {
@@ -475,7 +491,7 @@ class WorkflowGraphRunner
         ], true) && $originNodeIdBeforeTick !== null;
 
         if ($wasPaused) {
-            $run->update([
+            $this->cancellationGuard->updateUnlessCancelled($run, [
                 'status'             => $statusBeforeTick,
                 'current_node_id'    => $originNodeIdBeforeTick,
                 'state_json'         => $stateBeforeTick,

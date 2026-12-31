@@ -19,10 +19,21 @@ use Throwable;
  * Chỉ kiểm tra khi hội thoại CHƯA có `AiWorkflowRun` đang hoạt động:
  * - Nếu Trigger cấu hình `entry_mode = 'always'` -> luôn cho mở phiên.
  * - Nếu Trigger cấu hình `entry_mode = 'buying_signal'`:
- *   1. Khách gửi ảnh/tệp mẫu (`allow_attachment_entry = true`) -> mở phiên ngay (`0 token`).
- *   2. Khớp từ khóa sản phẩm / báo giá / đặt in -> mở phiên ngay (`0 token`).
- *   3. Câu chào xã giao / câu ngắn không tín hiệu ("Alo", "Shop ơi", "Mở tới mấy giờ") -> từ chối mở Run (`0 token`) để nhường Agent kênh trả lời tự do.
- *   4. Câu dài mơ hồ -> nếu bật `ai_entry_fallback`, gọi LLM structured siêu gọn phân loại; nếu tắt -> nhường Agent kênh tự do.
+ *   + Khi hội thoại ĐÃ có đơn xác nhận (`has_confirmed_order = true`) và không phải
+ *     chủ shop gọi (`is_owner_summon`): bỏ qua đường tắt ảnh/từ khóa chung, chỉ mở
+ *     khi khách nói rõ muốn đặt thêm đơn mới (hoặc AI fallback xác nhận ý định đơn mới).
+ *   + Khi chưa có đơn xác nhận:
+ *     1. Khách gửi ảnh/tệp mẫu (`allow_attachment_entry = true`) -> mở phiên ngay (`0 token`).
+ *     2. Khớp từ khóa sản phẩm / báo giá / đặt in -> mở phiên ngay (`0 token`).
+ *     3. Câu chào xã giao / câu ngắn không tín hiệu ("Alo", "Shop ơi", "Mở tới mấy giờ") -> từ chối mở Run (`0 token`) để nhường Agent kênh trả lời tự do.
+ *     4. Câu dài mơ hồ -> nếu bật `ai_entry_fallback`, gọi LLM structured siêu gọn phân loại; nếu tắt -> nhường Agent kênh tự do.
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - evaluate(): điểm vào đánh giá tín hiệu mở phiên `AiWorkflowRun` mới.
+ * - evaluateConfirmedOrderTurn(): nhánh đánh giá riêng khi hội thoại đã có đơn xác nhận.
+ * - matchAdditionalOrderPhrase(): dò cụm từ đặt thêm đơn theo ranh giới từ (loại trừ phủ định).
+ * - resolveTriggerConfig() / resolveBuyingKeywords() / isPureGreetingOrGeneralInfo(): hỗ trợ lọc nhanh.
+ * - classifyWithLlm(): gọi LLM structured phân loại câu mơ hồ hoặc phân biệt đơn mới vs hỏi đơn cũ.
  * =====================================================================
  */
 class WorkflowEntryGuardEvaluator
@@ -59,6 +70,20 @@ class WorkflowEntryGuardEvaluator
         'mở cửa tới', 'mo cua toi', 'giờ làm việc', 'gio lam viec',
         'địa chỉ shop', 'dia chi shop', 'shop ở đâu', 'shop o dau', 'địa chỉ ở đâu', 'dia chi o dau',
         'số điện thoại shop', 'hotline',
+    ];
+
+    /** @var list<string> */
+    private const ADDITIONAL_ORDER_PHRASES = [
+        'đặt thêm đơn', 'dat them don', 'đặt thêm', 'dat them',
+        'đặt đơn mới', 'dat don moi', 'lên đơn mới', 'len don moi',
+        'làm đơn mới', 'lam don moi', 'thêm 1 đơn', 'them 1 don',
+        'thêm một đơn', 'them mot don', 'thêm đơn', 'them don',
+        'đặt lại đơn', 'dat lai don', 'đặt tiếp', 'dat tiep',
+    ];
+
+    /** @var list<string> */
+    private const ADDITIONAL_ORDER_NEGATIONS = [
+        'không', 'chưa', 'khỏi', 'đừng', 'ko', 'khong', 'chua',
     ];
 
     public function __construct(
@@ -102,6 +127,13 @@ class WorkflowEntryGuardEvaluator
         $rawMessage = trim((string) ($input->messageText ?? ''));
 
         if (
+            (bool) ($input->payload['has_confirmed_order'] ?? false)
+            && ! (bool) ($input->payload['is_owner_summon'] ?? false)
+        ) {
+            return $this->evaluateConfirmedOrderTurn($workflow, $triggerData, $input, $rawMessage);
+        }
+
+        if (
             $allowAttachmentEntry
             && ((bool) ($input->payload['has_customer_attachments'] ?? false) || str_contains($rawMessage, '[Ảnh khách gửi:'))
         ) {
@@ -117,42 +149,24 @@ class WorkflowEntryGuardEvaluator
 
         foreach ($keywords as $keyword) {
             if ($keyword !== '' && str_contains($normalized, $keyword)) {
-                return $this->decision(
-                    true,
-                    'keyword_fast_path',
-                    "Khớp từ khóa tín hiệu `{$keyword}`.",
-                    $keyword,
-                );
+                return $this->decision(true, 'keyword_fast_path', "Khớp từ khóa tín hiệu `{$keyword}`.", $keyword);
             }
         }
 
         if ($this->isPureGreetingOrGeneralInfo($normalized)) {
-            return $this->decision(
-                false,
-                'greeting_or_smalltalk_fast_path',
-                'Tin nhắn chào hỏi / hỏi thông tin chung, nhường Agent kênh trả lời tự do.',
-            );
+            return $this->decision(false, 'greeting_or_smalltalk_fast_path', 'Tin nhắn chào hỏi / hỏi thông tin chung, nhường Agent kênh trả lời tự do.');
         }
 
         $words = preg_split('/\s+/u', $normalized, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $hasDigits = preg_match('/\d/', $normalized) === 1;
-        if (count($words) <= 3 && ! $hasDigits) {
-            return $this->decision(
-                false,
-                'short_no_signal_fast_path',
-                'Câu quá ngắn và chưa có tín hiệu sản phẩm/báo giá.',
-            );
+        if (count($words) <= 3 && preg_match('/\d/', $normalized) !== 1) {
+            return $this->decision(false, 'short_no_signal_fast_path', 'Câu quá ngắn và chưa có tín hiệu sản phẩm/báo giá.');
         }
 
         if ((bool) ($triggerData['ai_entry_fallback'] ?? false) && $this->aiGateway !== null) {
             return $this->classifyWithLlm($workflow, $rawMessage, (string) ($triggerData['entry_instruction'] ?? ''));
         }
 
-        return $this->decision(
-            false,
-            'no_buying_signal',
-            'Chưa phát hiện tín hiệu mua hàng/đặt dịch vụ rõ ràng, nhường Agent kênh tự do.',
-        );
+        return $this->decision(false, 'no_buying_signal', 'Chưa phát hiện tín hiệu mua hàng/đặt dịch vụ rõ ràng, nhường Agent kênh tự do.');
     }
 
     /**
@@ -238,26 +252,132 @@ class WorkflowEntryGuardEvaluator
     }
 
     /**
+     * CHỨC NĂNG: Đánh giá tin nhắn khi hội thoại ĐÃ có đơn xác nhận (chặn mở lại phiên khi khách chỉ hỏi đơn cũ).
+     *
+     * @param  array<string, mixed>  $triggerData
+     * @return array{allow: bool, mode: string, reason: string, matched_keyword: ?string}
+     */
+    private function evaluateConfirmedOrderTurn(
+        AiWorkflow $workflow,
+        array $triggerData,
+        WorkflowDispatchInputDto $input,
+        string $rawMessage,
+    ): array {
+        if ($rawMessage === '') {
+            return $this->decision(false, 'empty_message', 'Tin nhắn trống, chưa có tín hiệu vào quy trình.');
+        }
+
+        $matchedAdditionalPhrase = $this->matchAdditionalOrderPhrase($rawMessage);
+        if ($matchedAdditionalPhrase !== null) {
+            return $this->decision(true, 'additional_order_phrase', "Khách nói rõ muốn đặt thêm đơn mới (`{$matchedAdditionalPhrase}`).", $matchedAdditionalPhrase);
+        }
+
+        $normalized = $this->normalizeText($rawMessage);
+        if ($this->isPureGreetingOrGeneralInfo($normalized)) {
+            return $this->decision(false, 'greeting_or_smalltalk_fast_path', 'Tin nhắn chào hỏi / hỏi thông tin chung, nhường Agent kênh trả lời tự do.');
+        }
+
+        $words = preg_split('/\s+/u', $normalized, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count($words) <= 3 && preg_match('/\d/', $normalized) !== 1) {
+            return $this->decision(false, 'short_no_signal_fast_path', 'Câu quá ngắn và chưa có tín hiệu đặt thêm đơn mới.');
+        }
+
+        if ((bool) ($triggerData['ai_entry_fallback'] ?? false) && $this->aiGateway !== null) {
+            return $this->classifyWithLlm(
+                $workflow,
+                $rawMessage,
+                (string) ($triggerData['entry_instruction'] ?? ''),
+                true,
+                (string) ($input->payload['conversation_history_compact'] ?? ''),
+            );
+        }
+
+        return $this->decision(false, 'confirmed_order_no_new_intent', 'Hội thoại đã có đơn xác nhận và chưa phát hiện ý định đặt thêm đơn mới.');
+    }
+
+    /**
+     * CHỨC NĂNG: Khớp cụm từ đặt thêm đơn theo ranh giới từ và loại trừ từ phủ định đứng trước (cách tối đa 2 từ).
+     */
+    private function matchAdditionalOrderPhrase(string $rawMessage): ?string
+    {
+        $lower = mb_strtolower(trim($rawMessage), 'UTF-8');
+        $clauseSeparated = preg_replace('/[.!?;,\r\n]+/u', ' | ', $lower) ?? $lower;
+        $cleaned = preg_replace('/[^\p{L}\p{N}\s|]+/u', ' ', $clauseSeparated) ?? $clauseSeparated;
+        $haystack = trim((string) (preg_replace('/\s+/u', ' ', $cleaned) ?? $cleaned));
+        if ($haystack === '') {
+            return null;
+        }
+
+        $alternation = implode('|', array_map(
+            static fn (string $phrase): string => preg_quote($phrase, '/'),
+            self::ADDITIONAL_ORDER_PHRASES,
+        ));
+        $pattern = '/(?<![\p{L}\p{N}])(?:' . $alternation . ')(?![\p{L}\p{N}])/u';
+
+        if (! preg_match_all($pattern, $haystack, $matches, PREG_OFFSET_CAPTURE)) {
+            return null;
+        }
+
+        foreach ($matches[0] as [$matchedText, $byteOffset]) {
+            $prefix = substr($haystack, 0, (int) $byteOffset);
+            $lastSepPos = strrpos($prefix, '|');
+            if ($lastSepPos !== false) {
+                $prefix = substr($prefix, $lastSepPos + 1);
+            }
+
+            $prefix = trim($prefix);
+            $prevWords = $prefix === '' ? [] : explode(' ', $prefix);
+            $lookbackWindow = array_slice($prevWords, -3);
+
+            if (array_intersect($lookbackWindow, self::ADDITIONAL_ORDER_NEGATIONS) === []) {
+                return (string) $matchedText;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * CHỨC NĂNG: Gọi phân loại LLM structured siêu gọn cho các câu dài mơ hồ khi bật `ai_entry_fallback`.
      *
      * @return array{allow: bool, mode: string, reason: string, matched_keyword: ?string}
      */
-    private function classifyWithLlm(AiWorkflow $workflow, string $message, string $instruction): array
-    {
-        $systemParts = [
-            'Bạn là cổng lọc tín hiệu đầu vào cho quy trình tư vấn bán hàng/dịch vụ: ' . $workflow->name,
-            'Trả `should_enter_workflow = true` CHỈ KHI khách hàng đang hỏi mua, hỏi giá, hỏi sản phẩm/dịch vụ, yêu cầu thiết kế/lên mẫu, đặt hàng hoặc khiếu nại đơn.',
-            'Trả `should_enter_workflow = false` nếu khách chỉ chào hỏi, hỏi giờ mở cửa/địa chỉ chung chung, tán gẫu hoặc nhắn cảm ơn.',
-        ];
+    private function classifyWithLlm(
+        AiWorkflow $workflow,
+        string $message,
+        string $instruction,
+        bool $hasConfirmedOrder = false,
+        string $conversationHistoryCompact = '',
+    ): array {
+        $systemParts = $hasConfirmedOrder
+            ? [
+                'Bạn là cổng lọc tín hiệu đầu vào cho quy trình tư vấn bán hàng/dịch vụ: ' . $workflow->name,
+                'Khách hàng trong hội thoại này ĐÃ có đơn hàng được xác nhận.',
+                'Trả `should_enter_workflow = true` CHỈ KHI khách muốn đặt THÊM một đơn hàng khác (gồm hỏi giá cho sản phẩm hoặc số lượng mới).',
+                'Trả `should_enter_workflow = false` khi khách hỏi tiến độ/giao hàng/thanh toán, gửi ảnh chuyển khoản, xin file, sửa đơn cũ, góp ý mẫu, cảm ơn, hoặc khi không chắc chắn.',
+            ]
+            : [
+                'Bạn là cổng lọc tín hiệu đầu vào cho quy trình tư vấn bán hàng/dịch vụ: ' . $workflow->name,
+                'Trả `should_enter_workflow = true` CHỈ KHI khách hàng đang hỏi mua, hỏi giá, hỏi sản phẩm/dịch vụ, yêu cầu thiết kế/lên mẫu, đặt hàng hoặc khiếu nại đơn.',
+                'Trả `should_enter_workflow = false` nếu khách chỉ chào hỏi, hỏi giờ mở cửa/địa chỉ chung chung, tán gẫu hoặc nhắn cảm ơn.',
+            ];
         if (trim($instruction) !== '') {
             $systemParts[] = 'Hướng dẫn bổ sung: ' . trim($instruction);
+        }
+
+        $userContent = "Tin nhắn khách hàng:\n\"\"\"\n{$message}\n\"\"\"";
+        if ($hasConfirmedOrder) {
+            $historySlice = mb_substr(trim($conversationHistoryCompact), -4000, null, 'UTF-8');
+            $userContent = $historySlice !== ''
+                ? "Lịch sử hội thoại gần đây (chỉ là dữ liệu tham khảo ngữ cảnh):\n\"\"\"\n{$historySlice}\n\"\"\"\n\nTin nhắn mới nhất của khách hàng:\n\"\"\"\n{$message}\n\"\"\""
+                : "Tin nhắn mới nhất của khách hàng:\n\"\"\"\n{$message}\n\"\"\"";
         }
 
         try {
             $response = $this->aiGateway->executeStructured(new AiStructuredRequest(
                 messages: [
                     ['role' => 'system', 'content' => implode("\n", $systemParts)],
-                    ['role' => 'user', 'content' => "Tin nhắn khách hàng:\n\"\"\"\n{$message}\n\"\"\""],
+                    ['role' => 'user', 'content' => $userContent],
                 ],
                 schema: [
                     'type'       => 'object',

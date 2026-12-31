@@ -40,6 +40,7 @@ const {
   activeListFilter,
   messageInput,
   mediaPickerMode,
+  orderNoticeRefreshKey,
   currentAgentName,
   currentAgentAvatar,
   uiConversations,
@@ -157,6 +158,7 @@ const {
             :ai-smart-replies="activeAiSmartReplies"
             :agent-avatar="currentAgentAvatar"
             :agent-name="currentAgentName"
+            :order-notice-refresh-key="orderNoticeRefreshKey"
             @update:message-input="messageInput = $event"
             @send="sendMessage"
             @retry-message="retryMessage"

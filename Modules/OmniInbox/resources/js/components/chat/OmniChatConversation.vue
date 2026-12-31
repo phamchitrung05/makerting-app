@@ -3,24 +3,26 @@
   CHỨC NĂNG FILE: Cột giữa hiển thị luồng chat & khung soạn tin nhắn (Shell gọn).
   =====================================================================
 
-  Điều phối trạng thái rỗng và 3 component con trong `components/chat/`:
+  Điều phối trạng thái rỗng và các component con trong `components/chat/`:
   - `OmniChatConversationHeader.vue`: Header người nhắn, trạng thái, AI mode, SLA.
   - `OmniChatMessageFeed.vue`       : Danh sách tin nhắn cuộn độc lập.
+  - `OrderCustomerNoticePanel.vue`  : Tin báo đơn hàng chờ gửi (cuộn riêng, tối đa 40%).
   - `OmniChatComposerBox.vue`       : Thanh nháp AI + khung soạn tin & trả lời nhanh.
 
   CÁC HÀM/COMPUTED TRONG FILE:
-  - Shell truyền tiếp props/emits giữa `OmniChatWorkspace` và 3 vùng con.
+  - Shell truyền tiếp props/emits giữa `OmniChatWorkspace` và các vùng con.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : props `conversation`, `messages`, `messageInput`, `sending`, `aiGenerating`,
   `customerTyping`, `quickReplies`, `aiSmartReplies`, `agentAvatar`, `agentName`,
-  `hasMoreMessages`, `loadingOlderMessages`.
+  `hasMoreMessages`, `loadingOlderMessages`, `orderNoticeRefreshKey`.
   - OUTPUT: emit `update:messageInput`, `send`, `retryMessage`, `useSmartReply`,
   `generateAiDraft`, `approveAiDraft`, `discardAiDraft`, `updateStatus`,
   `updateAiMode`, `connectChannel`, `openComposerMedia`, `loadOlderMessages`.
   =====================================================================
 -->
 <script setup>
+import OrderCustomerNoticePanel from '@modules/Order/resources/js/components/OrderCustomerNoticePanel.vue'
 import OmniChatComposerBox from './OmniChatComposerBox.vue'
 import OmniChatConversationHeader from './OmniChatConversationHeader.vue'
 import OmniChatMessageFeed from './OmniChatMessageFeed.vue'
@@ -81,6 +83,10 @@ defineProps({
   agentName: {
     type: String,
     default: '',
+  },
+  orderNoticeRefreshKey: {
+    type: Number,
+    default: 0,
   },
 })
 
@@ -171,6 +177,13 @@ const emit = defineEmits([
         />
       </AppCardLoader>
 
+      <OrderCustomerNoticePanel
+        :conversation-id="conversation.id"
+        :refresh-key="orderNoticeRefreshKey"
+        compact
+        class="omni-chat-order-notices"
+      />
+
       <VDivider />
 
       <OmniChatComposerBox
@@ -199,5 +212,19 @@ const emit = defineEmits([
   flex: 1 1 0%;
   flex-direction: column;
   min-block-size: 0;
+}
+
+.omni-chat-order-notices {
+  flex-shrink: 0;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  max-block-size: 40%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (max-width: 959.98px) {
+  .omni-chat-order-notices {
+    max-block-size: 320px;
+  }
 }
 </style>

@@ -6,15 +6,18 @@
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
   - useOrderCustomerLookup(): tra cứu khách CRM, giữ item đang chọn, đồng bộ thông tin và chuyển mode.
+  - handleModeChange(nextMode): chuyển chế độ khách và xóa `conversation_id` khi chuyển sang khách hàng mới.
+  - handleSelectCustomer(nextCustomerId): đổi khách hàng và xóa `conversation_id` khi đổi sang khách khác.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : model `form`, props `mode`, `errors`, `disabled`.
-  - OUTPUT: Cập nhật `customer_id`, `create_customer` và thông tin khách liên kết trên `form`.
+  - OUTPUT: Cập nhật `customer_id`, `conversation_id`, `create_customer` và thông tin khách liên kết trên `form`.
   =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
 import { useOrderCustomerLookup } from '../composables/useOrderCustomerLookup'
+import OrderConversationSelect from './OrderConversationSelect.vue'
 import OrderStatusChip from './OrderStatusChip.vue'
 
 const props = defineProps({
@@ -43,6 +46,41 @@ const {
   form,
   getMode: () => props.mode,
 })
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Chuyển chế độ khách hàng và xóa đoạn chat đã gắn khi chuyển sang Khách hàng mới.
+ * =====================================================================
+ * INPUT : nextMode ('existing' | 'new').
+ * OUTPUT: void.
+ * SIDE EFFECT: Đặt `form.conversation_id = null` khi người dùng chuyển sang tạo khách mới.
+ * =====================================================================
+ */
+function handleModeChange(nextMode) {
+  if (nextMode === 'new' && customerMode.value !== 'new')
+    form.value.conversation_id = null
+
+  onModeChange(nextMode)
+}
+
+/**
+ * =====================================================================
+ * CHỨC NĂNG: Cập nhật khách hàng được chọn và xóa đoạn chat cũ khi đổi sang khách khác.
+ * =====================================================================
+ * INPUT : nextCustomerId (number|string|null).
+ * OUTPUT: void.
+ * SIDE EFFECT: Đặt `form.conversation_id = null` nếu ID khách hàng thay đổi.
+ * =====================================================================
+ */
+function handleSelectCustomer(nextCustomerId) {
+  const prevId = Number(form.value.customer_id || 0)
+  const nextId = Number(nextCustomerId || 0)
+
+  if (prevId !== nextId)
+    form.value.conversation_id = null
+
+  onSelectCustomer(nextCustomerId)
+}
 </script>
 
 <template>
@@ -69,7 +107,7 @@ const {
               :class="{ 'customer-type-btn--active': customerMode === 'existing' }"
               class="customer-type-btn text-none font-weight-medium px-5"
               :disabled="disabled"
-              @click="onModeChange('existing')"
+              @click="handleModeChange('existing')"
             >
               Chọn khách hàng có sẵn
             </VBtn>
@@ -81,7 +119,7 @@ const {
               :class="{ 'customer-type-btn--active': customerMode === 'new' }"
               class="customer-type-btn text-none font-weight-medium px-5"
               :disabled="disabled"
-              @click="onModeChange('new')"
+              @click="handleModeChange('new')"
             >
               Khách hàng mới
             </VBtn>
@@ -110,7 +148,7 @@ const {
               :rules="[v => customerMode !== 'existing' || Boolean(v) || 'Vui lòng chọn khách hàng']"
               :error-messages="props.errors.customer_id || props.errors.customer_name"
               @update:menu="onMenuToggle"
-              @update:model-value="onSelectCustomer"
+              @update:model-value="handleSelectCustomer"
             >
               <template #prepend-item>
                 <div
@@ -359,6 +397,14 @@ const {
                 </VCol>
               </VRow>
             </div>
+
+            <OrderConversationSelect
+              v-model="form.conversation_id"
+              :customer-id="selectedCustomer.id"
+              :disabled="disabled"
+              :error-messages="props.errors.conversation_id"
+              class="mt-4"
+            />
           </VCol>
         </template>
 

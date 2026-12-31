@@ -18,7 +18,6 @@ use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
 use Modules\Order\Enums\OrderType;
-use Modules\Order\Events\OrderCompleted;
 use Modules\Order\Models\Order;
 
 /**
@@ -31,11 +30,12 @@ use Modules\Order\Models\Order;
  * - `OrderLookupService`: thống kê KPI (`statusCounts`) và tra cứu khách hàng/sản phẩm.
  * - `OrderPricingService`: tính tiền hàng, phí dịch vụ in ly (`170đ/SP`), trả trước & sinh mã `ODR-...`.
  * - `OrderSyncService`: đồng bộ khách hàng, đính kèm, items, mốc lifecycle và guard liên module.
+ * - `OrderStatusEventDispatcher`: phát sự kiện chuyển trạng thái (`OrderConfirmed`, `OrderCompleted`).
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - options() / detailRelations(): cấu hình dropdown và quan hệ eager-load.
  * - statusCounts() / lookupCustomers() / lookupProducts(): ủy quyền `OrderLookupService`.
- * - create() / update() / updateStatus() / delete(): CRUD trong `DB::transaction` kèm phát `OrderCompleted`.
+ * - create() / update() / updateStatus() / delete(): CRUD trong `DB::transaction` kèm phát sự kiện trạng thái.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Dữ liệu đã validate từ `FormRequest`, instance `Order` và ID người thao tác.
@@ -54,6 +54,8 @@ class OrderService
 
     private readonly OrderSyncService $syncService;
 
+    private readonly OrderStatusEventDispatcher $statusEvents;
+
     /**
      * CHỨC NĂNG: Khởi tạo `OrderService` với đầy đủ service con (hỗ trợ DI lẫn `new OrderService()`).
      */
@@ -63,11 +65,13 @@ class OrderService
         ?OrderLookupService $lookupService = null,
         ?OrderPricingService $pricingService = null,
         ?OrderSyncService $syncService = null,
+        ?OrderStatusEventDispatcher $statusEvents = null,
     ) {
         $this->itemResolver = $itemResolver ?? new OrderItemSnapshotResolver();
         $this->lookupService = $lookupService ?? new OrderLookupService();
         $this->pricingService = $pricingService ?? new OrderPricingService();
         $this->syncService = $syncService ?? new OrderSyncService($this->pricingService, $consignmentGuard);
+        $this->statusEvents = $statusEvents ?? new OrderStatusEventDispatcher();
     }
 
     /** CHỨC NĂNG: Trả cấu hình dropdown trạng thái, thanh toán, nguồn đơn, vận chuyển và đơn giá dịch vụ. */
@@ -196,7 +200,7 @@ class OrderService
     }
 
     /**
-     * CHỨC NĂNG: Tạo mới đơn hàng trong `DB::transaction`, đồng bộ items/attachments/customer và phát `OrderCompleted`.
+     * CHỨC NĂNG: Tạo mới đơn hàng trong `DB::transaction`, đồng bộ items/attachments/customer và phát sự kiện trạng thái.
      * INPUT: array<string, mixed> $data, ?int $userId. OUTPUT: Order.
      * EXCEPTION/TRANSACTION: `DB::transaction` kèm khóa sinh mã đơn ngày bằng `lockForUpdate()`.
      *
@@ -269,22 +273,14 @@ class OrderService
             return $fresh;
         });
 
-        if ($order->status === OrderStatus::Completed->value) {
-            OrderCompleted::dispatch(
-                (int) $order->id,
-                (string) $order->order_code,
-                (string) ($order->order_type ?: OrderType::OneTime->value),
-                $order->customer_id ? (int) $order->customer_id : null,
-                $userId,
-            );
-        }
+        $this->statusEvents->dispatchForTransition($order, null, $userId);
 
         return $order;
     }
 
     /**
-     * CHỨC NĂNG: Cập nhật đơn hàng, khóa chỉnh sửa nếu đơn đã `Hoàn thành`/`Đã hủy` (trừ đổi trạng thái qua workflow)
-     *            và kiểm tra toàn vẹn kho ký gửi.
+     * CHỨC NĂNG: Cập nhật đơn hàng, khóa chỉnh sửa nếu đơn đã `Hoàn thành`/`Đã hủy` (trừ đổi trạng thái qua workflow),
+     *            kiểm tra toàn vẹn kho ký gửi và phát sự kiện chuyển trạng thái sau giao dịch.
      * INPUT: Order $order, array<string, mixed> $data, ?int $userId, bool $isWorkflowTransition. OUTPUT: Order.
      * EXCEPTION/TRANSACTION: `DB::transaction` + `lockForUpdate()`; ném `ValidationException` (422) nếu đơn đã khóa sửa.
      *
@@ -292,9 +288,9 @@ class OrderService
      */
     public function update(Order $order, array $data, ?int $userId = null, bool $isWorkflowTransition = false): Order
     {
-        $shouldDispatchCompleted = false;
+        $previousStatus = null;
 
-        $updated = DB::transaction(function () use ($order, $data, $userId, $isWorkflowTransition, &$shouldDispatchCompleted): Order {
+        $updated = DB::transaction(function () use ($order, $data, $userId, $isWorkflowTransition, &$previousStatus): Order {
             /** @var Order $locked */
             $locked = Order::query()->with('items')->lockForUpdate()->findOrFail($order->id);
 
@@ -399,25 +395,13 @@ class OrderService
                 $this->syncService->refreshCustomerLastOrder($previousCustomerId);
             }
 
-            if ($nextStatus === OrderStatus::Completed->value && $previousStatus !== OrderStatus::Completed->value) {
-                $shouldDispatchCompleted = true;
-            }
-
             $fresh = $locked->fresh($this->detailRelations());
             $this->hydrateDeliveryContext([$fresh]);
 
             return $fresh;
         });
 
-        if ($shouldDispatchCompleted) {
-            OrderCompleted::dispatch(
-                (int) $updated->id,
-                (string) $updated->order_code,
-                (string) ($updated->order_type ?: OrderType::OneTime->value),
-                $updated->customer_id ? (int) $updated->customer_id : null,
-                $userId,
-            );
-        }
+        $this->statusEvents->dispatchForTransition($updated, $previousStatus, $userId);
 
         return $updated;
     }

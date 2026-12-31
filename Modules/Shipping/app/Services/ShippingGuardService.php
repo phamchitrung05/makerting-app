@@ -8,6 +8,7 @@ use Modules\Core\Services\CodeSequenceService;
 use Modules\Customer\Models\Customer;
 use Modules\CustomerStock\Services\CustomerStockService;
 use Modules\Media\Contracts\MediaUsageServiceContract;
+use Modules\Order\Events\OrderDelivered;
 use Modules\Shipping\Enums\ShipmentStatus;
 use Modules\Shipping\Enums\ShipmentType;
 use Modules\Shipping\Models\Shipment;
@@ -92,8 +93,9 @@ class ShippingGuardService
      *
      * INPUT: Shipment $locked, ShipmentStatus $targetStatus, ?int $userId, ?string $note.
      * OUTPUT: void.
-     * SIDE EFFECT: Gọi `CustomerStockService::deductForShipment()` hoặc `restoreFromShipment()`
-     * khi đi qua ranh giới `pending` <-> `stock-holding` <-> `returned`/`cancelled`.
+     * SIDE EFFECT:
+     * - Gọi `CustomerStockService::deductForShipment()` khi phiếu ký gửi đi vào trạng thái giữ kho.
+     * - Phát `OrderDelivered` khi phiếu `direct_order` có `order_id` chuyển sang `delivered` lần đầu.
      * =====================================================================
      */
     public function applyStatusTransition(
@@ -116,6 +118,7 @@ class ShippingGuardService
             $locked->is_stock_deducted = true;
         }
 
+        $previousStatus = (string) $locked->status;
         $now = now();
         $locked->status = $targetStatus->value;
         $locked->updated_by = $userId;
@@ -128,6 +131,15 @@ class ShippingGuardService
         }
 
         $locked->save();
+
+        if (
+            $previousStatus !== ShipmentStatus::Delivered->value
+            && $targetStatus === ShipmentStatus::Delivered
+            && $locked->typeEnum() === ShipmentType::DirectOrder
+            && $locked->order_id
+        ) {
+            OrderDelivered::dispatch((int) $locked->order_id, $userId);
+        }
     }
 
     /**

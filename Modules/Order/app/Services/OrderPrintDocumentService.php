@@ -142,6 +142,9 @@ class OrderPrintDocumentService
             'shipping_fee'   => $shippingFee,
             'adjustment'     => 0.0,
             'total'          => $total,
+            // Chỉ hiện dòng "Đã thanh toán / Còn lại" khi đơn đã thu tiền, để khách không chuyển nhầm tổng tiền.
+            'paid_amount'      => $paidAmount > 0 ? $paidAmount : null,
+            'remaining_amount' => $paidAmount > 0 ? max(0.0, $total - $paidAmount) : null,
         ];
     }
 

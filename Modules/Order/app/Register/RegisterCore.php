@@ -8,11 +8,14 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\TableSchemaRegistryContract;
 use Modules\Identity\Registries\PermissionRegistry;
 use Modules\Order\Actions\PrintOrdersBulkAction;
+use Modules\Order\Settings\OrderNoticeSettings;
 use Modules\Order\Tables\OrderTableSchemaProvider;
+use Modules\Settings\Registries\SettingsRegistry;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Đăng ký quyền `order.*` cho module Order vào Identity.
+ * CHỨC NĂNG FILE: Đăng ký quyền `order.*`, nhóm cài đặt `order_notices`, bảng dữ
+ * liệu và thao tác hàng loạt của module Order vào các Registry tầng dưới.
  * =====================================================================
  */
 class RegisterCore implements ModuleRegistrarContract
@@ -27,8 +30,14 @@ class RegisterCore implements ModuleRegistrarContract
                     'order.create' => 'Tạo mới đơn hàng',
                     'order.update' => 'Cập nhật thông tin và trạng thái đơn hàng',
                     'order.manage' => 'Xóa đơn hàng',
+                    'settings.order_notices.view'   => 'Xem cài đặt tin báo đơn hàng',
+                    'settings.order_notices.manage' => 'Sửa cài đặt tin báo đơn hàng',
                 ],
             ]);
+        }
+
+        if (class_exists(SettingsRegistry::class) && $app->bound(SettingsRegistry::class)) {
+            $app->make(SettingsRegistry::class)->register(OrderNoticeSettings::class);
         }
 
         if ($app->bound(TableSchemaRegistryContract::class)) {

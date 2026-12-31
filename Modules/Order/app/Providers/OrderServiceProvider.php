@@ -7,7 +7,9 @@ use Modules\Core\Contracts\ConversationOrderSummaryContract;
 use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Customer\Contracts\CustomerOrderSummaryContract;
 use Modules\Customer\Models\Customer;
+use Modules\Order\Console\PrepareOrderCustomerNoticesCommand;
 use Modules\Order\Console\ScanOrderWorkflowTriggersCommand;
+use Modules\Order\Console\SendOrderDebtAlertCommand;
 use Modules\Order\Models\Order;
 use Modules\Order\Register\RegisterAiStudio;
 use Modules\Order\Register\RegisterAiWorkflow;
@@ -45,6 +47,8 @@ class OrderServiceProvider extends ModuleServiceProvider
      */
     protected array $commands = [
         ScanOrderWorkflowTriggersCommand::class,
+        PrepareOrderCustomerNoticesCommand::class,
+        SendOrderDebtAlertCommand::class,
     ];
 
     /**
@@ -60,6 +64,8 @@ class OrderServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         parent::register();
+
+        $this->mergeConfigFrom(__DIR__ . '/../../config/setting.php', 'settings_schemas.order_notices');
 
         $this->app->singleton(OrderService::class);
         $this->app->singleton(OrderWorkflowTriggerService::class);
@@ -82,10 +88,23 @@ class OrderServiceProvider extends ModuleServiceProvider
         }
     }
 
+    /**
+     * CHỨC NĂNG: Khai báo lịch chạy định kỳ cho các lệnh nền của module Order.
+     * INPUT: Schedule $schedule. OUTPUT: void.
+     */
     protected function configureSchedules(Schedule $schedule): void
     {
         $schedule->command('order:scan-workflow-triggers')
             ->hourly()
+            ->withoutOverlapping();
+
+        $schedule->command('order:prepare-customer-notices')
+            ->everyMinute()
+            ->withoutOverlapping();
+
+        $schedule->command('order:send-debt-alert')
+            ->dailyAt('10:00')
+            ->timezone('Asia/Ho_Chi_Minh')
             ->withoutOverlapping();
     }
 }

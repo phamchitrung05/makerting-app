@@ -21,6 +21,8 @@ use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\Order\Ai\Tools\RenderOrderQuoteImageTool;
 use Modules\Order\Ai\Tools\UpsertChatDraftOrderTool;
+use Modules\Order\Contracts\OrderDeliveryWorkflowContract;
+use Modules\Order\Enums\OrderDeliveryStatus;
 use Modules\Order\Enums\OrderPaymentStatus;
 use Modules\Order\Enums\OrderSource;
 use Modules\Order\Enums\OrderStatus;
@@ -494,5 +496,240 @@ class OrderChatDraftServiceTest extends TestCase
         $this->assertStringContainsString($orderA['order_code'], $section);
         $this->assertStringContainsString('ID: ' . $orderA['order_id'], $section);
         $this->assertStringNotContainsString($orderB['order_code'], $section);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi đơn cũ đã `pending` và bật `is_new_order = true`,
+     * hệ thống tạo đơn nháp mới khác ID, giữ nguyên đơn cũ và dùng chung `customer_id`.
+     */
+    public function test_upsert_creates_second_draft_when_previous_order_is_pending_and_is_new_order_is_true(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6, 'variant4x4' => $v4] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+        $service = app(OrderChatDraftService::class);
+
+        $first = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1, 'note' => 'Mẫu đơn 1']],
+            'note'  => 'Đơn cũ đã chốt',
+        ]);
+
+        Order::query()->whereKey($first['order_id'])->update([
+            'status' => OrderStatus::Pending->value,
+        ]);
+
+        $second = $service->upsertDraftFromChat($conv->id, [
+            'is_new_order' => true,
+            'items'        => [['product_id' => $product->id, 'product_variant_id' => $v4->id, 'quantity' => 2, 'note' => 'Mẫu đơn 2']],
+            'note'         => 'Đơn đặt thêm',
+        ]);
+
+        $this->assertSame('created', $second['action']);
+        $this->assertSame(OrderStatus::Draft->value, $second['status']);
+        $this->assertNotSame($first['order_id'], $second['order_id']);
+        $this->assertSame($first['customer_id'], $second['customer_id']);
+        $this->assertSame(350000.0, $second['total_amount']);
+        $this->assertSame('Đơn đặt thêm', $second['order']->note);
+
+        $firstReloaded = Order::query()->with('items')->findOrFail($first['order_id']);
+        $this->assertSame(OrderStatus::Pending->value, $firstReloaded->status);
+        $this->assertSame(350000.0, (float) $firstReloaded->total_amount);
+        $this->assertSame('Đơn cũ đã chốt', $firstReloaded->note);
+        $this->assertCount(1, $firstReloaded->items);
+        $this->assertSame((int) $v6->id, (int) $firstReloaded->items->first()->product_variant_id);
+        $this->assertSame(1, (int) $firstReloaded->items->first()->quantity);
+        $this->assertSame(2, Order::query()->where('conversation_id', $conv->id)->count());
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi đã có đơn nháp mở, gọi tiếp với `is_new_order = true`
+     * vẫn cập nhật đúng đơn nháp đó (tránh sinh đơn trùng).
+     */
+    public function test_upsert_updates_open_draft_even_when_is_new_order_is_true_on_second_call(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6, 'variant4x4' => $v4] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+        $service = app(OrderChatDraftService::class);
+
+        $first = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+        Order::query()->whereKey($first['order_id'])->update(['status' => OrderStatus::Pending->value]);
+
+        $second = $service->upsertDraftFromChat($conv->id, [
+            'is_new_order' => true,
+            'items'        => [['product_id' => $product->id, 'product_variant_id' => $v4->id, 'quantity' => 1]],
+        ]);
+        $this->assertSame('created', $second['action']);
+
+        $updated = $service->upsertDraftFromChat($conv->id, [
+            'is_new_order' => true,
+            'items'        => [['product_id' => $product->id, 'product_variant_id' => $v4->id, 'quantity' => 3]],
+        ]);
+
+        $this->assertSame('updated', $updated['action']);
+        $this->assertSame($second['order_id'], $updated['order_id']);
+        $this->assertSame(525000.0, $updated['total_amount']);
+        $this->assertSame(2, Order::query()->where('conversation_id', $conv->id)->count());
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi đơn cũ `pending` và không truyền `is_new_order`,
+     * ném ValidationException key `order` có hướng dẫn `is_new_order` và không sinh đơn mới.
+     */
+    public function test_upsert_blocks_without_is_new_order_when_previous_order_is_pending(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+        $service = app(OrderChatDraftService::class);
+
+        $first = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+        Order::query()->whereKey($first['order_id'])->update(['status' => OrderStatus::Pending->value]);
+
+        try {
+            $service->upsertDraftFromChat($conv->id, [
+                'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 2]],
+            ]);
+            $this->fail('Expected ValidationException when previous order is pending without is_new_order.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('order', $e->errors());
+            $this->assertStringContainsString('is_new_order', implode(' ', $e->errors()['order']));
+        }
+
+        $this->assertSame(1, Order::query()->where('conversation_id', $conv->id)->count());
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi đơn cũ đã hủy (`cancelled`), hệ thống tạo mới đơn nháp
+     * mà không cần cờ `is_new_order`.
+     */
+    public function test_upsert_creates_new_draft_without_flag_when_previous_order_is_cancelled(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6, 'variant4x4' => $v4] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+        $service = app(OrderChatDraftService::class);
+
+        $cancelled = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+        Order::query()->whereKey($cancelled['order_id'])->update(['status' => OrderStatus::Cancelled->value]);
+
+        $created = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v4->id, 'quantity' => 1]],
+        ]);
+
+        $this->assertSame('created', $created['action']);
+        $this->assertSame(OrderStatus::Draft->value, $created['status']);
+        $this->assertNotSame($cancelled['order_id'], $created['order_id']);
+        $this->assertSame(2, Order::query()->where('conversation_id', $conv->id)->count());
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng khi hội thoại có đơn nháp cũ hơn và một đơn đã xác nhận mới hơn,
+     * gọi upsert sẽ ưu tiên cập nhật đúng đơn nháp đang mở.
+     */
+    public function test_upsert_updates_older_draft_when_newer_confirmed_order_exists(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6, 'variant4x4' => $v4] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+        $service = app(OrderChatDraftService::class);
+
+        $olderDraft = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+        Order::query()->whereKey($olderDraft['order_id'])->update(['status' => OrderStatus::Pending->value]);
+
+        $newerConfirmed = $service->upsertDraftFromChat($conv->id, [
+            'is_new_order' => true,
+            'items'        => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+
+        // Đảo trạng thái: đơn cũ hơn là `draft`, đơn mới hơn là `pending`.
+        Order::query()->whereKey($olderDraft['order_id'])->update(['status' => OrderStatus::Draft->value]);
+        Order::query()->whereKey($newerConfirmed['order_id'])->update(['status' => OrderStatus::Pending->value]);
+
+        $updated = $service->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v4->id, 'quantity' => 2]],
+        ]);
+
+        $this->assertSame('updated', $updated['action']);
+        $this->assertSame($olderDraft['order_id'], $updated['order_id']);
+        $this->assertSame(350000.0, $updated['total_amount']);
+        $this->assertSame(2, Order::query()->where('conversation_id', $conv->id)->count());
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng qua `UpsertChatDraftOrderTool::execute()` với `is_new_order: true`
+     * tạo đơn nháp mới thành công (`ok: true`, `action: created`).
+     */
+    public function test_upsert_tool_execute_creates_new_draft_with_is_new_order_true(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6, 'variant4x4' => $v4] = $this->seedTemProduct();
+        ['conversation' => $conv] = $this->seedConversation();
+
+        $first = app(OrderChatDraftService::class)->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 1]],
+        ]);
+        Order::query()->whereKey($first['order_id'])->update(['status' => OrderStatus::Pending->value]);
+
+        $tool = app(AgentToolRegistryContract::class)->get(UpsertChatDraftOrderTool::KEY);
+        $ctx = new AgentExecutionContext(variables: ['inbox_conversation_id' => $conv->id]);
+
+        $decoded = json_decode($tool->execute([
+            'is_new_order' => true,
+            'items_json'   => json_encode([
+                ['product_id' => $product->id, 'product_variant_id' => $v4->id, 'quantity' => 1],
+            ]),
+        ], $ctx), true);
+
+        $this->assertTrue($decoded['ok']);
+        $this->assertSame('created', $decoded['action']);
+        $this->assertSame(OrderStatus::Draft->value, $decoded['status']);
+        $this->assertNotSame($first['order_id'], $decoded['order_id']);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm chứng `ConversationOrderSummaryContract` trả `paid_amount`, `remaining_amount`,
+     * `delivery_status` và `CustomerProfileMemory` hiển thị số tiền còn lại cùng lưu ý đặt thêm đơn.
+     */
+    public function test_order_summary_and_customer_profile_memory_include_payment_remaining_and_delivery_status(): void
+    {
+        ['product' => $product, 'variant6x6' => $v6] = $this->seedTemProduct();
+        ['channel' => $channel, 'conversation' => $conv] = $this->seedConversation();
+
+        $order = app(OrderChatDraftService::class)->upsertDraftFromChat($conv->id, [
+            'items' => [['product_id' => $product->id, 'product_variant_id' => $v6->id, 'quantity' => 2]],
+        ]);
+
+        Order::query()->whereKey($order['order_id'])->update([
+            'status'         => OrderStatus::Pending->value,
+            'payment_status' => OrderPaymentStatus::Partial->value,
+            'paid_amount'    => 200000,
+        ]);
+
+        $summaryDefault = app(ConversationOrderSummaryContract::class)->recentOrdersForConversation($conv->id);
+        $this->assertCount(1, $summaryDefault);
+        $this->assertSame(200000.0, $summaryDefault[0]['paid_amount']);
+        $this->assertSame(500000.0, $summaryDefault[0]['remaining_amount']);
+        $this->assertSame(OrderDeliveryStatus::NotDelivered->value, $summaryDefault[0]['delivery_status']);
+        $this->assertSame(OrderDeliveryStatus::NotDelivered->label(), $summaryDefault[0]['delivery_status_label']);
+
+        $deliveryMock = \Mockery::mock(OrderDeliveryWorkflowContract::class);
+        $deliveryMock->shouldReceive('activeShipmentStatusesByOrderIds')
+            ->with([$order['order_id']])
+            ->andReturn([$order['order_id'] => ['delivered', 'shipping']]);
+        $this->app->instance(OrderDeliveryWorkflowContract::class, $deliveryMock);
+
+        $summaryPartial = app(ConversationOrderSummaryContract::class)->recentOrdersForConversation($conv->id);
+        $this->assertSame(OrderDeliveryStatus::Partial->value, $summaryPartial[0]['delivery_status']);
+        $this->assertSame(OrderDeliveryStatus::Partial->label(), $summaryPartial[0]['delivery_status_label']);
+
+        $conv->load('contact');
+        $section = app(CustomerProfileMemory::class)->formatSection($channel, $conv);
+        $this->assertStringContainsString('Đã trả: 200.000đ', $section);
+        $this->assertStringContainsString('Còn lại: 500.000đ', $section);
+        $this->assertStringContainsString('Giao hàng: Giao 1 phần', $section);
+        $this->assertStringContainsString('is_new_order=true', $section);
     }
 }
