@@ -231,6 +231,22 @@ class VisualColorReaderTest extends TestCase
         $this->reader->read('màu đỏ');
     }
 
+    /** CHỨC NĂNG: Giữ sắc độ và màu pha do AI suy ra. INPUT: Nền vàng kem ấm, chữ nâu đậm. OUTPUT: Giữ đúng tên và mã HEX sắc độ. */
+    public function test_shaded_and_compound_colors_preserve_ai_hex_and_name(): void
+    {
+        $this->gateway->shouldReceive('executeStructured')->once()->andReturn($this->response([
+            ['role' => 'background', 'color_name' => 'vàng kem ấm', 'hex' => '#FDECC8'],
+            ['role' => 'text', 'color_name' => 'nâu đậm', 'hex' => '#4A2511'],
+        ]));
+
+        $intent = $this->reader->read('Tem mật ong, nền vàng kem ấm, chữ nâu đậm')->intent;
+
+        $this->assertSame('#FDECC8', $intent->hex('background'));
+        $this->assertSame('#4A2511', $intent->hex('text'));
+        $this->assertSame('vàng kem ấm', $intent->roles[0]['name']);
+        $this->assertSame('nâu đậm', $intent->roles[1]['name']);
+    }
+
     /** CHỨC NĂNG: Lệnh miễn phí. INPUT: Giới hạn hợp lệ và sai. OUTPUT: Không gọi AI. */
     public function test_evaluation(): void
     {
