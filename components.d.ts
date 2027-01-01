@@ -291,6 +291,7 @@ declare module 'vue' {
     SeoSerpPreview: typeof import('./Modules/Seo/resources/js/components/SeoSerpPreview.vue')['default']
     SeoSettingsTab: typeof import('./Modules/Seo/resources/js/components/tabs/SeoSettingsTab.vue')['default']
     SeoSocialTab: typeof import('./Modules/Seo/resources/js/components/tabs/SeoSocialTab.vue')['default']
+    SettingsAdminPathCard: typeof import('./Modules/Settings/resources/js/components/SettingsAdminPathCard.vue')['default']
     SettingsShell: typeof import('./Modules/Settings/resources/js/components/SettingsShell.vue')['default']
     SheetPresetDialog: typeof import('./Modules/Imposition/resources/js/components/dialogs/SheetPresetDialog.vue')['default']
     ShippingConfirmDialog: typeof import('./Modules/Shipping/resources/js/components/dialogs/ShippingConfirmDialog.vue')['default']

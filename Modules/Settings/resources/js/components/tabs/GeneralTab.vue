@@ -6,6 +6,7 @@
   - Tự động tải giá trị thật từ GET /api/v1/admin/settings/site khi mount.
   - Chọn/upload Logo ứng dụng qua MediaPickerDialog (lưu bảng media_assets
   + gán `logo_media_id` & `logo_url` vào bảng `settings`).
+  - Đổi đường dẫn quản trị thì hỏi xác nhận, lưu xong tải lại trang ở địa chỉ mới.
   - Expose saveSettings & resetDefaults cho page header gọi trực tiếp.
   =====================================================================
 -->
@@ -14,6 +15,7 @@
 import { onMounted, ref } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import { useSettingsGroup } from '../../composables/useSettingsGroup'
+import SettingsAdminPathCard from '../SettingsAdminPathCard.vue'
 
 const {
   form,
@@ -27,6 +29,7 @@ const {
 } = useSettingsGroup('site')
 
 const logoPicker = ref(null)
+const adminPathCard = ref(null)
 
 const timezoneItems = [
   { title: '(GMT+07:00) Hồ Chí Minh', value: 'Asia/Ho_Chi_Minh' },
@@ -65,8 +68,21 @@ function clearLogo() {
   form.value.logo_url = null
 }
 
+/*
+ * CHỨC NĂNG: Lưu cài đặt chung; nếu đổi đường dẫn quản trị thì hỏi trước rồi mở địa chỉ mới.
+ * INPUT: không. OUTPUT: boolean, false khi hủy hoặc lưu lỗi.
+ * SIDE EFFECT: gọi API và có thể tải lại trang.
+ */
 const saveSettings = async () => {
-  return await save()
+  const changingPath = Boolean(adminPathCard.value?.changed)
+  if (changingPath && !await adminPathCard.value.confirmChange())
+    return false
+
+  const saved = await save()
+  if (saved && changingPath)
+    adminPathCard.value.goToNewPath()
+
+  return saved
 }
 
 const resetDefaults = () => {
@@ -421,6 +437,15 @@ defineExpose({ saveSettings, resetDefaults })
         </VRow>
       </VCardText>
     </VCard>
+
+    <SettingsAdminPathCard
+      v-if="typeof form.admin_path === 'string'"
+      ref="adminPathCard"
+      v-model="form.admin_path"
+      :error-message="errors['values.admin_path']"
+      :disabled="saving"
+      :loading="loading"
+    />
 
     <VCard
       title="Ngôn ngữ & Định dạng"

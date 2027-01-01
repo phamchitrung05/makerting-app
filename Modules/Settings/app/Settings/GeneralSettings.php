@@ -4,6 +4,7 @@ namespace Modules\Settings\Settings;
 
 use Illuminate\Validation\Rule;
 use Modules\Settings\Contracts\ModularSettingsContract;
+use Modules\Settings\Services\AdminPathResolver;
 use Spatie\LaravelSettings\Settings;
 
 /**
@@ -83,6 +84,9 @@ class GeneralSettings extends Settings implements ModularSettingsContract
     /** @var string Đơn vị tiền tệ mặc định ('VND' | 'USD'). */
     public string $currency;
 
+    /** @var string Đường dẫn mở trang quản trị, không có dấu `/`. Đọc qua AdminPathResolver. */
+    public string $admin_path;
+
     /** Danh sách thẻ meta chèn vào <head> (lưu mảng JSON). */
     public array $head_meta_tags;
 
@@ -135,6 +139,16 @@ class GeneralSettings extends Settings implements ModularSettingsContract
             $fieldRules = is_array($def['rules'] ?? null) ? $def['rules'] : ['nullable'];
             if (is_array($def['options'] ?? null) && $def['options'] !== []) {
                 $fieldRules[] = Rule::in($def['options']);
+            }
+            if ($key === 'admin_path') {
+                $fieldRules[] = function (string $attribute, mixed $value, \Closure $fail): void {
+                    $paths = app(AdminPathResolver::class);
+                    if (! is_string($value) || ! $paths->isValidFormat($value)) {
+                        $fail('Đường dẫn quản trị dài 3-40 ký tự, chỉ gồm chữ thường không dấu, số và dấu gạch ngang ở giữa.');
+                    } elseif ($paths->isReserved($value)) {
+                        $fail('Đường dẫn này đã dành cho trang khác. Hãy chọn tên khác.');
+                    }
+                };
             }
             if ($key === 'head_meta_tags') {
                 $fieldRules[] = function (string $attribute, mixed $value, \Closure $fail): void {

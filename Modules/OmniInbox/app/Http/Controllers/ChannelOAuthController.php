@@ -16,6 +16,7 @@ use Modules\OmniInbox\Enums\ChannelStatus;
 use Modules\OmniInbox\Http\Resources\InboxChannelResource;
 use Modules\OmniInbox\Models\InboxChannel;
 use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\Settings\Services\AdminPathResolver;
 
 /**
  * =====================================================================
@@ -28,6 +29,7 @@ class ChannelOAuthController extends Controller
     public function __construct(
         protected readonly ChannelTokenService $tokens,
         protected readonly InboxDriverManager $drivers,
+        protected readonly AdminPathResolver $adminPaths,
     ) {}
 
     /**
@@ -140,7 +142,7 @@ class ChannelOAuthController extends Controller
             ], 'Ủy quyền OAuth cho kênh thành công');
         }
 
-        return redirect()->to(url('/admin/omni-inbox/channels') . '?' . http_build_query([
+        return redirect()->to(url($this->adminPaths->external('/admin/omni-inbox/channels')) . '?' . http_build_query([
             'oauth_status' => 'success',
             'channel_id'   => $fresh->id,
             'channel_name' => $fresh->name,
@@ -178,7 +180,7 @@ class ChannelOAuthController extends Controller
             return BaseResponse::error($message, 422);
         }
 
-        return redirect()->to(url('/admin/omni-inbox/channels') . '?' . http_build_query([
+        return redirect()->to(url($this->adminPaths->external('/admin/omni-inbox/channels')) . '?' . http_build_query([
             'oauth_status'  => 'error',
             'oauth_message' => $message,
         ]));

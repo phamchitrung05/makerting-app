@@ -85,3 +85,11 @@ sequenceDiagram
         Service-->>Admin: BaseResponse::success(version: 4)
     end
 ```
+
+### 3.3. Đường dẫn trang quản trị (`site.admin_path`)
+- Đổi ở **Cài đặt → Thông tin chung → Đường dẫn quản trị**. Mặc định `admin`, có hiệu lực ngay sau khi lưu. Địa chỉ cũ trả 404.
+- **Trong code luôn viết `/admin/...`.** Chỉ hai nơi đổi địa chỉ: middleware toàn cục `ResolveAdminPath` (trước khi tìm route, nên không phụ thuộc `route:cache`) và `resources/js/plugins/1.router/adminPath.js` (thanh địa chỉ trình duyệt).
+- PHP trả link quản trị cho người dùng, ví dụ sau khi kết nối OAuth, phải đi qua `AdminPathResolver::external('/admin/...')`.
+- API giữ nguyên `/api/v1/admin/...`. Giá trị này không có trong API công khai và AI không đọc được.
+- Thêm trang public mới thì thêm tên vào `AdminPathResolver::RESERVED` nếu route chưa có sẵn.
+- Quên đường dẫn: `php artisan settings:admin-path` để xem, thêm `--reset` để về `/admin`.

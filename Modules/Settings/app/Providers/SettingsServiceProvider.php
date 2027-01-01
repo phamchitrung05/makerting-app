@@ -3,6 +3,7 @@
 namespace Modules\Settings\Providers;
 
 use Modules\Identity\Registries\PermissionRegistry;
+use Modules\Settings\Console\Commands\AdminPathCommand;
 use Modules\Settings\Console\Commands\SyncSettingsCommand;
 use Modules\Settings\Registries\SettingsRegistry;
 use Modules\Settings\Services\ModularSettingsService;
@@ -69,6 +70,7 @@ class SettingsServiceProvider extends ModuleServiceProvider
 
         $this->commands([
             SyncSettingsCommand::class,
+            AdminPathCommand::class,
         ]);
     }
 

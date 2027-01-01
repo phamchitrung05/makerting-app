@@ -49,6 +49,7 @@ if (app()->isLocal()) {
 
 /*
  * Catch-all Admin SPA (Vuexy): chỉ phục vụ trong phạm vi /admin và /admin/*.
+ * Địa chỉ bên ngoài đổi được trong Cài đặt; ResolveAdminPath đổi về /admin trước khi tới đây.
  */
 Route::get('admin/{any?}', function () {
     return view('application');

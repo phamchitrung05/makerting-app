@@ -1,6 +1,7 @@
 import { setupLayouts } from 'virtual:meta-layouts'
 import { createRouter, createWebHistory } from 'vue-router/auto'
 import { redirects, routes } from './additional-routes'
+import { withAdminPath } from './adminPath'
 import { setupGuards } from './guards'
 
 function recursiveLayouts(route) {
@@ -15,7 +16,7 @@ function recursiveLayouts(route) {
 }
 
 const router = createRouter({
-  history: createWebHistory('/'),
+  history: withAdminPath(createWebHistory('/')),
   scrollBehavior(to) {
     if (to.hash)
       return { el: to.hash, behavior: 'smooth', top: 60 }

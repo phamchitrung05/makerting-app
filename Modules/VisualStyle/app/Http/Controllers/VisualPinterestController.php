@@ -8,6 +8,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use Modules\Core\Http\Responses\BaseResponse;
+use Modules\Settings\Services\AdminPathResolver;
 use Modules\VisualStyle\Drivers\Pinterest\PinterestV5OAuthClient;
 use Modules\VisualStyle\Http\Requests\SyncVisualPinterestBoardRequest;
 use Modules\VisualStyle\Http\Requests\TestVisualPinterestConnectionRequest;
@@ -30,6 +31,7 @@ class VisualPinterestController extends Controller
     public function __construct(
         private readonly PinterestV5OAuthClient $oauthClient,
         private readonly PinterestBoardSyncService $syncService,
+        private readonly AdminPathResolver $adminPaths,
     ) {}
 
     /** CHỨC NĂNG: Trả trạng thái cấu hình và kết nối Pinterest. */
@@ -277,11 +279,15 @@ class VisualPinterestController extends Controller
         ];
     }
 
-    /** @param array<string, string> $extra */
+    /**
+     * CHỨC NĂNG: Đổi link về địa chỉ quản trị đang dùng rồi gắn thêm tham số kết quả.
+     *
+     * @param array<string, string> $extra
+     */
     private function appendQuery(string $url, array $extra): string
     {
         $sep = str_contains($url, '?') ? '&' : '?';
 
-        return $url . $sep . http_build_query($extra);
+        return $this->adminPaths->external($url) . $sep . http_build_query($extra);
     }
 }

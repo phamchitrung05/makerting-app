@@ -16,6 +16,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Đổi đường dẫn quản trị trong Cài đặt về /admin trước khi tìm route.
+        $middleware->append(\Modules\Settings\Http\Middleware\ResolveAdminPath::class);
+
         // Đăng ký alias middleware của spatie/laravel-permission để route
         // dùng được 'permission:xxx', 'role:xxx', 'role_or_permission:xxx'.
         $middleware->alias([

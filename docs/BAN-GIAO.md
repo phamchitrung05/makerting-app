@@ -61,6 +61,11 @@ Theo `docs/PLAN-visual-style-ingredient-dna.md`:
 - Đề xuất, chưa làm: cho nhân viên sửa "Chữ trên ảnh mẫu" khi AI đọc sai.
 - Thêm DNA cho ngăn mới: thêm một file trong `config/ingredient_dna/`, khai báo quyền ngăn ở `VisualIngredientDnaBridge`.
 
+## 2c. Đổi đường dẫn quản trị
+
+- **Xong ngày 01/01/2027, chưa lên VPS.** Có 1 migration cài đặt thêm `site.admin_path`, mặc định `admin` nên đưa lên không đổi gì cho tới khi sửa trong Cài đặt.
+- Cách làm và lệnh khôi phục: xem mục 3.3 trong `docs/modules/03-settings.md`.
+
 ## 3. Quyết định nên nhớ
 
 - AI ở đây là **AI Art Director cho nhân viên dùng**, không phải AI chat với khách.

@@ -29,6 +29,7 @@ use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
+use Modules\Settings\Settings\GeneralSettings;
 use Tests\TestCase;
 
 /**
@@ -429,5 +430,17 @@ class VisualStyleIngredientsPhase3ApiTest extends TestCase
             AnalyzeVisualReferenceJob::class,
             static fn (AnalyzeVisualReferenceJob $job): bool => $job->visualReferenceId === $refId,
         );
+    }
+
+    /** CHỨC NĂNG: Pinterest trả về đúng địa chỉ quản trị đã đổi tên. */
+    public function test_pinterest_callback_returns_to_renamed_admin_path(): void
+    {
+        $settings = app(GeneralSettings::class);
+        $settings->admin_path = 'quan-ly';
+        $settings->save();
+
+        $location = (string) $this->get('/api/v1/admin/visual-style/pinterest/callback?error=denied')->assertRedirect()->headers->get('Location');
+        $this->assertStringContainsString('/quan-ly/visual-style/ingredients?tab=pinterest&pinterest_error=denied', $location);
+        $this->assertStringNotContainsString('/admin/', $location);
     }
 }

@@ -24,6 +24,7 @@ use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
 use Modules\OmniInbox\Models\InboxMessage;
 use Modules\OmniInbox\Services\ChannelTokenService;
+use Modules\Settings\Settings\GeneralSettings;
 use Tests\TestCase;
 
 /**
@@ -621,5 +622,17 @@ class ZaloOaPhase2Test extends TestCase
             $payload,
         )->assertOk()
             ->assertJsonPath('status', 'PENDING_OA_SECRET');
+    }
+
+    /** CHỨC NĂNG: Kết nối kênh xong trả về đúng địa chỉ quản trị đã đổi tên. */
+    public function test_oauth_callback_returns_to_renamed_admin_path(): void
+    {
+        $settings = app(GeneralSettings::class);
+        $settings->admin_path = 'quan-ly';
+        $settings->save();
+
+        $location = (string) $this->get('/api/v1/admin/omni-inbox/channels/oauth/zalo_oa/callback?code=x&state=het-han')->assertRedirect()->headers->get('Location');
+        $this->assertStringContainsString('/quan-ly/omni-inbox/channels?oauth_status=error', $location);
+        $this->assertStringNotContainsString('/admin/', $location);
     }
 }

@@ -7,6 +7,7 @@ use Modules\Imposition\Enums\ImpositionBgMode;
 use Modules\Imposition\Enums\ImpositionShape;
 use Modules\Imposition\Models\ImpositionProject;
 use Modules\Imposition\Models\ImpositionSheetPreset;
+use Modules\Settings\Services\AdminPathResolver;
 
 /**
  * =====================================================================
@@ -26,6 +27,7 @@ class ImpositionDraftQuoteService
     public function __construct(
         private readonly ImpositionProjectService $projectService,
         private readonly ImpositionPresetService $presetService,
+        private readonly AdminPathResolver $adminPaths,
     ) {}
 
     /**
@@ -164,7 +166,7 @@ class ImpositionDraftQuoteService
             'ok'           => true,
             'project_id'   => (int) $project->id,
             'project_code' => (string) $project->code,
-            'studio_url'   => "/admin/imposition?project_id={$project->id}",
+            'studio_url'   => $this->adminPaths->external("/admin/imposition?project_id={$project->id}"),
             'item_id'      => (int) $item->id,
             'item_analysis' => [
                 'detected_shape'     => $analyzed->detectedShape,

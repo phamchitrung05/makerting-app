@@ -237,6 +237,16 @@ return [
             'ai_readable' => true,
             'secret'      => false,
         ],
+        'admin_path' => [
+            'type'        => 'string',
+            'default'     => 'admin',
+            'rules'       => ['sometimes', 'required', 'string', 'max:40'],
+            'label'       => 'Đường dẫn quản trị',
+            'description' => 'Phần sau tên miền để mở trang quản trị. Không trả ra API công khai và không cho AI đọc.',
+            'public'      => false,
+            'ai_readable' => false,
+            'secret'      => false,
+        ],
         'head_meta_tags' => [
             'type'        => 'array',
             'default'     => [],

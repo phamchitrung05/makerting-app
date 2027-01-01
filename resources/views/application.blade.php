@@ -26,6 +26,7 @@
   @endphp
   <script>
     window.__REVERB_CONFIG__ = @json($reverbClientConfig);
+    window.__ADMIN_PATH__ = @json(app(\Modules\Settings\Services\AdminPathResolver::class)->current());
   </script>
   @vite(['resources/js/main.js'])
 </head>
