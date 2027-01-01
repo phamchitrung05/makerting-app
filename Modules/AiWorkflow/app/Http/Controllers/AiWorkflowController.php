@@ -16,28 +16,34 @@ use Modules\AiWorkflow\Services\Graph\WorkflowGraphValidator;
 use Modules\AiWorkflow\Services\Schedule\WorkflowScheduleReader;
 use Modules\AiWorkflow\Tables\AiWorkflowTableSchemaProvider;
 use Modules\Core\Http\Responses\BaseResponse;
-use Symfony\Component\HttpFoundation\Response;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Controller quản trị CRUD, kiểm định đồ thị, nhân bản,
  * xuất bản (`publish`) và lưu trữ (`archive`) quy trình `AiWorkflow`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), index(), store(), show(), update(), destroy(): CRUD quy trình.
+ * - duplicate(), archive(), validateGraph(), publish(): nhân bản, lưu trữ, kiểm định, xuất bản.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): HTTP và model → JSON BaseResponse hoặc lỗi kiểm định.
  * =====================================================================
  */
 class AiWorkflowController extends Controller
 {
     private const SORTABLE_COLUMNS = ['id', 'name', 'code', 'module_scope', 'trigger_type', 'status', 'published_version', 'waiting_runs_count', 'is_active', 'updated_at', 'created_at'];
 
+    /** INPUT: Dịch vụ workflow, validator và lịch. OUTPUT: Controller điều phối HTTP. */
     public function __construct(
         private readonly AiWorkflowService $workflowService,
         private readonly WorkflowGraphValidator $graphValidator,
         private readonly WorkflowScheduleReader $scheduleReader,
     ) {}
 
+    /** INPUT: Query lọc/phân trang; search chỉ nhận chuỗi. OUTPUT: JSON danh sách và thống kê. */
     public function index(Request $request): JsonResponse
     {
         $perPage = max(1, min(100, (int) $request->integer('itemsPerPage', 15)));
         $page = max(1, (int) $request->integer('page', 1));
+        $search = is_string($request->query('search')) ? $request->query('search') : null;
 
         $query = AiWorkflow::query()
             ->withCount([
@@ -49,7 +55,7 @@ class AiWorkflowController extends Controller
                     ])->where('is_sandbox', false);
                 },
             ])
-            ->search($request->query('search'));
+            ->search($search);
 
         (new AiWorkflowTableSchemaProvider())->applyFilters($query, $request);
 
@@ -67,6 +73,7 @@ class AiWorkflowController extends Controller
         ], 'Lấy danh sách quy trình Workflow thành công');
     }
 
+    /** INPUT: Request hợp lệ. OUTPUT: JSON 201; SIDE EFFECT: tạo workflow. */
     public function store(StoreAiWorkflowRequest $request): JsonResponse
     {
         $workflow = $this->workflowService->create($request->validated(), $request->user()?->id);
@@ -77,6 +84,7 @@ class AiWorkflowController extends Controller
         );
     }
 
+    /** INPUT: Request và workflow. OUTPUT: JSON chi tiết kèm thống kê/lịch. */
     public function show(Request $request, AiWorkflow $workflow): JsonResponse
     {
         $workflow->loadCount([
@@ -96,6 +104,7 @@ class AiWorkflowController extends Controller
         );
     }
 
+    /** INPUT: Request hợp lệ và workflow. OUTPUT: JSON bản nháp mới; SIDE EFFECT: ghi DB. */
     public function update(UpdateAiWorkflowRequest $request, AiWorkflow $workflow): JsonResponse
     {
         $updated = $this->workflowService->update($workflow, $request->validated(), $request->user()?->id);
@@ -106,6 +115,7 @@ class AiWorkflowController extends Controller
         );
     }
 
+    /** INPUT: Workflow. OUTPUT: HTTP 204 hoặc lỗi kiểm định; SIDE EFFECT: xóa mềm qua service. */
     public function destroy(AiWorkflow $workflow): JsonResponse
     {
         $this->workflowService->delete($workflow);
@@ -113,6 +123,7 @@ class AiWorkflowController extends Controller
         return BaseResponse::noContent();
     }
 
+    /** INPUT: Request và workflow gốc. OUTPUT: JSON 201; SIDE EFFECT: tạo bản sao. */
     public function duplicate(Request $request, AiWorkflow $workflow): JsonResponse
     {
         $copy = $this->workflowService->duplicate($workflow, $request->user()?->id);
@@ -123,6 +134,7 @@ class AiWorkflowController extends Controller
         );
     }
 
+    /** INPUT: Request và workflow. OUTPUT: JSON đã lưu trữ; SIDE EFFECT: cập nhật trạng thái. */
     public function archive(Request $request, AiWorkflow $workflow): JsonResponse
     {
         $archived = $this->workflowService->archive($workflow, $request->user()?->id);
@@ -133,6 +145,7 @@ class AiWorkflowController extends Controller
         );
     }
 
+    /** INPUT: Graph gửi qua HTTP. OUTPUT: JSON kết quả kiểm định, không ghi DB. */
     public function validateGraph(Request $request): JsonResponse
     {
         $graph = $request->input('graph_json');
@@ -144,26 +157,11 @@ class AiWorkflowController extends Controller
         ], $errors === [] ? 'Sơ đồ hợp lệ' : 'Sơ đồ còn lỗi cần khắc phục');
     }
 
+    /** INPUT: Workflow và change_note tối đa 255 ký tự. OUTPUT: JSON phiên bản; service kiểm định graph một lần và ghi snapshot. */
     public function publish(Request $request, AiWorkflow $workflow): JsonResponse
     {
-        $graphErrors = $this->graphValidator->validateForPublish($workflow->graph_json);
-        if ($graphErrors !== []) {
-            $messages = array_map(
-                static fn (array $e): string => ($e['node_id'] !== null ? "[{$e['node_id']}] " : '') . $e['message'],
-                $graphErrors,
-            );
-
-            return BaseResponse::error(
-                'Sơ đồ quy trình chưa hợp lệ để xuất bản.',
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-                [
-                    'graph_json'        => $messages,
-                    'validation_errors' => $graphErrors,
-                ],
-            );
-        }
-
-        $changeNote = $request->string('change_note')->toString() ?: null;
+        $validated = $request->validate(['change_note' => ['nullable', 'string', 'max:255']]);
+        $changeNote = $validated['change_note'] ?? null;
         $version = $this->workflowService->publish($workflow, $request->user()?->id, $changeNote);
 
         return BaseResponse::success([

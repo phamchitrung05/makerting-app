@@ -10,6 +10,12 @@
   - Xem trực tiếp `slots`, `missing_slots`, `state_json` và `steps`.
   - Nút **Tua nhanh Timeout** (test nhánh `followup_wait` tức thì), **Duyệt / Từ chối**
   (khi đứng ở cổng `waiting_approval`) và **Làm mới phiên (Reset)**.
+  CÁC HÀM/METHOD TRONG FILE: scrollChatBottom, appendTraceAndReplies,
+  handleSend, handleSimulateTimeout, handleApprove, handleReset, handleReplayAll,
+  onInputKeydown; computed trạng thái, thông số, bước chạy và lựa chọn Agent.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): workflowId → hội thoại và nhãn tiếng Việt;
+  emit close, traceSteps, stopTrace, ensureSaved. Canvas gắn key theo workflowId
+  để khởi tạo lại phiên, hội thoại và lỗi khi chuyển quy trình.
   =====================================================================
 -->
 <script setup>
@@ -19,7 +25,7 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import { useAiWorkflowStore } from '../stores/aiWorkflow'
 import { useAiWorkflowCanvasStore } from '../stores/aiWorkflowCanvas'
-import { getWorkflowNodeMeta } from '../utils/aiWorkflowMeta'
+import { getWorkflowNodeMeta, getAiWorkflowStepStatusLabel } from '../utils/aiWorkflowMeta'
 
 const props = defineProps({
   workflowId: { type: Number, required: true },
@@ -103,12 +109,14 @@ const currentStatusMeta = computed(() => {
   return STATUS_META[key] || { label: 'Sẵn sàng thử nghiệm', color: 'secondary' }
 })
 
+/** INPUT: vùng chat. OUTPUT: cuộn cuối sau khi Vue cập nhật giao diện. */
 async function scrollChatBottom() {
   await nextTick()
   if (chatScrollRef.value)
     chatScrollRef.value.scrollTop = chatScrollRef.value.scrollHeight
 }
 
+/** INPUT: kết quả mô phỏng. OUTPUT: thêm bước, phản hồi và lỗi vào chat; emit traceSteps. */
 function appendTraceAndReplies(res) {
   const newSteps = Array.isArray(res?.new_steps) ? res.new_steps : []
   if (newSteps.length > 0) {
@@ -145,6 +153,7 @@ function appendTraceAndReplies(res) {
   }
 }
 
+/** INPUT: tin nhắn/cấu hình giả lập. OUTPUT: lưu nháp nếu cần, gọi API; thêm kết quả/lỗi vào chat. */
 async function handleSend() {
   const text = draftMessage.value.trim()
   if (!text || store.simulating)
@@ -192,6 +201,7 @@ async function handleSend() {
   }
 }
 
+/** INPUT: phiên đang chờ. OUTPUT: gọi API tua thời gian và cập nhật chat; lỗi qua snackbar. */
 async function handleSimulateTimeout() {
   if (!currentRun.value?.id || !isWaitingPause.value || store.simulating)
     return
@@ -215,6 +225,7 @@ async function handleSimulateTimeout() {
   }
 }
 
+/** INPUT: quyết định. OUTPUT: gọi API duyệt phiên đang chờ, cập nhật chat; lỗi qua snackbar. */
 async function handleApprove(decision) {
   if (!currentRun.value?.id || !isWaitingApproval.value || store.simulating)
     return
@@ -238,6 +249,7 @@ async function handleApprove(decision) {
   }
 }
 
+/** INPUT: không có. OUTPUT: xóa phiên, hội thoại, lỗi và tin nháp; emit dừng trace. */
 function handleReset() {
   currentRun.value = null
   messages.value = []
@@ -245,11 +257,13 @@ function handleReset() {
   emit('stopTrace')
 }
 
+/** INPUT: bước chạy. OUTPUT: emit traceSteps khi có bước. */
 function handleReplayAll() {
   if (runSteps.value.length > 0)
     emit('traceSteps', runSteps.value)
 }
 
+/** INPUT: bàn phím. OUTPUT: gửi khi nhấn Enter, giữ Shift+Enter để xuống dòng. */
 function onInputKeydown(event) {
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
@@ -277,7 +291,7 @@ function onInputKeydown(event) {
 
         <div class="min-w-0">
           <div class="text-subtitle-2 font-weight-semibold text-high-emphasis">
-            Sandbox Test Live
+            Chạy thử Sandbox
           </div>
           <div class="d-flex align-center gap-1">
             <VChip
@@ -332,7 +346,7 @@ function onInputKeydown(event) {
           color="info"
           variant="tonal"
         >
-          is_sandbox
+          Chạy thử Sandbox
         </VChip>
       </div>
 
@@ -367,13 +381,13 @@ function onInputKeydown(event) {
       class="border-b flex-shrink-0"
     >
       <VTab value="chat">
-        Chat
+        Hội thoại
       </VTab>
       <VTab value="state">
-        Slots / State
+        Thông số / Bộ nhớ
       </VTab>
       <VTab value="steps">
-        Steps ({{ runSteps.length }})
+        Các bước ({{ runSteps.length }})
       </VTab>
     </VTabs>
 
@@ -697,7 +711,7 @@ function onInputKeydown(event) {
               :color="step.status === 'failed' ? 'error' : (step.status === 'paused' ? 'warning' : 'success')"
               variant="tonal"
             >
-              {{ step.status }} • {{ step.duration_ms }}ms
+              {{ getAiWorkflowStepStatusLabel(step.status) }} • {{ step.duration_ms }}ms
             </VChip>
           </div>
           <div class="text-caption text-medium-emphasis">
@@ -739,7 +753,7 @@ function onInputKeydown(event) {
 
 .wf-msg--user {
   background-color: rgb(var(--v-theme-primary));
-  color: #fff;
+  color: rgb(var(--v-theme-on-primary));
 }
 
 .wf-msg--bot {

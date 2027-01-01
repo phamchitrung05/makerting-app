@@ -9,6 +9,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\Models\MediaAsset;
 use Stringable;
@@ -34,6 +36,8 @@ use Stringable;
  *    tất cả ảnh vào tin nhắn gửi khách.
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - workflowExecutionKind() / workflowCategoryLabel(): phân loại Workflow.
+ * - workflowFieldsSchema(): schema chung cho Canvas và SDK.
  * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
  * - toolType() / impactLevel(): phân loại `specific` + `read`.
  * - toSdkTool() / executeAttach() / isFolderAllowed(): kiểm tra & trả danh sách ảnh.
@@ -42,83 +46,117 @@ use Stringable;
  * - INPUT : `media_asset_ids` (int[]) hoặc `media_asset_id` (int), `reason` (?string), `AgentExecutionContextContract`.
  * - OUTPUT: JSON string chứa danh sách ảnh hợp lệ sẵn sàng đính kèm.
  * =====================================================================
+ * - extractRequestedIds() / allowedFolders(): hỗ trợ thực thi Tool.
+ * - Adapter SDK: __construct() / description() / handle() / schema(): nối SDK với Tool.
  */
-class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContract
+class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'media.attach_library_image';
 
     public const DEFAULT_ALLOWED_FOLDERS = ['Ảnh Báo Giá'];
 
     private const MAX_IMAGES_PER_CALL = 5;
 
+    /** CHỨC NĂNG: Trả mã định danh duy nhất của Tool. INPUT: không. OUTPUT: string. */
     public function key(): string
     {
         return self::KEY;
     }
 
+    /** CHỨC NĂNG: Trả slug module sở hữu Tool. INPUT: không. OUTPUT: string. */
     public function module(): string
     {
         return 'media';
     }
 
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt hiển thị trong Studio. INPUT: không. OUTPUT: string. */
     public function label(): string
     {
         return 'Đính kèm Ảnh Báo Giá từ Thư viện Media';
     }
 
+    /** CHỨC NĂNG: Cung cấp mô tả Tool cho Admin và SDK. INPUT: không. OUTPUT: string. */
     public function description(): string
     {
         return 'Chọn 1 hoặc nhiều ảnh báo giá / bảng giá công khai (tối đa 5 ảnh/lượt) CHỈ từ thư mục "Ảnh Báo Giá" trong Thư viện Media theo ID lấy từ studio.query_data(entity="media", filters={"folder":"Ảnh Báo Giá","kind":"image"}) để hệ thống tự động đính kèm gửi khách hàng. Chặn tuyệt đối ảnh private hoặc ảnh ngoài thư mục được phép (như Ảnh Đơn Đặt Hàng, Ảnh Bill).';
     }
 
+    /** CHỨC NĂNG: Trả quyền cần có để sử dụng Tool. INPUT: không. OUTPUT: ?string. */
     public function requiredPermission(): ?string
     {
         return 'media.view';
     }
 
+    /** CHỨC NĂNG: Phân loại nghiệp vụ của Tool. INPUT: không. OUTPUT: string. */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
+    /** CHỨC NĂNG: Khai báo mức tác động của Tool. INPUT: không. OUTPUT: string. */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_READ;
     }
 
+    /** CHỨC NĂNG: Khai báo cách chạy Tool trong Workflow. INPUT: không. OUTPUT: php hoặc ai. */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /** CHỨC NĂNG: Gom nhóm Tool trên Workflow Canvas. INPUT: không. OUTPUT: nhãn tiếng Việt. */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Thư viện Media';
+    }
+
+    /** CHỨC NĂNG: Khai báo trường dùng chung cho Workflow và SDK. INPUT: không. OUTPUT: danh sách schema trường. */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            ['key' => 'media_asset_id', 'type' => 'integer', 'label' => 'ID 1 ảnh báo giá trong Media', 'placeholder' => '{{ state.lookup_first.id }}', 'description' => 'ID 1 ảnh công khai đơn lẻ trong thư mục "Ảnh Báo Giá" (tương thích ngược khi chỉ gửi 1 ảnh).'],
+            ['key' => 'media_asset_ids', 'type' => 'tags', 'label' => 'Danh sách nhiều ID ảnh (tối đa 5)', 'description' => 'Danh sách 1 đến 5 ID ảnh công khai trong thư mục "Ảnh Báo Giá" (lấy từ studio.query_data entity="media"). Dùng khi cần gửi 1 hoặc nhiều ảnh báo giá / bảng giá cùng lúc (vd cả 2 bảng giá combo & theo tờ A3).'],
+            ['key' => 'reason', 'type' => 'text', 'label' => 'Ghi chú lý do chọn ảnh', 'description' => 'Ghi chú ngắn lý do chọn ảnh để gửi khách (vd: "Gửi cả 2 bảng giá tem combo & in theo tờ A3 để khách chọn").'],
+        ];
+    }
+
+    /** CHỨC NĂNG: Bọc Tool cùng ngữ cảnh thực thi để SDK sử dụng. INPUT: $context. OUTPUT: Tool. */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
 
+        /** CHỨC NĂNG: Adapter SDK cho Tool. INPUT: Tool và context. OUTPUT: schema, mô tả và kết quả thực thi. */
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $owner, $context. OUTPUT: void. */
             public function __construct(
                 protected AttachLibraryImageTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Cung cấp mô tả Tool cho Admin và SDK. INPUT: không. OUTPUT: Stringable|string. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chuyển tham số SDK và ngữ cảnh sang Tool nghiệp vụ. INPUT: $request. OUTPUT: Stringable|string. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executeAttach($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Dựng schema SDK từ trường Workflow và giữ ràng buộc riêng. INPUT: $schema. OUTPUT: array. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'media_asset_ids' => $schema->array()
-                        ->items($schema->integer()->min(1))
-                        ->description('Danh sách 1 đến 5 ID ảnh công khai trong thư mục "Ảnh Báo Giá" (lấy từ studio.query_data entity="media"). Dùng khi cần gửi 1 hoặc nhiều ảnh báo giá / bảng giá cùng lúc (vd cả 2 bảng giá combo & theo tờ A3).'),
-                    'media_asset_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID 1 ảnh công khai đơn lẻ trong thư mục "Ảnh Báo Giá" (tương thích ngược khi chỉ gửi 1 ảnh).'),
-                    'reason' => $schema->string()
-                        ->description('Ghi chú ngắn lý do chọn ảnh để gửi khách (vd: "Gửi cả 2 bảng giá tem combo & in theo tờ A3 để khách chọn").'),
-                ];
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['media_asset_ids']->items($schema->integer()->min(1));
+                $props['media_asset_id']->min(1);
+
+                return $props;
             }
         };
     }
@@ -239,6 +277,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
     }
 
     /**
+     * CHỨC NĂNG: Chuẩn hóa và loại trùng các ID ảnh dương. INPUT: $args. OUTPUT: array.
      * @param  array<string, mixed>  $args
      * @return list<int>
      */
@@ -266,6 +305,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
     }
 
     /**
+     * CHỨC NĂNG: Đọc danh sách thư mục ảnh được phép từ cấu hình. INPUT: không. OUTPUT: array.
      * @return list<string>
      */
     private function allowedFolders(): array
@@ -284,6 +324,7 @@ class AttachLibraryImageTool implements StudioToolContract, HasToolMetadataContr
     }
 
     /**
+     * CHỨC NĂNG: Kiểm tra ảnh thuộc thư mục được phép hoặc thư mục con. INPUT: $folder, $allowedFolders. OUTPUT: bool.
      * Khớp chính xác thư mục hoặc thư mục con (vd `Ảnh Báo Giá` hoặc `Ảnh Báo Giá/Tem Nhãn`).
      *
      * @param  list<string>  $allowedFolders

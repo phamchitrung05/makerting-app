@@ -2,6 +2,9 @@
  * =====================================================================
  * CHỨC NĂNG FILE: Composable căn chỉnh tọa độ tự động trên Canvas bằng
  * thuật toán đồ thị có hướng `@dagrejs/dagre` (`useAiWorkflowAutoLayout`).
+ * CÁC HÀM/METHOD TRONG FILE: estimateNodeHeight, useAiWorkflowAutoLayout,
+ * computeAutoLayoutPositions.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): graph, hướng và catalog → tọa độ node.
  * =====================================================================
  */
 import { graphlib, layout } from '@dagrejs/dagre'
@@ -11,17 +14,20 @@ const DEFAULT_NODE_WIDTH = 290
 const BASE_NODE_HEIGHT = 150
 const PER_HANDLE_HEIGHT = 26
 
-function estimateNodeHeight(node) {
-  const handleCount = getNodeOutputHandles(node).length
+/** INPUT: node và catalog. OUTPUT: chiều cao đủ chứa các cổng đang hiển thị. */
+function estimateNodeHeight(node, catalogNodes = []) {
+  const handleCount = getNodeOutputHandles(node, catalogNodes).length
 
   return BASE_NODE_HEIGHT + Math.max(0, handleCount - 1) * PER_HANDLE_HEIGHT
 }
 
+/** INPUT: không có. OUTPUT: hàm tính bố cục thuần, không sửa graph đầu vào. */
 export function useAiWorkflowAutoLayout() {
   /**
    * CHỨC NĂNG: Tính toán bản đồ `{ [nodeId]: { x, y } }` xếp luồng sạch sẽ từ trái sang phải (`LR`).
+   * INPUT: nodes, edges, direction, catalogNodes. OUTPUT: tọa độ theo ID, tính cả cổng plugin.
    */
-  function computeAutoLayoutPositions(nodes = [], edges = [], direction = 'LR') {
+  function computeAutoLayoutPositions(nodes = [], edges = [], direction = 'LR', catalogNodes = []) {
     if (!Array.isArray(nodes) || nodes.length === 0)
       return {}
 
@@ -40,7 +46,7 @@ export function useAiWorkflowAutoLayout() {
 
     for (const node of nodes) {
       const width = DEFAULT_NODE_WIDTH
-      const height = estimateNodeHeight(node)
+      const height = estimateNodeHeight(node, catalogNodes)
 
       dimensions.set(node.id, { width, height })
       g.setNode(node.id, { width, height })

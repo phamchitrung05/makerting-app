@@ -13,6 +13,7 @@ use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
 use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractAiNode;
 use Modules\AiWorkflow\Services\Nodes\Support\AgentStepResumeClassifier;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\AiWorkflow\Services\Nodes\Support\ReadOnlyToolPolicy;
@@ -36,8 +37,14 @@ use Throwable;
  *   + `background_return`: chuyên gia hậu trường (KHÔNG nhắn thẳng khách,
  *     chỉ trả kết quả + ảnh vào `state.<output_key>` để Agent kênh gửi lại).
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), type(), pausesExecution(), defaultData().
+ * - configSchema(), allowedSourceHandles(), validateData(), execute().
+ * - handleResumedReply(), invokeScopedAgent(), resolveAgentSource(), resolveEffectiveAgentCode().
+ * - isBackgroundSpecialist(), resolveReplyPayload().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
+class AgentStepNodeExecutor extends AbstractAiNode
 {
     private readonly ChannelPersonaPromptResolver $personaResolver;
 
@@ -45,6 +52,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
 
     private readonly AgentStepResumeClassifier $resumeClassifier;
 
+    /** INPUT: Các dịch vụ phụ thuộc và tùy chọn. OUTPUT: Đối tượng sẵn sàng thực thi. */
     public function __construct(
         private readonly AgentStudioRunner $agentRunner,
         private readonly AiRouterNodeExecutor $routerExecutor,
@@ -58,12 +66,16 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         $this->resumeClassifier = $resumeClassifier ?? (app()->bound(AgentStepResumeClassifier::class) ? app(AgentStepResumeClassifier::class) : new AgentStepResumeClassifier($this->routerExecutor));
     }
 
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string { return WorkflowNodeType::AgentStep->value; }
 
-    public function executionMode(): string { return 'llm'; }
+    /** INPUT: Cấu hình node. OUTPUT: Chỉ neo chờ khi được yêu cầu và không chạy hậu trường. */
+    public function pausesExecution(array $data = []): bool
+    {
+        return ! $this->isBackgroundSpecialist($data) && (bool) ($data['wait_for_reply'] ?? false);
+    }
 
-    public function pausesExecution(array $data = []): bool { return (bool) ($data['wait_for_reply'] ?? false); }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình mặc định để tạo node mới. */
     public function defaultData(): array
     {
         return [
@@ -80,6 +92,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -98,6 +111,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình node. OUTPUT: Các cổng nguồn được phép nối. */
     public function allowedSourceHandles(array $data = []): array
     {
         $handles = ['next', 'slot_changed', 'waiting', 'timeout', 'escalate'];
@@ -113,13 +127,18 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         return array_values(array_unique($handles));
     }
 
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Danh sách lỗi cấu hình. */
     public function validateData(array $data, bool $strict): array
     {
+        $errors = [];
+        if (array_key_exists('collaboration_mode', $data)
+            && ! in_array(strtolower(trim((string) $data['collaboration_mode'])), ['reply_customer', 'background_return'], true)) {
+            $errors[] = ['code' => 'invalid_collaboration_mode', 'message' => 'Chế độ phối hợp phải là reply_customer hoặc background_return.'];
+        }
         if (! $strict) {
-            return [];
+            return $errors;
         }
 
-        $errors = [];
         $source = $this->resolveAgentSource($data);
         $agentCode = trim((string) ($data['agent_code'] ?? ''));
         $fallbackCode = trim((string) ($data['fallback_agent_code'] ?? ''));
@@ -156,6 +175,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         return $errors;
     }
 
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: DTO; SIDE EFFECT: gọi Agent, chỉ gửi/tiêu thụ ảnh khi should_reply cho phép. */
     public function execute(
         array $node,
         array $state,
@@ -164,42 +184,34 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
     ): WorkflowStepResultDto {
         $data = is_array($node['data'] ?? null) ? $node['data'] : [];
         $agentCode = $this->resolveEffectiveAgentCode($data, $state, $input);
-
         if ($agentCode === '') {
             return WorkflowStepResultDto::failed('Node Agent Step chưa xác định được AI Agent (chưa gắn kênh và thiếu `fallback_agent_code`).');
         }
-
         // Chốt bảo mật: luồng khách hàng Inbox tuyệt đối không gọi ngược lên Center Agent quản trị.
         if ($input->correlationType === 'inbox_conversation' && $agentCode === 'studio.central_assistant') {
             return WorkflowStepResultDto::failed('Luồng tư vấn khách hàng không được phép gọi trực tiếp Center Agent quản trị (`studio.central_assistant`).');
         }
-
         $isBackgroundSpecialist = $this->isBackgroundSpecialist($data);
         $waitForReply = ! $isBackgroundSpecialist && (bool) ($data['wait_for_reply'] ?? false);
         $isResuming = (bool) ($context['is_resuming_current_node'] ?? false);
         $wiredHandles = is_array($context['wired_handles'] ?? null) ? $context['wired_handles'] : [];
         $timeoutSeconds = array_key_exists('timeout_seconds', $data) ? ((int) $data['timeout_seconds'] > 0 ? (int) $data['timeout_seconds'] : null) : (int) config('aiworkflow.default_timeout_seconds', 7200);
-
         if ($waitForReply && $isResuming) {
             return $this->handleResumedReply($agentCode, $data, $state, $input, $context, $wiredHandles, $timeoutSeconds);
         }
-
         try {
             $result = $this->invokeScopedAgent($agentCode, $data, $state, $input, $context, $isBackgroundSpecialist);
         } catch (Throwable $e) {
             if ($this->shouldPropagateTransientAiError($e, $input)) {
                 throw $e;
             }
-
             return WorkflowStepResultDto::failed('Lỗi thực thi Agent Step: ' . $e->getMessage());
         }
-
         $outputKey = trim((string) ($data['output_key'] ?? '')) ?: 'last_agent';
         $sendReply = ! $isBackgroundSpecialist && (array_key_exists('send_reply', $data) ? (bool) $data['send_reply'] : true);
         $ownAttachments = $this->personaResolver->extractAttachmentsFromTraces($result->toolTraces);
         $replyPayload = $this->resolveReplyPayload($result);
         $readableText = $replyPayload['text'] ?? $result->text;
-
         $statePatch = [
             $outputKey => [
                 'agent_code'         => $result->agentCode,
@@ -210,25 +222,21 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
                 'attachments'        => $ownAttachments,
             ],
         ];
-
         $outboundAttachments = [];
         $forwardedCount = 0;
-
         if ($isBackgroundSpecialist && $ownAttachments !== []) {
             $statePatch[WorkflowRunStateManager::PATCH_APPEND_ATTACHMENTS] = $ownAttachments;
-        } elseif (! $isBackgroundSpecialist && $sendReply) {
+        } elseif (! $isBackgroundSpecialist && $sendReply && $replyPayload['should_reply']) {
             $consumePending = array_key_exists('consume_pending_attachments', $data) ? (bool) $data['consume_pending_attachments'] : true;
             $pendingAttachments = $consumePending ? $this->stateManager->pendingAttachments($state) : [];
             $explicitForwarded = $this->stateManager->collectAttachmentsFromStateKeys($state, $data['forward_attachments_from'] ?? []);
             $handoffAttachments = $this->stateManager->mergeUniqueAttachments($pendingAttachments, $explicitForwarded);
             $forwardedCount = count($handoffAttachments);
             $outboundAttachments = $this->stateManager->mergeUniqueAttachments($handoffAttachments, $ownAttachments);
-
             if ($consumePending && $pendingAttachments !== []) {
                 $statePatch[WorkflowRunStateManager::PATCH_CONSUME_ATTACHMENTS] = true;
             }
         }
-
         $stepOutput = [
             'agent_code'                  => $result->agentCode,
             'agent_source'                => $this->resolveAgentSource($data),
@@ -240,10 +248,8 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             'tools_called'                => count($result->toolTraces),
             'forwarded_attachments_count' => $forwardedCount,
         ];
-
         $finalText = ($sendReply && $replyPayload['should_reply']) ? $replyPayload['text'] : null;
-        $finalAttachments = $sendReply ? $outboundAttachments : [];
-
+        $finalAttachments = ($sendReply && $replyPayload['should_reply']) ? $outboundAttachments : [];
         return $waitForReply
             ? WorkflowStepResultDto::paused(
                 pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT, statePatch: $statePatch, output: $stepOutput,
@@ -261,6 +267,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
      * @param  array<string, mixed>  $state
      * @param  array<string, mixed>  $context
      * @param  list<string>  $wiredHandles
+     * INPUT: Agent, state và phản hồi. OUTPUT: Kết quả tiếp tục/chờ kèm patch slot; SIDE EFFECT: phân loại, chỉ gửi ảnh khi cho phép.
      */
     private function handleResumedReply(
         string $agentCode,
@@ -278,7 +285,6 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
                 $stayKeys[] = trim((string) $r['key']);
             }
         }
-
         try {
             $classified = $this->resumeClassifier->classify(
                 message: trim((string) ($input->messageText ?? '')),
@@ -290,11 +296,9 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             if ($this->shouldPropagateTransientAiError($e, $input)) {
                 throw $e;
             }
-
             return WorkflowStepResultDto::failed('Lỗi phân loại phản hồi tại Agent Step: ' . $e->getMessage());
         }
-
-        if ($classified['is_slot_changed']) {
+        if ($classified['is_slot_changed'] && in_array('slot_changed', $wiredHandles, true)) {
             return WorkflowStepResultDto::succeeded($classified['branch'], $classified['state_patch'], $classified, aiExecutionId: $classified['ai_run_id']);
         }
 
@@ -302,7 +306,8 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
 
         if (in_array($chosen, $stayKeys, true)) {
             try {
-                $followResult = $this->invokeScopedAgent($agentCode, $data, $state, $input, $context, false, isFollowupTurn: true);
+                $followState = $this->stateManager->mergePatch($state, $classified['state_patch']);
+                $followResult = $this->invokeScopedAgent($agentCode, $data, $followState, $input, $context, false, isFollowupTurn: true);
             } catch (Throwable $e) {
                 if ($this->shouldPropagateTransientAiError($e, $input)) {
                     throw $e;
@@ -315,9 +320,10 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
 
             return WorkflowStepResultDto::paused(
                 pauseStatus: WorkflowStepResultDto::PAUSE_WAITING_INPUT,
+                statePatch: $classified['state_patch'],
                 output: ['resumed_route' => $chosen, 'stay_on_node' => true, 'execution_id' => $followResult->executionId, 'text' => $followReply['text'] ?? $followResult->text],
                 replyText: $followReply['should_reply'] ? $followReply['text'] : null,
-                attachments: $this->personaResolver->extractAttachmentsFromTraces($followResult->toolTraces),
+                attachments: $followReply['should_reply'] ? $this->personaResolver->extractAttachmentsFromTraces($followResult->toolTraces) : [],
                 timeoutSeconds: $timeoutSeconds,
                 timeoutHandle: 'timeout',
                 aiExecutionId: $followResult->executionId,
@@ -325,10 +331,10 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         }
 
         if ($chosen === 'escalate' && ! in_array('escalate', $wiredHandles, true)) {
-            return WorkflowStepResultDto::succeeded(null, [
+            return WorkflowStepResultDto::succeeded(null, array_merge($classified['state_patch'], [
                 '_terminal_status' => WorkflowRunStatus::Escalated->value,
                 'escalate_reason'  => 'Khách yêu cầu nhân viên hỗ trợ sau bước tư vấn/báo giá.',
-            ], $classified, aiExecutionId: $classified['ai_run_id']);
+            ]), $classified, aiExecutionId: $classified['ai_run_id']);
         }
 
         return WorkflowStepResultDto::succeeded($chosen, $classified['state_patch'], $classified, aiExecutionId: $classified['ai_run_id']);
@@ -338,6 +344,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $state
      * @param  array<string, mixed>  $context
+     * INPUT: Agent, cấu hình, state và chế độ phối hợp. OUTPUT: Kết quả Agent; SIDE EFFECT: gọi AI, chỉ cho Tool đọc ở Shadow/Sandbox.
      */
     private function invokeScopedAgent(
         string $agentCode,
@@ -361,7 +368,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             $scopedAgent->enabled_tools_json = array_values(array_intersect($requestedTools, $baseAgent->enabledTools()));
         }
 
-        if ($input->isShadow) {
+        if ($input->isShadow || $input->isSandbox) {
             $scopedAgent->enabled_tools_json = ReadOnlyToolPolicy::forShadow($scopedAgent->enabledTools());
         } elseif ($input->triggerType === WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON || (bool) ($input->payload['read_only_tools'] ?? false)) {
             // Lượt theo lịch không có người giám sát (kể cả khi chạy thử): chỉ cho đọc dữ liệu.
@@ -405,6 +412,9 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         if (is_array($input->payload['context_variables'] ?? null)) {
             $contextVars = array_merge($contextVars, $input->payload['context_variables']);
         }
+        // Giữ cờ cô lập từ DTO kể cả khi payload có biến trùng tên.
+        $contextVars['sandbox_mode'] = $input->isSandbox;
+        $contextVars['shadow_mode'] = $input->isShadow;
 
         $execContext = new AgentExecutionContext(
             userId: $effectiveUserId,
@@ -436,7 +446,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         return $this->agentRunner->executePrepared($execution, $runInput, $scopedAgent);
     }
 
-    /** @param array<string, mixed> $data */
+    /** @param array<string, mixed> $data INPUT: Cấu hình node. OUTPUT: Nguồn Agent cố định hoặc theo kênh. */
     private function resolveAgentSource(array $data): string
     {
         $raw = strtolower(trim((string) ($data['agent_source'] ?? '')));
@@ -446,7 +456,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
             : (trim((string) ($data['agent_code'] ?? '')) !== '' ? 'fixed' : 'channel');
     }
 
-    /** @param array<string, mixed> $data @param array<string, mixed> $state */
+    /** @param array<string, mixed> $data @param array<string, mixed> $state INPUT: Cấu hình, state và sự kiện. OUTPUT: Mã Agent hiệu lực. */
     private function resolveEffectiveAgentCode(array $data, array $state, WorkflowDispatchInputDto $input): string
     {
         if ($this->resolveAgentSource($data) === 'channel') {
@@ -458,7 +468,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
         return trim((string) ($data['agent_code'] ?? ''));
     }
 
-    /** @param array<string, mixed> $data */
+    /** @param array<string, mixed> $data INPUT: Cấu hình phối hợp. OUTPUT: Có chạy chuyên gia hậu trường hay không. */
     private function isBackgroundSpecialist(array $data): bool
     {
         return strtolower(trim((string) ($data['collaboration_mode'] ?? 'reply_customer'))) === 'background_return';
@@ -470,6 +480,7 @@ class AgentStepNodeExecutor extends AbstractWorkflowNodeExecutor
      * `should_reply` + `reply_text`), tuyệt đối không đẩy chuỗi JSON thô ra Sandbox/khách.
      *
      * @return array{should_reply: bool, text: ?string}
+     * INPUT: Kết quả Agent. OUTPUT: Nội dung thuần văn bản và cờ có gửi khách.
      */
     private function resolveReplyPayload(AgentRunResultDto $result): array
     {

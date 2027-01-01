@@ -11,64 +11,18 @@
  * =====================================================================
  */
 /* eslint-disable camelcase */
-import { MarkerType } from '@vue-flow/core'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
+import { useAiWorkflowStore } from './aiWorkflow'
+import { highlightAiWorkflowEdges, decorateAiWorkflowEdge, hydrateAiWorkflowGraph, serializeAiWorkflowGraph, getAiWorkflowDeclaredSlots, getAiWorkflowDeclaredStateKeys } from '../utils/aiWorkflowCanvasGraph'
 import {
   createDefaultWorkflowNode,
   getNodeOutputHandles,
-  getWorkflowHandleMeta,
 } from '../utils/aiWorkflowMeta'
 
-const HANDLE_STROKE_BY_COLOR = {
-  primary: '#7367F0',
-  success: '#28C76F',
-  warning: '#FF9F43',
-  error: '#EA5455',
-  info: '#00CFE8',
-  secondary: '#82868B',
-}
-
-function resolveHandleColorHex(handleKey, sourceNode) {
-  const handles = sourceNode ? getNodeOutputHandles(sourceNode) : []
-  const matched = handles.find(h => h.key === handleKey)
-  const colorName = matched?.color || getWorkflowHandleMeta(handleKey).color
-
-  return HANDLE_STROKE_BY_COLOR[colorName] || HANDLE_STROKE_BY_COLOR.primary
-}
-
-function decorateEdge(rawEdge, nodeMap) {
-  const sourceNode = nodeMap.get(rawEdge.source)
-  const handleKey = rawEdge.sourceHandle || 'out'
-  const stroke = resolveHandleColorHex(handleKey, sourceNode)
-
-  const defaultLabel = rawEdge.label !== undefined
-    ? rawEdge.label
-    : (getNodeOutputHandles(sourceNode).find(h => h.key === handleKey)?.label || '')
-
-  return {
-    id: String(rawEdge.id || `e_${rawEdge.source}_${handleKey}_${rawEdge.target}`),
-    source: String(rawEdge.source),
-    target: String(rawEdge.target),
-    sourceHandle: handleKey,
-    targetHandle: rawEdge.targetHandle || 'in',
-    type: 'smoothstep',
-    label: defaultLabel,
-    animated: handleKey === 'timeout' || handleKey === 'waiting',
-    style: {
-      stroke,
-      strokeWidth: 2.2,
-    },
-    markerEnd: {
-      type: MarkerType.ArrowClosed,
-      color: stroke,
-    },
-    labelBgPadding: [6, 4],
-    labelBgBorderRadius: 6,
-  }
-}
-
 export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
+  const store = useAiWorkflowStore()
+  const catalogNodes = computed(() => store.catalog.node_types)
   const workflow = ref(null)
   const nodes = ref([])
   const edges = ref([])
@@ -85,19 +39,9 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
   const activeTraceEdgeId = shallowRef(null)
   const visitedTraceNodeIds = ref([])
 
-  const selectedNode = computed(() => {
-    if (!selectedNodeId.value)
-      return null
+  const selectedNode = computed(() => nodes.value.find(node => node.id === selectedNodeId.value) || null)
 
-    return nodes.value.find(n => n.id === selectedNodeId.value) || null
-  })
-
-  const selectedEdge = computed(() => {
-    if (!selectedEdgeId.value)
-      return null
-
-    return edges.value.find(e => e.id === selectedEdgeId.value) || null
-  })
+  const selectedEdge = computed(() => edges.value.find(edge => edge.id === selectedEdgeId.value) || null)
 
   const errorsByNodeId = computed(() => {
     const map = {}
@@ -115,85 +59,27 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     return map
   })
 
-  const declaredSlots = computed(() => {
-    const found = new Map()
-    for (const node of nodes.value) {
-      if (node?.type !== 'collect_brief' || !Array.isArray(node.data?.slots))
-        continue
+  const declaredSlots = computed(() => getAiWorkflowDeclaredSlots(nodes.value))
+  const declaredStateKeys = computed(() => getAiWorkflowDeclaredStateKeys(nodes.value))
 
-      for (const slot of node.data.slots) {
-        const key = String(slot?.key || '').trim()
-        if (key && !found.has(key))
-          found.set(key, { key, label: slot.label || key, type: slot.type || 'string' })
-      }
-    }
-
-    return Array.from(found.values())
-  })
-
-  const declaredStateKeys = computed(() => {
-    const keys = new Set()
-    for (const node of nodes.value) {
-      if ((node?.type === 'tool_action' || node?.type === 'agent_step') && node.data?.output_key) {
-        const outKey = String(node.data.output_key).trim()
-        if (outKey) {
-          if (node.type === 'tool_action' && node.data?.extract_first_item)
-            keys.add(`${outKey}_first`)
-
-          keys.add(outKey)
-        }
-      }
-    }
-
-    return Array.from(keys)
-  })
-
+  /** Làm mới màu/nhãn dây theo catalog. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function rebuildEdgeStyles() {
     const nodeMap = new Map(nodes.value.map(n => [n.id, n]))
 
-    edges.value = edges.value.map(edge => decorateEdge(edge, nodeMap))
+    edges.value = edges.value.map(edge => decorateAiWorkflowEdge(edge, nodeMap, catalogNodes.value))
   }
 
   /**
-   * CHỨC NĂNG: Nạp dữ liệu quy trình từ API vào state Canvas (reset dirty & selection).
+   * INPUT: workflow API. OUTPUT: nạp Canvas, xóa dirty/selection/trace.
    */
   function hydrateFromWorkflow(wf) {
     workflow.value = wf ? JSON.parse(JSON.stringify(wf)) : null
 
-    const rawGraph = wf?.graph_json && typeof wf.graph_json === 'object'
-      ? wf.graph_json
-      : { nodes: [], edges: [] }
+    const graph = hydrateAiWorkflowGraph(wf, catalogNodes.value)
 
-    const rawNodes = Array.isArray(rawGraph.nodes) ? rawGraph.nodes : []
-    const rawEdges = Array.isArray(rawGraph.edges) ? rawGraph.edges : []
-
-    const hydratedNodes = rawNodes.map((n, idx) => ({
-      id: String(n.id || `node_${idx + 1}`),
-      type: String(n.type || 'trigger'),
-      position: {
-        x: Number(n.position?.x ?? 120 + idx * 300),
-        y: Number(n.position?.y ?? 200),
-      },
-      data: n.data && typeof n.data === 'object'
-        ? JSON.parse(JSON.stringify(n.data))
-        : {},
-    }))
-
-    const nodeMap = new Map(hydratedNodes.map(n => [n.id, n]))
-
-    nodes.value = hydratedNodes
-    edges.value = rawEdges
-      .filter(e => e && nodeMap.has(String(e.source)) && nodeMap.has(String(e.target)))
-      .map(e => decorateEdge(e, nodeMap))
-
-    viewport.value = rawGraph.viewport && typeof rawGraph.viewport === 'object'
-      ? {
-        x: Number(rawGraph.viewport.x ?? 40),
-        y: Number(rawGraph.viewport.y ?? 40),
-        zoom: Number(rawGraph.viewport.zoom ?? 0.92),
-      }
-      : { x: 40, y: 40, zoom: 0.92 }
-
+    nodes.value = graph.nodes
+    edges.value = graph.edges
+    viewport.value = graph.viewport
     selectedNodeId.value = null
     selectedEdgeId.value = null
     inspectorMode.value = null
@@ -205,72 +91,46 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
   }
 
   /**
-   * CHỨC NĂNG: Xuất payload `graph_json` sạch để lưu xuống DB hoặc gửi kiểm định.
+   * INPUT: viewport. OUTPUT: graph_json sạch, không sửa store.
    */
   function serializeGraph(currentViewport = null) {
-    const cleanViewport = currentViewport && typeof currentViewport === 'object'
-      ? {
-        x: Math.round(Number(currentViewport.x ?? viewport.value.x)),
-        y: Math.round(Number(currentViewport.y ?? viewport.value.y)),
-        zoom: Number(Number(currentViewport.zoom ?? viewport.value.zoom).toFixed(2)),
-      }
-      : viewport.value
-
-    const cleanNodes = nodes.value.map(n => ({
-      id: n.id,
-      type: n.type,
-      position: {
-        x: Math.round(Number(n.position?.x ?? 0)),
-        y: Math.round(Number(n.position?.y ?? 0)),
-      },
-      data: JSON.parse(JSON.stringify(n.data || {})),
-    }))
-
-    const cleanEdges = edges.value.map(e => ({
-      id: e.id,
-      source: e.source,
-      sourceHandle: e.sourceHandle || 'out',
-      target: e.target,
-      targetHandle: e.targetHandle || 'in',
-      label: e.label || '',
-    }))
-
-    return {
-      viewport: cleanViewport,
-      nodes: cleanNodes,
-      edges: cleanEdges,
-    }
+    return serializeAiWorkflowGraph(nodes.value, edges.value, viewport.value, currentViewport)
   }
 
+  /** Chọn node và mở editor. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function selectNode(nodeId) {
     selectedEdgeId.value = null
     selectedNodeId.value = nodeId
     inspectorMode.value = nodeId ? 'node' : null
   }
 
+  /** Chọn dây và mở editor. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function selectEdge(edgeId) {
     selectedNodeId.value = null
     selectedEdgeId.value = edgeId
     inspectorMode.value = edgeId ? 'edge' : null
   }
 
+  /** Mở cấu hình chung. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function openSettingsInspector() {
     selectedNodeId.value = null
     selectedEdgeId.value = null
     inspectorMode.value = 'settings'
   }
 
+  /** Đóng inspector và xóa lựa chọn. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function closeInspector() {
     selectedNodeId.value = null
     selectedEdgeId.value = null
     inspectorMode.value = null
   }
 
+  /** Tạo node theo defaults/catalog, chặn Trigger trùng. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function addNode(type, position) {
     if (type === 'trigger' && nodes.value.some(n => n.type === 'trigger'))
       return { ok: false, reason: 'Mỗi quy trình chỉ có duy nhất 1 node Trigger điểm đầu.' }
 
-    const created = createDefaultWorkflowNode(type, position)
+    const created = createDefaultWorkflowNode(type, position, null, catalogNodes.value.find(node => node.value === type))
     if (type === 'trigger' && workflow.value?.trigger_type)
       created.data.trigger_type = workflow.value.trigger_type
 
@@ -281,6 +141,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     return { ok: true, node: created }
   }
 
+  /** Lưu tọa độ node sau kéo. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function updateNodePosition(nodeId, nextPosition) {
     const idx = nodes.value.findIndex(n => n.id === nodeId)
     if (idx === -1)
@@ -296,6 +157,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     isDirty.value = true
   }
 
+  /** Hợp nhất dữ liệu node, giữ dây hợp lệ theo catalog. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function updateNodeData(nodeId, nextDataPatch) {
     const idx = nodes.value.findIndex(n => n.id === nodeId)
     if (idx === -1)
@@ -308,10 +170,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
       ...nextDataPatch,
     }
 
-    const updatedNode = {
-      ...current,
-      data: mergedData,
-    }
+    const updatedNode = { ...current, data: mergedData }
 
     const nextNodes = [...nodes.value]
 
@@ -319,13 +178,14 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     nodes.value = nextNodes
 
     // Loại bỏ các dây nối có sourceHandle không còn tồn tại sau khi đổi cấu hình nhánh/chế độ.
-    const allowedSet = new Set(getNodeOutputHandles(updatedNode).map(h => h.key))
+    const allowedSet = new Set(getNodeOutputHandles(updatedNode, catalogNodes.value).map(h => h.key))
 
     edges.value = edges.value.filter(e => e.source !== nodeId || allowedSet.has(e.sourceHandle || 'out'))
     rebuildEdgeStyles()
     isDirty.value = true
   }
 
+  /** Xóa node, dây liên quan và lỗi. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function removeNode(nodeId) {
     if (!nodeId)
       return
@@ -340,6 +200,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     isDirty.value = true
   }
 
+  /** Nối node, thay dây cũ tại cùng cổng nguồn. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function connectNodes(connection) {
     const source = String(connection?.source || '')
     const target = String(connection?.target || '')
@@ -360,18 +221,19 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
       e => !(e.source === source && (e.sourceHandle || 'out') === sourceHandle),
     )
 
-    const newEdge = decorateEdge({
+    const newEdge = decorateAiWorkflowEdge({
       id: `e_${source}_${sourceHandle}_${target}_${Date.now().toString(36)}`,
       source,
       target,
       sourceHandle,
       targetHandle,
-    }, nodeMap)
+    }, nodeMap, catalogNodes.value)
 
     edges.value = [...filtered, newEdge]
     isDirty.value = true
   }
 
+  /** Đổi nhãn dây nối. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function updateEdgeLabel(edgeId, nextLabel) {
     const idx = edges.value.findIndex(e => e.id === edgeId)
     if (idx === -1)
@@ -379,14 +241,12 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
 
     const nextEdges = [...edges.value]
 
-    nextEdges[idx] = {
-      ...nextEdges[idx],
-      label: String(nextLabel ?? ''),
-    }
+    nextEdges[idx] = { ...nextEdges[idx], label: String(nextLabel ?? '') }
     edges.value = nextEdges
     isDirty.value = true
   }
 
+  /** Xóa dây và đóng editor nếu đang chọn. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function removeEdge(edgeId) {
     if (!edgeId)
       return
@@ -398,6 +258,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     isDirty.value = true
   }
 
+  /** Cập nhật workflow và đồng bộ Trigger. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function updateWorkflowMeta(patch = {}) {
     if (!workflow.value)
       return
@@ -416,6 +277,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     isDirty.value = true
   }
 
+  /** Áp dụng vị trí sau căn chỉnh. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function applyLayoutPositions(positionMap) {
     if (!positionMap || typeof positionMap !== 'object')
       return
@@ -436,10 +298,12 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     isDirty.value = true
   }
 
+  /** Cập nhật lỗi kiểm định. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function setValidationErrors(errors) {
     validationErrors.value = Array.isArray(errors) ? errors : []
   }
 
+  /** Cập nhật workflow và bỏ cờ thay đổi. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function markSaved(updatedWorkflow) {
     if (updatedWorkflow && typeof updatedWorkflow === 'object') {
       workflow.value = {
@@ -450,6 +314,7 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     isDirty.value = false
   }
 
+  /** Đánh dấu node/dây trong trace. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function setTraceHighlight(nodeId = null, edgeId = null, visitedIds = null) {
     activeTraceNodeId.value = nodeId
     activeTraceEdgeId.value = edgeId
@@ -457,63 +322,24 @@ export const useAiWorkflowCanvasStore = defineStore('aiWorkflowCanvas', () => {
     if (Array.isArray(visitedIds))
       visitedTraceNodeIds.value = visitedIds
 
-    edges.value = edges.value.map(edge => {
-      const isActive = edgeId !== null && edge.id === edgeId
-      const handleKey = edge.sourceHandle || 'out'
-
-      return {
-        ...edge,
-        animated: isActive || handleKey === 'timeout' || handleKey === 'waiting',
-        style: {
-          ...(edge.style || {}),
-          strokeWidth: isActive ? 3.8 : 2.2,
-          filter: isActive ? 'drop-shadow(0 0 6px rgba(40, 199, 111, 0.7))' : undefined,
-        },
-      }
-    })
+    edges.value = highlightAiWorkflowEdges(edges.value, edgeId)
   }
 
+  /** Xóa đánh dấu trace. INPUT: tham số action. OUTPUT: cập nhật store, không gọi API. */
   function clearTraceHighlight() {
     setTraceHighlight(null, null, [])
   }
 
   return {
-    workflow,
-    nodes,
-    edges,
-    viewport,
-    selectedNodeId,
-    selectedEdgeId,
-    inspectorMode,
-    isDirty,
-    validationErrors,
-    validating,
-    activeTraceNodeId,
-    activeTraceEdgeId,
-    visitedTraceNodeIds,
-    selectedNode,
-    selectedEdge,
-    errorsByNodeId,
-    declaredSlots,
-    declaredStateKeys,
-    hydrateFromWorkflow,
-    serializeGraph,
-    selectNode,
-    selectEdge,
-    openSettingsInspector,
-    closeInspector,
-    addNode,
-    updateNodePosition,
-    updateNodeData,
-    removeNode,
-    connectNodes,
-    updateEdgeLabel,
-    removeEdge,
-    updateWorkflowMeta,
-    applyLayoutPositions,
-    setValidationErrors,
-    setTraceHighlight,
-    clearTraceHighlight,
+    workflow, nodes, edges, viewport,
+    selectedNodeId, selectedEdgeId, inspectorMode, isDirty,
+    validationErrors, validating, activeTraceNodeId, activeTraceEdgeId,
+    visitedTraceNodeIds, selectedNode, selectedEdge, errorsByNodeId,
+    declaredSlots, declaredStateKeys, hydrateFromWorkflow, serializeGraph,
+    selectNode, selectEdge, openSettingsInspector, closeInspector,
+    addNode, updateNodePosition, updateNodeData, removeNode,
+    connectNodes, updateEdgeLabel, removeEdge, updateWorkflowMeta,
+    applyLayoutPositions, setValidationErrors, setTraceHighlight, clearTraceHighlight,
     markSaved,
   }
 })

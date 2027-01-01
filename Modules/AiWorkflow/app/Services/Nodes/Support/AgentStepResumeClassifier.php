@@ -3,10 +3,10 @@
 namespace Modules\AiWorkflow\Services\Nodes\Support;
 
 use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
+use Modules\AiWorkflow\Services\Intent\TechnicalNoiseFilter;
 use Modules\AiWorkflow\Services\Nodes\AiRouterNodeExecutor;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
-use Throwable;
 
 /**
  * =====================================================================
@@ -19,24 +19,23 @@ use Throwable;
  *   chỉ trong 1 lượt gọi LLM structured (kèm fast-path 0 token khi khách chỉ xác nhận ngắn).
  * - Trả về gói `statePatch` chuẩn để cập nhật `slots`, tăng `brief_version`,
  *   vô hiệu hóa các biến phụ thuộc (`invalidate_state_keys`) và rẽ cổng `slot_changed`.
+ * CÁC HÀM/METHOD TRONG FILE: __construct(), classify(), classifyCombinedWithSlotCheck(),
+ * mayContainSlotChange(), buildEffectiveInstruction(), normalizeStringList(), valuesDiffer().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): phản hồi, cấu hình, state → nhánh và state patch.
  * =====================================================================
  */
 class AgentStepResumeClassifier
 {
-    /** @var list<string> */
-    private const CHANGE_SIGNAL_WORDS = [
-        'đổi', 'doi', 'sửa', 'sua', 'chỉnh', 'chinh', 'thay', 'lại', 'lai',
-        'tăng', 'tang', 'giảm', 'giam', 'thêm', 'them', 'bớt', 'bot', 'khác', 'khac',
-        'lên thành', 'len thanh', 'xuống còn', 'xuong con', 'đổi sang', 'doi sang', 'chuyển sang',
-    ];
-
+    /** INPUT: Router, gateway và bộ lọc kỹ thuật. OUTPUT: Bộ phân loại phản hồi. */
     public function __construct(
         private readonly AiRouterNodeExecutor $routerExecutor,
         private readonly ?CoreAiGatewayContract $aiGateway = null,
+        private readonly TechnicalNoiseFilter $noiseFilter = new TechnicalNoiseFilter(),
     ) {}
 
     /**
      * CHỨC NĂNG: Phân loại tin nhắn khách trả lời cho `AgentStep` đang neo chờ.
+     * INPUT: Tin khách, cấu hình, state và cổng nối. OUTPUT: Nhánh/state patch; SIDE EFFECT: có thể gọi AI.
      *
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $state
@@ -188,6 +187,7 @@ class AgentStepResumeClassifier
     /**
      * CHỨC NĂNG: Gọi 1 lượt LLM structured duy nhất để vừa phát hiện đổi thông số `watched_slots`
      * vừa phân nhánh `response_routes` có khóa `confirmation_context`.
+     * INPUT: Tin, các nhánh, watched_slots và model. OUTPUT: Thay đổi slot/nhánh; EXCEPTION: lỗi gateway được ném lại.
      *
      * @param  list<array{key: string, label: string, description: string, keywords: list<string>}>  $branches
      * @param  list<string>  $watchedSlots
@@ -225,6 +225,7 @@ class AgentStepResumeClassifier
         $systemParts = [
             'Bạn là bộ phân tích phản hồi khách hàng ở bước chờ xác nhận trong quy trình bán hàng.',
             'Nhiệm vụ 1: Kiểm tra khách có đang THAY ĐỔI một trong các thông số theo dõi sau hay không: `' . implode('`, `', $watchedSlots) . '`.',
+            'Nhận cả thông số định lượng (số lượng, kích thước, chất liệu) và thẩm mỹ/cảm xúc/thiết kế (tông màu, phong cách, bố cục, nội dung chữ) nếu nằm trong watched_slots. Không cần có từ đổi/sửa: "500 cái thôi em", "Cho nền trầm ấm hơn" vẫn có thể là yêu cầu chỉnh thông số.',
             'Nếu có thay đổi -> đặt `has_slot_change = true` và điền GIÁ TRỊ MỚI vào `updated_slots` (chỉ điền các khóa thực sự đổi, khóa không đổi để `null`).',
             'Nhiệm vụ 2: Nếu khách KHÔNG đổi thông số -> chọn ĐÚNG 1 nhánh `branch` từ danh sách:',
             implode("\n", $branchLines),
@@ -311,32 +312,16 @@ class AgentStepResumeClassifier
     }
 
     /**
-     * CHỨC NĂNG: Lọc nhanh `0 token` — bỏ qua kiểm tra đổi slot nếu khách chỉ nhắn xác nhận ngắn không có số và không có từ khóa sửa/đổi.
+     * INPUT: Tin khách. OUTPUT: Chỉ bỏ qua kiểm tra slot cho tin trống hoặc xác nhận thuần túy theo whitelist.
      */
     private function mayContainSlotChange(string $message): bool
     {
-        $clean = mb_strtolower(trim($message), 'UTF-8');
-        if ($clean === '') {
-            return false;
-        }
-
-        if (preg_match('/\d/', $clean) === 1) {
-            return true;
-        }
-
-        foreach (self::CHANGE_SIGNAL_WORDS as $word) {
-            if (str_contains($clean, $word)) {
-                return true;
-            }
-        }
-
-        $words = preg_split('/\s+/u', $clean, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-
-        return count($words) > 4;
+        return ! $this->noiseFilter->isPureShortConfirmation($message) && trim($message) !== '';
     }
 
     /**
      * CHỨC NĂNG: Tiêm `confirmation_context` vào chỉ dẫn phân nhánh để khóa chặt ngữ cảnh chữ "Ok / Chốt".
+     * INPUT: Chỉ dẫn và ngữ cảnh xác nhận. OUTPUT: Prompt bổ sung hoặc null.
      */
     private function buildEffectiveInstruction(?string $baseInstruction, string $confirmationContext): ?string
     {
@@ -353,6 +338,7 @@ class AgentStepResumeClassifier
     }
 
     /**
+     * INPUT: Danh sách hoặc chuỗi phân cách. OUTPUT: Các khóa không rỗng, không trùng.
      * @return list<string>
      */
     private function normalizeStringList(mixed $raw): array
@@ -375,6 +361,7 @@ class AgentStepResumeClassifier
         return array_values(array_unique($clean));
     }
 
+    /** INPUT: Giá trị cũ/mới. OUTPUT: Có khác biệt sau chuẩn hóa số và chữ thường. */
     private function valuesDiffer(mixed $old, mixed $new): bool
     {
         if ($old === null) {

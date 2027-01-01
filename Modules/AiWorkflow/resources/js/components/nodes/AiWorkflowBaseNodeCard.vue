@@ -3,6 +3,9 @@
   CHỨC NĂNG FILE: Khung thẻ Node chuẩn Vuexy Light/Dark cho `@vue-flow/core`
   (`AiWorkflowBaseNodeCard.vue`).
   =====================================================================
+  CÁC HÀM/METHOD TRONG FILE: nodeMeta, execMeta, displayTitle, outputHandles,
+  nodeErrors, isTraced, isVisitedTrace, isSelected; handleDotStyle.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): id/type/data/catalog → thẻ và cổng nối theo theme.
   Hiển thị:
   - Header phân màu theo loại Node + huy hiệu `PHP · 0 token` / `AI Agent` / `Neo chờ`.
   - Chốt cắm đầu vào (`target` bên trái, ẩn với `trigger`) và danh sách chốt cắm
@@ -14,6 +17,7 @@
 <script setup>
 import { Handle, Position } from '@vue-flow/core'
 import { computed } from 'vue'
+import { useAiWorkflowStore } from '../../stores/aiWorkflow'
 import { useAiWorkflowCanvasStore } from '../../stores/aiWorkflowCanvas'
 import {
   AI_WORKFLOW_EXECUTION_MODE_META,
@@ -32,8 +36,9 @@ const props = defineProps({
 defineOptions({ name: 'AiWorkflowBaseNodeCard' })
 
 const canvasStore = useAiWorkflowCanvasStore()
+const store = useAiWorkflowStore()
 
-const nodeMeta = computed(() => getWorkflowNodeMeta(props.nodeType))
+const nodeMeta = computed(() => getWorkflowNodeMeta(props.nodeType, store.catalog.node_types))
 
 const execMeta = computed(() => {
   return AI_WORKFLOW_EXECUTION_MODE_META[nodeMeta.value.executionMode]
@@ -46,7 +51,7 @@ const outputHandles = computed(() => getNodeOutputHandles({
   id: props.nodeId,
   type: props.nodeType,
   data: props.data,
-}))
+}, store.catalog.node_types))
 
 const nodeErrors = computed(() => canvasStore.errorsByNodeId[props.nodeId] || [])
 
@@ -56,20 +61,10 @@ const isVisitedTrace = computed(() => !isTraced.value && canvasStore.visitedTrac
 
 const isSelected = computed(() => props.selected || canvasStore.selectedNodeId === props.nodeId)
 
-const HANDLE_BG_HEX = {
-  primary: '#7367F0',
-  success: '#28C76F',
-  warning: '#FF9F43',
-  error: '#EA5455',
-  info: '#00CFE8',
-  secondary: '#82868B',
-}
-
+/** INPUT: tên màu Vuetify. OUTPUT: màu cổng theo theme, không sửa dữ liệu. */
 function handleDotStyle(colorName) {
-  const hex = HANDLE_BG_HEX[colorName] || HANDLE_BG_HEX.primary
-
   return {
-    backgroundColor: hex,
+    backgroundColor: `rgb(var(--v-theme-${colorName || 'primary'}))`,
     borderColor: 'rgb(var(--v-theme-surface))',
   }
 }
@@ -258,7 +253,7 @@ function handleDotStyle(colorName) {
 }
 
 .wf-node-handle--target {
-  background-color: #7367f0 !important;
+  background-color: rgb(var(--v-theme-primary)) !important;
   inset-block-start: 26px !important;
   inset-inline-start: -7px !important;
   transform: translateY(-50%) !important;

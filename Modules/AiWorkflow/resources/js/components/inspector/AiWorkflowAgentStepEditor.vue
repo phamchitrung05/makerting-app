@@ -4,6 +4,11 @@
   mô hình trung lập (`agent_source: 'channel' | 'fixed'`), chế độ chuyên
   gia hậu trường (`collaboration_mode: 'background_return'`) và huy hiệu
   `Readiness` kiểm tra phụ thuộc Skill (`AiWorkflowAgentStepEditor.vue`).
+  CÁC HÀM/METHOD TRONG FILE: updateField, normalizeOutputKey, onChangeAgentSource,
+  onChangeCollaborationMode, onSelectAgent, insertTokenIntoPrompt, addResponseRoute,
+  updateResponseRoute, removeResponseRoute; computed nguồn Agent, chế độ, Skill và nhánh.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): cấu hình/catalog → patch;
+  giữ nguyên output_key khi gõ, chỉ chuẩn hóa lúc rời ô.
   =====================================================================
 -->
 <script setup>
@@ -90,10 +95,17 @@ const collaborationOptions = [
   { title: 'Chuyên gia hậu trường (trả kết quả về cho Agent kênh)', value: 'background_return' },
 ]
 
+/** INPUT: khóa và giá trị. OUTPUT: emit patch, không sửa props. */
 function updateField(key, value) {
   emit('patch', { [key]: value })
 }
 
+/** INPUT: output_key đang gõ. OUTPUT: chuẩn hóa mã và dùng last_agent khi rời ô trống. */
+function normalizeOutputKey() {
+  updateField('output_key', slugifyWorkflowCode(props.data?.output_key) || 'last_agent')
+}
+
+/** INPUT: nguồn Agent. OUTPUT: patch nguồn và Agent dự phòng nếu cần. */
 function onChangeAgentSource(nextSource) {
   const patch = { agent_source: nextSource }
   if (nextSource === 'channel' && !props.data?.fallback_agent_code)
@@ -102,6 +114,7 @@ function onChangeAgentSource(nextSource) {
   emit('patch', patch)
 }
 
+/** INPUT: chế độ. OUTPUT: patch, tắt gửi/chờ khách khi chạy hậu trường. */
 function onChangeCollaborationMode(nextMode) {
   const patch = { collaboration_mode: nextMode }
   if (nextMode === 'background_return') {
@@ -114,6 +127,7 @@ function onChangeCollaborationMode(nextMode) {
   emit('patch', patch)
 }
 
+/** INPUT: mã Agent. OUTPUT: patch Agent và Skill/Tool mặc định khi chưa chọn. */
 function onSelectAgent(agentCode) {
   const found = props.agents.find(a => a.code === agentCode)
   const fieldKey = agentSource.value === 'channel' ? 'fallback_agent_code' : 'agent_code'
@@ -128,6 +142,7 @@ function onSelectAgent(agentCode) {
   emit('patch', patch)
 }
 
+/** INPUT: token biến. OUTPUT: nối vào prompt qua patch. */
 function insertTokenIntoPrompt(token) {
   const current = String(props.data?.prompt_template || '')
   const sep = current && !current.endsWith(' ') ? ' ' : ''
@@ -135,6 +150,7 @@ function insertTokenIntoPrompt(token) {
   updateField('prompt_template', `${current}${sep}${token}`)
 }
 
+/** INPUT: nhánh hiện tại. OUTPUT: patch thêm một nhánh phản hồi. */
 function addResponseRoute() {
   const idx = responseRoutes.value.length + 1
 
@@ -146,6 +162,7 @@ function addResponseRoute() {
   updateField('response_routes', next)
 }
 
+/** INPUT: vị trí, trường và giá trị. OUTPUT: patch nhánh chuẩn hóa mã/từ khóa. */
 function updateResponseRoute(idx, field, val) {
   const next = responseRoutes.value.map((r, i) => {
     if (i !== idx)
@@ -170,6 +187,7 @@ function updateResponseRoute(idx, field, val) {
   updateField('response_routes', next)
 }
 
+/** INPUT: vị trí. OUTPUT: patch danh sách bỏ nhánh đã chọn. */
 function removeResponseRoute(idx) {
   updateField('response_routes', responseRoutes.value.filter((_, i) => i !== idx))
 }
@@ -236,11 +254,12 @@ function removeResponseRoute(idx) {
     </VAlert>
 
     <AppTextField
-      :model-value="props.data?.output_key || 'last_agent'"
+      :model-value="props.data?.output_key ?? 'last_agent'"
       label="Biến lưu kết quả chặng (output_key)"
       placeholder="vd: design_proposal, draft_quote..."
       density="compact"
-      @update:model-value="val => updateField('output_key', slugifyWorkflowCode(val) || 'last_agent')"
+      @update:model-value="val => updateField('output_key', val)"
+      @blur="normalizeOutputKey"
     />
 
     <AppAutocomplete

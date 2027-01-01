@@ -24,8 +24,11 @@ use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\AiWorkflow\Services\Expression\SafeExpressionEvaluator;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphNavigator;
 use Modules\AiWorkflow\Services\Graph\WorkflowGraphValidator;
+use Modules\AiWorkflow\Services\Intent\TechnicalNoiseFilter;
+use Modules\AiWorkflow\Services\Intent\WorkflowIntentClassifierService;
 use Modules\AiWorkflow\Services\Nodes\AgentStepNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\AiRouterNodeExecutor;
+use Modules\AiWorkflow\Services\Nodes\AiToolActionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\CollectBriefNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\ConditionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\FollowupWaitNodeExecutor;
@@ -33,6 +36,7 @@ use Modules\AiWorkflow\Services\Nodes\HandoffEscalateNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\Support\AgentStepResumeClassifier;
 use Modules\AiWorkflow\Services\Nodes\Support\BriefSlotGate;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
+use Modules\AiWorkflow\Services\Nodes\Support\WorkflowToolInvocationRunner;
 use Modules\AiWorkflow\Services\Nodes\ToolActionNodeExecutor;
 use Modules\AiWorkflow\Services\Nodes\TriggerNodeExecutor;
 use Modules\Core\Contracts\ModuleRegistrarContract;
@@ -41,6 +45,7 @@ use Modules\Core\Contracts\WorkflowChannelResponderRegistryContract;
 use Modules\Core\Contracts\WorkflowDispatcherContract;
 use Modules\Core\Contracts\WorkflowNodeRegistryContract;
 use Modules\Core\Contracts\WorkflowTriggerRegistryContract;
+use Modules\Core\Contracts\WorkflowTurnClassifierContract;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 
 /**
@@ -54,6 +59,9 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
  *
  * Không import trực tiếp Model hay Service của Tầng 4 (`OmniInbox`, `Order`, `Blog`...).
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - register(), boot(), configureSchedules().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): container/lịch Laravel → singleton, node và tác vụ định kỳ.
  */
 class AiWorkflowServiceProvider extends ModuleServiceProvider
 {
@@ -93,6 +101,7 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         RegisterTaskCenter::class,
     ];
 
+    /** INPUT: Container ứng dụng. OUTPUT: Singleton dịch vụ và chín executor được đăng ký. */
     public function register(): void
     {
         parent::register();
@@ -104,8 +113,12 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $this->app->singleton(SystemWorkflowRegistryContract::class, SystemWorkflowRegistry::class);
         $this->app->singleton(WorkflowRunStateManager::class);
         $this->app->singleton(WorkflowStateInterpolator::class);
+        $this->app->singleton(WorkflowToolInvocationRunner::class);
         $this->app->singleton(SafeExpressionEvaluator::class);
         $this->app->singleton(BriefSlotGate::class);
+        $this->app->singleton(TechnicalNoiseFilter::class);
+        $this->app->singleton(WorkflowIntentClassifierService::class);
+        $this->app->alias(WorkflowIntentClassifierService::class, WorkflowTurnClassifierContract::class);
         $this->app->singleton(ChannelPersonaPromptResolver::class);
         $this->app->singleton(AgentStepResumeClassifier::class);
         $this->app->singleton(WorkflowGraphValidator::class);
@@ -119,6 +132,7 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
             $registry->register($app->make(CollectBriefNodeExecutor::class));
             $registry->register($app->make(ConditionNodeExecutor::class));
             $registry->register($app->make(ToolActionNodeExecutor::class));
+            $registry->register($app->make(AiToolActionNodeExecutor::class));
             $registry->register($app->make(AgentStepNodeExecutor::class));
             $registry->register($app->make(FollowupWaitNodeExecutor::class));
             $registry->register($app->make(HandoffEscalateNodeExecutor::class));
@@ -135,6 +149,7 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         $this->app->singleton(WorkflowDispatcherContract::class, WorkflowDispatcherService::class);
     }
 
+    /** INPUT: Container ứng dụng. OUTPUT: Module được khởi động; SIDE EFFECT: đăng ký liên module. */
     public function boot(): void
     {
         parent::boot();
@@ -146,6 +161,7 @@ class AiWorkflowServiceProvider extends ModuleServiceProvider
         }
     }
 
+    /** INPUT: Bộ lập lịch Laravel. OUTPUT: Lịch timeout và cron có khóa chống trùng. */
     protected function configureSchedules(Schedule $schedule): void
     {
         $schedule->command('ai-workflow:process-timeouts')

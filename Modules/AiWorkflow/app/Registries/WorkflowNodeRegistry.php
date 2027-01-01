@@ -4,7 +4,9 @@ namespace Modules\AiWorkflow\Registries;
 
 use InvalidArgumentException;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
+use Modules\AiWorkflow\Services\Nodes\AbstractWorkflowNodeExecutor;
 use Modules\Core\Contracts\HasWorkflowNodeDefinitionContract;
+use Modules\Core\Contracts\WorkflowNodeContract;
 use Modules\Core\Contracts\WorkflowNodeExecutorContract;
 use Modules\Core\Contracts\WorkflowNodeRegistryContract;
 
@@ -18,8 +20,13 @@ use Modules\Core\Contracts\WorkflowNodeRegistryContract;
  * Nguyên tắc Plug-and-Play:
  * - Chống ghi đè âm thầm: đăng ký lặp cùng class -> bỏ qua (idempotent);
  *   khác class nhưng trùng `type()` -> ném `InvalidArgumentException`.
- * - Hỗ trợ song song cả 8 Node lõi dựng sẵn lẫn mọi Node mở rộng do các
+ * - Hỗ trợ song song cả 9 Node lõi dựng sẵn lẫn mọi Node mở rộng do các
  *   module khác đăng ký vào lúc `boot()`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - register(), has(), isKnownType(), get(), all(): đăng ký và tra cứu executor.
+ * - isTriggerType(), pausesExecution(), allowedSourceHandles(): đọc hành vi node.
+ * - validateNodeData(): kiểm định cấu hình; toCatalogList(), serializeExecutor(): xuất metadata.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): executor và cấu hình → metadata hoặc lỗi kiểm định.
  * =====================================================================
  */
 class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
@@ -29,6 +36,7 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
      */
     private array $executors = [];
 
+    /** INPUT: Executor/dịch vụ. OUTPUT: Đăng ký vào container/registry; EXCEPTION: chặn ghi đè type khác class. */
     public function register(WorkflowNodeExecutorContract $executor): void
     {
         $type = trim($executor->type());
@@ -51,26 +59,31 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
         $this->executors[$type] = $executor;
     }
 
+    /** INPUT: Mã loại. OUTPUT: Đã đăng ký executor hay chưa. */
     public function has(string $type): bool
     {
         return isset($this->executors[$type]);
     }
 
+    /** INPUT: Mã loại. OUTPUT: Node lõi hoặc plugin đã được biết. */
     public function isKnownType(string $type): bool
     {
         return isset($this->executors[$type]) || WorkflowNodeType::tryFrom($type) !== null;
     }
 
+    /** INPUT: Mã loại. OUTPUT: Executor tương ứng hoặc null. */
     public function get(string $type): ?WorkflowNodeExecutorContract
     {
         return $this->executors[$type] ?? null;
     }
 
+    /** INPUT: Không có. OUTPUT: Map các executor đã đăng ký. */
     public function all(): array
     {
         return $this->executors;
     }
 
+    /** INPUT: Mã loại. OUTPUT: Có thuộc danh mục kích hoạt hay không. */
     public function isTriggerType(string $type): bool
     {
         $executor = $this->get($type);
@@ -81,6 +94,7 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
         return WorkflowNodeType::tryFrom($type) === WorkflowNodeType::Trigger;
     }
 
+    /** INPUT: Loại và cấu hình node. OUTPUT: Có neo chờ theo cấu hình hiện tại hay không. */
     public function pausesExecution(string $type, array $data = []): bool
     {
         $executor = $this->get($type);
@@ -97,6 +111,7 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
         ], true);
     }
 
+    /** INPUT: Loại và cấu hình node. OUTPUT: Các cổng nguồn được phép nối. */
     public function allowedSourceHandles(string $type, array $data = []): array
     {
         $executor = $this->get($type);
@@ -109,6 +124,7 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
         return $builtin !== null ? $builtin->defaultSourceHandles() : ['out'];
     }
 
+    /** INPUT: Loại, cấu hình và mức kiểm định. OUTPUT: Lỗi do executor cung cấp. */
     public function validateNodeData(string $type, array $data, bool $strict): array
     {
         $executor = $this->get($type);
@@ -119,11 +135,12 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
         return [];
     }
 
+    /** INPUT: Registry hiện tại. OUTPUT: Metadata node lõi và plugin theo thứ tự. */
     public function toCatalogList(): array
     {
         $itemsByType = [];
 
-        // 1. Giữ thứ tự chuẩn cho 8 loại Node lõi dựng sẵn.
+        // 1. Giữ thứ tự chuẩn cho 9 loại Node lõi dựng sẵn.
         foreach (WorkflowNodeType::cases() as $builtin) {
             $type = $builtin->value;
             $executor = $this->executors[$type] ?? null;
@@ -144,6 +161,7 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
 
     /**
      * @return array<string, mixed>
+     * INPUT: Executor và cờ lõi. OUTPUT: Metadata gồm group_key, hỗ trợ contract cũ.
      */
     private function serializeExecutor(WorkflowNodeExecutorContract $executor, bool $isBuiltin): array
     {
@@ -157,6 +175,9 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
                 'value'           => $type,
                 'label'           => $executor->label(),
                 'category'        => $executor->category(),
+                'group_key'       => $executor instanceof WorkflowNodeContract
+                    ? $executor->groupKey()
+                    : ($builtin?->groupKey() ?? AbstractWorkflowNodeExecutor::resolveGroupKeyFromCategory($executor->category())),
                 'description'     => $executor->description(),
                 'icon'            => $executor->icon(),
                 'color'           => $executor->color(),
@@ -174,6 +195,7 @@ class WorkflowNodeRegistry implements WorkflowNodeRegistryContract
             'value'           => $type,
             'label'           => $executor->label(),
             'category'        => $builtin?->category() ?? HasWorkflowNodeDefinitionContract::CATEGORY_ACTION,
+            'group_key'       => $builtin?->groupKey() ?? WorkflowNodeContract::GROUP_PHP_LOGIC,
             'description'     => $builtin?->description() ?? '',
             'icon'            => $builtin?->icon() ?? 'tabler-box',
             'color'           => $builtin?->color() ?? 'primary',

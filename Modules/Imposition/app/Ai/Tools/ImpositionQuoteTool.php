@@ -9,6 +9,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\Imposition\Exceptions\ImpositionEngineException;
 use Modules\Imposition\Services\ImpositionQuoteService;
 use Stringable;
@@ -28,11 +30,89 @@ use Throwable;
  * - toSdkTool(): bọc tool thành chuẩn `Laravel\Ai\Contracts\Tool`.
  * - buildSchema(): khai báo JSON Schema tham số đầu vào cho LLM.
  * - execute(): gọi `ImpositionQuoteService::calculateAndQuote()` và xuất JSON.
+ * - workflowExecutionKind(), workflowCategoryLabel(), workflowFieldsSchema(): loại, nhóm và schema Workflow.
+ * - Adapter SDK: __construct(), description(), handle(), schema(): nhận ngữ cảnh, gọi Tool và dựng schema.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tham số và ngữ cảnh Agent → schema hoặc kết quả nghiệp vụ JSON.
  * =====================================================================
  */
-class ImpositionQuoteTool implements StudioToolContract, HasToolMetadataContract
+class ImpositionQuoteTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'imposition.calculate_and_quote';
+
+    /**
+     * CHỨC NĂNG: Khai báo loại thực thi Workflow. INPUT: Không có. OUTPUT: KIND_PHP.
+     */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /**
+     * CHỨC NĂNG: Gom nhóm công cụ trên Workflow. INPUT: Không có. OUTPUT: Nhãn tiếng Việt.
+     */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Bình trang & Tính giá in';
+    }
+
+    /**
+     * CHỨC NĂNG: Dùng chung tham số cho Workflow và SDK. INPUT: Không có. OUTPUT: Danh sách trường.
+     */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            [
+                'key' => 'shape', 'type' => 'select', 'label' => 'Hình dáng con tem', 'required' => true, 'default' => 'circle',
+                'options' => [['value' => 'circle', 'label' => 'Hình tròn (circle)'], ['value' => 'rectangle', 'label' => 'Vuông / Chữ nhật (rectangle)'], ['value' => 'ellipse', 'label' => 'Elip / Oval (ellipse)'], ['value' => 'freeform', 'label' => 'Bế theo viền (freeform)']],
+                'description' => 'Hình dạng tem: "circle" (tròn), "rectangle" (vuông/chữ nhật), "ellipse" (oval/elip) hoặc "freeform" (bế hình).',
+            ],
+            [
+                'key' => 'width_mm', 'type' => 'number', 'label' => 'Chiều rộng / Đường kính (mm)', 'required' => true, 'placeholder' => '{{ slots.width_mm }}',
+                'description' => 'Chiều rộng hoặc đường kính tem tính bằng mm (vd 5cm -> 50, 4.2cm -> 42).',
+            ],
+            [
+                'key' => 'height_mm', 'type' => 'number', 'label' => 'Chiều cao (mm - để trống nếu tròn/vuông)', 'placeholder' => '{{ slots.height_mm }}',
+                'description' => 'Chiều cao tem tính bằng mm (bỏ trống nếu là hình tròn hoặc hình vuông).',
+            ],
+            [
+                'key' => 'material', 'type' => 'select', 'label' => 'Chất liệu decal (DC-A3)', 'default' => 'NHUA',
+                'options' => [['value' => 'NHUA', 'label' => 'Decal Nhựa sữa (NHUA)'], ['value' => 'GIAY', 'label' => 'Decal Giấy (GIAY)'], ['value' => 'TRONG', 'label' => 'Decal Trong (TRONG)'], ['value' => 'KRAFT', 'label' => 'Decal Kraft (KRAFT)'], ['value' => 'XI_BAC', 'label' => 'Decal Xi bạc (XI_BAC)']],
+                'description' => 'Chất liệu decal cần tra bảng giá DC-A3: "NHUA" (decal nhựa chống nước/sữa), "GIAY" (decal giấy), "TRONG" (decal trong), "KRAFT", "XI_BAC"... Mặc định "NHUA".',
+            ],
+            [
+                'key' => 'quantity', 'type' => 'integer', 'label' => 'Số lượng tem (1 mẫu)', 'placeholder' => '{{ slots.qty }}',
+                'description' => 'Số lượng tem khách đặt (dùng cho trường hợp chỉ có 1 mẫu duy nhất).',
+            ],
+            [
+                'key' => 'items_json', 'type' => 'json', 'label' => 'Danh sách nhiều mẫu (JSON)',
+                'description' => 'Chuỗi JSON danh sách nhiều nội dung cùng kích thước nhưng khác số lượng (vd đơn Cơm Nắm): [{"label":"Vị Bò","quantity":100},{"label":"Vị Gà","quantity":200}]. Nếu truyền trường này, mặc định tách riêng số tờ từng mẫu.',
+            ],
+            [
+                'key' => 'multi_item_policy', 'type' => 'select', 'label' => 'Chính sách chia tờ nhiều mẫu', 'default' => 'separate_sheets',
+                'options' => [['value' => 'separate_sheets', 'label' => 'Tách riêng tờ từng mẫu'], ['value' => 'combined_sheets', 'label' => 'Bình gộp chung tờ']],
+                'description' => 'Quy tắc chia tờ khi có nhiều mẫu: "separate_sheets" (mặc định — tách riêng từng tờ cho từng mẫu) hoặc "combined_sheets" (chỉ dùng khi khách yêu cầu bình gộp chung 1 tờ).',
+            ],
+            [
+                'key' => 'sheet_preset_code', 'type' => 'text', 'label' => 'Mã khổ giấy (để trống dùng mặc định xưởng)', 'placeholder' => 'malibu_330x420',
+                'description' => 'Mã khổ giấy nếu khách/nhân viên chỉ định rõ (vd "malibu_330x420", "malibu_330x480", "33x42", "33x48"). Bỏ trống để dùng khổ mặc định của xưởng.',
+            ],
+            [
+                'key' => 'gap_mm', 'type' => 'number', 'label' => 'Khe hở giữa các tem (mm)',
+                'description' => 'Khe hở giữa các tem tính bằng mm (mặc định theo khổ giấy, thường 2mm).',
+            ],
+            [
+                'key' => 'offset_mm', 'type' => 'number', 'label' => 'Offset đường bế (mm)',
+                'description' => 'Viền trắng mở rộng quanh hình in tính bằng mm nếu kích thước nhập theo hình in (mặc định 0).',
+            ],
+            [
+                'key' => 'dimension_mode', 'type' => 'select', 'label' => 'Hệ kích thước nhập', 'default' => 'cut_size',
+                'options' => [['value' => 'cut_size', 'label' => 'Kích thước thành phẩm bế (cut_size)'], ['value' => 'artwork_size', 'label' => 'Kích thước hình in (artwork_size)']],
+                'description' => '"cut_size" (mặc định — kích thước khách báo là kích thước thành phẩm bế) hoặc "artwork_size" (kích thước phần hình bên trong, sẽ cộng thêm 2*offset_mm).',
+            ],
+        ];
+    }
 
     /**
      * CHỨC NĂNG: Khởi tạo tool kèm service tính bình bài (lazy resolve nếu null).
@@ -113,23 +193,28 @@ class ImpositionQuoteTool implements StudioToolContract, HasToolMetadataContract
     {
         $owner = $this;
 
+        /** CHỨC NĂNG FILE: Adapter SDK; INPUT: owner, context. OUTPUT: mô tả, schema, kết quả handle(). */
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo công cụ với dịch vụ hoặc ngữ cảnh tùy chọn. INPUT: dịch vụ/ngữ cảnh. OUTPUT: đối tượng công cụ. */
             public function __construct(
                 protected ImpositionQuoteTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Hướng dẫn Agent sử dụng công cụ. INPUT: không có. OUTPUT: chuỗi mô tả. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chuyển tham số SDK cho công cụ nghiệp vụ. INPUT: $request. OUTPUT: JSON; gọi nghiệp vụ của Tool. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->execute($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Dựng schema dùng chung, giữ ràng buộc SDK. INPUT: $schema. OUTPUT: mảng thuộc tính SDK. */
             public function schema(JsonSchema $schema): array
             {
                 return $this->owner->buildSchema($schema);
@@ -145,32 +230,9 @@ class ImpositionQuoteTool implements StudioToolContract, HasToolMetadataContract
      */
     public function buildSchema(JsonSchema $schema): array
     {
-        return [
-            'shape' => $schema->string()
-                ->description('Hình dạng tem: "circle" (tròn), "rectangle" (vuông/chữ nhật), "ellipse" (oval/elip) hoặc "freeform" (bế hình).')
-                ->required(),
-            'width_mm' => $schema->number()
-                ->description('Chiều rộng hoặc đường kính tem tính bằng mm (vd 5cm -> 50, 4.2cm -> 42).')
-                ->required(),
-            'height_mm' => $schema->number()
-                ->description('Chiều cao tem tính bằng mm (bỏ trống nếu là hình tròn hoặc hình vuông).'),
-            'material' => $schema->string()
-                ->description('Chất liệu decal cần tra bảng giá DC-A3: "NHUA" (decal nhựa chống nước/sữa), "GIAY" (decal giấy), "TRONG" (decal trong), "KRAFT", "XI_BAC"... Mặc định "NHUA".'),
-            'quantity' => $schema->integer()
-                ->description('Số lượng tem khách đặt (dùng cho trường hợp chỉ có 1 mẫu duy nhất).'),
-            'items_json' => $schema->string()
-                ->description('Chuỗi JSON danh sách nhiều nội dung cùng kích thước nhưng khác số lượng (vd đơn Cơm Nắm): [{"label":"Vị Bò","quantity":100},{"label":"Vị Gà","quantity":200}]. Nếu truyền trường này, mặc định tách riêng số tờ từng mẫu.'),
-            'multi_item_policy' => $schema->string()
-                ->description('Quy tắc chia tờ khi có nhiều mẫu: "separate_sheets" (mặc định — tách riêng từng tờ cho từng mẫu) hoặc "combined_sheets" (chỉ dùng khi khách yêu cầu bình gộp chung 1 tờ).'),
-            'sheet_preset_code' => $schema->string()
-                ->description('Mã khổ giấy nếu khách/nhân viên chỉ định rõ (vd "malibu_330x420", "malibu_330x480", "33x42", "33x48"). Bỏ trống để dùng khổ mặc định của xưởng.'),
-            'gap_mm' => $schema->number()
-                ->description('Khe hở giữa các tem tính bằng mm (mặc định theo khổ giấy, thường 2mm).'),
-            'offset_mm' => $schema->number()
-                ->description('Viền trắng mở rộng quanh hình in tính bằng mm nếu kích thước nhập theo hình in (mặc định 0).'),
-            'dimension_mode' => $schema->string()
-                ->description('"cut_size" (mặc định — kích thước khách báo là kích thước thành phẩm bế) hoặc "artwork_size" (kích thước phần hình bên trong, sẽ cộng thêm 2*offset_mm).'),
-        ];
+        $props = $this->buildSdkSchemaFromWorkflowFields($schema);
+
+        return $props;
     }
 
     /**

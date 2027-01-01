@@ -3,6 +3,7 @@
 namespace Modules\AiWorkflow\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -26,9 +27,11 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  * 2. Kiểm tra lại `status` và `timeout_at <= now()` sau khi giữ lock.
  * 3. Tôn trọng `isPausedForHuman()`: nếu nhân viên đang chat tay hoặc hội thoại
  *    đã gắn cờ cần người hỗ trợ -> hủy `timeout_at` để AI không nhắc chồng lên.
+ * CÁC HÀM/METHOD TRONG FILE: __construct(), uniqueId(), handle(), processLocked().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): ID phiên → kết quả timeout; bỏ qua Shadow và chống job trùng.
  * =====================================================================
  */
-class TriggerWorkflowTimeoutJob implements ShouldQueue
+class TriggerWorkflowTimeoutJob implements ShouldQueue, ShouldBeUnique
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -36,12 +39,22 @@ class TriggerWorkflowTimeoutJob implements ShouldQueue
 
     public int $timeout = 120;
 
+    public int $uniqueFor = 120;
+
+    /** INPUT: ID phiên. OUTPUT: Job trên queue Workflow, duy nhất trong 120 giây. */
     public function __construct(
         public readonly int $runId,
     ) {
         $this->onQueue((string) config('aiworkflow.queue', 'ai-agent'));
     }
 
+    /** INPUT: Không có. OUTPUT: Khóa duy nhất theo ID phiên cho queue. */
+    public function uniqueId(): string
+    {
+        return 'ai_wf_timeout:' . $this->runId;
+    }
+
+    /** INPUT: Runner và registry phản hồi. OUTPUT: Kết quả timeout; SIDE EFFECT: khóa cùng dispatcher trong 180 giây. */
     public function handle(
         WorkflowGraphRunner $runner,
         WorkflowChannelResponderRegistry $responderRegistry,
@@ -56,10 +69,10 @@ class TriggerWorkflowTimeoutJob implements ShouldQueue
                 'ai_wf_run:%s:%d:%s',
                 $probe->correlation_type,
                 $probe->correlation_id,
-                $probe->is_sandbox ? 'sbx' : 'live',
+                $probe->is_sandbox ? 'sbx' : ($probe->is_shadow ? 'shd' : 'live'),
             );
 
-            return Cache::lock($lockKey, 30)->block(
+            return Cache::lock($lockKey, 180)->block(
                 10,
                 fn (): ?array => $this->processLocked($runner, $responderRegistry),
             );
@@ -69,6 +82,7 @@ class TriggerWorkflowTimeoutJob implements ShouldQueue
     }
 
     /**
+     * INPUT: Runner/registry dưới khóa. OUTPUT: Kết quả hoặc null; SIDE EFFECT: chỉ live kiểm người thật, Shadow luôn bỏ qua.
      * @return array<string, mixed>|null
      */
     private function processLocked(
@@ -77,6 +91,9 @@ class TriggerWorkflowTimeoutJob implements ShouldQueue
     ): ?array {
         $run = AiWorkflowRun::query()->find($this->runId);
         if ($run === null) {
+            return null;
+        }
+        if ($run->is_shadow) {
             return null;
         }
 
@@ -89,7 +106,7 @@ class TriggerWorkflowTimeoutJob implements ShouldQueue
             return null;
         }
 
-        if (! $run->is_sandbox && $run->correlation_id !== null) {
+        if (! $run->is_sandbox && ! $run->is_shadow && $run->correlation_id !== null) {
             $responder = $responderRegistry->get($run->correlation_type);
             if ($responder !== null && $responder->isPausedForHuman((int) $run->correlation_id)) {
                 $run->update([
@@ -117,6 +134,7 @@ class TriggerWorkflowTimeoutJob implements ShouldQueue
                 'reminder_count'        => (int) $run->reminder_count,
             ],
             isSandbox: (bool) $run->is_sandbox,
+            isShadow: (bool) $run->is_shadow,
         );
 
         return $runner->run($run, $input);

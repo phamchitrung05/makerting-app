@@ -67,7 +67,7 @@ class AiWorkflowApiAndValidatorTest extends TestCase
                 [
                     'id'   => 'n3',
                     'type' => 'tool_action',
-                    'data' => ['label' => 'Tra kho', 'tool_key' => 'studio.query_data'],
+                    'data' => ['label' => 'Tra kho', 'tool_key' => 'studio.query_data', 'arguments' => ['entity' => 'product']],
                 ],
                 [
                     'id'   => 'n4',
@@ -145,10 +145,10 @@ class AiWorkflowApiAndValidatorTest extends TestCase
         $admin = $this->admin();
         $headers = $this->token($admin);
 
-        // Catalog trả đủ 8 node types + triggers + tools.
+        // Catalog trả đủ 9 node types + triggers + tools.
         $this->getJson('/api/v1/admin/ai-workflow/catalog', $headers)
             ->assertOk()
-            ->assertJsonCount(8, 'data.node_types')
+            ->assertJsonCount(9, 'data.node_types')
             ->assertJsonPath('data.expression_roots.0', 'slots');
 
         // Tạo draft với sơ đồ rỗng -> OK.

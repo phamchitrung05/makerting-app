@@ -6,6 +6,7 @@ use InvalidArgumentException;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
 use Modules\AiWorkflow\Services\Expression\SafeExpressionEvaluator;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractPhpLogicNode;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Throwable;
@@ -18,29 +19,32 @@ use Throwable;
  * Đánh giá biểu thức điều kiện qua `SafeExpressionEvaluator` và rẽ sang
  * cổng `true` / `false` (hoặc cổng `case.key` khi cấu hình đa nhánh).
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), type(), defaultData(), configSchema().
+ * - allowedSourceHandles(), validateData(), execute().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
+class ConditionNodeExecutor extends AbstractPhpLogicNode
 {
+    /** INPUT: Các dịch vụ phụ thuộc và tùy chọn. OUTPUT: Đối tượng sẵn sàng thực thi. */
     public function __construct(
         private readonly SafeExpressionEvaluator $evaluator,
         private readonly WorkflowStateInterpolator $interpolator,
     ) {}
 
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string
     {
         return WorkflowNodeType::Condition->value;
     }
 
-    public function executionMode(): string
-    {
-        return 'php';
-    }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình mặc định để tạo node mới. */
     public function defaultData(): array
     {
         return ['expression' => ''];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -48,6 +52,7 @@ class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình node. OUTPUT: Các cổng nguồn được phép nối. */
     public function allowedSourceHandles(array $data = []): array
     {
         $handles = ['true', 'false'];
@@ -63,6 +68,7 @@ class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
         return array_values(array_unique($handles));
     }
 
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Lỗi biểu thức, khóa case trống hoặc trùng. */
     public function validateData(array $data, bool $strict): array
     {
         $errors = [];
@@ -77,7 +83,15 @@ class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
         }
 
         if ($hasCases) {
+            $caseKeys = [];
             foreach ($data['cases'] as $case) {
+                $caseKey = is_array($case) && is_string($case['key'] ?? null) ? trim($case['key']) : '';
+                if ($caseKey === '') {
+                    $errors[] = ['code' => 'missing_case_key', 'message' => 'Mỗi nhánh điều kiện cần mã `key` không rỗng.'];
+                } elseif (isset($caseKeys[$caseKey])) {
+                    $errors[] = ['code' => 'duplicate_case_key', 'message' => "Trùng mã nhánh điều kiện `{$caseKey}`."];
+                }
+                $caseKeys[$caseKey] = true;
                 $caseExpr = is_array($case) ? (string) ($case['expression'] ?? '') : '';
                 if ($strict || trim($caseExpr) !== '') {
                     $caseErr = $this->evaluator->validate($caseExpr);
@@ -91,6 +105,7 @@ class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
         return $errors;
     }
 
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: Nhánh khớp; false khi chỉ có cases và không khớp. */
     public function execute(
         array $node,
         array $state,
@@ -98,10 +113,11 @@ class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
         array $context = [],
     ): WorkflowStepResultDto {
         $data = is_array($node['data'] ?? null) ? $node['data'] : [];
+        $hasCases = is_array($data['cases'] ?? null) && $data['cases'] !== [];
         $vars = $this->interpolator->buildContextVariables($state, $input->messageText, $input->payload);
 
         try {
-            if (is_array($data['cases'] ?? null) && $data['cases'] !== []) {
+            if ($hasCases) {
                 foreach ($data['cases'] as $case) {
                     $caseKey = is_array($case) ? trim((string) ($case['key'] ?? '')) : '';
                     $caseExpr = is_array($case) ? trim((string) ($case['expression'] ?? '')) : '';
@@ -115,6 +131,12 @@ class ConditionNodeExecutor extends AbstractWorkflowNodeExecutor
             }
 
             $expression = trim((string) ($data['expression'] ?? ''));
+            if ($expression === '' && $hasCases) {
+                return WorkflowStepResultDto::succeeded(
+                    nextHandle: 'false',
+                    output: ['result' => false, 'matched_handle' => 'false'],
+                );
+            }
             if ($expression === '') {
                 return WorkflowStepResultDto::failed('Node điều kiện chưa cấu hình biểu thức `expression`.');
             }

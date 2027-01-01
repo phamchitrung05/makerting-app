@@ -356,7 +356,7 @@ class VisualStyleMatchService
             'query_reference_id'     => $validReferenceId,
             'query_constraints_json' => [
                 'overrides'         => $parsedBrief['overrides'] ?? [],
-                'color_intent'      => $parsedBrief['color_intent'],
+                'color_intent'      => $parsedBrief['color_intent'] ?? [],
                 'kept_sections'     => $parsedBrief['kept_sections'] ?? [],
                 'dimensions_mm'     => $parsedBrief['dimensions_mm'] ?? null,
                 'print_profile'     => $request->printProfile,

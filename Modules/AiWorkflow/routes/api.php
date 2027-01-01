@@ -14,6 +14,8 @@ use Modules\AiWorkflow\Http\Controllers\AiWorkflowVersionController;
  *
  * Prefix đầy đủ: `/api/v1/admin/ai-workflow` (RouteServiceProvider gắn `api`).
  * Middleware: `auth:sanctum` và kiểm soát quyền `workflow.*`.
+ * CÁC HÀM/METHOD TRONG FILE: closure đăng ký nhóm route quản trị.
+ * INPUT/OUTPUT CỦA FILE: cấu hình router → route có phân quyền; version rollback chỉ nhận số.
  * =====================================================================
  */
 
@@ -58,6 +60,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/ai-workflow')->name('ai_wo
         ->name('workflows.versions.index');
 
     Route::post('workflows/{workflow}/versions/{version}/rollback', [AiWorkflowVersionController::class, 'rollback'])
+        ->whereNumber('version')
         ->middleware('permission:workflow.publish')
         ->name('workflows.versions.rollback');
 

@@ -9,6 +9,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\VisualStyle\Models\VisualExplorationPack;
 use Modules\VisualStyle\Models\VisualExplorationVariant;
 use Modules\VisualStyle\Services\Exploration\VisualExplorationSelectionService;
@@ -26,49 +28,100 @@ use Stringable;
  * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
  * - toolType() / impactLevel(): phân loại `specific` + `write`.
  * - toSdkTool() / executeSelect(): tìm bộ phương án và gọi `selectVariant()`.
+ * - workflowExecutionKind(), workflowCategoryLabel(), workflowFieldsSchema(): loại, nhóm và schema Workflow.
+ * - fail(), json(): chuẩn hóa phản hồi và mã hóa JSON.
+ * - Adapter SDK: __construct(), description(), handle(), schema(): nhận ngữ cảnh, gọi Tool và dựng schema.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tham số và ngữ cảnh Agent → schema hoặc kết quả nghiệp vụ JSON.
  * =====================================================================
  */
-class SelectVisualTasteVariantTool implements StudioToolContract, HasToolMetadataContract
+class SelectVisualTasteVariantTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'visual_style.select_taste_variant';
 
-    /** CHỨC NĂNG: Trả mã định danh của công cụ. */
+    /**
+     * CHỨC NĂNG: Khai báo loại thực thi Workflow. INPUT: Không có. OUTPUT: KIND_PHP.
+     */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /**
+     * CHỨC NĂNG: Gom nhóm công cụ trên Workflow. INPUT: Không có. OUTPUT: Nhãn tiếng Việt.
+     */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Thiết kế & Visual Style';
+    }
+
+    /**
+     * CHỨC NĂNG: Dùng chung tham số cho Workflow và SDK. INPUT: Không có. OUTPUT: Danh sách trường.
+     */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            [
+                'key' => 'case_id', 'type' => 'text', 'label' => 'Mã ca thiết kế (case_id)', 'required' => true,
+                'description' => 'Mã ca thiết kế của bộ phương án.',
+            ],
+            [
+                'key' => 'slot_code', 'type' => 'text', 'label' => 'Mã mẫu khách chốt (A, B, C...)', 'required' => true, 'placeholder' => '{{ slots.selected_slot }}',
+                'description' => 'Chữ cái của mẫu được chốt (A, B, C...).',
+            ],
+            [
+                'key' => 'pack_id', 'type' => 'integer', 'label' => 'ID bộ phương án (bỏ trống lấy mới nhất)',
+                'description' => 'ID bộ phương án. Bỏ trống sẽ lấy bộ mới nhất của case_id.',
+            ],
+            [
+                'key' => 'hybrid_sections_json', 'type' => 'json', 'label' => 'Mượn thành phần từ mẫu khác (JSON)',
+                'description' => 'Chuỗi JSON phần mượn từ mẫu khác, dạng {"<nhóm>":"<mẫu>"}. Nhóm: typography (chữ), composition (bố cục/khung), environment (nền), decoration (họa tiết), color_mood (màu). Vd "nền mẫu B chữ mẫu A" = slot_code "B" và {"typography":"A"}.',
+            ],
+            [
+                'key' => 'feedback', 'type' => 'textarea', 'label' => 'Góp ý nguyên văn của khách', 'placeholder' => '{{ message }}',
+                'description' => 'Góp ý nguyên văn của khách khi chốt.',
+            ],
+        ];
+    }
+
+    /** CHỨC NĂNG: Trả mã định danh của công cụ. INPUT: không có. OUTPUT: string. */
     public function key(): string
     {
         return self::KEY;
     }
 
-    /** CHỨC NĂNG: Trả mã module sở hữu. */
+    /** CHỨC NĂNG: Trả mã module sở hữu. INPUT: không có. OUTPUT: string. */
     public function module(): string
     {
         return 'visualstyle';
     }
 
-    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. INPUT: không có. OUTPUT: string. */
     public function label(): string
     {
         return 'Chốt phương án khách chọn';
     }
 
-    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
+    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. INPUT: không có. OUTPUT: chuỗi mô tả. */
     public function description(): string
     {
         return 'Chốt phương án khách đã chọn trong bộ vừa phối (vd "chốt mẫu B"), có thể mượn từng phần từ mẫu khác (vd "nền mẫu B, chữ mẫu A"). Khóa công thức vào case_id để các lần sửa sau giữ nguyên bố cục, và ghi nhớ gu của khách. Chỉ gọi khi khách/nhân viên đã nói rõ mẫu được chọn.';
     }
 
-    /** CHỨC NĂNG: Trả quyền người dùng cần có để gọi công cụ. */
+    /** CHỨC NĂNG: Trả quyền người dùng cần có để gọi công cụ. INPUT: không có. OUTPUT: tên quyền. */
     public function requiredPermission(): ?string
     {
         return 'visual.style.create';
     }
 
-    /** CHỨC NĂNG: Trả loại công cụ. */
+    /** CHỨC NĂNG: Trả loại công cụ. INPUT: không có. OUTPUT: TYPE_SPECIFIC. */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
-    /** CHỨC NĂNG: Trả mức độ ảnh hưởng (đọc hoặc ghi) của công cụ. */
+    /** CHỨC NĂNG: Trả mức độ ảnh hưởng (đọc hoặc ghi) của công cụ. INPUT: không có. OUTPUT: mức tác động. */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_WRITE;
@@ -79,44 +132,34 @@ class SelectVisualTasteVariantTool implements StudioToolContract, HasToolMetadat
     {
         $owner = $this;
 
+        /** CHỨC NĂNG FILE: Adapter SDK; INPUT: owner, context. OUTPUT: mô tả, schema, kết quả handle(). */
         return new class($owner, $context) implements Tool
         {
-            /** CHỨC NĂNG: Khởi tạo đối tượng. */
+            /** CHỨC NĂNG: Khởi tạo đối tượng. INPUT: dịch vụ/ngữ cảnh. OUTPUT: đối tượng công cụ. */
             public function __construct(
                 protected SelectVisualTasteVariantTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
-            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
+            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. INPUT: không có. OUTPUT: chuỗi mô tả. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
-            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. */
+            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. INPUT: $request. OUTPUT: JSON; gọi nghiệp vụ của Tool. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executeSelect($request->all(), $this->context);
             }
 
-            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. */
+            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. INPUT: $schema. OUTPUT: mảng thuộc tính SDK. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'case_id' => $schema->string()
-                        ->required()
-                        ->description('Mã ca thiết kế của bộ phương án.'),
-                    'slot_code' => $schema->string()
-                        ->required()
-                        ->description('Chữ cái của mẫu được chốt (A, B, C...).'),
-                    'pack_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID bộ phương án. Bỏ trống sẽ lấy bộ mới nhất của case_id.'),
-                    'hybrid_sections_json' => $schema->string()
-                        ->description('Chuỗi JSON phần mượn từ mẫu khác, dạng {"<nhóm>":"<mẫu>"}. Nhóm: typography (chữ), composition (bố cục/khung), environment (nền), decoration (họa tiết), color_mood (màu). Vd "nền mẫu B chữ mẫu A" = slot_code "B" và {"typography":"A"}.'),
-                    'feedback' => $schema->string()
-                        ->description('Góp ý nguyên văn của khách khi chốt.'),
-                ];
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['pack_id']->min(1);
+
+                return $props;
             }
         };
     }

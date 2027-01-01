@@ -11,6 +11,8 @@ use Modules\AiAgentStudio\Enums\KnowledgeType;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Stringable;
 
 /**
@@ -25,6 +27,8 @@ use Stringable;
  * mà không bao giờ rò rỉ dữ liệu ngoài nhóm domain đã phân quyền.
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - workflowExecutionKind() / workflowCategoryLabel(): phân loại Workflow.
+ * - workflowFieldsSchema(): schema chung cho Canvas và SDK.
  * - key() / module() / label() / description() / requiredPermission(): metadata tool.
  * - toSdkTool(AgentExecutionContextContract $context): bọc Tool chuẩn Laravel AI SDK.
  * - execute(array $args, ?AgentExecutionContextContract $context): tra cứu có khóa domain.
@@ -37,11 +41,16 @@ use Stringable;
  * - INPUT : `$args` (`query`, `types`, `limit`) + `$context` chứa `allowed_knowledge_domains`.
  * - OUTPUT: JSON `{ok, domains, count, items}` các mục tri thức phù hợp đã duyệt.
  * =====================================================================
+ * - __construct() / toolType() / impactLevel(): khởi tạo và metadata Tool.
+ * - Adapter SDK: __construct() / description() / handle() / schema(): nối SDK với Tool.
  */
-class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataContract
+class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'studio.search_knowledge';
 
+    /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $repository. OUTPUT: void. */
     public function __construct(
         protected readonly ?StudioKnowledgeRepositoryContract $repository = null,
     ) {}
@@ -103,6 +112,28 @@ class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataCo
         return HasToolMetadataContract::IMPACT_READ;
     }
 
+    /** CHỨC NĂNG: Khai báo cách chạy Tool trong Workflow. INPUT: không. OUTPUT: php hoặc ai. */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /** CHỨC NĂNG: Gom nhóm Tool trên Workflow Canvas. INPUT: không. OUTPUT: nhãn tiếng Việt. */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Dữ liệu & Tri thức';
+    }
+
+    /** CHỨC NĂNG: Khai báo trường dùng chung cho Workflow và SDK. INPUT: không. OUTPUT: danh sách schema trường. */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            ['key' => 'query', 'type' => 'text', 'label' => 'Câu hỏi / Từ khóa tra cứu', 'required' => true, 'placeholder' => '{{ message }}', 'description' => 'Từ khóa chủ đề hoặc câu hỏi cần tra cứu trong kho tri thức (vd: in tem vỡ, quy cách xuất file, chính sách đổi trả).'],
+            ['key' => 'types', 'type' => 'select', 'label' => 'Loại tri thức', 'default' => 'qa,guideline', 'options' => [['value' => 'qa,guideline', 'label' => 'Hỏi đáp & Hướng dẫn'], ['value' => 'qa', 'label' => 'Chỉ Hỏi-đáp (QA)'], ['value' => 'guideline', 'label' => 'Chỉ Hướng dẫn'], ['value' => 'all', 'label' => 'Tất cả']], 'description' => 'Loại tri thức muốn lọc: "qa", "guideline", "qa,guideline" hoặc "all". Mặc định "qa,guideline".'],
+            ['key' => 'limit', 'type' => 'integer', 'label' => 'Số kết quả tối đa (1-10)', 'default' => 5, 'description' => 'Số mục tri thức tối đa trả về (1..10, mặc định 5).'],
+        ];
+    }
+
     /**
      * CHỨC NĂNG: Bọc Tool tương thích Laravel AI SDK kèm `AgentExecutionContextContract`.
      * INPUT: AgentExecutionContextContract $context. OUTPUT: Tool.
@@ -111,36 +142,34 @@ class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataCo
     {
         $owner = $this;
 
+        /** CHỨC NĂNG: Adapter SDK cho Tool. INPUT: Tool và context. OUTPUT: schema, mô tả và kết quả thực thi. */
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $owner, $context. OUTPUT: void. */
             public function __construct(
                 protected SearchStudioKnowledgeTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Cung cấp mô tả Tool cho Admin và SDK. INPUT: không. OUTPUT: Stringable|string. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chuyển tham số SDK và ngữ cảnh sang Tool nghiệp vụ. INPUT: $request. OUTPUT: Stringable|string. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->execute($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Dựng schema SDK từ trường Workflow và giữ ràng buộc riêng. INPUT: $schema. OUTPUT: array. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'query' => $schema->string()
-                        ->required()
-                        ->description('Từ khóa chủ đề hoặc câu hỏi cần tra cứu trong kho tri thức (vd: in tem vỡ, quy cách xuất file, chính sách đổi trả).'),
-                    'types' => $schema->string()
-                        ->description('Loại tri thức muốn lọc: "qa", "guideline", "qa,guideline" hoặc "all". Mặc định "qa,guideline".'),
-                    'limit' => $schema->integer()
-                        ->min(1)
-                        ->max(10)
-                        ->description('Số mục tri thức tối đa trả về (1..10, mặc định 5).'),
-                ];
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['limit']->min(1)->max(10);
+
+                return $props;
             }
         };
     }
@@ -192,6 +221,7 @@ class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataCo
     }
 
     /**
+     * CHỨC NĂNG: Lấy phạm vi tri thức được cấp cho Agent. INPUT: $context. OUTPUT: array.
      * CHỨC NĂNG: Lấy danh sách domain được cấp phép từ ngữ cảnh (mặc định `chung_toan_shop`).
      *
      * @return list<string>
@@ -217,6 +247,7 @@ class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataCo
     }
 
     /**
+     * CHỨC NĂNG: Chuẩn hóa các loại tri thức cần tra cứu. INPUT: $rawTypes. OUTPUT: array.
      * CHỨC NĂNG: Chuẩn hóa tham số `types` đầu vào (mặc định `['qa', 'guideline']`).
      *
      * @return list<string>
@@ -253,6 +284,7 @@ class SearchStudioKnowledgeTool implements StudioToolContract, HasToolMetadataCo
     }
 
     /**
+     * CHỨC NĂNG: Mã hóa kết quả thành JSON UTF-8. INPUT: $payload. OUTPUT: string.
      * CHỨC NĂNG: Mã hóa payload JSON UTF-8 an toàn.
      *
      * @param  array<string, mixed>  $payload

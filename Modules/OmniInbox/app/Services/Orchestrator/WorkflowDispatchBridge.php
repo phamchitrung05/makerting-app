@@ -4,7 +4,9 @@ namespace Modules\OmniInbox\Services\Orchestrator;
 
 use Closure;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Modules\Core\Contracts\WorkflowDispatcherContract;
+use Modules\Core\Contracts\WorkflowTurnClassifierContract;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\OmniInbox\Ai\Memory\AgentMemoryAssembler;
 use Modules\OmniInbox\Contracts\TypingIndicatorDriverContract;
@@ -28,68 +30,33 @@ use Throwable;
  * và `Modules/AiWorkflow` (`WorkflowDispatchBridge`).
  * =====================================================================
  *
- * Đóng gói toàn bộ nghiệp vụ tích hợp Workflow của OmniInbox:
- * 1. Xác định kênh có đủ điều kiện chạy Workflow hay không, bao gồm phân
- *    tách Tình huống A (Chủ shop bổ sung thông số -> vào Workflow) và
- *    Tình huống B (Chủ shop `@tag` ra lệnh lên đơn/xuất báo giá trực tiếp ->
- *    hủy phiên Workflow đang mở để bàn giao thẳng cho Agent kênh full tool).
- * 2. Dùng chung 1 bộ dựng payload gốc (`buildBasePayload()`) cho cả
- *    chế độ `live` lẫn `shadow` (chạy ngầm đối chiếu trên queue nền).
- * 3. Bóc tách cụm tin nhắn lượt kích hoạt (`collectWorkflowTurnMessages()`,
- *    `extractLatestCustomerMessageText()`, `hasCustomerInboundAttachments()`).
+ * CÁC HÀM/METHOD TRONG FILE: __construct(), resolveTargetWorkflowId(),
+ * dispatchShadow(), dispatchLive(), buildBasePayload(), classifyOwnerSummonTurn(),
+ * isDirectOwnerOrderCommand(), extractLatestCustomerMessageText(),
+ * hasCustomerInboundAttachments(), isStickerOnlyCustomerTurn(),
+ * collectWorkflowTurnMessages(), isStaffMessage(), isNonStickerAttachment().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): kênh/hội thoại/cụm tin → quyết định và kết quả Workflow.
+ * SIDE EFFECT: Điều phối qua Core contract; hủy run/đặt thời gian nghỉ khi nhường người thật.
  * =====================================================================
  */
 class WorkflowDispatchBridge
 {
-    private const DIRECT_OWNER_ORDER_KEYWORDS = [
-        'lên đơn',
-        'len don',
-        'tạo đơn',
-        'tao don',
-        'chốt đơn',
-        'chot don',
-        'đơn nháp',
-        'don nhap',
-        'cập nhật đơn',
-        'cap nhat don',
-        'sửa đơn',
-        'sua don',
-        'ảnh đơn đặt hàng',
-        'anh don dat hang',
-        'đơn đặt hàng',
-        'don dat hang',
-        'phiếu đơn hàng',
-        'phieu don hang',
-        'gửi đơn hàng',
-        'gui don hang',
-        'gởi đơn hàng',
-        'goi don hang',
-        'gửi đơn',
-        'gui don',
-        'gởi đơn',
-        'goi don',
-        'xuất đơn',
-        'xuat don',
-        'phiếu báo giá',
-        'phieu bao gia',
-        'gửi phiếu',
-        'gui phieu',
-        'gởi phiếu',
-        'goi phieu',
-        'in đơn',
-        'in don',
-    ];
+    /** Lưu đúng một lượt để resolve và dispatch không gọi AI lặp; khóa gồm ID và nội dung tin. */
+    private ?array $lastOwnerTurn = null;
 
+    /** INPUT: Cấu hình, bộ nhớ, typing và classifier tùy chọn. OUTPUT: Cầu nối tương thích constructor cũ. */
     public function __construct(
         protected readonly OmniInboxConfigService $config,
         protected readonly AgentMemoryAssembler $memoryAssembler,
         protected readonly TypingIndicatorCoordinator $typingCoordinator,
+        private readonly ?WorkflowTurnClassifierContract $turnClassifier = null,
     ) {}
 
     /**
      * CHỨC NĂNG: Phân giải `workflow_id` áp dụng cho lượt chat hiện tại.
      * Nếu Chủ shop `@tag` ra lệnh lên đơn/xuất báo giá trực tiếp (Tình huống B),
      * tự hủy phiên Workflow đang chờ và trả `null` để đi thẳng xuống Agent kênh full tool.
+     * INPUT: Kênh, hội thoại, cụm tin và các cờ. OUTPUT: ID Workflow hoặc null; SIDE EFFECT: có thể hủy run.
      *
      * @param  array<string, mixed>  $windowBundle
      */
@@ -117,7 +84,8 @@ class WorkflowDispatchBridge
             return null;
         }
 
-        if ($hasPendingOwnerSummon && $this->isDirectOwnerOrderCommand($windowBundle)) {
+        $classified = $hasPendingOwnerSummon ? $this->classifyOwnerSummonTurn($windowBundle, $assignedWorkflowId, $conversation) : null;
+        if (($classified['decision'] ?? null) === WorkflowTurnClassifierContract::DECISION_DIRECT_AGENT_TAKEOVER) {
             if ($this->config->workflowMode($channel) !== 'shadow') {
                 app(WorkflowDispatcherContract::class)->cancelActiveRuns(
                     InboxWorkflowChannelResponder::CHANNEL_TYPE,
@@ -135,6 +103,7 @@ class WorkflowDispatchBridge
     /**
      * CHỨC NĂNG: Đẩy phiên chạy ngầm đối chiếu Shadow Mode (`isShadow = true`) sang queue nền
      * mà không làm trễ câu trả lời thực tế của Agent kênh tự do.
+     * INPUT: Workflow, kênh, hội thoại và ngữ cảnh. OUTPUT: Không có; SIDE EFFECT: dispatch job Shadow.
      *
      * @param  array<string, mixed>  $windowBundle
      */
@@ -187,6 +156,7 @@ class WorkflowDispatchBridge
 
     /**
      * CHỨC NĂNG: Ủy quyền lượt hội thoại thực tế (`live`) sang `Modules/AiWorkflow`.
+     * INPUT: Workflow, hội thoại, driver và ngữ cảnh. OUTPUT: Kết quả kèm cấu hình ảnh; SIDE EFFECT: dispatch/hủy run, pause và event UI.
      *
      * @param  array<string, mixed>  $windowBundle
      * @param  ?Closure(InboxConversation): void  $afterCompleteCallback
@@ -210,6 +180,17 @@ class WorkflowDispatchBridge
         bool $hasPendingOwnerSummon = false,
         ?Closure $afterCompleteCallback = null,
     ): array {
+        if ($hasPendingOwnerSummon
+            && $this->classifyOwnerSummonTurn($windowBundle, $workflowId, $conversation)['decision'] === WorkflowTurnClassifierContract::DECISION_PAUSE_FOR_HUMAN) {
+            DB::transaction(function () use ($conversation, $channel): void {
+                app(WorkflowDispatcherContract::class)->cancelActiveRuns(
+                    InboxWorkflowChannelResponder::CHANNEL_TYPE, (int) $conversation->id, 'Chủ shop yêu cầu tạm dừng để người thật xử lý.',
+                );
+                $conversation->update(['ai_paused_until' => now()->addMinutes($this->config->humanPauseMinutes($channel))]);
+            });
+            ConversationUpdated::dispatch($conversation->fresh() ?? $conversation, null, 'workflow_updated');
+            return ['status' => 'skipped', 'reason' => 'owner_requested_human_pause', 'workflow_id' => $workflowId];
+        }
         $forceDraft = $forceDraftOnly
             || $conversation->ai_mode !== ConversationAiMode::AiAuto->value
             || ! $replyWindowOpen;
@@ -247,6 +228,7 @@ class WorkflowDispatchBridge
             forceDraftOnly: $forceDraft,
         );
 
+        $imageModelTarget = $this->config->resolveImageAiModelTarget();
         $livePayload = array_merge($base['payload'], array_filter([
             'initiated_manual_draft'  => $forceDraftOnly,
             'expected_debounce_token' => $expectedDebounceToken,
@@ -260,6 +242,9 @@ class WorkflowDispatchBridge
                 'writing_profile_id'     => $writingProfile?->id,
                 'visual_style_id'        => $visualStyle?->id,
                 'ai_auto_generate_image' => $autoImageAllowed,
+                'preferred_image_folder' => 'omni-inbox',
+                'preferred_image_provider' => $imageModelTarget['provider_key'],
+                'preferred_image_model' => $imageModelTarget['model_id'],
             ], static fn (mixed $v): bool => $v !== null),
         ], static fn (mixed $v): bool => $v !== null));
 
@@ -353,6 +338,7 @@ class WorkflowDispatchBridge
     /**
      * CHỨC NĂNG: Dựng phần payload cơ sở dùng chung giữa `dispatchShadow()` và `dispatchLive()`,
      * loại bỏ hoàn toàn việc sao chép khối metadata kênh/khách hàng ở 2 nơi.
+     * INPUT: Kênh, hội thoại, cụm tin, persona/cờ. OUTPUT: Payload có ID hội thoại thật; SIDE EFFECT: đọc ngữ cảnh.
      *
      * @param  array<string, mixed>  $windowBundle
      * @return array{message_text: ?string, channel_agent_code: string, persona_name: ?string, payload: array<string, mixed>}
@@ -381,6 +367,7 @@ class WorkflowDispatchBridge
             'has_customer_attachments'     => $hasCustomerAttachments,
             'has_confirmed_order'          => app(ConfirmedOrderSignalResolver::class)->hasConfirmedOrder($conversation) ? true : null,
             'inbox_channel_id'             => (int) $channel->id,
+            'inbox_conversation_id'        => (int) $conversation->id,
             'channel_name'                 => (string) $channel->name,
             'channel_group_id'             => $channel->channel_group_id ? (int) $channel->channel_group_id : null,
             'platform'                     => (string) $channel->platform,
@@ -407,23 +394,21 @@ class WorkflowDispatchBridge
         ];
     }
 
-    /**
-     * CHỨC NĂNG: Nhận diện tin nhắn `@tag` gần nhất của Chủ shop / Nhân viên có phải là lệnh
-     * tiếp quản lên đơn / tạo đơn nháp / xuất báo giá trực tiếp hay không (Tình huống B).
-     *
-     * @param  array<string, mixed>  $windowBundle
-     */
+    /** INPUT: Cụm tin. OUTPUT: Có tiếp quản trực tiếp; SIDE EFFECT: ủy quyền classifier qua Core. */
     public function isDirectOwnerOrderCommand(array $windowBundle): bool
+    {
+        return $this->classifyOwnerSummonTurn($windowBundle)['decision'] === WorkflowTurnClassifierContract::DECISION_DIRECT_AGENT_TAKEOVER;
+    }
+
+    /** INPUT: Cụm tin và ID/ngữ cảnh Workflow tùy chọn. OUTPUT: decision/reason; SIDE EFFECT: gọi classifier một lần/lượt. */
+    public function classifyOwnerSummonTurn(array $windowBundle, ?int $workflowId = null, ?InboxConversation $conversation = null): array
     {
         $messages = $this->collectWorkflowTurnMessages($windowBundle, isOwnerSummon: true);
         $staffTexts = [];
+        $messageIds = [];
 
         foreach ($messages as $msg) {
-            $payload = is_array($msg->platform_payload_json ?? null) ? $msg->platform_payload_json : [];
-            $isStaff = (
-                (string) ($msg->direction ?? '') === 'outbound'
-                && (string) ($msg->sender_type ?? '') === MessageSenderType::Staff->value
-            ) || (($payload['sender_role'] ?? null) === 'owner');
+            $isStaff = $this->isStaffMessage($msg);
             if (! $isStaff) {
                 continue;
             }
@@ -431,30 +416,37 @@ class WorkflowDispatchBridge
             $text = trim((string) ($msg->content ?? ''));
             if ($text !== '') {
                 $staffTexts[] = $text;
+                $messageIds[] = $msg->id ?? spl_object_id($msg);
             }
         }
 
         if ($staffTexts === []) {
-            return false;
+            return ['decision' => WorkflowTurnClassifierContract::DECISION_CONTINUE_WORKFLOW, 'reason' => 'no_staff_directive'];
         }
-
-        $haystack = mb_strtolower(
-            (string) preg_replace('/\s+/u', ' ', implode(' ', $staffTexts)),
-            'UTF-8',
-        );
-
-        foreach (self::DIRECT_OWNER_ORDER_KEYWORDS as $keyword) {
-            if (str_contains($haystack, $keyword)) {
-                return true;
-            }
+        $key = [$workflowId, $conversation?->id, $messageIds, $staffTexts];
+        if (($this->lastOwnerTurn['key'] ?? null) === $key) {
+            return $this->lastOwnerTurn['result'];
         }
+        $classifier = $this->turnClassifier ?? (app()->bound(WorkflowTurnClassifierContract::class) ? app(WorkflowTurnClassifierContract::class) : null);
+        $summary = $conversation && app()->bound(WorkflowDispatcherContract::class)
+            ? app(WorkflowDispatcherContract::class)->findActiveRunSummary(InboxWorkflowChannelResponder::CHANNEL_TYPE, (int) $conversation->id) : null;
+        $context = ['workflow_id' => $workflowId, 'workflow_name' => $summary['workflow_name'] ?? null,
+            'current_node_id' => $summary['current_node_id'] ?? null, 'has_active_run' => $summary !== null];
+        if ($summary === null && $workflowId !== null && app()->bound(WorkflowDispatcherContract::class)) {
+            $selected = collect(app(WorkflowDispatcherContract::class)->listSelectableWorkflows())->firstWhere('id', $workflowId);
+            $context['workflow_name'] = $selected['name'] ?? null;
+        }
+        $result = $classifier?->classifyOwnerSummonDirective(implode("\n", $staffTexts), $context)
+            ?? ['decision' => WorkflowTurnClassifierContract::DECISION_CONTINUE_WORKFLOW, 'reason' => 'classifier_unavailable'];
+        $this->lastOwnerTurn = ['key' => $key, 'result' => $result];
 
-        return false;
+        return $result;
     }
 
     /**
      * CHỨC NĂNG: Trích nội dung cụm tin nhắn mới nhất để truyền vào Workflow
      * (gắn nhãn rõ vai trò khi Chủ shop `@tag` bổ sung thông số).
+     * INPUT: Cụm tin và cờ gọi bot. OUTPUT: Văn bản có nhãn vai trò/ảnh, nhận cả sender_role=owner.
      *
      * @param  array<string, mixed>  $windowBundle
      */
@@ -464,8 +456,7 @@ class WorkflowDispatchBridge
 
         $parts = [];
         foreach ($messages as $msg) {
-            $isStaff = (string) ($msg->direction ?? '') === 'outbound'
-                && (string) ($msg->sender_type ?? '') === MessageSenderType::Staff->value;
+            $isStaff = $this->isStaffMessage($msg);
             $text = trim((string) ($msg->content ?? ''));
             if ($text !== '') {
                 $parts[] = $isOwnerSummon
@@ -488,6 +479,7 @@ class WorkflowDispatchBridge
     /**
      * CHỨC NĂNG: Kiểm tra cụm tin nhắn lượt hiện tại có kèm ảnh/tệp mẫu thật hay không
      * (loại trừ `sticker` để tránh khách chỉ thả icon bị hiểu nhầm là gửi ảnh thiết kế).
+     * INPUT: Cụm tin và cờ gọi bot. OUTPUT: Có ảnh/tệp thật.
      *
      * @param  array<string, mixed>  $windowBundle
      */
@@ -509,6 +501,7 @@ class WorkflowDispatchBridge
     /**
      * CHỨC NĂNG: Kiểm tra cụm tin mới nhất của khách có phải thuần Sticker
      * (không văn bản, không ảnh/tệp thật) để bỏ qua êm không kích hoạt/resume Workflow.
+     * INPUT: Cụm tin và cờ gọi bot. OUTPUT: Có phải lượt sticker độc lập.
      *
      * @param  array<string, mixed>  $windowBundle
      */
@@ -547,6 +540,7 @@ class WorkflowDispatchBridge
 
     /**
      * CHỨC NĂNG: Gom danh sách tin nhắn đại diện cho lượt kích hoạt Workflow hiện tại.
+     * INPUT: Cụm tin/cờ gọi bot. OUTPUT: Collection tin hiện tại, thống nhất nhận diện Chủ shop từ payload.
      *
      * - Lượt khách bình thường (`$isOwnerSummon = false`): duyệt ngược từ tin mới nhất lên trên
      *   `$windowBundle['all']` và dừng ngay khi gặp tin `ai_auto`, `staff` hoặc `system` để
@@ -564,7 +558,7 @@ class WorkflowDispatchBridge
 
             foreach ($all->reverse() as $msg) {
                 $senderType = (string) ($msg->sender_type ?? '');
-                if (in_array($senderType, [MessageSenderType::AiAuto->value, MessageSenderType::System->value], true)) {
+                if (! $this->isStaffMessage($msg) && in_array($senderType, [MessageSenderType::AiAuto->value, MessageSenderType::System->value], true)) {
                     break;
                 }
                 $turn->push($msg);
@@ -575,8 +569,7 @@ class WorkflowDispatchBridge
             }
 
             $lastStaff = $all->reverse()->first(
-                static fn ($m): bool => (string) ($m->direction ?? '') === 'outbound'
-                    && (string) ($m->sender_type ?? '') === MessageSenderType::Staff->value,
+                fn ($m): bool => $this->isStaffMessage($m),
             );
             if ($lastStaff !== null) {
                 return collect([$lastStaff]);
@@ -591,6 +584,7 @@ class WorkflowDispatchBridge
 
                 if (
                     $direction !== 'inbound'
+                    || $this->isStaffMessage($msg)
                     || in_array($senderType, [
                         MessageSenderType::AiAuto->value,
                         MessageSenderType::Staff->value,
@@ -607,18 +601,29 @@ class WorkflowDispatchBridge
                 return $turn->reverse()->values();
             }
 
-            $lastInbound = $all->reverse()->first(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound');
+            $lastInbound = $all->reverse()->first(fn ($m): bool => (string) ($m->direction ?? '') === 'inbound' && ! $this->isStaffMessage($m));
 
             return $lastInbound !== null ? collect([$lastInbound]) : collect();
         }
 
         $unseen = $windowBundle['unseen'] ?? collect();
 
-        return $unseen->filter(static fn ($m): bool => (string) ($m->direction ?? '') === 'inbound')->values();
+        return $unseen->filter(fn ($m): bool => (string) ($m->direction ?? '') === 'inbound' && ! $this->isStaffMessage($m))->values();
+    }
+
+    /** INPUT: Tin nhắn. OUTPUT: Có phải nhân viên gửi ra hoặc Chủ shop được đánh dấu trong payload. */
+    private function isStaffMessage(mixed $message): bool
+    {
+        $payload = is_array($message->platform_payload_json ?? null) ? $message->platform_payload_json : [];
+
+        return ($payload['sender_role'] ?? null) === 'owner'
+            || ((string) ($message->direction ?? '') === 'outbound'
+                && (string) ($message->sender_type ?? '') === MessageSenderType::Staff->value);
     }
 
     /**
      * CHỨC NĂNG: Phân biệt tệp đính kèm thật (ảnh/PDF/file) với Sticker/biểu cảm Zalo/Messenger.
+     * INPUT: Attachment và tin chứa nó. OUTPUT: Có phải tệp thật.
      */
     protected function isNonStickerAttachment(mixed $attachment, mixed $message): bool
     {

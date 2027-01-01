@@ -13,10 +13,16 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  * CHỨC NĂNG FILE: Bộ nạp snapshot đồ thị và điều hướng node/handle
  * (`WorkflowGraphNavigator`), tách khỏi `WorkflowGraphRunner` để giữ mỗi
  * Service `< 450` dòng theo `BACKEND_FOLDER_NAMING_STANDARD.md`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), resolveGraph(), resolveSettings(): lấy snapshot của phiên chạy.
+ * - indexGraph(), resolveEntryNodeId(): lập chỉ mục và chọn node bắt đầu/tiếp tục.
+ * - extractWiredHandles(), resolveNextTarget(): đọc cổng nối và tìm node đích.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): phiên chạy/snapshot → đồ thị, cấu hình và node đích.
  * =====================================================================
  */
 class WorkflowGraphNavigator
 {
+    /** INPUT: Registry node và dịch vụ phiên bản. OUTPUT: Bộ điều hướng sẵn sàng sử dụng. */
     public function __construct(
         private readonly WorkflowNodeRegistryContract $nodeRegistry,
         private readonly AiWorkflowVersionService $versionService,
@@ -24,6 +30,7 @@ class WorkflowGraphNavigator
 
     /**
      * Đọc `graph_json` từ snapshot `ai_workflow_versions` mà phiên chạy đang ghim (fallback bản hiện tại).
+     * INPUT: Phiên chạy và workflow. OUTPUT: Graph snapshot hoặc graph hiện tại.
      *
      * @return array<string, mixed>
      */
@@ -41,6 +48,7 @@ class WorkflowGraphNavigator
 
     /**
      * Đọc `settings_json` từ snapshot `ai_workflow_versions` mà phiên chạy đang ghim.
+     * INPUT: Phiên chạy và workflow. OUTPUT: Cấu hình snapshot hoặc cấu hình hiện tại.
      *
      * @return array<string, mixed>
      */
@@ -57,7 +65,8 @@ class WorkflowGraphNavigator
     }
 
     /**
-     * Lập chỉ mục danh sách `nodes` và danh sách kề `outgoing` từ `graph_json`.
+     * Lập chỉ mục nodes/outgoing và chuẩn hóa node.type trước khi Runner gọi registry.
+     * INPUT: Graph. OUTPUT: Node map và danh sách cạnh đi ra.
      *
      * @param  array<string, mixed>  $graph
      * @return array{0: array<string, array<string, mixed>>, 1: array<string, list<array{target: string, handle: ?string}>>}
@@ -67,6 +76,7 @@ class WorkflowGraphNavigator
         $nodeMap = [];
         foreach (is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [] as $node) {
             if (is_array($node) && isset($node['id']) && trim((string) $node['id']) !== '') {
+                $node['type'] = trim((string) ($node['type'] ?? ''));
                 $nodeMap[trim((string) $node['id'])] = $node;
             }
         }
@@ -91,6 +101,8 @@ class WorkflowGraphNavigator
 
     /**
      * Xác định node bắt đầu lượt tick (resume tại `current_node_id`, ép sang `force_edge_handle` hoặc vào `trigger`).
+     * Node đang chạy bị xóa thì trả null, tuyệt đối không chạy lại từ Trigger.
+     * INPUT: Phiên chạy, chỉ mục graph, sự kiện và cờ resume. OUTPUT: ID đích hoặc null; cập nhật cờ resume.
      *
      * @param  array<string, array<string, mixed>>  $nodeMap
      * @param  array<string, list<array{target: string, handle: ?string}>>  $outgoing
@@ -102,7 +114,10 @@ class WorkflowGraphNavigator
         WorkflowDispatchInputDto $input,
         bool &$isResumingFirstStep,
     ): ?string {
-        if ($run->current_node_id !== null && isset($nodeMap[$run->current_node_id])) {
+        if ($run->current_node_id !== null && trim($run->current_node_id) !== '') {
+            if (! isset($nodeMap[$run->current_node_id])) {
+                return null;
+            }
             $forcedHandle = isset($input->payload['force_edge_handle']) ? trim((string) $input->payload['force_edge_handle']) : '';
             if ($forcedHandle !== '') {
                 [$target] = $this->resolveNextTarget($outgoing[$run->current_node_id] ?? [], $forcedHandle);
@@ -116,7 +131,7 @@ class WorkflowGraphNavigator
         }
 
         foreach ($nodeMap as $id => $node) {
-            $nodeType = (string) ($node['type'] ?? '');
+            $nodeType = trim((string) ($node['type'] ?? ''));
             if ($nodeType !== '' && $this->nodeRegistry->isTriggerType($nodeType)) {
                 return $id;
             }
@@ -126,6 +141,7 @@ class WorkflowGraphNavigator
     }
 
     /**
+     * INPUT: Các cạnh đi ra. OUTPUT: Danh sách cổng đã nối, không trùng.
      * @param  list<array{target: string, handle: ?string}>  $edges
      * @return list<string>
      */
@@ -142,6 +158,7 @@ class WorkflowGraphNavigator
     }
 
     /**
+     * INPUT: Các cạnh và cổng mong muốn. OUTPUT: Cặp node đích/cổng hoặc null.
      * @param  list<array{target: string, handle: ?string}>  $edges
      * @return array{0: ?string, 1: ?string}
      */

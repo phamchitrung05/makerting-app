@@ -5,6 +5,7 @@ namespace Modules\AiWorkflow\Services\Nodes;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractFlowPauseNode;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
@@ -27,13 +28,18 @@ use Throwable;
  * - Neo trả khách về đúng `origin_node_id` để khách nhắn lại lúc nào vẫn
  *   bắt tiếp mạch cũ mượt mà.
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), type(), defaultData(), configSchema().
+ * - validateData(), execute(), resolveMissingSlotLabels(), composeReminderMessage().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
+class FollowupWaitNodeExecutor extends AbstractFlowPauseNode
 {
     private readonly ChannelPersonaPromptResolver $personaResolver;
 
     private readonly WorkflowRunStateManager $stateManager;
 
+    /** INPUT: Các dịch vụ phụ thuộc và tùy chọn. OUTPUT: Đối tượng sẵn sàng thực thi. */
     public function __construct(
         private readonly WorkflowStateInterpolator $interpolator,
         private readonly CoreAiGatewayContract $aiGateway,
@@ -44,21 +50,13 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
         $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
     }
 
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string
     {
         return WorkflowNodeType::FollowupWait->value;
     }
 
-    public function executionMode(): string
-    {
-        return 'pause';
-    }
-
-    public function pausesExecution(array $data = []): bool
-    {
-        return true;
-    }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình mặc định để tạo node mới. */
     public function defaultData(): array
     {
         return [
@@ -70,6 +68,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -81,6 +80,18 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Lỗi khi delivery_mode không thuộc các chế độ hỗ trợ. */
+    public function validateData(array $data, bool $strict): array
+    {
+        if (array_key_exists('delivery_mode', $data)
+            && ! in_array($data['delivery_mode'], ['auto', 'auto_send', 'draft_for_approval'], true)) {
+            return [['code' => 'invalid_delivery_mode', 'message' => 'Chế độ gửi chỉ nhận `auto`, `auto_send` hoặc `draft_for_approval`.']];
+        }
+
+        return [];
+    }
+
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: Lời nhắc; lỗi LLM dùng mẫu dự phòng và giữ phiên chạy. */
     public function execute(
         array $node,
         array $state,
@@ -153,10 +164,16 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
         $missingText = implode(' và ', $missingLabels);
 
         $aiRunId = null;
+        $llmFallback = false;
         try {
             $replyText = $this->composeReminderMessage($data, $state, $input, $missingText, $aiRunId);
         } catch (Throwable $e) {
-            return WorkflowStepResultDto::failed('Lỗi tạo tin nhắn nhắc khách Follow-up: ' . $e->getMessage());
+            if (! (bool) ($data['use_llm'] ?? false)) {
+                return WorkflowStepResultDto::failed('Lỗi tạo tin nhắn nhắc khách Follow-up: ' . $e->getMessage());
+            }
+            $llmFallback = true;
+            $aiRunId = null;
+            $replyText = $this->composeReminderMessage(array_replace($data, ['use_llm' => false]), $state, $input, $missingText, $aiRunId);
         }
 
         $nextCount = $currentReminders + 1;
@@ -179,6 +196,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
                 statePatch: ['last_followup_text' => $replyText, 'reminder_count' => $nextCount],
                 output: [
                     'action'         => 'reminded_and_routed',
+                    'llm_fallback'   => $llmFallback,
                     'reminder_count' => $nextCount,
                     'delivery_mode'  => $deliveryRaw,
                 ],
@@ -193,6 +211,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
             missingSlots: $missingSlots,
             output: [
                 'action'         => 'reminded_and_reparked',
+                'llm_fallback'   => $llmFallback,
                 'reminder_count' => $nextCount,
                 'max_reminders'  => $maxReminders,
                 'missing_slots'  => $missingSlots,
@@ -213,6 +232,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
      * @param  list<string>  $missingSlots
      * @param  array<string, mixed>|null  $originNode
      * @return list<string>
+     * INPUT: Slot thiếu và node gốc. OUTPUT: Tối đa hai nhãn cần hỏi.
      */
     private function resolveMissingSlotLabels(array $missingSlots, ?array $originNode): array
     {
@@ -237,6 +257,7 @@ class FollowupWaitNodeExecutor extends AbstractWorkflowNodeExecutor
     /**
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $state
+     * INPUT: Cấu hình, state, sự kiện và slot thiếu. OUTPUT: Lời nhắc/mã AI; SIDE EFFECT: có thể gọi gateway.
      */
     private function composeReminderMessage(
         array $data,

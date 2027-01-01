@@ -3,7 +3,7 @@
 - **Mã tài liệu:** `PLAN-AI-WORKFLOW-V2`
 - **Tệp lưu trữ:** `docs/nang-cap-aiworkflow.md`
 - **Ngày lập:** 31/12/2026
-- **Trạng thái:** **CHỜ DUYỆT TRIỂN KHAI (Giai đoạn 1 ⏳ · Giai đoạn 2 ⏳ · Giai đoạn 3 ⏳ · Giai đoạn 4 ⏳)**
+- **Trạng thái:** **HOÀN TẤT CHỜ DUYỆT COMMIT (Giai đoạn 1 ✅ · Giai đoạn 2 ✅ · Giai đoạn 3 ✅ · Giai đoạn 4 ✅)**
 - **Phạm vi tác động:**
   - `Modules/Core` (Tầng 0 — Contracts & Trait khai báo Schema Tool dùng chung)
   - `Modules/AiAgentStudio` (Tầng 3 — Xuất metadata & schema field của Tool cho Workflow)
@@ -222,18 +222,18 @@ Tổ chức lại thư mục `Modules/AiWorkflow/app/Services/Nodes/` sạch s�
 
 ### Giai đoạn 1 — Hợp đồng Core, 4 Lớp Nhóm Node & Node `Chạy công cụ AI` (3 Tasks)
 
-- [ ] **Task 1.1 — Tạo Contracts & Trait chuẩn ở Tầng 0 (`Modules/Core`)**
+- [x] **Task 1.1 — Tạo Contracts & Trait chuẩn ở Tầng 0 (`Modules/Core`)**
   - Tạo `WorkflowNodeContract` (chuẩn hóa 4 hằng `GROUP_TRIGGER`, `GROUP_AI`, `GROUP_PHP_LOGIC`, `GROUP_FLOW_PAUSE`).
   - Tạo `WorkflowCallableToolContract` (`KIND_PHP`, `KIND_AI`, `workflowExecutionKind()`, `workflowCategoryLabel()`, `workflowFieldsSchema()`).
   - Tạo trait `ExposesWorkflowToolSchema` (tự động build `JsonSchema` cho SDK LLM + tự động validate tham số bắt buộc cho Workflow Validator).
   - Tạo `WorkflowTurnClassifierContract` cho cầu nối chỉ thị Chủ shop.
 
-- [ ] **Task 1.2 — Xây dựng 4 Lớp Nhóm Node Trừu Tượng & Chuyển đổi 8 Node hiện có**
+- [x] **Task 1.2 — Xây dựng 4 Lớp Nhóm Node Trừu Tượng & Chuyển đổi 8 Node hiện có**
   - Tạo 4 lớp nhóm trong `Modules/AiWorkflow/app/Services/Nodes/Groups/`: `AbstractTriggerNode`, `AbstractPhpLogicNode`, `AbstractAiNode`, `AbstractFlowPauseNode`.
   - Chuyển 8 Node hiện có sang kế thừa đúng lớp nhóm tương ứng; cập nhật `WorkflowNodeRegistry::toCatalogList()` xuất thêm `group_key`.
   - Đảm bảo 100% chữ ký `type()`, `allowedSourceHandles()` và cấu trúc `graph_json` cũ giữ nguyên tuyệt đối.
 
-- [ ] **Task 1.3 — Tách `WorkflowToolInvocationRunner` & Bổ sung `AiToolActionNodeExecutor` (`ai_tool_action`)**
+- [x] **Task 1.3 — Tách `WorkflowToolInvocationRunner` & Bổ sung `AiToolActionNodeExecutor` (`ai_tool_action`)**
   - Thêm case `AiToolAction = 'ai_tool_action'` vào `WorkflowNodeType` (`Chạy công cụ AI (AI Tool)`, nhóm `ai`, icon `tabler-sparkles`, màu `success`, cổng `['success', 'error']`).
   - Tạo `WorkflowToolInvocationRunner` dùng chung cho `ToolActionNodeExecutor` (`KIND_PHP`) và `AiToolActionNodeExecutor` (`KIND_AI`), tích hợp kiểm định các trường `required` từ `workflowFieldsSchema()` khi `strict = true`.
   - Đăng ký `AiToolActionNodeExecutor` vào `AiWorkflowServiceProvider`.
@@ -242,10 +242,10 @@ Tổ chức lại thư mục `Modules/AiWorkflow/app/Services/Nodes/` sạch s�
 
 ### Giai đoạn 2 — Gắn Schema Động cho Hệ sinh thái Tool & Xuất API Catalog (2 Tasks)
 
-- [ ] **Task 2.1 — Nâng cấp `AgentToolRegistry` xuất Metadata & Schema Field cho Workflow**
+- [x] **Task 2.1 — Nâng cấp `AgentToolRegistry` xuất Metadata & Schema Field cho Workflow**
   - Cập nhật `Modules/AiAgentStudio/app/Registries/AgentToolRegistry.php::toMetadataList()` xuất thêm: `is_workflow_callable`, `workflow_kind`, `workflow_category`, `workflow_fields`.
 
-- [ ] **Task 2.2 — Gắn `WorkflowCallableToolContract` + `ExposesWorkflowToolSchema` cho các Tool Nhóm A (`PHP`) & Nhóm B (`AI`)**
+- [x] **Task 2.2 — Gắn `WorkflowCallableToolContract` + `ExposesWorkflowToolSchema` cho các Tool Nhóm A (`PHP`) & Nhóm B (`AI`)**
   - Gắn cho toàn bộ **13 Tool `KIND_PHP`** (đặc biệt ưu tiên kiểm tra kỹ 3 tool đang chạy trong workflow thực tế: `studio.query_data`, `order.upsert_draft_from_chat`, `order.send_debt_alert`, cùng nhóm `imposition.quote`, `order.render_quote_image`, `visual_style.*`, `media.attach_library_image`...).
   - Gắn cho **7 Tool `KIND_AI`** (`media.generate_image`, `visual_style.propose_exploration_pack`, `product.match_catalog`, `imposition.analyze_and_quote`, `studio.executive_summary`, `studio.search_web`, `studio.search_web_images`).
   - Giữ nguyên **14 Tool Nhóm C** không gắn contract để tự động ẩn sạch khỏi danh sách chọn của Workflow Node.
@@ -254,11 +254,11 @@ Tổ chức lại thư mục `Modules/AiWorkflow/app/Services/Nodes/` sạch s�
 
 ### Giai đoạn 3 — Frontend Canvas: Node `AI Tool`, Form Field Động & Tách Gọn Drawer (2 Tasks)
 
-- [ ] **Task 3.1 — Component `AiWorkflowToolFieldsEditor.vue`, `AiWorkflowDynamicSchemaFields.vue` & Tách gọn Drawer `< 350` dòng**
+- [x] **Task 3.1 — Component `AiWorkflowToolFieldsEditor.vue`, `AiWorkflowDynamicSchemaFields.vue` & Tách gọn Drawer `< 350` dòng**
   - Xây dựng `AiWorkflowToolFieldsEditor.vue`: lọc Tool theo `php` / `ai`, gom nhóm theo `workflow_category`, tự sinh các ô nhập theo `workflow_fields` khi đổi Tool trong ô Select, chèn nhanh chip biến `{{ slots.* }}` / `{{ state.* }}` vào đúng ô đang focus, giữ nháp theo từng Tool và hỗ trợ hộp tham số tương thích cũ.
   - Xây dựng `AiWorkflowDynamicSchemaFields.vue`, `AiWorkflowRouterEditor.vue`, `AiWorkflowConditionEditor.vue` để rút gọn `AiWorkflowNodeInspectorDrawer.vue` xuống dưới `350` dòng đúng chuẩn dự án.
 
-- [ ] **Task 3.2 — Thẻ Canvas `AiWorkflowAiToolActionNode.vue` & Phân nhóm Palette Động**
+- [x] **Task 3.2 — Thẻ Canvas `AiWorkflowAiToolActionNode.vue` & Phân nhóm Palette Động**
   - Tạo `AiWorkflowAiToolActionNode.vue`, đăng ký `ai_tool_action` vào `AiWorkflowCanvasWorkspace.vue` và `aiWorkflowMeta.js`.
   - Cập nhật `AiWorkflowNodePalette.vue` gom nhóm động theo `group_key` cho cả 9 Node chuẩn và mọi Node mở rộng tương lai.
 
@@ -266,16 +266,16 @@ Tổ chức lại thư mục `Modules/AiWorkflow/app/Services/Nodes/` sạch s�
 
 ### Giai đoạn 4 — Bộ Đọc Ý Định Siêu Nhẹ (`WorkflowIntentClassifier`) & Kiểm thử Toàn diện (3 Tasks)
 
-- [ ] **Task 4.1 — Xây dựng `TechnicalNoiseFilter` + `WorkflowIntentClassifierService` & Gỡ Từ khóa Cứng ở Cầu nối `OmniInbox`**
+- [x] **Task 4.1 — Xây dựng `TechnicalNoiseFilter` + `WorkflowIntentClassifierService` & Gỡ Từ khóa Cứng ở Cầu nối `OmniInbox`**
   - Thêm cấu hình `intent_classifier` (`provider_key`, `model_id`, `timeout`) vào `Modules/AiWorkflow/config/config.php`.
   - Cài đặt `WorkflowIntentClassifierService` (`implements WorkflowTurnClassifierContract`) và đăng ký vào container trong `AiWorkflowServiceProvider`.
   - Cập nhật `Modules/OmniInbox/app/Services/Orchestrator/WorkflowDispatchBridge.php`: xóa mảng cứng `DIRECT_OWNER_ORDER_KEYWORDS`, chuyển sang gọi `WorkflowTurnClassifierContract` (có fallback an toàn nếu chưa cấu hình AI) để phân biệt chuẩn xác câu phủ định, câu góp ý thiết kế và lệnh chốt đơn trực tiếp của Chủ shop.
 
-- [ ] **Task 4.2 — Nâng cấp `WorkflowEntryGuardEvaluator` & `AgentStepResumeClassifier` cho Tư vấn Cảm xúc & Thiết kế**
+- [x] **Task 4.2 — Nâng cấp `WorkflowEntryGuardEvaluator` & `AgentStepResumeClassifier` cho Tư vấn Cảm xúc & Thiết kế**
   - Đổi mặc định `ai_entry_fallback` sang `true` cho chế độ `buying_signal` (chỉ gọi sau khi đã qua `TechnicalNoiseFilter` lọc tin rỗng/sticker/chào ngắn `0 token` và không trúng từ khóa đường tắt), đối chiếu linh hoạt với mô tả mục tiêu của từng Workflow.
   - Cập nhật `AgentStepResumeClassifier`: bỏ rào từ khóa cứng `CHANGE_SIGNAL_WORDS`, chỉ fast-path `0 token` cho câu xác nhận ngắn thuần túy (`<= 4` từ, không số, không tính từ mới), đảm bảo bắt trúng mọi câu khách đổi số lượng hoặc tinh chỉnh cảm xúc thiết kế.
 
-- [ ] **Task 4.3 — Bộ Feature Test, Kiểm tra Tương thích Ngược & Build Frontend**
+- [x] **Task 4.3 — Bộ Feature Test, Kiểm tra Tương thích Ngược & Build Frontend**
   - `WorkflowNodeHierarchyAndToolSchemaTest.php`:
     - Kiểm chứng 4 lớp nhóm Node, lọc tách bạch 100% Tool `KIND_PHP` vs `KIND_AI` vs Tool ẩn Nhóm C.
     - Kiểm chứng Validator bắt lỗi thiếu trường `required` của Tool ngay khi publish, đồng thời cho phép các workflow cũ (`sales_sticker_decal_quote`, `sales_order_flex_consult_design`, `order_debt_alert_daily`) chạy tương thích ngược 100%.

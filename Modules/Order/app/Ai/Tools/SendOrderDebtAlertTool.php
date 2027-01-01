@@ -8,6 +8,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\Order\Services\DebtAlert\OrderDebtAlertService;
 use Stringable;
 
@@ -33,15 +35,49 @@ use Stringable;
  * - resolveExecutiveRoomId(): đọc `executive_room_id` dương từ ngữ cảnh.
  * - isTruthyFlag(): chuẩn hóa cờ boolean `sandbox_mode` / `shadow_mode`.
  * - encodeJson(): mã hóa mảng kết quả thành chuỗi JSON UTF-8.
+ * - workflowExecutionKind(), workflowCategoryLabel(), workflowFieldsSchema(): loại, nhóm và schema Workflow.
+ * - Adapter SDK: __construct(), description(), handle(), schema(): nhận ngữ cảnh, gọi Tool và dựng schema.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tham số và ngữ cảnh Agent → schema hoặc kết quả nghiệp vụ JSON.
  * =====================================================================
  */
-class SendOrderDebtAlertTool implements StudioToolContract, HasToolMetadataContract
+class SendOrderDebtAlertTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     private const DEFAULT_DAYS = 5;
 
     private const MIN_DAYS = 1;
 
     private const MAX_DAYS = 365;
+
+    /**
+     * CHỨC NĂNG: Khai báo loại thực thi Workflow. INPUT: Không có. OUTPUT: KIND_PHP.
+     */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /**
+     * CHỨC NĂNG: Gom nhóm công cụ trên Workflow. INPUT: Không có. OUTPUT: Nhãn tiếng Việt.
+     */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Đơn hàng & Công nợ';
+    }
+
+    /**
+     * CHỨC NĂNG: Dùng chung tham số cho Workflow và SDK. INPUT: Không có. OUTPUT: Danh sách trường.
+     */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            [
+                'key' => 'days', 'type' => 'integer', 'label' => 'Số ngày quá hạn tính báo nợ (1-365)', 'default' => 5,
+                'description' => 'Số ngày đã trôi qua kể từ ngày giao hàng để tính nợ quá hạn (từ 1 đến 365, mặc định 5).',
+            ],
+        ];
+    }
 
     /**
      * =====================================================================
@@ -167,32 +203,34 @@ class SendOrderDebtAlertTool implements StudioToolContract, HasToolMetadataContr
     {
         $owner = $this;
 
+        /** CHỨC NĂNG FILE: Adapter SDK; INPUT: owner, context. OUTPUT: mô tả, schema, kết quả handle(). */
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo công cụ với dịch vụ hoặc ngữ cảnh tùy chọn. INPUT: dịch vụ/ngữ cảnh. OUTPUT: đối tượng công cụ. */
             public function __construct(
                 protected SendOrderDebtAlertTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Hướng dẫn Agent sử dụng công cụ. INPUT: không có. OUTPUT: chuỗi mô tả. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chuyển tham số SDK cho công cụ nghiệp vụ. INPUT: $request. OUTPUT: JSON; gọi nghiệp vụ của Tool. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->execute($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Dựng schema dùng chung, giữ ràng buộc SDK. INPUT: $schema. OUTPUT: mảng thuộc tính SDK. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'days' => $schema->integer()
-                        ->min(1)
-                        ->max(365)
-                        ->default(5)
-                        ->description('Số ngày đã trôi qua kể từ ngày giao hàng để tính nợ quá hạn (từ 1 đến 365, mặc định 5).'),
-                ];
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['days']->min(1)->max(365);
+
+                return $props;
             }
         };
     }

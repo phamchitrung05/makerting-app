@@ -15,16 +15,24 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  * - Mọi Node mới đăng ký vào `WorkflowNodeRegistryContract` tự động được
  *   nhận diện loại, cổng ra hợp lệ (`allowedSourceHandles`), hành vi tạm dừng
  *   (`pausesExecution`) và luật kiểm định cấu hình riêng (`validateNodeData`).
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận registry node.
+ * - validateForPublish(), validateForDraft(), validate(): kiểm định cấu trúc và dữ liệu.
+ * - checkReachability(), checkInstantCycles(), checkScheduledGraph(): kiểm định luồng chạy.
+ * - error(): tạo lỗi thống nhất cho API.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): graph và cờ strict → danh sách lỗi, không ghi DB.
  * =====================================================================
  */
 class WorkflowGraphValidator
 {
+    /** INPUT: Registry node đã đăng ký. OUTPUT: Bộ kiểm định theo contract chung. */
     public function __construct(
         private readonly WorkflowNodeRegistryContract $nodeRegistry,
     ) {}
 
     /**
      * Kiểm định sơ đồ trước khi `Publish` (chặt chẽ).
+     * INPUT: Graph, có thể kèm trigger_type từ model để kiểm định lịch. OUTPUT: Danh sách lỗi.
      *
      * @param  array<string, mixed>|null  $graph
      * @return list<array{node_id: ?string, edge_id: ?string, code: string, message: string}>
@@ -36,6 +44,7 @@ class WorkflowGraphValidator
 
     /**
      * Kiểm định cơ bản khi lưu bản nháp (`draft` — cho phép sơ đồ rỗng đang vẽ dở).
+     * INPUT: Graph bản nháp. OUTPUT: Danh sách lỗi cấu trúc/cấu hình đã nhập.
      *
      * @param  array<string, mixed>|null  $graph
      * @return list<array{node_id: ?string, edge_id: ?string, code: string, message: string}>
@@ -46,6 +55,7 @@ class WorkflowGraphValidator
     }
 
     /**
+     * INPUT: Graph và cờ strict. OUTPUT: Lỗi cấu trúc, node, cổng, vòng lặp hoặc lịch.
      * @param  array<string, mixed>|null  $graph
      * @return list<array{node_id: ?string, edge_id: ?string, code: string, message: string}>
      */
@@ -146,7 +156,7 @@ class WorkflowGraphValidator
 
             if ($sourceHandle !== null) {
                 $srcNode = $nodeMap[$source];
-                $srcType = (string) $srcNode['type'];
+                $srcType = trim((string) ($srcNode['type'] ?? ''));
                 $srcData = is_array($srcNode['data'] ?? null) ? $srcNode['data'] : [];
                 $allowedHandles = $this->nodeRegistry->allowedSourceHandles($srcType, $srcData);
                 if (! in_array($sourceHandle, $allowedHandles, true)) {
@@ -159,7 +169,10 @@ class WorkflowGraphValidator
         }
 
         if ($strict && count($triggerIds) === 1) {
-            $this->checkScheduledGraph($nodeMap[$triggerIds[0]], $nodeMap, $errors);
+            $this->checkScheduledGraph(
+                $nodeMap[$triggerIds[0]], $nodeMap, $errors,
+                ($graph['trigger_type'] ?? null) === WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON,
+            );
             $this->checkReachability($triggerIds[0], $nodeMap, $adjacency, $errors);
             $this->checkInstantCycles($nodeMap, $adjacency, $errors);
         }
@@ -168,6 +181,7 @@ class WorkflowGraphValidator
     }
 
     /**
+     * INPUT: Trigger, node map, danh sách kề và lỗi hiện có. OUTPUT: void; bổ sung các node không thể tới.
      * @param  array<string, array<string, mixed>>  $nodeMap
      * @param  array<string, list<array{target: string, handle: ?string}>>  $adjacency
      * @param  list<array{node_id: ?string, edge_id: ?string, code: string, message: string}>  $errors
@@ -197,6 +211,7 @@ class WorkflowGraphValidator
 
     /**
      * Phát hiện vòng lặp kín không đi qua bất kỳ node nào có tạm dừng (`pausesExecution = true`).
+     * INPUT: Node map, danh sách kề và lỗi hiện có. OUTPUT: void; bổ sung lỗi vòng lặp vào $errors.
      *
      * @param  array<string, array<string, mixed>>  $nodeMap
      * @param  array<string, list<array{target: string, handle: ?string}>>  $adjacency
@@ -210,7 +225,7 @@ class WorkflowGraphValidator
         $dfs = function (string $nodeId) use (&$dfs, &$color, &$reported, $nodeMap, $adjacency, &$errors): void {
             $color[$nodeId] = 1;
             $node = $nodeMap[$nodeId];
-            $type = (string) $node['type'];
+            $type = trim((string) ($node['type'] ?? ''));
             $data = is_array($node['data'] ?? null) ? $node['data'] : [];
 
             if (! $this->nodeRegistry->pausesExecution($type, $data)) {
@@ -240,27 +255,32 @@ class WorkflowGraphValidator
     }
 
     /**
-     * CHỨC NĂNG: Quy trình chạy theo lịch không có ai trả lời, nên không được có bước dừng chờ phản hồi.
+     * CHỨC NĂNG: Chặn bước chờ khi workflow hoặc Trigger khai báo loại lịch hay có cấu hình schedule.
+     * INPUT: Trigger, node map, danh sách lỗi và cờ lịch của workflow. OUTPUT: void; bổ sung lỗi vào $errors.
      *
      * @param  array<string, mixed>  $trigger
      * @param  array<string, array<string, mixed>>  $nodeMap
      * @param  list<array{node_id: ?string, edge_id: ?string, code: string, message: string}>  $errors
      */
-    private function checkScheduledGraph(array $trigger, array $nodeMap, array &$errors): void
+    private function checkScheduledGraph(array $trigger, array $nodeMap, array &$errors, bool $isScheduled = false): void
     {
-        if (($trigger['data']['trigger_type'] ?? null) !== WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON) {
+        $triggerData = is_array($trigger['data'] ?? null) ? $trigger['data'] : [];
+        if (! $isScheduled
+            && ($triggerData['trigger_type'] ?? null) !== WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON
+            && ! array_key_exists('schedule', $triggerData)) {
             return;
         }
 
         foreach ($nodeMap as $nodeId => $node) {
             $data = is_array($node['data'] ?? null) ? $node['data'] : [];
-            if ($this->nodeRegistry->pausesExecution((string) $node['type'], $data)) {
+            if ($this->nodeRegistry->pausesExecution(trim((string) ($node['type'] ?? '')), $data)) {
                 $errors[] = $this->error((string) $nodeId, null, 'schedule_cannot_wait', 'Quy trình chạy theo lịch không dùng được bước dừng chờ phản hồi.');
             }
         }
     }
 
     /**
+     * INPUT: Mã node, cạnh, lỗi và thông báo. OUTPUT: Cấu trúc lỗi thống nhất.
      * @return array{node_id: ?string, edge_id: ?string, code: string, message: string}
      */
     private function error(?string $nodeId, ?string $edgeId, string $code, string $message): array

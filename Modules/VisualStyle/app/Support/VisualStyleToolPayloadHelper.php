@@ -29,9 +29,12 @@ final class VisualStyleToolPayloadHelper
         return $raw === null || $raw === [] || (is_string($raw) && in_array(strtolower(trim($raw)), ['', 'null', '[]'], true));
     }
 
-    /** CHỨC NĂNG: Đọc đúng đối tượng JSON. INPUT: Tham số tool. OUTPUT: Mảng hoặc null nếu sai. */
+    /** CHỨC NĂNG: Đọc đúng đối tượng JSON. INPUT: Chuỗi JSON hoặc mảng có khóa do Workflow nội suy. OUTPUT: Mảng hoặc null nếu sai. */
     public static function strictObject(mixed $raw): ?array
     {
+        if (is_array($raw)) {
+            return array_is_list($raw) ? null : $raw;
+        }
         if (! is_string($raw) || ! str_starts_with(ltrim($raw), '{')) {
             return null;
         }

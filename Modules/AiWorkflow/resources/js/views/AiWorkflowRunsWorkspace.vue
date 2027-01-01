@@ -5,10 +5,16 @@
   =====================================================================
   Gồm:
   - 4 thẻ KPI `CoreMetricRow` (Tổng phiên, Đang chờ, Phiên thật, Sandbox / Lỗi).
-  - Bảng `VDataTableServer` lọc theo `status`, `is_sandbox`.
+  - Bảng `VDataTableServer` lọc theo trạng thái và ba chế độ chạy.
+  - KPI Đang chờ mở lựa chọn Chờ khách / Chờ duyệt vì API lọc một trạng thái.
   - Ngăn chi tiết bên phải (`VNavigationDrawer`) hiển thị timeline `steps`,
   `input_json`, `output_json`, `state_json`, nút **Duyệt / Từ chối**,
   **Chuyển nhân viên**, **Hủy phiên** và **Replay trên Canvas**.
+  CÁC HÀM/METHOD TRONG FILE: loadWorkflowAndRuns, loadRuns, selectKpi,
+  onTableOptions, openDetail, replayOnCanvas, handleCancel, handleEscalate,
+  handleApprove, goCanvas, goList; computed KPI/selectedRun; watcher bộ lọc/route.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): route/store → bảng phiên, chi tiết,
+  lựa chọn nhóm chờ và thao tác API; lỗi hiển thị snackbar.
   =====================================================================
 -->
 <script setup>
@@ -20,7 +26,7 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import CoreMetricRow from '@modules/Core/resources/js/components/CoreMetricRow.vue'
 import { useAiWorkflowStore } from '../stores/aiWorkflow'
-import { getWorkflowNodeMeta } from '../utils/aiWorkflowMeta'
+import { getWorkflowNodeMeta, getAiWorkflowStepStatusLabel } from '../utils/aiWorkflowMeta'
 
 defineOptions({ name: 'AiWorkflowRunsWorkspace' })
 
@@ -34,6 +40,7 @@ const workflowId = computed(() => Number(route.params.id || 0))
 const statusFilter = shallowRef('')
 const runModeFilter = shallowRef('')
 const detailOpen = shallowRef(false)
+const waitingFilterOpen = shallowRef(false)
 
 const tableOptions = ref({
   page: 1,
@@ -82,7 +89,7 @@ const kpiCards = computed(() => [
     key: 'waiting',
     label: 'Đang chờ khách / duyệt',
     value: store.runsSummary.waiting,
-    caption: 'Phiên đang tạm neo',
+    caption: 'Chọn nhóm chờ khách hoặc chờ duyệt',
     icon: 'tabler-clock-pause',
     color: 'warning',
   },
@@ -106,6 +113,7 @@ const kpiCards = computed(() => [
 
 const selectedRun = computed(() => store.currentRun)
 
+/** INPUT: ID route. OUTPUT: tải workflow và phiên; lỗi API hiển thị snackbar. */
 async function loadWorkflowAndRuns() {
   if (!workflowId.value)
     return
@@ -120,6 +128,7 @@ async function loadWorkflowAndRuns() {
   }
 }
 
+/** INPUT: bộ lọc và phân trang. OUTPUT: tải phiên qua store; lỗi API hiển thị snackbar. */
 async function loadRuns() {
   if (!workflowId.value)
     return
@@ -138,22 +147,47 @@ async function loadRuns() {
   }
 }
 
+/** INPUT: mã KPI. OUTPUT: chọn nhóm chờ hoặc tải đúng một lần theo bộ lọc mới. */
 function selectKpi(key) {
+  if (key === 'waiting') {
+    waitingFilterOpen.value = true
+
+    return
+  }
+
+  const previousStatus = statusFilter.value
+  const previousMode = runModeFilter.value
+
   if (key === 'all') {
     statusFilter.value = ''
     runModeFilter.value = ''
-  } else if (key === 'waiting') {
-    statusFilter.value = 'waiting_input'
+  } else if (key === 'waiting_input' || key === 'waiting_approval') {
+    statusFilter.value = key
+    runModeFilter.value = ''
   } else if (key === 'live') {
+    statusFilter.value = ''
     runModeFilter.value = 'live'
   } else if (key === 'failed') {
     statusFilter.value = 'failed'
+    runModeFilter.value = ''
   }
 
+  waitingFilterOpen.value = false
   tableOptions.value.page = 1
+  if (previousStatus === statusFilter.value && previousMode === runModeFilter.value)
+    loadRuns()
+}
+
+/** INPUT: phân trang từ bảng. OUTPUT: chỉ tải khi người dùng thực sự đổi trang/số dòng. */
+function onTableOptions({ page, itemsPerPage }) {
+  if (page === tableOptions.value.page && itemsPerPage === tableOptions.value.itemsPerPage)
+    return
+
+  tableOptions.value = { page, itemsPerPage }
   loadRuns()
 }
 
+/** INPUT: phiên được chọn. OUTPUT: mở chi tiết và gọi API; lỗi hiển thị snackbar. */
 async function openDetail(run) {
   detailOpen.value = true
   try {
@@ -163,6 +197,7 @@ async function openDetail(run) {
   }
 }
 
+/** INPUT: phiên được chọn. OUTPUT: điều hướng Canvas kèm ID phát lại. */
 function replayOnCanvas(run) {
   router.push({
     name: 'admin-ai-workflow-workflows-id-canvas',
@@ -171,6 +206,7 @@ function replayOnCanvas(run) {
   })
 }
 
+/** INPUT: phiên chạy. OUTPUT: gọi API hủy và tải lại; báo lỗi qua snackbar. */
 async function handleCancel(run) {
   try {
     await store.cancelRun(workflowId.value, run.id)
@@ -181,6 +217,7 @@ async function handleCancel(run) {
   }
 }
 
+/** INPUT: phiên chạy. OUTPUT: gọi API chuyển nhân viên và tải lại; báo lỗi qua snackbar. */
 async function handleEscalate(run) {
   try {
     await store.escalateRun(workflowId.value, run.id)
@@ -191,6 +228,7 @@ async function handleEscalate(run) {
   }
 }
 
+/** INPUT: phiên và quyết định. OUTPUT: gọi API duyệt/từ chối, tải lại chi tiết; báo lỗi snackbar. */
 async function handleApprove(run, decision) {
   try {
     await store.approveRun(workflowId.value, run.id, decision)
@@ -201,15 +239,18 @@ async function handleApprove(run, decision) {
   }
 }
 
+/** INPUT: workflowId. OUTPUT: điều hướng Canvas. */
 function goCanvas() {
   router.push({ name: 'admin-ai-workflow-workflows-id-canvas', params: { id: workflowId.value } })
 }
 
+/** INPUT: không có. OUTPUT: điều hướng danh sách quy trình. */
 function goList() {
   router.push({ name: 'admin-ai-workflow-workflows' })
 }
 
 watch([statusFilter, runModeFilter], () => {
+  waitingFilterOpen.value = false
   tableOptions.value.page = 1
   loadRuns()
 })
@@ -299,18 +340,46 @@ onMounted(() => {
         </VBtn>
       </div>
 
+      <VAlert
+        v-if="waitingFilterOpen"
+        type="info"
+        variant="tonal"
+        title="Chọn phiên đang chờ"
+        class="mx-4 mb-4"
+        closable
+        @click:close="waitingFilterOpen = false"
+      >
+        Số liệu KPI gồm cả phiên chờ khách trả lời và phiên chờ duyệt. Chọn nhóm cần xem:
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <VBtn
+            color="warning"
+            variant="tonal"
+            @click="selectKpi('waiting_input')"
+          >
+            Chờ khách trả lời
+          </VBtn>
+          <VBtn
+            color="primary"
+            variant="tonal"
+            @click="selectKpi('waiting_approval')"
+          >
+            Chờ duyệt
+          </VBtn>
+        </div>
+      </VAlert>
+
       <VDivider />
 
       <VDataTableServer
-        v-model:items-per-page="tableOptions.itemsPerPage"
-        v-model:page="tableOptions.page"
+        :items-per-page="tableOptions.itemsPerPage"
+        :page="tableOptions.page"
         :headers="headers"
         :items="store.runs"
         :items-length="store.runsTotal"
         :loading="store.loadingRuns"
         item-value="id"
         class="text-no-wrap"
-        @update:options="loadRuns"
+        @update:options="onTableOptions"
       >
         <template #item.id="{ item }">
           <a
@@ -325,7 +394,7 @@ onMounted(() => {
         <template #item.mode="{ item }">
           <VChip
             size="x-small"
-            :color="item.is_sandbox ? 'info' : (item.is_shadow ? 'warning' : 'success')"
+            :color="item.is_sandbox ? 'warning' : (item.is_shadow ? 'info' : 'success')"
             variant="tonal"
           >
             {{ item.is_sandbox ? 'Sandbox' : (item.is_shadow ? 'Shadow' : 'Live') }}
@@ -430,13 +499,13 @@ onMounted(() => {
               </VChip>
               <VChip
                 size="x-small"
-                :color="selectedRun.is_sandbox ? 'info' : 'success'"
+                :color="selectedRun.is_sandbox ? 'warning' : (selectedRun.is_shadow ? 'info' : 'success')"
                 variant="tonal"
               >
-                {{ selectedRun.is_sandbox ? 'Sandbox' : 'Live' }}
+                {{ selectedRun.is_sandbox ? 'Sandbox' : (selectedRun.is_shadow ? 'Shadow' : 'Live') }}
               </VChip>
               <span class="text-caption text-medium-emphasis">
-                {{ selectedRun.workflow_version > 0 ? `v${selectedRun.workflow_version}` : 'Draft' }}
+                {{ selectedRun.workflow_version > 0 ? `v${selectedRun.workflow_version}` : 'Bản nháp' }}
               </span>
             </div>
           </div>
@@ -511,7 +580,7 @@ onMounted(() => {
                       :color="step.status === 'failed' ? 'error' : (step.status === 'paused' ? 'warning' : 'success')"
                       variant="tonal"
                     >
-                      {{ step.status }} • {{ step.duration_ms }}ms
+                      {{ getAiWorkflowStepStatusLabel(step.status) }} • {{ step.duration_ms }}ms
                     </VChip>
                   </div>
                   <div class="text-caption text-medium-emphasis">

@@ -10,6 +10,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiImageRequest;
 use Modules\CoreAi\Exceptions\AiGatewayException;
@@ -27,33 +29,29 @@ use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Tool `media.generate_image` cho AI Agent sinh ảnh trực tiếp.
+ * CHỨC NĂNG FILE: Tool media.generate_image sinh ảnh qua CoreAi và lưu vào Media.
  * =====================================================================
- *
- * Thuộc `Modules/Media` (Tầng 2), cài đặt `StudioToolContract` (Tầng 0)
- * để Agent ở Tầng 3/4 gọi tạo ảnh nhanh (không áp DNA `VisualStyle`) và
- * lưu thẳng vào thư viện `media_assets`:
- * 1. Kiểm tra tham số (`prompt`, `aspect_ratio`, `visibility`, `reference_media_id`).
- * 2. Đọc ảnh tham chiếu từ `MediaUsageServiceContract` nếu có `reference_media_id`
- *    (cô lập đúng `channelGroupId` của ngữ cảnh chạy).
- * 3. Gọi `CoreAiGatewayContract::generateImage()` (Tầng 1) để sinh ảnh + ghi `AiRun`.
- * 4. Lưu binary thẳng vào thư viện bằng `StoreGeneratedMediaAction::executeContent()`
- *    kèm `AiProvenance::record()`, trả `{ media_asset_id, url, width, height }`.
- *
+ * Kiểm tra tham số, quyền nhóm kênh của ảnh mẫu, lưu ảnh và truy vết AI.
  * CÁC HÀM/METHOD TRONG FILE:
- * - key()                : trả `'media.generate_image'`.
- * - module()             : trả `'media'`.
- * - label()              : nhãn hiển thị trên AI Agent Studio UI.
- * - description()        : mô tả công dụng Tool cho Admin & LLM.
- * - requiredPermission() : yêu cầu quyền `'media.manage'`.
- * - toSdkTool()          : dựng Tool chuẩn `Laravel\Ai\Contracts\Tool`.
- * - executeGenerate()    : thực thi sinh ảnh + lưu vào `media_assets`.
+ * - __construct(): nhận các dịch vụ; key() / module() / label() / description(): metadata.
+ * - requiredPermission() / toolType() / impactLevel(): quyền và tác động.
+ * - workflowExecutionKind() / workflowCategoryLabel() / workflowFieldsSchema(): schema Workflow.
+ * - toSdkTool(): adapter SDK với __construct() / description() / handle() / schema().
+ * - executeGenerate(): sinh và lưu ảnh; loadReferenceImages(): đọc ảnh mẫu hợp lệ.
+ * - recordProvenance(): ghi truy vết; resolveTitle(): chọn tiêu đề.
+ * - gateway() / storeGeneratedMedia() / mediaUsage() / previewStore(): phân giải dịch vụ.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT: Tham số tạo ảnh, các dịch vụ và ngữ cảnh Agent.
+ * - OUTPUT: Metadata/schema hoặc JSON ảnh; gọi CoreAi, ghi MediaAsset và AiProvenance.
  * =====================================================================
  */
-class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataContract
+class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     private const MAX_REFERENCE_BYTES = 8 * 1024 * 1024;
 
+    /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $gateway, $storeGeneratedMedia, $mediaUsage, $previewStore. OUTPUT: void. */
     public function __construct(
         protected ?CoreAiGatewayContract $gateway = null,
         protected ?StoreGeneratedMediaAction $storeGeneratedMedia = null,
@@ -103,85 +101,85 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
         return HasToolMetadataContract::IMPACT_EXTERNAL;
     }
 
-    /**
-     * CHỨC NĂNG: Dựng instance `Laravel\Ai\Contracts\Tool` gắn ngữ cảnh thực thi.
-     * INPUT: AgentExecutionContextContract $context.
-     * OUTPUT: Tool.
-     */
+    /** CHỨC NĂNG: Khai báo cách chạy Tool trong Workflow. INPUT: không. OUTPUT: php hoặc ai. */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_AI;
+    }
+
+    /** CHỨC NĂNG: Gom nhóm Tool trên Workflow Canvas. INPUT: không. OUTPUT: nhãn tiếng Việt. */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Sinh ảnh & Media AI';
+    }
+
+    /** CHỨC NĂNG: Khai báo trường dùng chung cho Workflow và SDK. INPUT: không. OUTPUT: danh sách schema trường. */
+    public function workflowFieldsSchema(): array
+    {
+        $aspectRatios = MediaMetadataHelper::aspectRatioValues();
+        $defaultRatio = MediaMetadataHelper::defaultAspectRatio();
+        return [
+            ['key' => 'prompt', 'type' => 'textarea', 'label' => 'Mô tả ảnh cần tạo', 'required' => true, 'description' => 'Mô tả chi tiết hình ảnh cần tạo (chủ thể, bố cục, phong cách, ánh sáng, màu sắc).'],
+            ['key' => 'negative_prompt', 'type' => 'textarea', 'label' => 'Chi tiết cần tránh', 'description' => 'Các chi tiết cần tránh xuất hiện trong ảnh bằng tiếng Anh (tùy chọn, vd: lấy từ negative_prompt của Visual Style).'],
+            ['key' => 'aspect_ratio', 'type' => 'select', 'label' => 'Tỉ lệ khung hình', 'options' => $aspectRatios, 'default' => $defaultRatio, 'description' => 'Tỉ lệ khung hình: ' . implode(', ', $aspectRatios) . " (mặc định {$defaultRatio})."],
+            ['key' => 'reference_media_id', 'type' => 'integer', 'label' => 'ID ảnh tham chiếu trong Media', 'description' => 'ID ảnh mẫu có sẵn trong Media (tìm qua studio.query_data với entity="media") để AI tham chiếu khi vẽ.'],
+            ['key' => 'visual_style_id', 'type' => 'integer', 'label' => 'ID Visual Style', 'description' => 'ID Visual Style được áp dụng (tùy chọn, dùng gắn metadata truy vết).'],
+            ['key' => 'shot_code', 'type' => 'text', 'label' => 'Mã góc chụp', 'description' => 'Mã góc chụp shot của Visual Style (tùy chọn, dùng gắn metadata truy vết).'],
+            ['key' => 'title', 'type' => 'text', 'label' => 'Tiêu đề ảnh', 'description' => 'Tiêu đề ngắn gọn để lưu vào thư viện Media (mặc định rút gọn từ prompt).'],
+            ['key' => 'folder', 'type' => 'text', 'label' => 'Thư mục lưu ảnh', 'default' => 'ai-generated', 'description' => 'Thư mục lưu trong Media (vd: blog, social, products; mặc định ai-generated).'],
+            ['key' => 'visibility', 'type' => 'select', 'label' => 'Mức hiển thị', 'options' => MediaAsset::VISIBILITIES, 'default' => 'public', 'description' => 'Mức hiển thị: public (mặc định, trả URL trực tiếp) hoặc private.'],
+            ['key' => 'alt_text', 'type' => 'text', 'label' => 'Văn bản thay thế (Alt text)', 'description' => 'Alt text mô tả ảnh phục vụ SEO và khả năng tiếp cận.'],
+            ['key' => 'description', 'type' => 'textarea', 'label' => 'Mô tả ảnh', 'description' => 'Mô tả ngắn lưu kèm metadata ảnh.'],
+            ['key' => 'tags', 'type' => 'tags', 'label' => 'Thẻ từ khóa', 'description' => 'Danh sách thẻ từ khóa gắn cho ảnh.'],
+            ['key' => 'provider_key', 'type' => 'text', 'label' => 'Mã nhà cung cấp AI', 'description' => 'Mã provider tạo ảnh tùy chọn (vd: APIKEY-IMAGE, xpiki, openai; để trống để tự chọn).'],
+            ['key' => 'model_id', 'type' => 'text', 'label' => 'Mã model AI', 'description' => 'Mã model tạo ảnh tùy chọn (vd: gpt-image-2, flux-schnell-image; để trống để tự chọn).'],
+        ];
+    }
+
+    /** CHỨC NĂNG: Dựng instance `Laravel\Ai\Contracts\Tool` gắn ngữ cảnh thực thi. INPUT: AgentExecutionContextContract $context. OUTPUT: Tool. */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
 
+        /** CHỨC NĂNG: Adapter SDK cho Tool. INPUT: Tool và context. OUTPUT: schema, mô tả và kết quả thực thi. */
         return new class($owner, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $owner, $context. OUTPUT: void. */
             public function __construct(
                 protected GenerateDirectAiImageTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Cung cấp mô tả Tool cho Admin và SDK. INPUT: không. OUTPUT: Stringable|string. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
+            /** CHỨC NĂNG: Chuyển tham số SDK và ngữ cảnh sang Tool nghiệp vụ. INPUT: $request. OUTPUT: Stringable|string. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executeGenerate($request->all(), $this->context);
             }
 
+            /** CHỨC NĂNG: Dựng schema SDK từ trường Workflow và giữ ràng buộc riêng. INPUT: $schema. OUTPUT: array. */
             public function schema(JsonSchema $schema): array
             {
-                $aspectRatios = MediaMetadataHelper::aspectRatioValues();
-                $defaultRatio = MediaMetadataHelper::defaultAspectRatio();
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['visual_style_id']->min(1);
+                $props['reference_media_id']->min(1);
 
-                return [
-                    'prompt' => $schema->string()
-                        ->required()
-                        ->description('Mô tả chi tiết hình ảnh cần tạo (chủ thể, bố cục, phong cách, ánh sáng, màu sắc).'),
-                    'negative_prompt' => $schema->string()
-                        ->description('Các chi tiết cần tránh xuất hiện trong ảnh bằng tiếng Anh (tùy chọn, vd: lấy từ negative_prompt của Visual Style).'),
-                    'visual_style_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID Visual Style được áp dụng (tùy chọn, dùng gắn metadata truy vết).'),
-                    'shot_code' => $schema->string()
-                        ->description('Mã góc chụp shot của Visual Style (tùy chọn, dùng gắn metadata truy vết).'),
-                    'title' => $schema->string()
-                        ->description('Tiêu đề ngắn gọn để lưu vào thư viện Media (mặc định rút gọn từ prompt).'),
-                    'aspect_ratio' => $schema->string()
-                        ->enum($aspectRatios)
-                        ->description('Tỉ lệ khung hình: ' . implode(', ', $aspectRatios) . " (mặc định {$defaultRatio})."),
-                    'folder' => $schema->string()
-                        ->description('Thư mục lưu trong Media (vd: blog, social, products; mặc định ai-generated).'),
-                    'visibility' => $schema->string()
-                        ->enum(MediaAsset::VISIBILITIES)
-                        ->description('Mức hiển thị: public (mặc định, trả URL trực tiếp) hoặc private.'),
-                    'alt_text' => $schema->string()
-                        ->description('Alt text mô tả ảnh phục vụ SEO và khả năng tiếp cận.'),
-                    'description' => $schema->string()
-                        ->description('Mô tả ngắn lưu kèm metadata ảnh.'),
-                    'tags' => $schema->array()
-                        ->items($schema->string())
-                        ->description('Danh sách thẻ từ khóa gắn cho ảnh.'),
-                    'reference_media_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID ảnh mẫu có sẵn trong Media (tìm qua studio.query_data với entity="media") để AI tham chiếu khi vẽ.'),
-                    'provider_key' => $schema->string()
-                        ->description('Mã provider tạo ảnh tùy chọn (vd: APIKEY-IMAGE, xpiki, openai; để trống để tự chọn).'),
-                    'model_id' => $schema->string()
-                        ->description('Mã model tạo ảnh tùy chọn (vd: gpt-image-2, flux-schnell-image; để trống để tự chọn).'),
-                ];
+                return $props;
             }
         };
     }
 
     /**
-     * =====================================================================
-     * CHỨC NĂNG: Sinh ảnh qua CoreAi và lưu thẳng thành `MediaAsset`.
-     * =====================================================================
+     * CHỨC NĂNG: Sinh ảnh qua CoreAi và lưu thẳng thành MediaAsset.
      * INPUT: array<string, mixed> $args, AgentExecutionContextContract $context.
-     * OUTPUT: string JSON `{ ok, media_asset_id, url, width, height, ... }`.
+     * OUTPUT: string JSON chứa thông tin ảnh đã lưu.
+     * SIDE EFFECT: Gọi CoreAi, lưu MediaAsset và ghi truy vết AiProvenance.
      * EXCEPTION: InvalidArgumentException | AiGatewayException khi tham số/provider lỗi.
-     * =====================================================================
      */
     public function executeGenerate(array $args, AgentExecutionContextContract $context): string
     {
@@ -335,10 +333,8 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
     }
 
     /**
-     * CHỨC NĂNG: Đọc ảnh tham chiếu hợp lệ từ `media_assets` thành attachment cho AI.
-     * INPUT: int $mediaAssetId, AgentExecutionContextContract $context.
-     * OUTPUT: list<array<string, string>>.
-     * EXCEPTION: InvalidArgumentException nếu không tồn tại, sai quyền nhóm kênh hoặc không phải ảnh.
+     * CHỨC NĂNG: Đọc ảnh mẫu qua Media. INPUT: $mediaAssetId, $context. OUTPUT: list<array<string, string>>.
+     * EXCEPTION: InvalidArgumentException nếu ảnh không hợp lệ, sai quyền nhóm kênh hoặc vượt 8MB.
      */
     protected function loadReferenceImages(int $mediaAssetId, AgentExecutionContextContract $context): array
     {
@@ -380,10 +376,7 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
         return [$item];
     }
 
-    /**
-     * CHỨC NĂNG: Ghi truy vết nguồn gốc AI vào `ai_provenances` (best-effort).
-     * INPUT: MediaAsset, string $prompt, ?string $aiRunId, ?int $userId. OUTPUT: void.
-     */
+    /** CHỨC NĂNG: Ghi truy vết nguồn gốc AI vào `ai_provenances` (best-effort). INPUT: MediaAsset, string $prompt, ?string $aiRunId, ?int $userId. OUTPUT: void. */
     protected function recordProvenance(
         MediaAsset $asset,
         string $prompt,
@@ -410,10 +403,7 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
         }
     }
 
-    /**
-     * CHỨC NĂNG: Chọn tiêu đề lưu vào `media_assets` (giới hạn 120 ký tự).
-     * INPUT: mixed $rawTitle, string $prompt. OUTPUT: string.
-     */
+    /** CHỨC NĂNG: Chọn tiêu đề lưu vào `media_assets` (giới hạn 120 ký tự). INPUT: mixed $rawTitle, string $prompt. OUTPUT: string. */
     protected function resolveTitle(mixed $rawTitle, string $prompt): string
     {
         foreach ([$rawTitle, $prompt] as $candidate) {
@@ -428,21 +418,25 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
         return 'Ảnh AI tạo';
     }
 
+    /** CHỨC NĂNG: Lấy cổng CoreAi đã truyền hoặc từ Container. INPUT: không. OUTPUT: CoreAiGatewayContract. */
     protected function gateway(): CoreAiGatewayContract
     {
         return $this->gateway ?? app(CoreAiGatewayContract::class);
     }
 
+    /** CHỨC NĂNG: Lấy action lưu ảnh đã truyền hoặc từ Container. INPUT: không. OUTPUT: StoreGeneratedMediaAction. */
     protected function storeGeneratedMedia(): StoreGeneratedMediaAction
     {
         return $this->storeGeneratedMedia ?? app(StoreGeneratedMediaAction::class);
     }
 
+    /** CHỨC NĂNG: Lấy dịch vụ đọc media đã truyền hoặc từ Container. INPUT: không. OUTPUT: MediaUsageServiceContract. */
     protected function mediaUsage(): MediaUsageServiceContract
     {
         return $this->mediaUsage ?? app(MediaUsageServiceContract::class);
     }
 
+    /** CHỨC NĂNG: Lấy dịch vụ định dạng ảnh đã truyền hoặc từ Container. INPUT: không. OUTPUT: AiImagePreviewStore. */
     protected function previewStore(): AiImagePreviewStore
     {
         return $this->previewStore ?? app(AiImagePreviewStore::class);

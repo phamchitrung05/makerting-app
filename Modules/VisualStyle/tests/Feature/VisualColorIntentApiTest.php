@@ -201,6 +201,31 @@ class VisualColorIntentApiTest extends TestCase
         }
     }
 
+    /** CHỨC NĂNG: Workflow nội suy một biến thành mảng. INPUT: Ý màu dạng mảng. OUTPUT: Áp màu như chuỗi JSON; danh sách bị từ chối. */
+    public function test_workflow_array_arguments(): void
+    {
+        $this->mock(CoreAiGatewayContract::class)->shouldNotReceive('executeStructured');
+        $this->styles();
+        $context = new AgentExecutionContext(userId: null);
+        $input = ['case_id' => 'workflow', 'brief_text' => 'Tem nhãn trà sen'];
+        $intent = ['roles' => [['role' => 'background', 'hex' => '#F5EBD2', 'name' => 'be']]];
+        $propose = app(ProposeVisualExplorationPackTool::class);
+        $resolve = app(ResolveVisualStyleMixTool::class);
+
+        $pack = json_decode($propose->executePropose($input + ['color_intent_json' => $intent], $context), true);
+        $mix = json_decode($resolve->executeResolveMix(
+            $input + ['overrides_json' => ['color_intent' => $intent], 'style_id' => VisualStyle::first()->id], $context,
+        ), true);
+        $this->assertTrue($pack['ok']);
+        $this->assertTrue($mix['ok']);
+        foreach ([VisualExplorationPack::findOrFail($pack['pack_id'])->variants->first()->mix, VisualStyleMix::findOrFail($mix['mix_id'])] as $saved) {
+            $this->assertSame('#F5EBD2', $saved->resolved_dna_json['color_mood']['background_color']);
+        }
+
+        $this->assertSame('invalid_input', json_decode($propose->executePropose($input + ['color_intent_json' => ['đỏ']], $context), true)['error']);
+        $this->assertSame('invalid_input', json_decode($resolve->executeResolveMix($input + ['overrides_json' => ['đỏ']], $context), true)['error']);
+    }
+
     /** CHỨC NĂNG: Chặn JSON hỏng. INPUT: Sai cú pháp, vai trò, mã hoặc khóa lạ. OUTPUT: invalid_input, không ghi DB. */
     public function test_invalid_tools(): void
     {

@@ -4,7 +4,10 @@
  * mặc định cho module AiWorkflow (Malibu Print).
  * =====================================================================
  *
- * Gồm 3 mẫu khởi tạo 2-click theo kế hoạch W6:
+ * Các mẫu bán hàng bật AI nhận diện tín hiệu mua khi từ khóa chưa khớp.
+ * CÁC HÀM/METHOD TRONG FILE: createScheduledReportTemplate, findWorkflowTemplate.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): khóa mẫu → graph và cấu hình khởi tạo.
+ * Các mẫu khởi tạo bao gồm:
  * 1. `sticker_decal_quote`: Tư vấn & Báo giá Tem Nhãn / Decal (kèm nhánh chặn giá 0đ khổ A3 lẻ & nhắc khách).
  * 2. `cup_print_draft_order`: Tư vấn Ly Nhựa & Dịch vụ In Ly (khớp bậc số lượng + lên đơn nháp + ảnh báo giá).
  * 3. `blank_canvas`: Quy trình Trống (Blank Canvas có sẵn 1 node Trigger).
@@ -117,7 +120,7 @@ export const AI_WORKFLOW_TEMPLATES = [
             entry_mode: 'buying_signal',
             allow_attachment_entry: true,
             buying_keywords: [],
-            ai_entry_fallback: false,
+            ai_entry_fallback: true,
           },
         },
         {
@@ -407,7 +410,7 @@ export const AI_WORKFLOW_TEMPLATES = [
             entry_mode: 'buying_signal',
             allow_attachment_entry: true,
             buying_keywords: [],
-            ai_entry_fallback: false,
+            ai_entry_fallback: true,
           },
         },
         {
@@ -552,7 +555,7 @@ export const AI_WORKFLOW_TEMPLATES = [
             entry_mode: 'buying_signal',
             allow_attachment_entry: true,
             buying_keywords: [],
-            ai_entry_fallback: false,
+            ai_entry_fallback: true,
           },
         },
         {
@@ -946,6 +949,7 @@ export const AI_WORKFLOW_TEMPLATES = [
   },
 ]
 
+/** INPUT: khóa mẫu. OUTPUT: mẫu phù hợp hoặc mẫu đầu tiên khi không tìm thấy. */
 export function findWorkflowTemplate(templateKey) {
   return AI_WORKFLOW_TEMPLATES.find(tpl => tpl.key === templateKey) || AI_WORKFLOW_TEMPLATES[0]
 }

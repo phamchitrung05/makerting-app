@@ -6,6 +6,9 @@
   Quản lý danh sách các trường thông số cần thu thập (`slots`: key, label,
   type, required, hint), Hồ sơ văn phong (`WritingProfile`), số câu hỏi tối đa
   mỗi lượt và thời gian chờ `timeout_seconds`.
+  CÁC HÀM/METHOD TRONG FILE: updateField, updateSlot, addSlot, moveSlot, removeSlot;
+  computed slots và timeoutMinutes.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): cấu hình, hồ sơ văn phong → patch.
   =====================================================================
 -->
 <script setup>
@@ -38,10 +41,12 @@ const timeoutMinutes = computed(() => {
   return Math.max(1, Math.round(sec / 60))
 })
 
+/** INPUT: khóa và giá trị. OUTPUT: emit patch, không sửa props. */
 function updateField(key, value) {
   emit('patch', { [key]: value })
 }
 
+/** INPUT: vị trí, trường, giá trị. OUTPUT: patch thông số, giữ số 0 và chuẩn hóa giá trị trống. */
 function updateSlot(index, field, value) {
   const next = slots.value.map((item, idx) => {
     if (idx !== index)
@@ -60,6 +65,7 @@ function updateSlot(index, field, value) {
 
     if (field === 'min_value' || field === 'max_value') {
       const clean = String(value ?? '').trim()
+
       copy[field] = clean === '' ? null : Number(clean)
     }
 
@@ -69,6 +75,7 @@ function updateSlot(index, field, value) {
   emit('patch', { slots: next })
 }
 
+/** INPUT: danh sách hiện tại. OUTPUT: patch thêm thông số bắt buộc mặc định. */
 function addSlot() {
   const nextIdx = slots.value.length + 1
 
@@ -90,6 +97,7 @@ function addSlot() {
   emit('patch', { slots: next })
 }
 
+/** INPUT: vị trí và độ dịch. OUTPUT: patch thứ tự; bỏ qua vị trí ngoài danh sách. */
 function moveSlot(index, delta) {
   const target = index + delta
   if (target < 0 || target >= slots.value.length)
@@ -103,6 +111,7 @@ function moveSlot(index, delta) {
   emit('patch', { slots: next })
 }
 
+/** INPUT: vị trí thông số. OUTPUT: patch danh sách còn lại. */
 function removeSlot(index) {
   const next = slots.value.filter((_, idx) => idx !== index)
 

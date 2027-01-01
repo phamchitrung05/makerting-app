@@ -6,6 +6,7 @@ use InvalidArgumentException;
 use Modules\Core\Contracts\AgentToolRegistryContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
 
 /**
  * =====================================================================
@@ -123,7 +124,7 @@ class AgentToolRegistry implements AgentToolRegistryContract
     }
 
     /**
-     * CHỨC NĂNG: Xuất metadata sạch của toàn bộ Tool cho Admin UI / API.
+     * CHỨC NĂNG: Xuất metadata và schema Workflow cho Admin UI / API; Tool nội bộ không được gọi từ Workflow.
      * INPUT: không. OUTPUT: list<array<string, mixed>>.
      */
     public function toMetadataList(): array
@@ -138,6 +139,8 @@ class AgentToolRegistry implements AgentToolRegistryContract
                 $impactLevel = $tool->impactLevel();
             }
 
+            $isWorkflowCallable = $tool instanceof WorkflowCallableToolContract;
+
             $items[] = [
                 'key'                 => $tool->key(),
                 'module'              => $tool->module(),
@@ -146,6 +149,10 @@ class AgentToolRegistry implements AgentToolRegistryContract
                 'required_permission' => $tool->requiredPermission(),
                 'tool_type'           => $toolType,
                 'impact_level'        => $impactLevel,
+                'is_workflow_callable' => $isWorkflowCallable,
+                'workflow_kind'        => $isWorkflowCallable ? $tool->workflowExecutionKind() : null,
+                'workflow_category'    => $isWorkflowCallable ? $tool->workflowCategoryLabel() : null,
+                'workflow_fields'      => $isWorkflowCallable ? array_values($tool->workflowFieldsSchema()) : [],
             ];
         }
 

@@ -30,6 +30,12 @@ use Throwable;
  * - Cầu chì cứng `max_steps_per_tick` chống vòng lặp vô hạn.
  * - Ghi nhật ký chi tiết vào `ai_workflow_run_steps`, phát sự kiện Reverb và
  *   ghi nhận cảnh báo `TaskCenter` nếu phiên chạy thật gặp sự cố.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), run(): khởi tạo và thực thi tick, đóng phiên khi gặp lỗi bất ngờ.
+ * - collectAndDispatchReply(), safeBroadcast(): phản hồi qua kênh và phát nhật ký.
+ * - failRun(), restoreRunForTransientRetry(): ghi lỗi hoặc phục hồi tick có thể thử lại.
+ * - formatSummary(), resolveQuietHoursConfig(): kết quả và cấu hình giờ yên lặng.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): run và sự kiện → summary; ghi run/steps, phản hồi live.
  * =====================================================================
  */
 class WorkflowGraphRunner
@@ -38,6 +44,7 @@ class WorkflowGraphRunner
 
     private readonly WorkflowRunCancellationGuard $cancellationGuard;
 
+    /** INPUT: Registry, navigator, giờ yên lặng và quản lý state/hủy. OUTPUT: Động cơ thực thi. */
     public function __construct(
         private readonly WorkflowNodeRegistryContract $nodeRegistry,
         private readonly WorkflowChannelResponderRegistry $responderRegistry,
@@ -52,6 +59,8 @@ class WorkflowGraphRunner
 
     /**
      * Chạy một lượt tiến triển (`tick`) trên `$run` cho đến khi kết thúc nhánh hoặc gặp Node tạm dừng.
+     * INPUT: Run và sự kiện. OUTPUT: Summary; SIDE EFFECT: ghi bước, phản hồi và giữ khay ảnh khi debounce bỏ gửi.
+     * EXCEPTION: Lỗi AI tạm thời được phục hồi rồi ném lại; lỗi khác đóng run và ghi bước thất bại.
      *
      * @return array<string, mixed>
      */
@@ -125,21 +134,24 @@ class WorkflowGraphRunner
             $stepsExecuted++;
             $node = $nodeMap[$currentNodeId];
             $nodeType = (string) ($node['type'] ?? '');
-            $executor = $this->nodeRegistry->get($nodeType);
-
-            if ($executor === null) {
-                return $this->failRun($run, $workflow, "Chưa đăng ký bộ thực thi cho loại node `{$nodeType}`.", $state, $replies, $stepsExecuted);
-            }
-
-            $wiredHandles = $this->navigator->extractWiredHandles($outgoing[$currentNodeId] ?? []);
-            [$remindedTarget] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], 'reminded');
             $startedAt = microtime(true);
-
+            $executionMode = 'php';
             try {
+                $executor = $this->nodeRegistry->get($nodeType);
+
+                if ($executor === null) {
+                    return $this->failRun($run, $workflow, "Chưa đăng ký bộ thực thi cho loại node `{$nodeType}`.", $state, $replies, $stepsExecuted, $currentNodeId, stepContext: ['node_type' => $nodeType]);
+                }
+
+                $wiredHandles = $this->navigator->extractWiredHandles($outgoing[$currentNodeId] ?? []);
+                [$remindedTarget] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], 'reminded');
+                $executionMode = $executor->executionMode();
+
                 $result = $executor->execute($node, $state, $input, [
                     'run_id'                   => (int) $run->id,
                     'workflow_id'              => (int) $run->workflow_id,
                     'workflow_owner_id'        => $workflow?->updated_by ?? $workflow?->created_by,
+                    'workflow_is_system'       => (bool) ($workflow?->is_system ?? false),
                     'wired_handles'            => $wiredHandles,
                     'is_resuming_current_node' => $isResumingFirstStep,
                     'workflow_settings'        => $settings,
@@ -149,6 +161,124 @@ class WorkflowGraphRunner
                     'reminder_count'           => (int) $run->reminder_count,
                     'reminded_target'          => $remindedTarget,
                 ]);
+                $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
+                $isResumingFirstStep = false;
+
+                $pendingBeforeStep = $this->stateManager->pendingAttachments($state);
+                $state = $this->stateManager->mergePatch($state, $result->statePatch);
+                $cancelledBeforeReply = $this->cancellationGuard->isCancelled($run);
+                if ($cancelledBeforeReply && $isTimeoutTick) {
+                    return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+                }
+
+                $replySkipReason = $this->collectAndDispatchReply($run, $input, $result, $settings, $replies);
+                if ($replySkipReason === 'debounce_superseded_after_llm') {
+                    $state[WorkflowRunStateManager::KEY_PENDING_ATTACHMENTS] = $this->stateManager->mergeUniqueAttachments(
+                        $pendingBeforeStep, $this->stateManager->pendingAttachments($state),
+                    );
+                }
+                if ($cancelledBeforeReply || $this->cancellationGuard->isCancelled($run)) {
+                    return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+                }
+
+                $nextNodeId = null;
+                $takenHandle = null;
+                if ($result->status === WorkflowStepResultDto::STATUS_SUCCEEDED && $result->nextHandle !== null) {
+                    [$nextNodeId, $takenHandle] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], $result->nextHandle);
+                }
+
+                $stepRow = AiWorkflowRunStep::query()->create([
+                    'run_id'            => $run->id,
+                    'step_no'           => ++$stepSeq,
+                    'node_id'           => $currentNodeId,
+                    'node_type'         => $nodeType,
+                    'execution_mode'    => $executionMode,
+                    'status'            => $result->status,
+                    'input_json'        => [
+                        'message' => $input->messageText,
+                        'slots'   => $state['slots'] ?? [],
+                    ],
+                    'output_json'       => $result->output,
+                    'edge_handle_taken' => $takenHandle,
+                    'ai_execution_id'   => $result->aiExecutionId,
+                    'duration_ms'       => $durationMs,
+                    'error_message'     => $result->errorMessage,
+                    'created_at'        => now(),
+                ]);
+
+                $this->safeBroadcast($run, $stepRow);
+
+                if ($result->status === WorkflowStepResultDto::STATUS_FAILED) {
+                    return $this->failRun($run, $workflow, $result->errorMessage ?? "Node `{$currentNodeId}` thực thi thất bại.", $state, $replies, $stepsExecuted, $currentNodeId, stepRecorded: true);
+                }
+
+                if ($result->status === WorkflowStepResultDto::STATUS_PAUSED) {
+                    $pauseStatus = $result->pauseStatus ?? WorkflowRunStatus::WaitingInput->value;
+                    $anchorNodeId = ($result->parkAtNodeId !== null && isset($nodeMap[$result->parkAtNodeId]))
+                        ? $result->parkAtNodeId
+                        : $currentNodeId;
+                    $anchorHandles = $this->navigator->extractWiredHandles($outgoing[$anchorNodeId] ?? []);
+                    $timeoutHandle = $result->timeoutHandle ?? 'timeout';
+
+                    $timeoutAt = null;
+                    if (! $input->isShadow && $replySkipReason !== 'human_intervened_after_llm' && ! $this->stateManager->isFollowupOptedOut($state) && $result->timeoutSeconds !== null && $result->timeoutSeconds > 0 && in_array($timeoutHandle, $anchorHandles, true)) {
+                        $timeoutAt = $this->quietHours->scheduleAfterDelay(now(), $result->timeoutSeconds, $this->resolveQuietHoursConfig($settings));
+                    }
+
+                    $this->cancellationGuard->updateUnlessCancelled($run, [
+                        'status'             => $pauseStatus,
+                        'current_node_id'    => $anchorNodeId,
+                        'state_json'         => $state,
+                        'missing_slots_json' => $result->missingSlots,
+                        'reminder_count'     => $result->reminderCount ?? (int) $run->reminder_count,
+                        'timeout_at'         => $timeoutAt,
+                        'timeout_handle'     => $timeoutAt !== null ? $timeoutHandle : null,
+                        'last_activity_at'   => now(),
+                    ]);
+
+                    return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+                }
+
+                if (($state['_terminal_status'] ?? null) === WorkflowRunStatus::Escalated->value) {
+                    $reason = (string) ($state['escalate_reason'] ?? 'Chuyển nhân viên từ Workflow.');
+                    unset($state['_terminal_status']);
+
+                    $escalatedUpdated = $this->cancellationGuard->updateUnlessCancelled($run, [
+                        'status'             => WorkflowRunStatus::Escalated->value,
+                        'current_node_id'    => $currentNodeId,
+                        'state_json'         => $state,
+                        'missing_slots_json' => null,
+                        'timeout_at'         => null,
+                        'completed_at'       => now(),
+                        'last_activity_at'   => now(),
+                    ]);
+
+                    if ($escalatedUpdated && ! $input->isSandbox && ! $input->isShadow && $input->correlationId !== null) {
+                        $this->responderRegistry->get($input->correlationType)?->escalate($input->correlationId, $reason, [
+                            'workflow_id' => $run->workflow_id,
+                            'run_id'      => $run->id,
+                            'node_id'     => $currentNodeId,
+                        ]);
+                    }
+
+                    return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+                }
+
+                if ($nextNodeId === null) {
+                    $this->cancellationGuard->updateUnlessCancelled($run, [
+                        'status'             => WorkflowRunStatus::Completed->value,
+                        'current_node_id'    => $currentNodeId,
+                        'state_json'         => $state,
+                        'missing_slots_json' => null,
+                        'timeout_at'         => null,
+                        'completed_at'       => now(),
+                        'last_activity_at'   => now(),
+                    ]);
+
+                    return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+                }
+
+                $currentNodeId = $nextNodeId;
             } catch (AiGatewayException $e) {
                 $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
                 $canRetryTick = ! $input->isSandbox
@@ -163,7 +293,7 @@ class WorkflowGraphRunner
                         'step_no'           => ++$stepSeq,
                         'node_id'           => $currentNodeId,
                         'node_type'         => $nodeType,
-                        'execution_mode'    => $executor->executionMode(),
+                        'execution_mode'    => $executionMode,
                         'status'            => WorkflowStepResultDto::STATUS_FAILED,
                         'input_json'        => [
                             'message' => $input->messageText,
@@ -204,120 +334,15 @@ class WorkflowGraphRunner
                     $replies,
                     $stepsExecuted,
                     $currentNodeId,
+                    stepContext: ['node_type' => $nodeType, 'execution_mode' => $executionMode, 'duration_ms' => $durationMs],
+                );
+            } catch (Throwable $e) {
+                return $this->failRun(
+                    $run, $workflow, $e->getMessage(), $state, $replies, $stepsExecuted, $currentNodeId,
+                    stepContext: ['node_type' => $nodeType, 'execution_mode' => $executionMode,
+                        'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000)],
                 );
             }
-            $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
-            $isResumingFirstStep = false;
-
-            $state = $this->stateManager->mergePatch($state, $result->statePatch);
-            $cancelledBeforeReply = $this->cancellationGuard->isCancelled($run);
-            if ($cancelledBeforeReply && $isTimeoutTick) {
-                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
-            }
-
-            $replySkipReason = $this->collectAndDispatchReply($run, $input, $result, $settings, $replies);
-            if ($cancelledBeforeReply || $this->cancellationGuard->isCancelled($run)) {
-                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
-            }
-
-            $nextNodeId = null;
-            $takenHandle = null;
-            if ($result->status === WorkflowStepResultDto::STATUS_SUCCEEDED && $result->nextHandle !== null) {
-                [$nextNodeId, $takenHandle] = $this->navigator->resolveNextTarget($outgoing[$currentNodeId] ?? [], $result->nextHandle);
-            }
-
-            $stepRow = AiWorkflowRunStep::query()->create([
-                'run_id'            => $run->id,
-                'step_no'           => ++$stepSeq,
-                'node_id'           => $currentNodeId,
-                'node_type'         => $nodeType,
-                'execution_mode'    => $executor->executionMode(),
-                'status'            => $result->status,
-                'input_json'        => [
-                    'message' => $input->messageText,
-                    'slots'   => $state['slots'] ?? [],
-                ],
-                'output_json'       => $result->output,
-                'edge_handle_taken' => $takenHandle,
-                'ai_execution_id'   => $result->aiExecutionId,
-                'duration_ms'       => $durationMs,
-                'error_message'     => $result->errorMessage,
-                'created_at'        => now(),
-            ]);
-
-            $this->safeBroadcast($run, $stepRow);
-
-            if ($result->status === WorkflowStepResultDto::STATUS_FAILED) {
-                return $this->failRun($run, $workflow, $result->errorMessage ?? "Node `{$currentNodeId}` thực thi thất bại.", $state, $replies, $stepsExecuted, $currentNodeId);
-            }
-
-            if ($result->status === WorkflowStepResultDto::STATUS_PAUSED) {
-                $pauseStatus = $result->pauseStatus ?? WorkflowRunStatus::WaitingInput->value;
-                $anchorNodeId = ($result->parkAtNodeId !== null && isset($nodeMap[$result->parkAtNodeId]))
-                    ? $result->parkAtNodeId
-                    : $currentNodeId;
-                $anchorHandles = $this->navigator->extractWiredHandles($outgoing[$anchorNodeId] ?? []);
-                $timeoutHandle = $result->timeoutHandle ?? 'timeout';
-
-                $timeoutAt = null;
-                if (! $input->isShadow && $replySkipReason !== 'human_intervened_after_llm' && ! $this->stateManager->isFollowupOptedOut($state) && $result->timeoutSeconds !== null && $result->timeoutSeconds > 0 && in_array($timeoutHandle, $anchorHandles, true)) {
-                    $timeoutAt = $this->quietHours->scheduleAfterDelay(now(), $result->timeoutSeconds, $this->resolveQuietHoursConfig($settings));
-                }
-
-                $this->cancellationGuard->updateUnlessCancelled($run, [
-                    'status'             => $pauseStatus,
-                    'current_node_id'    => $anchorNodeId,
-                    'state_json'         => $state,
-                    'missing_slots_json' => $result->missingSlots,
-                    'reminder_count'     => $result->reminderCount ?? (int) $run->reminder_count,
-                    'timeout_at'         => $timeoutAt,
-                    'timeout_handle'     => $timeoutAt !== null ? $timeoutHandle : null,
-                    'last_activity_at'   => now(),
-                ]);
-
-                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
-            }
-
-            if (($state['_terminal_status'] ?? null) === WorkflowRunStatus::Escalated->value) {
-                $reason = (string) ($state['escalate_reason'] ?? 'Chuyển nhân viên từ Workflow.');
-                unset($state['_terminal_status']);
-
-                $escalatedUpdated = $this->cancellationGuard->updateUnlessCancelled($run, [
-                    'status'             => WorkflowRunStatus::Escalated->value,
-                    'current_node_id'    => $currentNodeId,
-                    'state_json'         => $state,
-                    'missing_slots_json' => null,
-                    'timeout_at'         => null,
-                    'completed_at'       => now(),
-                    'last_activity_at'   => now(),
-                ]);
-
-                if ($escalatedUpdated && ! $input->isSandbox && ! $input->isShadow && $input->correlationId !== null) {
-                    $this->responderRegistry->get($input->correlationType)?->escalate($input->correlationId, $reason, [
-                        'workflow_id' => $run->workflow_id,
-                        'run_id'      => $run->id,
-                        'node_id'     => $currentNodeId,
-                    ]);
-                }
-
-                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
-            }
-
-            if ($nextNodeId === null) {
-                $this->cancellationGuard->updateUnlessCancelled($run, [
-                    'status'             => WorkflowRunStatus::Completed->value,
-                    'current_node_id'    => $currentNodeId,
-                    'state_json'         => $state,
-                    'missing_slots_json' => null,
-                    'timeout_at'         => null,
-                    'completed_at'       => now(),
-                    'last_activity_at'   => now(),
-                ]);
-
-                return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
-            }
-
-            $currentNodeId = $nextNodeId;
         }
 
         return $this->failRun(
@@ -333,6 +358,7 @@ class WorkflowGraphRunner
 
     /**
      * CHỨC NĂNG: Thu thập phản hồi từ bước node và đẩy sang Channel Responder (kèm metadata chốt an toàn).
+     * INPUT: Run, sự kiện, kết quả và cấu hình. OUTPUT: Lý do bỏ gửi; SIDE EFFECT: gửi/lưu nháp chỉ ở live.
      *
      * @param  array<string, mixed>  $settings
      * @param  list<array<string, mixed>>  $replies
@@ -409,6 +435,7 @@ class WorkflowGraphRunner
     }
 
     /**
+     * INPUT: Run, lỗi, state và ngữ cảnh bước. OUTPUT: Summary failed; SIDE EFFECT: ghi bước lỗi nếu chưa ghi, báo TaskCenter live.
      * @param  array<string, mixed>  $state
      * @param  list<array<string, mixed>>  $replies
      * @return array<string, mixed>
@@ -421,17 +448,35 @@ class WorkflowGraphRunner
         array $replies = [],
         int $stepsExecuted = 0,
         ?string $nodeId = null,
+        bool $stepRecorded = false,
+        array $stepContext = [],
     ): array {
         if (! $this->cancellationGuard->updateUnlessCancelled($run, [
             'status'           => WorkflowRunStatus::Failed->value,
             'current_node_id'  => $nodeId ?? $run->current_node_id,
             'state_json'       => $state,
             'timeout_at'       => null,
+            'timeout_handle'   => null,
             'last_error'       => $errorMessage,
             'completed_at'     => now(),
             'last_activity_at' => now(),
         ])) {
             return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
+        }
+
+        if (! $stepRecorded) {
+            $step = AiWorkflowRunStep::query()->create([
+                'run_id' => $run->id,
+                'step_no' => (int) AiWorkflowRunStep::query()->where('run_id', $run->id)->max('step_no') + 1,
+                'node_id' => $nodeId ?? $run->current_node_id ?? 'workflow',
+                'node_type' => $stepContext['node_type'] ?? 'unknown',
+                'execution_mode' => $stepContext['execution_mode'] ?? 'php',
+                'status' => WorkflowStepResultDto::STATUS_FAILED,
+                'input_json' => ['message' => $state['last_message'] ?? null, 'slots' => $state['slots'] ?? []],
+                'output_json' => [], 'duration_ms' => $stepContext['duration_ms'] ?? 0,
+                'error_message' => $errorMessage, 'created_at' => now(),
+            ]);
+            $this->safeBroadcast($run, $step);
         }
 
         if (! $run->is_sandbox && ! $run->is_shadow && app()->bound(TaskTrackerContract::class)) {
@@ -462,7 +507,7 @@ class WorkflowGraphRunner
             }
         }
 
-        return $this->formatSummary($run->fresh(), $replies, $stepsExecuted);
+        return $this->formatSummary($run->fresh() ?? $run, $replies, $stepsExecuted);
     }
 
     /**
@@ -470,6 +515,7 @@ class WorkflowGraphRunner
      * (chưa gửi tin nhắn nào ra khách) để `ProcessInboundDebounceJob` có thể retry lại sạch sẽ:
      * - Phiên đang `waiting_input`/`waiting_approval`: trả về đúng node & trạng thái neo cũ.
      * - Phiên mới tinh vừa tạo: hủy sạch (`cancelled`) để tránh để lại zombie `running`.
+     * INPUT: Snapshot trước tick và lỗi. OUTPUT: Không có; SIDE EFFECT: phục hồi hoặc hủy run cho queue thử lại.
      *
      * @param  array<string, mixed>  $stateBeforeTick
      * @param  list<string>  $missingSlotsBeforeTick
@@ -518,6 +564,7 @@ class WorkflowGraphRunner
     }
 
     /**
+     * INPUT: Run, phản hồi và số bước. OUTPUT: Summary cho dispatcher/API.
      * @param  list<array<string, mixed>>  $replies
      * @return array<string, mixed>
      */
@@ -538,6 +585,7 @@ class WorkflowGraphRunner
     }
 
     /**
+     * INPUT: Cấu hình Workflow. OUTPUT: Cấu hình giờ yên lặng sau khi gộp mặc định.
      * @param  array<string, mixed>  $settings
      * @return array<string, mixed>
      */
@@ -549,6 +597,7 @@ class WorkflowGraphRunner
         return array_merge($defaults, $override);
     }
 
+    /** INPUT: Run và bước đã ghi. OUTPUT: Không có; SIDE EFFECT: phát event, bỏ qua lỗi kết nối broadcast. */
     private function safeBroadcast(AiWorkflowRun $run, AiWorkflowRunStep $step): void
     {
         try {
