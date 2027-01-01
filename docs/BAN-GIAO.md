@@ -63,7 +63,7 @@ Theo `docs/PLAN-visual-style-ingredient-dna.md`:
 
 ## 2c. Đổi đường dẫn quản trị
 
-- **Xong ngày 01/01/2027, chưa lên VPS.** Có 1 migration cài đặt thêm `site.admin_path`, mặc định `admin` nên đưa lên không đổi gì cho tới khi sửa trong Cài đặt.
+- **Xong và đã lên VPS ngày 01/01/2027** (`14fc47e`). Có 1 migration cài đặt thêm `site.admin_path`, mặc định `admin` nên đưa lên không đổi gì cho tới khi sửa trong Cài đặt.
 - Cách làm và lệnh khôi phục: xem mục 3.3 trong `docs/modules/03-settings.md`.
 
 ## 3. Quyết định nên nhớ
