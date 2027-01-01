@@ -49,10 +49,10 @@ Theo `docs/PLAN-visual-style-ingredient-dna.md`:
   - `php artisan visual-style:reanalyze-ingredients` chỉ đếm ảnh chưa có DNA riêng. Thêm `--run --limit=N` mới gọi AI, **có phí, phải hỏi chủ dự án trước**. Nên chạy thử vài ảnh mỗi ngăn rồi mới chạy nhiều.
   - `VisualIngredientDnaFullFlowTest` chạy trọn luồng giải mã 5 ngăn → phối → chốt → sửa màu, chỉ giả lập AI và Python.
   - Đã sửa `VisualReference::latestAnalysis()`: đổi vùng cắt trong lúc đang giải mã không còn làm mất bản DNA đang dùng.
-- **Giai đoạn 5 (5.1–5.5: lọc màu rác, hai màu chính, 9 kiểu phối) đã code xong ngày 01/01/2027**, do Codex viết, Claude review; **chưa lên VPS**. Không có migration, không gọi AI.
+- **Giai đoạn 5 (5.1–5.5: lọc màu rác, hai màu chính, 9 kiểu phối) đã code xong ngày 01/01/2027**, do Codex viết, Claude review; **đã lên VPS cùng ngày** (`1ca4774`), kèm hộp Sửa bảng màu làm lại theo dạng thẻ. Không có migration, không gọi AI.
   - Bảng đã lưu trước đó giữ nguyên, kể cả màu rác, cho tới khi bấm "Đo lại màu" hoặc mở ra chọn kiểu phối.
   - Khi phối, bảng trong kho chỉ góp tối đa 5 màu. Bản phối đã chốt không bị tính lại.
-  - Test toàn bộ: 228/234 file đạt, 6 file lỗi là 6 file có từ trước. Đã thử giao diện bằng số đo giả lập; chưa thử với Python thật và MySQL.
+  - Test toàn bộ: 228/234 file đạt, 6 file lỗi là 6 file có từ trước. Trên VPS đã đo lại bằng Python thật và thử quy tắc tránh màu trên MariaDB (chỉ đọc): #20 và #22 ra đúng 4 màu. Chưa thử lưu bảng trên VPS.
   - Để đợt sau: nút "Nhờ AI chọn", skill vòng màu cho Art Director, kiểm tra chữ chìm nền trên ảnh AI đã vẽ.
 - **Còn lại của plan:** đã sao lưu và đưa lên VPS ngày 01/01/2027. Lệnh xem trước báo 1 ảnh Kiểu chữ (#8) cần giải mã lại, chưa chạy. Prompt Art Director trên VPS vẫn là bản cũ, chưa có hướng dẫn màu và "Mượn Bảng màu"; phải cho chủ dự án xem trước khi cập nhật.
 - Test toàn bộ module ngày 01/01/2027: 224/230 file đạt. 6 file lỗi có từ trước: 4 file AiAgentStudio, `InventoryApiTest` và `OrderApiTest` (test còn đòi xóa đơn trong khi chức năng xóa đơn đã tắt).
