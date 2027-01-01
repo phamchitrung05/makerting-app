@@ -18,6 +18,7 @@ use Modules\VisualStyle\Enums\VisualIngredientCategory;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận bộ chạy AI, danh mục và dịch vụ cấu hình agent.
  * - supports()          : kiểm tra ngăn chất liệu có được hỗ trợ giải mã DNA riêng không.
  * - analyze()           : dựng payload theo ngăn chất liệu, gọi `VisualDnaVisionRunner`,
  *                         chuẩn hóa kết quả và kiểm tra rỗng `fields`.
@@ -25,6 +26,9 @@ use Modules\VisualStyle\Enums\VisualIngredientCategory;
  *                         kế thừa `ai_provider_id`/`ai_model_id` từ `visual_style.dna_analyzer`
  *                         nếu Agent chưa có kết nối.
  * - hasExtractedFields(): kiểm tra sau `normalize()` có ít nhất 1 trường giá trị trong `fields`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ngăn chất liệu dùng AI và ảnh cần giải mã.
+ * - OUTPUT: DNA riêng đã chuẩn hóa hoặc ngoại lệ nếu không thể giải mã.
  * =====================================================================
  */
 class VisualIngredientDnaAnalyzerService
@@ -50,7 +54,7 @@ class VisualIngredientDnaAnalyzerService
      * CHỨC NĂNG: Kiểm tra ngăn chất liệu có hỗ trợ giải mã DNA riêng hay không.
      * =====================================================================
      * INPUT : ?VisualIngredientCategory $category.
-     * OUTPUT: bool (`false` khi null, `full_design`, hoặc schema chưa hỗ trợ).
+     * OUTPUT: bool (loại ngăn đo trực tiếp, ngăn chưa có danh mục, full_design và null).
      * =====================================================================
      */
     public function supports(?VisualIngredientCategory $category): bool
@@ -59,7 +63,7 @@ class VisualIngredientDnaAnalyzerService
             return false;
         }
 
-        return $this->schema->supports($category->value);
+        return $this->schema->supports($category->value) && ! $this->schema->isMeasured($category->value);
     }
 
     /**

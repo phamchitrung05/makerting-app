@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\CreateTaskRunDto;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Http\Requests\AnalyzeVisualReferenceRequest;
 use Modules\VisualStyle\Http\Requests\StoreVisualReferenceRequest;
 use Modules\VisualStyle\Http\Requests\UpdateVisualReferenceCropRequest;
@@ -21,6 +22,15 @@ use Modules\VisualStyle\Services\VisualReferenceService;
  * =====================================================================
  * CHỨC NĂNG FILE: Controller quản trị kho Ảnh tham chiếu V2
  * (`/api/v1/admin/visual-style/visual-references`).
+ * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), index(), store(): Nhận dịch vụ, liệt kê và tạo chất liệu.
+ * - updateCrop(), duplicates(): Cắt ảnh và kiểm tra trùng.
+ * - analyze(), dispatchAnalysis(): Xếp hàng đo bảng màu hoặc phân tích DNA.
+ * - updatePermissions(), revoke(): Đổi quyền và thu hồi.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Yêu cầu quản trị ảnh tham chiếu.
+ * - OUTPUT: Phản hồi chất liệu hoặc tiến trình.
  * =====================================================================
  */
 class VisualReferenceController extends Controller
@@ -121,7 +131,7 @@ class VisualReferenceController extends Controller
         return BaseResponse::success($this->referenceService->findDuplicatesFor($reference, $maxHamming));
     }
 
-    /** CHỨC NĂNG: Xếp hàng phân tích DNA cho 1 ảnh. */
+    /** CHỨC NĂNG: Xếp hàng đo màu hoặc phân tích ảnh. INPUT: Yêu cầu, chất liệu. OUTPUT: Mã tác vụ. */
     public function analyze(AnalyzeVisualReferenceRequest $request, VisualReference $reference): JsonResponse
     {
         $validated = $request->validated();
@@ -133,7 +143,8 @@ class VisualReferenceController extends Controller
             'visual_reference_id' => (int) $reference->id,
             'task_run_id'         => $taskRun->id,
             'status'              => $taskRun->status,
-        ], 'Đã xếp hàng phân tích 8 DNA V2.');
+        ], $reference->ingredient_category === VisualIngredientCategory::ColorPalette->value
+            ? 'Đã xếp hàng đo bảng màu.' : 'Đã xếp hàng phân tích 8 DNA V2.');
     }
 
     /**
@@ -168,14 +179,20 @@ class VisualReferenceController extends Controller
         ], 'Đã thu hồi quyền ảnh tham chiếu và gỡ khỏi chỉ mục tìm kiếm.');
     }
 
-    /** CHỨC NĂNG: Tạo tiến trình TaskCenter và xếp hàng phân tích DNA. */
+    /**
+     * CHỨC NĂNG: Tạo tiến trình đo bảng màu hoặc phân tích DNA.
+     * INPUT: Chất liệu, loại thiết kế và người tạo. OUTPUT: Tiến trình TaskCenter.
+     * SIDE EFFECT: Ghi tiến trình và gửi job. EXCEPTION/TRANSACTION: Không mở giao dịch.
+     */
     private function dispatchAnalysis(VisualReference $reference, ?string $designType, ?int $userId)
     {
         $taskRun = $this->taskTracker->create(new CreateTaskRunDto(
             dedupeKey: "visual_reference:analyze_v2:{$reference->id}:r{$reference->revision}:" . uniqid('', true),
             module: 'visualstyle',
             taskType: 'visual_style.analyze_v2',
-            title: "Giải mã 8 DNA ảnh #{$reference->id} (r{$reference->revision})",
+            title: $reference->ingredient_category === VisualIngredientCategory::ColorPalette->value
+                ? "Đo bảng màu #{$reference->id} (r{$reference->revision})"
+                : "Giải mã 8 DNA ảnh #{$reference->id} (r{$reference->revision})",
             taskableType: VisualReference::class,
             taskableId: (string) $reference->id,
             meta: [

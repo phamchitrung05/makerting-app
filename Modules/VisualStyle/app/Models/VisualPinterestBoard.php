@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * =====================================================================
  * CHỨC NĂNG FILE: Model `visual_pinterest_boards` — lưu danh sách Board
  * Pinterest cá nhân (cả PUBLIC, PROTECTED và SECRET) cùng cấu hình ánh xạ
- * tự động vào 5 ngăn của Kho Chất liệu Thiết kế.
+ * tự động vào 6 ngăn của Kho Chất liệu Thiết kế.
  * =====================================================================
  */
 class VisualPinterestBoard extends Model

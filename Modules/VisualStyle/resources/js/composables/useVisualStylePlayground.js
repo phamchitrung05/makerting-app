@@ -12,6 +12,8 @@
  * - loadCaseHistory(): gọi `GET /styles/mixes/{caseId}` tải các phiên bản bản phối của case.
  * - lockCurrentMix(): khóa cố định bản phối hiện tại để sửa nhỏ giữ nguyên Style & bố cục.
  * - loadChutSample() / resetPlayground(): nạp nhanh ca mẫu CHÚT hoặc làm mới trắng.
+ * - colorIntent: đọc và xác nhận màu trước khi tìm hoặc phối, xóa khi đổi ca.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Bộ chọn ảnh → trạng thái, kết quả và thao tác Playground.
  * =====================================================================
  */
 /* eslint-disable camelcase */
@@ -19,6 +21,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import { visualStyleV2Api } from '../services/visualStyleV2Api'
+import { useVisualColorIntent } from './useVisualColorIntent'
 
 function defaultCaseId() {
   return `pg-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`
@@ -29,6 +32,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
 
   const caseId = shallowRef(defaultCaseId())
   const queryText = shallowRef('')
+  const colorIntent = useVisualColorIntent(queryText, visualStyleV2Api.readColorIntent)
   const designType = shallowRef('print_label')
   const widthMm = shallowRef(40)
   const heightMm = shallowRef(70)
@@ -141,6 +145,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     setDesignatedIngredient(section, null)
   }
 
+  /** INPUT: Dữ liệu form. OUTPUT: Top Style sau khi chờ màu, bỏ lượt gửi đã đổi ca. */
   async function runMatch() {
     if (!hasQueryInput.value) {
       snackbar.warning('Hãy nhập tin nhắn brief hoặc chọn 1 ảnh tham khảo trước khi tìm Style.')
@@ -150,7 +155,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
 
     matching.value = true
     try {
-      const res = await visualStyleV2Api.matchStyles({
+      const payload = await colorIntent.preparePayload({
         case_id: caseId.value.trim() || defaultCaseId(),
         query_text: queryText.value.trim() || null,
         query_reference_id: queryReferenceId.value || null,
@@ -159,6 +164,11 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
         top_k: 3,
         persist: true,
       })
+
+      if (!payload)
+        return
+
+      const res = await visualStyleV2Api.matchStyles(payload)
 
       matchResult.value = res
       selectedStyleId.value = res?.candidates?.[0]?.style_id ?? null
@@ -176,6 +186,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     }
   }
 
+  /** INPUT: Style tùy chọn. OUTPUT: Bản phối và lịch sử theo yêu cầu màu hiện tại. */
   async function runResolveMix(styleIdOverride = null) {
     const targetStyleId = styleIdOverride ?? selectedStyleId.value
     if (!caseId.value.trim())
@@ -200,7 +211,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
           dnaSources[sec] = `ref:${refObj.id}`
       })
 
-      const payload = {
+      const payload = await colorIntent.preparePayload({
         case_id: caseId.value.trim(),
         style_id: targetStyleId || null,
         design_type: designType.value || null,
@@ -209,7 +220,10 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
         dna_sources: dnaSources,
         print_profile: buildPrintProfile(),
         persist: true,
-      }
+      })
+
+      if (!payload)
+        return
 
       const res = await visualStyleV2Api.resolveMix(payload)
 
@@ -287,7 +301,9 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     }
   }
 
+  /** INPUT: Không. OUTPUT: Xóa màu cũ và nạp ca mẫu CHÚT. */
   function loadChutSample() {
+    colorIntent.reset()
     caseId.value = `chut-${Math.floor(100 + Math.random() * 900)}`
     designType.value = 'print_label'
     queryText.value = 'kiểu chữ viết tay và nét vẽ màu nước thủ công, đổi sang xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, khổ 4x7cm'
@@ -303,7 +319,9 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     mixHistory.value = []
   }
 
+  /** INPUT: Không. OUTPUT: Hủy đọc màu và làm mới form. */
   function resetPlayground() {
+    colorIntent.reset()
     caseId.value = defaultCaseId()
     queryText.value = ''
     brandName.value = ''
@@ -326,6 +344,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
   return {
     caseId,
     queryText,
+    colorIntent,
     designType,
     widthMm,
     heightMm,

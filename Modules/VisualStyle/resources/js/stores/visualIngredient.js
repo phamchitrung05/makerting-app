@@ -1,12 +1,18 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Pinia Store trung tâm cho Kho Chất liệu Thiết kế 5 Ngăn
+ * CHỨC NĂNG FILE: Pinia Store trung tâm cho Kho Chất liệu Thiết kế
  * & Kết nối Pinterest Cá nhân (`useVisualIngredientStore`).
  * =====================================================================
  * Tuân thủ công thức 3 phần đối xứng FRONTEND_FOLDER_NAMING_STANDARD.md:
  * - File: `stores/visualIngredient.js`
  * - Export: `useVisualIngredientStore`
  * - ID: `'visualIngredient'`
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - fetchLibrary, uploadFilesToCategory, updateIngredient, revokeIngredient, batchAnalyzeSelected: quản lý kho.
+ * - createPalette, updatePalette: lưu bảng màu rồi tải lại danh sách.
+ * - loadPinterestWorkspace, selectBoard, updateBoardMapping, triggerBoardSync: đồng bộ Pinterest.
+ * - runTopicDiscovery, runSimilarDiscovery, restorePreviousDiscovery, importChosenDiscoverItems: tìm và nhập ảnh.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): bộ lọc, ảnh và dữ liệu nhập → trạng thái kho và kết quả API.
  * =====================================================================
  */
 /* eslint-disable camelcase */
@@ -21,14 +27,15 @@ export const INGREDIENT_CATEGORIES = [
   { value: 'full_design', label: 'Mẫu khách đã chốt', icon: 'tabler-circle-check', default_role: 'overall', color: 'success' },
   { value: 'typography', label: 'Kiểu chữ (Typo)', icon: 'tabler-typography', default_role: 'typography_only', color: 'info' },
   { value: 'layout_frame', label: 'Bố cục & Khung', icon: 'tabler-frame', default_role: 'layout_only', color: 'secondary' },
-  { value: 'background_texture', label: 'Chất liệu Nền & Màu', icon: 'tabler-palette', default_role: 'background_only', color: 'warning' },
+  { value: 'background_texture', label: 'Chất liệu nền', icon: 'tabler-texture', default_role: 'background_only', color: 'warning' },
+  { value: 'color_palette', label: 'Bảng màu', icon: 'tabler-palette', default_role: 'color_only', color: 'primary' },
   { value: 'decoration_motif', label: 'Họa tiết trang trí', icon: 'tabler-flower', default_role: 'decoration_only', color: 'error' },
 ]
 
 export const useVisualIngredientStore = defineStore('visualIngredient', () => {
   const activeArea = shallowRef('library') // 'library' | 'pinterest' | 'discover'
 
-  // 1. Khu vực Kho Chất liệu đã lưu (5 ngăn)
+  // 1. Khu vực Kho Chất liệu đã lưu (6 ngăn)
   const loadingLibrary = shallowRef(false)
   const uploadingPaste = shallowRef(false)
   const items = ref([])
@@ -41,6 +48,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     typography: 0,
     layout_frame: 0,
     background_texture: 0,
+    color_palette: 0,
     decoration_motif: 0,
   })
 
@@ -111,7 +119,7 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
         params.source_type = filters.source_type
       if (filters.analyzed !== '')
         params.analyzed = filters.analyzed
-      if (filters.search.trim())
+      if (filters.search?.trim())
         params.search = filters.search.trim()
 
       const res = await visualIngredientApi.list(params)
@@ -164,6 +172,32 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     finally {
       uploadingPaste.value = false
     }
+  }
+
+  /**
+   * CHỨC NĂNG: Tạo bảng màu và tải lại trang đầu của kho.
+   * INPUT: Màu và nguồn tùy chọn. OUTPUT: Kết quả gồm created và reference.
+   * SIDE EFFECT: Ghi bảng màu nếu chưa có. EXCEPTION: Chuyển lỗi API cho dialog.
+   */
+  async function createPalette(payload) {
+    const result = await visualIngredientApi.createPalette(payload)
+
+    await fetchLibrary(1)
+
+    return result
+  }
+
+  /**
+   * CHỨC NĂNG: Sửa bảng màu và tải lại trang hiện tại.
+   * INPUT: Mã chất liệu và bản sửa. OUTPUT: Kết quả chứa reference.
+   * SIDE EFFECT: Cập nhật kho. EXCEPTION: Chuyển lỗi API cho dialog.
+   */
+  async function updatePalette(referenceId, payload) {
+    const result = await visualIngredientApi.updatePalette(referenceId, payload)
+
+    await fetchLibrary(pagination.current_page)
+
+    return result
   }
 
   async function updateIngredient(referenceId, payload) {
@@ -418,6 +452,8 @@ export const useVisualIngredientStore = defineStore('visualIngredient', () => {
     targetPasteCategory,
     fetchLibrary,
     uploadFilesToCategory,
+    createPalette,
+    updatePalette,
     updateIngredient,
     revokeIngredient,
     batchAnalyzeSelected,

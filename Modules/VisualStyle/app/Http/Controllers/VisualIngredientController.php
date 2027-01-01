@@ -24,6 +24,7 @@ use Modules\VisualStyle\Http\Resources\VisualStyleResource;
 use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Services\Ingredients\ApprovedDesignIngestionService;
+use Modules\VisualStyle\Services\Ingredients\VisualColorPaletteService;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientMetadataService;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
@@ -32,8 +33,17 @@ use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Controller quản trị Kho Chất liệu Thiết kế 5 Ngăn &
+ * CHỨC NĂNG FILE: Controller quản trị Kho Chất liệu Thiết kế 6 Ngăn &
  * Nạp Mẫu Khách Đã Chốt. Tìm và lưu ảnh từ web: `VisualIngredientDiscoveryController`.
+ * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), index(): Nhận dịch vụ và liệt kê kho.
+ * - storeBatch(), measureAssetZeroLlm(): Nạp lô và đo từng ảnh một lần.
+ * - update(), ingestApprovedOrder(), createDraftStyle(): Sửa, nạp mẫu chốt và tạo nháp.
+ * - batchAnalyze(), queueAnalysis(): Xếp hàng đo màu hoặc giải mã DNA.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Yêu cầu quản trị chất liệu.
+ * - OUTPUT: Phản hồi kho, hồ sơ hoặc tiến trình.
  * =====================================================================
  */
 class VisualIngredientController extends Controller
@@ -47,6 +57,7 @@ class VisualIngredientController extends Controller
         private readonly MediaUsageServiceContract $media,
         private readonly TaskTrackerContract $taskTracker,
         private readonly CoreAiWebSearchContract $webSearch,
+        private readonly VisualColorPaletteService $palettes,
     ) {}
 
     /** CHỨC NĂNG: Trả danh sách có lọc và phân trang. */
@@ -123,7 +134,12 @@ class VisualIngredientController extends Controller
         ]);
     }
 
-    /** Lưu nhanh lô ảnh từ Dán `Ctrl + V` / Kéo thả (`media_asset_ids`) vào ngăn chất liệu ở chế độ 0đ LLM. */
+    /**
+     * CHỨC NĂNG: Nạp lô và tận dụng một lần đo để dựng bảng màu.
+     * INPUT: Mã ảnh, ngăn và tùy chọn giải mã. OUTPUT: Chất liệu và mã tác vụ.
+     * SIDE EFFECT: Lưu từng ảnh, chỉ xếp hàng nếu chưa có phân tích.
+     * EXCEPTION/TRANSACTION: Lỗi đo không hủy ảnh đã nạp.
+     */
     public function storeBatch(StoreVisualIngredientBatchRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -132,8 +148,9 @@ class VisualIngredientController extends Controller
         $created = [];
         $taskRunIds = [];
 
+        $isPalette = $validated['ingredient_category'] === VisualIngredientCategory::ColorPalette->value;
         foreach ($validated['media_asset_ids'] as $idx => $assetId) {
-            [$sha, $metrics] = $this->measureAssetZeroLlm((int) $assetId);
+            [$sha, $metrics, $binary] = $this->measureAssetZeroLlm((int) $assetId, $isPalette);
             $title = ! empty($validated['title_prefix'])
                 ? trim($validated['title_prefix']) . (count($validated['media_asset_ids']) > 1 ? ' #' . ($idx + 1) : '')
                 : null;
@@ -150,7 +167,10 @@ class VisualIngredientController extends Controller
                 'python_metrics_json' => $metrics,
             ], $userId);
 
-            if ((bool) ($validated['run_analysis'] ?? false)) {
+            if ($isPalette) {
+                $this->palettes->analyzeFromMetrics($ref, $metrics, $binary);
+            }
+            if (($validated['run_analysis'] ?? false) && $ref->status !== VisualReference::STATUS_READY) {
                 $taskRunIds[] = $this->queueAnalysis($ref, $validated['design_type'] ?? null, $userId);
             }
             $created[] = (new VisualReferenceResource($ref->load(['mediaAsset', 'latestAnalysis'])))->resolve($request);
@@ -218,7 +238,11 @@ class VisualIngredientController extends Controller
         ], 'Đã tạo hồ sơ Visual Style nháp điền sẵn 8 DNA sạch.');
     }
 
-    /** CHỨC NĂNG: Xếp hàng giải mã DNA cho nhiều chất liệu. */
+    /**
+     * CHỨC NĂNG: Xếp hàng phân tích từng chất liệu theo ngăn.
+     * INPUT: Danh sách mã. OUTPUT: Các tiến trình tương ứng.
+     * SIDE EFFECT: Tạo tác vụ và gửi job. EXCEPTION/TRANSACTION: Xử lý riêng từng chất liệu.
+     */
     public function batchAnalyze(BatchAnalyzeVisualIngredientRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -233,11 +257,11 @@ class VisualIngredientController extends Controller
             ];
         }
 
-        return BaseResponse::accepted(['tasks' => $tasks], 'Đã xếp hàng giải mã 8 DNA V2 cho ' . count($tasks) . ' chất liệu.');
+        return BaseResponse::accepted(['tasks' => $tasks], 'Đã xếp hàng phân tích ' . count($tasks) . ' chất liệu.');
     }
 
-    /** @return array{0: ?string, 1: ?array<string, mixed>} */
-    private function measureAssetZeroLlm(int $assetId): array
+    /** CHỨC NĂNG: Đo ảnh một lần. INPUT: Mã ảnh và cờ bảng màu. OUTPUT: Hash, số đo và ảnh để đọc viền. */
+    private function measureAssetZeroLlm(int $assetId, bool $isPalette): array
     {
         try {
             $stream = $this->media->openReadStream($assetId);
@@ -249,23 +273,31 @@ class VisualIngredientController extends Controller
                 }
             }
             if ($binary === '') {
-                return [null, null];
+                return [null, null, null];
             }
 
-            return [hash('sha256', $binary), $this->pythonClient->analyzeImageBase64(base64_encode($binary), null, 6)];
+            $metrics = $this->pythonClient->analyzeImageBase64(base64_encode($binary), null, $isPalette ? 8 : 6);
+
+            return [hash('sha256', $binary), $metrics, $isPalette ? $binary : null];
         } catch (Throwable) {
-            return [null, null];
+            return [null, null, null];
         }
     }
 
-    /** CHỨC NĂNG: Tạo tiến trình TaskCenter và xếp hàng giải mã DNA cho 1 chất liệu. */
+    /**
+     * CHỨC NĂNG: Xếp hàng đo bảng màu hoặc giải mã DNA.
+     * INPUT: Chất liệu, loại thiết kế và người tạo. OUTPUT: Mã tác vụ.
+     * SIDE EFFECT: Tạo tiến trình và gửi job. EXCEPTION/TRANSACTION: Không mở giao dịch.
+     */
     private function queueAnalysis(VisualReference $ref, ?string $designType, ?int $userId): string
     {
         $taskRun = $this->taskTracker->create(new CreateTaskRunDto(
             dedupeKey: "visual_reference:analyze_v2:{$ref->id}:r{$ref->revision}:" . uniqid('', true),
             module: 'visualstyle',
             taskType: 'visual_style.analyze_v2',
-            title: "Giải mã 8 DNA chất liệu #{$ref->id} (r{$ref->revision})",
+            title: $ref->ingredient_category === VisualIngredientCategory::ColorPalette->value
+                ? "Đo bảng màu #{$ref->id} (r{$ref->revision})"
+                : "Giải mã 8 DNA chất liệu #{$ref->id} (r{$ref->revision})",
             taskableType: VisualReference::class,
             taskableId: (string) $ref->id,
             meta: [

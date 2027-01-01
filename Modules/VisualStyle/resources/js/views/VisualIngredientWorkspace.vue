@@ -4,9 +4,15 @@
   (`/admin/visual-style/ingredients` -> `VisualIngredientWorkspace`).
   =====================================================================
   Điều phối 3 khu vực chuyển mượt qua `useVisualIngredientStore`:
-  1. Kho Chất liệu đã lưu (5 ngăn + dán nhanh Ctrl+V + Crop + xem DNA + sửa nhanh thông tin)
+  1. Kho Chất liệu đã lưu (dán nhanh Ctrl+V, cắt ảnh, xem DNA, sửa thông tin, tạo và sửa bảng màu)
   2. Pinterest của tôi (Boards cá nhân & Secret Boards + Google Lens)
   3. Tìm & Khám phá mới (Serper Image Search + Google Lens)
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - switchArea, onSelectCategory, useVisualIngredientPaste, handleUploadFiles: nạp và lọc kho.
+  - openPaletteDialog, handlePaletteSaved: nối thao tác bảng màu và thông báo kết quả.
+  - Các hàm handle, open, toggle: điều phối chọn, giải mã, sửa, tìm ảnh và đồng bộ.
+  - scheduleVectorRefresh, clearVectorRefreshTimer: cập nhật trạng thái tìm theo nghĩa.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): route, store và sự kiện → kho, dialog và thông báo.
   =====================================================================
 -->
 <script setup>
@@ -16,6 +22,7 @@ import { useTaskCenterStore } from '@modules/TaskCenter/resources/js/stores/task
 import { useSnackbar } from '@/composables/useSnackbar'
 import { firstErrorMessage } from '@/utils/api'
 import VisualApprovedOrderIngestDialog from '../components/dialogs/VisualApprovedOrderIngestDialog.vue'
+import VisualColorPaletteDialog from '../components/dialogs/VisualColorPaletteDialog.vue'
 import VisualIngredientDnaDialog from '../components/dialogs/VisualIngredientDnaDialog.vue'
 import VisualIngredientMetaDialog from '../components/dialogs/VisualIngredientMetaDialog.vue'
 import VisualReferenceCropDialog from '../components/dialogs/VisualReferenceCropDialog.vue'
@@ -34,6 +41,8 @@ const store = useVisualIngredientStore()
 const taskCenterStore = useTaskCenterStore()
 
 const approvedDialogOpen = shallowRef(false)
+const paletteDialogOpen = shallowRef(false)
+const paletteIngredient = shallowRef(null)
 const cropDialogOpen = shallowRef(false)
 const croppingRef = ref(null)
 const cropForm = ref({ x: 0, y: 0, width: 1, height: 1 })
@@ -47,7 +56,7 @@ const importingPinUrl = shallowRef('')
 let vectorRefreshTimer = null
 
 useVisualIngredientPaste({
-  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value && !metaDialogOpen.value && !dnaDialogOpen.value,
+  enabled: () => store.activeArea === 'library' && !approvedDialogOpen.value && !cropDialogOpen.value && !metaDialogOpen.value && !dnaDialogOpen.value && !paletteDialogOpen.value,
   onFilesPasted: async files => {
     try {
       const created = await store.uploadFilesToCategory(files)
@@ -59,6 +68,28 @@ useVisualIngredientPaste({
     }
   },
 })
+
+/** CHỨC NĂNG: Mở biểu mẫu. INPUT: Chất liệu nguồn, bảng cần sửa hoặc null. OUTPUT: Hiện dialog. */
+function openPaletteDialog(item = null) {
+  paletteIngredient.value = item
+  paletteDialogOpen.value = true
+}
+
+/**
+ * CHỨC NĂNG: Báo kết quả lưu. INPUT: Phản hồi tạo hoặc sửa. OUTPUT: Thông báo cho người dùng.
+ * SIDE EFFECT: Hẹn cập nhật trạng thái tìm kiếm nếu cần.
+ */
+function handlePaletteSaved({ created, reference }) {
+  if (created === false) {
+    snackbar.info('Bảng màu này đã có trong kho.')
+
+    return
+  }
+
+  snackbar.success(created ? 'Đã lưu bảng màu.' : 'Đã cập nhật bảng màu.')
+  if (reference?.latest_analysis && !reference.has_vector)
+    scheduleVectorRefresh()
+}
 
 function switchArea(area) {
   store.activeArea = area
@@ -129,6 +160,7 @@ async function handleSaveCrop(reanalyze = false) {
     return
 
   const currentRef = croppingRef.value
+  const isPalette = currentRef.ingredient_category === 'color_palette'
   const hadAnalysis = Boolean(currentRef.latest_analysis || currentRef.needs_reanalysis)
 
   busyId.value = currentRef.id
@@ -141,10 +173,10 @@ async function handleSaveCrop(reanalyze = false) {
     cropDialogOpen.value = false
     if (reanalyze) {
       taskCenterStore.startPolling(4000, false)
-      snackbar.success('Đã lưu vùng crop & xếp hàng giải mã lại DNA.')
+      snackbar.success(isPalette ? 'Đã lưu vùng cắt và xếp hàng đo lại màu.' : 'Đã lưu vùng crop & xếp hàng giải mã lại DNA.')
     }
     else if (hadAnalysis) {
-      snackbar.success('Đã cập nhật vùng crop. Ảnh cần giải mã lại để đồng bộ DNA với vùng mới.')
+      snackbar.success(isPalette ? 'Đã cập nhật vùng cắt. Hãy đo lại màu theo vùng mới.' : 'Đã cập nhật vùng crop. Ảnh cần giải mã lại để đồng bộ DNA với vùng mới.')
     }
     else {
       snackbar.success('Đã cập nhật vùng crop cho chất liệu.')
@@ -164,7 +196,7 @@ async function handleAnalyzeOne(item) {
   try {
     await visualStyleV2Api.analyzeReference(item.id, resolveAnalyzeDesignType(item))
     taskCenterStore.startPolling(4000, false)
-    snackbar.success(`Đã xếp hàng giải mã DNA cho chất liệu #${item.id}.`)
+    snackbar.success(`Đã xếp hàng ${item.ingredient_category === 'color_palette' ? 'đo lại màu' : 'giải mã DNA'} cho chất liệu #${item.id}.`)
     await store.fetchLibrary(store.pagination.current_page)
   }
   catch (e) {
@@ -588,6 +620,9 @@ onBeforeUnmount(() => {
       @toggle-select="toggleSelectLibraryId"
       @batch-analyze="handleBatchAnalyze"
       @open-approved-order="approvedDialogOpen = true"
+      @create-palette="openPaletteDialog"
+      @edit-palette="openPaletteDialog"
+      @extract-palette="openPaletteDialog"
       @open-crop="openCropDialog"
       @analyze-one="handleAnalyzeOne"
       @find-similar="handleFindSimilarFromRef"
@@ -646,6 +681,12 @@ onBeforeUnmount(() => {
     <VisualApprovedOrderIngestDialog
       v-model="approvedDialogOpen"
       @ingested="store.fetchLibrary(1)"
+    />
+
+    <VisualColorPaletteDialog
+      v-model="paletteDialogOpen"
+      :ingredient="paletteIngredient"
+      @saved="handlePaletteSaved"
     />
 
     <VisualReferenceCropDialog

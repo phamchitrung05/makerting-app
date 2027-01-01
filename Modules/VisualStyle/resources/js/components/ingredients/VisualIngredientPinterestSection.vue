@@ -73,7 +73,7 @@ const isConnected = computed(() => Boolean(props.pinterestStatus?.connected))
         class="text-body-2 text-medium-emphasis mx-auto mt-1 mb-4"
         style="max-inline-size: 540px;"
       >
-        Kết nối tài khoản Pinterest tại mục <b>Cài đặt › Pinterest &amp; Chất liệu</b> để đọc toàn bộ các Board bạn đã sưu tầm (bao gồm cả Secret Board), ánh xạ vào 5 ngăn chất liệu và tìm ảnh tương tự qua Google Lens.
+        Kết nối tài khoản Pinterest tại mục <b>Cài đặt › Pinterest &amp; Chất liệu</b> để đọc toàn bộ các Board bạn đã sưu tầm (bao gồm cả Secret Board), ánh xạ vào 6 ngăn chất liệu và tìm ảnh tương tự qua Google Lens.
       </div>
       <VBtn
         type="button"

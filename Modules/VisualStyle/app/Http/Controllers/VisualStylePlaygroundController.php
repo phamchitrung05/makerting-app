@@ -9,8 +9,10 @@ use Modules\Core\Http\Responses\BaseResponse;
 use Modules\VisualStyle\DTOs\VisualStyleMatchRequestDto;
 use Modules\VisualStyle\DTOs\VisualStyleMixRequestDto;
 use Modules\VisualStyle\Http\Requests\MatchVisualStyleRequest;
+use Modules\VisualStyle\Http\Requests\ReadVisualColorIntentRequest;
 use Modules\VisualStyle\Http\Requests\ResolveVisualStyleMixRequest;
 use Modules\VisualStyle\Models\VisualStyleMix;
+use Modules\VisualStyle\Services\Matching\VisualBriefColorReader;
 use Modules\VisualStyle\Services\Matching\VisualStyleMatchService;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 
@@ -23,10 +25,14 @@ use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - readColorIntent(): đọc màu riêng khi nhân viên yêu cầu.
  * - match(): tìm kiếm & xếp hạng Top 3 Visual Style 3 kiểu (`text`/`image`/`hybrid`).
  * - resolveMix(): tổng hợp bản phối 3 lớp theo `(case_id, brief_version)`.
  * - listMixes(): lấy toàn bộ lịch sử phiên bản bản phối thuộc 1 `case_id`.
  * - lockMix(): khóa cố định bản phối đã chốt.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Yêu cầu đọc màu, tìm mẫu hoặc thao tác bản phối.
+ * - OUTPUT: Phản hồi JSON theo BaseResponse.
  * =====================================================================
  */
 class VisualStylePlaygroundController extends Controller
@@ -36,6 +42,16 @@ class VisualStylePlaygroundController extends Controller
         private readonly VisualStyleMatchService $matchService,
         private readonly VisualStyleMixResolverService $mixResolver,
     ) {}
+
+    /**
+     * CHỨC NĂNG: Đọc ý màu để nhân viên duyệt trước khi phối.
+     * INPUT: Câu đã kiểm tra và dịch vụ đọc. OUTPUT: JSON kể cả khi phải dùng từ khóa.
+     * SIDE EFFECT: Có thể gọi CoreAi một lần và lưu bộ nhớ đệm.
+     */
+    public function readColorIntent(ReadVisualColorIntentRequest $request, VisualBriefColorReader $reader): JsonResponse
+    {
+        return BaseResponse::success($reader->read($request->validated('text'))->toArray());
+    }
 
     /**
      * CHỨC NĂNG: Tìm kiếm Top 3 Style phù hợp theo mô tả / ảnh / kết hợp (`POST /styles/match`).

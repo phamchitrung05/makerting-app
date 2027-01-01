@@ -6,6 +6,7 @@ use Modules\Core\Contracts\ModuleRegistrarContract;
 use Modules\Core\Contracts\PythonEngineClientContract;
 use Modules\CoreAi\Contracts\CoreAiEmbeddingContract;
 use Modules\VisualStyle\Console\Commands\BackfillVisualStyleV2Command;
+use Modules\VisualStyle\Console\Commands\EvaluateVisualColorIntentCommand;
 use Modules\VisualStyle\Console\Commands\RunVisualStyleBenchmarkCommand;
 use Modules\VisualStyle\Console\Commands\SyncVisualIngredientVectorsCommand;
 use Modules\VisualStyle\Drivers\Pinterest\PinterestV5ApiClient;
@@ -73,7 +74,7 @@ use Nwidart\Modules\Support\ModuleServiceProvider;
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : cấu hình module từ module.json và protected $name/$nameLower.
- * - OUTPUT: đăng ký providers con + binding + chạy các registrar liên module.
+ * - OUTPUT: Đăng ký provider, lệnh đánh giá màu, binding và registrar liên module.
  * =====================================================================
  */
 class VisualStyleServiceProvider extends ModuleServiceProvider
@@ -101,6 +102,7 @@ class VisualStyleServiceProvider extends ModuleServiceProvider
     /** @var list<class-string> */
     protected array $commands = [
         BackfillVisualStyleV2Command::class,
+        EvaluateVisualColorIntentCommand::class,
         RunVisualStyleBenchmarkCommand::class,
         SyncVisualIngredientVectorsCommand::class,
     ];

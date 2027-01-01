@@ -133,6 +133,8 @@ class VisualIngredientDnaSchemaServiceTest extends TestCase
         $this->assertNotEmpty($catalogs, 'Phải có ít nhất một danh mục trong visualstyle.ingredient_dna.');
 
         $allowedTypes = ['enum', 'enum_list', 'string_list', 'text', 'boolean'];
+        // Hai kiểu màu chỉ dành cho ngăn đo trực tiếp, vì schema gửi AI không dựng được chúng.
+        $measuredTypes = [...$allowedTypes, 'color_roles', 'hex_list'];
         $dnaCatalog = VisualStyleDnaV2SchemaService::fieldCatalogV2();
 
         foreach ($catalogs as $category => $catalog) {
@@ -146,7 +148,8 @@ class VisualIngredientDnaSchemaServiceTest extends TestCase
                 $this->assertArrayHasKey('maps_to', $meta, "{$path}: bắt buộc khai báo khóa maps_to.");
 
                 $type = $meta['type'] ?? null;
-                $this->assertContains($type, $allowedTypes, "{$path}: type không thuộc 5 kiểu hợp lệ.");
+                $types = ($catalog['analysis_mode'] ?? null) === 'measured' ? $measuredTypes : $allowedTypes;
+                $this->assertContains($type, $types, "{$path}: type không hợp lệ với ngăn này.");
 
                 if (in_array($type, ['enum', 'enum_list'], true)) {
                     $values = $meta['values'] ?? null;

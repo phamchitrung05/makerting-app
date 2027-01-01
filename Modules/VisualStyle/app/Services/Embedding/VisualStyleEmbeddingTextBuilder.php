@@ -37,11 +37,12 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  */
 class VisualStyleEmbeddingTextBuilder
 {
-    /** @var list<string> 4 ngăn chất liệu rời dùng chung cho mọi loại ấn phẩm khi chưa gắn Style. */
+    /** @var list<string> 5 ngăn rời dùng chung cho mọi loại ấn phẩm khi chưa gắn Style. */
     private const STANDALONE_INGREDIENT_CATEGORIES = [
         VisualIngredientCategory::Typography->value,
         VisualIngredientCategory::LayoutFrame->value,
         VisualIngredientCategory::BackgroundTexture->value,
+        VisualIngredientCategory::ColorPalette->value,
         VisualIngredientCategory::DecorationMotif->value,
     ];
 
@@ -195,7 +196,7 @@ class VisualStyleEmbeddingTextBuilder
 
     /**
      * CHỨC NĂNG: Dựng tài liệu văn bản sạch 8 DNA cho 1 `VisualReference` hợp lệ (`library_shared`).
-     *            Chất liệu rời (4 ngăn rời, không gắn Style, không truyền `$designType`) giữ `designType = null`,
+     *            Chất liệu rời (5 ngăn rời, không gắn Style, không truyền `$designType`) giữ `designType = null`,
      *            không gọi `forDesignType()`, không in `design_type:` và luôn giữ nhóm DNA chính của ngăn.
      * INPUT : VisualReference $reference, ?int $primaryStyleId, ?string $designType.
      * OUTPUT: StyleEmbeddingDocumentDto. SIDE EFFECT: chỉ đọc DB/quan hệ.
@@ -314,6 +315,7 @@ class VisualStyleEmbeddingTextBuilder
             VisualIngredientCategory::Typography        => ['typography'],
             VisualIngredientCategory::LayoutFrame       => ['composition'],
             VisualIngredientCategory::BackgroundTexture => ['environment', 'color_mood', 'camera'],
+            VisualIngredientCategory::ColorPalette      => ['color_mood'],
             VisualIngredientCategory::DecorationMotif   => ['decoration'],
             VisualIngredientCategory::FullDesign        => [],
         };

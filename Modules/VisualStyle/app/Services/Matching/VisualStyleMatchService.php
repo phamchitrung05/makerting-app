@@ -27,15 +27,20 @@ use Modules\VisualStyle\Models\VisualStyle;
  *   đồng thời lưu lịch sử audit vào `visual_matches` (nếu `persist = true`).
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận dịch vụ phân tích và chấm điểm.
+ * - resolveQueryMode() / finalizeNoMatch(): phân loại và trả kết quả rỗng.
  * - match(): điểm vào chính chạy pipeline tìm kiếm 3 kiểu và trả `VisualStyleMatchResultDto`.
  * - resolveQueryReference(): nạp ảnh tham khảo an toàn, loại bỏ ảnh đã thu hồi (`revoked`).
  * - resolveChannels(): xác định kênh chấm đang bật và kênh bị tự động vô hiệu.
  * - persistAudit(): ghi bản ghi đối soát vào bảng `visual_matches`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Truy vấn và thông số tìm mẫu.
+ * - OUTPUT: Kết quả xếp hạng cùng ý màu đã chuẩn hóa.
  * =====================================================================
  */
 class VisualStyleMatchService
 {
-    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
+    /** CHỨC NĂNG: Khởi tạo. INPUT: Parser và bộ chấm. OUTPUT: Dịch vụ tìm mẫu. */
     public function __construct(
         private readonly VisualBriefSignalParser $parser,
         private readonly VisualStyleMatchScorer $scorer,
@@ -182,6 +187,7 @@ class VisualStyleMatchService
 
     /**
      * CHỨC NĂNG: Nạp ảnh tham khảo đầu vào và loại bỏ an toàn nếu ảnh đã bị thu hồi (`revoked`).
+     * INPUT : ID ảnh. OUTPUT: Ảnh và lý do loại nếu có.
      *
      * @return array{0: ?VisualReference, 1: ?string}
      */
@@ -202,7 +208,7 @@ class VisualStyleMatchService
         return [$ref, null];
     }
 
-    /** Xác định kiểu truy vấn `text` / `image` / `hybrid`. */
+    /** CHỨC NĂNG: Chọn kiểu truy vấn. INPUT: Cờ có chữ và ảnh. OUTPUT: Kiểu truy vấn. */
     private function resolveQueryMode(bool $hasText, bool $hasReference): VisualMatchQueryMode
     {
         if ($hasText && $hasReference) {
@@ -217,6 +223,7 @@ class VisualStyleMatchService
 
     /**
      * CHỨC NĂNG: Xác định kênh đang hoạt động và kênh tự động vô hiệu theo ghi đè của khách.
+     * INPUT : Kiểu truy vấn, brief và nguồn ảnh. OUTPUT: Kênh dùng và kênh loại.
      *
      * @param  array<string, mixed>  $parsedBrief
      * @return array{0: list<string>, 1: array<string, string>}
@@ -274,6 +281,8 @@ class VisualStyleMatchService
     }
 
     /**
+     * CHỨC NĂNG: Kết thúc khi không có mẫu khớp. INPUT: Truy vấn, tín hiệu và kênh chấm.
+     * OUTPUT: Kết quả rỗng. SIDE EFFECT: Ghi lịch sử nếu được yêu cầu.
      * @param  array<string, mixed>  $parsedBrief
      * @param  list<string>  $activeChannels
      * @param  array<string, string>  $disabledChannels
@@ -316,6 +325,8 @@ class VisualStyleMatchService
 
     /**
      * CHỨC NĂNG: Lưu bản ghi audit truy vấn tìm kiếm vào bảng `visual_matches` khi `persist = true`.
+     * INPUT : Truy vấn, ý màu, ứng viên và quyết định. OUTPUT: ID hoặc null.
+     * SIDE EFFECT: Ghi lịch sử vào visual_matches.
      *
      * @param  list<array<string, mixed>>  $candidates
      * @param  array<string, mixed>  $parsedBrief
@@ -345,6 +356,7 @@ class VisualStyleMatchService
             'query_reference_id'     => $validReferenceId,
             'query_constraints_json' => [
                 'overrides'         => $parsedBrief['overrides'] ?? [],
+                'color_intent'      => $parsedBrief['color_intent'],
                 'kept_sections'     => $parsedBrief['kept_sections'] ?? [],
                 'dimensions_mm'     => $parsedBrief['dimensions_mm'] ?? null,
                 'print_profile'     => $request->printProfile,

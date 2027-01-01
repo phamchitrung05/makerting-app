@@ -4,6 +4,7 @@ namespace Modules\VisualStyle\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Modules\VisualStyle\Enums\VisualDesignType;
+use Modules\VisualStyle\Http\Requests\Concerns\ValidatesVisualColorIntent;
 
 /**
  * =====================================================================
@@ -13,12 +14,17 @@ use Modules\VisualStyle\Enums\VisualDesignType;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - authorize(): cho phép (kiểm soát quyền Spatie qua middleware route).
- * - rules(): kiểm tra `case_id`, `style_id`, `dna_sources`, `overrides`, `print_profile`.
+ * - rules(): kiểm tra cả ý màu nhân viên xác nhận.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Dữ liệu API.
+ * - OUTPUT: Quy tắc kiểm tra `case_id`, `style_id`, `dna_sources`, `overrides`, `print_profile`.
  * =====================================================================
  */
 class ResolveVisualStyleMixRequest extends FormRequest
 {
-    /** CHỨC NĂNG: Luôn cho qua vì quyền đã được middleware của route kiểm tra. */
+    use ValidatesVisualColorIntent;
+
+    /** CHỨC NĂNG: Luôn cho qua vì quyền đã được middleware của route kiểm tra. INPUT: Không. OUTPUT: bool. */
     public function authorize(): bool
     {
         return true;
@@ -33,6 +39,7 @@ class ResolveVisualStyleMixRequest extends FormRequest
     public function rules(): array
     {
         return [
+            ...$this->colorIntentRules(),
             'case_id'       => ['required', 'string', 'max:120'],
             'style_id'      => ['nullable', 'integer', 'exists:visual_styles,id'],
             'style_version' => ['nullable', 'integer', 'min:1'],
@@ -40,7 +47,6 @@ class ResolveVisualStyleMixRequest extends FormRequest
             'brief_text'    => ['nullable', 'string', 'max:4000'],
             'brief'         => ['nullable', 'array'],
             'dna_sources'   => ['nullable', 'array'],
-            'overrides'     => ['nullable', 'array'],
             'print_profile' => ['nullable', 'array'],
             'lock_by_user'  => ['nullable', 'boolean'],
             'persist'       => ['nullable', 'boolean'],

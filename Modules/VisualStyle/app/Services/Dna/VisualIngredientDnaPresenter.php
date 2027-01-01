@@ -17,9 +17,16 @@ namespace Modules\VisualStyle\Services\Dna;
  * - presentGeneral(): dựng các nhóm hiển thị từ DNA chung 8 nhóm.
  * - resolveGeneralSections(): chọn danh sách nhóm 8 DNA cần hiển thị theo ngăn.
  * - buildItems(): duyệt trường theo thứ tự danh mục, bỏ trường lạ và trường rỗng.
+ * - swatches(): chuẩn hóa màu kèm nhãn vai trò và tỷ lệ.
  * - formatValue(): chuẩn hóa và đổi nhãn giá trị trường sang danh sách chuỗi.
  * - mapValueLabel(): đổi mã sang nhãn tiếng Việt từ `value_labels` nếu có.
  * - cleanString(): cắt khoảng trắng cho chuỗi, trả rỗng nếu không phải chuỗi.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ngăn chất liệu và dữ liệu DNA.
+ * - OUTPUT: Nhóm hiển thị kèm mẫu màu nếu có vai trò.
+ *
+ * @phpstan-type Swatch array{role: string, label: string, hex: string, ratio: float|null}
+ * @phpstan-type DnaItem array{key: string, label: string, values: list<string>, swatches?: list<Swatch>}
  * =====================================================================
  */
 class VisualIngredientDnaPresenter
@@ -33,6 +40,7 @@ class VisualIngredientDnaPresenter
         'typography'         => ['typography'],
         'layout_frame'       => ['composition', 'environment'],
         'background_texture' => ['environment', 'color_mood', 'camera'],
+        'color_palette'      => ['color_mood'],
         'decoration_motif'   => ['decoration', 'illustration'],
     ];
 
@@ -52,7 +60,7 @@ class VisualIngredientDnaPresenter
      *         array<string, mixed>|null $ingredientDna — dữ liệu DNA riêng theo ngăn (nếu có).
      * OUTPUT: array{source: 'ingredient'|'general', upgrade_available: bool, style_summary: string,
      *               style_constraints: string, groups: list<array{key: string, label: string,
-     *               items: list<array{key: string, label: string, values: list<string>}>}>}
+     *               items: list<DnaItem>}>}
      * SIDE EFFECT: Không.
      * =====================================================================
      *
@@ -63,7 +71,7 @@ class VisualIngredientDnaPresenter
      *     upgrade_available: bool,
      *     style_summary: string,
      *     style_constraints: string,
-     *     groups: list<array{key: string, label: string, items: list<array{key: string, label: string, values: list<string>}>}>
+     *     groups: list<array{key: string, label: string, items: list<DnaItem>}>
      * }
      */
     public function present(string $category, array $rawDna, ?array $ingredientDna): array
@@ -102,7 +110,7 @@ class VisualIngredientDnaPresenter
      *     upgrade_available: bool,
      *     style_summary: string,
      *     style_constraints: string,
-     *     groups: list<array{key: string, label: string, items: list<array{key: string, label: string, values: list<string>}>}>
+     *     groups: list<array{key: string, label: string, items: list<DnaItem>}>
      * }
      */
     private function presentIngredient(string $category, array $ingredientDna): array
@@ -134,7 +142,7 @@ class VisualIngredientDnaPresenter
      *     upgrade_available: bool,
      *     style_summary: string,
      *     style_constraints: string,
-     *     groups: list<array{key: string, label: string, items: list<array{key: string, label: string, values: list<string>}>}>
+     *     groups: list<array{key: string, label: string, items: list<DnaItem>}>
      * }
      */
     private function presentGeneral(string $category, array $rawDna): array
@@ -195,15 +203,35 @@ class VisualIngredientDnaPresenter
      *
      * @param  array<string, mixed>  $fieldCatalog
      * @param  array<string, mixed>  $data
-     * @return list<array{key: string, label: string, values: list<string>}>
+     * @return list<DnaItem>
      */
     private function buildItems(array $fieldCatalog, array $data): array
     {
         $items = [];
+        $swatches = ($fieldCatalog['color_roles']['type'] ?? null) === 'color_roles'
+            ? $this->swatches($data['color_roles'] ?? null)
+            : [];
 
         foreach ($fieldCatalog as $fieldKey => $meta) {
             $key = (string) $fieldKey;
             if (! is_array($meta) || ! array_key_exists($key, $data)) {
+                continue;
+            }
+
+            $type = $meta['type'] ?? null;
+            if ($type === 'hex_list' && $swatches !== []) {
+                continue;
+            }
+            if ($type === 'color_roles') {
+                if ($swatches !== []) {
+                    $items[] = [
+                        'key' => $key,
+                        'label' => $meta['label'] ?? $key,
+                        'values' => array_map(static fn (array $s): string => $s['label'].' '.$s['hex']
+                            .($s['ratio'] === null ? '' : ' ('.round($s['ratio'] * 100).'%)'), $swatches),
+                        'swatches' => $swatches,
+                    ];
+                }
                 continue;
             }
 
@@ -222,6 +250,23 @@ class VisualIngredientDnaPresenter
         }
 
         return $items;
+    }
+
+    /**
+     * CHỨC NĂNG: Đổi vai trò thành mẫu màu. INPUT: Giá trị thô. OUTPUT: Mẫu màu hợp lệ theo thứ tự nhập.
+     * @return list<Swatch>
+     */
+    private function swatches(mixed $value): array
+    {
+        $labels = $this->schema->fields('color_palette')['color_roles']['role_labels'] ?? [];
+        $dna = $this->schema->normalize('color_palette', ['fields' => ['color_roles' => $value]]);
+
+        return array_map(static fn (array $row): array => [
+            'role' => $row['role'],
+            'label' => $labels[$row['role']],
+            'hex' => $row['hex'],
+            'ratio' => $row['ratio'],
+        ], $dna['fields']['color_roles'] ?? []);
     }
 
     /**

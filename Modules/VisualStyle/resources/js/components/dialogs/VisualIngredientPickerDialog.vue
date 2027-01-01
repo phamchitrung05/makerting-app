@@ -1,6 +1,6 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Dialog chọn nhanh Chất liệu Thiết kế từ Kho 5 Ngăn để
+  CHỨC NĂNG FILE: Dialog chọn nhanh Chất liệu Thiết kế từ Kho 6 Ngăn để
   gắn vào Visual Style (tab Ảnh tham chiếu & Crop) hoặc phối động 3 lớp
   (`dna_sources`) trong Playground 0đ (`VisualIngredientPickerDialog`).
   =====================================================================

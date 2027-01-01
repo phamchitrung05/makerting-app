@@ -4,6 +4,7 @@ namespace Modules\VisualStyle\Services\Ingredients;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
 use Modules\VisualStyle\Jobs\SyncVisualReferenceVectorJob;
 use Modules\VisualStyle\Models\VisualReference;
@@ -18,10 +19,14 @@ use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): Nhận bộ lọc nội dung.
  * - update(): chuẩn hóa dữ liệu PATCH, gột sạch `search_description`, lưu DB
  *   trong transaction và dispatch `SyncVisualReferenceVectorJob` sau commit
  *   khi cần thiết.
  * - buildPatch() / hasVectorFieldChanged(): helper chuẩn hóa và so sánh thay đổi.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Chất liệu và thông tin cần sửa.
+ * - OUTPUT: Chất liệu đã cập nhật, khóa ảnh khi chuyển sang Bảng màu.
  * =====================================================================
  */
 class VisualIngredientMetadataService
@@ -101,7 +106,7 @@ class VisualIngredientMetadataService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Chuyển payload đã validate thành mảng cột sẵn sàng lưu DB,
+     * CHỨC NĂNG: Khóa ảnh khi chuyển sang Bảng màu, chuẩn hóa các cột lưu DB,
      *            gột sạch `search_description` theo exclusions của phân tích mới nhất.
      * =====================================================================
      * INPUT : array<string, mixed> $validated, ?VisualReferenceAnalysis $analysis.
@@ -122,6 +127,10 @@ class VisualIngredientMetadataService
                     ? (trim($validated[$field]) ?: null)
                     : $validated[$field];
             }
+        }
+
+        if (($patch['ingredient_category'] ?? null) === VisualIngredientCategory::ColorPalette->value) {
+            $patch['allow_image_gen_ref'] = false;
         }
 
         if (array_key_exists('tags', $validated)) {

@@ -1,12 +1,17 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Dialog xem chi tiết DNA mà AI đã giải mã cho một chất
+  CHỨC NĂNG FILE: Dialog xem chi tiết DNA và màu đã đo cho một chất
   liệu trong Kho Chất liệu (`VisualIngredientDnaDialog`).
   =====================================================================
   - Chỉ đọc, không chỉnh sửa dữ liệu; hiển thị ảnh đã cắt bên trái kèm
   độ tin cậy và thời gian giải mã, nội dung DNA theo từng nhóm bên phải.
   - Tự ẩn các mục, đoạn không có dữ liệu; hiển thị tối đa một cảnh báo
   theo thứ tự ưu tiên và cho phép bấm giải mã lại ngay trong dialog.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - analysis, dnaView, visibleGroups, sampleTexts, alertNotice: lọc dữ liệu và cảnh báo theo ngăn.
+  - dialogSubtitle, confidenceText, analyzedAtText: định dạng thông tin phân tích.
+  - handleClose, handleDialogUpdate, handleAnalyze: đóng hoặc yêu cầu phân tích lại khi có ảnh.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): modelValue, ingredient, loading → update:modelValue, analyze.
   =====================================================================
 -->
 <script setup>
@@ -32,6 +37,8 @@ const emit = defineEmits(['update:modelValue', 'analyze'])
 
 const analysis = computed(() => props.ingredient?.latest_analysis ?? null)
 const dnaView = computed(() => analysis.value?.dna_view ?? null)
+const isPalette = computed(() => props.ingredient?.ingredient_category === 'color_palette')
+const canAnalyze = computed(() => !isPalette.value || Boolean(props.ingredient?.media_asset_id))
 
 const dialogSubtitle = computed(() => {
   const item = props.ingredient
@@ -97,9 +104,10 @@ const visibleGroups = computed(() => {
             key: item?.key || `item-${groupIndex}-${itemIndex}`,
             label: String(item?.label ?? '').trim(),
             values,
+            swatches: Array.isArray(item?.swatches) ? item.swatches : [],
           }
         })
-        .filter(item => item.values.length > 0)
+        .filter(item => item.values.length || item.swatches.length)
 
       return {
         key: group?.key || `group-${groupIndex}`,
@@ -123,6 +131,13 @@ const sampleTexts = computed(() => {
 })
 
 const alertNotice = computed(() => {
+  if (isPalette.value) {
+    if (canAnalyze.value && (props.ingredient.needs_reanalysis || !visibleGroups.value.length))
+      return { type: 'warning', text: 'Hãy đo lại màu để cập nhật bảng màu từ ảnh hiện tại.' }
+
+    return null
+  }
+
   if (props.ingredient?.needs_reanalysis) {
     return {
       type: 'warning',
@@ -148,7 +163,7 @@ const alertNotice = computed(() => {
 })
 
 /**
- * Đóng dialog khi không trong trạng thái đang gửi yêu cầu giải mã lại.
+ * CHỨC NĂNG: Đóng khi rảnh. INPUT: Trạng thái gửi. OUTPUT: Yêu cầu đóng dialog.
  */
 function handleClose() {
   if (!props.loading)
@@ -156,7 +171,7 @@ function handleClose() {
 }
 
 /**
- * Đồng bộ trạng thái đóng mở của VDialog về component cha.
+ * CHỨC NĂNG: Đồng bộ dialog. INPUT: Trạng thái mở. OUTPUT: Sự kiện update:modelValue.
  */
 function handleDialogUpdate(value) {
   if (!value && props.loading)
@@ -165,10 +180,10 @@ function handleDialogUpdate(value) {
 }
 
 /**
- * Phát sự kiện yêu cầu giải mã lại DNA cho chất liệu đang xem.
+ * CHỨC NĂNG: Yêu cầu đo hoặc giải mã lại. INPUT: Chất liệu đang xem. OUTPUT: Sự kiện analyze.
  */
 function handleAnalyze() {
-  if (!props.ingredient || props.loading)
+  if (!props.ingredient || props.loading || !canAnalyze.value)
     return
   emit('analyze', props.ingredient)
 }
@@ -182,7 +197,7 @@ function handleAnalyze() {
     @update:model-value="handleDialogUpdate"
   >
     <AppDialogLayout
-      title="DNA của chất liệu"
+      :title="isPalette ? 'Chi tiết bảng màu' : 'DNA của chất liệu'"
       :subtitle="dialogSubtitle"
       :close-disabled="loading"
       @close="handleClose"
@@ -220,7 +235,7 @@ function handleAnalyze() {
                 v-if="analyzedAtText"
                 class="d-flex align-center justify-space-between gap-2"
               >
-                <span class="text-medium-emphasis">Thời gian giải mã</span>
+                <span class="text-medium-emphasis">{{ isPalette ? 'Thời gian lưu' : 'Thời gian giải mã' }}</span>
                 <span class="font-weight-medium text-end">{{ analyzedAtText }}</span>
               </div>
             </div>
@@ -273,7 +288,26 @@ function handleAnalyze() {
                   </div>
                   <div class="min-w-0">
                     <div
-                      v-if="item.values.length > 1"
+                      v-if="item.swatches.length"
+                      class="d-flex flex-wrap gap-2"
+                    >
+                      <div
+                        v-for="swatch in item.swatches"
+                        :key="swatch.hex"
+                        class="d-flex align-center gap-2 text-body-2"
+                      >
+                        <span
+                          class="dna-swatch rounded border"
+                          :style="{ backgroundColor: swatch.hex }"
+                        />
+                        <span>
+                          {{ swatch.label }} {{ swatch.hex }}
+                          <span v-if="swatch.ratio != null">({{ Math.round(swatch.ratio * 100) }}%)</span>
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      v-else-if="item.values.length > 1"
                       class="d-flex flex-wrap gap-1"
                     >
                       <VChip
@@ -345,15 +379,16 @@ function handleAnalyze() {
             Đóng
           </VBtn>
           <VBtn
+            v-if="canAnalyze"
             type="button"
             color="primary"
             variant="flat"
-            prepend-icon="tabler-dna-2"
+            :prepend-icon="isPalette ? 'tabler-refresh' : 'tabler-dna-2'"
             :loading="loading"
             :disabled="!ingredient"
             @click="handleAnalyze"
           >
-            Giải mã lại
+            {{ isPalette ? 'Đo lại màu' : 'Giải mã lại' }}
           </VBtn>
         </VCardActions>
       </template>
@@ -362,6 +397,11 @@ function handleAnalyze() {
 </template>
 
 <style scoped>
+.dna-swatch {
+  block-size: 28px;
+  inline-size: 28px;
+}
+
 .dna-dialog-thumb {
   max-block-size: 420px;
 }

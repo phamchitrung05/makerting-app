@@ -27,17 +27,22 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * → (4) Style đã phát hành (`VisualStyleVersion` / `active_version_number`).
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận các dịch vụ phối.
+ * - mergePrintProfile(): hợp nhất thông số in.
  * - resolve(): tổng hợp bản phối 3 lớp, lưu lịch sử `(case_id, brief_version)` & trả DTO.
  * - listByCase(): lấy toàn bộ lịch sử phiên bản bản phối thuộc 1 `case_id`.
  * - adoptLockedMix(): ghi & khóa nguyên công thức của 1 phương án đã chốt vào `case_id` gốc.
  * - lockMix(): khóa cố định 1 bản phối do nhân viên/người dùng chốt.
  * - resolvePreservedMinorEdit(): giữ nguyên Style/bố cục khi khách chỉ sửa SĐT/chi tiết nhỏ.
  * - persistMix(): ghi phiên bản mới trong transaction & chuyển bản cũ sang `superseded`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Yêu cầu phối và lịch sử.
+ * - OUTPUT: Bản phối đã kiểm tra và lưu theo yêu cầu.
  * =====================================================================
  */
 class VisualStyleMixResolverService
 {
-    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
+    /** CHỨC NĂNG: Khởi tạo. INPUT: Parser, guard và merger. OUTPUT: Dịch vụ phối. */
     public function __construct(
         private readonly VisualBriefSignalParser $parser,
         private readonly VisualStyleMixGuard $guard,
@@ -57,7 +62,14 @@ class VisualStyleMixResolverService
             ? VisualStyleMix::query()->forCase($request->caseId)->first()
             : null;
 
-        if ($previousMix !== null && $this->guard->isMinorDetailEdit($request->briefText, $request->overrides)) {
+        $parsedBrief = $this->parser->parse(
+            queryText: $request->briefText,
+            explicitDesignType: $request->designType,
+            explicitOverrides: $request->overrides,
+            printProfile: $request->printProfile,
+        );
+
+        if ($previousMix !== null && $this->guard->isMinorDetailEdit($request->briefText, $request->overrides, $parsedBrief['color_intent'])) {
             return $this->resolvePreservedMinorEdit($request, $previousMix);
         }
 
@@ -69,13 +81,6 @@ class VisualStyleMixResolverService
         [$style, $styleVersion, $baseDna, $baseExclusions] = $this->merger->resolveBaseStyleSnapshot(
             $targetStyleId,
             $request->styleVersion ?? ($previousMix?->style_id === $targetStyleId ? $previousMix?->style_version : null),
-        );
-
-        $parsedBrief = $this->parser->parse(
-            queryText: $request->briefText,
-            explicitDesignType: $request->designType,
-            explicitOverrides: $request->overrides,
-            printProfile: $request->printProfile,
         );
 
         $designType = (string) ($request->designType
@@ -113,7 +118,7 @@ class VisualStyleMixResolverService
                 ? $previousMix->resolved_dna_json
                 : [];
 
-        [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy] = $this->merger->applyDesignatedDnaSources(
+        [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy, $colorSourceRoles] = $this->merger->applyDesignatedDnaSources(
             resolvedDna: $resolvedDna,
             dnaSources: $dnaSources,
             provenance: $provenance,
@@ -124,7 +129,7 @@ class VisualStyleMixResolverService
 
         if ($lockedDna !== []) {
             // Nhóm lấy từ ảnh đã bị thu hồi quyền thì dùng lại DNA của Style nền thay vì bản đã chốt.
-            $resolvedDna = $this->merger->revertRevokedSections($lockedDna, $resolvedDna, $dnaSources);
+            $resolvedDna = $this->merger->revertRevokedSections($lockedDna, $resolvedDna, $dnaSources, $colorSourceRoles);
             $keptSummary[] = "Giữ phong cách đã chốt ở bản phối v{$previousMix->brief_version}";
             foreach (VisualStyleDnaAdapter::allSections() as $sec) {
                 $provenance[$sec] = "locked_mix_v{$previousMix->brief_version}";
@@ -143,12 +148,13 @@ class VisualStyleMixResolverService
             $mergedBrief['subject'] = $parsedBrief['overrides']['subject_swap'];
         }
 
-        [$resolvedDna, $provenance, $overriddenSummary, $excludedSummary] = $this->merger->applyCustomerOverrides(
+        [$resolvedDna, $provenance, $overriddenSummary, $excludedSummary, $missingColors] = $this->merger->applyCustomerOverrides(
             resolvedDna: $resolvedDna,
             parsedBrief: $parsedBrief,
             explicitOverrides: $request->overrides,
             provenance: $provenance,
             overriddenSummary: $overriddenSummary,
+            sourceRoles: $colorSourceRoles,
             excludedSummary: $excludedSummary,
         );
 
@@ -161,6 +167,9 @@ class VisualStyleMixResolverService
 
         $enforced = $this->guard->enforcePrintProfile($resolvedDna, $designType, $printProfile);
         $resolvedDna = $enforced['dna'];
+        $warnings = array_merge($warnings, $this->guard->colorWarnings(
+            (array) ($resolvedDna['color_mood'] ?? []), $printProfile, $parsedBrief['color_intent']['questions'], $missingColors,
+        ));
         $warnings = $this->guard->collectWarnings($resolvedDna, $mergedBrief, $request->briefText, array_merge($warnings, $enforced['warnings']), $printProfile);
         $excludedSummary = array_merge($excludedSummary, $enforced['exclusions']);
         foreach ($enforced['applied_rules'] as $rule) {
@@ -282,7 +291,10 @@ class VisualStyleMixResolverService
         return $mix->refresh();
     }
 
-    /** Giữ nguyên 100% Style, phiên bản & DNA thị giác từ bản phối trước; chỉ vá chi tiết nhỏ (vd SĐT). */
+    /**
+     * CHỨC NĂNG: Vá chi tiết nhỏ, áp giới hạn mực nếu đổi cấu hình.
+     * INPUT : Yêu cầu và bản trước. OUTPUT: Kết quả phối. SIDE EFFECT: Lưu phiên bản nếu được yêu cầu.
+     */
     private function resolvePreservedMinorEdit(VisualStyleMixRequestDto $request, VisualStyleMix $previousMix): VisualStyleMixResultDto
     {
         $style = $previousMix->style_id ? VisualStyle::query()->find($previousMix->style_id) : null;
@@ -291,7 +303,14 @@ class VisualStyleMixResolverService
         $dnaSources = is_array($previousMix->dna_sources_json) ? $previousMix->dna_sources_json : [];
         $printProfile = $this->mergePrintProfile(is_array($previousMix->print_profile_json) ? $previousMix->print_profile_json : [], $request->printProfile, null);
         $mergedBrief = array_merge(is_array($previousMix->brief_json) ? $previousMix->brief_json : [], $this->guard->extractContactPatch($request->briefText, $request->brief));
-        $warnings = $this->guard->collectWarnings($resolvedDna, $mergedBrief, $request->briefText, [], $printProfile);
+        $warnings = [];
+        if (isset($request->printProfile['max_colors'])) {
+            $enforced = $this->guard->enforcePrintProfile($resolvedDna, $designType, $printProfile);
+            $resolvedDna = $enforced['dna'];
+            $warnings = $enforced['warnings'];
+        }
+        $warnings = array_merge($warnings, $this->guard->colorWarnings((array) ($resolvedDna['color_mood'] ?? []), $printProfile));
+        $warnings = $this->guard->collectWarnings($resolvedDna, $mergedBrief, $request->briefText, $warnings, $printProfile);
         $locked = $request->lockByUser || $previousMix->isLocked();
         $status = $locked ? VisualStyleMixStatus::Locked : VisualStyleMixStatus::Resolved;
 
@@ -305,7 +324,7 @@ class VisualStyleMixResolverService
 
         [$mixId, $briefVersion] = $this->persistMix(
             $request, $previousMix, $previousMix->style_id, $previousMix->style_version, $designType,
-            $mergedBrief, $dnaSources, is_array($previousMix->overrides_json) ? $previousMix->overrides_json : [],
+            $mergedBrief, $dnaSources, array_replace((array) $previousMix->overrides_json, $request->overrides),
             $printProfile, $resolvedDna, $warnings, $status, $locked,
         );
 
@@ -399,7 +418,7 @@ class VisualStyleMixResolverService
         return [(int) $saved->id, $nextVersion];
     }
 
-    /** @return array<string, mixed> */
+    /** CHỨC NĂNG: Hợp nhất hồ sơ in. INPUT: Cấu hình cũ, mới và kích thước. OUTPUT: Cấu hình cuối. */
     private function mergePrintProfile(array $prev, array $incoming, ?array $parsedDims): array
     {
         $merged = array_merge($prev, $incoming);

@@ -3,14 +3,22 @@
   CHỨC NĂNG FILE: Form nhập yêu cầu thiết kế lập công thức đa phương án
   (`VisualExplorationFormCard`). Tự ẩn ô khách hàng nếu API trả 403 và
   tự sinh `case_id` ẩn cho mỗi yêu cầu mới.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: Danh mục thiết kế, tỷ lệ, mô hình, tìm và chọn khách,
+  generateCaseId, useVisualColorIntent và handleSubmit chờ xác nhận màu trước khi lập.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Danh mục, trạng thái lập → phát customerChange và submit.
   =====================================================================
 -->
 <script setup>
 /* eslint-disable camelcase */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { customerApi } from '@modules/Customer/resources/js/services/customerApi'
+import { useVisualColorIntent } from '../../composables/useVisualColorIntent'
+import { visualStyleV2Api } from '../../services/visualStyleV2Api'
+import VisualColorIntentCard from '../visual-color/VisualColorIntentCard.vue'
 
 const props = defineProps({
+  briefColors: { type: Array, default: () => [] },
+  colorRoleLabels: { type: Object, default: () => ({}) },
   designTypePresets: { type: Object, default: () => ({}) },
   imageModels: { type: Array, default: () => [] },
   aspectRatios: { type: Array, default: () => [] },
@@ -42,6 +50,9 @@ const form = reactive({
   image_model_id: null,
 })
 
+const colorIntent = useVisualColorIntent(() => form.brief_text, visualStyleV2Api.readColorIntent)
+const { state: colorState } = colorIntent
+const preparing = shallowRef(false)
 const showAdvanced = shallowRef(false)
 const selectedCustomer = ref(null)
 const customerItems = ref([])
@@ -126,9 +137,9 @@ function handleCustomerChange(customer) {
   emit('customerChange', customer?.id ?? null)
 }
 
-/** Chuẩn hóa dữ liệu (loại trường rỗng) và phát sự kiện lập công thức. */
-function handleSubmit() {
-  if (!form.brief_text.trim() || props.planning)
+/** INPUT: Dữ liệu form. OUTPUT: Phát submit một lần sau khi chờ màu, bỏ qua lượt đã đổi câu. */
+async function handleSubmit() {
+  if (!form.brief_text.trim() || props.planning || preparing.value)
     return
   const pick = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== '' && v !== null && v !== undefined))
   const brief = pick({ brand_name: form.brand_name.trim(), product_name: form.product_name.trim(), phone: form.phone.trim() })
@@ -136,7 +147,9 @@ function handleSubmit() {
   const h = Number(form.height_mm)
   const printProfile = pick({ width_mm: Number.isFinite(w) && w > 0 ? w : null, height_mm: Number.isFinite(h) && h > 0 ? h : null })
 
-  emit('submit', pick({
+  preparing.value = true
+
+  const payload = await colorIntent.preparePayload(pick({
     case_id: generateCaseId(),
     brief_text: form.brief_text.trim(),
     design_type: form.design_type,
@@ -147,6 +160,10 @@ function handleSubmit() {
     brief: Object.keys(brief).length ? brief : null,
     print_profile: Object.keys(printProfile).length ? printProfile : null,
   }))
+
+  preparing.value = false
+  if (payload)
+    emit('submit', payload)
 }
 
 onMounted(() => fetchCustomers(''))
@@ -175,6 +192,14 @@ onBeforeUnmount(() => {
           placeholder="VD: Tem trà xoài tươi mát, nền kem nhẹ, chữ thương hiệu nổi bật..."
           rows="3"
           auto-grow
+          @blur="colorIntent.read()"
+        />
+        <VisualColorIntentCard
+          :state="colorState"
+          :colors="briefColors"
+          :role-labels="colorRoleLabels"
+          @read="colorIntent.read(true)"
+          @edit="colorIntent.edit"
         />
         <AppSelect
           v-model="form.design_type"
@@ -285,8 +310,8 @@ onBeforeUnmount(() => {
           variant="flat"
           block
           prepend-icon="tabler-sparkles"
-          :loading="planning"
-          :disabled="!form.brief_text.trim() || planning"
+          :loading="planning || preparing"
+          :disabled="!form.brief_text.trim() || planning || preparing"
         >
           Lập công thức
         </VBtn>

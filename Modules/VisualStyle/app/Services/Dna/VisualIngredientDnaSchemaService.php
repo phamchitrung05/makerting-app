@@ -3,12 +3,13 @@
 namespace Modules\VisualStyle\Services\Dna;
 
 use InvalidArgumentException;
+use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
 
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Đọc danh mục DNA riêng theo từng ngăn chất liệu
  * (`config('visualstyle.ingredient_dna.<ngăn>')`), dựng JSON Schema
- * strict gửi cho AI phân tích ảnh và chuẩn hóa dữ liệu AI trả về.
+ * strict cho ngăn dùng AI và chuẩn hóa cả dữ liệu đo trực tiếp.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -17,9 +18,14 @@ use InvalidArgumentException;
  * - catalog(): trả toàn bộ mảng config của ngăn chất liệu (rỗng nếu chưa có).
  * - fields(): trả mảng định nghĩa trường của ngăn chất liệu.
  * - schema(): dựng JSON Schema strict (additionalProperties=false) cho ngăn.
- * - normalize(): làm sạch và chuẩn hóa payload AI trả về, không ném lỗi.
+ * - normalize(): làm sạch dữ liệu đo hoặc kết quả AI, không ném lỗi.
+ * - isMeasured(): nhận biết ngăn đo trực tiếp.
+ * - cleanColors(): lọc danh sách mã hoặc vai trò theo danh mục.
  * - buildFieldSchema(), normalizeFieldValue(), cleanEnumList(), objectSchema(),
  *   cleanString(), cleanStringList(), cleanConfidence(), cleanContentExclusions(): hàm trợ giúp nội bộ.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Mã ngăn và dữ liệu thô.
+ * - OUTPUT: Danh mục, schema AI hoặc DNA chuẩn hóa.
  * =====================================================================
  */
 class VisualIngredientDnaSchemaService
@@ -38,6 +44,12 @@ class VisualIngredientDnaSchemaService
     public function supports(?string $category): bool
     {
         return $category !== null && $category !== '' && $this->fields($category) !== [];
+    }
+
+    /** CHỨC NĂNG: Nhận biết ngăn đo trực tiếp. INPUT: Mã ngăn. OUTPUT: Đúng nếu cấu hình chọn measured. */
+    public function isMeasured(?string $category): bool
+    {
+        return ($this->catalog($category ?? '')['analysis_mode'] ?? null) === 'measured';
     }
 
     /**
@@ -94,11 +106,15 @@ class VisualIngredientDnaSchemaService
      * INPUT : string $category — mã ngăn chất liệu đã có danh mục.
      * OUTPUT: array<string, mixed> — JSON Schema strict với mọi khóa trong `required`.
      * SIDE EFFECT: Không.
-     * EXCEPTION/TRANSACTION: Ném `InvalidArgumentException` khi ngăn chưa có danh mục.
+     * EXCEPTION/TRANSACTION: Ném InvalidArgumentException khi ngăn đo trực tiếp hoặc chưa có danh mục.
      * =====================================================================
      */
     public function schema(string $category): array
     {
+        if ($this->isMeasured($category)) {
+            throw new InvalidArgumentException("Ngăn '{$category}' được đo trực tiếp, không có schema gửi AI.");
+        }
+
         if (! $this->supports($category)) {
             throw new InvalidArgumentException("Ngăn chất liệu '{$category}' chưa có danh mục DNA riêng.");
         }
@@ -132,9 +148,9 @@ class VisualIngredientDnaSchemaService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Chuẩn hóa dữ liệu DNA thô do AI trả về cho ngăn chất liệu.
+     * CHỨC NĂNG: Chuẩn hóa dữ liệu DNA đo trực tiếp hoặc do AI trả về.
      * =====================================================================
-     * INPUT : string $category — mã ngăn; array<string, mixed> $raw — payload từ AI.
+     * INPUT : string $category — mã ngăn; array<string, mixed> $raw — dữ liệu thô.
      * OUTPUT: array<string, mixed> — mảng chuẩn gồm đủ 8 khóa quy định; không ném lỗi.
      * SIDE EFFECT: Không.
      * =====================================================================
@@ -208,6 +224,8 @@ class VisualIngredientDnaSchemaService
             : self::DEFAULT_MAX_LIST_ITEMS;
 
         return match ($type) {
+            'hex_list'    => $this->cleanColors($value, $maxItems),
+            'color_roles' => $this->cleanColors($value, 8, $meta['roles'] ?? []),
             'enum'        => is_string($value) && in_array($value, $allowed, true) ? $value : null,
             'enum_list'   => $this->cleanEnumList($value, $allowed, $maxItems),
             'string_list' => ($list = $this->cleanStringList($value, $maxItems)) === [] ? null : $list,
@@ -215,6 +233,43 @@ class VisualIngredientDnaSchemaService
             'boolean'     => is_bool($value) ? $value : null,
             default       => null,
         };
+    }
+
+    /** CHỨC NĂNG: Lọc mã hoặc vai trò. INPUT: Dữ liệu thô, giới hạn và vai trò cho phép. OUTPUT: Danh sách chuẩn hoặc null. */
+    private function cleanColors(mixed $items, int $limit, ?array $roles = null): ?array
+    {
+        $metrics = new VisualColorMetrics();
+        $out = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            if ($roles !== null && ! is_array($item)) {
+                continue;
+            }
+            $hex = $metrics->normalizeHex($roles === null ? $item : ($item['hex'] ?? null));
+            if ($hex === null) {
+                continue;
+            }
+            if ($roles === null) {
+                $out[$hex] = $hex;
+            } else {
+                $role = $item['role'] ?? null;
+                $ratio = $item['ratio'] ?? null;
+                $item += ['locked' => false, 'allow_override' => true];
+                if (! in_array($role, $roles, true)
+                    || ($ratio !== null && (! is_numeric($ratio) || ! is_finite((float) $ratio) || $ratio < 0 || $ratio > 1))
+                    || ! is_bool($item['locked']) || ! is_bool($item['allow_override'])) {
+                    continue;
+                }
+                $out[] = [
+                    'role' => $role, 'hex' => $hex, 'ratio' => $ratio === null ? null : (float) $ratio,
+                    'locked' => $item['locked'], 'allow_override' => $item['allow_override'],
+                ];
+            }
+            if (count($out) >= $limit) {
+                break;
+            }
+        }
+
+        return $out === [] ? null : array_values($out);
     }
 
     /** CHỨC NĂNG: Lọc danh sách enum hợp lệ, bỏ trùng và cắt theo giới hạn; rỗng trả null. */

@@ -4,6 +4,8 @@ namespace Modules\VisualStyle\Services\Mixing;
 
 use Illuminate\Support\Str;
 use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
+use Modules\VisualStyle\Services\Matching\VisualColorPhraseParser;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 
 /**
@@ -14,14 +16,20 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận bộ đo và bộ ghép màu.
  * - isMinorDetailEdit(): nhận diện yêu cầu giữ nguyên phong cách/bố cục
  *   và chỉ sửa chi tiết nhỏ (vd: *"giữ nguyên, chỉ sửa số điện thoại"*).
  * - extractContactPatch(): bóc số điện thoại/chữ sửa nhỏ từ brief ngắn.
  * - inspectReferencePermission(): kiểm tra quyền dùng ảnh cho DNA và image-gen.
- * - enforcePrintProfile(): áp đặt ràng buộc kỹ thuật in (1 màu, kích thước mm,
+ * - enforcePrintProfile(): áp đặt ràng buộc kỹ thuật in (1–3 màu, kích thước mm,
  *   tự cắt trường ống kính/camera đối với thiết kế 2D).
  * - collectWarnings(): sinh danh sách cảnh báo xung đột họa tiết, OCR dấu
  *   tiếng Việt (`CHÚT`, `BẾP NHÀ MỠ`, `TRÀ SỮA HẠT`) & xác nhận SĐT.
+ * - colorWarnings(): kiểm tra màu sau khi giới hạn mực.
+ * - collectPrintTextValues(): gom nội dung cần kiểm tra.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Brief, quyền nguồn và cấu hình in.
+ * - OUTPUT: DNA đã giới hạn cùng các cảnh báo.
  * =====================================================================
  */
 class VisualStyleMixGuard
@@ -32,23 +40,32 @@ class VisualStyleMixGuard
     /** Pattern phát hiện số điện thoại Việt Nam (0xxx / +84xxx, 9–11 chữ số). */
     private const PHONE_REGEX = '/(?:\+84|0)(?:[\s.\-]*\d){8,10}/';
 
-    /** CHỨC NĂNG: Nhận bộ xử lý màu qua DI để rút bảng màu khi in 1 màu. */
+    /** CHỨC NĂNG: Khởi tạo. INPUT: Bộ ghép, đo và đọc màu. OUTPUT: Bộ kiểm soát. */
     public function __construct(
         private readonly VisualColorRoleResolver $colorRoles,
+        private readonly VisualColorMetrics $metrics,
+        private readonly VisualColorPhraseParser $phrases,
     ) {}
 
     /**
      * CHỨC NĂNG: Nhận diện khách đang yêu cầu giữ nguyên Style & bố cục đã chốt,
      * chỉ sửa chi tiết nhỏ như số điện thoại, địa chỉ hoặc câu chữ ngắn.
-     * INPUT : ?string $briefText, array<string, mixed> $explicitOverrides.
+     * INPUT : ?string $briefText, array<string, mixed> $explicitOverrides và ý màu đã đọc nếu có.
      * OUTPUT: bool. SIDE EFFECT: không.
      *
      * @param  array<string, mixed>  $explicitOverrides
      */
-    public function isMinorDetailEdit(?string $briefText, array $explicitOverrides = []): bool
+    public function isMinorDetailEdit(?string $briefText, array $explicitOverrides = [], ?array $colorIntent = null): bool
     {
         $raw = trim((string) ($briefText ?? ''));
         if ($raw === '') {
+            return false;
+        }
+
+        $colorIntent ??= array_key_exists('color_intent', $explicitOverrides)
+            ? (array) $explicitOverrides['color_intent']
+            : $this->phrases->parse($briefText)->toArray();
+        if (! empty($colorIntent['roles']) || ! empty($colorIntent['avoid'])) {
             return false;
         }
 
@@ -63,7 +80,7 @@ class VisualStyleMixGuard
         $hasPreserveCue = preg_match('/\b(giu\s+nguyen|de\s+nguyen|y\s+cu|nhu\s+cu|khong\s+doi\s+bo\s+cuc|chi\s+(?:sua|doi|thay))\b/i', $ascii) === 1;
         $hasDetailTarget = preg_match('/\b(so\s+dien\s+thoai|sdt|hotline|zalo|dia\s+chi|ten\s+quan|ten\s+shop|chu|gia|thong\s+tin\s+lien\s+he)\b/i', $ascii) === 1
             || preg_match(self::PHONE_REGEX, $raw) === 1;
-        $hasStyleChangeCue = preg_match('/\b(doi\s+style|doi\s+phong\s+cach|doi\s+mau|nen\s+(?:be|trang|den|hong|xanh)|bo\s+cuc\s+khac)\b/i', $ascii) === 1;
+        $hasStyleChangeCue = preg_match('/\b(doi\s+style|doi\s+phong\s+cach|bo\s+cuc\s+khac)\b/i', $ascii) === 1;
 
         return $hasPreserveCue && $hasDetailTarget && ! $hasStyleChangeCue;
     }
@@ -187,6 +204,20 @@ class VisualStyleMixGuard
             ];
         }
 
+        if (in_array($maxColors, [2, 3], true)) {
+            [$limited, $kept, $removed] = $this->colorRoles->limitInks((array) ($dna['color_mood'] ?? []), $maxColors);
+            if ($removed) {
+                $dna['color_mood'] = $limited;
+                $applied[] = "max_colors:{$maxColors}";
+                $warnings[] = [
+                    'code' => 'print_profile_color_limit_applied',
+                    'severity' => 'warning',
+                    'message' => "Giới hạn {$maxColors} màu mực. Giữ ".implode(', ', $kept).', bỏ '.implode(', ', $removed)
+                        .'. Lưu ý, nếu in cả màu nền thì nền cũng tính là một màu mực.',
+                ];
+            }
+        }
+
         // Ràng buộc kích thước in (mm) & tràn lề (bleed_mm)
         if (is_numeric($printProfile['width_mm'] ?? null) && is_numeric($printProfile['height_mm'] ?? null)) {
             $w = round((float) $printProfile['width_mm'], 2);
@@ -215,7 +246,51 @@ class VisualStyleMixGuard
     }
 
     /**
+     * CHỨC NĂNG: Cảnh báo thiếu vai trò, câu hỏi và độ tương phản sau bước giới hạn mực.
+     * INPUT : Nhóm màu cuối, cấu hình in, câu hỏi và vai trò đã loại. OUTPUT: Danh sách cảnh báo.
+     */
+    public function colorWarnings(array $color, array $profile, array $questions = [], array $missing = []): array
+    {
+        $warnings = [];
+        $roles = array_column($this->colorRoles->roles($color), 'hex', 'role');
+        if ($questions) {
+            $warnings[] = ['code' => 'color_intent_unclear', 'severity' => 'warning', 'message' => implode(' ', $questions)];
+        }
+        $labels = ['background' => 'nền', 'text' => 'chữ'];
+        $lost = array_intersect_key($labels, array_flip(array_diff($missing, array_keys($roles))));
+        if ($lost) {
+            $warnings[] = [
+                'code' => 'color_role_missing_after_avoid', 'severity' => 'warning',
+                'message' => 'Sau khi bỏ màu theo yêu cầu, còn thiếu màu '.implode(' và ', $lost).'.',
+            ];
+        }
+        $single = (int) ($profile['max_colors'] ?? 0) === 1;
+        $bg = $single ? ($color['background_color'] ?? null) : ($roles['background'] ?? null);
+        $text = $single ? ($color['palette_hex'][0] ?? null) : ($roles['text'] ?? null);
+        if (! $this->metrics->normalizeHex($bg) || ! $this->metrics->normalizeHex($text)) {
+            return $warnings;
+        }
+        $ratio = $this->metrics->contrastRatio($text, $bg);
+        if ($ratio < 4.5) {
+            $suggestion = '#18181B';
+            foreach ([...$this->colorRoles->hexes($color), '#FFFFFF', '#18181B'] as $candidate) {
+                if ($this->metrics->contrastRatio($candidate, $bg) >= 4.5) {
+                    $suggestion = $candidate;
+                    break;
+                }
+            }
+            $warnings[] = [
+                'code' => 'color_contrast_low', 'severity' => 'warning',
+                'message' => "Chữ {$text} trên nền {$bg} có tương phản ".str_replace('.', ',', (string) $ratio).":1, dưới 4,5:1. Gợi ý dùng chữ {$suggestion}.",
+            ];
+        }
+
+        return $warnings;
+    }
+
+    /**
      * CHỨC NĂNG: Gom toàn bộ cảnh báo bắt buộc sau phối trộn:
+     * INPUT : DNA, brief và cấu hình in. OUTPUT: Cảnh báo tổng hợp.
      * 1) Xung đột họa tiết (`decoration.required_motifs` ∩ `excluded_motifs`).
      * 2) Cảnh báo kiểm tra OCR & dựng lớp chữ chỉnh sửa được với tên riêng tiếng Việt có dấu
      *    (`CHÚT`, `BẾP NHÀ MỠ`, `TRÀ SỮA HẠT`) và số điện thoại trước khi xuất file in.
@@ -282,6 +357,7 @@ class VisualStyleMixGuard
     }
 
     /**
+     * CHỨC NĂNG: Gom chữ cần kiểm OCR. INPUT: Brief và cấu hình in. OUTPUT: Chuỗi không trùng.
      * @param  array<string, mixed>  $brief
      * @param  array<string, mixed>  $printProfile
      * @return list<string>

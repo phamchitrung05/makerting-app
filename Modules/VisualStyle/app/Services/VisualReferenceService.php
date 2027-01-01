@@ -22,6 +22,15 @@ use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
  * đánh dấu stale), thu hồi/đổi quyền sử dụng (tự đồng bộ chỉ mục vector),
  * phát hiện ảnh trùng/gần trùng qua Python và gắn/gỡ nhiều ảnh vào Style.
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), resolveEmbeddingService(): Nhận dịch vụ đo và đồng bộ chỉ mục.
+ * - createReference(), updateCrop(), normalizeCropRect(): Tạo chất liệu và xử lý vùng cắt.
+ * - findDuplicatesFor(), attachToStyle(), detachFromStyle(): Kiểm tra trùng và gắn/gỡ ảnh.
+ * - updatePermissions(), revokeReference(): Quản lý quyền sử dụng ảnh.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Chất liệu, thuộc tính, quyền và hồ sơ liên quan.
+ * - OUTPUT: Bản ghi trong kho hoặc kết quả kiểm tra trùng.
+ * =====================================================================
  */
 class VisualReferenceService
 {
@@ -32,7 +41,9 @@ class VisualReferenceService
     ) {}
 
     /**
-     * CHỨC NĂNG: Tạo mới 1 bản ghi `VisualReference`.
+     * CHỨC NĂNG: Tạo chất liệu, luôn khóa ảnh tạo sinh của ngăn Bảng màu.
+     * INPUT: Thuộc tính và người tạo. OUTPUT: Chất liệu mới.
+     * SIDE EFFECT: Ghi DB. EXCEPTION/TRANSACTION: Dùng giao dịch của bên gọi nếu có.
      * - Ảnh khách gửi (`customer`): mặc định `usage_scope = case_only`, `allow_image_gen_ref = false`.
      * - Mẫu khách đã chốt (`approved_order`) & ảnh sưu tầm (`pinterest` / `web_search`): mặc định
      *   `usage_scope = library_shared`, `allow_image_gen_ref = false` (chỉ học DNA, không đính kèm ảnh gốc).
@@ -80,7 +91,7 @@ class VisualReferenceService
             'source_note'          => isset($data['source_note']) ? trim((string) $data['source_note']) ?: null : null,
             'tags_json'            => $tags !== [] ? $tags : null,
             'usage_scope'          => $usageScope,
-            'allow_image_gen_ref'  => $allowImageGen,
+            'allow_image_gen_ref'  => $categoryEnum !== VisualIngredientCategory::ColorPalette && $allowImageGen,
             'crop_rect_json'       => $cropRect,
             'sha256'               => isset($data['sha256']) ? trim((string) $data['sha256']) ?: null : null,
             'phash'                => isset($data['phash']) ? trim((string) $data['phash']) ?: null : null,
@@ -242,7 +253,8 @@ class VisualReferenceService
 
     /**
      * CHỨC NĂNG: Cập nhật quyền sử dụng (`usage_scope`, `allow_image_gen_ref`) hoặc thu hồi
-     *            ảnh tham chiếu (`revoke = true`) và tự động xóa/đồng bộ lại chỉ mục vector 8 DNA.
+     *            ảnh tham chiếu, giữ khóa ảnh tạo sinh cho bảng màu và đồng bộ chỉ mục.
+     * EXCEPTION/TRANSACTION: Cập nhật quyền trước khi đồng bộ vector.
      * INPUT : VisualReference $reference, array<string, mixed> $data.
      * OUTPUT: VisualReference. SIDE EFFECT: cập nhật DB & xóa/đồng bộ `visual_style_embeddings`.
      *
@@ -265,7 +277,8 @@ class VisualReferenceService
                 }
             }
             if (array_key_exists('allow_image_gen_ref', $data)) {
-                $patch['allow_image_gen_ref'] = (bool) $data['allow_image_gen_ref'];
+                $patch['allow_image_gen_ref'] = $reference->ingredient_category !== VisualIngredientCategory::ColorPalette->value
+                    && (bool) $data['allow_image_gen_ref'];
             }
         }
 

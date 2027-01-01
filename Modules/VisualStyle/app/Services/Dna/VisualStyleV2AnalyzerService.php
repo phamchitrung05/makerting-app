@@ -27,7 +27,7 @@ use Throwable;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Bộ giải mã Vision AI **8 DNA V2** (`VisualStyleV2AnalyzerService`):
- * ngăn có danh mục DNA riêng gọi `VisualIngredientDnaAnalyzerService` + cầu nối
+ * Bảng màu được đo trước khi vào dịch vụ này. Ngăn có DNA riêng gọi `VisualIngredientDnaAnalyzerService` + cầu nối
  * `VisualIngredientDnaBridge`; ngăn còn lại chạy qua `visual_style.dna_analyzer`.
  * =====================================================================
  *
@@ -38,6 +38,11 @@ use Throwable;
  * - analyzeWithIngredientDna() / analyzeWithLegacyDna(): hai nhánh gọi Vision AI.
  * - syncAutoMetadataAndVector(): hậu xử lý fail-safe đặt `indexed_at = null`,
  *   gọi `fillMissing()` và `syncReference()`.
+ * - __construct(), ensureAnalyzerAgent(), buildAnalysisPromptPayload(): Chuẩn bị yêu cầu.
+ * - prepareVisionAttachment(), listAvailableTaxonomyNames(), enrichPythonColorRoles(): Chuẩn hóa ảnh, danh mục và màu.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ảnh hoặc chất liệu dùng Vision.
+ * - OUTPUT: DNA V2 và thông tin phân tích.
  * =====================================================================
  */
 class VisualStyleV2AnalyzerService
@@ -277,7 +282,8 @@ class VisualStyleV2AnalyzerService
     }
 
     /**
-     * CHỨC NĂNG: Dựng payload JSON cho user prompt giải mã 8 DNA V2 theo ngăn chất liệu.
+     * CHỨC NĂNG: Dựng yêu cầu Vision cho các ngăn dùng AI, bỏ hướng dẫn bảng màu.
+     * INPUT: Ngăn, loại thiết kế, vùng cắt và màu đo. OUTPUT: Dữ liệu yêu cầu giải mã.
      *
      * @param  array<string, mixed>|null  $cropRect
      * @param  list<array<string, mixed>>|null  $pythonPalette
@@ -295,9 +301,9 @@ class VisualStyleV2AnalyzerService
         if ($isIsolatedIngredient && $category !== null) {
             $focus = match ($category) {
                 VisualIngredientCategory::LayoutFrame => 'Đây là ảnh mẫu BỐ CỤC & KHUNG; tập trung mô tả cấu trúc phân vùng, khung viền, tỷ lệ khoảng âm, trục căn chỉnh, phân cấp thị giác và cách đóng khung; chữ hay chi tiết bên trong chỉ là phụ.',
-                VisualIngredientCategory::BackgroundTexture => 'Đây là ảnh mẫu CHẤT LIỆU NỀN & MÀU; tập trung mô tả bề mặt chất liệu (giấy, vải, hạt, loang màu, chuyển sắc), hòa sắc chủ đạo, ánh sáng bề mặt và cảm giác xúc giác của nền; chữ hay hình đè lên chỉ là phụ.',
+                VisualIngredientCategory::BackgroundTexture => 'Đây là ảnh mẫu CHẤT LIỆU NỀN; tập trung mô tả bề mặt chất liệu (giấy, vải, hạt, loang màu, chuyển sắc), hòa sắc chủ đạo, ánh sáng bề mặt và cảm giác xúc giác của nền; chữ hay hình đè lên chỉ là phụ.',
                 VisualIngredientCategory::DecorationMotif => 'Đây là ảnh mẫu HỌA TIẾT TRANG TRÍ; tập trung mô tả nét vẽ, kỹ thuật minh họa, hình thái motif, mật độ, vị trí điểm xuyết và phong cách cách điệu của họa tiết; nền và chữ xung quanh chỉ là phụ.',
-                VisualIngredientCategory::Typography, VisualIngredientCategory::FullDesign => '',
+                VisualIngredientCategory::ColorPalette, VisualIngredientCategory::Typography, VisualIngredientCategory::FullDesign => '',
             };
 
             return [

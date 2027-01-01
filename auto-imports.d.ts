@@ -55,6 +55,8 @@ declare global {
   const TASK_TAB_ITEMS: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_TAB_ITEMS']
   const TOOL_TYPE_FILTER_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_FILTER_OPTIONS']
   const TOOL_TYPE_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_META']
+  const VISUAL_PALETTE_MOODS: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['VISUAL_PALETTE_MOODS']
+  const VISUAL_PALETTE_ROLES: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['VISUAL_PALETTE_ROLES']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const alphaDashValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']
   const alphaValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']
@@ -78,6 +80,7 @@ declare global {
   const buildTaskStatCards: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']
   const canCancelTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']
   const canRetryTask: typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canRetryTask']
+  const cleanVisualColorIntent: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['cleanVisualColorIntent']
   const computeRadarChartData: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']
   const computeSeoScoreMeta: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['computeSeoScoreMeta']
   const computed: typeof import('vue')['computed']
@@ -121,6 +124,7 @@ declare global {
   const dnaSectionLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']
   const dnaValueLabel: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaValueLabel']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
+  const editVisualColorIntent: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['editVisualColorIntent']
   const effectScope: typeof import('vue')['effectScope']
   const emailValidator: typeof import('./resources/js/@core/utils/validators.js')['emailValidator']
   const emptyDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']
@@ -180,6 +184,7 @@ declare global {
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
   const hydrateDnaFromApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
+  const ingredientPaletteColors: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['ingredientPaletteColors']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
   const integerValidator: typeof import('./resources/js/@core/utils/validators.js')['integerValidator']
@@ -301,6 +306,7 @@ declare global {
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const summarizeDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['summarizeDependencies']
   const summarizeWorkflowGraph: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['summarizeWorkflowGraph']
+  const swapVisualPaletteRole: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['swapVisualPaletteRole']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
   const syncSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']
@@ -542,6 +548,8 @@ declare global {
   const useVModels: typeof import('@vueuse/core')['useVModels']
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
+  const useVisualColorIntent: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualColorIntent.js')['useVisualColorIntent']
+  const useVisualColorPaletteForm: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualColorPaletteForm.js')['useVisualColorPaletteForm']
   const useVisualCropDrag: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualCropDrag.js')['useVisualCropDrag']
   const useVisualExplorationPolling: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualExplorationPolling.js')['useVisualExplorationPolling']
   const useVisualExplorationStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualExploration.js')['useVisualExplorationStore']
@@ -565,6 +573,7 @@ declare global {
   const useWritingStyleStore: typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']
   const usedSkuMapForProduct: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']
   const visualIngredientDnaBadge: typeof import('./Modules/VisualStyle/resources/js/utils/visualIngredientStatus.js')['visualIngredientDnaBadge']
+  const visualIntentHex: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['visualIntentHex']
   const watch: typeof import('vue')['watch']
   const watchArray: typeof import('@vueuse/core')['watchArray']
   const watchAtMost: typeof import('@vueuse/core')['watchAtMost']
@@ -644,6 +653,8 @@ declare module 'vue' {
     readonly TASK_TAB_ITEMS: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['TASK_TAB_ITEMS']>
     readonly TOOL_TYPE_FILTER_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_FILTER_OPTIONS']>
     readonly TOOL_TYPE_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_META']>
+    readonly VISUAL_PALETTE_MOODS: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['VISUAL_PALETTE_MOODS']>
+    readonly VISUAL_PALETTE_ROLES: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['VISUAL_PALETTE_ROLES']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly alphaDashValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']>
     readonly alphaValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']>
@@ -667,6 +678,7 @@ declare module 'vue' {
     readonly buildTaskStatCards: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['buildTaskStatCards']>
     readonly canCancelTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canCancelTask']>
     readonly canRetryTask: UnwrapRef<typeof import('./Modules/TaskCenter/resources/js/utils/taskRunUi.js')['canRetryTask']>
+    readonly cleanVisualColorIntent: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['cleanVisualColorIntent']>
     readonly computeRadarChartData: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['computeRadarChartData']>
     readonly computeSeoScoreMeta: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['computeSeoScoreMeta']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
@@ -709,6 +721,7 @@ declare module 'vue' {
     readonly dnaSectionLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaSectionLabel']>
     readonly dnaValueLabel: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['dnaValueLabel']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
+    readonly editVisualColorIntent: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['editVisualColorIntent']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly emailValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['emailValidator']>
     readonly emptyDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']>
@@ -768,6 +781,7 @@ declare module 'vue' {
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
     readonly hydrateDnaFromApi: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
+    readonly ingredientPaletteColors: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['ingredientPaletteColors']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly integerValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['integerValidator']>
@@ -889,6 +903,7 @@ declare module 'vue' {
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly summarizeDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['summarizeDependencies']>
     readonly summarizeWorkflowGraph: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['summarizeWorkflowGraph']>
+    readonly swapVisualPaletteRole: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['swapVisualPaletteRole']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
     readonly syncSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['syncSiteDateFormat']>
@@ -1129,6 +1144,8 @@ declare module 'vue' {
     readonly useVModels: UnwrapRef<typeof import('@vueuse/core')['useVModels']>
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
+    readonly useVisualColorIntent: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualColorIntent.js')['useVisualColorIntent']>
+    readonly useVisualColorPaletteForm: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualColorPaletteForm.js')['useVisualColorPaletteForm']>
     readonly useVisualCropDrag: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualCropDrag.js')['useVisualCropDrag']>
     readonly useVisualExplorationPolling: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualExplorationPolling.js')['useVisualExplorationPolling']>
     readonly useVisualExplorationStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualExploration.js')['useVisualExplorationStore']>
@@ -1152,6 +1169,7 @@ declare module 'vue' {
     readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
     readonly usedSkuMapForProduct: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']>
     readonly visualIngredientDnaBadge: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualIngredientStatus.js')['visualIngredientDnaBadge']>
+    readonly visualIntentHex: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['visualIntentHex']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>

@@ -314,7 +314,7 @@ defineExpose({ saveSettings, resetDefaults })
           </VChip>
         </VCardTitle>
         <VCardSubtitle>
-          Kết nối tài khoản Pinterest cá nhân của xưởng để đọc toàn bộ Board (kể cả Secret Board) vào 5 ngăn chất liệu với chi phí 0đ LLM.
+          Kết nối tài khoản Pinterest cá nhân của xưởng để đọc toàn bộ Board (kể cả Secret Board) vào 6 ngăn chất liệu với chi phí 0đ LLM.
         </VCardSubtitle>
 
         <template #append>

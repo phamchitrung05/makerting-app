@@ -28,7 +28,7 @@ use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 class SyncVisualIngredientVectorsCommand extends Command
 {
     protected $signature = 'visual-style:sync-ingredient-vectors
-        {--category= : Chỉ đồng bộ một ngăn chất liệu cụ thể (full_design, typography, layout_frame, background_texture, decoration_motif)}
+        {--category= : Chỉ đồng bộ một ngăn chất liệu cụ thể (full_design, typography, layout_frame, background_texture, color_palette, decoration_motif)}
         {--force : Xử lý lại toàn bộ kể cả các mẫu đã có indexed_at}';
 
     protected $description = 'Đồng bộ hàng loạt mô tả tự sinh và chỉ mục vector 8 DNA cho kho chất liệu thiết kế.';

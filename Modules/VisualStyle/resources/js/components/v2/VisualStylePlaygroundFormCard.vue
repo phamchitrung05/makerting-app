@@ -3,10 +3,14 @@
   CHỨC NĂNG FILE: Khối nhập liệu cho Playground Visual Style V2 — nhập
   brief tiếng Việt, chọn ảnh tham khảo (case_only), chọn loại thiết kế,
   khổ in mm, giới hạn màu và thông tin in (tên thương hiệu / SĐT).
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: designTypeOptions tạo danh sách loại thiết kế.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): thông tin mẫu, chất liệu và trạng thái xử lý
+  → ghép ô xác nhận màu, phát briefBlur, cập nhật trường, chọn/gỡ chất liệu và chạy phối DNA.
   =====================================================================
 -->
 <script setup>
 import { computed } from 'vue'
+import VisualReferenceThumb from '../VisualReferenceThumb.vue'
 
 const props = defineProps({
   caseId: { type: String, required: true },
@@ -32,6 +36,7 @@ const props = defineProps({
 const emit = defineEmits([
   'update:caseId',
   'update:queryText',
+  'briefBlur',
   'update:designType',
   'update:widthMm',
   'update:heightMm',
@@ -79,7 +84,7 @@ const maxColorOptions = [
 const ingredientSlots = [
   { section: 'typography', category: 'typography', label: 'Mượn Kiểu chữ', icon: 'tabler-typography' },
   { section: 'composition', category: 'layout_frame', label: 'Mượn Bố cục / Khung', icon: 'tabler-frame' },
-  { section: 'environment', category: 'background_texture', label: 'Mượn Chất liệu Nền', icon: 'tabler-palette' },
+  { section: 'environment', category: 'background_texture', label: 'Mượn Chất liệu nền', icon: 'tabler-texture' },
   { section: 'decoration', category: 'decoration_motif', label: 'Mượn Họa tiết / Hoa lá', icon: 'tabler-flower' },
 ]
 </script>
@@ -121,7 +126,9 @@ const ingredientSlots = [
         rows="4"
         auto-grow
         @update:model-value="emit('update:queryText', $event)"
+        @blur="emit('briefBlur')"
       />
+      <slot name="color-intent" />
 
       <!-- Ảnh tham khảo tùy chọn (case_only) -->
       <div class="pg-ref-box pa-3 rounded border">
@@ -151,6 +158,7 @@ const ingredientSlots = [
               variant="text"
               color="error"
               icon="tabler-x"
+              aria-label="Gỡ ảnh tham khảo"
               @click="emit('clearReference')"
             />
           </div>
@@ -204,6 +212,16 @@ const ingredientSlots = [
                   cover
                   class="rounded flex-shrink-0"
                 />
+                <div
+                  v-else-if="designatedIngredients?.[slot.section]?.python_metrics_json?.palette?.length"
+                  class="pg-palette rounded overflow-hidden flex-shrink-0"
+                >
+                  <VisualReferenceThumb
+                    :reference="designatedIngredients[slot.section]"
+                    fit="cover"
+                    source="thumb"
+                  />
+                </div>
                 <VIcon
                   v-else
                   :icon="slot.icon"
@@ -240,6 +258,7 @@ const ingredientSlots = [
                   variant="text"
                   color="error"
                   icon="tabler-x"
+                  :aria-label="`Gỡ chất liệu ở mục ${slot.label}`"
                   @click="emit('clearIngredientSlot', slot.section)"
                 />
               </div>
@@ -387,6 +406,11 @@ const ingredientSlots = [
 </template>
 
 <style lang="scss" scoped>
+.pg-palette {
+  block-size: 32px;
+  inline-size: 32px;
+}
+
 .pg-ref-box {
   border-color: rgba(var(--v-border-color), var(--v-border-opacity));
   background-color: rgba(var(--v-theme-on-surface), 0.02);

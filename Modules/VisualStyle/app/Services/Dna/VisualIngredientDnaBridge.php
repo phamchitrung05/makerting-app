@@ -13,12 +13,16 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * từng trường khi ghép chất liệu vào thiết kế.
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận dịch vụ đọc danh mục.
  * - toCanonical(): đổi DNA ngăn chất liệu sang khuôn 8 nhóm chuẩn v2.
  * - applyTraits(): chồng đặc trưng chất liệu lên nhóm DNA hiện có theo quyền.
  * - companionFields(): trả trường ở nhóm khác kéo theo khi chọn ngăn cho nhóm.
  * - replaceFrameFields(): thay 3 trường khung của nhóm `environment` theo bố cục đi kèm.
  * - groupFieldsByTarget() / resolveSingleSource() / resolveMultipleSources(): ánh xạ trường.
  * - normalizeStringList() / mapEnumListToLabels() / ownsField() / mergeExcludedMotifs(): hàm phụ trợ.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : DNA riêng của chất liệu và nhóm đích.
+ * - OUTPUT: DNA chuẩn hoặc nhóm đã ghép theo quyền.
  * =====================================================================
  */
 class VisualIngredientDnaBridge
@@ -48,6 +52,9 @@ class VisualIngredientDnaBridge
         VisualIngredientCategory::BackgroundTexture->value => [
             'environment' => ['mode' => 'except', 'fields' => self::LAYOUT_FRAME_ENVIRONMENT_FIELDS],
             'camera'      => ['mode' => 'only', 'fields' => VisualReferenceRole::BACKGROUND_CAMERA_SURFACE_FIELDS],
+        ],
+        VisualIngredientCategory::ColorPalette->value => [
+            'color_mood' => ['mode' => 'all'],
         ],
         VisualIngredientCategory::DecorationMotif->value => [
             'decoration'   => ['mode' => 'all'],
@@ -245,10 +252,11 @@ class VisualIngredientDnaBridge
         return $grouped;
     }
 
-    /** CHỨC NĂNG: Chuyển giá trị cho đích chỉ có một trường nguồn theo đúng `type`. */
+    /** CHỨC NĂNG: Chuyển giá trị theo kiểu. INPUT: Định nghĩa và giá trị. OUTPUT: Giữ nguyên danh sách màu đã chuẩn hóa. */
     private function resolveSingleSource(array $definition, mixed $value): mixed
     {
         return match ((string) ($definition['type'] ?? '')) {
+            'color_roles', 'hex_list' => is_array($value) && array_is_list($value) ? $value : null,
             'enum', 'text' => is_string($value) && trim($value) !== '' ? $value : null,
             'boolean'      => is_bool($value) ? $value : null,
             'string_list'  => $this->normalizeStringList($value),

@@ -30,7 +30,8 @@ class DesignIngredientQueryBuilder
     private const CATEGORY_QUALIFIERS = [
         'typography'         => 'typography lettering font specimen flat',
         'layout_frame'       => 'flat badge label frame border layout template',
-        'background_texture' => 'flat seamless background texture color palette',
+        'background_texture' => 'flat seamless background texture',
+        'color_palette'      => 'color palette swatches color scheme flat',
         'decoration_motif'   => 'flat vector doodle illustration motif isolated',
         'full_design'        => 'flat 2d label sticker graphic design',
     ];

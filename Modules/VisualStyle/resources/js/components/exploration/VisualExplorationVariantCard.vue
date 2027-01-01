@@ -3,6 +3,9 @@
   CHỨC NĂNG FILE: Thẻ hiển thị từng phương án trong bộ phối mẫu
   (`VisualExplorationVariantCard`): ảnh theo tỷ lệ, khung chờ tạo ảnh,
   checkbox chọn, tóm tắt, phong cách, lỗi, xem nội dung gửi AI và nút chốt.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: Trạng thái khóa, tạo lại, màu trạng thái, URL và tỷ lệ ảnh.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Phương án và trạng thái bộ → hiển thị cảnh báo,
+  phát toggleCheck, regenerate và select.
   =====================================================================
 -->
 <script setup>
@@ -128,6 +131,18 @@ const parsedRatio = computed(() => {
         <span>Phong cách: {{ variant.style.name }}</span>
       </div>
 
+      <div
+        v-for="(warning, index) in variant.warnings"
+        :key="index"
+        class="d-flex align-start gap-2 text-body-2"
+        :class="warning.severity === 'error' ? 'text-error' : warning.severity === 'warning' ? 'text-warning' : 'text-info'"
+      >
+        <VIcon
+          icon="tabler-alert-triangle"
+          size="18"
+        />
+        <span>{{ warning.message }}</span>
+      </div>
       <VAlert
         v-if="variant.error_message"
         type="error"

@@ -6,6 +6,7 @@
   Hiển thị và quản lý danh sách hồ sơ Visual Style nạp trực tiếp từ Backend
   `/v1/admin/visual-style/styles` & `/v1/admin/visual-style/styles/options`:
   - Page Header chuẩn Vuexy kèm nút CTA Tạo Visual Style.
+  - Truyền danh mục màu và nhãn vai trò cho hai form phối.
   - Hàng 4 thẻ KPI tổng quan và số lượng từng tab trạng thái từ `status_counts` server.
   - Thanh lọc server-side `VisualStyleFilterToolbar` (tab trạng thái, tìm kiếm debounce
   350ms, tỷ lệ khung hình, nhóm ánh sáng, sắp xếp).
@@ -447,11 +448,15 @@ onBeforeUnmount(() => {
 
     <VisualStylePlaygroundPanel
       v-if="workspaceTab === 'playground'"
+      :brief-colors="store.options?.brief_colors"
+      :color-role-labels="store.options?.color_role_labels"
       :design-type-presets="store.options?.design_type_presets || {}"
     />
 
     <VisualExplorationPackTab
       v-else-if="workspaceTab === 'exploration'"
+      :brief-colors="store.options?.brief_colors"
+      :color-role-labels="store.options?.color_role_labels"
       :design-type-presets="store.options?.design_type_presets || {}"
       :image-models="store.options?.image_models || []"
       :aspect-ratios="store.options?.image_aspect_ratios || []"

@@ -27,12 +27,15 @@ use Modules\VisualStyle\Services\VisualStyleLabService;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - options(): trả cấu hình 8 DNA, presets loại thiết kế, tỷ lệ ảnh & models.
+ * - options(): trả danh mục màu, nhãn vai trò, cấu hình 8 DNA, presets loại thiết kế, tỷ lệ ảnh & models.
  * - index(): phân trang danh sách Visual Style & KPI `status_counts`.
  * - store(): tạo mới Visual Style qua `VisualStyleCrudService::create()`.
  * - show(): trả chi tiết 1 Visual Style.
  * - update(): cập nhật Visual Style qua `VisualStyleCrudService::update()`.
  * - destroy(): xóa Visual Style qua `VisualStyleCrudService::delete()`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Yêu cầu lấy cấu hình hoặc thao tác hồ sơ.
+ * - OUTPUT: Phản hồi JSON chứa cấu hình hoặc dữ liệu hồ sơ.
  * =====================================================================
  */
 class VisualStyleController extends Controller
@@ -42,7 +45,7 @@ class VisualStyleController extends Controller
         private readonly VisualStyleCrudService $crudService,
     ) {}
 
-    /** CHỨC NĂNG: Cấp schema 8 DNA, presets loại thiết kế, tỷ lệ ảnh & danh sách model sinh ảnh. */
+    /** CHỨC NĂNG: Cấp cấu hình thiết kế. INPUT: Không. OUTPUT: JSON gồm DNA, màu, vai trò và model. */
     public function options()
     {
         $statuses = array_map(
@@ -65,6 +68,9 @@ class VisualStyleController extends Controller
             'design_types'             => $designTypes,
             'design_type_presets'      => VisualStyleDnaDefinition::designTypePresets(),
             'ingredient_categories'    => VisualIngredientCategory::options(),
+            'brief_colors'             => collect(config('visualstyle.brief_colors'))
+                ->map(fn (array $entry, string $name) => ['name' => $name, 'hex' => $entry['hex']])->values(),
+            'color_role_labels'        => config('visualstyle.ingredient_dna.color_palette.fields.color_roles.role_labels'),
             'reference_roles'          => VisualReferenceRole::options(),
             'subject_rule_roles'       => VisualStyleDnaDefinition::subjectRuleRoles(),
             'subject_rule_suggestions' => VisualPromptPack::dict('subject_rule_suggestions'),

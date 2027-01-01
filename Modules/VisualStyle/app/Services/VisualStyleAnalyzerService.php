@@ -19,17 +19,29 @@ use Modules\Taxonomy\Models\Category;
 use Modules\Taxonomy\Models\Tag;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
 use Modules\VisualStyle\DTOs\ImageDnaDto;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Services\Dna\VisualStyleV2AnalyzerService;
+use Modules\VisualStyle\Services\Ingredients\VisualColorPaletteService;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Vision Analyzer — giải mã ảnh tham chiếu qua AI Agent
- * duy nhất (`visual_style.dna_analyzer`).
+ * CHỨC NĂNG FILE: Đo riêng bảng màu và giải mã các ảnh khác qua Vision AI.
  * =====================================================================
  *
- * Luồng xử lý:
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), v2Analyzer(), ensureAnalyzerAgent(): Chuẩn bị dịch vụ và tác nhân.
+ * - analyzeReferenceV2(): Đo bảng màu trực tiếp, chỉ gửi ảnh các ngăn khác cho Vision.
+ * - analyzeMediaV2(), analyzeMedia(), analyzeDna(): Phân tích ảnh đầu vào.
+ * - buildAttachment(), toSdkAttachment(): Đọc và đóng gói ảnh.
+ * - applyScopedTaxonomyNormalization(), listAvailableTaxonomyNames(),
+ *   normalizeTaxonomyBucket(), filterTaxonomySuggestion(): Chuẩn hóa danh mục và thẻ.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ảnh hoặc chất liệu và ngữ cảnh phân tích.
+ * - OUTPUT: Kết quả DNA hoặc bản phân tích tham chiếu.
+ *
+ * Luồng xử lý ảnh dùng Vision:
  * 1. Đọc stream ảnh qua `MediaUsageServiceContract::openReadStream` (chuẩn §4.1.3).
  * 2. Đóng gói attachment Base64Image + kiểm tra giới hạn `max_reference_bytes`.
  * 3. `analyzeMediaV2()` / `analyzeReferenceV2()`: luồng chuẩn 8 nhóm DNA V2
@@ -146,13 +158,22 @@ class VisualStyleAnalyzerService
         return $this->v2Analyzer()->analyzeAttachmentV2($attachment, $designType, null, $channelGroupId, $userId);
     }
 
-    /** CHỨC NĂNG: Giải mã 1 `VisualReference` theo **8 DNA V2** (ủy quyền cho `VisualStyleV2AnalyzerService`). */
+    /**
+     * CHỨC NĂNG: Đo bảng màu trước khi đọc ảnh cho Vision AI.
+     * INPUT: Chất liệu, loại thiết kế, nhóm kênh và người dùng.
+     * OUTPUT: Bản phân tích V2. SIDE EFFECT: Ghi phân tích qua dịch vụ tương ứng.
+     * EXCEPTION/TRANSACTION: Dịch vụ bảng màu quản lý giao dịch và lỗi đo.
+     */
     public function analyzeReferenceV2(
         VisualReference $reference,
         ?string $designType = null,
         ?int $channelGroupId = null,
         ?int $userId = null,
     ): VisualReferenceAnalysis {
+        if ($reference->ingredient_category === VisualIngredientCategory::ColorPalette->value) {
+            return app(VisualColorPaletteService::class)->remeasure($reference);
+        }
+
         if ($reference->media_asset_id === null) {
             throw new \RuntimeException("VisualReference [{$reference->id}] chưa có media_asset_id để giải mã.");
         }

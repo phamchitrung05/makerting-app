@@ -4,7 +4,7 @@ namespace Modules\VisualStyle\Enums;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Enum 5 ngăn của Kho Chất liệu Thiết kế
+ * CHỨC NĂNG FILE: Enum 6 ngăn của Kho Chất liệu Thiết kế
  * (`visual_references.ingredient_category`).
  * =====================================================================
  *
@@ -18,6 +18,7 @@ enum VisualIngredientCategory: string
     case Typography        = 'typography';
     case LayoutFrame       = 'layout_frame';
     case BackgroundTexture = 'background_texture';
+    case ColorPalette      = 'color_palette';
     case DecorationMotif   = 'decoration_motif';
 
     /** @return list<string> */
@@ -47,7 +48,8 @@ enum VisualIngredientCategory: string
             self::FullDesign        => 'Mẫu khách đã chốt',
             self::Typography        => 'Kiểu chữ (Typography)',
             self::LayoutFrame       => 'Bố cục & Khung',
-            self::BackgroundTexture => 'Chất liệu Nền & Màu',
+            self::BackgroundTexture => 'Chất liệu nền',
+            self::ColorPalette      => 'Bảng màu',
             self::DecorationMotif   => 'Họa tiết trang trí',
         };
     }
@@ -60,6 +62,7 @@ enum VisualIngredientCategory: string
             self::Typography        => VisualReferenceRole::TypographyOnly,
             self::LayoutFrame       => VisualReferenceRole::LayoutOnly,
             self::BackgroundTexture => VisualReferenceRole::BackgroundOnly,
+            self::ColorPalette      => VisualReferenceRole::ColorOnly,
             self::DecorationMotif   => VisualReferenceRole::DecorationOnly,
         };
     }

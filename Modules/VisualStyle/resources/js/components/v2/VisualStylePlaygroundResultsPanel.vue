@@ -4,6 +4,9 @@
   Top 3 Style đề xuất (RRF + lý do + mục cần chỉnh), trạng thái
   `no_match` / `needs_clarification` và bản phối DNA 3 lớp rõ 4 khối:
   Giữ lại / Ghi đè / Loại trừ / Cảnh báo kỹ thuật & OCR tiếng Việt.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: decisionMeta, disabledChannelEntries,
+  promptPayloadFormatted, warningColor phân loại cảnh báo theo mức độ.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Kết quả và lịch sử → lời cảnh báo, chọn phối, khóa, phản hồi.
   =====================================================================
 -->
 <script setup>
@@ -384,7 +387,7 @@ function warningColor(severity) {
             variant="tonal"
             density="compact"
           >
-            <strong>[{{ w.code }}]</strong> {{ w.message }}
+            {{ w.message }}
           </VAlert>
         </div>
 

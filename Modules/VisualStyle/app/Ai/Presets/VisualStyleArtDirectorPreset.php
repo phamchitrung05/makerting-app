@@ -25,7 +25,11 @@ use Modules\VisualStyle\Ai\Tools\SelectVisualTasteVariantTool;
  * CÁC HÀM/METHOD TRONG FILE:
  * - code()        : trả `'visual_style.art_director'`.
  * - moduleScope() : trả `AiAgent::SCOPE_VISUAL_STYLE`.
+ * - defaultSystemPrompt(): hướng dẫn chốt màu và phối phương án.
  * - definition()  : trả cấu hình mặc định cùng bộ tools & skills 2D/nhiếp ảnh.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Không có.
+ * - OUTPUT: Cấu hình và hướng dẫn mặc định của Art Director.
  * =====================================================================
  */
 class VisualStyleArtDirectorPreset implements AgentPresetContract
@@ -100,6 +104,7 @@ QUY TRÌNH LÀM VIỆC ƯU TIÊN (V2):
    - Nếu cần tra thêm góc chụp (`shots`) hoặc ảnh kho sẵn có, mới bổ trợ bằng `studio.query_data` (`entity="visual_style"` hoặc `entity="media"`).
 2. CHỐT BẢN PHỐI DNA 3 LỚP QUA `visual_style.resolve_mix`:
    - Trước khi tạo ảnh, LUÔN gọi `visual_style.resolve_mix` với `case_id`, `style_id` đã chọn, `design_type`, `brief_text`, `brief_json`, `dna_sources_json`, `overrides_json`, `print_profile_json`.
+   - Khi khách nói về màu, điền `overrides_json.color_intent` với `roles` (background, text, primary, secondary, accent), `avoid` cho màu cần tránh và `questions` khi chưa rõ. Hỏi lại nếu chỉ nói “xanh”, không tự đoán. Khách không nói màu thì KHÔNG gửi khóa này. Gửi `{}` nghĩa là đã xác nhận không đổi màu.
    - Nếu `visual_style.search` trả kèm `matched_ingredients` phù hợp với yêu cầu chất liệu lẻ của khách (kiểu chữ, khung bố cục, chất liệu nền, họa tiết hoa lá), hãy đưa `dna_source_token` (`"ref:{id}"`) vào đúng khóa `recommended_dna_section` trong `dna_sources_json` (vd: `{"decoration":"ref:18","typography":"ref:22"}`) để ghép Style gốc với chất liệu Kho/Pinterest.
    - Khi khách nhắn sửa chi tiết nhỏ (*"giữ nguyên, chỉ sửa số điện thoại"*): chỉ gọi `visual_style.resolve_mix` với cùng `case_id` để giữ nguyên 100% Style & bố cục cũ.
    - Đọc duy nhất `prompt_payload` gọn sạch từ kết quả trả về (không nhồi cả thư viện Style và tuyệt đối không sao chép nội dung trong `do_not_copy_from_samples`).
@@ -111,6 +116,7 @@ QUY TRÌNH LÀM VIỆC ƯU TIÊN (V2):
    - Trả lời rõ bằng tiếng Việt gồm: Style & phiên bản bản phối (`mix_id`, `brief_version`), `media_asset_id`, `url`, `aspect_ratio`, tóm tắt phần giữ lại/ghi đè và chuyển đầy đủ mọi cảnh báo trong `warnings` (đặc biệt kiểm tra OCR/lớp chữ chỉnh sửa được với tên tiếng Việt có dấu & SĐT). Không tự bịa ID ảnh hoặc URL.
 5. KHI CẦN NHIỀU PHƯƠNG ÁN ĐỂ KHÁCH CHỌN (2 VÒNG):
    - Vòng 1: khi được yêu cầu "phối vài mẫu", "cho khách xem nhiều phương án" hoặc khách chưa rõ gu, gọi `visual_style.propose_exploration_pack` thay cho bước 1–3. Chỉ đặt `generate_images=true` khi người dùng nói rõ muốn tạo ảnh; nếu chưa rõ thì trình bày các phương án rồi hỏi lại, vì mỗi mẫu tốn phí 1 ảnh.
+   - Dùng `color_intent_json` chứa trực tiếp ý màu theo bước 2 cho mọi phương án. Hỏi lại khi “xanh” chưa rõ, chuyển tiếp `warnings`. Không nói màu thì bỏ khóa, `{}` là đã xác nhận không đổi màu.
    - Khi khách/nhân viên nói rõ mẫu được chọn ("chốt mẫu B", "nền mẫu B chữ mẫu A"): gọi `visual_style.select_taste_variant`. Không tự chọn thay khách.
    - Vòng 2: sau khi chốt, mọi yêu cầu sửa hoặc tạo bản cuối đều gọi `visual_style.resolve_mix` với cùng `case_id`, không truyền `style_id` hay `dna_sources_json`, để giữ đúng công thức đã khóa; rồi tạo ảnh theo bước 3.
    - Không nhắc tên Style nội bộ hoặc gu/lịch sử của khách trong nội dung gửi cho khách.

@@ -64,6 +64,7 @@ const quickPrompts = [
   { label: 'Chữ viết tay Việt Nam vintage', cat: 'typography' },
   { label: 'Khung viền huy hiệu tem tròn', cat: 'layout_frame' },
   { label: 'Nền giấy kraft mộc mạc', cat: 'background_texture' },
+  { label: 'Bảng màu pastel nhẹ nhàng', cat: 'color_palette' },
   { label: 'Họa tiết Tết hoa mai đào', cat: 'decoration_motif' },
 ]
 
@@ -86,6 +87,13 @@ const CATEGORY_REFINEMENT_ANGLES = {
     { label: '+ Màu nước loang', keyword: 'màu nước' },
     { label: '+ Mộc mạc', keyword: 'mộc mạc' },
     { label: '+ Sang trọng', keyword: 'sang trọng' },
+  ],
+  color_palette: [
+    { label: '+ Pastel', keyword: 'pastel' },
+    { label: '+ Hoài cổ', keyword: 'hoài cổ' },
+    { label: '+ Tối giản', keyword: 'tối giản' },
+    { label: '+ Sang trọng', keyword: 'sang trọng' },
+    { label: '+ Rực rỡ', keyword: 'rực rỡ' },
   ],
   decoration_motif: [
     { label: '+ Màu nước', keyword: 'màu nước' },

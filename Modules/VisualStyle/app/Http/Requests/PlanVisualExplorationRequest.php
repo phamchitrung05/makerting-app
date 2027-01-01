@@ -7,6 +7,7 @@ use Illuminate\Validation\Rule;
 use Modules\Media\Support\MediaMetadataHelper;
 use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualExplorationStrategy;
+use Modules\VisualStyle\Http\Requests\Concerns\ValidatesVisualColorIntent;
 
 /**
  * =====================================================================
@@ -16,11 +17,16 @@ use Modules\VisualStyle\Enums\VisualExplorationStrategy;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - authorize(): cho phép (phân quyền Spatie xử lý ở middleware route).
- * - rules(): quy tắc validate brief, chiến lược, tỷ lệ ảnh, thông số in.
+ * - rules(): kiểm tra cả ý màu nhân viên xác nhận.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Dữ liệu API.
+ * - OUTPUT: Quy tắc kiểm tra brief, chiến lược, tỷ lệ ảnh, thông số in.
  * =====================================================================
  */
 class PlanVisualExplorationRequest extends FormRequest
 {
+    use ValidatesVisualColorIntent;
+
     /**
      * CHỨC NĂNG: Cho phép request đi qua FormRequest (quyền kiểm tra tại middleware).
      * INPUT : không. OUTPUT: bool. SIDE EFFECT: không.
@@ -39,6 +45,7 @@ class PlanVisualExplorationRequest extends FormRequest
     public function rules(): array
     {
         return [
+            ...$this->colorIntentRules(onlyIntent: true),
             'case_id'                  => ['required', 'string', 'max:120'],
             'brief_text'               => ['required', 'string', 'max:4000'],
             'design_type'              => ['nullable', 'string', Rule::in(VisualDesignType::values())],

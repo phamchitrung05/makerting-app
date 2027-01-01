@@ -589,6 +589,15 @@
     "useVisualExplorationStore": true,
     "useVisualIngredientPaste": true,
     "useVisualIngredientStore": true,
-    "visualIngredientDnaBadge": true
+    "visualIngredientDnaBadge": true,
+    "VISUAL_PALETTE_MOODS": true,
+    "VISUAL_PALETTE_ROLES": true,
+    "ingredientPaletteColors": true,
+    "swapVisualPaletteRole": true,
+    "useVisualColorPaletteForm": true,
+    "cleanVisualColorIntent": true,
+    "editVisualColorIntent": true,
+    "useVisualColorIntent": true,
+    "visualIntentHex": true
   }
 }

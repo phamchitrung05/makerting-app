@@ -3,6 +3,9 @@
   CHỨC NĂNG FILE: Tab chính "Phối nhiều mẫu & chốt gu" trong màn hình
   Visual Styles (`VisualExplorationPackTab`). Ghép form, gu khách, menu
   mở lại 10 bộ gần đây, lưới phương án và dialog chốt mẫu.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: checkedSet, checkedCount, isBusy, formattedCost,
+  truncateBrief, formatDate, runAction và các hàm xử lý lập, mở, tạo ảnh, chốt mẫu.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Danh mục thiết kế, màu, mô hình, tỷ lệ → bộ phương án và gu khách.
   =====================================================================
 -->
 <script setup>
@@ -18,6 +21,8 @@ import VisualExplorationTasteCard from '../exploration/VisualExplorationTasteCar
 import VisualExplorationVariantCard from '../exploration/VisualExplorationVariantCard.vue'
 
 defineProps({
+  briefColors: { type: Array, default: () => [] },
+  colorRoleLabels: { type: Object, default: () => ({}) },
   designTypePresets: { type: Object, default: () => ({}) },
   imageModels: { type: Array, default: () => [] },
   aspectRatios: { type: Array, default: () => [] },
@@ -118,6 +123,8 @@ onMounted(handleLoadRecent)
       class="d-flex flex-column gap-6"
     >
       <VisualExplorationFormCard
+        :brief-colors="briefColors"
+        :color-role-labels="colorRoleLabels"
         :design-type-presets="designTypePresets"
         :image-models="imageModels"
         :aspect-ratios="aspectRatios"

@@ -45,6 +45,8 @@ use Tests\TestCase;
  * - `POST /api/v1/admin/visual-style/explorations/{pack}/generate`
  * - `POST /api/v1/admin/visual-style/explorations/{pack}/select`
  * - `GET  /api/v1/admin/visual-style/customers/{customerId}/taste-profile`
+ * CÁC HÀM/METHOD TRONG FILE: Kiểm tra quyền, lập bộ, cảnh báo từng mẫu, sinh ảnh, chốt và đọc gu.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Dữ liệu giả → kiểm tra trạng thái HTTP và nội dung JSON.
  * =====================================================================
  */
 class VisualExplorationApiTest extends TestCase
@@ -197,6 +199,7 @@ class VisualExplorationApiTest extends TestCase
                                 'style',
                                 'dna_sources',
                                 'rationale',
+                                'warnings',
                                 'prompt',
                                 'status',
                                 'status_label',
@@ -218,6 +221,35 @@ class VisualExplorationApiTest extends TestCase
         $decoded = json_decode((string) $res->getContent(), false);
         $this->assertIsObject($decoded->data->pack->print_profile);
         $this->assertGreaterThanOrEqual(1, count($decoded->data->pack->variants));
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra cảnh báo màu trên từng thẻ khi lập và mở lại bộ.
+     * INPUT: Câu hỏi màu chưa trả lời. OUTPUT: Mã, mức độ và lời nhắc tiếng Việt.
+     * SIDE EFFECT: Tạo bộ phương án trong CSDL kiểm thử.
+     */
+    public function test_color_warnings_are_returned_for_each_variant(): void
+    {
+        $headers = $this->authHeaders(['visual.style.view', 'visual.style.create']);
+        $this->seedMinimalStylesAndIngredient();
+        $question = 'Chữ xanh lá hay xanh dương?';
+        $api = '/api/v1/admin/visual-style/explorations';
+        $pack = $this->postJson($api.'/plan', [
+            'case_id' => 'case-color-warning',
+            'brief_text' => 'Tem nhãn cà phê chữ xanh',
+            'design_type' => VisualDesignType::PrintLabel->value,
+            'strategy' => 'quick_3',
+            'overrides' => ['color_intent' => ['questions' => [$question]]],
+        ], $headers)->assertCreated()->json('data.pack');
+
+        $reopened = $this->getJson($api.'/'.$pack['id'], $headers)->assertOk()->json('data.pack');
+        $this->assertNotEmpty($pack['variants']);
+        foreach ($pack['variants'] as $index => $variant) {
+            $this->assertContains([
+                'code' => 'color_intent_unclear', 'severity' => 'warning', 'message' => $question,
+            ], $variant['warnings']);
+            $this->assertSame($variant['warnings'], $reopened['variants'][$index]['warnings']);
+        }
     }
 
     /**

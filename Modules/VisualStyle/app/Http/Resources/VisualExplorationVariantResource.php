@@ -16,7 +16,8 @@ use Modules\VisualStyle\Models\VisualExplorationVariant;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - toArray(): xuất JSON chuẩn theo hợp đồng giao diện phối đa phương án.
+ * - toArray(): xuất JSON gồm cảnh báo của bản phối đã nạp cùng phương án.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Biến thể và quan hệ đã nạp → dữ liệu thẻ phương án.
  * =====================================================================
  *
  * @mixin VisualExplorationVariant
@@ -68,6 +69,7 @@ class VisualExplorationVariantResource extends JsonResource
             'style'         => $style,
             'dna_sources'   => (object) $dnaSources,
             'rationale'     => (string) ($this->rationale_text ?? ''),
+            'warnings'      => $this->relationLoaded('mix') ? ($this->mix?->warnings_json ?? []) : [],
             'prompt'        => (string) ($this->compiled_prompt_text ?? ''),
             'status'        => $statusEnum?->value ?? (string) $this->status,
             'status_label'  => $statusEnum?->label() ?? '',

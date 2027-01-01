@@ -1,21 +1,18 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Khu vực 1 — Kho Chất liệu Thiết kế 5 Ngăn đã lưu
-  (`VisualIngredientLibrarySection`).
+  CHỨC NĂNG FILE: Lọc kho, nạp ảnh, tạo bảng màu và điều phối lưới thẻ chất liệu.
   =====================================================================
-  - Lọc theo 5 ngăn, nguồn ảnh, trạng thái giải mã DNA & từ khóa.
-  - Hỗ trợ kéo thả file / chọn ảnh tải lên / Dán nhanh `Ctrl + V` (0đ LLM).
-  - Mỗi thẻ hiển thị ảnh thoáng rộng (Masonry/Grid), nhãn trạng thái DNA &
-  Vector tìm theo nghĩa, mô tả tìm kiếm rút gọn, bảng màu CIE Lab,
-  nút Cắt ảnh, Tương tự (Google Lens) và một nút chính (Giải mã DNA hoặc
-  Tạo Style nháp); việc phụ (sửa, giải mã lại, gỡ) nằm trong menu ba chấm.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - activeCategoryMeta: ngăn hiện tại. triggerUploadClick, onFileInputChange, onDropFiles: nhận ảnh.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT: danh sách, bộ lọc, phân trang, mục đã chọn và trạng thái tải.
+  - OUTPUT: sự kiện lọc, nạp, tạo bảng màu, giải mã hàng loạt và thao tác trên từng thẻ.
   =====================================================================
 -->
 <script setup>
 import { computed, useTemplateRef } from 'vue'
 import { INGREDIENT_CATEGORIES } from '../../stores/visualIngredient'
-import { visualIngredientDnaBadge } from '../../utils/visualIngredientStatus'
-import VisualReferenceThumb from '../VisualReferenceThumb.vue'
+import VisualIngredientLibraryCard from './VisualIngredientLibraryCard.vue'
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -35,6 +32,9 @@ const emit = defineEmits([
   'toggleSelect',
   'batchAnalyze',
   'openApprovedOrder',
+  'createPalette',
+  'extractPalette',
+  'editPalette',
   'openCrop',
   'analyzeOne',
   'findSimilar',
@@ -68,25 +68,12 @@ const activeCategoryMeta = computed(() =>
   INGREDIENT_CATEGORIES.find(c => c.value === filters.value.ingredient_category) || INGREDIENT_CATEGORIES[0],
 )
 
-function categoryLabel(catVal) {
-  return INGREDIENT_CATEGORIES.find(c => c.value === catVal)?.label || catVal
-}
-
-function categoryColor(catVal) {
-  return INGREDIENT_CATEGORIES.find(c => c.value === catVal)?.color || 'primary'
-}
-
-/**
- * Mẫu khách đã chốt và đã giải mã DNA thì được tạo Style nháp.
- */
-function canCreateDraftStyle(item) {
-  return item.ingredient_category === 'full_design' && Boolean(item.latest_analysis)
-}
-
+/** CHỨC NĂNG: Mở trình chọn ảnh. INPUT: Không có. OUTPUT: Hộp chọn tệp. */
 function triggerUploadClick() {
   fileInputEl.value?.click?.()
 }
 
+/** CHỨC NĂNG: Nhận ảnh đã chọn. INPUT: Sự kiện chọn tệp. OUTPUT: Phát uploadFiles và xóa lựa chọn. */
 function onFileInputChange(event) {
   const files = event.target?.files
   if (files?.length)
@@ -95,6 +82,7 @@ function onFileInputChange(event) {
     event.target.value = ''
 }
 
+/** CHỨC NĂNG: Nhận ảnh kéo thả. INPUT: Sự kiện thả. OUTPUT: Phát uploadFiles nếu có tệp. */
 function onDropFiles(event) {
   const files = event.dataTransfer?.files
   if (files?.length)
@@ -104,7 +92,7 @@ function onDropFiles(event) {
 
 <template>
   <div class="d-flex flex-column gap-4">
-    <!-- Thanh 5 ngăn chất liệu -->
+    <!-- Thanh chọn ngăn chất liệu -->
     <div class="d-flex flex-wrap gap-2">
       <VBtn
         v-for="cat in INGREDIENT_CATEGORIES"
@@ -157,6 +145,15 @@ function onDropFiles(event) {
           </div>
 
           <div class="d-flex flex-wrap gap-2">
+            <VBtn
+              v-if="['all', 'color_palette'].includes(filters.ingredient_category)"
+              type="button"
+              size="small"
+              prepend-icon="tabler-palette"
+              @click="emit('createPalette')"
+            >
+              Tạo bảng màu
+            </VBtn>
             <input
               ref="fileInputEl"
               type="file"
@@ -283,194 +280,23 @@ function onDropFiles(event) {
       v-else
       class="ingredient-masonry"
     >
-      <VCard
+      <VisualIngredientLibraryCard
         v-for="item in items"
         :key="item.id"
-        class="ingredient-card mb-4 break-inside-avoid"
-        border
-      >
-        <div class="position-relative">
-          <VisualReferenceThumb
-            :reference="item"
-            :alt="item.title || `Chất liệu #${item.id}`"
-            fit="natural"
-            source="featured"
-            class="ingredient-thumb"
-          />
-
-          <div class="card-top-badges d-flex align-center justify-space-between pa-2">
-            <VCheckboxBtn
-              :model-value="selectedIds.includes(item.id)"
-              color="primary"
-              class="flex-0-0 bg-surface rounded-circle"
-              @update:model-value="emit('toggleSelect', item.id)"
-            />
-            <div class="d-flex flex-wrap justify-end gap-1">
-              <VChip
-                size="x-small"
-                :color="item.source_type === 'legacy' ? 'secondary' : categoryColor(item.ingredient_category)"
-                variant="flat"
-              >
-                {{ item.source_type === 'legacy' ? 'Ảnh từ Visual Style' : categoryLabel(item.ingredient_category) }}
-              </VChip>
-              <VChip
-                size="x-small"
-                :color="visualIngredientDnaBadge(item).color"
-                :title="visualIngredientDnaBadge(item).title"
-                :link="Boolean(item.latest_analysis)"
-                variant="flat"
-                @click="item.latest_analysis && emit('viewDna', item)"
-              >
-                {{ visualIngredientDnaBadge(item).label }}
-              </VChip>
-              <VChip
-                v-if="item.has_vector"
-                size="x-small"
-                color="success"
-                variant="flat"
-                title="Đã tìm được theo nghĩa"
-              >
-                Vector ✓
-              </VChip>
-              <VChip
-                v-else-if="item.latest_analysis"
-                size="x-small"
-                color="warning"
-                variant="flat"
-                title="Chưa có dữ liệu tìm theo nghĩa"
-              >
-                Chờ vector
-              </VChip>
-            </div>
-          </div>
-        </div>
-
-        <VCardText class="pa-3">
-          <div class="d-flex align-center justify-space-between gap-2 mb-1">
-            <div class="text-body-1 font-weight-medium text-truncate">
-              {{ item.title || item.media?.title || `Chất liệu #${item.id}` }}
-            </div>
-            <IconBtn
-              size="small"
-              class="flex-shrink-0"
-              aria-label="Thao tác khác với chất liệu"
-            >
-              <VIcon icon="tabler-dots-vertical" />
-              <VMenu activator="parent">
-                <VList>
-                  <VListItem
-                    v-if="item.latest_analysis"
-                    prepend-icon="tabler-list-details"
-                    title="Xem DNA"
-                    @click="emit('viewDna', item)"
-                  />
-                  <VListItem
-                    prepend-icon="tabler-pencil"
-                    title="Sửa thông tin"
-                    @click="emit('editMeta', item)"
-                  />
-                  <VListItem
-                    v-if="canCreateDraftStyle(item)"
-                    prepend-icon="tabler-dna-2"
-                    title="Giải mã lại DNA"
-                    @click="emit('analyzeOne', item)"
-                  />
-                  <VDivider class="my-1" />
-                  <VListItem
-                    prepend-icon="tabler-trash"
-                    title="Gỡ khỏi kho"
-                    base-color="error"
-                    @click="emit('revokeOne', item)"
-                  />
-                </VList>
-              </VMenu>
-            </IconBtn>
-          </div>
-
-          <div class="d-flex align-center justify-space-between text-caption text-medium-emphasis mb-2">
-            <span>#{{ item.id }} · {{ item.source_type }}</span>
-            <a
-              v-if="item.source_url"
-              :href="item.source_url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary text-decoration-none"
-            >
-              Nguồn ↗
-            </a>
-          </div>
-
-          <p
-            v-if="item.search_description"
-            class="description-clamp text-body-2 text-medium-emphasis mb-2"
-            :title="item.search_description"
-          >
-            {{ item.search_description }}
-          </p>
-
-          <!-- Dải màu CIE Lab từ Python -->
-          <div
-            v-if="item.python_metrics_json?.palette?.length"
-            class="d-flex gap-1 mb-3"
-          >
-            <span
-              v-for="sw in item.python_metrics_json.palette.slice(0, 6)"
-              :key="sw.hex"
-              :title="`${sw.hex} (${Math.round((sw.ratio || 0) * 100)}%)`"
-              class="palette-dot flex-grow-1 rounded-sm border"
-              :style="{ backgroundColor: sw.hex }"
-            />
-          </div>
-
-          <div class="d-flex gap-2 mb-2">
-            <VBtn
-              type="button"
-              size="small"
-              variant="tonal"
-              color="secondary"
-              class="flex-1-1-0"
-              prepend-icon="tabler-crop"
-              @click="emit('openCrop', item)"
-            >
-              Cắt ảnh
-            </VBtn>
-            <VBtn
-              type="button"
-              size="small"
-              variant="tonal"
-              color="secondary"
-              class="flex-1-1-0"
-              prepend-icon="tabler-photo-search"
-              @click="emit('findSimilar', item)"
-            >
-              Tương tự
-            </VBtn>
-          </div>
-          <VBtn
-            v-if="canCreateDraftStyle(item)"
-            type="button"
-            size="small"
-            block
-            prepend-icon="tabler-wand"
-            :loading="busyId === `draft-${item.id}` || busyId === item.id"
-            @click="emit('createDraftStyle', item)"
-          >
-            Tạo Style nháp
-          </VBtn>
-          <VBtn
-            v-else
-            type="button"
-            size="small"
-            block
-            :variant="item.latest_analysis && !item.needs_reanalysis ? 'tonal' : 'flat'"
-            prepend-icon="tabler-dna-2"
-            :loading="busyId === item.id"
-            @click="emit('analyzeOne', item)"
-          >
-            {{ item.latest_analysis || item.needs_reanalysis ? 'Giải mã lại' : 'Giải mã DNA' }}
-          </VBtn>
-        </VCardText>
-      </VCard>
+        :item="item"
+        :selected="selectedIds.includes(item.id)"
+        :busy-id="busyId"
+        @toggle-select="emit('toggleSelect', $event)"
+        @open-crop="emit('openCrop', $event)"
+        @analyze-one="emit('analyzeOne', $event)"
+        @find-similar="emit('findSimilar', $event)"
+        @create-draft-style="emit('createDraftStyle', $event)"
+        @view-dna="emit('viewDna', $event)"
+        @edit-meta="emit('editMeta', $event)"
+        @revoke-one="emit('revokeOne', $event)"
+        @edit-palette="emit('editPalette', $event)"
+        @extract-palette="emit('extractPalette', $event)"
+      />
     </div>
 
     <div
@@ -509,32 +335,5 @@ function onDropFiles(event) {
 }
 @media (min-width: 1600px) {
   .ingredient-masonry { column-count: 5; }
-}
-
-.break-inside-avoid {
-  break-inside: avoid;
-}
-
-.ingredient-thumb {
-  max-block-size: 480px;
-}
-
-.card-top-badges {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-}
-
-.palette-dot {
-  display: inline-block;
-  block-size: 12px;
-}
-
-.description-clamp {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 </style>

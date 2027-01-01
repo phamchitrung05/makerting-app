@@ -23,6 +23,9 @@ use Modules\VisualStyle\Ai\Tools\SearchVisualStyleTool;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - code() / module() / name() / description() / instructions() / files() / dependencies().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Không có.
+ * - OUTPUT: Hướng dẫn thiết kế, xử lý màu và danh sách công cụ liên quan.
  * =====================================================================
  */
 class PrintAnd2dDesignSkill implements StudioSkillContract, HasSkillDependenciesContract
@@ -68,6 +71,7 @@ class PrintAnd2dDesignSkill implements StudioSkillContract, HasSkillDependencies
    - Nếu `decision === "no_match"`: báo rõ kho chưa có Style đạt ngưỡng để nhân viên/khách chọn hướng mới, không tự bịa Style.
 2. **Chốt bản phối 3 lớp (`visual_style.resolve_mix`):**
    - Truyền `case_id`, `style_id` (từ Top 3 hoặc lựa chọn của khách), `design_type`, `brief_text`, `brief_json` (tên thương hiệu, sản phẩm, SĐT), `dna_sources_json`, `overrides_json`, `print_profile_json`.
+   - Khi khách nói về màu, điền `overrides_json.color_intent` với `roles` (background, text, primary, secondary, accent), `avoid` cho màu cần tránh và `questions` khi chưa rõ. Hỏi lại nếu chỉ nói “xanh”, không tự đoán. Khách không nói màu thì KHÔNG gửi khóa này. Gửi `{}` nghĩa là đã xác nhận không đổi màu. Khi lập nhiều mẫu, truyền cùng nội dung qua `color_intent_json`.
    - Khi khách nhắn sửa chi tiết nhỏ (*"giữ nguyên, chỉ sửa số điện thoại"*): **chỉ gọi lại `visual_style.resolve_mix` với đúng `case_id`** để khóa nguyên Style & bố cục cũ, tăng `brief_version`.
    - Chỉ đọc `prompt_payload` gọn sạch từ kết quả `resolve_mix` (không nhồi cả danh sách thư viện Style).
 3. **Biên soạn Prompt 2D & Sinh ảnh (`media.generate_image`):**

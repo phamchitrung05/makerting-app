@@ -9,14 +9,22 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Modules\TaskCenter\Contracts\TaskTrackerContract;
 use Modules\TaskCenter\DTOs\TaskProgressUpdateDto;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Services\VisualStyleAnalyzerService;
 use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Queue Job giải mã 8 DNA V2 cho 1 `VisualReference`
+ * CHỨC NĂNG FILE: Đo bảng màu hoặc giải mã DNA V2 cho một chất liệu
  * (`AnalyzeVisualReferenceJob`) chạy tách khỏi HTTP request.
+ * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): Chọn hàng đợi.
+ * - handle(): Phân tích và cập nhật tiến trình.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Mã chất liệu, tùy chọn thiết kế, mã tác vụ và người tạo.
+ * - OUTPUT: Trạng thái tác vụ và kết quả phân tích trong kho.
  * =====================================================================
  */
 class AnalyzeVisualReferenceJob implements ShouldQueue
@@ -37,7 +45,12 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
         $this->onQueue((string) config('visualstyle.analysis.queue', 'ai-agent'));
     }
 
-    /** CHỨC NĂNG: Phân tích DNA của ảnh và cập nhật tiến trình. */
+    /**
+     * CHỨC NĂNG: Đo màu hoặc giải mã DNA và cập nhật tiến trình.
+     * INPUT: Bộ phân tích và dịch vụ tiến trình. OUTPUT: Không trả về.
+     * SIDE EFFECT: Cập nhật trạng thái và kết quả, giữ nguyên bảng màu đã thu hồi.
+     * EXCEPTION/TRANSACTION: Dịch vụ phân tích ghi trong giao dịch, lỗi ném lại cho hàng đợi.
+     */
     public function handle(
         VisualStyleAnalyzerService $analyzer,
         TaskTrackerContract $tracker,
@@ -51,13 +64,24 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
             return;
         }
 
+        $isPalette = $ref->ingredient_category === VisualIngredientCategory::ColorPalette->value;
+        if ($isPalette && $ref->status === VisualReference::STATUS_REVOKED) {
+            if ($this->taskRunId) {
+                $tracker->fail($this->taskRunId, 'reference_revoked', 'Bảng màu đã bị thu hồi.');
+            }
+
+            return;
+        }
         if ($this->taskRunId) {
             $tracker->start($this->taskRunId);
-            $tracker->progress($this->taskRunId, new TaskProgressUpdateDto(20, 'Đang đo màu & hash bằng Python Engine...'));
+            $tracker->progress($this->taskRunId, new TaskProgressUpdateDto(20, $isPalette
+                ? 'Đo bảng màu' : 'Đang đo màu & hash bằng Python Engine...'));
         }
 
         try {
-            $ref->update(['status' => VisualReference::STATUS_ANALYZING]);
+            if (! $isPalette) {
+                $ref->update(['status' => VisualReference::STATUS_ANALYZING]);
+            }
             $analysis = $analyzer->analyzeReferenceV2(
                 reference: $ref,
                 designType: $this->designType,
@@ -73,7 +97,9 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
                 ]);
             }
         } catch (Throwable $e) {
-            $ref->update(['status' => VisualReference::STATUS_FAILED]);
+            VisualReference::query()->whereKey($ref->id)->where('revision', $ref->revision)
+                ->where('status', '!=', VisualReference::STATUS_REVOKED)
+                ->update(['status' => VisualReference::STATUS_FAILED]);
             if ($this->taskRunId) {
                 try {
                     $tracker->fail($this->taskRunId, 'analyze_v2_failed', $e->getMessage());

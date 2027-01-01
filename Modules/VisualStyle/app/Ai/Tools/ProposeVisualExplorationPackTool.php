@@ -30,7 +30,11 @@ use Stringable;
  * CÁC HÀM/METHOD TRONG FILE:
  * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
  * - toolType() / impactLevel(): phân loại `specific` + `write`.
+ * - describeVariants() / colorWarnings() / json(): tóm tắt phương án, gộp cảnh báo màu và trả JSON.
  * - toSdkTool() / executePropose(): lập công thức và (tùy chọn) xếp hàng tạo ảnh.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Brief, ý màu tùy chọn và ngữ cảnh thực thi.
+ * - OUTPUT: Bộ phương án, cảnh báo màu và trạng thái tạo ảnh hoặc lỗi.
  * =====================================================================
  */
 class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMetadataContract
@@ -123,6 +127,8 @@ class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMet
                         ->description('ID khách hàng trong CRM nếu đã biết chắc, để ưu tiên gu khách từng chốt. Không đoán.'),
                     'brief_json' => $schema->string()
                         ->description('Chuỗi JSON nội dung cần in: brand_name, product_name, slogan, phone, address, website.'),
+                    'color_intent_json' => $schema->string()
+                        ->description('Chuỗi JSON ý màu chung cho mọi phương án, ví dụ {"roles":[{"role":"text","hex":"#18181B"}],"avoid":[],"questions":[]}. Bỏ khóa nếu khách không nói về màu.'),
                     'print_profile_json' => $schema->string()
                         ->description('Chuỗi JSON khổ in (vd: {"width_mm":40,"height_mm":70,"max_colors":1}).'),
                     'aspect_ratio' => $schema->string()
@@ -154,15 +160,25 @@ class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMet
             'print_profile' => VisualStyleToolPayloadHelper::decodeJsonObject($args['print_profile_json'] ?? null),
         ], static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
 
+        if (! VisualStyleToolPayloadHelper::isOmitted($args['color_intent_json'] ?? null)) {
+            $intent = VisualStyleToolPayloadHelper::strictObject($args['color_intent_json']);
+            if ($intent === null) {
+                return $this->json(['ok' => false, 'error' => 'invalid_input', 'message' => 'color_intent_json phải là chuỗi JSON chứa một đối tượng.']);
+            }
+            $input['overrides'] = ['color_intent' => $intent];
+        }
+
         // Dùng chung quy tắc với API để Agent không truyền được mã khách, số mẫu hay tỷ lệ sai.
-        $validator = Validator::make($input, (new PlanVisualExplorationRequest())->rules());
+        $request = new PlanVisualExplorationRequest();
+        $validator = Validator::make($input, $request->rules(), $request->messages());
         if ($validator->fails()) {
             return $this->json(['ok' => false, 'error' => 'invalid_input', 'message' => $validator->errors()->first()]);
         }
 
+        $validated = VisualStyleToolPayloadHelper::cleanColorIntent($validator->validated());
         try {
             $pack = app(VisualExplorationPackService::class)
-                ->planPack(VisualExplorationPackRequestDto::fromArray($validator->validated(), $context->userId()));
+                ->planPack(VisualExplorationPackRequestDto::fromArray($validated, $context->userId()));
         } catch (InvalidArgumentException|AiGatewayException $e) {
             return $this->json(['ok' => false, 'error' => 'plan_failed', 'message' => $e->getMessage()]);
         }
@@ -185,11 +201,25 @@ class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMet
             'design_type'      => (string) $pack->design_type,
             'aspect_ratio'     => (string) $pack->aspect_ratio,
             'variants'         => $this->describeVariants($pack),
+            'warnings'         => $this->colorWarnings($pack),
             'images_queued'    => $taskRunId !== null,
             'task_run_id'      => $taskRunId,
             'generation_error' => $generationError,
             'where_to_view'    => 'Visual Styles → tab "Phối nhiều mẫu & chốt gu" → "Mở lại bộ gần đây".',
         ]);
+    }
+
+    /**
+     * CHỨC NĂNG: Gộp cảnh báo màu và giới hạn mực, giữ các gợi ý khác nhau của từng mẫu.
+     * INPUT: Bộ phương án. OUTPUT: Danh sách cảnh báo duy nhất. SIDE EFFECT: Đọc bản phối theo lô.
+     */
+    private function colorWarnings(VisualExplorationPack $pack): array
+    {
+        return $pack->variants->loadMissing('mix:id,warnings_json')
+            ->flatMap(fn ($variant) => $variant->mix?->warnings_json ?? [])
+            ->filter(fn (array $warning) => str_contains($warning['code'], 'color'))
+            ->unique(fn (array $warning) => [$warning['code'], $warning['message']])
+            ->values()->all();
     }
 
     /** CHỨC NĂNG: Rút gọn danh sách phương án cho Agent. INPUT: $pack. OUTPUT: list<array<string, string>>. */

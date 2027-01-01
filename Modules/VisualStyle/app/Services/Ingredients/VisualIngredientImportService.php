@@ -21,9 +21,13 @@ use Throwable;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): Nhận dịch vụ nạp ảnh, đo màu và tạo bảng.
  * - importSelectedImages(): tải, bỏ ảnh trùng, đo màu và lưu từng ảnh.
  * - extractExternalPinId(): lấy mã Pin gốc để chống lưu trùng.
  * - findExistingReferenceByExternal(), detectSourceType(): tra trùng và nhận diện nguồn.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Danh sách ảnh, ngăn đích và người tạo.
+ * - OUTPUT: Các ảnh đã lưu, bỏ qua hoặc lỗi.
  * =====================================================================
  */
 class VisualIngredientImportService
@@ -40,12 +44,16 @@ class VisualIngredientImportService
         private readonly StoreGeneratedMediaAction $storeMedia,
         private readonly VisualReferenceService $referenceService,
         private readonly VisualStylePythonClient $pythonClient,
+        private readonly VisualColorPaletteService $palettes,
     ) {}
 
     /**
      * CHỨC NĂNG: Tải & lưu danh sách ảnh chất liệu nhân viên đã tick chọn vào `MediaAsset`
      * + `VisualReference` ở chế độ **0đ LLM** (chỉ chạy Python đo CIE Lab + `SHA-256 / pHash`,
      * khóa `allow_image_gen_ref = false`).
+     * INPUT: Danh sách ảnh, ngăn và người dùng. OUTPUT: Kết quả từng ảnh.
+     * SIDE EFFECT: Lưu ảnh và dựng bảng màu từ số đo có sẵn.
+     * EXCEPTION/TRANSACTION: Tách lỗi từng ảnh, phân tích lỗi vẫn giữ ảnh chờ đo.
      *
      * @param  array<int, array<string, mixed>>  $selectedItems
      * @return array{
@@ -108,7 +116,8 @@ class VisualIngredientImportService
                     continue;
                 }
 
-                $pythonMetrics = $this->pythonClient->analyzeImageBase64(base64_encode($binary), null, 6);
+                $isPalette = $category === VisualIngredientCategory::ColorPalette;
+                $pythonMetrics = $this->pythonClient->analyzeImageBase64(base64_encode($binary), null, $isPalette ? 8 : 6);
                 $resolvedTitle = $title !== ''
                     ? mb_substr($title, 0, 180)
                     : ($category->label() . ' #' . ($index + 1));
@@ -155,6 +164,9 @@ class VisualIngredientImportService
                     'status'              => VisualReference::STATUS_PENDING,
                 ], $userId);
 
+                if ($isPalette) {
+                    $this->palettes->analyzeFromMetrics($ref, $pythonMetrics, $binary);
+                }
                 $imported[] = $ref->load(['mediaAsset']);
             } catch (Throwable $e) {
                 $failed[] = [

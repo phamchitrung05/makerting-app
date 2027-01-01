@@ -782,7 +782,7 @@
       <div class="brand-badge" aria-hidden="true">VS</div>
       <div>
         Visual Styles V2 · Hướng dẫn Toàn diện
-        <small>Malibu Print · 8 DNA · Kho Chất liệu 5 Ngăn · Pinterest &amp; Google Lens</small>
+        <small>Malibu Print · 8 DNA · Kho Chất liệu 6 Ngăn · Pinterest &amp; Google Lens</small>
       </div>
     </div>
 
@@ -811,7 +811,7 @@
 
       <div class="sidebar-title">Quy trình thao tác (SOP)</div>
       <ul class="toc-list">
-        <li><a class="toc-link" href="#sec-ingredients-pinterest"><span class="toc-num">★</span>Kho Chất liệu 5 Ngăn &amp; Pinterest</a></li>
+        <li><a class="toc-link" href="#sec-ingredients-pinterest"><span class="toc-num">★</span>Kho Chất liệu 6 Ngăn &amp; Pinterest</a></li>
         <li><a class="toc-link" href="#sec-create-refs"><span class="toc-num">4</span>Tạo Style, Đa ảnh tham chiếu &amp; Crop</a></li>
         <li><a class="toc-link" href="#sec-diff-publish"><span class="toc-num">5</span>Khóa trường, Diff, Phát hành &amp; Rollback</a></li>
         <li><a class="toc-link" href="#sec-playground"><span class="toc-num">6</span>Playground (0đ) &amp; Phòng thử DNA</a></li>
@@ -1633,7 +1633,7 @@
       <section id="sec-ingredients-pinterest" class="doc-section" data-keywords="kho chat lieu 5 ngan pinterest oauth secret board serper google lens mau khach chot ctrl v crop keo chuot dna_sources">
         <div class="section-header">
           <span class="section-tag">MỚI · KHO CHẤT LIỆU &amp; PINTEREST</span>
-          <h2>Kho Chất liệu Thiết kế 5 Ngăn, Mẫu Khách Đã Chốt &amp; Tích hợp Pinterest Cá nhân</h2>
+          <h2>Kho Chất liệu Thiết kế 6 Ngăn, Mẫu Khách Đã Chốt &amp; Tích hợp Pinterest Cá nhân</h2>
         </div>
 
         <p style="color:var(--text-muted); font-size:15px;">
@@ -1664,7 +1664,7 @@
 
         <div class="table-wrap" style="margin-bottom:16px;">
           <table>
-            <caption>Bảng ánh xạ tự động 5 Ngăn Chất liệu sang Vai trò học DNA &amp; Phối động 3 lớp (<code>dna_sources</code>)</caption>
+            <caption>Bảng ánh xạ tự động 6 Ngăn Chất liệu sang Vai trò học DNA &amp; Phối động 3 lớp (<code>dna_sources</code>)</caption>
             <thead>
               <tr>
                 <th scope="col">Ngăn trong Kho</th>
@@ -1677,8 +1677,9 @@
               <tr><td><strong>1. Mẫu khách đã chốt</strong></td><td><code>full_design</code></td><td><code>overall</code></td><td>Trọn 8 nhóm DNA (khóa <code>allow_image_gen_ref = false</code>, đã gột tên/SĐT khách cũ)</td></tr>
               <tr><td><strong>2. Kiểu chữ (Typography)</strong></td><td><code>typography</code></td><td><code>typography_only</code></td><td>Chỉ nhóm <code>typography</code> (nhóm font, độ đậm, đường uốn chữ, viền chữ)</td></tr>
               <tr><td><strong>3. Bố cục &amp; Khung</strong></td><td><code>layout_frame</code></td><td><code>layout_only</code></td><td>Chỉ nhóm <code>composition</code> (bố cục huy hiệu/cột, căn lề, thứ bậc nội dung)</td></tr>
-              <tr><td><strong>4. Chất liệu Nền &amp; Màu</strong></td><td><code>background_texture</code></td><td><code>background_only</code></td><td>Nhóm <code>environment</code> + 4 trường bề mặt của <code>camera</code> (<code>surface_texture</code>, <code>texture_intensity</code>... — <strong>không đè ống kính</strong>)</td></tr>
-              <tr><td><strong>5. Họa tiết trang trí</strong></td><td><code>decoration_motif</code></td><td><code>decoration_only</code></td><td>Chỉ nhóm <code>decoration</code> (hoa lá, dễ thương, mật độ, vị trí đặt góc/viền)</td></tr>
+              <tr><td><strong>4. Chất liệu nền</strong></td><td><code>background_texture</code></td><td><code>background_only</code></td><td>Nhóm <code>environment</code> + 4 trường bề mặt của <code>camera</code> (<code>surface_texture</code>, <code>texture_intensity</code>... — <strong>không đè ống kính</strong>)</td></tr>
+              <tr><td><strong>5. Bảng màu</strong></td><td><code>color_palette</code></td><td><code>color_only</code></td><td>Chỉ nhóm <code>color_mood</code></td></tr>
+              <tr><td><strong>6. Họa tiết trang trí</strong></td><td><code>decoration_motif</code></td><td><code>decoration_only</code></td><td>Chỉ nhóm <code>decoration</code> (hoa lá, dễ thương, mật độ, vị trí đặt góc/viền)</td></tr>
             </tbody>
           </table>
         </div>
@@ -1858,7 +1859,7 @@ php artisan visual-style:sync-ingredient-vectors</code></pre>
               <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/{pack}/generate</code> · <code>/select</code></td><td><code>create</code></td><td>Tạo ảnh cả bộ hoặc theo <code>variant_ids</code> (có phí, trả 202) &amp; chốt mẫu, ghép qua <code>hybrid_sections</code></td></tr>
               <tr data-group="playground"><td><span class="badge info">GET</span></td><td><code>/customers/{customerId}/taste-profile</code></td><td><code>view</code></td><td>Gu đã nhớ của khách theo từng loại ấn phẩm</td></tr>
 
-              <tr data-group="ingredients"><td><span class="badge info">GET/POST/PATCH</span></td><td><code>/ingredients</code> · <code>/ingredients/batch</code> · <code>/ingredients/{ref}</code></td><td><code>view / create</code></td><td>Lọc Kho Chất liệu 5 ngăn, lưu lô ảnh dán <code>Ctrl+V</code> (0đ LLM) &amp; đổi ngăn/tiêu đề</td></tr>
+              <tr data-group="ingredients"><td><span class="badge info">GET/POST/PATCH</span></td><td><code>/ingredients</code> · <code>/ingredients/batch</code> · <code>/ingredients/{ref}</code></td><td><code>view / create</code></td><td>Lọc Kho Chất liệu 6 ngăn, lưu lô ảnh dán <code>Ctrl+V</code> (0đ LLM) &amp; đổi ngăn/tiêu đề</td></tr>
               <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/approved-order</code> · <code>/ingredients/{ref}/draft-style</code></td><td><code>create</code></td><td>Nạp mẫu khách đã chốt (lọc trùng <code>pHash</code>, khóa riêng tư) &amp; tạo Style nháp 8 DNA sạch</td></tr>
               <tr data-group="ingredients"><td><span class="badge primary">POST</span></td><td><code>/ingredients/discover/search</code> · <code>/similar</code> · <code>/import</code></td><td><code>view / create</code></td><td>Tìm chất liệu phẳng theo chủ đề, tìm ảnh tương tự Google Lens &amp; tải lưu chọn lọc (0đ LLM)</td></tr>
               <tr data-group="ingredients"><td><span class="badge warning">GET/POST/PATCH</span></td><td><code>/pinterest/status</code> · <code>/test</code> · <code>/authorize-url</code> · <code>/boards</code> · <code>/boards/{id}/sync</code></td><td><code>view / create / manage</code></td><td>Kết nối OAuth 2.0 Pinterest API v5, đọc Secret Board, ánh xạ ngăn &amp; đồng bộ Pin nền</td></tr>

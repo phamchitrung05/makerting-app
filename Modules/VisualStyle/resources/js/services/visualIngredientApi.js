@@ -1,7 +1,14 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: API Client cho Kho Chất liệu Thiết kế 5 Ngăn &
+ * CHỨC NĂNG FILE: API Client cho Kho Chất liệu Thiết kế, bảng màu &
  * Tích hợp Pinterest API v5 OAuth2 (`visualIngredientApi`).
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - list, storeBatch, update, ingestApprovedOrder, createDraftStyle, batchAnalyze: quản lý kho.
+ * - previewPalette, createPalette, updatePalette: đọc và lưu bảng màu.
+ * - searchTopic, searchSimilar, importSelected: tìm và nhập chất liệu.
+ * - pinterestStatus, pinterestTest, pinterestAuthorizeUrl, pinterestDisconnect: kết nối.
+ * - listBoards, refreshBoards, updateBoard, listBoardPins, syncBoard: quản lý bảng Pinterest.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tham số và nội dung gửi lên → Promise từ $api.
  * =====================================================================
  */
 /* eslint-disable camelcase */
@@ -21,6 +28,21 @@ export const visualIngredientApi = {
 
   update(referenceId, payload) {
     return $api(`${ING_BASE}/${referenceId}`, { method: 'PATCH', body: payload })
+  },
+
+  /** CHỨC NĂNG: Xem thử màu. INPUT: Một nguồn duy nhất. OUTPUT: Màu, vai trò và tên gợi ý. */
+  previewPalette(payload) {
+    return $api(`${ING_BASE}/palettes/preview`, { method: 'POST', body: payload })
+  },
+
+  /** CHỨC NĂNG: Tạo bảng màu. INPUT: Màu đã chọn và nguồn ảnh nếu có. OUTPUT: Cờ tạo mới và chất liệu. */
+  createPalette(payload) {
+    return $api(`${ING_BASE}/palettes`, { method: 'POST', body: payload })
+  },
+
+  /** CHỨC NĂNG: Lưu thay đổi. INPUT: Mã bảng, màu và thông tin sửa. OUTPUT: Chất liệu đã cập nhật. */
+  updatePalette(referenceId, payload) {
+    return $api(`${ING_BASE}/${referenceId}/palette`, { method: 'PUT', body: payload })
   },
 
   ingestApprovedOrder(payload) {

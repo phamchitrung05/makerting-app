@@ -141,6 +141,7 @@ class VisualIngredientDescriptionBuilder
             VisualIngredientCategory::Typography->value        => ['typography'],
             VisualIngredientCategory::LayoutFrame->value       => ['composition'],
             VisualIngredientCategory::BackgroundTexture->value => ['environment', 'color_mood'],
+            VisualIngredientCategory::ColorPalette->value      => ['color_mood'],
             VisualIngredientCategory::DecorationMotif->value   => ['decoration'],
             default                                            => [],
         };

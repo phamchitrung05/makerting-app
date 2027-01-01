@@ -1,6 +1,6 @@
 # Bàn giao giữa các máy
 
-> Dành cho Claude ở phiên mới. Cập nhật lần cuối: 31/12/2026. Khi file này lệch với code hoặc git, tin code và git.
+> Dành cho Claude ở phiên mới. Cập nhật lần cuối: 01/01/2027. Khi file này lệch với code hoặc git, tin code và git.
 > Repo đang công khai: không ghi email, token, dữ liệu khách vào đây.
 
 ## 1. Cách làm việc đã thống nhất
@@ -32,12 +32,18 @@ Rà soát module `VisualStyle` theo `docs/architecture/`: tách service và cont
 
 Theo `docs/PLAN-visual-style-ingredient-dna.md`:
 
-- Task 0.1 và 1.1–1.5 xong, đã gộp và đưa lên VPS ngày 31/12/2026 (có 1 migration thêm 2 cột). Mới ngăn Kiểu chữ có DNA riêng; các ngăn khác vẫn dùng 8 DNA chung.
-- **Đang chờ mốc duyệt 1.6:** chủ dự án giải mã lại ảnh chữ #5 và 3–5 ảnh chữ khác kiểu trên VPS. Đạt mới làm giai đoạn 2; chưa đạt thì chỉnh hướng dẫn trong `config/ingredient_dna/typography.php`.
-- Kết quả thử ảnh #5 ngày 31/12/2026: **chưa đạt**. `claude-opus-5-5` (đang dùng, qua dịch vụ trung gian) đọc sai chữ mọi lần và hay bỏ sót hình ẩn, quầng sáng. `gpt-6.3-astra` nhận đúng mái cổng, đốm lửa, quầng sáng, dòng lồng nhau, nhưng vẫn hay đọc sai chữ và sót ngôi sao. Chờ chủ dự án quyết định đổi model của agent `visual_style.ingredient_analyzer`.
+- Task 0.1 và 1.1–1.5 xong, đã gộp và đưa lên VPS ngày 31/12/2026 (có 1 migration thêm 2 cột). Ngăn Kiểu chữ và Bảng màu có DNA riêng; các ngăn khác vẫn dùng 8 DNA chung.
+- **Mốc 1.6: chủ dự án tạm chấp nhận.** Agent `visual_style.ingredient_analyzer` trên VPS đã đổi sang `gpt-6.3-astra`. Ảnh chữ #5 vẫn khó; chủ dự án dự định nối model mạnh hơn sau.
+- **Task 2.1 và 2.2 (ngăn Bảng màu) đã code xong ngày 01/01/2027**, do Codex viết, Claude review; chưa lên VPS. Không có migration. Bảng màu tạo từ ảnh, từ chất liệu có sẵn hoặc từ mã màu/liên kết Color Hunt, không gọi AI. Đã thử giao diện với số đo giả lập; **chưa thử với Python engine thật và MySQL**.
+- Bấm "Đo lại màu" sẽ ghi đè vai trò màu đã sửa tay.
+- **Task 2.3 (ghép màu theo vai trò, đọc ý màu của khách, ô "Hệ thống hiểu") đã code xong ngày 01/01/2027**, do Codex viết, Claude review; chưa lên VPS. Không có migration. Đã thử giao diện với AI giả lập; **chưa thử với AI thật**.
+  - Đo bằng 30 câu mẫu: `php artisan visual-style:color-intent-eval` (miễn phí, từ khóa đúng 26/30). Thêm `--live` thì gọi AI thật, **có phí**, phải hỏi chủ dự án trước.
+  - Chọn model bằng `VISUAL_STYLE_COLOR_INTENT_PROVIDER` và `VISUAL_STYLE_COLOR_INTENT_MODEL`; để trống là mặc định hệ thống.
+  - Khi lên VPS: Art Director và skill 2D đang có **không tự nhận** hướng dẫn mới về màu, vì đồng bộ mặc định giữ nội dung cũ. Phải cập nhật riêng, và xem trước kẻo ghi đè phần đã sửa tay.
+- **Tiếp theo: task 2.4.** Chưa có ô "Mượn bảng màu" khi phối nhiều mẫu.
+- Kết quả thử ảnh #5 ngày 31/12/2026: **chưa đạt**. `claude-opus-5-5` (model cũ, qua dịch vụ trung gian) đọc sai chữ mọi lần và hay bỏ sót hình ẩn, quầng sáng. `gpt-6.3-astra` nhận đúng mái cổng, đốm lửa, quầng sáng, dòng lồng nhau, nhưng vẫn hay đọc sai chữ và sót ngôi sao.
 - Đề xuất, chưa làm: cho nhân viên sửa "Chữ trên ảnh mẫu" khi AI đọc sai.
 - Thêm DNA cho ngăn mới: thêm một file trong `config/ingredient_dna/`, khai báo quyền ngăn ở `VisualIngredientDnaBridge`.
-- Chưa xử lý, để cho task 2.3: brief chỉ ghi tên màu ("nền đỏ", "nền trắng chữ đỏ") và mô tả tông màu cũ.
 
 ## 3. Quyết định nên nhớ
 

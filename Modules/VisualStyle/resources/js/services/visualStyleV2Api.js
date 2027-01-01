@@ -3,6 +3,9 @@
  * CHỨC NĂNG FILE: API Client cho toàn bộ endpoint Visual Style V2
  * (đa ảnh tham chiếu, crop, trùng lặp, khóa trường, tổng hợp Diff,
  * phát hành phiên bản bất biến & Rollback).
+ * CÁC HÀM/METHOD TRONG FILE: Quản lý ảnh, phiên bản, readColorIntent, matchStyles,
+ * resolveMix, lịch sử, phản hồi, chính sách và đề xuất biến thể.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Tham số API → Promise dữ liệu đã bóc lớp phản hồi.
  * =====================================================================
  */
 /* eslint-disable camelcase */
@@ -78,6 +81,15 @@ export const visualStyleV2Api = {
       method: 'POST',
       body: changeNote ? { change_note: changeNote } : {},
     })
+  },
+
+  /**
+   * CHỨC NĂNG: Đọc màu khi nhân viên rời ô yêu cầu hoặc chuẩn bị gửi.
+   * INPUT: Câu đã cắt khoảng trắng, tín hiệu hủy. OUTPUT: Ý màu và thông báo.
+   * SIDE EFFECT: Gọi API một lần. EXCEPTION: Chuyển lỗi về nơi điều phối form.
+   */
+  readColorIntent(text, { signal } = {}) {
+    return $api(`${STYLE_BASE}/color-intent/read`, { method: 'POST', body: { text }, signal, retry: 0 })
   },
 
   matchStyles(payload) {

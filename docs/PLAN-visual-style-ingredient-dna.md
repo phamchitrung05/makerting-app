@@ -1,7 +1,7 @@
 # Kế hoạch: DNA riêng cho từng ngăn chất liệu
 
 - **Ngày lập:** 30/12/2026
-- **Trạng thái:** Task 0.1 và 1.1–1.5 đã xong và lên VPS ngày 31/12/2026. Đang chờ mốc duyệt 1.6. Giai đoạn 2 trở đi chưa bắt đầu
+- **Trạng thái:** Task 0.1 và 1.1–1.5 đã xong và lên VPS ngày 31/12/2026. Mốc 1.6 được chủ dự án tạm chấp nhận. Task 2.1, 2.2 và 2.3 đã code và qua test ngày 01/01/2027, chưa lên VPS. Tiếp theo là 2.4
 - **Module:** `Modules/VisualStyle`
 - **Nối tiếp:** `PLAN-visual-style-ingredients.md`, `PLAN-visual-style-semantic-ingredients-and-taste-loop.md`
 - **Quy chuẩn:** `AGENTS.md`, `docs/architecture/`
@@ -163,7 +163,7 @@ Chạy song song được: 0.1 với 1.1; 1.4 với 1.5; 3.2 với 3.3. Các tas
   1. **Từ ảnh tải lên:** Python đo màu, hệ thống gán vai trò.
   2. **"Lấy bảng màu" từ chất liệu có sẵn:** tạo chất liệu mới dùng chung ảnh và vùng cắt. Không bị luật chống trùng ảnh chặn, nhưng cùng một nguồn thì không tạo hai bảng màu giống hệt.
   3. **Nhập mã màu:** màu thương hiệu, hoặc bảng màu kiểu Color Hunt. Dán danh sách mã màu hay liên kết bảng màu Color Hunt (đọc mã màu ngay trong liên kết, không tải trang; cần thử với liên kết thật). Không cần ảnh, thẻ hiện các ô màu.
-- **Gợi ý vai trò khi chỉ có mã màu:** sáng nhất làm nền, tương phản nhất với nền làm chữ, tươi nhất làm chủ đạo, còn lại là phụ/nhấn. Người dùng đổi vai trò bằng cách bấm vào ô màu.
+- **Gợi ý vai trò khi chỉ có mã màu:** sáng nhất làm nền, tương phản nhất với nền làm chữ, tươi nhất làm chủ đạo, còn lại là phụ/nhấn. Màu đo từ ảnh thì xét thêm diện tích: mảng lớn được ưu tiên làm chủ đạo, màu dưới 4% diện tích không làm chữ. Người dùng đổi vai trò bằng cách bấm vào ô màu.
 - **DNA Bảng màu:** vai trò (chủ đạo, phụ, nhấn, nền, chữ), tỷ lệ, tương phản, nóng/lạnh, độ tươi, cảm xúc. Người dùng sửa được vai trò trước khi lưu.
 - **Không gọi AI** ở cả 3 cách: nóng/lạnh, độ tươi, tương phản tính từ mã màu; cảm xúc do người dùng chọn.
 - **Đạt khi:** mã màu sai định dạng bị từ chối; chất liệu không có ảnh không làm hỏng kho, hộp chọn và nút "Tương tự"; nguồn bị thu hồi thì không lấy được màu.
@@ -173,7 +173,11 @@ Chạy song song được: 0.1 với 1.1; 1.4 với 1.5; 3.2 với 3.3. Các tas
 - Đổi theo **vai trò**, không thay từng mã màu.
 - Khách chỉ nêu 1 màu, ví dụ "đổi sang xanh": đó là màu chủ đạo; màu còn lại lấy từ bảng màu đã chọn. Khách nói "nền xanh": đó là màu nền.
 - Kiểm tra tương phản chữ/nền: dưới 4,5:1 thì **cảnh báo**, không tự đổi màu của khách.
-- Nhận tên màu có dấu đầy đủ hơn. Hiện "nền đỏ", "nền tím", "màu tím" chưa đổi được ra mã màu nên bảng màu cũ vẫn còn trong prompt; "nền trắng chữ đỏ" chỉ hiểu nền trắng.
+- Nhận tên màu có dấu đầy đủ hơn, hiểu vai trò ("nền trắng chữ đỏ"), phủ định ("bỏ màu vàng") và hỏi lại khi mơ hồ ("xanh").
+- Chất liệu nền chỉ đóng góp **màu nền**; màu chữ và các màu còn lại vẫn theo bảng màu hoặc Style.
+- Đọc câu của khách: **một cuộc gọi LLM qua `CoreAi`** (`Services/Matching/VisualBriefColorReader.php`), không tạo agent. Chỉ chạy khi nhân viên rời ô yêu cầu, bấm "Đọc lại" hoặc gửi form; AI lỗi thì dò từ khóa (`VisualColorPhraseParser`, danh mục `config/brief_colors.php`) và báo nhân viên.
+- Kết quả hiện ở ô "Hệ thống hiểu" để nhân viên sửa, rồi gửi vào `overrides.color_intent`, dùng chung cho mọi phương án. Gửi rỗng nghĩa là đã xác nhận khách không yêu cầu màu; không gửi thì máy chủ tự dò từ khóa.
+- Agent Art Director tự điền `color_intent`, không gọi thêm LLM.
 - Khi đổi màu, tính lại nóng/lạnh và bỏ mô tả tông màu cũ của Style.
 - Áp giới hạn số màu in sau cùng.
 - **Đạt khi:** có test cho từng bậc ưu tiên và cho trường hợp thiếu vai trò; prompt không còn hai bộ màu mâu thuẫn.

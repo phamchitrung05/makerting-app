@@ -3,10 +3,16 @@
   CHỨC NĂNG FILE: Hiển thị ảnh tham chiếu Visual Style có tự động áp
   vùng cắt (`crop_rect_json`) bằng SVG `viewBox` hoặc ảnh gốc (`<img>`)
   khi chưa cắt / cắt toàn ảnh (`VisualReferenceThumb`).
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - toFiniteNumber, extractDimensions, normalizeCropRect, formatCoord: chuẩn hóa tọa độ.
+  - imageUrl, resolvedAlt, cropRect, dimensions, cropBoxPixels, svgViewBox, svgStyle: dựng ảnh.
+  - watcher needsProbe và imageUrl: đo kích thước còn thiếu, dừng khi đổi ảnh.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): reference, alt, fit, source → ảnh, dải màu hoặc biểu tượng.
   =====================================================================
 -->
 <script setup>
 import { computed, shallowRef, watch } from 'vue'
+import VisualPaletteSwatches from './VisualPaletteSwatches.vue'
 
 const props = defineProps({
   reference: {
@@ -115,7 +121,7 @@ function normalizeCropRect(raw) {
 }
 
 /**
- * Làm gọn số thập phân khi ghép chuỗi viewBox / aspect-ratio.
+ * CHỨC NĂNG: Làm gọn tọa độ viewBox. INPUT: Số thực. OUTPUT: Số làm tròn đến bốn chữ số thập phân.
  */
 function formatCoord(val) {
   return Number(val.toFixed(4))
@@ -247,6 +253,12 @@ const svgStyle = computed(() => {
     class="visual-ref-thumb"
     :class="fit === 'cover' ? 'visual-ref-thumb--cover' : 'visual-ref-thumb--natural'"
   >
+  <VisualPaletteSwatches
+    v-else-if="reference?.python_metrics_json?.palette?.length"
+    :colors="reference.python_metrics_json.palette"
+    :alt="alt || reference.title || 'Bảng màu'"
+    :fit="fit"
+  />
   <div
     v-else
     class="d-flex align-center justify-center bg-var-theme-background w-100"

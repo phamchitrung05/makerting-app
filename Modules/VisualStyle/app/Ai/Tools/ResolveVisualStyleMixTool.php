@@ -3,12 +3,14 @@
 namespace Modules\VisualStyle\Ai\Tools;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Validator;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
 use Modules\VisualStyle\DTOs\VisualStyleMixRequestDto;
+use Modules\VisualStyle\Http\Requests\ResolveVisualStyleMixRequest;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 use Modules\VisualStyle\Support\VisualStyleToolPayloadHelper;
 use Stringable;
@@ -28,6 +30,9 @@ use Stringable;
  * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
  * - toolType() / impactLevel(): phân loại `specific` + `write`.
  * - toSdkTool() / executeResolveMix(): gọi `VisualStyleMixResolverService::resolve()`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Brief, ghi đè và ngữ cảnh thực thi.
+ * - OUTPUT: Bản phối từ dữ liệu đã kiểm tra hoặc lỗi đầu vào.
  * =====================================================================
  */
 class ResolveVisualStyleMixTool implements StudioToolContract, HasToolMetadataContract
@@ -123,7 +128,7 @@ class ResolveVisualStyleMixTool implements StudioToolContract, HasToolMetadataCo
                     'dna_sources_json' => $schema->string()
                         ->description('Chuỗi JSON nguồn ảnh theo từng nhóm DNA (vd: {"composition":"ref:12","typography":"ref:15","color_mood":"brief_v3"}).'),
                     'overrides_json' => $schema->string()
-                        ->description('Chuỗi JSON ghi đè tường minh theo từng nhóm DNA (vd: {"color_mood":{"background_color":"#F5EBD2"}}).'),
+                        ->description('Chuỗi JSON ghi đè từng nhóm DNA. Khi khách nói màu, dùng color_intent, ví dụ {"color_intent":{"roles":[{"role":"background","hex":"#F5EBD2","name":"be"}],"avoid":[],"questions":[]}}. Bỏ color_intent khi khách không nói màu.'),
                     'print_profile_json' => $schema->string()
                         ->description('Chuỗi JSON ràng buộc kỹ thuật in (vd: {"width_mm":40,"height_mm":70,"bleed_mm":2,"max_colors":1}).'),
                     'lock_by_user' => $schema->boolean()
@@ -151,7 +156,17 @@ class ResolveVisualStyleMixTool implements StudioToolContract, HasToolMetadataCo
             ], JSON_UNESCAPED_UNICODE);
         }
 
-        $dto = VisualStyleMixRequestDto::fromArray([
+        $overrides = ! VisualStyleToolPayloadHelper::isOmitted($args['overrides_json'] ?? null)
+            ? VisualStyleToolPayloadHelper::strictObject($args['overrides_json'])
+            : ($args['overrides'] ?? []);
+        if (! is_array($overrides) || ($overrides !== [] && array_is_list($overrides))) {
+            return (string) json_encode([
+                'ok' => false, 'error' => 'invalid_input', 'message' => 'overrides_json phải là chuỗi JSON chứa một đối tượng.',
+            ], JSON_UNESCAPED_UNICODE);
+        }
+
+        $request = new ResolveVisualStyleMixRequest();
+        $validator = Validator::make([
             'case_id'       => $caseId,
             'style_id'      => $args['style_id'] ?? null,
             'style_version' => $args['style_version'] ?? null,
@@ -159,11 +174,19 @@ class ResolveVisualStyleMixTool implements StudioToolContract, HasToolMetadataCo
             'brief_text'    => $args['brief_text'] ?? null,
             'brief'         => VisualStyleToolPayloadHelper::decodeJsonObject($args['brief_json'] ?? ($args['brief'] ?? null)),
             'dna_sources'   => VisualStyleToolPayloadHelper::decodeJsonObject($args['dna_sources_json'] ?? ($args['dna_sources'] ?? null)),
-            'overrides'     => VisualStyleToolPayloadHelper::decodeJsonObject($args['overrides_json'] ?? ($args['overrides'] ?? null)),
+            'overrides'     => $overrides,
             'print_profile' => VisualStyleToolPayloadHelper::decodeJsonObject($args['print_profile_json'] ?? ($args['print_profile'] ?? null)),
             'lock_by_user'  => (bool) ($args['lock_by_user'] ?? false),
             'persist'       => true,
-        ], $context->userId());
+        ], $request->rules(), $request->messages());
+        if ($validator->fails()) {
+            return (string) json_encode([
+                'ok' => false, 'error' => 'invalid_input', 'message' => $validator->errors()->first(),
+            ], JSON_UNESCAPED_UNICODE);
+        }
+
+        $input = VisualStyleToolPayloadHelper::cleanColorIntent($validator->validated());
+        $dto = VisualStyleMixRequestDto::fromArray($input, $context->userId());
 
         /** @var VisualStyleMixResolverService $resolver */
         $resolver = app(VisualStyleMixResolverService::class);

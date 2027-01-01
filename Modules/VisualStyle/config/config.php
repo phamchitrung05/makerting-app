@@ -14,11 +14,26 @@
  * `config/dna_field.php` (`config('visualstyle.dna_field')`). Phần prompt
  * hệ thống AI (`visual_style.dna_analyzer`, `visual_style.art_director`) được
  * quản lý tập trung tại `Modules/AiAgentStudio`.
+ * CÁC HÀM/METHOD TRONG FILE: Không có.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Biến môi trường và giá trị mặc định.
+ * - OUTPUT: Cấu hình VisualStyle, gồm giới hạn đọc màu và bộ nhớ đệm.
  * =====================================================================
  */
 
 return [
     'name' => 'VisualStyle',
+
+    /* Đọc ý màu theo yêu cầu, để trống nhà cung cấp và model để CoreAi tự chọn. */
+    'color_intent' => [
+        'enabled' => (bool) env('VISUAL_STYLE_COLOR_INTENT_ENABLED', true),
+        'provider_key' => env('VISUAL_STYLE_COLOR_INTENT_PROVIDER', ''),
+        'model_id' => env('VISUAL_STYLE_COLOR_INTENT_MODEL', ''),
+        'timeout' => (int) env('VISUAL_STYLE_COLOR_INTENT_TIMEOUT', 12),
+        'max_tokens' => (int) env('VISUAL_STYLE_COLOR_INTENT_MAX_TOKENS', 700),
+        'cache_minutes' => (int) env('VISUAL_STYLE_COLOR_INTENT_CACHE_MINUTES', 1440),
+        'max_chars' => (int) env('VISUAL_STYLE_COLOR_INTENT_MAX_CHARS', 1000),
+    ],
 
     /* Phiên bản schema DNA trả về trong API `/styles/options` (giữ v1 tương thích). */
     'prompt_version' => (int) env('VISUAL_STYLE_PROMPT_VERSION', 1),

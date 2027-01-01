@@ -95,7 +95,7 @@ class VisualStyleMixColorOverrideTest extends TestCase
     {
         $style = $this->makeStyle();
 
-        $byBrief = $this->promptOf($this->resolve(['caseId' => 'theo-brief', 'styleId' => $style->id, 'briefText' => 'đổi nền sang xanh dương']));
+        $byBrief = $this->promptOf($this->resolve(['caseId' => 'theo-brief', 'styleId' => $style->id, 'briefText' => 'đổi sang màu xanh dương']));
         $this->assertStringContainsString('#1D4ED8', $byBrief);
         $this->assertNoOldColors($byBrief);
 

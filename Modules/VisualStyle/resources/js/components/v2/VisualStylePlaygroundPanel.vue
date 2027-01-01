@@ -4,17 +4,23 @@
   tạo ảnh) — shell gọn điều phối `useVisualStylePlayground`,
   `VisualStylePlaygroundFormCard`, `VisualStylePlaygroundResultsPanel`
   và `MediaPickerDialog`.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: openIngredientSlotPicker, onIngredientSlotPicked,
+  useVisualStylePlayground điều phối form và việc đọc, sửa màu.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Danh mục thiết kế và màu → form, kết quả tìm và phối.
   =====================================================================
 -->
 <script setup>
 import { ref, shallowRef } from 'vue'
 import MediaPickerDialog from '@modules/Media/resources/js/components/dialogs/MediaPickerDialog.vue'
 import VisualIngredientPickerDialog from '../dialogs/VisualIngredientPickerDialog.vue'
+import VisualColorIntentCard from '../visual-color/VisualColorIntentCard.vue'
 import { useVisualStylePlayground } from '../../composables/useVisualStylePlayground'
 import VisualStylePlaygroundFormCard from './VisualStylePlaygroundFormCard.vue'
 import VisualStylePlaygroundResultsPanel from './VisualStylePlaygroundResultsPanel.vue'
 
 defineProps({
+  briefColors: { type: Array, default: () => [] },
+  colorRoleLabels: { type: Object, default: () => ({}) },
   designTypePresets: {
     type: Object,
     default: () => ({}),
@@ -28,6 +34,7 @@ const pickingSlot = ref({ section: 'decoration', category: 'decoration_motif', l
 const {
   caseId,
   queryText,
+  colorIntent,
   designType,
   widthMm,
   heightMm,
@@ -62,6 +69,8 @@ const {
   loadChutSample,
   resetPlayground,
 } = useVisualStylePlayground({ mediaPickerRef })
+
+const { state: colorState } = colorIntent
 
 function openIngredientSlotPicker(slot) {
   pickingSlot.value = slot
@@ -100,6 +109,7 @@ function onIngredientSlotPicked({ reference }) {
           :resolving-mix="resolvingMix"
           :can-match="hasQueryInput"
           :design-type-presets="designTypePresets"
+          @brief-blur="colorIntent.read()"
           @pick-reference="openMediaPicker"
           @clear-reference="clearReference"
           @pick-ingredient-slot="openIngredientSlotPicker"
@@ -108,7 +118,17 @@ function onIngredientSlotPicked({ reference }) {
           @run-resolve-mix="runResolveMix"
           @load-chut-sample="loadChutSample"
           @reset="resetPlayground"
-        />
+        >
+          <template #color-intent>
+            <VisualColorIntentCard
+              :state="colorState"
+              :colors="briefColors"
+              :role-labels="colorRoleLabels"
+              @read="colorIntent.read(true)"
+              @edit="colorIntent.edit"
+            />
+          </template>
+        </VisualStylePlaygroundFormCard>
       </VCol>
 
       <VCol

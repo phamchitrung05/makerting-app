@@ -11,7 +11,7 @@
 /**
  * =====================================================================
  * CHỨC NĂNG: Trả thông tin nhãn trạng thái giải mã DNA của một chất liệu
- * (ưu tiên trạng thái cần giải mã lại trước kết quả hiện có; phân biệt
+ * (bảng màu dùng trạng thái đo riêng; các ngăn khác phân biệt
  * DNA riêng của ngăn và bộ 8 DNA chung).
  * =====================================================================
  * INPUT : item (Object | null | undefined) — bản ghi chất liệu từ API.
@@ -20,6 +20,16 @@
  * =====================================================================
  */
 export function visualIngredientDnaBadge(item) {
+  if (item?.ingredient_category === 'color_palette') {
+    const ready = item.latest_analysis && !item.needs_reanalysis
+
+    return {
+      label: ready ? 'Đã có bảng màu' : 'Chưa đo màu',
+      color: ready ? 'success' : 'warning',
+      title: undefined,
+    }
+  }
+
   if (item?.needs_reanalysis) {
     return {
       label: 'Cần giải mã lại',

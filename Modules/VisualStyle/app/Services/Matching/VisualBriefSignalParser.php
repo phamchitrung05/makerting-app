@@ -3,6 +3,8 @@
 namespace Modules\VisualStyle\Services\Matching;
 
 use Illuminate\Support\Str;
+use Modules\VisualStyle\DTOs\VisualColorIntentDto;
+use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 
 /**
@@ -13,11 +15,17 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận bộ đọc cụm màu.
  * - parse(): phân tích toàn diện `query_text`, `overrides`, `print_profile` -> mảng tín hiệu chuẩn.
  * - hexToLab(): quy đổi mã màu HEX sang tọa độ CIE Lab (D65) phục vụ kênh `color_lab`.
  * - paletteSimilarity(): đo độ gần giữa 2 bảng màu Lab theo khoảng cách ΔE đối xứng (`0..1`).
  * - extractTokens(): tách từ khóa sạch tiếng Việt có dấu & không dấu bỏ stopword.
+ * - normalizeLabPalette() / hasPhrase() / inferDesignType(): chuẩn hóa và nhận diện.
+ * - detectKeptSections() / detectDimensionsMm(): đọc nhóm giữ lại và kích thước.
  * - detectConflicts() / detectOverrides() / detectDnaSignals(): helper phân tích chuyên biệt.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Brief và ghi đè.
+ * - OUTPUT: Tín hiệu ghép mẫu, ý màu và xung đột.
  * =====================================================================
  */
 class VisualBriefSignalParser
@@ -54,32 +62,16 @@ class VisualBriefSignalParser
             'ornate'      => ['cau ky', 'nhieu hoa tiet', 'ruc ro', 'hoa van day'],
         ],
         'color_mood' => [
-            'warm'        => ['am ap', 'warm', 'kem', 'nen be', 'mau be', 'nau', 'mau cam', 'vang', 'mau do'],
-            'cool'        => ['mat me', 'cool', 'xanh duong', 'xanh la', 'xanh mint', 'mau tim'],
-            'pastel'      => ['pastel', 'nhe nhang', 'diu mat', 'hong phan'],
+            'warm'        => ['am ap', 'warm'],
+            'cool'        => ['mat me', 'cool'],
+            'pastel'      => ['pastel', 'nhe nhang', 'diu mat'],
             'monochrome'  => ['1 mau', 'mot mau', 'don sac', 'den trang', 'monochrome'],
             'vibrant'     => ['ruc ro', 'nhieu mau', 'gradient', 'sac so', 'tuoi sang'],
         ],
     ];
 
-    /** @var array<string, string> Bảng màu mục tiêu phổ biến tiếng Việt -> HEX tham chiếu. */
-    private const COLOR_HEX_MAP = [
-        'nen be'    => '#F5EBD2',
-        'mau be'    => '#F5EBD2',
-        'kem'       => '#F7F1E1',
-        'nen trang' => '#FFFFFF',
-        'nen den'   => '#18181B',
-        'nen toi'   => '#1F2937',
-        'nen hong'  => '#F4A6B8',
-        'mau hong'  => '#F4A6B8',
-        'xanh la'   => '#2E7D32',
-        'xanh mint' => '#A7F3D0',
-        'xanh duong'=> '#1D4ED8',
-        'mau vang'  => '#F59E0B',
-        'mau cam'   => '#EA580C',
-        'mau nau'   => '#78350F',
-        'mau do'    => '#DC2626',
-    ];
+    /** CHỨC NĂNG: Nhận bộ đọc màu. INPUT: Bộ phân tích cụm từ. OUTPUT: Bộ đọc brief. */
+    public function __construct(private readonly VisualColorPhraseParser $colors = new VisualColorPhraseParser()) {}
 
     /** @var list<string> */
     private const STOPWORDS = [
@@ -109,12 +101,27 @@ class VisualBriefSignalParser
         $ascii = Str::ascii($lower);
 
         $inferredDesignType = $explicitDesignType ?: $this->inferDesignType($ascii);
-        $dnaSignals = $this->detectDnaSignals($ascii);
-        $overrides = $this->detectOverrides($raw, $ascii, $explicitOverrides);
+        $staff = array_key_exists('color_intent', $explicitOverrides);
+        $intent = $staff
+            ? VisualColorIntentDto::fromArray((array) $explicitOverrides['color_intent'], 'staff')
+            : $this->colors->parse($raw);
+        $metrics = new VisualColorMetrics();
+        $dnaSignals = $this->detectDnaSignals($ascii, $staff);
+        if ($intent->roles) {
+            $temperature = $metrics->temperature($intent->roles);
+            if ($temperature !== 'neutral' && ! in_array($temperature, $dnaSignals['color_mood'] ?? [], true)) {
+                $dnaSignals['color_mood'][] = $temperature;
+            }
+        }
+        $overrides = $this->detectOverrides($raw, $ascii, $explicitOverrides, $intent);
         $keptSections = $this->detectKeptSections($ascii);
-        $targetColorsHex = $this->detectTargetColors($ascii, $explicitOverrides);
+        $palette = array_map($metrics->normalizeHex(...), (array) ($explicitOverrides['palette_hex'] ?? []));
+        $targetColorsHex = array_values(array_unique([
+            ...array_diff(array_filter($palette), array_column($intent->avoid, 'hex')),
+            ...array_column($intent->roles, 'hex'),
+        ]));
         $dimensionsMm = $this->detectDimensionsMm($ascii, $printProfile);
-        [$conflicts, $questions] = $this->detectConflicts($ascii, $explicitOverrides, $printProfile);
+        [$conflicts, $questions] = $this->detectConflicts($ascii, $explicitOverrides, $printProfile, $intent);
 
         return [
             'raw_text'                => $raw,
@@ -123,6 +130,7 @@ class VisualBriefSignalParser
             'dna_signals'             => $dnaSignals,
             'kept_sections'           => $keptSections,
             'overrides'               => $overrides,
+            'color_intent'            => $intent->toArray(),
             'target_colors_hex'       => $targetColorsHex,
             'target_palette_lab'      => array_values(array_filter(array_map(
                 fn (string $hex): ?array => ($lab = $this->hexToLab($hex)) ? ['hex' => $hex, 'lab' => $lab, 'ratio' => 1.0] : null,
@@ -243,6 +251,7 @@ class VisualBriefSignalParser
     }
 
     /**
+     * CHỨC NĂNG: Chuẩn hóa bảng Lab. INPUT: Mã hoặc dữ liệu đo. OUTPUT: Tọa độ và trọng số.
      * @param  list<array<string, mixed>>  $palette
      * @return list<array{lab: list<float>, ratio: float}>
      */
@@ -266,13 +275,13 @@ class VisualBriefSignalParser
         return $out;
     }
 
-    /** CHỨC NĂNG: Kiểm tra câu có chứa trọn cụm từ không. */
+    /** CHỨC NĂNG: Kiểm tra câu có chứa trọn cụm từ không. INPUT: Câu, cụm. OUTPUT: bool. */
     private function hasPhrase(string $ascii, string $phrase): bool
     {
         return preg_match('/(?<![a-z0-9])' . preg_quote($phrase, '/') . '(?![a-z0-9])/i', $ascii) === 1;
     }
 
-    /** CHỨC NĂNG: Đoán loại ấn phẩm từ từ khóa trong yêu cầu. */
+    /** CHỨC NĂNG: Đoán loại ấn phẩm từ từ khóa trong yêu cầu. INPUT: Câu ASCII. OUTPUT: Loại hoặc null. */
     private function inferDesignType(string $ascii): ?string
     {
         foreach (self::DESIGN_TYPE_KEYWORDS as $type => $keywords) {
@@ -286,11 +295,14 @@ class VisualBriefSignalParser
         return null;
     }
 
-    /** @return array<string, list<string>> */
-    private function detectDnaSignals(string $ascii): array
+    /** CHỨC NĂNG: Dò đặc điểm DNA. INPUT: Câu, cờ bỏ màu. OUTPUT: Tín hiệu theo nhóm. */
+    private function detectDnaSignals(string $ascii, bool $skipColor): array
     {
         $found = [];
         foreach (self::DNA_SIGNAL_MAP as $section => $tokenMap) {
+            if ($skipColor && $section === 'color_mood') {
+                continue;
+            }
             $matched = [];
             foreach ($tokenMap as $canonical => $keywords) {
                 foreach ($keywords as $kw) {
@@ -309,21 +321,25 @@ class VisualBriefSignalParser
     }
 
     /**
+     * CHỨC NĂNG: Dò ghi đè. INPUT: Brief và ý màu. OUTPUT: Các cờ và nội dung thay thế.
      * @param  array<string, mixed>  $explicitOverrides
      * @return array<string, mixed>
      */
-    private function detectOverrides(string $raw, string $ascii, array $explicitOverrides): array
+    private function detectOverrides(string $raw, string $ascii, array $explicitOverrides, VisualColorIntentDto $intent): array
     {
         $colorOverride = isset($explicitOverrides['color_mood'])
             || isset($explicitOverrides['background']) || isset($explicitOverrides['background_color'])
-            || preg_match('/(?:đổi|chuyển)\s+sang\s+(?:màu|tông|nền)\b/iu', $raw) === 1
-            || preg_match('/\b(nen\s+(?:be|trang|den|toi|kem|xanh|vang|cam|hong|nau|do)|doi\s+(?:mau|nen|tong)|tong\s+mau)\b/i', $ascii) === 1;
+            || ! $intent->isEmpty()
+            || ($intent->source !== 'staff' && (
+                preg_match('/(?:đổi|chuyển)\s+sang\s+(?:màu|tông|nền)\b/iu', $raw) === 1
+                || preg_match('/\b(doi\s+(?:mau|nen|tong)|tong\s+mau)\b/i', $ascii) === 1
+            ));
 
         $removeCharacter = (bool) ($explicitOverrides['remove_character'] ?? false)
             || preg_match('/\b(bo|khong|ko|xoa)\s+(?:nhan\s+vat|mascot|linh\s+vat|con\s+vat|be\s+\w+)\b/i', $ascii) === 1;
 
         $subjectSwap = isset($explicitOverrides['subject']) ? trim((string) $explicitOverrides['subject']) : null;
-        if ($subjectSwap === null && preg_match('/(?:đổi\s+sang|thay\s+bằng|chuyển\s+sang)\s+(?!(?:màu|tông|nền)\b)([^,.;\n]+)/iu', $raw, $m) === 1) {
+        if ($subjectSwap === null && preg_match('/(?:đổi\s+sang|thay\s+bằng|chuyển\s+sang)\s+(?!(?:màu|tông|nền|xanh(?=\s*[,.;\n]|$))\b)([^,.;\n]+)/iu', $raw, $m) === 1) {
             $subjectSwap = trim($m[1]);
         }
 
@@ -341,7 +357,7 @@ class VisualBriefSignalParser
         ];
     }
 
-    /** @return list<string> */
+    /** CHỨC NĂNG: Dò nhóm giữ lại. INPUT: Câu ASCII. OUTPUT: Danh sách nhóm. */
     private function detectKeptSections(string $ascii): array
     {
         $kept = [];
@@ -362,29 +378,7 @@ class VisualBriefSignalParser
     }
 
     /**
-     * @param  array<string, mixed>  $explicitOverrides
-     * @return list<string>
-     */
-    private function detectTargetColors(string $ascii, array $explicitOverrides): array
-    {
-        $hexes = [];
-        if (is_array($explicitOverrides['palette_hex'] ?? null)) {
-            foreach ($explicitOverrides['palette_hex'] as $h) {
-                if (is_string($h) && $this->hexToLab($h) !== null) {
-                    $hexes[] = strtoupper(trim($h));
-                }
-            }
-        }
-        foreach (self::COLOR_HEX_MAP as $phrase => $hex) {
-            if ($this->hasPhrase($ascii, $phrase)) {
-                $hexes[] = $hex;
-            }
-        }
-
-        return array_values(array_unique($hexes));
-    }
-
-    /**
+     * CHỨC NĂNG: Đọc kích thước. INPUT: Brief và hồ sơ in. OUTPUT: Kích thước mm hoặc null.
      * @param  array<string, mixed>  $printProfile
      * @return array{width_mm: float, height_mm: float}|null
      */
@@ -406,10 +400,11 @@ class VisualBriefSignalParser
 
     /**
      * @param  array<string, mixed>  $explicitOverrides
+     * CHỨC NĂNG: Kiểm tra mâu thuẫn. INPUT: Brief, ghi đè và hồ sơ in. OUTPUT: Xung đột và câu hỏi chặn.
      * @param  array<string, mixed>  $printProfile
      * @return array{0: list<array<string, mixed>>, 1: list<string>}
      */
-    private function detectConflicts(string $ascii, array $explicitOverrides, array $printProfile): array
+    private function detectConflicts(string $ascii, array $explicitOverrides, array $printProfile, VisualColorIntentDto $intent): array
     {
         $conflicts = [];
         $questions = [];
@@ -431,7 +426,7 @@ class VisualBriefSignalParser
 
         $wantsDarkBg = preg_match('/\b(nen\s+den|nen\s+toi)\b/i', $ascii) === 1;
         $wantsLightBg = preg_match('/\b(nen\s+trang|nen\s+be|nen\s+sang|nen\s+kem)\b/i', $ascii) === 1;
-        if ($wantsDarkBg && $wantsLightBg) {
+        if ($intent->source !== 'staff' && ! $intent->avoid && $wantsDarkBg && $wantsLightBg) {
             $conflicts[] = ['code' => 'background_luminance_conflict', 'message' => 'Yêu cầu đồng thời cả nền tối/đen và nền sáng/trắng/be.'];
             $questions[] = 'Anh/chị muốn chốt nền sáng (trắng/be) hay nền tối (đen) cho bản thiết kế chính ạ?';
         }

@@ -7,6 +7,11 @@
   kiếm và danh sách thẻ (tags) mà không sửa trực tiếp prop.
   - Chuẩn hóa độ dài, cắt khoảng trắng và loại bỏ thẻ trùng không phân biệt
   hoa thường trước khi phát sự kiện `save` lên workspace.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  - watcher modelValue, syncDraftFromIngredient, hasValidCategory, categoryLocked: nạp và kiểm tra ngăn.
+  - normalizeText, normalizeTags, handleSave: chuẩn hóa thông tin trước khi lưu.
+  - handleClose, handleDialogUpdate: điều phối đóng dialog.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): modelValue, ingredient, loading → update:modelValue, save.
   =====================================================================
 -->
 <script setup>
@@ -42,9 +47,10 @@ const draft = reactive({
 })
 
 const hasValidCategory = computed(() => validCategoryValues.has(draft.ingredient_category))
+const categoryLocked = computed(() => props.ingredient?.ingredient_category === 'color_palette' && !props.ingredient.media_asset_id)
 
 /**
- * Nạp bản nháp cục bộ từ dữ liệu chất liệu hiện tại khi mở dialog.
+ * CHỨC NĂNG: Nạp bản nháp. INPUT: Chất liệu khi mở dialog. OUTPUT: Bản sao có thể chỉnh sửa.
  */
 function syncDraftFromIngredient() {
   const item = props.ingredient
@@ -67,7 +73,7 @@ watch(
 )
 
 /**
- * Chuẩn hóa chuỗi văn bản: cắt khoảng trắng, giới hạn độ dài và trả null nếu rỗng.
+ * CHỨC NĂNG: Chuẩn hóa văn bản. INPUT: Chuỗi và giới hạn. OUTPUT: Chuỗi đã cắt hoặc null.
  */
 function normalizeText(value, maxLength) {
   const trimmed = String(value ?? '').trim().slice(0, maxLength).trim()
@@ -76,7 +82,7 @@ function normalizeText(value, maxLength) {
 }
 
 /**
- * Chuẩn hóa danh sách thẻ: cắt khoảng trắng, giới hạn 60 ký tự, bỏ rỗng và bỏ trùng không phân biệt hoa thường.
+ * CHỨC NĂNG: Chuẩn hóa thẻ. INPUT: Các thẻ thô. OUTPUT: Thẻ tối đa 60 ký tự, bỏ rỗng và trùng.
  */
 function normalizeTags(rawTags) {
   if (!Array.isArray(rawTags))
@@ -102,7 +108,7 @@ function normalizeTags(rawTags) {
 }
 
 /**
- * Đóng dialog khi không trong trạng thái đang lưu.
+ * CHỨC NĂNG: Đóng khi rảnh. INPUT: Trạng thái lưu. OUTPUT: Yêu cầu đóng.
  */
 function handleClose() {
   if (!props.loading)
@@ -110,7 +116,7 @@ function handleClose() {
 }
 
 /**
- * Đồng bộ trạng thái đóng mở của VDialog về component cha.
+ * CHỨC NĂNG: Đồng bộ dialog. INPUT: Trạng thái mở. OUTPUT: Sự kiện update:modelValue.
  */
 function handleDialogUpdate(value) {
   if (!value && props.loading)
@@ -119,7 +125,7 @@ function handleDialogUpdate(value) {
 }
 
 /**
- * Kiểm tra ngăn hợp lệ và phát payload đã chuẩn hóa lên component cha.
+ * CHỨC NĂNG: Kiểm tra ngăn trước khi lưu. INPUT: Bản nháp. OUTPUT: Sự kiện save kèm dữ liệu chuẩn hóa.
  */
 function handleSave() {
   if (!hasValidCategory.value || props.loading)
@@ -163,6 +169,9 @@ function handleSave() {
           item-title="label"
           item-value="value"
           label="Ngăn chất liệu"
+          :disabled="categoryLocked"
+          :hint="categoryLocked ? 'Bảng màu không có ảnh chỉ có thể lưu trong ngăn Bảng màu.' : ''"
+          :persistent-hint="categoryLocked"
           class="mb-4"
         />
 

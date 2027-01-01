@@ -388,8 +388,17 @@ class PinterestBoardSyncService
         if (preg_match('/(layout|frame|border|badge|bố cục|khung|nhãn|sticker|label)/iu', $low) === 1) {
             return VisualIngredientCategory::LayoutFrame;
         }
-        if (preg_match('/(background|texture|palette|color|nền|màu|giấy|kraft|pattern)/iu', $low) === 1) {
+        if (preg_match('/(texture|giấy|kraft)/iu', $low) === 1) {
             return VisualIngredientCategory::BackgroundTexture;
+        }
+        if (preg_match('/(palette|swatch|colou?r scheme|bảng màu|phối màu|tông màu|hòa sắc|hoà sắc)/iu', $low) === 1) {
+            return VisualIngredientCategory::ColorPalette;
+        }
+        if (preg_match('/(background|nền|pattern|màu nước|watercolor)/iu', $low) === 1) {
+            return VisualIngredientCategory::BackgroundTexture;
+        }
+        if (preg_match('/\b(màu|colou?rs?)\b/iu', $low) === 1) {
+            return VisualIngredientCategory::ColorPalette;
         }
 
         return VisualIngredientCategory::DecorationMotif;

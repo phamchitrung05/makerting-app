@@ -3,6 +3,7 @@
 namespace Modules\VisualStyle\Services\Mixing;
 
 use Illuminate\Support\Facades\Schema;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleVersion;
@@ -18,6 +19,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận dịch vụ kiểm quyền, ghép màu và ánh xạ DNA.
  * - resolveBaseStyleSnapshot(): đọc DNA bản phát hành của Style (không đọc nháp).
  * - revertRevokedSections(): trả nhóm lấy từ ảnh đã thu hồi quyền trong bản đã chốt về DNA nền.
  * - applyDesignatedDnaSources(): nạp DNA theo từng nhóm ảnh chỉ định qua Guard & Bridge.
@@ -25,16 +27,23 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * - buildPromptPayload(): đóng gói JSON sạch cho Agent (0 rò rỉ thương hiệu/SĐT mẫu).
  * - extractReferenceDna() / mergeDesignatedSection() / applyPendingCompanions(): phụ trợ ghép ngăn.
  * - parseReferenceId() / flattenContentExclusions(): phụ trợ chuẩn hóa nguồn & loại trừ.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Style, nguồn tham khảo và tín hiệu khách.
+ * - OUTPUT: DNA, tóm tắt và dữ liệu prompt.
  * =====================================================================
  */
 class VisualStyleMixLayerMerger
 {
-    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
+    private readonly VisualStyleMixColorLayer $colors;
+
+    /** CHỨC NĂNG: Khởi tạo. INPUT: Guard, lớp màu và cầu nối. OUTPUT: Bộ hợp nhất. */
     public function __construct(
         private readonly VisualStyleMixGuard $guard,
-        private readonly VisualColorRoleResolver $colorRoles,
+        VisualColorRoleResolver $colorRoles,
         private readonly VisualIngredientDnaBridge $bridge,
-    ) {}
+    ) {
+        $this->colors = new VisualStyleMixColorLayer($colorRoles);
+    }
 
     /**
      * CHỨC NĂNG: Nạp bản DNA đã phát hành của Style (ưu tiên snapshot `VisualStyleVersion`).
@@ -72,7 +81,7 @@ class VisualStyleMixLayerMerger
 
     /**
      * CHỨC NĂNG: Trong bản đã chốt, thay nhóm lấy từ ảnh đã bị thu hồi quyền bằng DNA nền; bố cục kéo theo kiểu khung.
-     * INPUT : array $lockedDna, array $baseDna (DNA vừa phối lại, không còn ảnh thu hồi), array $dnaSources.
+     * INPUT : array $lockedDna, array $baseDna (DNA vừa phối lại, không còn ảnh thu hồi), array $dnaSources, vai trò có màu từ nguồn đã chọn.
      * OUTPUT: array<string, mixed>. SIDE EFFECT: đọc `visual_references`.
      *
      * @param  array<string, mixed>  $lockedDna
@@ -80,16 +89,19 @@ class VisualStyleMixLayerMerger
      * @param  array<string, mixed>  $dnaSources
      * @return array<string, mixed>
      */
-    public function revertRevokedSections(array $lockedDna, array $baseDna, array $dnaSources): array
+    public function revertRevokedSections(array $lockedDna, array $baseDna, array $dnaSources, array $sourceRoles = []): array
     {
         $refIds = array_filter(array_map(fn (mixed $spec): ?int => $this->parseReferenceId($spec), $dnaSources));
         $revoked = $refIds === [] ? [] : VisualReference::query()
             ->whereIn('id', array_values($refIds))
             ->where('status', VisualReference::STATUS_REVOKED)
-            ->pluck('id')
+            ->pluck('ingredient_category', 'id')
             ->all();
 
-        $sections = array_keys(array_intersect($refIds, $revoked));
+        $sections = array_keys(array_intersect($refIds, array_keys($revoked)));
+        if ($sourceRoles === [] && ($revoked[$refIds['environment'] ?? 0] ?? null) === VisualIngredientCategory::BackgroundTexture->value) {
+            $sections[] = 'color_mood';
+        }
         foreach ($sections as $section) {
             $lockedDna[$section] = $baseDna[$section] ?? [];
         }
@@ -100,15 +112,9 @@ class VisualStyleMixLayerMerger
     /**
      * CHỨC NĂNG: Hợp nhất Lớp 3 — nạp thông số từng nhóm DNA từ nguồn ảnh chỉ định (`dna_sources`).
      * INPUT : array $resolvedDna, array $dnaSources, array $provenance, list $keptSummary, list $excludedSummary, list $warnings.
-     * OUTPUT: array{0: array, 1: array, 2: list, 3: list, 4: list, 5: list<int>, 6: list<string>}. SIDE EFFECT: không.
+     * OUTPUT: array{0: array, 1: array, 2: list, 3: list, 4: list, 5: list<int>, 6: list<string>, 7: list<string>}. SIDE EFFECT: đọc ảnh và bản phân tích.
      *
-     * @param  array<string, mixed>  $resolvedDna
-     * @param  array<string, mixed>  $dnaSources
-     * @param  array<string, string>  $provenance
-     * @param  list<string>  $keptSummary
-     * @param  list<string>  $excludedSummary
-     * @param  list<array<string, mixed>>  $warnings
-     * @return array{0: array<string, mixed>, 1: array<string, string>, 2: list<string>, 3: list<string>, 4: list<array<string, mixed>>, 5: list<int>, 6: list<string>}
+     * @return array{0: array<string, mixed>, 1: array<string, string>, 2: list<string>, 3: list<string>, 4: list<array<string, mixed>>, 5: list<int>, 6: list<string>, 7: list<string>}
      */
     public function applyDesignatedDnaSources(
         array $resolvedDna,
@@ -121,6 +127,7 @@ class VisualStyleMixLayerMerger
         $allowedImgRefs = [];
         $doNotCopy = [];
         $pendingCompanions = [];
+        $colorSources = [];
         $validSections = VisualStyleDnaAdapter::allSections();
 
         foreach ($dnaSources as $section => $sourceSpec) {
@@ -152,6 +159,15 @@ class VisualStyleMixLayerMerger
             $rawRefDna = $this->extractReferenceDna($ref);
             $doNotCopy = array_merge($doNotCopy, $this->flattenContentExclusions($rawRefDna['content_exclusions'] ?? []));
 
+            if ($section === 'color_mood' || ($section === 'environment' && $ref->ingredient_category === VisualIngredientCategory::BackgroundTexture->value)) {
+                if (is_array($rawRefDna['color_mood'] ?? null) && $rawRefDna['color_mood'] !== []) {
+                    $colorSources[$section] = [$ref->id, $rawRefDna['color_mood']];
+                }
+                if ($section === 'color_mood') {
+                    continue;
+                }
+            }
+
             $mergedTraits = $this->mergeDesignatedSection($section, $ref, $resolvedDna, $rawRefDna);
             if ($mergedTraits !== null) {
                 $resolvedDna[$section] = $mergedTraits;
@@ -170,6 +186,9 @@ class VisualStyleMixLayerMerger
             }
         }
 
+        [$resolvedDna, $provenance, $keptSummary, $sourceRoles] = $this->colors->applySources(
+            $resolvedDna, $colorSources, $provenance, $keptSummary,
+        );
         [$resolvedDna, $provenance, $keptSummary] = $this->applyPendingCompanions(
             $resolvedDna,
             $provenance,
@@ -185,21 +204,16 @@ class VisualStyleMixLayerMerger
             $warnings,
             array_values(array_unique($allowedImgRefs)),
             array_values(array_unique($doNotCopy)),
+            $sourceRoles,
         ];
     }
 
     /**
      * CHỨC NĂNG: Hợp nhất Lớp 2 — áp dụng ghi đè mới nhất của khách (từ briefText & `overrides`).
      * INPUT : array $resolvedDna, array $parsedBrief, array $explicitOverrides, array $provenance, list $overriddenSummary, list $excludedSummary.
-     * OUTPUT: array{0: array, 1: array, 2: list, 3: list}. SIDE EFFECT: không.
+     * OUTPUT: array{0: array, 1: array, 2: list, 3: list, 4: list}. SIDE EFFECT: không.
      *
-     * @param  array<string, mixed>  $resolvedDna
-     * @param  array<string, mixed>  $parsedBrief
-     * @param  array<string, mixed>  $explicitOverrides
-     * @param  array<string, string>  $provenance
-     * @param  list<string>  $overriddenSummary
-     * @param  list<string>  $excludedSummary
-     * @return array{0: array<string, mixed>, 1: array<string, string>, 2: list<string>, 3: list<string>}
+     * @return array{0: array<string, mixed>, 1: array<string, string>, 2: list<string>, 3: list<string>, 4: list<string>}
      */
     public function applyCustomerOverrides(
         array $resolvedDna,
@@ -208,18 +222,9 @@ class VisualStyleMixLayerMerger
         array $provenance,
         array $overriddenSummary,
         array $excludedSummary,
+        array $sourceRoles = [],
     ): array {
         $ov = (array) ($parsedBrief['overrides'] ?? []);
-        $customerColors = [];
-
-        if (! empty($ov['color_overridden'])) {
-            $hexes = (array) ($parsedBrief['target_colors_hex'] ?? []);
-            if ($hexes !== []) {
-                $customerColors = ['background_color' => $hexes[0], 'palette_hex' => $hexes];
-            }
-            $provenance['color_mood'] = 'layer_2_customer_override';
-            $overriddenSummary[] = 'Ghi đè màu nền/bảng màu theo brief' . ($hexes !== [] ? ' (' . implode(', ', $hexes) . ')' : '');
-        }
 
         if (! empty($ov['remove_character'])) {
             $resolvedDna['subject_rules']['forbidden'] = array_values(array_unique(array_merge(
@@ -246,10 +251,7 @@ class VisualStyleMixLayerMerger
 
         foreach (VisualStyleDnaAdapter::allSections() as $sec) {
             if (is_array($explicitOverrides[$sec] ?? null) && $explicitOverrides[$sec] !== []) {
-                if ($sec === 'color_mood') {
-                    // Màu ghi đè tường minh thắng màu đọc từ brief trong cùng lượt.
-                    $customerColors = array_merge($customerColors, $explicitOverrides[$sec]);
-                } else {
+                if ($sec !== 'color_mood') {
                     $resolvedDna[$sec] = array_merge(is_array($resolvedDna[$sec] ?? null) ? $resolvedDna[$sec] : [], $explicitOverrides[$sec]);
                 }
                 $resolvedDna['section_states'][$sec] = VisualStyleDnaAdapter::STATE_APPLICABLE;
@@ -258,19 +260,16 @@ class VisualStyleMixLayerMerger
             }
         }
 
-        if ($customerColors !== []) {
-            $resolvedDna['color_mood'] = $this->colorRoles->mergeLayer(
-                is_array($resolvedDna['color_mood'] ?? null) ? $resolvedDna['color_mood'] : [],
-                $customerColors,
-            );
-        }
-
-        return [$resolvedDna, $provenance, $overriddenSummary, $excludedSummary];
+        return $this->colors->applyCustomer(
+            $resolvedDna, $parsedBrief, is_array($explicitOverrides['color_mood'] ?? null) ? $explicitOverrides['color_mood'] : [],
+            $sourceRoles, $provenance, $overriddenSummary, $excludedSummary,
+        );
     }
 
     /**
      * CHỨC NĂNG: Đóng gói `prompt_payload` gọn sạch cho Agent Thiết kế (không truyền thư viện hay mẫu cũ).
      *
+     * INPUT : Style, DNA, brief, thông số in và quyền ảnh. OUTPUT: Mảng dữ liệu biên dịch.
      * @param  array<string, mixed>  $resolvedDna
      * @param  array<string, mixed>  $brief
      * @param  array<string, mixed>  $printProfile
@@ -313,6 +312,7 @@ class VisualStyleMixLayerMerger
     /**
      * CHỨC NĂNG: Đọc mảng DNA thô từ bản phân tích mới nhất còn hiệu lực của ảnh tham chiếu.
      *
+     * INPUT : Ảnh. OUTPUT: DNA còn hiệu lực hoặc mảng rỗng.
      * @return array<string, mixed>
      */
     private function extractReferenceDna(VisualReference $ref): array
@@ -325,6 +325,7 @@ class VisualStyleMixLayerMerger
     /**
      * CHỨC NĂNG: Ghép một nhóm DNA chính từ ảnh tham chiếu; trả `null` nếu ảnh không đóng góp được trường nào.
      *
+     * INPUT : Ảnh và nhóm đích. OUTPUT: Nhóm đã ghép hoặc null.
      * @param  array<string, mixed>  $resolvedDna
      * @param  array<string, mixed>  $rawRefDna
      * @return array<string, mixed>|null
@@ -341,9 +342,6 @@ class VisualStyleMixLayerMerger
         }
 
         $currentTraits = is_array($resolvedDna[$section] ?? null) ? $resolvedDna[$section] : [];
-        if ($section === 'color_mood') {
-            return $this->colorRoles->mergeLayer($currentTraits, $sectionTraits);
-        }
 
         if ($this->bridge->applyTraits($ref->ingredient_category, $section, [], $sectionTraits) === []) {
             return null;
@@ -356,6 +354,7 @@ class VisualStyleMixLayerMerger
      * CHỨC NĂNG: Áp dụng trường đi kèm ở nhóm khác (vd 3 trường khung của `environment` khi chọn ảnh khung
      *            cho `composition`) sau khi đã duyệt xong mọi nguồn chính để không phụ thuộc thứ tự chọn ảnh.
      *
+     * INPUT : DNA và trường đi kèm. OUTPUT: DNA, nguồn gốc và tóm tắt.
      * @param  array<string, mixed>  $resolvedDna
      * @param  array<string, string>  $provenance
      * @param  list<string>  $keptSummary
@@ -408,7 +407,7 @@ class VisualStyleMixLayerMerger
         return [$resolvedDna, $provenance, $keptSummary];
     }
 
-    /** CHỨC NĂNG: Lấy ID ảnh tham chiếu từ dạng số, mảng hoặc `ref:<id>`. */
+    /** CHỨC NĂNG: Lấy ID ảnh tham chiếu từ dạng số, mảng hoặc `ref:<id>`. INPUT: Nguồn. OUTPUT: ID hoặc null. */
     private function parseReferenceId(mixed $spec): ?int
     {
         if (is_int($spec) && $spec > 0) {
@@ -424,7 +423,7 @@ class VisualStyleMixLayerMerger
         return null;
     }
 
-    /** @return list<string> */
+    /** CHỨC NĂNG: Gom các nội dung loại trừ. INPUT: Dữ liệu thô. OUTPUT: Chuỗi không trùng. */
     private function flattenContentExclusions(mixed $exclusions): array
     {
         if (! is_array($exclusions)) {

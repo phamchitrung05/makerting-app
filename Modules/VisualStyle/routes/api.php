@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\VisualStyle\Http\Controllers\ImageDnaAnalyzeController;
+use Modules\VisualStyle\Http\Controllers\VisualColorPaletteController;
 use Modules\VisualStyle\Http\Controllers\VisualExplorationController;
 use Modules\VisualStyle\Http\Controllers\VisualIngredientController;
 use Modules\VisualStyle\Http\Controllers\VisualIngredientDiscoveryController;
@@ -17,9 +18,13 @@ use Modules\VisualStyle\Http\Controllers\VisualStyleV2Controller;
 
 /*
  * =====================================================================
- * Route API module VisualStyle — prefix /api/v1/admin/visual-style
+ * CHỨC NĂNG FILE: Route API module VisualStyle — prefix /api/v1/admin/visual-style
  * =====================================================================
- * - GET    /styles/options                : cấu hình schema 5 nhóm DNA & shot presets
+ * - POST   /ingredients/palettes/preview  : xem trước bảng màu
+ * - POST   /ingredients/palettes          : lưu bảng màu
+ * - PUT    /ingredients/{reference}/palette : sửa bảng màu
+ * - POST   /styles/color-intent/read      : đọc màu từ câu của khách
+ * - GET    /styles/options                : cấu hình DNA, vai trò và danh mục màu
  * - POST   /styles/analyze                : giải mã DNA từ ảnh tham chiếu (202 + job)
  * - GET    /styles/analyses/{taskRun}     : poll trạng thái giải mã DNA ảnh
  * - POST   /styles/{visual_style}/dna-lab : chạy Phòng thử DNA qua Agent (202 + job)
@@ -28,6 +33,10 @@ use Modules\VisualStyle\Http\Controllers\VisualStyleV2Controller;
  * - GET    /api/v1/visual-style/reference-crops/{reference}/{revision}
  *                                         : ảnh JPEG vùng đã cắt ký tạm thời (signed, không cần đăng nhập) cho Google Lens
  *
+ * CÁC HÀM/METHOD TRONG FILE: Không có, chỉ đăng ký route.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Đường dẫn và phương thức HTTP.
+ * - OUTPUT: Controller xử lý kèm middleware của từng route.
  * Route tĩnh (options/analyze/analyses/dna-lab/{taskRun}) khai báo TRƯỚC
  * apiResource để tránh bị parameter `{visual_style}` nuốt.
  * =====================================================================
@@ -55,6 +64,10 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
     Route::post('styles/match', [VisualStylePlaygroundController::class, 'match'])
         ->middleware('permission:visual.style.view')
         ->name('styles.match');
+
+    Route::post('styles/color-intent/read', [VisualStylePlaygroundController::class, 'readColorIntent'])
+        ->middleware(['permission:visual.style.view', 'throttle:30,1'])
+        ->name('styles.color-intent.read');
 
     Route::post('styles/mix/resolve', [VisualStylePlaygroundController::class, 'resolveMix'])
         ->middleware('permission:visual.style.view')
@@ -186,7 +199,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
         ->middleware('permission:visual.style.manage')
         ->name('styles.rollback');
 
-    // PLAN-VISUAL-STYLE-INGREDIENTS — Kho Chất liệu Thiết kế 5 Ngăn, Nạp mẫu khách chốt & Tìm kiếm/Lens.
+    // PLAN-VISUAL-STYLE-INGREDIENTS — Kho Chất liệu Thiết kế 6 Ngăn, Nạp mẫu khách chốt & Tìm kiếm/Lens.
     Route::get('ingredients', [VisualIngredientController::class, 'index'])
         ->middleware('permission:visual.style.view')
         ->name('ingredients.index');
@@ -208,6 +221,16 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
     Route::post('ingredients/discover/import', [VisualIngredientDiscoveryController::class, 'importSelected'])
         ->middleware('permission:visual.style.create')
         ->name('ingredients.discover.import');
+    Route::post('ingredients/palettes/preview', [VisualColorPaletteController::class, 'preview'])
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.palettes.preview');
+    Route::post('ingredients/palettes', [VisualColorPaletteController::class, 'store'])
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.palettes.store');
+    Route::put('ingredients/{reference}/palette', [VisualColorPaletteController::class, 'update'])
+        ->whereNumber('reference')
+        ->middleware('permission:visual.style.create')
+        ->name('ingredients.palettes.update');
     Route::patch('ingredients/{reference}', [VisualIngredientController::class, 'update'])
         ->whereNumber('reference')
         ->middleware('permission:visual.style.create')
