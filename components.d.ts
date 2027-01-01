@@ -352,6 +352,7 @@ declare module 'vue' {
     VisualIngredientPinterestSection: typeof import('./Modules/VisualStyle/resources/js/components/ingredients/VisualIngredientPinterestSection.vue')['default']
     VisualIngredientWorkspace: typeof import('./Modules/VisualStyle/resources/js/views/VisualIngredientWorkspace.vue')['default']
     VisualPaletteDots: typeof import('./Modules/VisualStyle/resources/js/components/VisualPaletteDots.vue')['default']
+    VisualPaletteHarmonySelect: typeof import('./Modules/VisualStyle/resources/js/components/ingredients/VisualPaletteHarmonySelect.vue')['default']
     VisualPaletteRoleEditor: typeof import('./Modules/VisualStyle/resources/js/components/ingredients/VisualPaletteRoleEditor.vue')['default']
     VisualPaletteSwatches: typeof import('./Modules/VisualStyle/resources/js/components/VisualPaletteSwatches.vue')['default']
     VisualReferenceAttachDialog: typeof import('./Modules/VisualStyle/resources/js/components/dialogs/VisualReferenceAttachDialog.vue')['default']

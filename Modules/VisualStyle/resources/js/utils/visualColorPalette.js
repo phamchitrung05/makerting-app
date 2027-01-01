@@ -5,6 +5,10 @@
  * CÁC HÀM/METHOD TRONG FILE:
  * - ingredientPaletteColors(item): lấy màu từ DNA hoặc số đo.
  * - swapVisualPaletteRole(colors, index, role): đổi chỗ vai trò duy nhất.
+ * - prioritizeVisualAccent(): đưa màu nhấn đã chọn lên đầu nhóm nhấn.
+ * - copyVisualPaletteColors(): khôi phục các hàng màu độc lập theo thứ tự gốc.
+ * - visualPaletteMains(), visualHarmonyPayload(): lấy và kiểm tra cặp màu chính khi phối.
+ * - visualPalettePayload(): dựng phần màu gửi khi tạo hoặc sửa bảng.
  * INPUT/OUTPUT CỦA CLASS (tổng thể): chất liệu hoặc danh sách màu → màu mới, giữ nguyên dữ liệu gốc.
  * =====================================================================
  */
@@ -68,4 +72,52 @@ export function swapVisualPaletteRole(colors, index, role) {
 
     return color
   })
+}
+
+/**
+ * CHỨC NĂNG: Đưa màu được chọn lên đầu nhóm nhấn, giữ nguyên vị trí các vai trò khác.
+ * INPUT: Bảng màu và vị trí ô chọn. OUTPUT: Bảng mới hoặc bảng cũ nếu không cần đổi.
+ */
+export function prioritizeVisualAccent(colors, index) {
+  const accents = colors.filter(color => color.role === 'accent')
+  const selected = colors[index]
+  if (selected?.role !== 'accent' || selected === accents[0])
+    return colors
+
+  accents.splice(accents.indexOf(selected), 1)
+  accents.unshift(selected)
+
+  return colors.map(color => color.role === 'accent' ? accents.shift() : color)
+}
+
+/** CHỨC NĂNG: Sao chép đúng màu, vai trò và tỷ lệ. INPUT: Các hàng màu. OUTPUT: Bản riêng chỉ có khóa API. */
+export function copyVisualPaletteColors(colors) {
+  return colors.map(({ role, hex, ratio }) => ratio === undefined ? { role, hex } : { role, hex, ratio })
+}
+
+/** CHỨC NĂNG: Lấy màu theo vai trò đã lưu. INPUT: Bảng đã phối. OUTPUT: Mã chủ đạo trước, phụ sau. */
+export function visualPaletteMains(colors) {
+  return ['primary', 'secondary'].map(role => colors.find(color => color.role === role)?.hex).filter(Boolean)
+}
+
+/**
+ * CHỨC NĂNG: Để máy tự chọn nếu thiếu màu, trùng mã hoặc màu đã bị bỏ khỏi bảng gốc.
+ * INPUT: Bảng gốc và cặp màu tùy chọn. OUTPUT: Dữ liệu gửi đến API gợi ý.
+ */
+export function visualHarmonyPayload(source, mains = []) {
+  const colors = copyVisualPaletteColors(source)
+  const pair = mains.map(hex => colors.find(color => color.hex.toUpperCase() === hex?.toUpperCase())?.hex)
+
+  return pair.length === 2 && pair.every(Boolean) && pair[0] !== pair[1] ? { colors, mains: pair } : { colors }
+}
+
+/**
+ * CHỨC NĂNG: Gửi null để bỏ kiểu cũ khi lưu lại màu gốc.
+ * INPUT: Màu hiện tại, mã kiểu và màu gốc. OUTPUT: Các trường màu cho cả tạo và sửa.
+ */
+export function visualPalettePayload(colors, harmony, source) {
+  const payload = { colors: copyVisualPaletteColors(colors), harmony: harmony ?? null }
+
+  // eslint-disable-next-line camelcase -- tên trường theo API
+  return harmony ? { ...payload, source_colors: copyVisualPaletteColors(source) } : payload
 }

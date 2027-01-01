@@ -19,12 +19,17 @@ use Modules\Media\DTOs\StoreGeneratedMediaDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\TaskCenter\Models\SystemTaskRun;
 use Modules\VisualStyle\DTOs\VisualStyleMixRequestDto;
+use Modules\VisualStyle\Enums\VisualColorHarmony;
 use Modules\VisualStyle\Jobs\AnalyzeVisualReferenceJob;
 use Modules\VisualStyle\Jobs\SyncVisualReferenceVectorJob;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Imaging\VisualPaletteRoleAssigner;
+use Modules\VisualStyle\Services\Imaging\VisualPaletteRoleDetector;
+use Modules\VisualStyle\Services\Ingredients\VisualColorPaletteMeasurer;
 use Modules\VisualStyle\Services\Ingredients\VisualColorPaletteService;
 use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
+use Modules\VisualStyle\Services\Matching\VisualPaletteAvoidRule;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 use Modules\VisualStyle\Services\VisualReferenceService;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
@@ -39,6 +44,11 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - setUp(), asset(), runJob(): Chuẩn bị kho giả, ảnh hai vùng và chạy job thật.
  * - test_preview_sources(), test_validation(), test_permissions(): Kiểm tra cổng vào.
+ * - test_harmonies(), test_harmony_inputs(): Kiểm tra gợi ý, quyền và cặp màu chính.
+ * - test_harmony_throttle(): Kiểm tra giới hạn gợi ý mỗi phút.
+ * - test_harmony_validation(), test_harmony_changes(): Kiểm tra lưu, sửa, đọc và tránh màu.
+ * - test_harmony_remeasurement(), test_legacy_palette(): Kiểm tra đo lại, nạp ảnh và bảng cũ.
+ * - test_border_noise(), test_area_threshold(): Kiểm tra lọc trước khi đo viền và lưu DNA.
  * - test_manual_and_mix(), test_update(), test_reference(): Kiểm tra lưu, sửa và ghép.
  * - test_job_and_crop(), test_stale_measurement(), test_manual_without_analysis(): Đo lại.
  * - test_batch(), test_import(), test_measurement_failure(): Nạp và xử lý lỗi.
@@ -57,6 +67,16 @@ class VisualColorPaletteApiTest extends TestCase
     private const ING = self::API.'/ingredients';
     private const STORE = self::ING.'/palettes';
     private const PREVIEW = self::STORE.'/preview';
+    private const HARMONIES = self::STORE.'/harmonies';
+    private const MIXED = [
+        'colors' => [
+            ['role' => 'primary', 'hex' => '#133458'],
+            ['role' => 'secondary', 'hex' => '#86C79A'],
+            ['role' => 'background', 'hex' => '#FFFFFF'],
+        ],
+        'harmony' => 'complementary',
+        'source_colors' => [['role' => 'primary', 'hex' => '#133458', 'ratio' => null]],
+    ];
     private const REFS = self::API.'/visual-references';
     private const COLORS = [
         ['role' => 'primary', 'hex' => '#ffeedd'],
@@ -143,6 +163,54 @@ class VisualColorPaletteApiTest extends TestCase
         $this->assertSame($before, $ref->fresh()->getRawOriginal());
     }
 
+    /** INPUT: Tám nhóm có bốn màu viền. OUTPUT: Số đo gốc đủ tám, vai trò lưu giống bảng bốn màu. */
+    public function test_border_noise(): void
+    {
+        [$asset, $bytes] = $this->asset();
+        $palette = [
+            ['hex' => '#133458', 'ratio' => 0.4129], ['hex' => '#4F8D9C', 'ratio' => 0.306],
+            ['hex' => '#86C79A', 'ratio' => 0.2125], ['hex' => '#EDF7BD', 'ratio' => 0.0622],
+            ['hex' => '#386680', 'ratio' => 0.0031], ['hex' => '#6AAA9B', 'ratio' => 0.0028],
+            ['hex' => '#3E5773', 'ratio' => 0.0003], ['hex' => '#788A9F', 'ratio' => 0.0003],
+        ];
+        $four = array_slice($palette, 0, 4);
+        $expected = app(VisualPaletteRoleAssigner::class)->assign($four, '#133458');
+        $this->mock(VisualPaletteRoleDetector::class)->shouldReceive('dominantBorderHex')->twice()
+            ->with($bytes, array_column($four, 'hex'))->andReturn('#133458');
+        $this->python->shouldReceive('analyzeImageBase64')->once()->with(base64_encode($bytes), null, 8)
+            ->andReturn(['palette' => $palette]);
+        $result = app(VisualColorPaletteMeasurer::class)->measure($asset, null);
+        $this->assertSame($palette, $result['python_metrics']['palette']);
+        $this->assertSame($expected, $result['colors']);
+
+        $ref = VisualReference::create(['media_asset_id' => $asset, 'ingredient_category' => 'color_palette']);
+        app(VisualColorPaletteService::class)->analyzeFromMetrics($ref, $result['python_metrics'], $bytes);
+        $saved = $ref->latestAnalysis->raw_dna_json['color_mood'];
+        $this->assertCount(4, $saved['palette_hex']);
+        $this->assertSame(array_column($expected, 'role', 'hex'), array_column($saved['color_roles'], 'role', 'hex'));
+        $this->assertSame(array_column($four, 'ratio'), array_column($saved['color_roles'], 'ratio'));
+    }
+
+    /** INPUT: Tám màu rõ, tỷ lệ sát ngưỡng, thiếu hoặc sai. OUTPUT: Giữ màu hợp lệ, báo lỗi tỷ lệ âm. */
+    public function test_area_threshold(): void
+    {
+        $measurer = app(VisualColorPaletteMeasurer::class);
+        $palette = array_map(static fn ($i) => ['hex' => "#12345$i", 'ratio' => 0.125], range(0, 7));
+        $this->assertCount(8, $measurer->assignFromMetrics(['palette' => $palette], null));
+        $palette = [['hex' => '#114477', 'ratio' => 0.002], ['hex' => '#225588', 'ratio' => 0.01]];
+        $rows = $measurer->assignFromMetrics(['palette' => [...$palette, ['hex' => '#336699']]], null);
+        $this->assertSame(['#225588', '#336699'], array_column($rows, 'hex'));
+        config(['visualstyle.palette.min_area_ratio' => 0.001]);
+        $this->assertCount(2, $measurer->assignFromMetrics(['palette' => $palette], null));
+        config(['visualstyle.palette.min_area_ratio' => 0.02]);
+        $this->assertSame(['primary' => '#225588'], array_column(
+            $measurer->assignFromMetrics(['palette' => $palette], null), 'hex', 'role',
+        ));
+        $palette[0]['ratio'] = -0.01;
+        $this->expectException(\RuntimeException::class);
+        $measurer->assignFromMetrics(['palette' => $palette], null);
+    }
+
     /** CHỨC NĂNG: Kiểm tra dữ liệu sai. INPUT: Nguồn và màu lỗi. OUTPUT: 422, có đoạn mã sai. */
     public function test_validation(): void
     {
@@ -181,6 +249,171 @@ class VisualColorPaletteApiTest extends TestCase
         $this->postJson(self::PREVIEW, ['text' => '#fff'])->assertForbidden();
         $this->postJson(self::STORE, ['colors' => self::COLORS])->assertForbidden();
         $this->putJson(self::ING."/{$ref->id}/palette", ['colors' => self::COLORS])->assertForbidden();
+    }
+
+    /** CHỨC NĂNG: Kiểm tra gợi ý. INPUT: Một hoặc nhiều màu. OUTPUT: Đúng chín bảng, không ghi kho hay gọi ngoài. */
+    public function test_harmonies(): void
+    {
+        Http::fake();
+        $this->python->shouldNotReceive('analyzeImageBase64');
+        $colors = [
+            ['role' => 'background', 'hex' => '#133458', 'ratio' => 0.4129],
+            ['role' => 'primary', 'hex' => '#4F8D9C', 'ratio' => 0.306],
+            ['role' => 'secondary', 'hex' => '#86C79A', 'ratio' => 0.2125],
+            ['role' => 'accent', 'hex' => '#EDF7BD', 'ratio' => 0.0622],
+        ];
+        $mains = ['#133458', '#86C79A'];
+        $options = $this->postJson(self::HARMONIES, compact('colors'))->assertOk()
+            ->assertJsonPath('data.mains', $mains)->assertJsonPath('data.hue_difference', 99)
+            ->assertJsonPath('data.detected', 'square')->assertJsonCount(9, 'data.options')->json('data.options');
+        foreach (VisualColorHarmony::cases() as $index => $type) {
+            $option = $options[$index];
+            $this->assertSame([$type->value, $type->label(), $type->description()],
+                [$option['key'], $option['label'], $option['description']]);
+            $this->assertCount(8, $option['colors']);
+            $this->assertSame($mains, array_column(array_slice($option['colors'], 0, 2), 'hex'));
+            $this->assertSame(['primary', 'secondary', 'background', 'text', 'accent', 'accent', 'accent', 'accent'],
+                array_column($option['colors'], 'role'));
+            $this->assertSame(1.0, array_sum(array_column($option['colors'], 'ratio')));
+        }
+        $colors = [self::COLORS[0]];
+        $auto = $this->postJson(self::HARMONIES, compact('colors'))->assertOk()
+            ->assertJsonCount(9, 'data.options')->assertJsonCount(8, 'data.options.8.colors')->json('data.mains');
+        $this->assertSame('#FFEEDD', $auto[0]);
+        $this->assertNotSame($auto[0], $auto[1]);
+        $this->postJson(self::HARMONIES, compact('colors', 'mains'))->assertOk()
+            ->assertJsonPath('data.mains', $mains)->assertJsonPath('data.options', $options);
+        $this->assertDatabaseCount('visual_references', 0);
+        $this->assertDatabaseCount('visual_reference_analyses', 0);
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    /** CHỨC NĂNG: Kiểm tra cổng gợi ý. INPUT: Cặp sai, bảng sai, thiếu quyền. OUTPUT: 422 tiếng Việt hoặc 403. */
+    public function test_harmony_inputs(): void
+    {
+        foreach ([null, [], ['#112233'], ['#112233', '#AABBCC', '#FFFFFF'], 'sai', ['a' => '#112233', 'b' => '#AABBCC']] as $mains) {
+            $this->postJson(self::HARMONIES, ['colors' => self::COLORS, 'mains' => $mains])
+                ->assertUnprocessable()->assertJsonPath('message', 'Hãy chọn đúng hai màu chính.');
+        }
+        foreach (['#fff', 'AABBCC', '#ABCDEG', null, []] as $hex) {
+            $this->postJson(self::HARMONIES, ['colors' => self::COLORS, 'mains' => ['#112233', $hex]])
+                ->assertUnprocessable()->assertJsonPath('message', 'Mã màu chính phải có dạng #RRGGBB.');
+        }
+        $this->postJson(self::HARMONIES, ['colors' => self::COLORS, 'mains' => ['#AABBCC', '#aAbBcC']])
+            ->assertUnprocessable()->assertJsonPath('message', 'Hai màu chính phải khác nhau.');
+        foreach ([[], array_fill(0, 9, self::COLORS[0]), [['hex' => '#FF0000']], [self::COLORS[0], self::COLORS[0]]] as $colors) {
+            $this->postJson(self::HARMONIES, compact('colors'))->assertUnprocessable();
+        }
+        $this->user->syncPermissions(['visual.style.view']);
+        $this->postJson(self::HARMONIES, ['colors' => self::COLORS])->assertForbidden();
+    }
+
+    /** CHỨC NĂNG: Giới hạn tần suất. INPUT: 61 yêu cầu trong một phút. OUTPUT: Chặn lượt 61 rồi cho phép sau một phút. */
+    public function test_harmony_throttle(): void
+    {
+        $this->freezeTime();
+        $data = ['colors' => self::COLORS];
+        for ($i = 0; $i < 60; $i++) {
+            $this->postJson(self::HARMONIES, $data)->assertOk();
+        }
+        $this->postJson(self::HARMONIES, $data)->assertTooManyRequests();
+        $this->travel(61)->seconds();
+        $this->postJson(self::HARMONIES, $data)->assertOk();
+    }
+
+    /** CHỨC NĂNG: Chặn bảng phối thiếu dữ liệu. INPUT: Mã, vai trò hoặc màu gốc sai. OUTPUT: 422, không lưu. */
+    public function test_harmony_validation(): void
+    {
+        $this->postJson(self::STORE, ['harmony' => 'square', 'colors' => self::MIXED['colors']])
+            ->assertUnprocessable()->assertJsonValidationErrors('source_colors');
+        foreach ([
+            ['harmony' => 'unknown'], ['colors' => self::COLORS], ['colors' => [self::MIXED['colors'][1]]],
+            ['source_colors' => []], ['source_colors' => array_fill(0, 9, self::COLORS[0])],
+            ['source_colors' => [self::COLORS[0] + ['ratio' => -1]]],
+            ['source_colors' => [['role' => 'accent', 'hex' => '#fff']]],
+            ['source_colors' => [self::COLORS[0], ['role' => 'text', 'hex' => '#FFEEDD']]],
+            ['source_colors' => [self::COLORS[0], ['role' => 'primary', 'hex' => '#FFFFFF']]],
+        ] as $invalid) {
+            $this->postJson(self::STORE, $invalid + self::MIXED)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('visual_references', 0);
+    }
+
+    /** CHỨC NĂNG: Lưu bảng chỉnh tay rồi sửa. INPUT: Kiểu, màu gốc và màu tránh. OUTPUT: Đọc đúng, giữ hoặc xóa cả cặp. */
+    public function test_harmony_changes(): void
+    {
+        Http::fake();
+        $path = 'data.reference.latest_analysis';
+        $id = $this->postJson(self::STORE, self::MIXED)->assertCreated()
+            ->assertJsonPath("$path.ingredient_dna.fields.harmony", 'complementary')
+            ->assertJsonPath("$path.palette_source_colors", self::MIXED['source_colors'])
+            ->assertJsonMissingPath("$path.raw_dna_json.color_mood.harmony")->json('data.reference.id');
+        $this->getJson(self::ING.'?ingredient_category=color_palette')->assertOk()
+            ->assertJsonPath('data.items.0.latest_analysis.ingredient_dna.fields.harmony', 'complementary')
+            ->assertJsonPath('data.items.0.latest_analysis.palette_source_colors', self::MIXED['source_colors']);
+        $ref = VisualReference::findOrFail($id);
+        $this->assertStringContainsString('phối kiểu đối lập', $ref->search_description);
+        $rule = app(VisualPaletteAvoidRule::class);
+        $secondary = [self::MIXED['colors'][1]];
+        $this->assertSame(VisualPaletteAvoidRule::REJECT, $rule->evaluate($ref->latestAnalysis, $secondary));
+        $this->assertSame(VisualPaletteAvoidRule::PARTIAL, $rule->evaluate($ref->latestAnalysis, [self::MIXED['colors'][2]]));
+        $url = self::ING."/$id/palette";
+        $this->putJson($url, ['colors' => self::COLORS])->assertUnprocessable();
+        $colors = self::MIXED['colors'];
+        $colors[0]['hex'] = '#112233';
+        $this->putJson($url, ['colors' => $colors, 'source_colors' => self::COLORS])->assertOk()
+            ->assertJsonPath("$path.ingredient_dna.fields.harmony", 'complementary')
+            ->assertJsonPath("$path.palette_source_colors", self::MIXED['source_colors']);
+        $this->putJson($url, ['colors' => $colors, 'harmony' => 'triad'])->assertUnprocessable();
+        $this->putJson($url, ['colors' => $colors, 'harmony' => 'triad', 'source_colors' => self::COLORS])->assertOk()
+            ->assertJsonPath("$path.ingredient_dna.fields.harmony", 'triad')
+            ->assertJsonPath("$path.palette_source_colors", self::COLORS);
+        $this->putJson($url, ['colors' => $colors, 'harmony' => null, 'source_colors' => 'bỏ qua'])->assertOk()
+            ->assertJsonMissingPath("$path.ingredient_dna.fields.harmony")->assertJsonPath("$path.palette_source_colors", null);
+        $latest = $ref->fresh()->latestAnalysis;
+        $this->assertArrayNotHasKey('palette_source_colors', $latest->diagnostics_json);
+        $this->assertSame(VisualPaletteAvoidRule::PARTIAL, $rule->evaluate($latest, $secondary));
+        Http::assertNothingSent();
+    }
+
+    /** CHỨC NĂNG: Đo lại và nạp số đo. INPUT: Bảng đã phối có hoặc không có ảnh. OUTPUT: Màu gốc, bỏ kiểu phối. */
+    public function test_harmony_remeasurement(): void
+    {
+        $id = $this->postJson(self::STORE, self::MIXED)->assertCreated()->json('data.reference.id');
+        $beforeEdit = VisualReference::findOrFail($id);
+        $this->putJson(self::ING."/$id/palette", ['harmony' => 'square'] + self::MIXED)->assertOk();
+        $current = app(VisualColorPaletteService::class)->remeasure($beforeEdit);
+        $this->assertSame('square', $current->ingredient_dna_json['fields']['harmony']);
+        $manual = $this->runJob($id)->latestAnalysis;
+        $this->assertSame(['#133458'], $manual->ingredient_dna_json['fields']['palette_hex']);
+        [$asset] = $this->asset();
+        $this->python->shouldReceive('analyzeImageBase64')->twice()->andReturn(self::METRICS);
+        $id = $this->postJson(self::STORE, ['media_asset_id' => $asset] + self::MIXED)->assertCreated()->json('data.reference.id');
+        $image = $this->runJob($id)->latestAnalysis;
+        $this->putJson(self::ING."/$id/palette", self::MIXED)->assertOk();
+        $ref = VisualReference::findOrFail($id);
+        app(VisualColorPaletteService::class)->analyzeFromMetrics($ref, self::METRICS);
+        foreach ([$manual, $image, $ref->latestAnalysis] as $analysis) {
+            $this->assertArrayNotHasKey('harmony', $analysis->ingredient_dna_json['fields']);
+            $this->assertArrayNotHasKey('palette_source_colors', $analysis->diagnostics_json);
+            $this->assertStringNotContainsString('phối kiểu', $analysis->ingredient_dna_json['style_summary']);
+        }
+    }
+
+    /** CHỨC NĂNG: Đọc bản cũ. INPUT: Chỉ có tám nhóm DNA chung. OUTPUT: Không có kiểu, màu gốc riêng trả null. */
+    public function test_legacy_palette(): void
+    {
+        $id = $this->postJson(self::STORE, ['colors' => self::COLORS, 'harmony' => null, 'source_colors' => 'bỏ qua'])
+            ->assertCreated()->assertJsonMissingPath('data.reference.latest_analysis.ingredient_dna.fields.harmony')
+            ->assertJsonPath('data.reference.latest_analysis.palette_source_colors', null)->json('data.reference.id');
+        VisualReference::findOrFail($id)->latestAnalysis->update(['ingredient_dna_json' => null, 'diagnostics_json' => null]);
+        $this->getJson(self::ING.'?ingredient_category=color_palette')->assertOk()
+            ->assertJsonPath('data.items.0.latest_analysis.palette_source_colors', null)
+            ->assertJsonPath('data.items.0.latest_analysis.raw_dna_json.color_mood.palette_hex', ['#FFEEDD', '#134578']);
+        $this->putJson(self::ING."/$id/palette", ['colors' => self::COLORS])->assertOk()
+            ->assertJsonMissingPath('data.reference.latest_analysis.ingredient_dna.fields.harmony')
+            ->assertJsonPath('data.reference.latest_analysis.palette_source_colors', null);
     }
 
     /** CHỨC NĂNG: Kiểm tra nhập tay, xem kho và ghép. INPUT: Vai trò tự sửa. OUTPUT: DNA đúng, không gửi ảnh. */

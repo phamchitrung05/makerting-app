@@ -218,6 +218,31 @@ Mỗi task thêm danh mục, hướng dẫn AI, luật cầu nối và test cho 
 - Chạy thêm test `OmniInbox`, `AiAgentStudio`, `Settings` vì các module này có dùng `VisualStyle`.
 - Chạy toàn bộ test module, ESLint, build, sao lưu và đưa lên VPS.
 
+### Giai đoạn 5 — Hai màu chính và 9 kiểu phối màu
+
+Chủ dự án duyệt ngày 01/01/2027. Không gọi AI, không migration. Màu chính 1 và 2 dùng vai trò `primary` và `secondary`; nền và chữ dùng `background`, `text`; 4 màu còn lại là `accent`.
+
+#### 5.1 Lọc màu rác và quy tắc màu khách tránh
+- Bỏ màu chiếm dưới 1% diện tích khi đo bảng màu từ ảnh (`visualstyle.palette.min_area_ratio`).
+- Khách tránh màu trùng nền, chủ đạo, chữ hoặc màu chiếm từ 10% trở lên (`visualstyle.palette.avoid_area_ratio`): bỏ cả bảng. Trùng màu phụ trợ nhỏ: giữ bảng, bỏ riêng màu đó, xếp sau bảng không dính.
+- Bảng đã chọn kiểu phối: chỉ bỏ cả bảng khi trùng một trong hai màu chính.
+
+#### 5.2 Bộ tính vòng màu
+- Tính theo OKLCH bằng PHP, không gọi Python. Chọn hai màu chính theo độ rực và diện tích.
+- 9 kiểu: liền kề, đơn sắc, bộ ba, đối lập, đối lập lệch, đối lập lệch kép, hình vuông, phức hợp, sắc độ.
+- Nhận diện kiểu gần nhất từ góc lệch hai màu chính, lọc màu quá giống nhau, chữ trên nền đạt tương phản từ 4,5.
+
+#### 5.3 API và lưu kiểu phối
+- API trả "Màu gốc" và 9 kiểu cho một bảng. Lưu kiểu đã chọn cùng bảng màu gốc để quay lại được.
+
+#### 5.4 Giao diện
+- Ô chọn kiểu phối có ô màu nhỏ, đổi được hai màu chính, khung xem thử đổi theo ngay.
+
+#### 5.5 Phối mẫu
+- Khi lấy bảng màu từ kho chỉ dùng hai màu chính, nền, chữ và 1 màu nhấn đầu tiên không bị khách tránh.
+
+**Để đợt sau:** nút "Nhờ AI chọn" và skill vòng màu cho Art Director.
+
 ## 5. Rủi ro
 
 | Rủi ro | Cách giảm |

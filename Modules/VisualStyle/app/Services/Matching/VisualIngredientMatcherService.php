@@ -22,8 +22,9 @@ use Throwable;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): nạp dịch vụ embedding, parser brief và bộ chấm điểm chất liệu.
+ * - __construct(): nạp dịch vụ tìm kiếm, chấm điểm và khởi tạo quy tắc tránh màu.
  * - matchCandidatesBySection(): tìm danh sách ứng viên chất liệu theo 5 nhóm DNA.
+ * - paletteGroups(): tách bảng sạch và bảng trùng một phần trước khi chấm điểm.
  * - matchForBrief(): lớp mỏng tương thích ngược, trả tối đa 1 ứng viên đầu mỗi nhóm.
  * - extractTopPerSection(): rút ứng viên điểm cao nhất mỗi nhóm từ kết quả đã tính.
  * - collectVectorCandidatesByCategory(): lấy điểm vector theo từng ngăn (fail-safe).
@@ -43,9 +44,11 @@ class VisualIngredientMatcherService
         VisualIngredientCategory::ColorPalette->value      => 'color_mood',
     ];
 
+    private readonly VisualPaletteAvoidRule $avoidRule;
+
     /**
-     * CHỨC NĂNG: Khởi tạo dịch vụ tìm kiếm chất liệu thành phần đa kênh.
-     * INPUT : VisualStyleEmbeddingService $embeddingService, VisualBriefSignalParser $parser, VisualIngredientScorer $scorer, VisualColorRoleResolver $colors.
+     * CHỨC NĂNG: Khởi tạo dịch vụ tìm kiếm chất liệu và quy tắc dùng chung bộ so màu.
+     * INPUT : Dịch vụ embedding, phân tích brief, chấm điểm và đọc màu.
      * OUTPUT: void. SIDE EFFECT: không.
      */
     public function __construct(
@@ -53,7 +56,9 @@ class VisualIngredientMatcherService
         private readonly VisualBriefSignalParser $parser,
         private readonly VisualIngredientScorer $scorer,
         private readonly VisualColorRoleResolver $colors,
-    ) {}
+    ) {
+        $this->avoidRule = new VisualPaletteAvoidRule($colors);
+    }
 
     /**
      * CHỨC NĂNG: Tìm kiếm và xếp hạng nhiều ứng viên chất liệu cho đủ 5 nhóm DNA.
@@ -97,7 +102,8 @@ class VisualIngredientMatcherService
             return $sections;
         }
 
-        [$refsByCategory, $analysesByRefId] = $this->loadCandidatePool($vectorScoresByCategory, $paletteTokens !== []);
+        $avoid = $effectiveBrief['color_intent']['avoid'] ?? [];
+        [$refsByCategory, $analysesByRefId] = $this->loadCandidatePool($vectorScoresByCategory, $paletteTokens !== [], $avoid !== []);
         if ($refsByCategory === [] || $analysesByRefId === []) {
             return $sections;
         }
@@ -106,38 +112,73 @@ class VisualIngredientMatcherService
 
         foreach (self::CATEGORY_TO_DNA_SECTION as $category => $dnaSection) {
             $categoryRefs = $refsByCategory[$category] ?? [];
-            // Lọc trước khi lấy hai hạng đầu để bảng bị cấm không chiếm chỗ bảng hợp lệ.
-            if ($dnaSection === 'color_mood') {
-                $avoid = $effectiveBrief['color_intent']['avoid'] ?? [];
-                foreach ($categoryRefs as $id => $ref) {
-                    $analysis = $analysesByRefId[$id] ?? null;
-                    $color = (array) ($analysis?->raw_dna_json['color_mood'] ?? []);
-                    if (($analysis?->ingredient_category ?: $category) !== $category
-                        || ! $this->colors->hexes($color) || $this->colors->containsAvoided($color, $avoid)) {
-                        unset($categoryRefs[$id]);
-                    }
-                }
-            }
             if ($categoryRefs === []) {
                 continue;
             }
 
-            $sections[$dnaSection] = $this->scorer->rankSectionCandidates(
+            // Chấm riêng từng nhóm để điểm cao không đẩy bảng sạch xuống sau bảng trùng một phần.
+            $rank = fn (array $refs, int $limit) => $this->scorer->rankSectionCandidates(
                 category: $category,
                 dnaSection: $dnaSection,
-                references: $categoryRefs,
+                references: $refs,
                 analysesByRefId: $analysesByRefId,
                 vectorScores: $vectorScoresByCategory[$category] ?? [],
                 queryTokens: $dnaSection === 'color_mood' ? $paletteTokens : $queryTokens,
                 targetPaletteLab: $targetPaletteLab,
                 vectorActive: $vectorActive,
                 tasteBoostByRefId: $tasteBoostByRefId,
-                limit: $perCategoryLimit,
+                limit: $limit,
                 accentedQuery: preg_match('/[^\x00-\x7F]/', $cleanQuery) === 1,
             );
+            if ($dnaSection !== 'color_mood') {
+                $sections[$dnaSection] = $rank($categoryRefs, $perCategoryLimit);
+                continue;
+            }
+
+            [$clean, $partial] = $this->paletteGroups($categoryRefs, $analysesByRefId, $avoid);
+            $selected = $clean ? $rank($clean, $perCategoryLimit) : [];
+            $remaining = $perCategoryLimit - count($selected);
+            if ($remaining > 0 && $partial) {
+                // Bộ chấm chỉ khử trùng trong một lượt. Bỏ họ đã chọn trước khi cắt hạng lượt sau.
+                $families = [];
+                foreach ($selected as $item) {
+                    $family = trim((string) $clean[$item['reference_id']]->duplicate_family_key);
+                    if ($family !== '') {
+                        $families[$family] = true;
+                    }
+                }
+                $partial = array_filter($partial, static fn ($ref) => ! isset($families[trim((string) $ref->duplicate_family_key)]));
+                $selected = array_merge($selected, $rank($partial, $remaining));
+            }
+            $sections[$dnaSection] = $selected;
         }
 
         return $sections;
+    }
+
+    /**
+     * CHỨC NĂNG: Bỏ nguồn sai ngăn, thiếu màu hoặc không thể dùng sau khi tránh màu.
+     * INPUT : Bảng màu, phân tích theo mã chất liệu và danh sách màu tránh.
+     * OUTPUT: Hai nhóm sạch và trùng một phần, cùng giữ khóa mã chất liệu.
+     */
+    private function paletteGroups(array $refs, array $analysesByRefId, array $avoid): array
+    {
+        $clean = $partial = [];
+        foreach ($refs as $id => $ref) {
+            $analysis = $analysesByRefId[$id] ?? null;
+            if (! $analysis || ($analysis->ingredient_category ?: $ref->ingredient_category) !== $ref->ingredient_category
+                || ! $this->colors->hexes((array) ($analysis->raw_dna_json['color_mood'] ?? []))) {
+                continue;
+            }
+            $level = $this->avoidRule->evaluate($analysis, $avoid);
+            if ($level === VisualPaletteAvoidRule::CLEAN) {
+                $clean[$id] = $ref;
+            } elseif ($level === VisualPaletteAvoidRule::PARTIAL) {
+                $partial[$id] = $ref;
+            }
+        }
+
+        return [$clean, $partial];
     }
 
     /**
@@ -236,11 +277,12 @@ class VisualIngredientMatcherService
 
     /**
      * CHỨC NĂNG: Nạp hợp ứng viên của vector và quét từ khóa từng ngăn, chỉ chọn cột cần dùng (không N+1).
+     * INPUT: Điểm vector, cờ quét từ khóa và cờ cần xét màu tránh. OUTPUT: Ứng viên và phân tích theo mã.
      *
      * @param  array<string, array<int, float>>  $vectorScoresByCategory
      * @return array{0: array<string, array<int, VisualReference>>, 1: array<int, VisualReferenceAnalysis>}
      */
-    private function loadCandidatePool(array $vectorScoresByCategory, bool $runKeywordScan): array
+    private function loadCandidatePool(array $vectorScoresByCategory, bool $runKeywordScan, bool $hasAvoid): array
     {
         $scanLimit = max(1, (int) config('visualstyle.matching.ingredients.keyword_scan_limit', 200));
         $refColumns = $this->resolveReferenceSelectColumns();
@@ -292,7 +334,9 @@ class VisualIngredientMatcherService
             return [[], []];
         }
 
-        return [$refsByCategory, $this->loadLatestAnalysesByRefIds(array_values($allRefIds))];
+        $needPaletteDetails = $hasAvoid && isset($refsByCategory[VisualIngredientCategory::ColorPalette->value]);
+
+        return [$refsByCategory, $this->loadLatestAnalysesByRefIds(array_values($allRefIds), $needPaletteDetails)];
     }
 
     /**
@@ -318,14 +362,16 @@ class VisualIngredientMatcherService
 
     /**
      * CHỨC NĂNG: Nạp theo lô bản phân tích mới nhất không stale cho tập `reference_id` trong 1 truy vấn.
+     * INPUT: Mã chất liệu và cờ cần nguồn, kiểu phối. OUTPUT: Phân tích theo mã chất liệu.
      *
      * @param  list<int>  $refIds
      * @return array<int, VisualReferenceAnalysis>
      */
-    private function loadLatestAnalysesByRefIds(array $refIds): array
+    private function loadLatestAnalysesByRefIds(array $refIds, bool $needPaletteDetails): array
     {
         $rows = VisualReferenceAnalysis::query()
             ->select(['id', 'visual_reference_id', 'raw_dna_json', 'content_exclusions_json', 'is_stale', 'ingredient_category'])
+            ->when($needPaletteDetails, fn ($query) => $query->addSelect(['ingredient_dna_json', 'diagnostics_json']))
             ->whereIn('visual_reference_id', $refIds)
             ->where('is_stale', false)
             ->orderByDesc('id')

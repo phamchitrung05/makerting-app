@@ -17,7 +17,7 @@ use Throwable;
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): Nhận dịch vụ Media, Python và xử lý ảnh.
  * - measure(): Đọc ảnh và đo tối đa tám màu.
- * - assignFromMetrics(): Dùng lại số đo khi nạp ảnh.
+ * - assignFromMetrics(): Lọc nhiễu trước khi dò viền và gán vai trò.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Mã ảnh và vùng cắt hoặc số đo kèm dữ liệu ảnh.
@@ -76,19 +76,33 @@ final class VisualColorPaletteMeasurer
         return ['colors' => $this->assignFromMetrics($metrics, $image), 'python_metrics' => $metrics];
     }
 
-    /** CHỨC NĂNG: Gán vai trò theo viền ảnh. INPUT: Số đo, ảnh đã cắt nếu có. OUTPUT: Các màu hoặc lỗi đo. */
+    /**
+     * CHỨC NĂNG: Bỏ màu quá nhỏ trước khi dò viền, giữ màu chưa rõ diện tích.
+     * INPUT: Số đo gốc và ảnh đã cắt nếu có.
+     * OUTPUT: Các màu có vai trò, giữ màu lớn nhất nếu tất cả đều dưới ngưỡng.
+     * EXCEPTION: RuntimeException nếu tỷ lệ sai hoặc không có màu hợp lệ.
+     */
     public function assignFromMetrics(array $metrics, ?string $binary): array
     {
-        $palette = $metrics['palette'];
-        $border = $binary === null ? null : $this->detector->dominantBorderHex($binary, array_column($palette, 'hex'));
-
-        $colors = $this->assigner->assign($palette, $border);
-        foreach ($colors as $color) {
-            if ($color['ratio'] !== null && ($color['ratio'] < 0 || $color['ratio'] > 1 || ! is_finite($color['ratio']))) {
+        $minimum = (float) config('visualstyle.palette.min_area_ratio', 0.01);
+        $palette = [];
+        $largest = null;
+        foreach ($metrics['palette'] as $color) {
+            $ratio = $color['ratio'] ?? null;
+            if ($ratio !== null && (! is_numeric($ratio) || ! is_finite((float) $ratio) || $ratio < 0 || $ratio > 1)) {
                 throw new RuntimeException(self::ERROR);
             }
+            if ($ratio === null || $ratio >= $minimum) {
+                $palette[] = $color;
+            } elseif ($largest === null || $ratio > $largest['ratio']) {
+                $largest = $color;
+            }
         }
+        if (! $palette && $largest !== null) {
+            $palette[] = $largest;
+        }
+        $border = $binary === null ? null : $this->detector->dominantBorderHex($binary, array_column($palette, 'hex'));
 
-        return $colors ?: throw new RuntimeException(self::ERROR);
+        return $this->assigner->assign($palette, $border) ?: throw new RuntimeException(self::ERROR);
     }
 }

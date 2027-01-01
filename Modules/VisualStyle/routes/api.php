@@ -21,6 +21,7 @@ use Modules\VisualStyle\Http\Controllers\VisualStyleV2Controller;
  * CHỨC NĂNG FILE: Route API module VisualStyle — prefix /api/v1/admin/visual-style
  * =====================================================================
  * - POST   /ingredients/palettes/preview  : xem trước bảng màu
+ * - POST   /ingredients/palettes/harmonies : gợi ý chín kiểu phối
  * - POST   /ingredients/palettes          : lưu bảng màu
  * - PUT    /ingredients/{reference}/palette : sửa bảng màu
  * - POST   /styles/color-intent/read      : đọc màu từ câu của khách
@@ -224,6 +225,9 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin/visual-style')->name('visu
     Route::post('ingredients/palettes/preview', [VisualColorPaletteController::class, 'preview'])
         ->middleware('permission:visual.style.create')
         ->name('ingredients.palettes.preview');
+    Route::post('ingredients/palettes/harmonies', [VisualColorPaletteController::class, 'harmonies'])
+        ->middleware(['permission:visual.style.create', 'throttle:60,1'])
+        ->name('ingredients.palettes.harmonies');
     Route::post('ingredients/palettes', [VisualColorPaletteController::class, 'store'])
         ->middleware('permission:visual.style.create')
         ->name('ingredients.palettes.store');

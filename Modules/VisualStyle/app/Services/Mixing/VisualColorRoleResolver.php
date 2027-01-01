@@ -17,7 +17,8 @@ use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
  * - replaceRole(): giữ tỷ lệ khi thay mã.
  * - roles() / synchronize(): suy vai trò và đồng bộ lại mã màu.
  * - backgroundHex(): lấy màu nền mà chất liệu đóng góp.
- * - containsAvoided() / avoided(): so tên và khoảng cách Lab theo phạm vi cấm.
+ * - avoidedRows() / avoided(): tìm hàng bị tránh theo vai trò, tên màu và khoảng cách Lab.
+ * - limitPaletteAccents(): giữ mỗi vai trò một lần, chọn nhấn đầu tiên khách không tránh.
  * - hexes() / refresh(): nhận diện thay đổi và cập nhật đặc tính màu.
  * - limitInks() / limitToSingleInk(): áp dụng giới hạn màu mực.
  * - roleHex() / sameHex(): đọc và so sánh mã màu.
@@ -164,18 +165,10 @@ class VisualColorRoleResolver
             ?? $this->metrics->normalizeHex(((array) ($color['palette_hex'] ?? []))[0] ?? null);
     }
 
-    /** INPUT: Nhóm màu và danh sách cấm. OUTPUT: Có màu trùng theo vai trò, tên hoặc khoảng cách Lab. */
-    public function containsAvoided(array $color, array $avoid): bool
+    /** INPUT: Các hàng đã chuẩn hóa bằng roles() và danh sách tránh. OUTPUT: Các hàng bị tránh, giữ nguyên tỷ lệ. */
+    public function avoidedRows(array $roles, array $avoid): array
     {
-        if ($avoid) {
-            foreach ($this->roles($color) as $row) {
-                if ($this->avoided($row, $avoid)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return array_values(array_filter($roles, fn (array $row) => $this->avoided($row, $avoid)));
     }
 
     /** CHỨC NĂNG: Lọc màu cùng tên hoặc ΔE ≤ 25. INPUT: Vai trò kế thừa, danh sách tránh. OUTPUT: Có loại hay không. */
@@ -196,6 +189,32 @@ class VisualColorRoleResolver
         }
 
         return false;
+    }
+
+    /**
+     * CHỨC NĂNG: Duyệt theo thứ tự lưu, bỏ nhấn bị tránh trước khi chọn. Các vai trò khác
+     * được xét tránh ở lớp khách để vẫn cảnh báo khi mất nền hoặc chữ.
+     * INPUT : Bảng màu có hoặc chưa có vai trò và danh sách tránh đã chuẩn hóa.
+     * OUTPUT: Bảng dùng khi phối, đồng bộ mã và số đo khi thay đổi tập màu.
+     */
+    public function limitPaletteAccents(array $color, array $avoid): array
+    {
+        $kept = [];
+        foreach ($this->roles($color) as $row) {
+            $role = $row['role'];
+            if (isset($kept[$role]) || ($role === 'accent' && $this->avoided($row, $avoid))) {
+                continue;
+            }
+            $kept[$role] = $row;
+        }
+
+        // Bảng ngắn có thể lưu palette_hex theo thứ tự khác với color_roles.
+        if (array_values($kept) === ($color['color_roles'] ?? [])
+            && $this->hexes(['palette_hex' => $color['palette_hex'] ?? []]) === $this->hexes(['color_roles' => $kept])) {
+            return $color;
+        }
+
+        return $this->synchronize($color, $kept);
     }
 
     /** CHỨC NĂNG: Đồng bộ bảng và nền. INPUT: Nhóm gốc, hàng cuối, có yêu cầu nền. OUTPUT: Nhóm màu. */

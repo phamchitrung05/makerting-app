@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Validator;
 use Modules\Identity\Models\User;
+use Modules\VisualStyle\DTOs\VisualExplorationPackRequestDto;
 use Modules\VisualStyle\DTOs\VisualStyleMixRequestDto;
 use Modules\VisualStyle\DTOs\VisualStyleMixResultDto;
 use Modules\VisualStyle\Enums\VisualReferenceUsageScope;
@@ -19,7 +20,9 @@ use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleMix;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationPackService;
 use Modules\VisualStyle\Services\Exploration\VisualExplorationPromptCompiler;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationSelectionService;
 use Modules\VisualStyle\Services\Mixing\VisualColorRoleResolver;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 use Spatie\Permission\Models\Permission;
@@ -32,6 +35,8 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - style() / source() / mix() / compile() / login(): chuẩn bị và chạy ca giả lập.
  * - test_priority() / test_locked_palette(): kiểm tra lớp màu, khóa và thu hồi.
+ * - test_palette_accents() / test_palette_scope(): kiểm tra chọn nhấn, bảng cũ và phạm vi nguồn.
+ * - test_palette_hybrid() / test_old_locked_palette(): kiểm tra prompt và màu đã lưu.
  * - test_legacy_and_missing_roles() / test_prompt_and_metrics(): kiểm tra đồng bộ DNA.
  * - test_avoid_and_restore() / test_contrast() / test_ink_limits(): kiểm tra quy tắc in.
  * - test_minor_edits() / test_staff_api() / test_rules_outside_http() / test_invalid_api(): kiểm tra sửa và xác thực.
@@ -53,6 +58,16 @@ class VisualStyleMixColorIntentTest extends TestCase
         ['role' => 'secondary', 'hex' => '#2E7D32'],
         ['role' => 'accent', 'hex' => '#F59E0B'],
         ['role' => 'accent', 'hex' => '#78350F'],
+    ];
+    private const EIGHT = [
+        ['role' => 'accent', 'hex' => '#DA2424', 'ratio' => 0.02],
+        ['role' => 'primary', 'hex' => '#1D4ED8'],
+        ['role' => 'accent', 'hex' => '#F59E0B', 'ratio' => 0.04],
+        ['role' => 'secondary', 'hex' => '#2E7D32'],
+        ['role' => 'accent', 'hex' => '#78350F'],
+        ['role' => 'background', 'hex' => '#FFFFFF'],
+        ['role' => 'accent', 'hex' => '#7C3AED'],
+        ['role' => 'text', 'hex' => '#18181B'],
     ];
 
     /** CHỨC NĂNG: Tạo mẫu. INPUT: Nhóm màu. OUTPUT: Style. SIDE EFFECT: Ghi SQLite. */
@@ -141,13 +156,100 @@ class VisualStyleMixColorIntentTest extends TestCase
         $palette = $this->source(['color_roles' => self::ROLES]);
         $this->mix('nền be', ['styleId' => $this->style()->id, 'dnaSources' => ['color_mood' => $palette->id], 'lockByUser' => true]);
         $next = $this->mix('chữ xanh dương');
-        $this->assertSame(['#F5EBD2', '#1D4ED8', '#DC2626', '#2E7D32', '#F59E0B', '#78350F'], $next->resolvedDna['color_mood']['palette_hex']);
+        $this->assertSame(['#F5EBD2', '#1D4ED8', '#DC2626', '#2E7D32', '#F59E0B'], $next->resolvedDna['color_mood']['palette_hex']);
         $this->assertSame(0.2, $next->resolvedDna['color_mood']['color_roles'][1]['ratio']);
         $this->assertSame('#F5EBD2', $this->mix('màu tím')->resolvedDna['color_mood']['background_color']);
         $palette->update(['status' => VisualReference::STATUS_REVOKED]);
         $blocked = $this->mix('màu tím');
         $this->assertSame(['#7C3AED'], $blocked->resolvedDna['color_mood']['palette_hex']);
         $this->assertContains('reference_revoked_blocked', array_column($blocked->warnings, 'code'));
+    }
+
+    /** INPUT: Tám hàng xen kẽ và lệnh tránh theo vai trò. OUTPUT: Chỉ giữ nhấn hợp lệ đầu tiên, không rò mã thừa. */
+    public function test_palette_accents(): void
+    {
+        $palette = ['color_roles' => self::EIGHT, 'palette_hex' => array_column(self::EIGHT, 'hex')];
+        $ref = $this->source($palette);
+        $options = ['dnaSources' => ['color_mood' => $ref->id], 'persist' => false];
+        foreach ([
+            [[], [0, 1, 3, 5, 7]],
+            [[['role' => 'text', 'hex' => '#DC2626']], [0, 1, 3, 5, 7]],
+            [[['hex' => '#DC2626']], [1, 2, 3, 5, 7]],
+            [array_intersect_key(self::EIGHT, array_flip([0, 2, 4, 6])), [1, 3, 5, 7]],
+        ] as [$avoid, $indices]) {
+            $mix = $this->mix('', $options + ['overrides' => ['color_intent' => ['avoid' => array_values($avoid)]]]);
+            $expected = array_values(array_intersect_key(self::EIGHT, array_flip($indices)));
+            $this->assertSame($expected, $mix->resolvedDna['color_mood']['color_roles']);
+            $this->assertSame(array_column($expected, 'hex'), $mix->resolvedDna['color_mood']['palette_hex']);
+            $output = json_encode([$mix->resolvedDna, $mix->promptPayload, $mix->warnings, $this->compile($mix)], JSON_THROW_ON_ERROR);
+            foreach (array_diff($palette['palette_hex'], array_column($expected, 'hex')) as $hex) {
+                $this->assertStringNotContainsStringIgnoringCase($hex, $output);
+            }
+        }
+        $this->assertSame($palette, $ref->fresh()->latestAnalysis->raw_dna_json['color_mood']);
+        $changed = $this->mix('nền be', $options)->resolvedDna['color_mood'];
+        $this->assertSame('#F5EBD2', $changed['background_color']);
+        $this->assertSame(['#DA2424', '#1D4ED8', '#2E7D32', '#F5EBD2', '#18181B'], $changed['palette_hex']);
+    }
+
+    /** INPUT: Bảng ngắn, bảng cũ, ảnh, Style và ghi đè. OUTPUT: Chỉ rút gọn nguồn Bảng màu trong kho. */
+    public function test_palette_scope(): void
+    {
+        $full = ['color_roles' => self::EIGHT, 'palette_hex' => array_column(self::EIGHT, 'hex')];
+        $short = array_slice(self::ROLES, 0, 4);
+        $ref = $this->source(['color_roles' => $short, 'palette_hex' => ['#DC2626', '#2E7D32', '#FFFFFF', '#18181B']]);
+        $from = fn (VisualReference $ref) => $this->mix('', ['dnaSources' => ['color_mood' => $ref->id], 'persist' => false])->resolvedDna['color_mood'];
+        $this->assertSame($short, $from($ref)['color_roles']);
+        $this->assertSame($ref->latestAnalysis->raw_dna_json['color_mood']['palette_hex'], $from($ref)['palette_hex']);
+        $legacy = $from($this->source(['palette_hex' => $full['palette_hex']]));
+        $this->assertEqualsCanonicalizing(['primary', 'secondary', 'background', 'text', 'accent'], array_column($legacy['color_roles'], 'role'));
+        $this->assertSame(array_column($legacy['color_roles'], 'hex'), $legacy['palette_hex']);
+        $customer = $this->source($full);
+        $customer->update(['source_type' => 'customer']);
+        $this->assertSame(self::EIGHT, $from($customer)['color_roles']);
+        $this->assertSame(self::EIGHT, $from($this->source($full, 'full_design'))['color_roles']);
+        $this->assertSame(self::EIGHT, $this->mix('', ['styleId' => $this->style($full)->id])->resolvedDna['color_mood']['color_roles']);
+        $manual = $this->mix('', ['dnaSources' => ['color_mood' => $ref->id], 'overrides' => ['color_mood' => $full]]);
+        $this->assertSame(self::EIGHT, $manual->resolvedDna['color_mood']['color_roles']);
+    }
+
+    /** INPUT: Hai nguồn khác nhau. OUTPUT: Prompt sạch, chốt mượn đúng màu và nguồn A dù kho đã đổi. */
+    public function test_palette_hybrid(): void
+    {
+        Http::preventStrayRequests();
+        Queue::fake();
+        $this->mock(VisualStyleEmbeddingService::class)->shouldReceive('isEnabled')->andReturnFalse();
+        $this->style();
+        $ref = $this->source(['color_roles' => self::EIGHT, 'palette_hex' => array_column(self::EIGHT, 'hex')]);
+        $ref->update(['title' => 'Tem nhãn cà phê rang xay']);
+        $pack = app(VisualExplorationPackService::class)->planPack(new VisualExplorationPackRequestDto(
+            caseId: 'ghep-mau', briefText: 'Tem nhãn cà phê rang xay', designType: 'print_label',
+        ))->load('variants.mix');
+        $a = $pack->variants->firstWhere('slot_code', 'A');
+        $base = $pack->variants->first(fn ($variant) => ! isset($variant->dna_sources_json['color_mood']));
+        $this->assertNotNull($base);
+        $color = $a->mix->resolved_dna_json['color_mood'];
+        $this->assertSame(['#DA2424', '#1D4ED8', '#2E7D32', '#FFFFFF', '#18181B'], $color['palette_hex']);
+        $this->assertStringContainsString('#DA2424', $a->compiled_prompt_text);
+        foreach (['#F59E0B', '#78350F', '#7C3AED'] as $hex) {
+            $this->assertStringNotContainsStringIgnoringCase($hex, $a->compiled_prompt_text);
+        }
+        $ref->latestAnalysis->update(['raw_dna_json' => ['color_mood' => ['palette_hex' => ['#123456']]]]);
+        $locked = app(VisualExplorationSelectionService::class)->selectVariant($pack, $base, hybridSections: ['color_mood' => 'A'])->lockedMix;
+        $this->assertSame("ref:$ref->id", $locked->dna_sources_json['color_mood']);
+        $this->assertSame($color, $locked->resolved_dna_json['color_mood']);
+    }
+
+    /** INPUT: Bản chốt cũ có bốn màu nhấn. OUTPUT: Sửa nội dung không rút lại bảng đã lưu. */
+    public function test_old_locked_palette(): void
+    {
+        $full = ['color_roles' => self::EIGHT, 'palette_hex' => array_column(self::EIGHT, 'hex')];
+        $ref = $this->source($full);
+        $old = $this->mix('', ['dnaSources' => ['color_mood' => $ref->id], 'lockByUser' => true]);
+        $saved = VisualStyleMix::findOrFail($old->mixId);
+        $saved->update(['resolved_dna_json' => ['color_mood' => $full] + $old->resolvedDna]);
+        $this->assertSame($full, $this->mix('Thêm họa tiết lá')->resolvedDna['color_mood']);
+        $this->assertSame($full, $saved->fresh()->resolved_dna_json['color_mood']);
     }
 
     /** CHỨC NĂNG: Kiểm tra bảng cũ. INPUT: Mã không vai trò. OUTPUT: Suy hoặc thêm đúng vai trò. SIDE EFFECT: Ghi SQLite. */

@@ -50,7 +50,7 @@ class VisualStyleMixResolverService
     ) {}
 
     /**
-     * CHỨC NĂNG: Hợp nhất DNA, giữ màu vật liệu khó đổi, lọc họa tiết bị cấm rồi dựng prompt và lưu bản phối mới.
+     * CHỨC NĂNG: Ghép DNA với bảng đã chọn nhấn, giữ nền vật liệu, lọc họa tiết cấm rồi dựng prompt và lưu bản phối mới.
      * INPUT : VisualStyleMixRequestDto $request.
      * OUTPUT: VisualStyleMixResultDto.
      * SIDE EFFECT: Ghi 1 phiên bản `brief_version` mới vào `visual_style_mixes` khi `persist = true`.
@@ -121,7 +121,8 @@ class VisualStyleMixResolverService
                 : [];
 
         $overrides = $request->overrides;
-        [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy, $colorSourceRoles] = $this->merger->applySourcesWithMaterial(
+        [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy,
+            $colorSourceRoles, $parsedBrief['color_intent']] = $this->merger->applySourcesWithMaterial(
             $resolvedDna, $dnaSources, $provenance, $keptSummary, $excludedSummary, $warnings,
             colorIntent: $parsedBrief['color_intent'],
             overrides: $overrides,

@@ -3,6 +3,7 @@
 namespace Modules\VisualStyle\Tests\Feature;
 
 use InvalidArgumentException;
+use Modules\VisualStyle\Enums\VisualColorHarmony;
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Services\Dna\VisualColorPaletteDnaBuilder;
 use Modules\VisualStyle\Services\Dna\VisualIngredientDnaAnalyzerService;
@@ -18,6 +19,7 @@ use Tests\TestCase;
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
  * - test_measured_catalog(): Kiểm tra danh mục.
+ * - test_harmony_stays_in_palette(): Kiểm tra kiểu phối và mô tả tìm kiếm.
  * - test_build_bridge_and_present(): Kiểm tra toàn luồng.
  * - test_normalize_invalid_data(): Kiểm tra bộ lọc.
  *
@@ -38,6 +40,17 @@ class VisualColorPaletteDnaTest extends TestCase
         $this->assertFalse(app(VisualIngredientDnaAnalyzerService::class)->supports(VisualIngredientCategory::ColorPalette));
         $target = VisualStyleDnaV2SchemaService::fieldCatalogV2()['color_mood']['fields'];
         $fields = $schema->fields('color_palette');
+        $this->assertCount(7, $fields);
+        $this->assertSame('1.0', $schema->catalog('color_palette')['schema_version']);
+        $this->assertSame('enum', $fields['harmony']['type']);
+        $this->assertNotEmpty($fields['harmony']['label']);
+        $this->assertNotEmpty($fields['harmony']['hint']);
+        $this->assertNull($fields['harmony']['maps_to']);
+        $this->assertSame(array_column(VisualColorHarmony::cases(), 'value'), $fields['harmony']['values']);
+        foreach (VisualColorHarmony::cases() as $type) {
+            $this->assertSame($type->label(), $fields['harmony']['value_labels'][$type->value]);
+        }
+        unset($fields['harmony']);
         $this->assertCount(6, $fields);
         foreach ($fields as $key => $meta) {
             $this->assertSame("color_mood.$key", $meta['maps_to']);
@@ -51,6 +64,23 @@ class VisualColorPaletteDnaTest extends TestCase
         }
         $this->expectException(InvalidArgumentException::class);
         $schema->schema('color_palette');
+    }
+
+    /** CHỨC NĂNG: Đối chiếu hai khuôn DNA. INPUT: Bảng chỉnh tay. OUTPUT: Chỉ DNA riêng có trường kiểu phối. */
+    public function test_harmony_stays_in_palette(): void
+    {
+        $builder = app(VisualColorPaletteDnaBuilder::class);
+        $colors = [['role' => 'primary', 'hex' => '#133458'], ['role' => 'secondary', 'hex' => '#86C79A']];
+        $original = $builder->build($colors);
+        $this->assertArrayNotHasKey('harmony', $original['fields']);
+        $this->assertStringNotContainsString('phối kiểu', $original['style_summary']);
+        $bridge = app(VisualIngredientDnaBridge::class);
+        foreach (VisualColorHarmony::cases() as $type) {
+            $dna = $builder->build($colors, harmony: $type->value);
+            $this->assertSame($type->value, $dna['fields']['harmony']);
+            $this->assertStringContainsString('phối kiểu '.mb_strtolower($type->label()), $dna['style_summary']);
+            $this->assertSame($original['fields'], $bridge->toCanonical('color_palette', $dna)['color_mood']);
+        }
     }
 
     /** Kiểm tra toàn luồng. Input: Sáu vai trò màu có tỷ lệ tùy chọn. Output: DNA và mẫu màu hiển thị. */

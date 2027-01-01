@@ -13,7 +13,7 @@ use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
  * - build(): Tính DNA từ các màu hợp lệ.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Danh sách vai trò màu và mã cảm xúc tùy chọn.
+ * - INPUT : Danh sách vai trò màu, mã cảm xúc và kiểu phối tùy chọn.
  * - OUTPUT: DNA riêng đã chuẩn hóa, kèm mô tả và thẻ tìm kiếm.
  * =====================================================================
  */
@@ -25,8 +25,8 @@ final class VisualColorPaletteDnaBuilder
         private readonly VisualColorMetrics $metrics,
     ) {}
 
-    /** CHỨC NĂNG: Tính DNA từ các màu hợp lệ. INPUT: Vai trò và cảm xúc. OUTPUT: DNA bảng màu không có điểm tin cậy AI. */
-    public function build(array $colorRoles, ?string $moodGroup = null): array
+    /** CHỨC NĂNG: Dựng DNA. INPUT: Vai trò, cảm xúc và kiểu phối. OUTPUT: DNA và mô tả tìm kiếm bằng tiếng Việt. */
+    public function build(array $colorRoles, ?string $moodGroup = null, ?string $harmony = null): array
     {
         $catalog = $this->schema->fields('color_palette');
         $rows = [];
@@ -36,7 +36,7 @@ final class VisualColorPaletteDnaBuilder
             }
         }
         $fields = $this->schema->normalize('color_palette', [
-            'fields' => ['color_roles' => $rows, 'mood_group' => $moodGroup],
+            'fields' => ['color_roles' => $rows, 'mood_group' => $moodGroup, 'harmony' => $harmony],
         ])['fields'];
         $colors = $fields['color_roles'] ?? [];
         $byRole = [];
@@ -54,6 +54,9 @@ final class VisualColorPaletteDnaBuilder
             $labels[$key] = mb_strtolower($catalog[$key]['value_labels'][$fields[$key]]);
         }
         $tags = ['bảng màu', $labels['temperature']];
+        if (isset($fields['harmony'])) {
+            $labels[] = 'phối kiểu '.mb_strtolower($catalog['harmony']['value_labels'][$fields['harmony']]);
+        }
         if (isset($fields['mood_group'])) {
             $mood = mb_strtolower($catalog['mood_group']['value_labels'][$fields['mood_group']]);
             $labels[] = 'cảm xúc '.$mood;

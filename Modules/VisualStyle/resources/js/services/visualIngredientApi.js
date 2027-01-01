@@ -4,7 +4,7 @@
  * Tích hợp Pinterest API v5 OAuth2 (`visualIngredientApi`).
  * CÁC HÀM/METHOD TRONG FILE:
  * - list, storeBatch, update, ingestApprovedOrder, createDraftStyle, batchAnalyze: quản lý kho.
- * - previewPalette, createPalette, updatePalette: đọc và lưu bảng màu.
+ * - previewPalette, paletteHarmonies, createPalette, updatePalette: đọc, phối và lưu bảng màu.
  * - searchTopic, searchSimilar, importSelected: tìm và nhập chất liệu.
  * - pinterestStatus, pinterestTest, pinterestAuthorizeUrl, pinterestDisconnect: kết nối.
  * - listBoards, refreshBoards, updateBoard, listBoardPins, syncBoard: quản lý bảng Pinterest.
@@ -33,6 +33,11 @@ export const visualIngredientApi = {
   /** CHỨC NĂNG: Xem thử màu. INPUT: Một nguồn duy nhất. OUTPUT: Màu, vai trò và tên gợi ý. */
   previewPalette(payload) {
     return $api(`${ING_BASE}/palettes/preview`, { method: 'POST', body: payload })
+  },
+
+  /** CHỨC NĂNG: Xem các kiểu phối. INPUT: Màu gốc, cặp màu tùy chọn và tín hiệu hủy. OUTPUT: Gợi ý phối màu. */
+  paletteHarmonies(payload, signal) {
+    return $api(`${ING_BASE}/palettes/harmonies`, { method: 'POST', body: payload, signal })
   },
 
   /** CHỨC NĂNG: Tạo bảng màu. INPUT: Màu đã chọn và nguồn ảnh nếu có. OUTPUT: Cờ tạo mới và chất liệu. */

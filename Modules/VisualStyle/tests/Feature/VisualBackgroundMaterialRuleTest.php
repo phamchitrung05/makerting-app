@@ -20,6 +20,7 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - source(), mix(): tạo dữ liệu và phối trên SQLite.
  * - test_kraft_and_palette(): kiểm tra vai trò, thứ tự nguồn và prompt.
+ * - test_discarded_accents(): kiểm tra chọn chữ trên kraft và cảnh báo mực sau khi rút bảng.
  * - test_customer_background(), test_customer_inks_and_avoid(): kiểm tra ưu tiên khách.
  * - test_legacy_and_ineligible_sources(): loại các trường hợp không đủ điều kiện.
  * - test_single_ink(), test_preserve_background(): kiểm tra in và chọn màu chữ.
@@ -101,6 +102,25 @@ class VisualBackgroundMaterialRuleTest extends TestCase
             foreach (['#C49A6C', '#0D3B66', 'vân giấy gợn nhẹ', 'kraft', 'strong'] as $part) {
                 $this->assertStringContainsString($part, $prompt);
             }
+        }
+    }
+
+    /** INPUT: Ba nhấn thừa, trong đó có màu đen dễ đọc nhất. OUTPUT: Không dùng lại làm chữ hay đưa vào cảnh báo mực. */
+    public function test_discarded_accents(): void
+    {
+        $palette = self::PALETTE;
+        $discarded = ['#000000', '#174B31', '#662266'];
+        foreach ($discarded as $hex) {
+            $palette['color_roles'][] = ['role' => 'accent', 'hex' => $hex];
+        }
+        $palette['palette_hex'] = array_column($palette['color_roles'], 'hex');
+        $sources = ['color_mood' => $this->source('color_palette', $palette)->id, 'environment' => $this->source()->id];
+        $mix = $this->mix($sources, profile: ['max_colors' => 2]);
+        $this->assertSame(['#C49A6C', '#0D3B66', '#478ADA'], $mix->resolvedDna['color_mood']['palette_hex']);
+        $warning = array_column($mix->warnings, 'message', 'code')['print_profile_color_limit_applied'];
+        $this->assertStringContainsString('#FCBF49', $warning);
+        foreach ($discarded as $hex) {
+            $this->assertStringNotContainsStringIgnoringCase($hex, $warning);
         }
     }
 

@@ -8,20 +8,23 @@ use InvalidArgumentException;
 use Modules\Core\Http\Responses\BaseResponse;
 use Modules\VisualStyle\Http\Requests\PreviewVisualColorPaletteRequest;
 use Modules\VisualStyle\Http\Requests\StoreVisualColorPaletteRequest;
+use Modules\VisualStyle\Http\Requests\SuggestVisualPaletteHarmoniesRequest;
 use Modules\VisualStyle\Http\Requests\UpdateVisualColorPaletteRequest;
 use Modules\VisualStyle\Http\Resources\VisualReferenceResource;
 use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Services\Harmony\VisualPaletteHarmonySuggestionService;
 use Modules\VisualStyle\Services\Ingredients\VisualColorPaletteMeasurer;
 use Modules\VisualStyle\Services\Ingredients\VisualColorPaletteService;
 use RuntimeException;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Điều phối API xem trước, tạo và sửa bảng màu.
+ * CHỨC NĂNG FILE: Điều phối API xem trước, gợi ý kiểu phối, tạo và sửa bảng màu.
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): Nhận dịch vụ bảng màu.
  * - preview(), store(), update(): Xem trước, tạo và sửa màu.
+ * - harmonies(): Trả các kiểu phối theo hai màu chính.
  * - measurementError(): Chuyển riêng lỗi đo ảnh thành 503.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -33,6 +36,16 @@ class VisualColorPaletteController extends Controller
 {
     /** CHỨC NĂNG: Nhận phụ thuộc. INPUT: Dịch vụ bảng màu. OUTPUT: Controller. */
     public function __construct(private readonly VisualColorPaletteService $palettes) {}
+
+    /** CHỨC NĂNG: Gợi ý kiểu phối. INPUT: Bảng màu và cặp màu tùy chọn. OUTPUT: Chín phương án, không ghi kho. */
+    public function harmonies(
+        SuggestVisualPaletteHarmoniesRequest $request,
+        VisualPaletteHarmonySuggestionService $suggestions,
+    ): JsonResponse {
+        $data = $request->validated();
+
+        return BaseResponse::success($suggestions->suggest($data['colors'], $data['mains'] ?? null));
+    }
 
     /** CHỨC NĂNG: Xem thử. INPUT: Một nguồn. OUTPUT: Màu có vai trò hoặc lỗi 422, 503. */
     public function preview(PreviewVisualColorPaletteRequest $request): JsonResponse

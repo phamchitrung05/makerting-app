@@ -611,6 +611,12 @@
     "watchTriggerable": true,
     "watchWithFilter": true,
     "whenever": true,
-    "writingConfidenceToPercent": true
+    "writingConfidenceToPercent": true,
+    "copyVisualPaletteColors": true,
+    "prioritizeVisualAccent": true,
+    "useVisualPaletteHarmony": true,
+    "visualHarmonyPayload": true,
+    "visualPaletteMains": true,
+    "visualPalettePayload": true
   }
 }

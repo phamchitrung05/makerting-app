@@ -95,6 +95,7 @@ declare global {
   const contentTypeLabel: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['contentTypeLabel']
   const controlledComputed: typeof import('@vueuse/core')['controlledComputed']
   const controlledRef: typeof import('@vueuse/core')['controlledRef']
+  const copyVisualPaletteColors: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['copyVisualPaletteColors']
   const countSkillFiles: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['countSkillFiles']
   const createApp: typeof import('vue')['createApp']
   const createDefaultWorkflowNode: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['createDefaultWorkflowNode']
@@ -268,6 +269,7 @@ declare global {
   const previewOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['previewOf']
   const printOrderSummary: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['printOrderSummary']
   const printStockDispatchReceipt: typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['printStockDispatchReceipt']
+  const prioritizeVisualAccent: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['prioritizeVisualAccent']
   const productHasAvailableSku: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['productHasAvailableSku']
   const profileStatusMeta: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['profileStatusMeta']
   const provide: typeof import('vue')['provide']
@@ -568,6 +570,7 @@ declare global {
   const useVisualExplorationStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualExploration.js')['useVisualExplorationStore']
   const useVisualIngredientPaste: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualIngredientPaste.js')['useVisualIngredientPaste']
   const useVisualIngredientStore: typeof import('./Modules/VisualStyle/resources/js/stores/visualIngredient.js')['useVisualIngredientStore']
+  const useVisualPaletteHarmony: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualPaletteHarmony.js')['useVisualPaletteHarmony']
   const useVisualStyleEditor: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']
   const useVisualStyleGovernance: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleGovernance.js')['useVisualStyleGovernance']
   const useVisualStyleLab: typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']
@@ -585,8 +588,11 @@ declare global {
   const useWritingProfileLab: typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']
   const useWritingStyleStore: typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']
   const usedSkuMapForProduct: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']
+  const visualHarmonyPayload: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['visualHarmonyPayload']
   const visualIngredientDnaBadge: typeof import('./Modules/VisualStyle/resources/js/utils/visualIngredientStatus.js')['visualIngredientDnaBadge']
   const visualIntentHex: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['visualIntentHex']
+  const visualPaletteMains: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['visualPaletteMains']
+  const visualPalettePayload: typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['visualPalettePayload']
   const watch: typeof import('vue')['watch']
   const watchArray: typeof import('@vueuse/core')['watchArray']
   const watchAtMost: typeof import('@vueuse/core')['watchAtMost']
@@ -706,6 +712,7 @@ declare module 'vue' {
     readonly contentTypeLabel: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['contentTypeLabel']>
     readonly controlledComputed: UnwrapRef<typeof import('@vueuse/core')['controlledComputed']>
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
+    readonly copyVisualPaletteColors: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['copyVisualPaletteColors']>
     readonly countSkillFiles: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['countSkillFiles']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
     readonly createDefaultWorkflowNode: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['createDefaultWorkflowNode']>
@@ -879,6 +886,7 @@ declare module 'vue' {
     readonly previewOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['previewOf']>
     readonly printOrderSummary: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['printOrderSummary']>
     readonly printStockDispatchReceipt: UnwrapRef<typeof import('./Modules/CustomerStock/resources/js/utils/customerStockDispatchHelpers.js')['printStockDispatchReceipt']>
+    readonly prioritizeVisualAccent: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['prioritizeVisualAccent']>
     readonly productHasAvailableSku: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['productHasAvailableSku']>
     readonly profileStatusMeta: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['profileStatusMeta']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
@@ -1179,6 +1187,7 @@ declare module 'vue' {
     readonly useVisualExplorationStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualExploration.js')['useVisualExplorationStore']>
     readonly useVisualIngredientPaste: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualIngredientPaste.js')['useVisualIngredientPaste']>
     readonly useVisualIngredientStore: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/stores/visualIngredient.js')['useVisualIngredientStore']>
+    readonly useVisualPaletteHarmony: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualPaletteHarmony.js')['useVisualPaletteHarmony']>
     readonly useVisualStyleEditor: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleEditor.js')['useVisualStyleEditor']>
     readonly useVisualStyleGovernance: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleGovernance.js')['useVisualStyleGovernance']>
     readonly useVisualStyleLab: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/composables/useVisualStyleLab.js')['useVisualStyleLab']>
@@ -1196,8 +1205,11 @@ declare module 'vue' {
     readonly useWritingProfileLab: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/composables/useWritingProfileLab.js')['useWritingProfileLab']>
     readonly useWritingStyleStore: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/stores/writingStyle.js')['useWritingStyleStore']>
     readonly usedSkuMapForProduct: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['usedSkuMapForProduct']>
+    readonly visualHarmonyPayload: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['visualHarmonyPayload']>
     readonly visualIngredientDnaBadge: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualIngredientStatus.js')['visualIngredientDnaBadge']>
     readonly visualIntentHex: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorIntent.js')['visualIntentHex']>
+    readonly visualPaletteMains: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['visualPaletteMains']>
+    readonly visualPalettePayload: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualColorPalette.js')['visualPalettePayload']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>

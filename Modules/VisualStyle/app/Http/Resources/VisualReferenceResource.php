@@ -20,6 +20,10 @@ use Modules\VisualStyle\Services\Dna\VisualIngredientDnaSchemaService;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - toArray(): xuất JSON chi tiết của `VisualReference`.
+ *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Chất liệu và các quan hệ đã nạp.
+ * - OUTPUT: Dữ liệu chất liệu kèm màu gốc nếu đã chọn kiểu phối.
  * =====================================================================
  *
  * @mixin VisualReference
@@ -102,6 +106,7 @@ class VisualReferenceResource extends JsonResource
                     'schema_version'      => (string) $this->latestAnalysis->schema_version,
                     'ingredient_category' => $this->latestAnalysis->ingredient_category,
                     'ingredient_dna'      => $this->latestAnalysis->ingredient_dna_json,
+                    'palette_source_colors' => $this->latestAnalysis->diagnostics_json['palette_source_colors'] ?? null,
                     'dna_view'            => app(VisualIngredientDnaPresenter::class)->present(
                         $category->value,
                         is_array($this->latestAnalysis->raw_dna_json) ? $this->latestAnalysis->raw_dna_json : [],

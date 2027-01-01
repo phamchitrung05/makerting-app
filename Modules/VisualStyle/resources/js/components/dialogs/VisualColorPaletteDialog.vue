@@ -2,10 +2,10 @@
   =====================================================================
   CHỨC NĂNG FILE: Tạo bảng màu từ mã, ảnh hoặc chất liệu và chỉnh sửa bảng đã lưu.
   =====================================================================
-  CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
+  CÁC HÀM/METHOD TRONG FILE:
   - heading: tiêu đề theo nguồn. close(): chặn đóng khi đang gửi.
-  - useVisualColorPaletteForm(): nạp bản nháp, đo màu, thử lại và lưu.
-  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - useVisualColorPaletteForm(): nạp bản nháp, đo màu, phối màu, thử lại và lưu.
+  INPUT/OUTPUT CỦA CLASS (tổng thể):
   - INPUT: modelValue, ingredient. OUTPUT: update:modelValue và saved kèm kết quả API.
   =====================================================================
 -->
@@ -13,6 +13,7 @@
 import { computed, useId, useTemplateRef } from 'vue'
 import { useVisualColorPaletteForm } from '../../composables/useVisualColorPaletteForm'
 import { VISUAL_PALETTE_MOODS } from '../../utils/visualColorPalette'
+import VisualPaletteHarmonySelect from '../ingredients/VisualPaletteHarmonySelect.vue'
 import VisualPaletteRoleEditor from '../ingredients/VisualPaletteRoleEditor.vue'
 
 const props = defineProps({
@@ -30,7 +31,7 @@ const modes = [
 ]
 
 const {
-  draft, editing, busy, saving, measuring, file, error, changeSource, selectImage, preview, save,
+  draft, harmony, editing, busy, saving, measuring, file, error, changeSource, selectImage, preview, save,
 } = useVisualColorPaletteForm(props, emit)
 
 const heading = computed(() => editing.value ? 'Sửa bảng màu' : props.ingredient ? 'Lấy bảng màu' : 'Tạo bảng màu')
@@ -45,7 +46,7 @@ function close() {
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="760"
+    :max-width="draft.colors.length ? 1040 : 760"
     scrollable
     :persistent="busy"
     @update:model-value="!$event && close()"
@@ -143,10 +144,33 @@ function close() {
           </div>
 
           <template v-if="draft.colors.length">
-            <VisualPaletteRoleEditor
-              v-model="draft.colors"
-              :disabled="busy"
-            />
+            <VRow>
+              <VCol
+                cols="12"
+                md="7"
+              >
+                <VisualPaletteHarmonySelect
+                  :harmony="harmony.state"
+                  :has-image="Boolean(file || ingredient?.media_asset_id || ingredient?.media?.id)"
+                  :disabled="busy"
+                  @select="harmony.select"
+                  @change-main="harmony.changeMain"
+                  @retry="harmony.retry"
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="5"
+              >
+                <VisualPaletteRoleEditor
+                  :model-value="draft.colors"
+                  :lock-mains="Boolean(harmony.state.key)"
+                  :disabled="busy || harmony.state.changing"
+                  @update:model-value="harmony.edit"
+                />
+              </VCol>
+            </VRow>
+            <VDivider />
             <VRow>
               <VCol
                 cols="12"
@@ -222,7 +246,7 @@ function close() {
             :form="formId"
             variant="flat"
             :loading="saving"
-            :disabled="busy || !draft.colors.length"
+            :disabled="busy || harmony.state.changing || !draft.colors.length"
           >
             Lưu bảng màu
           </VBtn>

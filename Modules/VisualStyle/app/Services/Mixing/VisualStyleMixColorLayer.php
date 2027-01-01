@@ -3,6 +3,10 @@
 namespace Modules\VisualStyle\Services\Mixing;
 
 use Modules\VisualStyle\DTOs\VisualColorIntentDto;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
+use Modules\VisualStyle\Enums\VisualReferenceSource;
+use Modules\VisualStyle\Models\VisualReference;
+use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 
 /**
@@ -11,6 +15,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nhận bộ quyết định màu cuối.
+ * - prepareSource(): chọn một nhấn hợp lệ từ ngăn Bảng màu trước khi ghép nền.
  * - applySources(): ghép chất liệu trước bảng màu chỉ định.
  * - applyCustomer(): điều phối ý màu và ghi đè tường minh.
  * - updateForbidden() / ban(): cập nhật câu cấm theo vai trò.
@@ -29,6 +34,33 @@ final class VisualStyleMixColorLayer
 
     /** CHỨC NĂNG: Nhận bộ ghép. INPUT: Bộ xử lý vai trò. OUTPUT: Dịch vụ điều phối. */
     public function __construct(private readonly VisualColorRoleResolver $resolver) {}
+
+    /**
+     * CHỨC NĂNG: Chỉ rút bảng màu trong kho để vật liệu không chọn mã đã bỏ làm màu chữ.
+     * INPUT : Ảnh đã kiểm quyền, nhóm màu gốc và ý màu đã chuẩn hóa của khách.
+     * OUTPUT: Bản sao dùng cho lần phối, giữ nguyên ảnh khách và các ngăn khác.
+     * SIDE EFFECT: Bổ sung tên cho lệnh tránh để câu cấm không đưa mã đã bỏ trở lại prompt.
+     */
+    public function prepareSource(VisualReference $ref, array $color, array &$intent): array
+    {
+        if ($ref->ingredient_category !== VisualIngredientCategory::ColorPalette->value
+            || $ref->source_type === VisualReferenceSource::Customer->value) {
+            return $color;
+        }
+
+        $palette = $this->resolver->limitPaletteAccents($color, $intent['avoid'] ?? []);
+        if (empty($intent['avoid'])) {
+            return $palette;
+        }
+        $removed = array_diff($this->resolver->hexes($color), $this->resolver->hexes($palette));
+        foreach ($intent['avoid'] as $index => $entry) {
+            if (in_array($entry['hex'], $removed, true) && $this->label($entry) === $entry['hex']) {
+                $intent['avoid'][$index]['name'] = (new VisualColorMetrics())->colorName($entry['hex']);
+            }
+        }
+
+        return $palette;
+    }
 
     /**
      * CHỨC NĂNG: Ghép theo ưu tiên cố định, không phụ thuộc thứ tự khóa dna_sources.

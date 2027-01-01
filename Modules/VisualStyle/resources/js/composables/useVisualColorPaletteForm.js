@@ -3,7 +3,7 @@
  * CHỨC NĂNG FILE: Quản lý bản nháp, nguồn xem trước và lưu bảng màu trong một lần mở dialog.
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
- * - useVisualColorPaletteForm(): theo dõi dialog và chất liệu, bỏ qua phản hồi cũ.
+ * - useVisualColorPaletteForm(): theo dõi dialog, chất liệu và kiểu phối, bỏ qua phản hồi cũ.
  * - changeSource(), selectImage(), preview(): chuyển nguồn, tải một ảnh và đọc màu.
  * - save(): gửi màu đã chọn qua store và báo kết quả cho workspace.
  * INPUT/OUTPUT CỦA CLASS (tổng thể): props và emit → trạng thái biểu mẫu cùng các thao tác.
@@ -15,7 +15,8 @@ import { mediaApi } from '@modules/Media/resources/js/services/mediaApi'
 import { firstErrorMessage } from '@/utils/api'
 import { visualIngredientApi } from '../services/visualIngredientApi'
 import { useVisualIngredientStore } from '../stores/visualIngredient'
-import { ingredientPaletteColors } from '../utils/visualColorPalette'
+import { ingredientPaletteColors, visualPalettePayload } from '../utils/visualColorPalette'
+import { useVisualPaletteHarmony } from './useVisualPaletteHarmony'
 
 /**
  * CHỨC NĂNG: Khởi tạo biểu mẫu theo nguồn và vòng đời dialog.
@@ -26,6 +27,7 @@ export function useVisualColorPaletteForm(props, emit) {
   const store = useVisualIngredientStore()
   const editing = computed(() => props.ingredient?.ingredient_category === 'color_palette')
   const draft = reactive({ colors: [], title: '', mood: null, text: '', mode: 'text' })
+  const harmony = useVisualPaletteHarmony(draft, visualIngredientApi.paletteHarmonies)
   const error = shallowRef('')
   const measuring = shallowRef(false)
   const saving = shallowRef(false)
@@ -40,7 +42,7 @@ export function useVisualColorPaletteForm(props, emit) {
       return
 
     draft.mode = mode
-    draft.colors = []
+    harmony.reset()
     file.value = null
     assetId = null
     error.value = ''
@@ -96,7 +98,7 @@ export function useVisualColorPaletteForm(props, emit) {
       if (current !== session)
         return
 
-      draft.colors = result.colors
+      harmony.reset(result.colors)
       if (!editing.value && result.suggested_title)
         draft.title = result.suggested_title
     }
@@ -111,7 +113,10 @@ export function useVisualColorPaletteForm(props, emit) {
   }
 
   watch([() => props.modelValue, () => props.ingredient], ([open, item], _, onCleanup) => {
-    onCleanup(() => { session++ })
+    onCleanup(() => {
+      session++
+      harmony.cancel()
+    })
     if (!open)
       return
 
@@ -124,21 +129,21 @@ export function useVisualColorPaletteForm(props, emit) {
     if (!item)
       return
 
-    // Sau khi cắt, số đo Python còn thuộc vùng cũ cho đến lần đo kế tiếp.
+    // Sau khi cắt, màu đã lưu và kiểu phối còn thuộc vùng cũ nên phải đo lại từ đầu.
     if (editing.value && !(item.needs_reanalysis && item.media_asset_id))
-      draft.colors = ingredientPaletteColors(item)
+      harmony.reset(ingredientPaletteColors(item), item.latest_analysis)
 
     if (!draft.colors.length)
       preview()
   }, { immediate: true })
 
   /**
-   * CHỨC NĂNG: Lưu bản nháp, loại khóa nội bộ và chỉ đính kèm nguồn ảnh khi tạo.
+   * CHỨC NĂNG: Lưu màu hiện tại và kiểu phối kèm bảng gốc, chỉ đính kèm nguồn ảnh khi tạo.
    * INPUT: Tên, cảm xúc và màu đã chỉnh. OUTPUT: Phát saved và đóng khi thành công.
    * SIDE EFFECT: Store lưu và tải lại kho. EXCEPTION: Hiện lỗi, giữ nguyên bản nháp.
    */
   async function save() {
-    if (!props.modelValue || busy.value || !draft.colors.length)
+    if (!props.modelValue || busy.value || harmony.state.changing || !draft.colors.length)
       return
 
     const current = session
@@ -146,7 +151,7 @@ export function useVisualColorPaletteForm(props, emit) {
 
     const payload = {
       title: draft.title?.trim() || null,
-      colors: draft.colors.map(({ role, hex, ratio }) => ({ role, hex, ratio })),
+      ...visualPalettePayload(draft.colors, harmony.state.key, harmony.state.source),
     }
 
     // Nếu thiếu DNA sau khi cắt, bỏ khóa để backend giữ cảm xúc của lần trước.
@@ -180,5 +185,5 @@ export function useVisualColorPaletteForm(props, emit) {
     }
   }
 
-  return { draft, editing, busy, saving, measuring, file, error, changeSource, selectImage, preview, save }
+  return { draft, harmony, editing, busy, saving, measuring, file, error, changeSource, selectImage, preview, save }
 }

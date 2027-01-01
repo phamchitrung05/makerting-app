@@ -19,8 +19,10 @@ use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
 use Modules\VisualStyle\Services\Exploration\CustomerVisualTasteService;
 use Modules\VisualStyle\Services\Exploration\VisualExplorationMatrixBuilder;
 use Modules\VisualStyle\Services\Exploration\VisualExplorationPackService;
+use Modules\VisualStyle\Services\Exploration\VisualExplorationPaletteService;
 use Modules\VisualStyle\Services\Exploration\VisualExplorationSelectionService;
 use Modules\VisualStyle\Services\Matching\VisualIngredientMatcherService;
+use Modules\VisualStyle\Services\Matching\VisualPaletteAvoidRule;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
@@ -29,7 +31,9 @@ use Tests\TestCase;
  * CHỨC NĂNG FILE: Kiểm tra vòng đời bảng màu từ tìm chất liệu tới chốt và nhớ gu.
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
- * - setUp(), source(), plan(): cô lập mạng, tạo mẫu thử và lập phương án.
+ * - setUp(), source(), withRed(), plan(): cô lập mạng, tạo mẫu thử và lập phương án.
+ * - test_partial_palette(), test_palette_groups(): kiểm tra hạng, họ màu, lịch sử và màu cuối.
+ * - test_avoid_rule(): kiểm tra vai trò, diện tích, nguồn và kiểu phối.
  * - test_matrix(), test_keywords(): so thứ tự, hạng, nhãn và ngăn nguồn.
  * - test_automatic_and_history(), test_manual(), test_invalid(): kiểm tra luật chọn bảng.
  * - test_hybrid(), test_hybrid_material(), test_legacy(): kiểm tra chốt, giữ nền vật liệu, hồ sơ gu và nguồn cũ.
@@ -43,6 +47,7 @@ class VisualExplorationPaletteTest extends TestCase
     use RefreshDatabase;
 
     private const API = '/api/v1/admin/visual-style/explorations';
+    private const AVOID_RED = [['hex' => '#DC2626']];
     private const INPUT = ['case_id' => 'mau', 'brief_text' => 'Tem nhãn cà phê rang xay', 'design_type' => 'print_label'];
 
     /** INPUT: Không. OUTPUT: Phiên kiểm thử có quyền và hai Style. SIDE EFFECT: Ghi SQLite. */
@@ -87,6 +92,30 @@ class VisualExplorationPaletteTest extends TestCase
                     'color_roles' => [['role' => 'primary', 'hex' => $hex], ['role' => 'text', 'hex' => '#FFFFFF']],
                 ],
             ],
+        ]);
+
+        return $ref;
+    }
+
+    /** INPUT: Vai trò đỏ, diện tích, nguồn và kiểu phối. OUTPUT: Bảng thử có DNA chung và thông tin nguồn tương ứng. */
+    private function withRed(string $role, ?float $ratio, ?string $source = 'image', ?string $harmony = null): VisualReference
+    {
+        $ref = $this->source('#1D4ED8');
+        $hexes = ['primary' => '#1D4ED8', 'background' => '#FFFFFF', 'text' => '#18181B'];
+        $hexes[$role] = '#DA2424';
+        $rows = [];
+        foreach ($hexes as $key => $hex) {
+            $row = ['role' => $key, 'hex' => $hex];
+            if ($ratio !== null) {
+                $row['ratio'] = $role === $key ? $ratio : (1 - $ratio) / (count($hexes) - 1);
+            }
+            $rows[] = $row;
+        }
+        $color = ['color_roles' => $rows, 'palette_hex' => array_values($hexes)];
+        $ref->latestAnalysis->update([
+            'raw_dna_json' => ['color_mood' => $color],
+            'diagnostics_json' => $source ? ['palette_source' => $source] : null,
+            'ingredient_dna_json' => $source ? ['fields' => $color + ['harmony' => $harmony]] : null,
         ]);
 
         return $ref;
@@ -193,6 +222,77 @@ class VisualExplorationPaletteTest extends TestCase
             $this->assertSame("ref:$green->id", $variant->dna_sources_json['color_mood']);
             $this->assertNotSame(VisualExplorationAngle::AltColorPalette, $variant->angle_key);
         }
+    }
+
+    /** INPUT: Nhấn đỏ 3% hoặc 15%, nền đỏ và bảng sạch điểm thấp. OUTPUT: Ưu tiên bảng sạch, giữ nguồn phù hợp và bỏ đỏ khi phối. */
+    public function test_partial_palette(): void
+    {
+        $clean = $this->source('#138B45');
+        $partial = $this->withRed('accent', 0.03);
+        $partial->update(['python_metrics_json' => ['palette' => ['#1D4ED8']]]);
+        $large = $this->withRed('accent', 0.15);
+        $this->withRed('background', 0.03);
+        $intent = ['avoid' => self::AVOID_RED];
+        $brief = ['color_intent' => $intent, 'target_colors_hex' => ['#1D4ED8']];
+        $matcher = app(VisualIngredientMatcherService::class);
+        $items = $matcher->matchCandidatesBySection('Cà phê rang xay', $brief, 5)['color_mood'];
+        $this->assertSame([$clean->id, $partial->id], array_column($items, 'reference_id'));
+        $this->assertGreaterThan($items[0]['score'], $items[1]['score']);
+        $this->assertSame([$clean->id], array_column(
+            $matcher->matchCandidatesBySection('Cà phê rang xay', $brief, 1)['color_mood'], 'reference_id',
+        ));
+
+        $service = app(VisualExplorationPaletteService::class);
+        $dto = VisualExplorationPackRequestDto::fromArray(self::INPUT);
+        foreach ([$partial, $large] as $ref) {
+            $history = ['dna_sources' => ['color_mood' => "ref:$ref->id", 'typography' => 'ref:10']];
+            [, $resolved] = $service->resolve(null, $dto, $intent, [], $history);
+            $this->assertSame($ref === $partial ? $history['dna_sources'] : ['typography' => 'ref:10'], $resolved['dna_sources']);
+        }
+        $pack = $this->plan(['overrides' => ['color_intent' => $intent]]);
+        $variant = $pack->variants->firstWhere('dna_sources_json.color_mood', "ref:$partial->id");
+        $this->assertNotNull($variant);
+        $color = $variant->mix->resolved_dna_json['color_mood'];
+        $this->assertEqualsCanonicalizing(['#1D4ED8', '#FFFFFF', '#18181B'], $color['palette_hex']);
+        $this->assertNotContains('#DA2424', array_column($color['color_roles'], 'hex'));
+    }
+
+    /** INPUT: Họ màu trùng giữa hai nhóm, bảng nhập tay và bảng phối. OUTPUT: Đủ số họ hợp lệ, không lọc ngăn khác. */
+    public function test_palette_groups(): void
+    {
+        $clean = $this->source('#138B45');
+        $clean->update(['duplicate_family_key' => 'palette:shared']);
+        $manual = $this->withRed('secondary', 0.25, 'manual');
+        $harmony = $this->withRed('accent', 0.30, 'image', 'complementary');
+        $this->withRed('secondary', 0.03, 'manual', 'complementary');
+        $this->withRed('accent', 0.03)->update(['duplicate_family_key' => 'palette:shared']);
+        $texture = $this->source('#DA2424', 'background_texture');
+        $brief = ['color_intent' => ['avoid' => self::AVOID_RED]];
+        $sections = app(VisualIngredientMatcherService::class)->matchCandidatesBySection('Cà phê rang xay', $brief, 3);
+        $this->assertSame([$clean->id, $harmony->id, $manual->id], array_column($sections['color_mood'], 'reference_id'));
+        $this->assertSame([$texture->id], array_column($sections['environment'], 'reference_id'));
+    }
+
+    /** INPUT: Tránh đỏ theo vai trò hoặc toàn bảng. OUTPUT: Phân biệt diện tích thật, dữ liệu cũ và ưu tiên kiểu phối. */
+    public function test_avoid_rule(): void
+    {
+        $rule = app(VisualPaletteAvoidRule::class);
+        $text = $this->withRed('text', 0.03)->latestAnalysis;
+        $this->assertSame(VisualPaletteAvoidRule::CLEAN, $rule->evaluate($text, [['role' => 'background'] + self::AVOID_RED[0]]));
+        $this->assertSame(VisualPaletteAvoidRule::REJECT, $rule->evaluate($text, self::AVOID_RED));
+        $boundary = $this->withRed('secondary', 0.10, 'reference')->latestAnalysis;
+        $this->assertSame(VisualPaletteAvoidRule::REJECT, $rule->evaluate($boundary, self::AVOID_RED));
+        config(['visualstyle.palette.avoid_area_ratio' => 0.11]);
+        $this->assertSame(VisualPaletteAvoidRule::PARTIAL, $rule->evaluate($boundary, self::AVOID_RED));
+        $legacy = $this->withRed('secondary', null, null)->latestAnalysis;
+        $this->assertSame(VisualPaletteAvoidRule::PARTIAL, $rule->evaluate($legacy, self::AVOID_RED));
+        foreach (['background', 'text', 'accent', 'primary', 'secondary'] as $role) {
+            $analysis = $this->withRed($role, 0.30, 'image', 'complementary')->latestAnalysis;
+            $expected = in_array($role, ['primary', 'secondary'], true) ? VisualPaletteAvoidRule::REJECT : VisualPaletteAvoidRule::PARTIAL;
+            $this->assertSame($expected, $rule->evaluate($analysis, self::AVOID_RED), $role);
+        }
+        $legacy->raw_dna_json = ['color_mood' => ['color_roles' => [['role' => 'accent', 'hex' => '#DA2424']]]];
+        $this->assertSame(VisualPaletteAvoidRule::REJECT, $rule->evaluate($legacy, self::AVOID_RED));
     }
 
     /** INPUT: Bảng không khớp từ khóa và yêu cầu màu chữ. OUTPUT: Mọi mẫu giữ chủ đạo, đổi chữ và hiển thị đúng. */

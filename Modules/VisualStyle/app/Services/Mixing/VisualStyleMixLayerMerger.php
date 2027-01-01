@@ -120,12 +120,13 @@ class VisualStyleMixLayerMerger
         array $resolvedDna, array $dnaSources, array $provenance,
         array $keptSummary, array $excludedSummary, array $warnings,
     ): array {
-        return $this->applySourcesWithMaterial($resolvedDna, $dnaSources, $provenance, $keptSummary, $excludedSummary, $warnings);
+        return array_slice($this->applySourcesWithMaterial($resolvedDna, $dnaSources, $provenance, $keptSummary, $excludedSummary, $warnings), 0, 8);
     }
 
     /**
-     * CHỨC NĂNG: Ghép nguồn, xét màu khách yêu cầu trước khi chọn chữ trên chất liệu nền.
-     * INPUT : Dữ liệu lớp 3, ý màu và ghi đè. OUTPUT: Kết quả lớp 3, bổ sung nền vào ghi đè thiếu nền.
+     * CHỨC NĂNG: Ghép nguồn, chọn nhấn và xét màu khách yêu cầu trước khi chọn chữ trên chất liệu nền.
+     * INPUT : Dữ liệu lớp 3, ý màu và ghi đè. OUTPUT: Kết quả lớp 3 và ý màu có tên thay mã nhấn đã bỏ.
+     * SIDE EFFECT: Bổ sung nền vào ghi đè thiếu nền.
      */
     public function applySourcesWithMaterial(
         array $resolvedDna, array $dnaSources, array $provenance, array $keptSummary,
@@ -170,7 +171,7 @@ class VisualStyleMixLayerMerger
             $companions = $this->bridge->companionFields($ref->ingredient_category, $section);
             if ($section === 'color_mood' || ($section === 'environment' && $ref->ingredient_category === VisualIngredientCategory::BackgroundTexture->value)) {
                 if (is_array($rawRefDna['color_mood'] ?? null) && $rawRefDna['color_mood'] !== []) {
-                    $colorSources[$section] = [$ref->id, $rawRefDna['color_mood']];
+                    $colorSources[$section] = [$ref->id, $this->colors->prepareSource($ref, $rawRefDna['color_mood'], $colorIntent)];
                 }
                 if ($section === 'color_mood') {
                     continue;
@@ -209,7 +210,7 @@ class VisualStyleMixLayerMerger
             $resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings,
             array_values(array_unique($allowedImgRefs)),
             array_values(array_unique($doNotCopy)),
-            $sourceRoles,
+            $sourceRoles, $colorIntent,
         ];
     }
 

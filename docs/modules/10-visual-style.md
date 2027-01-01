@@ -111,9 +111,10 @@ Nếu thiếu quy tắc, `applyTraits()` ghép trực tiếp. Không dùng hàm 
 1. `POST /styles/analyze` xếp `AnalyzeVisualStyleJob`. Job dùng V2 khi phiên bản là `2.0` hoặc có loại thiết kế. Nhánh V1 vẫn còn.
 2. Giải mã ảnh tham chiếu dùng `AnalyzeVisualReferenceJob`. `VisualStyleAnalyzerService` tách Bảng màu sang `VisualColorPaletteService::remeasure()` trước khi gọi Vision.
 3. Với ảnh thường, `VisualStyleV2AnalyzerService` đo ảnh bằng Python và chuẩn bị vùng cắt. Agent `visual_style.dna_analyzer` đọc ảnh tổng thể. Agent `visual_style.ingredient_analyzer` đọc riêng chữ, khung, nền hoặc họa tiết qua `VisualDnaVisionRunner`.
-4. Bảng màu từ ảnh hoặc chất liệu dùng `VisualColorPaletteMeasurer` và Python. Mã màu và liên kết Color Hunt được phân tích tại chỗ. Bước đo màu không gọi AI.
-5. Nếu `revision` đổi trong lúc giải mã, hệ thống đánh dấu kết quả `is_stale`. Ảnh cũ còn hiệu lực vẫn dùng được qua DNA chung. Giải mã lại bằng Vision có phí.
-6. `VisualStyleAggregationService` tổng hợp ảnh đã duyệt theo quyền học và khóa trường vào `draft_dna_json`. `VisualStyleVersionService` phát hành hoặc khôi phục phiên bản và cập nhật `visual_styles.dna_json`.
+4. Bảng màu từ ảnh hoặc chất liệu dùng `VisualColorPaletteMeasurer` và Python. Mã màu và liên kết Color Hunt được phân tích tại chỗ. Bước đo màu không gọi AI. Màu chiếm dưới 1% diện tích ảnh bị bỏ (`visualstyle.palette.min_area_ratio`).
+5. `Services/Harmony/` tính 9 kiểu phối (`VisualColorHarmony`) theo OKLCH từ hai màu chính, bằng PHP. Kiểu đã chọn lưu ở `ingredient_dna_json.fields.harmony`, màu gốc ở `diagnostics_json.palette_source_colors`. Đo lại màu đưa bảng về màu gốc.
+6. Nếu `revision` đổi trong lúc giải mã, hệ thống đánh dấu kết quả `is_stale`. Ảnh cũ còn hiệu lực vẫn dùng được qua DNA chung. Giải mã lại bằng Vision có phí.
+7. `VisualStyleAggregationService` tổng hợp ảnh đã duyệt theo quyền học và khóa trường vào `draft_dna_json`. `VisualStyleVersionService` phát hành hoặc khôi phục phiên bản và cập nhật `visual_styles.dna_json`.
 
 ## Phối một mẫu
 
@@ -135,7 +136,7 @@ Nếu thiếu quy tắc, `applyTraits()` ghép trực tiếp. Không dùng hàm 
 ## Phối nhiều mẫu, chốt và nhớ gu
 
 1. `VisualExplorationPackService` tìm tối đa ba Style và hai ứng viên mỗi ngăn. Nếu yêu cầu mâu thuẫn, phải làm rõ trước khi lập bộ.
-2. `color_palette_reference_id` cố định bảng màu cho cả bộ. Bảng phải dùng chung, chưa thu hồi và có phân tích màu còn hiệu lực. Nếu không chọn bảng và khách đã nêu màu cần dùng, `VisualExplorationPaletteService` bỏ bảng tự chọn và bảng trong gu cũ. Nếu khách chỉ nêu màu cần tránh, bộ tìm loại bảng vi phạm.
+2. `color_palette_reference_id` cố định bảng màu cho cả bộ. Bảng phải dùng chung, chưa thu hồi và có phân tích màu còn hiệu lực. Nếu không chọn bảng và khách đã nêu màu cần dùng, `VisualExplorationPaletteService` bỏ bảng tự chọn và bảng trong gu cũ. Nếu khách chỉ nêu màu cần tránh, `VisualPaletteAvoidRule` loại bảng trùng nền, chủ đạo, chữ hoặc mảng màu từ 10% trở lên; trùng màu nhỏ thì bỏ riêng màu đó và xếp bảng sau bảng sạch. Bảng đã chọn kiểu phối chỉ bị loại khi trùng một trong hai màu chính. Khi phối, bảng trong kho chỉ góp hai màu chính, nền, chữ và màu nhấn đầu tiên khách không tránh.
 3. `VisualExplorationRanks` xếp hướng phối. Khi đủ nguồn, bộ bốn ưu tiên “Đổi bảng màu” trước “Đổi họa tiết nhấn”. Có thể so bảng thứ hai với bảng đầu, hoặc so một bảng với màu Style.
 4. `VisualExplorationMatrixBuilder` bỏ công thức trùng theo Style và nguồn. Từ năm phương án trở lên, bộ ghép có thể thêm công thức cũ. Mỗi phương án có `branch_case_id` riêng. Lập công thức chưa tạo ảnh.
 5. Khi yêu cầu tạo ảnh, `GenerateVisualExplorationVariantJob` chạy một lần cho mỗi phương án được chọn. `VisualExplorationGenerationService` gọi `CoreAiGatewayContract`.
@@ -190,6 +191,7 @@ Quyền viết tắt `view`, `create`, `manage` có tiền tố `visual.style.`.
 | POST | `/ingredients/discover/search`, `/ingredients/discover/similar` | view | Tìm theo chủ đề hoặc tìm ảnh tương tự |
 | POST | `/ingredients/discover/import` | create | Nhập ảnh đã chọn |
 | POST | `/ingredients/palettes/preview` | create | Xem trước màu từ mã, liên kết, ảnh hoặc chất liệu |
+| POST | `/ingredients/palettes/harmonies` | create | Gợi ý 9 kiểu phối từ hai màu chính, không ghi dữ liệu |
 | POST | `/ingredients/palettes` | create | Lưu bảng màu |
 | PUT | `/ingredients/{reference}/palette` | create | Sửa bảng màu |
 | PATCH | `/ingredients/{reference}` | create | Sửa thông tin chất liệu |

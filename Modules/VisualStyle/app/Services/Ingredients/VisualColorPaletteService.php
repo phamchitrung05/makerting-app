@@ -28,7 +28,7 @@ use Throwable;
  * - analyzeFromMetrics(): Dùng số đo có sẵn khi nạp ảnh.
  * - sourceReference(), lockPalette(): Kiểm tra nguồn và khóa bảng cần ghi.
  * - familyKey(), duplicate(): Nhận diện bảng trùng trong cùng phạm vi.
- * - writeAnalysis(): Lưu phiên bản DNA, dải màu, mô tả và yêu cầu lập chỉ mục.
+ * - writeAnalysis(): Lưu phiên bản DNA, kiểu phối, màu gốc và yêu cầu lập chỉ mục.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Nguồn màu, vai trò đã chọn hoặc chất liệu cần đo lại.
@@ -78,7 +78,7 @@ final class VisualColorPaletteService
     /**
      * =====================================================================
      * CHỨC NĂNG: Lưu màu người dùng chốt, kế thừa quyền của chất liệu nguồn.
-     * INPUT : Màu, tên, cảm xúc, nguồn ảnh tùy chọn và mã người tạo.
+     * INPUT : Màu, kiểu phối kèm bảng gốc, tên, cảm xúc, nguồn ảnh tùy chọn và mã người tạo.
      * OUTPUT: Chất liệu và cờ phân biệt bản mới với bản trùng.
      * SIDE EFFECT: Đo ảnh tải lên, ghi chất liệu cùng phân tích và xếp hàng vector.
      * EXCEPTION/TRANSACTION: Khóa nguồn và kiểm tra trùng trong giao dịch, đo ảnh bên ngoài.
@@ -128,7 +128,7 @@ final class VisualColorPaletteService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Thay màu đã chốt, giữ cảm xúc khi không gửi trường này.
+     * CHỨC NĂNG: Thay màu đã chốt, giữ cảm xúc và kiểu phối nếu bỏ qua các trường đó.
      * INPUT : Chất liệu và dữ liệu sửa đã kiểm tra.
      * OUTPUT: Bảng màu mới nhất.
      * SIDE EFFECT: Tăng phiên bản để kết quả đo đang chạy không ghi đè màu sửa tay.
@@ -154,10 +154,10 @@ final class VisualColorPaletteService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đo lại đúng vùng cắt hoặc dùng lại phân tích của bảng nhập tay.
+     * CHỨC NĂNG: Đo lại vùng cắt hoặc khôi phục màu gốc của bảng nhập tay đã phối.
      * INPUT : Chất liệu ở thời điểm bắt đầu đo.
      * OUTPUT: Phân tích hiện có hoặc kết quả đo kèm cờ hết hiệu lực.
-     * SIDE EFFECT: Cập nhật trạng thái và ghi phân tích nếu có ảnh.
+     * SIDE EFFECT: Ghi phân tích không có kiểu phối, dùng lại bản cũ nếu bảng nhập tay đã ở màu gốc.
      * EXCEPTION/TRANSACTION: Đo trước khi khóa, báo lỗi nếu bảng nhập tay thiếu phân tích.
      * =====================================================================
      */
@@ -172,18 +172,29 @@ final class VisualColorPaletteService
             $locked = $this->lockPalette($reference);
             if ($result === null) {
                 $analysis = $locked->latestAnalysis ?? throw new InvalidArgumentException('Bảng màu nhập tay chưa có bản phân tích.');
+                if ($revision !== $locked->revision) {
+                    return $analysis;
+                }
+                $original = $analysis->diagnostics_json['palette_source_colors'] ?? null;
+                if ($original) {
+                    return $this->writeAnalysis(
+                        $locked, ['colors' => $original, 'harmony' => null], $locked->python_metrics_json ?? [],
+                    );
+                }
                 $locked->update(['status' => VisualReference::STATUS_READY, 'allow_image_gen_ref' => false]);
 
                 return $analysis;
             }
 
-            return $this->writeAnalysis($locked, $result, $result['python_metrics'], expectedRevision: $revision);
+            return $this->writeAnalysis(
+                $locked, ['colors' => $result['colors'], 'harmony' => null], $result['python_metrics'], expectedRevision: $revision,
+            );
         });
     }
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Tạo DNA từ lần đo khi nạp lô hoặc lưu ảnh web.
+     * CHỨC NĂNG: Tạo DNA màu gốc từ lần đo khi nạp lô hoặc lưu ảnh web, bỏ kiểu phối cũ.
      * INPUT : Chất liệu vừa nạp, số đo Python và dữ liệu ảnh nếu có.
      * OUTPUT: Không trả về, cập nhật đối tượng đầu vào khi thành công.
      * SIDE EFFECT: Ghi phân tích hoặc cảnh báo, giữ ảnh chờ đo nếu có lỗi.
@@ -199,7 +210,9 @@ final class VisualColorPaletteService
             $colors = $this->measurer->assignFromMetrics($pythonMetrics, $binary);
             DB::transaction(function () use ($reference, $colors, $pythonMetrics): void {
                 $locked = $this->lockPalette($reference);
-                $this->writeAnalysis($locked, ['colors' => $colors], $pythonMetrics, expectedRevision: $reference->revision);
+                $this->writeAnalysis(
+                    $locked, ['colors' => $colors, 'harmony' => null], $pythonMetrics, expectedRevision: $reference->revision,
+                );
             });
             $reference->refresh()->load('latestAnalysis');
         } catch (Throwable $e) {
@@ -257,7 +270,7 @@ final class VisualColorPaletteService
     /**
      * =====================================================================
      * CHỨC NĂNG: Đồng bộ DNA, dải màu hiển thị và màu Lab từ cùng dữ liệu cuối.
-     * INPUT : Bảng đã khóa, màu, số đo, mã nguồn và phiên bản trước khi đo.
+     * INPUT : Bảng đã khóa, màu và kiểu phối, số đo, mã nguồn và phiên bản trước khi đo.
      * OUTPUT: Bản phân tích vừa tạo.
      * SIDE EFFECT: Lưu lịch sử, điền mô tả và xếp hàng vector riêng cho kho chung.
      * EXCEPTION/TRANSACTION: Trong giao dịch của nơi gọi, kết quả đo cũ chỉ lưu lịch sử.
@@ -277,12 +290,23 @@ final class VisualColorPaletteService
             ? $data['mood_group']
             : ($previous?->ingredient_dna_json['fields']['mood_group'] ?? null);
         $colors = $data['colors'];
+        if (array_key_exists('harmony', $data)) {
+            $harmony = $data['harmony'];
+            $sourceColors = $harmony !== null ? $data['source_colors'] : null;
+        } else {
+            $harmony = $previous?->ingredient_dna_json['fields']['harmony'] ?? null;
+            $sourceColors = $previous?->diagnostics_json['palette_source_colors'] ?? null;
+            // Chỉ sau khi khóa mới biết kiểu được kế thừa từ lần sửa gần nhất.
+            if ($harmony !== null && array_diff(['primary', 'secondary'], array_column($colors, 'role'))) {
+                throw new InvalidArgumentException('Bảng phối phải có màu chủ đạo và màu phụ.');
+            }
+        }
         $missing = count(array_filter($colors, static fn ($row) => ! isset($row['ratio'])));
         $share = $missing ? max(0, 1 - array_sum(array_column($colors, 'ratio'))) / $missing : 0;
         foreach ($colors as $index => $color) {
             $colors[$index]['ratio'] ??= $share;
         }
-        $dna = $this->builder->build($colors, $mood);
+        $dna = $this->builder->build($colors, $mood, $harmony);
         $raw = $this->bridge->toCanonical(self::CATEGORY, $dna);
         $metrics['palette'] = array_map(fn ($row) => [
             'hex' => $row['hex'], 'ratio' => $row['ratio'], 'lab' => $this->signals->hexToLab($row['hex']),
@@ -311,6 +335,7 @@ final class VisualColorPaletteService
             'is_stale' => $stale,
             'diagnostics_json' => array_filter([
                 'palette_source' => $source,
+                'palette_source_colors' => $sourceColors,
                 'source_reference_id' => $sourceId,
                 'stale_reason' => $stale ? 'revision_changed_during_analysis' : null,
             ]),

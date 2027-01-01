@@ -24,6 +24,13 @@
 return [
     'name' => 'VisualStyle',
 
+    'palette' => [
+        // Bỏ màu dưới ngưỡng diện tích này trước khi dò viền và gán vai trò trên ảnh.
+        'min_area_ratio' => 0.01,
+        // Loại bảng ảnh nếu một màu phụ hoặc nhấn khách tránh đạt ngưỡng này.
+        'avoid_area_ratio' => 0.10,
+    ],
+
     /* Đọc ý màu theo yêu cầu, để trống nhà cung cấp và model để CoreAi tự chọn. */
     'color_intent' => [
         'enabled' => (bool) env('VISUAL_STYLE_COLOR_INTENT_ENABLED', true),
