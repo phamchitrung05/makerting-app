@@ -18,10 +18,16 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  * =====================================================================
  * CHỨC NĂNG FILE: Service xử lý nghiệp vụ CRUD, nhân bản, kiểm định,
  * xuất bản (`publish`) và lưu trữ (`archive`) cho `AiWorkflow`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), statusCounts(), create(), update(): nhận phụ thuộc, thống kê và lưu bản nháp.
+ * - publish(), archive(), duplicate(), delete(): quản lý vòng đời workflow.
+ * - normalizeCode(), ensureUniqueCode(): chuẩn hóa và bảo đảm mã không trùng.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): dữ liệu/model → model hoặc lỗi kiểm định; có thao tác DB.
  * =====================================================================
  */
 class AiWorkflowService
 {
+    /** INPUT: Validator, dịch vụ phiên bản và đọc lịch. OUTPUT: Dịch vụ quản lý workflow. */
     public function __construct(
         private readonly WorkflowGraphValidator $validator,
         private readonly AiWorkflowVersionService $versionService,
@@ -30,6 +36,7 @@ class AiWorkflowService
 
     /**
      * Thống kê KPI nhanh theo trạng thái quy trình & số phiên đang chờ khách.
+     * INPUT: Không có. OUTPUT: Số lượng workflow/phiên đang chờ.
      *
      * @return array{all: int, published: int, draft: int, archived: int, waiting_runs: int}
      */
@@ -60,6 +67,7 @@ class AiWorkflowService
     }
 
     /**
+     * INPUT: Dữ liệu tạo và người dùng. OUTPUT: Workflow draft; SIDE EFFECT: tạo bản ghi DB.
      * @param  array<string, mixed>  $data
      */
     public function create(array $data, ?int $userId = null): AiWorkflow
@@ -86,7 +94,8 @@ class AiWorkflowService
     }
 
     /**
-     * Cập nhật bản nháp (`draft`). Không thay đổi `published_version` đang chạy thật.
+     * Cập nhật bản nháp; bỏ qua module_scope/trigger_type null hoặc rỗng để giữ ràng buộc NOT NULL.
+     * INPUT: Workflow, dữ liệu cập nhật và người dùng. OUTPUT: Model mới; SIDE EFFECT: ghi bản nháp vào DB.
      *
      * @param  array<string, mixed>  $data
      */
@@ -96,6 +105,10 @@ class AiWorkflowService
 
         foreach (['name', 'description', 'module_scope', 'trigger_type'] as $field) {
             if (array_key_exists($field, $data)) {
+                if (in_array($field, ['module_scope', 'trigger_type'], true)
+                    && ($data[$field] === null || trim((string) $data[$field]) === '')) {
+                    continue;
+                }
                 $attributes[$field] = $data[$field] !== null ? trim((string) $data[$field]) : null;
             }
         }
@@ -116,13 +129,19 @@ class AiWorkflowService
     }
 
     /**
-     * Kiểm định chặt chẽ đồ thị và xuất bản phiên bản bất biến mới.
+     * Kiểm định một lần, gồm nguồn lịch ở cấp workflow, rồi xuất bản snapshot bất biến.
+     * INPUT: Workflow, người dùng và ghi chú. OUTPUT: Phiên bản mới; SIDE EFFECT: service phiên bản ghi DB.
      *
      * @throws ValidationException
      */
     public function publish(AiWorkflow $workflow, ?int $userId = null, ?string $changeNote = null): AiWorkflowVersion
     {
-        $errors = $this->validator->validateForPublish($workflow->graph_json);
+        $graph = $workflow->graph_json;
+        if (is_array($graph) && $graph !== []) {
+            // Chỉ thêm ngữ cảnh kiểm định vào bản sao, không đổi graph lưu trong snapshot.
+            $graph['trigger_type'] = $workflow->trigger_type;
+        }
+        $errors = $this->validator->validateForPublish($graph);
         if ($errors === []
             && $workflow->trigger_type === WorkflowDispatchInputDto::TRIGGER_SCHEDULE_CRON
             && $this->scheduleReader->configFromGraph($workflow->graph_json) === null) {
@@ -143,6 +162,7 @@ class AiWorkflowService
         return $this->versionService->publishSnapshot($workflow, $userId, $changeNote);
     }
 
+    /** INPUT: Workflow và người dùng. OUTPUT: Model mới; SIDE EFFECT: tắt và lưu trữ workflow. */
     public function archive(AiWorkflow $workflow, ?int $userId = null): AiWorkflow
     {
         $workflow->update([
@@ -154,6 +174,7 @@ class AiWorkflowService
         return $workflow->fresh();
     }
 
+    /** INPUT: Workflow gốc và người tạo. OUTPUT: Bản sao draft, tên không quá 191 ký tự; TRANSACTION: tạo bản sao. */
     public function duplicate(AiWorkflow $workflow, ?int $userId = null): AiWorkflow
     {
         return DB::transaction(function () use ($workflow, $userId): AiWorkflow {
@@ -161,7 +182,7 @@ class AiWorkflowService
 
             return AiWorkflow::query()->create([
                 'code'                  => $copyCode,
-                'name'                  => $workflow->name . ' (Bản sao)',
+                'name'                  => mb_substr($workflow->name, 0, 180) . ' (Bản sao)',
                 'description'           => $workflow->description,
                 'module_scope'          => $workflow->module_scope,
                 'trigger_type'          => $workflow->trigger_type,
@@ -180,33 +201,39 @@ class AiWorkflowService
     }
 
     /**
-     * Xóa mềm quy trình (chặn nếu là system workflow hoặc đang có phiên chạy mở).
+     * Khóa workflow rồi kiểm tra phiên chạy và xóa mềm trong cùng transaction.
+     * INPUT: Workflow. OUTPUT: void hoặc ValidationException; TRANSACTION: khóa, kiểm tra và xóa mềm.
      *
      * @throws ValidationException
      */
     public function delete(AiWorkflow $workflow): void
     {
-        if ($workflow->is_system) {
-            throw ValidationException::withMessages([
-                'workflow' => ['Không thể xóa quy trình mặc định của hệ thống.'],
-            ]);
-        }
+        DB::transaction(function () use ($workflow): void {
+            $lockedWorkflow = AiWorkflow::query()->lockForUpdate()->findOrFail($workflow->id);
+            if ($lockedWorkflow->is_system) {
+                throw ValidationException::withMessages([
+                    'workflow' => ['Không thể xóa quy trình mặc định của hệ thống.'],
+                ]);
+            }
 
-        $hasActiveRuns = AiWorkflowRun::query()
-            ->where('workflow_id', $workflow->id)
-            ->active()
-            ->where('is_sandbox', false)
-            ->exists();
+            $hasActiveRuns = AiWorkflowRun::query()
+                ->where('workflow_id', $lockedWorkflow->id)
+                ->active()
+                ->where('is_sandbox', false)
+                ->lockForUpdate()
+                ->first(['id']) !== null;
 
-        if ($hasActiveRuns) {
-            throw ValidationException::withMessages([
-                'workflow' => ['Quy trình đang có phiên chạy chưa kết thúc. Vui lòng tạm dừng/lưu trữ hoặc hủy phiên chạy trước khi xóa.'],
-            ]);
-        }
+            if ($hasActiveRuns) {
+                throw ValidationException::withMessages([
+                    'workflow' => ['Quy trình đang có phiên chạy chưa kết thúc. Vui lòng tạm dừng/lưu trữ hoặc hủy phiên chạy trước khi xóa.'],
+                ]);
+            }
 
-        $workflow->delete();
+            $lockedWorkflow->delete();
+        });
     }
 
+    /** INPUT: Mã thô và tên dự phòng. OUTPUT: Slug tối đa 72 ký tự. */
     private function normalizeCode(string $rawCode, string $fallbackName): string
     {
         $source = trim($rawCode) !== '' ? $rawCode : $fallbackName;
@@ -215,6 +242,7 @@ class AiWorkflowService
         return substr($slug !== '' ? $slug : 'workflow', 0, 72);
     }
 
+    /** INPUT: Mã cơ sở. OUTPUT: Mã không trùng kể cả bản ghi đã xóa mềm; chỉ đọc DB. */
     private function ensureUniqueCode(string $base): string
     {
         $candidate = $base;

@@ -56,6 +56,8 @@ declare global {
   const TOOL_TYPE_FILTER_OPTIONS: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_FILTER_OPTIONS']
   const TOOL_TYPE_META: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_META']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
+  const aiWorkflowFieldDefaults: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['aiWorkflowFieldDefaults']
+  const aiWorkflowFieldOptions: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['aiWorkflowFieldOptions']
   const alphaDashValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']
   const alphaValidator: typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']
   const analyzeSeoReadability: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['analyzeSeoReadability']
@@ -109,6 +111,7 @@ declare global {
   const customRef: typeof import('vue')['customRef']
   const debouncedRef: typeof import('@vueuse/core')['debouncedRef']
   const debouncedWatch: typeof import('@vueuse/core')['debouncedWatch']
+  const decorateAiWorkflowEdge: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['decorateAiWorkflowEdge']
   const defaultFieldValue: typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['defaultFieldValue']
   const defineAsyncComponent: typeof import('vue')['defineAsyncComponent']
   const defineComponent: typeof import('vue')['defineComponent']
@@ -126,6 +129,7 @@ declare global {
   const emptyDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']
   const ensureSiteDateFormat: typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']
   const evaluateAgentStepSkillReadiness: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['evaluateAgentStepSkillReadiness']
+  const evaluateAiWorkflowSkillReadiness: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSkillReadiness.js')['evaluateAiWorkflowSkillReadiness']
   const evaluateSkillReadinessClient: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['evaluateSkillReadinessClient']
   const extOf: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']
   const extendRef: typeof import('@vueuse/core')['extendRef']
@@ -137,6 +141,7 @@ declare global {
   const fmtDateTime: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDateTime']
   const fmtDuration: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDuration']
   const fmtSize: typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']
+  const formatAiWorkflowField: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['formatAiWorkflowField']
   const formatAmountNumber: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatAmountNumber']
   const formatCompactMoney: typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['formatCompactMoney']
   const formatDate: typeof import('./resources/js/@core/utils/formatters.js')['formatDate']
@@ -156,6 +161,9 @@ declare global {
   const formatTierRangeLabel: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatTierRangeLabel']
   const formatUpdatedAt: typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['formatUpdatedAt']
   const getActivePinia: typeof import('pinia')['getActivePinia']
+  const getAiWorkflowDeclaredSlots: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['getAiWorkflowDeclaredSlots']
+  const getAiWorkflowDeclaredStateKeys: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['getAiWorkflowDeclaredStateKeys']
+  const getAiWorkflowStepStatusLabel: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getAiWorkflowStepStatusLabel']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const getCustomerDetailPanels: typeof import('./Modules/Customer/resources/js/utils/customerDetailPanels.js')['getCustomerDetailPanels']
@@ -178,6 +186,8 @@ declare global {
   const h: typeof import('vue')['h']
   const hasCoreDnaValues: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
+  const highlightAiWorkflowEdges: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['highlightAiWorkflowEdges']
+  const hydrateAiWorkflowGraph: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['hydrateAiWorkflowGraph']
   const hydrateDnaFromApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
   const inject: typeof import('vue')['inject']
@@ -220,6 +230,7 @@ declare global {
   const maxStockForItem: typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']
   const nextSkillFileUid: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['nextSkillFileUid']
   const nextTick: typeof import('vue')['nextTick']
+  const normalizeAiWorkflowGroup: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['normalizeAiWorkflowGroup']
   const normalizeDependencies: typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['normalizeDependencies']
   const normalizeSchemaType: typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']
   const normalizeSlugPrefix: typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']
@@ -246,6 +257,7 @@ declare global {
   const onUpdated: typeof import('vue')['onUpdated']
   const onWatcherCleanup: typeof import('vue')['onWatcherCleanup']
   const paginationMeta: typeof import('./resources/js/utils/paginationMeta.js')['paginationMeta']
+  const parseAiWorkflowField: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['parseAiWorkflowField']
   const passwordValidator: typeof import('./resources/js/@core/utils/validators.js')['passwordValidator']
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
   const prefixWithPlus: typeof import('./resources/js/@core/utils/formatters.js')['prefixWithPlus']
@@ -290,6 +302,7 @@ declare global {
   const resolveVuetifyTheme: typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']
   const rgbaToHex: typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']
   const sanitizeImportFileName: typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['sanitizeImportFileName']
+  const serializeAiWorkflowGraph: typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['serializeAiWorkflowGraph']
   const serializeDnaForApi: typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['serializeDnaForApi']
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
@@ -335,6 +348,8 @@ declare global {
   const useAiModelsTab: typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']
   const useAiSkillsStore: typeof import('./Modules/AiAgentStudio/resources/js/stores/aiSkills.js')['useAiSkillsStore']
   const useAiWorkflowAutoLayout: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowAutoLayout.js')['useAiWorkflowAutoLayout']
+  const useAiWorkflowCanvasActions: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowCanvasActions.js')['useAiWorkflowCanvasActions']
+  const useAiWorkflowCanvasInteraction: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowCanvasInteraction.js')['useAiWorkflowCanvasInteraction']
   const useAiWorkflowCanvasStore: typeof import('./Modules/AiWorkflow/resources/js/stores/aiWorkflowCanvas.js')['useAiWorkflowCanvasStore']
   const useAiWorkflowGraphValidation: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowGraphValidation.js')['useAiWorkflowGraphValidation']
   const useAiWorkflowLiveTrace: typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowLiveTrace.js')['useAiWorkflowLiveTrace']
@@ -645,6 +660,8 @@ declare module 'vue' {
     readonly TOOL_TYPE_FILTER_OPTIONS: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_FILTER_OPTIONS']>
     readonly TOOL_TYPE_META: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiToolMeta.js')['TOOL_TYPE_META']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
+    readonly aiWorkflowFieldDefaults: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['aiWorkflowFieldDefaults']>
+    readonly aiWorkflowFieldOptions: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['aiWorkflowFieldOptions']>
     readonly alphaDashValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaDashValidator']>
     readonly alphaValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['alphaValidator']>
     readonly analyzeSeoReadability: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['analyzeSeoReadability']>
@@ -698,6 +715,7 @@ declare module 'vue' {
     readonly customRef: UnwrapRef<typeof import('vue')['customRef']>
     readonly debouncedRef: UnwrapRef<typeof import('@vueuse/core')['debouncedRef']>
     readonly debouncedWatch: UnwrapRef<typeof import('@vueuse/core')['debouncedWatch']>
+    readonly decorateAiWorkflowEdge: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['decorateAiWorkflowEdge']>
     readonly defaultFieldValue: UnwrapRef<typeof import('./Modules/WritingStyle/resources/js/utils/writingDna.js')['defaultFieldValue']>
     readonly defineAsyncComponent: UnwrapRef<typeof import('vue')['defineAsyncComponent']>
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
@@ -714,6 +732,7 @@ declare module 'vue' {
     readonly emptyDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['emptyDependencies']>
     readonly ensureSiteDateFormat: UnwrapRef<typeof import('./resources/js/composables/useSiteDateFormat.js')['ensureSiteDateFormat']>
     readonly evaluateAgentStepSkillReadiness: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['evaluateAgentStepSkillReadiness']>
+    readonly evaluateAiWorkflowSkillReadiness: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSkillReadiness.js')['evaluateAiWorkflowSkillReadiness']>
     readonly evaluateSkillReadinessClient: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['evaluateSkillReadinessClient']>
     readonly extOf: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['extOf']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
@@ -725,6 +744,7 @@ declare module 'vue' {
     readonly fmtDateTime: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDateTime']>
     readonly fmtDuration: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtDuration']>
     readonly fmtSize: UnwrapRef<typeof import('./Modules/Media/resources/js/utils/mediaFormat.js')['fmtSize']>
+    readonly formatAiWorkflowField: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['formatAiWorkflowField']>
     readonly formatAmountNumber: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatAmountNumber']>
     readonly formatCompactMoney: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderQuickViewHelpers.js')['formatCompactMoney']>
     readonly formatDate: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['formatDate']>
@@ -744,6 +764,9 @@ declare module 'vue' {
     readonly formatTierRangeLabel: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['formatTierRangeLabel']>
     readonly formatUpdatedAt: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualStyleMapper.js')['formatUpdatedAt']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
+    readonly getAiWorkflowDeclaredSlots: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['getAiWorkflowDeclaredSlots']>
+    readonly getAiWorkflowDeclaredStateKeys: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['getAiWorkflowDeclaredStateKeys']>
+    readonly getAiWorkflowStepStatusLabel: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['getAiWorkflowStepStatusLabel']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getCustomerDetailPanels: UnwrapRef<typeof import('./Modules/Customer/resources/js/utils/customerDetailPanels.js')['getCustomerDetailPanels']>
@@ -766,6 +789,8 @@ declare module 'vue' {
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hasCoreDnaValues: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hasCoreDnaValues']>
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
+    readonly highlightAiWorkflowEdges: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['highlightAiWorkflowEdges']>
+    readonly hydrateAiWorkflowGraph: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['hydrateAiWorkflowGraph']>
     readonly hydrateDnaFromApi: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['hydrateDnaFromApi']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
@@ -808,6 +833,7 @@ declare module 'vue' {
     readonly maxStockForItem: UnwrapRef<typeof import('./Modules/Order/resources/js/utils/orderItemHelpers.js')['maxStockForItem']>
     readonly nextSkillFileUid: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['nextSkillFileUid']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
+    readonly normalizeAiWorkflowGroup: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowMeta.js')['normalizeAiWorkflowGroup']>
     readonly normalizeDependencies: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/aiSkillMeta.js')['normalizeDependencies']>
     readonly normalizeSchemaType: UnwrapRef<typeof import('./Modules/Seo/resources/js/utils/seoAudit.js')['normalizeSchemaType']>
     readonly normalizeSlugPrefix: UnwrapRef<typeof import('./Modules/Core/resources/js/utils/slugHelper.js')['normalizeSlugPrefix']>
@@ -834,6 +860,7 @@ declare module 'vue' {
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly paginationMeta: UnwrapRef<typeof import('./resources/js/utils/paginationMeta.js')['paginationMeta']>
+    readonly parseAiWorkflowField: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowSchemaFields.js')['parseAiWorkflowField']>
     readonly passwordValidator: UnwrapRef<typeof import('./resources/js/@core/utils/validators.js')['passwordValidator']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly prefixWithPlus: UnwrapRef<typeof import('./resources/js/@core/utils/formatters.js')['prefixWithPlus']>
@@ -878,6 +905,7 @@ declare module 'vue' {
     readonly resolveVuetifyTheme: UnwrapRef<typeof import('./resources/js/@core/utils/vuetify.js')['resolveVuetifyTheme']>
     readonly rgbaToHex: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['rgbaToHex']>
     readonly sanitizeImportFileName: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/utils/skillFiles.js')['sanitizeImportFileName']>
+    readonly serializeAiWorkflowGraph: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/utils/aiWorkflowCanvasGraph.js')['serializeAiWorkflowGraph']>
     readonly serializeDnaForApi: UnwrapRef<typeof import('./Modules/VisualStyle/resources/js/utils/visualDna.js')['serializeDnaForApi']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
@@ -922,6 +950,8 @@ declare module 'vue' {
     readonly useAiModelsTab: UnwrapRef<typeof import('./Modules/Settings/resources/js/composables/useAiModelsTab.js')['useAiModelsTab']>
     readonly useAiSkillsStore: UnwrapRef<typeof import('./Modules/AiAgentStudio/resources/js/stores/aiSkills.js')['useAiSkillsStore']>
     readonly useAiWorkflowAutoLayout: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowAutoLayout.js')['useAiWorkflowAutoLayout']>
+    readonly useAiWorkflowCanvasActions: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowCanvasActions.js')['useAiWorkflowCanvasActions']>
+    readonly useAiWorkflowCanvasInteraction: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowCanvasInteraction.js')['useAiWorkflowCanvasInteraction']>
     readonly useAiWorkflowCanvasStore: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/stores/aiWorkflowCanvas.js')['useAiWorkflowCanvasStore']>
     readonly useAiWorkflowGraphValidation: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowGraphValidation.js')['useAiWorkflowGraphValidation']>
     readonly useAiWorkflowLiveTrace: UnwrapRef<typeof import('./Modules/AiWorkflow/resources/js/composables/useAiWorkflowLiveTrace.js')['useAiWorkflowLiveTrace']>

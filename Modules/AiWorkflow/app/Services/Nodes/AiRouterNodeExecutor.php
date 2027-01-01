@@ -4,6 +4,7 @@ namespace Modules\AiWorkflow\Services\Nodes;
 
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractAiNode;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
@@ -21,24 +22,27 @@ use Throwable;
  * 2. Gọi `CoreAiGatewayContract::executeStructured()` siêu gọn trả JSON
  *    `{ branch, confidence, reason }` và ghi nhận `ai_execution_id` (`ai_runs.id`).
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), type(), defaultData(), configSchema().
+ * - allowedSourceHandles(), validateData(), execute(), classifyMessage().
+ * - normalizeBranches(), matchUniqueKeywordBranch().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
+class AiRouterNodeExecutor extends AbstractAiNode
 {
+    /** INPUT: Các dịch vụ phụ thuộc và tùy chọn. OUTPUT: Đối tượng sẵn sàng thực thi. */
     public function __construct(
         private readonly CoreAiGatewayContract $aiGateway,
         private readonly WorkflowStateInterpolator $interpolator,
     ) {}
 
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string
     {
         return WorkflowNodeType::AiRouter->value;
     }
 
-    public function executionMode(): string
-    {
-        return 'llm';
-    }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình mặc định để tạo node mới. */
     public function defaultData(): array
     {
         return [
@@ -47,6 +51,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -56,9 +61,10 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình node. OUTPUT: Các nhánh và cổng fallback tùy chỉnh giống execute(). */
     public function allowedSourceHandles(array $data = []): array
     {
-        $handles = ['fallback'];
+        $handles = [trim((string) ($data['fallback_handle'] ?? '')) ?: 'fallback'];
         if (is_array($data['branches'] ?? null)) {
             foreach ($data['branches'] as $branch) {
                 $key = is_array($branch) ? trim((string) ($branch['key'] ?? '')) : '';
@@ -71,6 +77,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
         return array_values(array_unique($handles));
     }
 
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Danh sách lỗi cấu hình. */
     public function validateData(array $data, bool $strict): array
     {
         if (! $strict) {
@@ -93,6 +100,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
         return $errors;
     }
 
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: DTO kết quả; SIDE EFFECT: thực thi bước Workflow. */
     public function execute(
         array $node,
         array $state,
@@ -160,6 +168,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
      * @param  list<array{key: string, label: string, description: string, keywords: list<string>}>  $branches
      * @param  array<string, mixed>  $stateSummary
      * @return array{branch: string, mode: string, confidence: float, reason: string, ai_run_id: ?string}
+     * INPUT: Tin nhắn, nhánh và tùy chọn AI. OUTPUT: Nhánh và mã lượt AI; SIDE EFFECT: có thể gọi gateway.
      */
     public function classifyMessage(
         string $message,
@@ -244,7 +253,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
             operation: 'workflow.ai_router',
         ));
 
-        $aiRunId = method_exists($this->aiGateway, 'lastRun') ? $this->aiGateway->lastRun()?->id : null;
+        $aiRunId = $this->resolveGatewayLastRunId($this->aiGateway);
         $parsed = is_array($response->data) ? $response->data : (json_decode($response->text, true) ?: []);
         $rawBranch = trim((string) ($parsed['branch'] ?? ''));
         $chosen = in_array($rawBranch, $allowedKeys, true) ? $rawBranch : $defaultHandle;
@@ -260,6 +269,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
 
     /**
      * @return list<array{key: string, label: string, description: string, keywords: list<string>}>
+     * INPUT: Nhánh thô. OUTPUT: Nhánh có khóa, nhãn và từ khóa chuẩn hóa.
      */
     public function normalizeBranches(mixed $rawBranches): array
     {
@@ -301,6 +311,7 @@ class AiRouterNodeExecutor extends AbstractWorkflowNodeExecutor
      *
      * @param  list<array{key: string, label: string, description: string, keywords: list<string>}>  $branches
      * @return array{branch: string, keyword: string}|null
+     * INPUT: Tin nhắn và nhánh. OUTPUT: Nhánh khớp duy nhất hoặc null.
      */
     private function matchUniqueKeywordBranch(string $message, array $branches): ?array
     {

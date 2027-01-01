@@ -20,21 +20,27 @@ use Symfony\Component\HttpFoundation\Response;
  * CHỨC NĂNG FILE: Controller điều phối HTTP mỏng (`< 350` dòng) cho
  * Phiên chạy (`AiWorkflowRun`), Sandbox giả lập, Tua nhanh Timeout và
  * Duyệt / Hủy / Chuyển nhân viên — ủy quyền cho `AiWorkflowRunService`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), index(), show(): nhận service và đọc phiên chạy.
+ * - simulate(), simulateTimeout(), approve(), cancel(), escalate(): điều phối thao tác trên phiên.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): HTTP và model → JSON BaseResponse hoặc lỗi kiểm định.
  * =====================================================================
  */
 class AiWorkflowRunController extends Controller
 {
+    /** INPUT: Dịch vụ phiên chạy. OUTPUT: Controller điều phối HTTP. */
     public function __construct(
         private readonly AiWorkflowRunService $runService,
     ) {}
 
+    /** INPUT: Workflow và query; status chỉ nhận chuỗi. OUTPUT: JSON phân trang và tóm tắt phiên chạy. */
     public function index(Request $request, AiWorkflow $workflow): JsonResponse
     {
         $perPage = max(1, min(100, (int) $request->integer('itemsPerPage', 20)));
         $page = max(1, (int) $request->integer('page', 1));
 
         $paginator = $this->runService->paginateForWorkflow($workflow, [
-            'status'           => $request->query('status'),
+            'status'           => is_string($request->query('status')) ? $request->query('status') : null,
             'correlation_type' => $request->query('correlation_type'),
             'is_sandbox'       => $request->query('is_sandbox'),
             'is_shadow'        => $request->query('is_shadow'),
@@ -48,6 +54,7 @@ class AiWorkflowRunController extends Controller
         ], 'Lấy danh sách phiên chạy Workflow thành công');
     }
 
+    /** INPUT: Workflow và phiên chạy. OUTPUT: JSON chi tiết/bước hoặc lỗi 404 nếu sai workflow. */
     public function show(Request $request, AiWorkflow $workflow, AiWorkflowRun $run): JsonResponse
     {
         if ((int) $run->workflow_id !== (int) $workflow->id) {
@@ -62,6 +69,7 @@ class AiWorkflowRunController extends Controller
         );
     }
 
+    /** INPUT: Request mô phỏng hợp lệ và workflow. OUTPUT: JSON kết quả; SIDE EFFECT: service chạy lượt sandbox. */
     public function simulate(SimulateAiWorkflowRequest $request, AiWorkflow $workflow): JsonResponse
     {
         try {
@@ -86,6 +94,7 @@ class AiWorkflowRunController extends Controller
         ], 'Chạy thử Sandbox thành công');
     }
 
+    /** INPUT: Workflow và phiên chạy. OUTPUT: JSON kết quả; SIDE EFFECT: thực thi nhánh timeout sandbox. */
     public function simulateTimeout(Request $request, AiWorkflow $workflow, AiWorkflowRun $run): JsonResponse
     {
         if ((int) $run->workflow_id !== (int) $workflow->id) {
@@ -108,6 +117,7 @@ class AiWorkflowRunController extends Controller
         ], 'Đã tua nhanh Timeout và thực thi nhánh nhắc khách');
     }
 
+    /** INPUT: Phiên chạy và quyết định duyệt. OUTPUT: JSON kết quả; SIDE EFFECT: service tiếp tục phiên chờ duyệt. */
     public function approve(Request $request, AiWorkflow $workflow, AiWorkflowRun $run): JsonResponse
     {
         if ((int) $run->workflow_id !== (int) $workflow->id) {
@@ -134,14 +144,16 @@ class AiWorkflowRunController extends Controller
         ], $decision === 'approved' ? 'Đã duyệt bước quy trình' : 'Đã từ chối bước quy trình');
     }
 
+    /** INPUT: Phiên chạy và reason chuỗi/null tối đa 500 ký tự. OUTPUT: JSON hoặc 422; SIDE EFFECT: hủy phiên hợp lệ. */
     public function cancel(Request $request, AiWorkflow $workflow, AiWorkflowRun $run): JsonResponse
     {
         if ((int) $run->workflow_id !== (int) $workflow->id) {
             return BaseResponse::error('Phiên chạy không thuộc quy trình này.', Response::HTTP_NOT_FOUND);
         }
 
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
         try {
-            $updated = $this->runService->cancelRun($run, $request->input('reason'));
+            $updated = $this->runService->cancelRun($run, $validated['reason'] ?? null);
         } catch (InvalidArgumentException $e) {
             return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
         }
@@ -152,14 +164,16 @@ class AiWorkflowRunController extends Controller
         );
     }
 
+    /** INPUT: Phiên chạy và reason chuỗi/null tối đa 500 ký tự. OUTPUT: JSON hoặc 422; SIDE EFFECT: chuyển nhân viên. */
     public function escalate(Request $request, AiWorkflow $workflow, AiWorkflowRun $run): JsonResponse
     {
         if ((int) $run->workflow_id !== (int) $workflow->id) {
             return BaseResponse::error('Phiên chạy không thuộc quy trình này.', Response::HTTP_NOT_FOUND);
         }
 
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
         try {
-            $updated = $this->runService->escalateRun($run, $request->input('reason'));
+            $updated = $this->runService->escalateRun($run, $validated['reason'] ?? null);
         } catch (InvalidArgumentException $e) {
             return BaseResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
         }

@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
 use Modules\AiWorkflow\Services\Engine\WorkflowRunStateManager;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractFlowPauseNode;
 use Modules\AiWorkflow\Services\Nodes\Support\BriefSlotGate;
 use Modules\AiWorkflow\Services\Nodes\Support\ChannelPersonaPromptResolver;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
@@ -28,13 +29,18 @@ use Throwable;
  *   ngắn 1–2 câu rồi hỏi nốt thông số thiếu.
  * - PHP Gate kiểm tra đủ toàn bộ `required` mới cho qua cổng `complete`!
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), type(), defaultData(), configSchema().
+ * - allowedSourceHandles(), validateData(), execute(), extractAndComposeWithLlm().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
+class CollectBriefNodeExecutor extends AbstractFlowPauseNode
 {
     private readonly BriefSlotGate $slotGate;
 
     private readonly ChannelPersonaPromptResolver $personaResolver;
 
+    /** INPUT: Các dịch vụ phụ thuộc và tùy chọn. OUTPUT: Đối tượng sẵn sàng thực thi. */
     public function __construct(
         private readonly CoreAiGatewayContract $aiGateway,
         ?BriefSlotGate $slotGate = null,
@@ -44,21 +50,13 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         $this->personaResolver = $personaResolver ?? new ChannelPersonaPromptResolver();
     }
 
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string
     {
         return WorkflowNodeType::CollectBrief->value;
     }
 
-    public function executionMode(): string
-    {
-        return 'pause';
-    }
-
-    public function pausesExecution(array $data = []): bool
-    {
-        return true;
-    }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình mặc định để tạo node mới. */
     public function defaultData(): array
     {
         return [
@@ -70,6 +68,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -83,11 +82,13 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình node. OUTPUT: Các cổng nguồn được phép nối. */
     public function allowedSourceHandles(array $data = []): array
     {
         return ['complete', 'deferred', 'timeout', 'escalate'];
     }
 
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Danh sách lỗi cấu hình. */
     public function validateData(array $data, bool $strict): array
     {
         if (! $strict) {
@@ -110,6 +111,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
         return $errors;
     }
 
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: DTO kết quả; SIDE EFFECT: thực thi bước Workflow. */
     public function execute(
         array $node,
         array $state,
@@ -124,7 +126,6 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
             : [];
         $message = trim((string) ($input->messageText ?? ''));
         $isResuming = (bool) ($context['is_resuming_current_node'] ?? false);
-
         if ($slotSpecs === []) {
             return WorkflowStepResultDto::succeeded(
                 nextHandle: 'complete',
@@ -132,7 +133,6 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 output: ['completed_slots' => $currentSlots, 'skipped' => 'no_slots_configured'],
             );
         }
-
         $initialMissing = $this->slotGate->computeMissingRequiredKeys($slotSpecs, $currentSlots, $currentSlotsMeta);
         if (! $isResuming && $message === '' && $initialMissing === []) {
             return WorkflowStepResultDto::succeeded(
@@ -141,13 +141,10 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
                 output: ['completed_slots' => $currentSlots, 'fast_forwarded' => true],
             );
         }
-
         $unconfirmedInferred = $this->slotGate->computeUnconfirmedInferredKeys($slotSpecs, $currentSlots, $currentSlotsMeta);
 
         $maxQuestions = max(1, min(4, (int) ($data['max_questions_per_turn'] ?? 2)));
-        $timeoutSeconds = array_key_exists('timeout_seconds', $data)
-            ? ((int) $data['timeout_seconds'] > 0 ? (int) $data['timeout_seconds'] : null)
-            : (int) config('aiworkflow.default_timeout_seconds', 7200);
+        $timeoutSeconds = $this->resolveTimeoutSeconds($data, default: (int) config('aiworkflow.default_timeout_seconds', 7200));
 
         $inheritPersona = array_key_exists('inherit_channel_persona', $data) ? (bool) $data['inherit_channel_persona'] : true;
         $answerSideQuestions = array_key_exists('answer_side_questions', $data) ? (bool) $data['answer_side_questions'] : true;
@@ -298,6 +295,7 @@ class CollectBriefNodeExecutor extends AbstractWorkflowNodeExecutor
      * @param  list<string>  $unconfirmedInferred
      * @param  list<array{title: string, content: string}>  $knowledgeHits
      * @return array{extracted_slots: array<string, mixed>, inferred_slots: list<string>, intent: string, reply_text: string, ai_run_id: ?string}
+     * INPUT: Slot, ngữ cảnh và tùy chọn AI. OUTPUT: Thông số/câu hỏi; SIDE EFFECT: gọi gateway; EXCEPTION: lỗi AI.
      */
     private function extractAndComposeWithLlm(
         array $slotSpecs,

@@ -8,6 +8,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\DTOs\VisualStyleMatchRequestDto;
 use Modules\VisualStyle\Services\Governance\VisualStyleAutoSelectPolicyService;
@@ -33,25 +35,84 @@ use Stringable;
  * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
  * - toolType() / impactLevel(): phân loại `specific` + `read`.
  * - toSdkTool() / executeSearch(): thực thi tìm kiếm qua `VisualStyleMatchService`.
+ * - workflowExecutionKind(), workflowCategoryLabel(), workflowFieldsSchema(): loại, nhóm và schema Workflow.
+ * - Adapter SDK: __construct(), description(), handle(), schema(): nhận ngữ cảnh, gọi Tool và dựng schema.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tham số và ngữ cảnh Agent → schema hoặc kết quả nghiệp vụ JSON.
  * =====================================================================
  */
-class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContract
+class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'visual_style.search';
 
-    /** CHỨC NĂNG: Trả định danh duy nhất của tool trong Studio (`visual_style.search`). */
+    /**
+     * CHỨC NĂNG: Khai báo loại thực thi Workflow. INPUT: Không có. OUTPUT: KIND_PHP.
+     */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /**
+     * CHỨC NĂNG: Gom nhóm công cụ trên Workflow. INPUT: Không có. OUTPUT: Nhãn tiếng Việt.
+     */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Thiết kế & Visual Style';
+    }
+
+    /**
+     * CHỨC NĂNG: Dùng chung tham số cho Workflow và SDK. INPUT: Không có. OUTPUT: Danh sách trường.
+     */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            [
+                'key' => 'query_text', 'type' => 'textarea', 'label' => 'Yêu cầu / Brief thiết kế', 'placeholder' => '{{ message }}',
+                'description' => 'Yêu cầu / brief thiết kế bằng tiếng Việt hoặc tiếng Anh của khách (vd: "kiểu chữ và nét vẽ như ảnh nhãn dâu, đổi sang xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, khổ 4x7cm").',
+            ],
+            [
+                'key' => 'query_reference_id', 'type' => 'integer', 'label' => 'ID ảnh tham khảo (visual_references)',
+                'description' => 'ID ảnh tham khảo trong bảng visual_references nếu khách gửi ảnh mẫu.',
+            ],
+            [
+                'key' => 'design_type', 'type' => 'select', 'label' => 'Loại thiết kế',
+                'options' => [['value' => 'print_label', 'label' => 'Tem nhãn in'], ['value' => 'logo', 'label' => 'Logo'], ['value' => 'cup_screen_print', 'label' => 'In lụa ly'], ['value' => 'illustration', 'label' => 'Minh họa'], ['value' => 'packaging_menu', 'label' => 'Bao bì / Thực đơn'], ['value' => 'product_photo', 'label' => 'Ảnh sản phẩm']],
+                'description' => 'Loại thiết kế mục tiêu: print_label, logo, cup_screen_print, illustration, packaging_menu hoặc product_photo.',
+            ],
+            [
+                'key' => 'case_id', 'type' => 'text', 'label' => 'Mã ca thiết kế / hội thoại', 'placeholder' => 'conv_{{ state.trigger_payload.inbox_conversation_id }}',
+                'description' => 'Mã hồ sơ / mã hội thoại để lưu vết audit truy vấn vào visual_matches.',
+            ],
+            [
+                'key' => 'overrides_json', 'type' => 'json', 'label' => 'Ghi đè tường minh (JSON)',
+                'description' => 'Chuỗi JSON tùy chọn ghi đè tường minh (vd: {"background":"#F5EBD2","remove_character":true}).',
+            ],
+            [
+                'key' => 'print_profile_json', 'type' => 'json', 'label' => 'Ràng buộc kỹ thuật in (JSON)',
+                'description' => 'Chuỗi JSON ràng buộc kỹ thuật in (vd: {"width_mm":40,"height_mm":70,"max_colors":1}).',
+            ],
+            [
+                'key' => 'top_k', 'type' => 'integer', 'label' => 'Số ứng viên tối đa (1-3)', 'default' => 3,
+                'description' => 'Số lượng ứng viên tối đa trả về (1 đến 3, mặc định 3).',
+            ],
+        ];
+    }
+
+    /** CHỨC NĂNG: Trả định danh duy nhất của tool trong Studio (`visual_style.search`). INPUT: không có. OUTPUT: string. */
     public function key(): string
     {
         return self::KEY;
     }
 
-    /** CHỨC NĂNG: Trả mã module sở hữu tool (`visualstyle`). */
+    /** CHỨC NĂNG: Trả mã module sở hữu tool (`visualstyle`). INPUT: không có. OUTPUT: string. */
     public function module(): string
     {
         return 'visualstyle';
     }
 
-    /** CHỨC NĂNG: Trả nhãn tiếng Việt hiển thị trên giao diện quản trị Agent Studio. */
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt hiển thị trên giao diện quản trị Agent Studio. INPUT: không có. OUTPUT: string. */
     public function label(): string
     {
         return 'Tìm kiếm Visual Style 3 kiểu (Top 3 RRF)';
@@ -66,71 +127,58 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
         return 'Tìm kiếm và xếp hạng tối đa Top 3 Visual Style phù hợp nhất từ thư viện theo mô tả văn bản, ảnh tham khảo (query_reference_id) hoặc kết hợp cả hai. Tự động vô hiệu tiêu chí ảnh mẫu đã bị khách ghi đè, khử trùng họ ảnh và trả về quyết định an toàn (matched / no_match / needs_clarification kèm câu hỏi làm rõ). Đồng thời gợi ý ứng viên chất liệu thành phần theo từng nhóm DNA (ingredient_candidates_by_section và matched_ingredients) để phối trộn qua visual_style.resolve_mix.';
     }
 
-    /** CHỨC NĂNG: Quyền RBAC bắt buộc để Agent được phép gọi tool (`visual.style.view`). */
+    /** CHỨC NĂNG: Quyền RBAC bắt buộc để Agent được phép gọi tool (`visual.style.view`). INPUT: không có. OUTPUT: tên quyền. */
     public function requiredPermission(): ?string
     {
         return 'visual.style.view';
     }
 
-    /** CHỨC NĂNG: Phân loại tool chuyên biệt theo module (`specific`). */
+    /** CHỨC NĂNG: Phân loại tool chuyên biệt theo module (`specific`). INPUT: không có. OUTPUT: TYPE_SPECIFIC. */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
-    /** CHỨC NĂNG: Mức tác động của tool (`read` — chỉ tra cứu và ghi vết audit). */
+    /** CHỨC NĂNG: Mức tác động của tool (`read` — chỉ tra cứu và ghi vết audit). INPUT: không có. OUTPUT: mức tác động. */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_READ;
     }
 
-    /** CHỨC NĂNG: Đóng gói `StudioToolContract` sang instance `Laravel\Ai\Contracts\Tool` cho SDK. */
+    /** CHỨC NĂNG: Đóng gói `StudioToolContract` sang instance `Laravel\Ai\Contracts\Tool` cho SDK. INPUT: $context. OUTPUT: Tool. */
     public function toSdkTool(AgentExecutionContextContract $context): Tool
     {
         $owner = $this;
 
+        /** CHỨC NĂNG FILE: Adapter SDK; INPUT: owner, context. OUTPUT: mô tả, schema, kết quả handle(). */
         return new class($owner, $context) implements Tool
         {
-            /** CHỨC NĂNG: Khởi tạo đối tượng. */
+            /** CHỨC NĂNG: Khởi tạo đối tượng. INPUT: dịch vụ/ngữ cảnh. OUTPUT: đối tượng công cụ. */
             public function __construct(
                 protected SearchVisualStyleTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
-            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
+            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. INPUT: không có. OUTPUT: chuỗi mô tả. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
-            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. */
+            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. INPUT: $request. OUTPUT: JSON; gọi nghiệp vụ của Tool. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executeSearch($request->all(), $this->context);
             }
 
-            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. */
+            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. INPUT: $schema. OUTPUT: mảng thuộc tính SDK. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'query_text' => $schema->string()
-                        ->description('Yêu cầu / brief thiết kế bằng tiếng Việt hoặc tiếng Anh của khách (vd: "kiểu chữ và nét vẽ như ảnh nhãn dâu, đổi sang xoài, nền be, bỏ nhân vật, tên CHÚT lớn hơn, khổ 4x7cm").'),
-                    'query_reference_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID ảnh tham khảo trong bảng visual_references nếu khách gửi ảnh mẫu.'),
-                    'design_type' => $schema->string()
-                        ->description('Loại thiết kế mục tiêu: print_label, logo, cup_screen_print, illustration, packaging_menu hoặc product_photo.'),
-                    'case_id' => $schema->string()
-                        ->description('Mã hồ sơ / mã hội thoại để lưu vết audit truy vấn vào visual_matches.'),
-                    'overrides_json' => $schema->string()
-                        ->description('Chuỗi JSON tùy chọn ghi đè tường minh (vd: {"background":"#F5EBD2","remove_character":true}).'),
-                    'print_profile_json' => $schema->string()
-                        ->description('Chuỗi JSON ràng buộc kỹ thuật in (vd: {"width_mm":40,"height_mm":70,"max_colors":1}).'),
-                    'top_k' => $schema->integer()
-                        ->min(1)
-                        ->max(3)
-                        ->description('Số lượng ứng viên tối đa trả về (1 đến 3, mặc định 3).'),
-                ];
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['query_reference_id']->min(1);
+                $props['top_k']->min(1)->max(3);
+
+                return $props;
             }
         };
     }
@@ -140,7 +188,7 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
      *            (chỉ tính 1 lần cho cả `ingredient_candidates_by_section` và `matched_ingredients`)
      *            và trả JSON gọn cho LLM Agent.
      * INPUT : array<string, mixed> $args, AgentExecutionContextContract $context.
-     * OUTPUT: string JSON. SIDE EFFECT: Ghi audit vào `visual_matches`.
+     * OUTPUT: string JSON. SIDE EFFECT: Chỉ ghi audit vào `visual_matches` ở chế độ live.
      *
      * @param  array<string, mixed>  $args
      */
@@ -157,7 +205,7 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
             'overrides'          => $overrides,
             'print_profile'      => $printProfile,
             'top_k'              => $args['top_k'] ?? 3,
-            'persist'            => true,
+            'persist'            => $context->variable('shadow_mode') !== true && $context->variable('sandbox_mode') !== true,
         ], $context->userId());
 
         /** @var VisualStyleMatchService $matcher */

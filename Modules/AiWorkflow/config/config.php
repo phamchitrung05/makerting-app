@@ -1,7 +1,21 @@
 <?php
 
+/**
+ * =====================================================================
+ * CHỨC NĂNG FILE: Cấu hình hàng đợi, giới hạn và model đọc ý định Workflow.
+ * CÁC HÀM/METHOD TRONG FILE: Không có; trả mảng cấu hình.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): biến môi trường → cấu hình aiworkflow.
+ * =====================================================================
+ */
 return [
     'name' => 'AiWorkflow',
+
+    /* Model nhẹ/nhanh; để null sẽ dùng model structured mặc định của CoreAi. */
+    'intent_classifier' => [
+        'provider_key' => env('AI_WORKFLOW_INTENT_PROVIDER'),
+        'model_id'     => env('AI_WORKFLOW_INTENT_MODEL'),
+        'timeout'      => (int) env('AI_WORKFLOW_INTENT_TIMEOUT', 12),
+    ],
 
     /*
      | Hàng đợi chuyên biệt cho các job tiến triển đồ thị và nhắc khách timeout.

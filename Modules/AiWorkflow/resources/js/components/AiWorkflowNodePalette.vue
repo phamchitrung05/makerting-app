@@ -1,19 +1,23 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Ngăn kéo-thả 8 loại Node bên trái Bảng vẽ Canvas
+  CHỨC NĂNG FILE: Ngăn kéo-thả node theo catalog bên trái Bảng vẽ Canvas
   (`AiWorkflowNodePalette.vue`).
   =====================================================================
+  CÁC HÀM/METHOD TRONG FILE: groupsWithItems; onDragStart.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): catalogNodes → nhóm UI, addNode và MIME kéo-thả.
   Chia 4 nhóm rõ ràng: Kích hoạt, Trí tuệ AI, Công cụ & Logic PHP,
   Chờ & Chuyển giao. Hỗ trợ cả kéo-thả (`dragstart`) vào vị trí con trỏ
   lẫn click 1 chạm để thêm nhanh vào giữa màn hình.
   =====================================================================
 -->
 <script setup>
+/* eslint-disable camelcase */
 import { computed, shallowRef } from 'vue'
 import {
   AI_WORKFLOW_EXECUTION_MODE_META,
   AI_WORKFLOW_PALETTE_GROUPS,
   getWorkflowNodeMeta,
+  normalizeAiWorkflowGroup,
 } from '../utils/aiWorkflowMeta'
 
 const props = defineProps({
@@ -26,70 +30,23 @@ defineOptions({ name: 'AiWorkflowNodePalette' })
 
 const keyword = shallowRef('')
 
-const extraPluginTypes = computed(() => {
-  const builtinSet = new Set(AI_WORKFLOW_PALETTE_GROUPS.flatMap(g => g.types))
-
-  return (props.catalogNodes || [])
-    .map(item => item?.value)
-    .filter(type => type && !builtinSet.has(type))
-})
-
+// Gom toàn bộ catalog vào bốn nhóm; dữ liệu tĩnh chỉ dùng khi catalog chưa tải.
 const groupsWithItems = computed(() => {
-  const q = keyword.value.trim().toLowerCase()
+  const q = String(keyword.value || '').trim().toLowerCase()
 
-  const baseGroups = AI_WORKFLOW_PALETTE_GROUPS.map(group => ({
-    key: group.key,
-    title: group.title,
-    items: group.types.map(type => {
-      const fromCat = props.catalogNodes.find(n => n.value === type)
-      const meta = getWorkflowNodeMeta(type)
+  const source = props.catalogNodes.length ? props.catalogNodes : AI_WORKFLOW_PALETTE_GROUPS.flatMap(group =>
+    group.types.map(value => ({ value, group_key: group.key })),
+  )
 
-      return {
-        type,
-        label: fromCat?.label || meta.label,
-        shortLabel: meta.shortLabel,
-        description: fromCat?.description || meta.description,
-        icon: fromCat?.icon || meta.icon,
-        color: fromCat?.color || meta.color,
-        executionMode: fromCat?.execution_mode || meta.executionMode,
-      }
-    }),
-  }))
-
-  if (extraPluginTypes.value.length > 0) {
-    baseGroups.push({
-      key: 'plugins',
-      title: 'Node Mở rộng (Plugin)',
-      items: extraPluginTypes.value.map(type => {
-        const fromCat = props.catalogNodes.find(n => n.value === type)
-
-        return {
-          type,
-          label: fromCat?.label || type,
-          shortLabel: fromCat?.label || type,
-          description: fromCat?.description || '',
-          icon: fromCat?.icon || 'tabler-puzzle',
-          color: fromCat?.color || 'primary',
-          executionMode: fromCat?.execution_mode || 'php',
-        }
-      }),
-    })
-  }
-
-  return baseGroups
-    .map(group => ({
-      ...group,
-      items: q
-        ? group.items.filter(item =>
-          item.label.toLowerCase().includes(q)
-          || item.description.toLowerCase().includes(q)
-          || item.type.toLowerCase().includes(q),
-        )
-        : group.items,
-    }))
-    .filter(group => group.items.length > 0)
+  return AI_WORKFLOW_PALETTE_GROUPS.map(group => ({
+    ...group,
+    items: source.filter(node => normalizeAiWorkflowGroup(node.group_key) === group.key)
+      .map(node => ({ type: node.value, ...getWorkflowNodeMeta(node.value, props.catalogNodes) }))
+      .filter(item => !q || [item.label, item.description, item.type].some(text => String(text).toLowerCase().includes(q))),
+  })).filter(group => group.items.length)
 })
 
+/** INPUT: sự kiện kéo và loại node. OUTPUT: MIME kéo-thả cho Canvas. */
 function onDragStart(event, nodeType) {
   if (!event.dataTransfer)
     return

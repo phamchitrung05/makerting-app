@@ -5,6 +5,7 @@ namespace Modules\AiWorkflow\Services\Nodes;
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
 use Modules\AiWorkflow\Enums\WorkflowRunStatus;
 use Modules\AiWorkflow\Services\Engine\WorkflowStateInterpolator;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractFlowPauseNode;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 
@@ -20,28 +21,31 @@ use Modules\Core\DTOs\WorkflowStepResultDto;
  *    khi được resume với `payload['approval_decision']` (`approved` | `rejected`)
  *    sẽ mở khóa đi tiếp theo cổng tương ứng.
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), type(), executionMode(), defaultData().
+ * - configSchema(), pausesExecution(), allowedSourceHandles(), validateData(), execute().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class HandoffEscalateNodeExecutor extends AbstractWorkflowNodeExecutor
+class HandoffEscalateNodeExecutor extends AbstractFlowPauseNode
 {
+    /** INPUT: Các dịch vụ phụ thuộc và tùy chọn. OUTPUT: Đối tượng sẵn sàng thực thi. */
     public function __construct(
         private readonly WorkflowStateInterpolator $interpolator,
     ) {}
 
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string
     {
         return WorkflowNodeType::HandoffEscalate->value;
     }
 
+    /** INPUT: Không có. OUTPUT: Chế độ thực thi tương thích metadata cũ. */
     public function executionMode(): string
     {
         return 'php';
     }
 
-    public function pausesExecution(array $data = []): bool
-    {
-        return true;
-    }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình mặc định để tạo node mới. */
     public function defaultData(): array
     {
         return [
@@ -50,6 +54,7 @@ class HandoffEscalateNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -60,6 +65,29 @@ class HandoffEscalateNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình node. OUTPUT: Chỉ tạm dừng khi chế độ là approval. */
+    public function pausesExecution(array $data = []): bool
+    {
+        return strtolower(trim((string) ($data['mode'] ?? 'escalate'))) === 'approval';
+    }
+
+    /** INPUT: Cấu hình node. OUTPUT: Cổng duyệt/từ chối/timeout hoặc không có cổng khi kết thúc. */
+    public function allowedSourceHandles(array $data = []): array
+    {
+        return $this->pausesExecution($data) ? ['approved', 'rejected', 'timeout'] : [];
+    }
+
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Lỗi khi mode không phải escalate hoặc approval. */
+    public function validateData(array $data, bool $strict): array
+    {
+        $mode = array_key_exists('mode', $data) ? $data['mode'] : 'escalate';
+
+        return is_string($mode) && in_array(strtolower(trim($mode)), ['escalate', 'approval'], true)
+            ? []
+            : [['code' => 'invalid_handoff_mode', 'message' => 'Chế độ chuyển giao chỉ nhận `escalate` hoặc `approval`.']];
+    }
+
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: DTO kết quả theo mode đã chuẩn hóa khoảng trắng/chữ hoa. */
     public function execute(
         array $node,
         array $state,
@@ -67,7 +95,7 @@ class HandoffEscalateNodeExecutor extends AbstractWorkflowNodeExecutor
         array $context = [],
     ): WorkflowStepResultDto {
         $data = is_array($node['data'] ?? null) ? $node['data'] : [];
-        $mode = (string) ($data['mode'] ?? 'escalate');
+        $mode = strtolower(trim((string) ($data['mode'] ?? 'escalate')));
         $vars = $this->interpolator->buildContextVariables($state, $input->messageText, $input->payload);
         $isResumingThisNode = (bool) ($context['is_resuming_current_node'] ?? false);
 

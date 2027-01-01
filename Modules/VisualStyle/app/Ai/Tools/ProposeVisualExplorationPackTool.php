@@ -10,7 +10,10 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\CoreAi\Exceptions\AiGatewayException;
+use Modules\Media\Support\MediaMetadataHelper;
 use Modules\VisualStyle\DTOs\VisualExplorationPackRequestDto;
 use Modules\VisualStyle\Http\Requests\PlanVisualExplorationRequest;
 use Modules\VisualStyle\Models\VisualExplorationPack;
@@ -31,49 +34,122 @@ use Stringable;
  * - key() / module() / label() / description() / requiredPermission(): metadata Tool.
  * - toolType() / impactLevel(): phân loại `specific` + `write`.
  * - toSdkTool() / executePropose(): lập công thức và (tùy chọn) xếp hàng tạo ảnh.
+ * - workflowExecutionKind(), workflowCategoryLabel(), workflowFieldsSchema(): loại, nhóm và schema Workflow.
+ * - describeVariants(), json(): rút gọn phương án và mã hóa JSON.
+ * - Adapter SDK: __construct(), description(), handle(), schema(): nhận ngữ cảnh, gọi Tool và dựng schema.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tham số và ngữ cảnh Agent → schema hoặc kết quả nghiệp vụ JSON.
  * =====================================================================
  */
-class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMetadataContract
+class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'visual_style.propose_exploration_pack';
 
-    /** CHỨC NĂNG: Trả mã định danh của công cụ. */
+    /**
+     * CHỨC NĂNG: Khai báo loại thực thi Workflow. INPUT: Không có. OUTPUT: KIND_AI.
+     */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_AI;
+    }
+
+    /**
+     * CHỨC NĂNG: Gom nhóm công cụ trên Workflow. INPUT: Không có. OUTPUT: Nhãn tiếng Việt.
+     */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Thiết kế & Visual Style';
+    }
+
+    /**
+     * CHỨC NĂNG: Dùng chung tham số cho Workflow và SDK. INPUT: Không có. OUTPUT: Trường và tỷ lệ ảnh hợp lệ từ Media.
+     */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            [
+                'key' => 'case_id', 'type' => 'text', 'label' => 'Mã ca thiết kế (case_id)', 'required' => true,
+                'description' => 'Mã ca thiết kế / mã hội thoại, dùng xuyên suốt các bước sau.',
+            ],
+            [
+                'key' => 'brief_text', 'type' => 'textarea', 'label' => 'Yêu cầu thiết kế của khách', 'required' => true, 'placeholder' => '{{ message }}',
+                'description' => 'Yêu cầu thiết kế của khách bằng tiếng Việt.',
+            ],
+            [
+                'key' => 'design_type', 'type' => 'select', 'label' => 'Loại thiết kế',
+                'options' => [['value' => 'print_label', 'label' => 'Tem nhãn in'], ['value' => 'logo', 'label' => 'Logo'], ['value' => 'cup_screen_print', 'label' => 'In lụa ly'], ['value' => 'illustration', 'label' => 'Minh họa'], ['value' => 'packaging_menu', 'label' => 'Bao bì / Thực đơn'], ['value' => 'product_photo', 'label' => 'Ảnh sản phẩm']],
+                'description' => 'Loại thiết kế: print_label, logo, cup_screen_print, illustration, packaging_menu hoặc product_photo.',
+            ],
+            [
+                'key' => 'strategy', 'type' => 'select', 'label' => 'Chiến lược số phương án', 'default' => 'balanced_4',
+                'options' => [['value' => 'quick_3', 'label' => '3 mẫu nhanh (quick_3)'], ['value' => 'balanced_4', 'label' => '4 mẫu cân bằng (balanced_4)'], ['value' => 'wide_6', 'label' => '6 mẫu mở rộng (wide_6)']],
+                'description' => 'Số phương án: quick_3 (3 mẫu), balanced_4 (4 mẫu, mặc định) hoặc wide_6 (6 mẫu).',
+            ],
+            [
+                'key' => 'customer_id', 'type' => 'integer', 'label' => 'ID khách hàng CRM',
+                'description' => 'ID khách hàng trong CRM nếu đã biết chắc, để ưu tiên gu khách từng chốt. Không đoán.',
+            ],
+            [
+                'key' => 'brief_json', 'type' => 'json', 'label' => 'Nội dung chữ cần in (JSON)',
+                'description' => 'Chuỗi JSON nội dung cần in: brand_name, product_name, slogan, phone, address, website.',
+            ],
+            [
+                'key' => 'print_profile_json', 'type' => 'json', 'label' => 'Khổ in & kỹ thuật in (JSON)',
+                'description' => 'Chuỗi JSON khổ in (vd: {"width_mm":40,"height_mm":70,"max_colors":1}).',
+            ],
+            [
+                'key' => 'aspect_ratio', 'type' => 'select', 'label' => 'Tỷ lệ ảnh (vd: 1:1, 9:16)',
+                'options' => array_map(
+                    static fn (string $ratio): array => ['value' => $ratio, 'label' => $ratio],
+                    MediaMetadataHelper::aspectRatioValues(),
+                ),
+                'description' => 'Tỷ lệ ảnh (vd 1:1, 9:16). Bỏ trống để tự chọn theo khổ in.',
+            ],
+            [
+                'key' => 'generate_images', 'type' => 'boolean', 'label' => 'Tạo ảnh AI ngay cho bộ phương án (tốn phí)', 'default' => false,
+                'description' => 'true = tạo ảnh ngay cho mọi phương án (CÓ PHÍ). Mặc định false.',
+            ],
+        ];
+    }
+
+    /** CHỨC NĂNG: Trả mã định danh của công cụ. INPUT: không có. OUTPUT: string. */
     public function key(): string
     {
         return self::KEY;
     }
 
-    /** CHỨC NĂNG: Trả mã module sở hữu. */
+    /** CHỨC NĂNG: Trả mã module sở hữu. INPUT: không có. OUTPUT: string. */
     public function module(): string
     {
         return 'visualstyle';
     }
 
-    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. */
+    /** CHỨC NĂNG: Trả nhãn tiếng Việt để hiển thị. INPUT: không có. OUTPUT: string. */
     public function label(): string
     {
         return 'Phối nhiều phương án thiết kế';
     }
 
-    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
+    /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. INPUT: không có. OUTPUT: chuỗi mô tả. */
     public function description(): string
     {
         return 'Lập bộ 3, 4 hoặc 6 phương án thiết kế khác nhau (A, B, C...) cho 1 yêu cầu để khách so sánh và chọn. Mặc định chỉ lập công thức, chưa tốn phí tạo ảnh. Chỉ đặt generate_images=true khi người dùng nói rõ muốn tạo ảnh, vì mỗi phương án tốn phí 1 ảnh.';
     }
 
-    /** CHỨC NĂNG: Trả quyền người dùng cần có để gọi công cụ. */
+    /** CHỨC NĂNG: Trả quyền người dùng cần có để gọi công cụ. INPUT: không có. OUTPUT: tên quyền. */
     public function requiredPermission(): ?string
     {
         return 'visual.style.create';
     }
 
-    /** CHỨC NĂNG: Trả loại công cụ. */
+    /** CHỨC NĂNG: Trả loại công cụ. INPUT: không có. OUTPUT: TYPE_SPECIFIC. */
     public function toolType(): string
     {
         return HasToolMetadataContract::TYPE_SPECIFIC;
     }
 
-    /** CHỨC NĂNG: Trả mức độ ảnh hưởng (đọc hoặc ghi) của công cụ. */
+    /** CHỨC NĂNG: Trả mức độ ảnh hưởng (đọc hoặc ghi) của công cụ. INPUT: không có. OUTPUT: mức tác động. */
     public function impactLevel(): string
     {
         return HasToolMetadataContract::IMPACT_WRITE;
@@ -84,52 +160,34 @@ class ProposeVisualExplorationPackTool implements StudioToolContract, HasToolMet
     {
         $owner = $this;
 
+        /** CHỨC NĂNG FILE: Adapter SDK; INPUT: owner, context. OUTPUT: mô tả, schema, kết quả handle(). */
         return new class($owner, $context) implements Tool
         {
-            /** CHỨC NĂNG: Khởi tạo đối tượng. */
+            /** CHỨC NĂNG: Khởi tạo đối tượng. INPUT: dịch vụ/ngữ cảnh. OUTPUT: đối tượng công cụ. */
             public function __construct(
                 protected ProposeVisualExplorationPackTool $owner,
                 protected AgentExecutionContextContract $context,
             ) {}
 
-            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. */
+            /** CHỨC NĂNG: Trả mô tả để AI biết khi nào nên dùng. INPUT: không có. OUTPUT: chuỗi mô tả. */
             public function description(): Stringable|string
             {
                 return $this->owner->description();
             }
 
-            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. */
+            /** CHỨC NĂNG: Chạy công cụ với tham số AI gửi và trả kết quả JSON. INPUT: $request. OUTPUT: JSON; gọi nghiệp vụ của Tool. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->owner->executePropose($request->all(), $this->context);
             }
 
-            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. */
+            /** CHỨC NĂNG: Khai báo tham số công cụ nhận từ AI. INPUT: $schema. OUTPUT: mảng thuộc tính SDK. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'case_id' => $schema->string()
-                        ->required()
-                        ->description('Mã ca thiết kế / mã hội thoại, dùng xuyên suốt các bước sau.'),
-                    'brief_text' => $schema->string()
-                        ->required()
-                        ->description('Yêu cầu thiết kế của khách bằng tiếng Việt.'),
-                    'design_type' => $schema->string()
-                        ->description('Loại thiết kế: print_label, logo, cup_screen_print, illustration, packaging_menu hoặc product_photo.'),
-                    'strategy' => $schema->string()
-                        ->description('Số phương án: quick_3 (3 mẫu), balanced_4 (4 mẫu, mặc định) hoặc wide_6 (6 mẫu).'),
-                    'customer_id' => $schema->integer()
-                        ->min(1)
-                        ->description('ID khách hàng trong CRM nếu đã biết chắc, để ưu tiên gu khách từng chốt. Không đoán.'),
-                    'brief_json' => $schema->string()
-                        ->description('Chuỗi JSON nội dung cần in: brand_name, product_name, slogan, phone, address, website.'),
-                    'print_profile_json' => $schema->string()
-                        ->description('Chuỗi JSON khổ in (vd: {"width_mm":40,"height_mm":70,"max_colors":1}).'),
-                    'aspect_ratio' => $schema->string()
-                        ->description('Tỷ lệ ảnh (vd 1:1, 9:16). Bỏ trống để tự chọn theo khổ in.'),
-                    'generate_images' => $schema->boolean()
-                        ->description('true = tạo ảnh ngay cho mọi phương án (CÓ PHÍ). Mặc định false.'),
-                ];
+                $props = $this->owner->buildSdkSchemaFromWorkflowFields($schema);
+                $props['customer_id']->min(1);
+
+                return $props;
             }
         };
     }

@@ -21,10 +21,17 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  * Timeout và Duyệt / Hủy / Chuyển nhân viên cho `AiWorkflowRun`
  * (`AiWorkflowRunService` — dùng chung cho `AiWorkflowRunController` và
  * `ControlWorkflowRunTool`).
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), paginateForWorkflow(), summaryForWorkflow(): phụ thuộc và truy vấn giám sát.
+ * - simulateTurn(), simulateTimeout(), approveRun(): giả lập và tiếp tục phiên theo đúng chế độ.
+ * - cancelRun(), escalateRun(), runWithLock(): thay đổi trạng thái dưới khóa theo chế độ.
+ * - loadUpdatedRunAndSteps(): trả phiên và các bước mới.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Workflow/run và thao tác → kết quả hoặc lỗi trạng thái.
  * =====================================================================
  */
 class AiWorkflowRunService
 {
+    /** INPUT: Dispatcher, runner và registry phản hồi. OUTPUT: Service điều phối run. */
     public function __construct(
         private readonly WorkflowDispatcherService $dispatcher,
         private readonly WorkflowGraphRunner $runner,
@@ -32,6 +39,7 @@ class AiWorkflowRunService
     ) {}
 
     /**
+     * INPUT: Workflow, bộ lọc và trang. OUTPUT: Danh sách phiên phân trang.
      * @param  array<string, mixed>  $filters
      */
     public function paginateForWorkflow(AiWorkflow $workflow, array $filters, int $perPage = 20, int $page = 1): LengthAwarePaginator
@@ -69,6 +77,7 @@ class AiWorkflowRunService
     }
 
     /**
+     * INPUT: ID Workflow. OUTPUT: Số lượng phiên theo chế độ và trạng thái.
      * @return array{all: int, live: int, shadow: int, sandbox: int, waiting: int, failed: int}
      */
     public function summaryForWorkflow(int $workflowId): array
@@ -98,9 +107,11 @@ class AiWorkflowRunService
 
     /**
      * Chạy thử 1 lượt chat giả lập trên Sandbox (`is_sandbox = true`).
+     * INPUT: Workflow, dữ liệu đã kiểm định và user. OUTPUT: Phiên/bước mới hoặc run null khi Entry Guard từ chối.
+     * SIDE EFFECT: Dispatch phiên Sandbox, không tạo run nếu bị từ chối.
      *
      * @param  array<string, mixed>  $validated
-     * @return array{run: AiWorkflowRun, result: array<string, mixed>, new_steps: Collection<int, AiWorkflowRunStep>}
+     * @return array{run: ?AiWorkflowRun, result: array<string, mixed>, new_steps: Collection<int, AiWorkflowRunStep>}
      */
     public function simulateTurn(AiWorkflow $workflow, array $validated, ?int $userId = null): array
     {
@@ -169,12 +180,16 @@ class AiWorkflowRunService
         );
 
         $summary = $this->dispatcher->dispatch($input);
+        if (($summary['status'] ?? null) === 'declined_entry_guard' || empty($summary['run_id'])) {
+            return ['run' => null, 'result' => $summary, 'new_steps' => collect()];
+        }
 
         return $this->loadUpdatedRunAndSteps((int) $summary['run_id'], $summary, $lastStepNoBefore);
     }
 
     /**
      * Tua nhanh đồng hồ Timeout trên phiên Sandbox.
+     * INPUT: Phiên Sandbox và user. OUTPUT: Kết quả tiếp tục; SIDE EFFECT: ghi run/steps dưới khóa.
      *
      * @return array{run: AiWorkflowRun, result: array<string, mixed>, new_steps: Collection<int, AiWorkflowRunStep>}
      */
@@ -212,6 +227,8 @@ class AiWorkflowRunService
 
     /**
      * Mở khóa cổng `waiting_approval` với quyết định `approved` hoặc `rejected`.
+     * INPUT: Phiên, quyết định, ghi chú và user. OUTPUT: Kết quả tiếp tục giữ nguyên Shadow/Sandbox.
+     * SIDE EFFECT: Chạy graph dưới khóa, chỉ phiên live được phản hồi qua kênh.
      *
      * @return array{run: AiWorkflowRun, result: array<string, mixed>, new_steps: Collection<int, AiWorkflowRunStep>}
      */
@@ -239,6 +256,7 @@ class AiWorkflowRunService
                 'approval_note'     => $note !== null && trim($note) !== '' ? trim($note) : null,
             ],
             isSandbox: (bool) $run->is_sandbox,
+            isShadow: (bool) $run->is_shadow,
         );
 
         $summary = $this->runWithLock($run, fn (): array => $this->runner->run($run->fresh(), $input));
@@ -246,64 +264,64 @@ class AiWorkflowRunService
         return $this->loadUpdatedRunAndSteps((int) $run->id, $summary, $lastStepNoBefore);
     }
 
+    /** INPUT: Phiên và lý do. OUTPUT: Phiên đã hủy; SIDE EFFECT: kiểm lại trạng thái và cập nhật dưới khóa. */
     public function cancelRun(AiWorkflowRun $run, ?string $reason = null): AiWorkflowRun
     {
-        if (! $run->statusEnum()->isActive()) {
-            throw new InvalidArgumentException('Chỉ có thể hủy phiên chạy đang hoạt động.');
-        }
+        return $this->runWithLock($run, function () use ($run, $reason): AiWorkflowRun {
+            $fresh = $run->fresh();
+            if ($fresh === null || ! $fresh->statusEnum()->isActive()) {
+                throw new InvalidArgumentException('Chỉ có thể hủy phiên chạy đang hoạt động.');
+            }
+            $finalReason = trim((string) $reason);
+            $fresh->update([
+                'status'           => WorkflowRunStatus::Cancelled->value,
+                'timeout_at'       => null,
+                'timeout_handle'   => null,
+                'completed_at'     => now(),
+                'last_activity_at' => now(),
+                'last_error'       => $finalReason !== '' ? $finalReason : 'Đã hủy thủ công bởi quản trị viên.',
+            ]);
 
-        $finalReason = $reason !== null && trim($reason) !== ''
-            ? trim($reason)
-            : 'Đã hủy thủ công bởi quản trị viên.';
-
-        $run->update([
-            'status'           => WorkflowRunStatus::Cancelled->value,
-            'timeout_at'       => null,
-            'timeout_handle'   => null,
-            'completed_at'     => now(),
-            'last_activity_at' => now(),
-            'last_error'       => $finalReason,
-        ]);
-
-        return $run->fresh()->load('steps');
+            return $fresh->refresh()->load('steps');
+        });
     }
 
+    /** INPUT: Phiên, lý do và nguồn. OUTPUT: Phiên chuyển nhân viên; SIDE EFFECT: khóa cập nhật, chỉ live gọi responder. */
     public function escalateRun(AiWorkflowRun $run, ?string $reason = null, string $source = 'workflow_monitor'): AiWorkflowRun
     {
-        if (! $run->statusEnum()->isActive()) {
-            throw new InvalidArgumentException('Chỉ có thể chuyển nhân viên cho phiên chạy đang hoạt động.');
-        }
-
-        $finalReason = $reason !== null && trim($reason) !== ''
-            ? trim($reason)
-            : 'Chuyển nhân viên thủ công từ màn hình giám sát Workflow.';
-
-        if (! $run->is_sandbox && $run->correlation_id !== null) {
-            $this->responderRegistry->get($run->correlation_type)?->escalate((int) $run->correlation_id, $finalReason, [
-                'workflow_id' => (int) $run->workflow_id,
-                'run_id'      => (int) $run->id,
-                'node_id'     => $run->current_node_id,
-                'source'      => $source,
+        return $this->runWithLock($run, function () use ($run, $reason, $source): AiWorkflowRun {
+            $fresh = $run->fresh();
+            if ($fresh === null || ! $fresh->statusEnum()->isActive()) {
+                throw new InvalidArgumentException('Chỉ có thể chuyển nhân viên cho phiên chạy đang hoạt động.');
+            }
+            $finalReason = trim((string) $reason);
+            $finalReason = $finalReason !== '' ? $finalReason : 'Chuyển nhân viên thủ công từ màn hình giám sát Workflow.';
+            if (! $fresh->is_sandbox && ! $fresh->is_shadow && $fresh->correlation_id !== null) {
+                $this->responderRegistry->get($fresh->correlation_type)?->escalate((int) $fresh->correlation_id, $finalReason, [
+                    'workflow_id' => (int) $fresh->workflow_id,
+                    'run_id'      => (int) $fresh->id,
+                    'node_id'     => $fresh->current_node_id,
+                    'source'      => $source,
+                ]);
+            }
+            $state = is_array($fresh->state_json) ? $fresh->state_json : [];
+            $state['escalate_reason'] = $finalReason;
+            $fresh->update([
+                'status'             => WorkflowRunStatus::Escalated->value,
+                'state_json'         => $state,
+                'missing_slots_json' => null,
+                'timeout_at'         => null,
+                'timeout_handle'     => null,
+                'completed_at'       => now(),
+                'last_activity_at'   => now(),
             ]);
-        }
 
-        $state = is_array($run->state_json) ? $run->state_json : [];
-        $state['escalate_reason'] = $finalReason;
-
-        $run->update([
-            'status'             => WorkflowRunStatus::Escalated->value,
-            'state_json'         => $state,
-            'missing_slots_json' => null,
-            'timeout_at'         => null,
-            'timeout_handle'     => null,
-            'completed_at'       => now(),
-            'last_activity_at'   => now(),
-        ]);
-
-        return $run->fresh()->load('steps');
+            return $fresh->refresh()->load('steps');
+        });
     }
 
     /**
+     * INPUT: ID phiên, summary và số bước cũ. OUTPUT: Phiên mới nhất cùng các bước vừa thực thi.
      * @param  array<string, mixed>  $summary
      * @return array{run: AiWorkflowRun, result: array<string, mixed>, new_steps: Collection<int, AiWorkflowRunStep>}
      */
@@ -322,20 +340,22 @@ class AiWorkflowRunService
     }
 
     /**
-     * @param  callable(): array<string, mixed>  $callback
-     * @return array<string, mixed>
+     * INPUT: Phiên và callback. OUTPUT: Kết quả callback; SIDE EFFECT: giữ khóa 180 giây riêng cho live/Shadow/Sandbox.
+     * @template TResult
+     * @param  callable(): TResult  $callback
+     * @return TResult
      */
-    private function runWithLock(AiWorkflowRun $run, callable $callback): array
+    private function runWithLock(AiWorkflowRun $run, callable $callback): mixed
     {
         if ($run->correlation_id !== null) {
             $lockKey = sprintf(
                 'ai_wf_run:%s:%d:%s',
                 $run->correlation_type,
                 $run->correlation_id,
-                $run->is_sandbox ? 'sbx' : 'live',
+                $run->is_sandbox ? 'sbx' : ($run->is_shadow ? 'shd' : 'live'),
             );
 
-            return Cache::lock($lockKey, 30)->block(10, $callback);
+            return Cache::lock($lockKey, 180)->block(10, $callback);
         }
 
         return $callback();

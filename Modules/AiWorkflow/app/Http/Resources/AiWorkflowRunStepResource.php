@@ -10,6 +10,8 @@ use Modules\AiWorkflow\Models\AiWorkflowRunStep;
  * =====================================================================
  * CHỨC NĂNG FILE: Chuẩn hóa dữ liệu JSON cho `AiWorkflowRunStep`
  * phục vụ Debug & Replay từng bước trên Visual Canvas.
+ * CÁC HÀM/METHOD TRONG FILE: toArray().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): bước chạy → JSON, bảo toàn mã lượt AI dạng UUID.
  * =====================================================================
  *
  * @mixin AiWorkflowRunStep
@@ -17,6 +19,7 @@ use Modules\AiWorkflow\Models\AiWorkflowRunStep;
 class AiWorkflowRunStepResource extends JsonResource
 {
     /**
+     * INPUT: Request và model bước chạy. OUTPUT: JSON giữ ai_execution_id dạng chuỗi hoặc null.
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
@@ -32,7 +35,7 @@ class AiWorkflowRunStepResource extends JsonResource
             'input_json'        => $this->input_json ?? [],
             'output_json'       => $this->output_json ?? [],
             'edge_handle_taken' => $this->edge_handle_taken,
-            'ai_execution_id'   => $this->ai_execution_id ? (int) $this->ai_execution_id : null,
+            'ai_execution_id'   => $this->ai_execution_id !== null && $this->ai_execution_id !== '' ? (string) $this->ai_execution_id : null,
             'duration_ms'       => (int) $this->duration_ms,
             'error_message'     => $this->error_message,
             'created_at'        => $this->created_at?->toIso8601String(),

@@ -3,6 +3,7 @@
 namespace Modules\AiWorkflow\Services\Nodes;
 
 use Modules\AiWorkflow\Enums\WorkflowNodeType;
+use Modules\AiWorkflow\Services\Nodes\Groups\AbstractTriggerNode;
 use Modules\AiWorkflow\Services\Schedule\WorkflowScheduleConfig;
 use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
@@ -15,19 +16,20 @@ use Modules\Core\DTOs\WorkflowStepResultDto;
  * Điểm bắt đầu của quy trình: ghi nhận loại sự kiện kích hoạt, tin nhắn
  * đầu vào và snapshot thông tin liên hệ ban đầu vào `state_json`.
  * =====================================================================
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - type(), defaultData(), configSchema(), validateData().
+ * - execute().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): cấu hình/ngữ cảnh Workflow → metadata hoặc kết quả bước.
  */
-class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
+class TriggerNodeExecutor extends AbstractTriggerNode
 {
+    /** INPUT: Không có. OUTPUT: Mã node ổn định lưu trong graph_json. */
     public function type(): string
     {
         return WorkflowNodeType::Trigger->value;
     }
 
-    public function executionMode(): string
-    {
-        return 'php';
-    }
-
+    /** INPUT: Không có. OUTPUT: Cấu hình node mới, mặc định bật AI đọc ý định khi lọc cổng vào. */
     public function defaultData(): array
     {
         return [
@@ -35,11 +37,12 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
             'entry_mode'             => 'always',
             'buying_keywords'        => [],
             'allow_attachment_entry' => true,
-            'ai_entry_fallback'      => false,
+            'ai_entry_fallback'      => true,
             'entry_instruction'      => '',
         ];
     }
 
+    /** INPUT: Không có. OUTPUT: Schema cấu hình node cho Canvas. */
     public function configSchema(): array
     {
         return [
@@ -54,6 +57,7 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
         ];
     }
 
+    /** INPUT: Cấu hình và cờ kiểm định chặt. OUTPUT: Danh sách lỗi cấu hình. */
     public function validateData(array $data, bool $strict): array
     {
         $entryMode = strtolower(trim((string) ($data['entry_mode'] ?? 'always')));
@@ -72,6 +76,7 @@ class TriggerNodeExecutor extends AbstractWorkflowNodeExecutor
         return [];
     }
 
+    /** INPUT: Node, state, sự kiện và ngữ cảnh. OUTPUT: DTO kết quả; SIDE EFFECT: thực thi bước Workflow. */
     public function execute(
         array $node,
         array $state,

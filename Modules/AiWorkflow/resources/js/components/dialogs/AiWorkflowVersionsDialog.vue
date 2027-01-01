@@ -6,6 +6,10 @@
   Hiển thị danh sách snapshot bất biến `ai_workflow_versions` của một quy trình,
   cho phép xuất bản bản nháp hiện tại thành phiên bản mới (`vN`) hoặc khôi phục
   về phiên bản cũ an toàn mà không làm đứt các phiên khách đang đứng chờ.
+  CÁC HÀM/METHOD TRONG FILE: loadVersions, requestClose, handlePublishNow,
+  handleRollback; computed dialogSubtitle, isBusy; watcher mở dialog/đổi workflow.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): modelValue, workflow, isDirty → lịch sử,
+  sự kiện updated/update:modelValue; chặn xuất bản/khôi phục khi Canvas chưa lưu.
   =====================================================================
 -->
 <script setup>
@@ -21,6 +25,7 @@ import { summarizeWorkflowGraph } from '../../utils/aiWorkflowMeta'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   workflow: { type: Object, default: null },
+  isDirty: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:modelValue', 'updated'])
@@ -49,6 +54,7 @@ const dialogSubtitle = computed(() => {
 
 const isBusy = computed(() => store.saving || rollingBackVersion.value !== null)
 
+/** INPUT: workflow.id. OUTPUT: tải lịch sử qua store; lỗi API hiển thị trong dialog. */
 async function loadVersions() {
   if (!props.workflow?.id)
     return
@@ -74,14 +80,22 @@ watch(
   { immediate: true },
 )
 
+/** INPUT: trạng thái bận. OUTPUT: emit đóng dialog khi không có thao tác đang chạy. */
 function requestClose() {
   if (!isBusy.value)
     emit('update:modelValue', false)
 }
 
+/** INPUT: workflow, ghi chú và isDirty. OUTPUT: xuất bản bản nháp đã lưu; chặn mất sửa đổi Canvas. */
 async function handlePublishNow() {
   if (!props.workflow?.id || isBusy.value)
     return
+
+  if (props.isDirty) {
+    errorMessage.value = 'Canvas có thay đổi chưa lưu. Hãy đóng hộp thoại và lưu bản nháp trước khi xuất bản.'
+
+    return
+  }
 
   errorMessage.value = ''
   validationErrors.value = []
@@ -100,8 +114,9 @@ async function handlePublishNow() {
   }
 }
 
+/** INPUT: phiên bản cần khôi phục. OUTPUT: cập nhật workflow đã lưu; không ghi đè Canvas chưa lưu. */
 async function handleRollback(verItem) {
-  if (!props.workflow?.id || !verItem?.version || isBusy.value)
+  if (!props.workflow?.id || !verItem?.version || isBusy.value || props.isDirty)
     return
 
   errorMessage.value = ''
@@ -136,6 +151,14 @@ async function handleRollback(verItem) {
       @close="requestClose"
     >
       <VCardText class="pa-6">
+        <VAlert
+          v-if="props.isDirty"
+          type="warning"
+          variant="tonal"
+          class="mb-4"
+        >
+          Canvas có thay đổi chưa lưu. Hãy đóng hộp thoại và lưu bản nháp trước khi xuất bản hoặc khôi phục phiên bản.
+        </VAlert>
         <VAlert
           v-if="errorMessage"
           color="error"
@@ -182,7 +205,7 @@ async function handleRollback(verItem) {
                 variant="flat"
                 prepend-icon="tabler-rocket"
                 :loading="store.saving && rollingBackVersion === null"
-                :disabled="isBusy"
+                :disabled="isBusy || props.isDirty"
                 @click="handlePublishNow"
               >
                 Xuất bản ngay
@@ -273,7 +296,7 @@ async function handleRollback(verItem) {
                 size="small"
                 prepend-icon="tabler-history"
                 :loading="rollingBackVersion === ver.version"
-                :disabled="isBusy"
+                :disabled="isBusy || props.isDirty"
                 @click="handleRollback(ver)"
               >
                 Khôi phục v{{ ver.version }}

@@ -10,6 +10,8 @@ use Modules\AiWorkflow\Models\AiWorkflowRun;
  * =====================================================================
  * CHỨC NĂNG FILE: Lệnh Artisan quét định kỳ mỗi phút các phiên chạy
  * `AiWorkflowRun` đã đến hạn `timeout_at <= now()` để kích hoạt nhắc khách.
+ * CÁC HÀM/METHOD TRONG FILE: handle().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): tùy chọn limit/sync → job timeout cho phiên live.
  * =====================================================================
  */
 class ProcessWorkflowTimeoutsCommand extends Command
@@ -20,6 +22,7 @@ class ProcessWorkflowTimeoutsCommand extends Command
 
     protected $description = 'Quét các phiên AiWorkflow đang chờ đã quá hạn timeout_at để kích hoạt nhánh nhắc khách.';
 
+    /** INPUT: Tùy chọn CLI. OUTPUT: Mã thoát; SIDE EFFECT: dispatch timeout, loại Shadow/Sandbox. */
     public function handle(): int
     {
         $limit = max(1, min(500, (int) $this->option('limit')));
@@ -28,6 +31,7 @@ class ProcessWorkflowTimeoutsCommand extends Command
         $dueRunIds = AiWorkflowRun::query()
             ->dueTimeout()
             ->where('is_sandbox', false)
+            ->where('is_shadow', false)
             ->orderBy('timeout_at')
             ->limit($limit)
             ->pluck('id')

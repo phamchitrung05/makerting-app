@@ -212,10 +212,10 @@ class AiWorkflowPluginNodeExtensionTest extends TestCase
         $admin = $this->admin();
         $headers = ['Authorization' => 'Bearer ' . $admin->createToken('test')->plainTextToken];
 
-        // Catalog API tự động trả 10 loại node (8 lõi + 2 plugin) kèm config_schema & is_builtin = false.
+        // Catalog API tự động trả 11 loại node (9 lõi + 2 plugin) kèm config_schema & is_builtin = false.
         $catalogRes = $this->getJson('/api/v1/admin/ai-workflow/catalog', $headers)
             ->assertOk()
-            ->assertJsonCount(10, 'data.node_types');
+            ->assertJsonCount(11, 'data.node_types');
 
         $fbCatalogItem = collect($catalogRes->json('data.node_types'))->firstWhere('value', 'social.publish_facebook_post');
         $this->assertNotNull($fbCatalogItem);

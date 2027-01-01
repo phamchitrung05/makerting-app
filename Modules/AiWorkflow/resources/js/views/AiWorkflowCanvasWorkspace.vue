@@ -1,15 +1,11 @@
 <!--
   =====================================================================
-  CHỨC NĂNG FILE: Không gian thiết kế quy trình trực quan 3 vùng
-  (`AiWorkflowCanvasWorkspace.vue` — `@vue-flow/core` Custom Vuexy Theme).
-  =====================================================================
-  Bố cục:
-  - Thanh trên (`AiWorkflowCanvasToolbar`): điều hướng, căn chỉnh tự động (`Dagre`),
-  kiểm tra lỗi, lịch sử phiên bản, lưu nháp (`Ctrl+S`), xuất bản.
-  - Cột trái (`AiWorkflowNodePalette`): kéo-thả hoặc click thêm 8 loại Node.
-  - Vùng giữa (`VueFlow`): Background chấm bi, Controls, MiniMap, 8 thẻ Custom Node
-  đồng bộ Vuetify Light/Dark Mode.
-  - Cột phải (`AiWorkflowNodeInspectorDrawer`): form cấu hình chi tiết từng Node / Dây nối / Cài đặt.
+  CHỨC NĂNG FILE: Ghép Toolbar, Palette, VueFlow, Inspector và Sandbox.
+  CÁC HÀM/METHOD TRONG FILE: nodeTypes, patternColor; currentFlowViewport.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể):
+  - INPUT: route ID, catalog và Canvas store.
+  - OUTPUT: Canvas với chín node lõi và fallback động cho Plugin Node;
+  truyền isDirty cho phiên bản, khởi tạo Sandbox riêng theo workflowId.
   =====================================================================
 -->
 <script setup>
@@ -22,11 +18,9 @@ import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { MiniMap } from '@vue-flow/minimap'
 import '@vue-flow/minimap/dist/style.css'
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { computed, markRaw, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
 import { useTheme } from 'vuetify'
-import { useSnackbar } from '@/composables/useSnackbar'
-import { firstErrorMessage } from '@/utils/api'
 import AiWorkflowCanvasToolbar from '../components/AiWorkflowCanvasToolbar.vue'
 import AiWorkflowNodeInspectorDrawer from '../components/AiWorkflowNodeInspectorDrawer.vue'
 import AiWorkflowNodePalette from '../components/AiWorkflowNodePalette.vue'
@@ -41,38 +35,40 @@ import AiWorkflowHandoffNode from '../components/nodes/AiWorkflowHandoffNode.vue
 import AiWorkflowRouterNode from '../components/nodes/AiWorkflowRouterNode.vue'
 import AiWorkflowToolActionNode from '../components/nodes/AiWorkflowToolActionNode.vue'
 import AiWorkflowTriggerNode from '../components/nodes/AiWorkflowTriggerNode.vue'
-import { useAiWorkflowAutoLayout } from '../composables/useAiWorkflowAutoLayout'
-import { useAiWorkflowGraphValidation } from '../composables/useAiWorkflowGraphValidation'
-import { useAiWorkflowLiveTrace } from '../composables/useAiWorkflowLiveTrace'
 import { useAiWorkflowStore } from '../stores/aiWorkflow'
 import { useAiWorkflowCanvasStore } from '../stores/aiWorkflowCanvas'
+
+import AiWorkflowAiToolActionNode from '../components/nodes/AiWorkflowAiToolActionNode.vue'
+import AiWorkflowGenericPluginNode from '../components/nodes/AiWorkflowGenericPluginNode.vue'
+import { useAiWorkflowCanvasActions } from '../composables/useAiWorkflowCanvasActions'
+import { useAiWorkflowCanvasInteraction } from '../composables/useAiWorkflowCanvasInteraction'
 
 defineOptions({ name: 'AiWorkflowCanvasWorkspace' })
 
 const CANVAS_ID = 'ai-workflow-canvas'
-
 const route = useRoute()
-const router = useRouter()
 const theme = useTheme()
-const snackbar = useSnackbar()
 const store = useAiWorkflowStore()
 const canvasStore = useAiWorkflowCanvasStore()
-const { computeAutoLayoutPositions } = useAiWorkflowAutoLayout()
-const { runGraphValidation } = useAiWorkflowGraphValidation()
-const { playSteps, stopTrace, connect: connectLiveTrace, disconnect: disconnectLiveTrace } = useAiWorkflowLiveTrace()
+const flow = useVueFlow(CANVAS_ID)
+const paletteOpen = shallowRef(true)
+const versionsDialogOpen = shallowRef(false)
+const workflowId = computed(() => Number(route.params.id || 0))
+const patternColor = computed(() => theme.global.current.value.dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(47, 43, 61, 0.16)')
 
-const {
-  screenToFlowCoordinate,
-  fitView,
-  setCenter,
-  setViewport,
-  toObject,
-} = useVueFlow(CANVAS_ID)
+/** INPUT: không có. OUTPUT: viewport đang hiển thị, dùng khi lưu/kiểm định. */
+function currentFlowViewport() {
+  return flow.toObject()?.viewport || canvasStore.viewport
+}
 
-const nodeTypes = {
+const { validationDialogOpen, handleValidateGraph, handleSaveDraft, handlePublish, handleEnsureSavedForSandbox, handleOpenRuns, goBackList } = useAiWorkflowCanvasActions({ store, canvasStore, workflowId, currentFlowViewport })
+const { sandboxOpen, initialLoading, stopTrace, handleAddNodeByClick, onDragOver, onDrop, onNodesChange, onEdgesChange, onNodeDragStop, handleAutoLayout, handleFocusErrorNode, handleTraceSteps, handleOpenSandbox, onVersionsUpdated } = useAiWorkflowCanvasInteraction({ store, canvasStore, workflowId, flow, currentFlowViewport })
+
+const builtinNodeTypes = {
   trigger: markRaw(AiWorkflowTriggerNode),
   ai_router: markRaw(AiWorkflowRouterNode),
   collect_brief: markRaw(AiWorkflowCollectBriefNode),
+  ai_tool_action: markRaw(AiWorkflowAiToolActionNode),
   tool_action: markRaw(AiWorkflowToolActionNode),
   condition: markRaw(AiWorkflowConditionNode),
   agent_step: markRaw(AiWorkflowAgentStepNode),
@@ -80,338 +76,14 @@ const nodeTypes = {
   handoff_escalate: markRaw(AiWorkflowHandoffNode),
 }
 
-const paletteOpen = shallowRef(true)
-const sandboxOpen = shallowRef(false)
-const versionsDialogOpen = shallowRef(false)
-const validationDialogOpen = shallowRef(false)
-const initialLoading = shallowRef(false)
-
-let quickAddOffset = 0
-
-const isDark = computed(() => Boolean(theme.global.current.value.dark))
-const patternColor = computed(() => (isDark.value ? 'rgba(255, 255, 255, 0.14)' : 'rgba(47, 43, 61, 0.16)'))
-
-const workflowId = computed(() => Number(route.params.id || 0))
-
-async function loadWorkspace(id) {
-  const numericId = Number(id)
-  if (!numericId)
-    return
-
-  initialLoading.value = true
-  try {
-    const [wf] = await Promise.all([
-      store.fetchWorkflow(numericId),
-      store.fetchCatalog().catch(() => null),
-    ])
-
-    canvasStore.hydrateFromWorkflow(wf)
-    await nextTick()
-
-    if (wf?.graph_json?.viewport) {
-      setViewport(canvasStore.viewport, { duration: 0 })
-    } else if (canvasStore.nodes.length > 0) {
-      fitView({ padding: 0.2, maxZoom: 1 })
-    }
-
-    connectLiveTrace(numericId)
-
-    const replayRunId = Number(route.query.replayRunId || 0)
-    if (replayRunId > 0)
-      await replayRunById(numericId, replayRunId)
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  } finally {
-    initialLoading.value = false
-  }
-}
-
-watch(
-  () => route.params.id,
-  nextId => {
-    if (nextId)
-      loadWorkspace(nextId)
-  },
-  { immediate: true },
-)
-
-function currentFlowViewport() {
-  const snapshot = toObject()
-
-  return snapshot?.viewport || canvasStore.viewport
-}
-
-function handleAddNodeByClick(nodeType) {
-  const snap = toObject()
-  const vp = snap?.viewport || { x: 40, y: 40, zoom: 1 }
-  const zoom = vp.zoom || 1
-  const stagger = (quickAddOffset % 5) * 28
-
-  quickAddOffset += 1
-
-  const pos = {
-    x: Math.round((-vp.x + 360) / zoom + stagger),
-    y: Math.round((-vp.y + 180) / zoom + stagger),
+const nodeTypes = computed(() => {
+  const types = { ...builtinNodeTypes }
+  for (const node of store.catalog.node_types) {
+    if (node.value && !Object.hasOwn(types, node.value))
+      types[node.value] = markRaw(AiWorkflowGenericPluginNode)
   }
 
-  const res = canvasStore.addNode(nodeType, pos)
-  if (!res.ok)
-    snackbar.warning(res.reason)
-}
-
-function onDragOver(event) {
-  event.preventDefault()
-  if (event.dataTransfer)
-    event.dataTransfer.dropEffect = 'move'
-}
-
-function onDrop(event) {
-  const nodeType = event.dataTransfer?.getData('application/ai-workflow-node')
-  if (!nodeType)
-    return
-
-  const flowPos = screenToFlowCoordinate({
-    x: event.clientX,
-    y: event.clientY,
-  })
-
-  const res = canvasStore.addNode(nodeType, {
-    x: flowPos.x - 135,
-    y: flowPos.y - 34,
-  })
-
-  if (!res.ok)
-    snackbar.warning(res.reason)
-}
-
-function onNodesChange(changes) {
-  for (const ch of changes) {
-    if (ch.type === 'remove') {
-      if (canvasStore.selectedNodeId === ch.id)
-        canvasStore.closeInspector()
-
-      canvasStore.isDirty = true
-    }
-  }
-}
-
-function onEdgesChange(changes) {
-  for (const ch of changes) {
-    if (ch.type === 'remove') {
-      if (canvasStore.selectedEdgeId === ch.id)
-        canvasStore.closeInspector()
-
-      canvasStore.isDirty = true
-    }
-  }
-}
-
-function onNodeDragStop({ node }) {
-  if (node?.id && node?.position)
-    canvasStore.updateNodePosition(node.id, node.position)
-}
-
-async function handleAutoLayout() {
-  if (canvasStore.nodes.length === 0)
-    return
-
-  const posMap = computeAutoLayoutPositions(canvasStore.nodes, canvasStore.edges, 'LR')
-
-  canvasStore.applyLayoutPositions(posMap)
-  await nextTick()
-  fitView({ padding: 0.18, duration: 280, maxZoom: 1 })
-  snackbar.success('Đã căn chỉnh bố cục sơ đồ tự động.')
-}
-
-async function handleValidateGraph(showDialogOnValid = true) {
-  const outcome = await runGraphValidation(currentFlowViewport())
-  if (!outcome.ok) {
-    snackbar.error(outcome.message || 'Không thể kiểm định sơ đồ.')
-
-    return outcome
-  }
-
-  if (outcome.valid) {
-    if (showDialogOnValid)
-      snackbar.success('Sơ đồ hợp lệ 100%, sẵn sàng xuất bản!')
-  } else {
-    validationDialogOpen.value = true
-  }
-
-  return outcome
-}
-
-async function handleSaveDraft(silent = false) {
-  if (!workflowId.value || !canvasStore.workflow)
-    return false
-
-  const name = String(canvasStore.workflow.name || '').trim()
-  if (!name) {
-    snackbar.warning('Tên quy trình không được để trống.')
-    canvasStore.openSettingsInspector()
-
-    return false
-  }
-
-  try {
-    const updated = await store.updateWorkflow(workflowId.value, {
-      name,
-      description: canvasStore.workflow.description || null,
-      module_scope: canvasStore.workflow.module_scope || 'omni_inbox',
-      trigger_type: canvasStore.workflow.trigger_type || 'inbox_message',
-      settings_json: canvasStore.workflow.settings_json || null,
-      variables_schema_json: canvasStore.declaredSlots,
-      graph_json: canvasStore.serializeGraph(currentFlowViewport()),
-    })
-
-    canvasStore.markSaved(updated)
-    if (!silent)
-      snackbar.success('Đã lưu bản nháp quy trình.')
-
-    return true
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-
-    return false
-  }
-}
-
-async function handlePublish() {
-  if (!workflowId.value)
-    return
-
-  if (canvasStore.isDirty) {
-    const saved = await handleSaveDraft(true)
-    if (!saved)
-      return
-  }
-
-  const check = await handleValidateGraph(false)
-  if (!check.ok || !check.valid)
-    return
-
-  try {
-    const res = await store.publishWorkflow(workflowId.value)
-    if (res?.workflow)
-      canvasStore.markSaved(res.workflow)
-
-    const ver = res?.version?.version
-
-    snackbar.success(ver ? `Đã xuất bản chính thức phiên bản v${ver}!` : 'Đã xuất bản quy trình thành công!')
-  } catch (error) {
-    const rawGraphErrs = error?.errors?.validation_errors
-    if (Array.isArray(rawGraphErrs) && rawGraphErrs.length > 0) {
-      canvasStore.setValidationErrors(rawGraphErrs)
-      validationDialogOpen.value = true
-    }
-
-    snackbar.error(firstErrorMessage(error))
-  }
-}
-
-function handleFocusErrorNode(nodeId) {
-  const target = canvasStore.nodes.find(n => n.id === nodeId)
-  if (!target)
-    return
-
-  canvasStore.selectNode(nodeId)
-  setCenter(
-    Number(target.position?.x ?? 0) + 140,
-    Number(target.position?.y ?? 0) + 80,
-    { zoom: 1, duration: 300 },
-  )
-}
-
-async function replayRunById(wfId, runId) {
-  try {
-    const runData = await store.fetchRun(wfId, runId)
-    const steps = Array.isArray(runData?.steps) ? runData.steps : []
-    if (steps.length > 0) {
-      playSteps(steps, {
-        stepDelayMs: 650,
-        onStepFocus: focusNodeWithoutSelect,
-      })
-      snackbar.info(`Đang phát lại ${steps.length} bước của phiên #${runId}.`)
-    }
-  } catch (error) {
-    snackbar.error(firstErrorMessage(error))
-  }
-}
-
-function focusNodeWithoutSelect(nodeId) {
-  const target = canvasStore.nodes.find(n => n.id === nodeId)
-  if (!target)
-    return
-
-  setCenter(
-    Number(target.position?.x ?? 0) + 140,
-    Number(target.position?.y ?? 0) + 80,
-    { zoom: Math.max(0.75, Math.min(1.05, Number(currentFlowViewport()?.zoom || 0.9))), duration: 280 },
-  )
-}
-
-function handleTraceSteps(steps = []) {
-  playSteps(steps, {
-    stepDelayMs: 560,
-    onStepFocus: focusNodeWithoutSelect,
-  })
-}
-
-async function handleEnsureSavedForSandbox(done) {
-  const saved = await handleSaveDraft(true)
-
-  done(saved)
-}
-
-function handleOpenRuns() {
-  if (!workflowId.value)
-    return
-
-  router.push({ name: 'admin-ai-workflow-workflows-id-runs', params: { id: workflowId.value } })
-}
-
-function handleOpenSandbox() {
-  sandboxOpen.value = !sandboxOpen.value
-  if (sandboxOpen.value)
-    canvasStore.closeInspector()
-  else
-    stopTrace()
-}
-
-function onVersionsUpdated(updatedWorkflow) {
-  if (updatedWorkflow)
-    canvasStore.hydrateFromWorkflow(updatedWorkflow)
-  else
-    loadWorkspace(workflowId.value)
-}
-
-function goBackList() {
-  router.push({ name: 'admin-ai-workflow-workflows' })
-}
-
-function onKeyDown(event) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-    event.preventDefault()
-    handleSaveDraft(false)
-  }
-}
-
-onBeforeRouteLeave(() => {
-  if (!canvasStore.isDirty)
-    return true
-
-  // eslint-disable-next-line no-alert
-  return window.confirm('Quy trình đang có thay đổi chưa lưu nháp. Bạn có chắc muốn rời khỏi bảng vẽ?')
-})
-
-onMounted(() => {
-  window.addEventListener('keydown', onKeyDown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeyDown)
-  stopTrace()
-  disconnectLiveTrace()
+  return types
 })
 </script>
 
@@ -437,7 +109,7 @@ onBeforeUnmount(() => {
     />
 
     <div class="wf-canvas-body d-flex flex-grow-1 min-h-0 position-relative">
-      <!-- Cột trái: Thư viện 8 loại Node kéo-thả -->
+      <!-- Cột trái: Thư viện Node theo catalog kéo-thả -->
       <AiWorkflowNodePalette
         v-show="paletteOpen"
         :catalog-nodes="store.catalog.node_types"
@@ -471,7 +143,7 @@ onBeforeUnmount(() => {
           :default-viewport="canvasStore.viewport"
           :min-zoom="0.25"
           :max-zoom="1.8"
-          :snap-to-grid="true"
+          snap-to-grid
           :snap-grid="[12, 12]"
           :delete-key-code="['Delete']"
           class="wf-vue-flow"
@@ -502,6 +174,7 @@ onBeforeUnmount(() => {
       <!-- Cột phải: Sandbox Drawer (khi bật) hoặc Inspector Node / Edge / Settings -->
       <AiWorkflowSandboxDrawer
         v-if="sandboxOpen"
+        :key="workflowId"
         :workflow-id="workflowId"
         class="flex-shrink-0"
         @close="handleOpenSandbox"
@@ -527,6 +200,7 @@ onBeforeUnmount(() => {
     <AiWorkflowVersionsDialog
       v-model="versionsDialogOpen"
       :workflow="canvasStore.workflow"
+      :is-dirty="canvasStore.isDirty"
       @updated="onVersionsUpdated"
     />
   </VCard>

@@ -589,6 +589,21 @@
     "useVisualExplorationStore": true,
     "useVisualIngredientPaste": true,
     "useVisualIngredientStore": true,
-    "visualIngredientDnaBadge": true
+    "visualIngredientDnaBadge": true,
+    "aiWorkflowFieldDefaults": true,
+    "aiWorkflowFieldOptions": true,
+    "decorateAiWorkflowEdge": true,
+    "evaluateAiWorkflowSkillReadiness": true,
+    "formatAiWorkflowField": true,
+    "getAiWorkflowDeclaredSlots": true,
+    "getAiWorkflowDeclaredStateKeys": true,
+    "highlightAiWorkflowEdges": true,
+    "hydrateAiWorkflowGraph": true,
+    "normalizeAiWorkflowGroup": true,
+    "parseAiWorkflowField": true,
+    "serializeAiWorkflowGraph": true,
+    "useAiWorkflowCanvasActions": true,
+    "useAiWorkflowCanvasInteraction": true,
+    "getAiWorkflowStepStatusLabel": true
   }
 }

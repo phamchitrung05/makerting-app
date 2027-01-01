@@ -12,15 +12,15 @@ use Modules\Core\Contracts\HasToolMetadataContract;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - forSchedule(): lượt chạy theo lịch, theo `impactLevel()` công cụ tự khai báo.
- * - forShadow(): chế độ chạy bóng, theo danh sách và tên công cụ như trước nay.
+ * - forShadow(): dùng chung chính sách metadata chỉ đọc với lượt theo lịch.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): danh sách mã Tool → các Tool khai báo chỉ đọc.
  * =====================================================================
  */
 final class ReadOnlyToolPolicy
 {
-    private const SHADOW_KEYS = ['studio.query_data', 'studio.search_knowledge', 'studio.executive_summary', 'media.attach_library_image'];
-
     /**
      * CHỨC NĂNG: Chỉ giữ công cụ khai báo rõ là chỉ đọc. Chưa khai báo thì coi như có ghi và bị loại.
+     * INPUT: Danh sách mã Tool. OUTPUT: Các mã có metadata IMPACT_READ.
      *
      * @param  list<string>  $toolKeys
      * @return list<string>
@@ -42,16 +42,13 @@ final class ReadOnlyToolPolicy
 
     /**
      * CHỨC NĂNG: Giữ công cụ an toàn cho chế độ chạy bóng.
+     * INPUT: Danh sách mã Tool. OUTPUT: Các mã có metadata IMPACT_READ; thiếu metadata thì loại.
      *
      * @param  list<string>  $toolKeys
      * @return list<string>
      */
     public static function forShadow(array $toolKeys): array
     {
-        return array_values(array_filter(
-            $toolKeys,
-            static fn (string $key): bool => in_array(strtolower($key), self::SHADOW_KEYS, true)
-                || preg_match('/\.(?:query|search|list|get|inspect|lookup|read|summary|check)/', strtolower($key)) === 1,
-        ));
+        return self::forSchedule($toolKeys);
     }
 }

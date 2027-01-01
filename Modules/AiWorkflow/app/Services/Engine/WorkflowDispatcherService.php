@@ -16,12 +16,19 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
  * CHỨC NĂNG FILE: Điều phối tìm phiên chạy đang chờ (`waiting_input` /
  * `waiting_approval`) để tiếp tục, hoặc khởi tạo phiên chạy mới kèm
  * khóa nguyên tử `Cache::lock` chống chạy đè khi khách nhắn dồn tin.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), dispatch(), dispatchByTrigger(), dispatchUnlocked(): khởi tạo/tiếp tục phiên.
+ * - hasActiveRun(), cancelActiveRuns(), pauseTimeoutForCorrelation(): kiểm và điều khiển phiên live.
+ * - findActiveRunSummary(), resolveRunNodeMetadata(): tóm tắt phiên và node hiện hành.
+ * - listSelectableWorkflows(), isSelectableWorkflow(), resolveTargetWorkflow(): chọn Workflow.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): sự kiện/ngữ cảnh → summary hoặc lỗi; ghi run dưới khóa theo chế độ.
  * =====================================================================
  */
 class WorkflowDispatcherService implements WorkflowDispatcherContract
 {
     private readonly WorkflowRunStateManager $stateManager;
 
+    /** INPUT: Runner, version service, state manager và Entry Guard. OUTPUT: Dispatcher sẵn sàng. */
     public function __construct(
         private readonly WorkflowGraphRunner $runner,
         private readonly AiWorkflowVersionService $versionService,
@@ -31,6 +38,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
         $this->stateManager = $stateManager ?? new WorkflowRunStateManager();
     }
 
+    /** INPUT: Sự kiện Workflow. OUTPUT: Summary; SIDE EFFECT: chạy dưới khóa 180 giây riêng từng chế độ. */
     public function dispatch(WorkflowDispatchInputDto $input): array
     {
         if ($input->correlationId !== null) {
@@ -41,12 +49,13 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
                 $input->isSandbox ? 'sbx' : ($input->isShadow ? 'shd' : 'live'),
             );
 
-            return Cache::lock($lockKey, 30)->block(10, fn (): array => $this->dispatchUnlocked($input));
+            return Cache::lock($lockKey, 180)->block(10, fn (): array => $this->dispatchUnlocked($input));
         }
 
         return $this->dispatchUnlocked($input);
     }
 
+    /** INPUT: Trigger, correlation và payload. OUTPUT: Summary các Workflow; chỉ phiên live đang mở mới chặn dispatch. */
     public function dispatchByTrigger(
         string $triggerType,
         string $correlationType,
@@ -75,6 +84,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
                     ->forCorrelation($correlationType, $correlationId)
                     ->active()
                     ->where('is_sandbox', false)
+                    ->where('is_shadow', false)
                     ->exists();
 
                 if ($alreadyOpen) {
@@ -97,6 +107,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
         return $results;
     }
 
+    /** INPUT: Correlation. OUTPUT: Có phiên live đang hoạt động hay không. */
     public function hasActiveRun(string $correlationType, int $correlationId): bool
     {
         return AiWorkflowRun::query()
@@ -107,11 +118,14 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ->exists();
     }
 
+    /** INPUT: Correlation và lý do. OUTPUT: Số phiên live bị hủy; SIDE EFFECT: không cập nhật Shadow/Sandbox. */
     public function cancelActiveRuns(string $correlationType, int $correlationId, ?string $reason = null): int
     {
         return AiWorkflowRun::query()
             ->forCorrelation($correlationType, $correlationId)
             ->active()
+            ->where('is_sandbox', false)
+            ->where('is_shadow', false)
             ->update([
                 'status'           => WorkflowRunStatus::Cancelled->value,
                 'timeout_at'       => null,
@@ -122,6 +136,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ]);
     }
 
+    /** INPUT: Correlation. OUTPUT: Số phiên live đã dừng lịch nhắc; SIDE EFFECT: xóa timeout. */
     public function pauseTimeoutForCorrelation(string $correlationType, int $correlationId): int
     {
         return AiWorkflowRun::query()
@@ -137,6 +152,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ]);
     }
 
+    /** INPUT: Correlation. OUTPUT: Tóm tắt phiên live hoặc null; chỉ đọc DB. */
     public function findActiveRunSummary(string $correlationType, int $correlationId): ?array
     {
         $run = AiWorkflowRun::query()
@@ -189,6 +205,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
         ];
     }
 
+    /** INPUT: Module/trigger tùy chọn. OUTPUT: Các Workflow đã xuất bản để chọn. */
     public function listSelectableWorkflows(?string $moduleScope = null, ?string $triggerType = null): array
     {
         $query = AiWorkflow::query()
@@ -220,6 +237,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
             ->all();
     }
 
+    /** INPUT: ID Workflow và module tùy chọn. OUTPUT: Có thể chọn Workflow hay không. */
     public function isSelectableWorkflow(int $workflowId, ?string $moduleScope = null): bool
     {
         if ($workflowId <= 0) {
@@ -240,6 +258,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
 
     /**
      * Trích xuất tên hiển thị, loại node và từ điển nhãn slot từ snapshot phiên bản mà run đang ghim.
+     * INPUT: Phiên chạy. OUTPUT: Nhãn node, loại và nhãn slot.
      *
      * @return array{label: ?string, type: ?string, slot_labels: array<string, string>}
      */
@@ -291,6 +310,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
     }
 
     /**
+     * INPUT: Sự kiện dưới khóa. OUTPUT: Summary hoặc từ chối Entry Guard; SIDE EFFECT: tạo/tiếp tục run.
      * @return array<string, mixed>
      */
     private function dispatchUnlocked(WorkflowDispatchInputDto $input): array
@@ -365,6 +385,7 @@ class WorkflowDispatcherService implements WorkflowDispatcherContract
         return $this->runner->run($newRun, $input);
     }
 
+    /** INPUT: Sự kiện có ID/code/trigger. OUTPUT: Workflow; EXCEPTION: Không tìm thấy phiên bản sẵn sàng. */
     private function resolveTargetWorkflow(WorkflowDispatchInputDto $input): AiWorkflow
     {
         if ($input->workflowId !== null) {

@@ -79,3 +79,6 @@ python-engine/.pytest_cache/
 # Claude Code: đề bài tạm và cấu hình cá nhân
 /.claude/tasks/
 /.claude/settings.local.json
+
+# Antigravity / Codex: đề bài tạm, log và báo cáo chạy
+/.agents/tasks/

@@ -9,6 +9,8 @@ use Laravel\Ai\Tools\Request;
 use Modules\Core\Contracts\AgentExecutionContextContract;
 use Modules\Core\Contracts\HasToolMetadataContract;
 use Modules\Core\Contracts\StudioToolContract;
+use Modules\Core\Contracts\WorkflowCallableToolContract;
+use Modules\Core\Traits\ExposesWorkflowToolSchema;
 use Modules\OmniInbox\Events\ConversationUpdated;
 use Modules\OmniInbox\Models\InboxContact;
 use Modules\OmniInbox\Models\InboxConversation;
@@ -24,6 +26,8 @@ use Stringable;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - workflowExecutionKind() / workflowCategoryLabel(): phân loại Workflow.
+ * - workflowFieldsSchema(): schema chung cho Canvas và SDK.
  * - key() / module() / label() / description() / requiredPermission(): metadata tool.
  * - toSdkTool(AgentExecutionContextContract $context): bọc tool theo SDK `Laravel\Ai`.
  * - execute(array $args, AgentExecutionContextContract $context): chuẩn hóa dữ liệu,
@@ -35,9 +39,13 @@ use Stringable;
  * - INPUT : `$args` (`phone`, `address`, `email`, `display_name`, `notes`, `inbox_conversation_id`) + context.
  * - OUTPUT: JSON kết quả cập nhật; side effect: UPDATE `inbox_contacts` & dispatch `ConversationUpdated`.
  * =====================================================================
+ * - toolType() / impactLevel() / serializeContact(): hỗ trợ thực thi Tool.
+ * - Adapter SDK: __construct() / description() / handle() / schema(): nối SDK với Tool.
  */
-class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContract
+class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContract, WorkflowCallableToolContract
 {
+    use ExposesWorkflowToolSchema;
+
     public const KEY = 'omni_inbox.update_contact_info';
 
     /**
@@ -97,6 +105,31 @@ class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContra
         return HasToolMetadataContract::IMPACT_WRITE;
     }
 
+    /** CHỨC NĂNG: Khai báo cách chạy Tool trong Workflow. INPUT: không. OUTPUT: php hoặc ai. */
+    public function workflowExecutionKind(): string
+    {
+        return WorkflowCallableToolContract::KIND_PHP;
+    }
+
+    /** CHỨC NĂNG: Gom nhóm Tool trên Workflow Canvas. INPUT: không. OUTPUT: nhãn tiếng Việt. */
+    public function workflowCategoryLabel(): string
+    {
+        return 'Khách hàng & Hội thoại';
+    }
+
+    /** CHỨC NĂNG: Khai báo trường dùng chung cho Workflow và SDK. INPUT: không. OUTPUT: danh sách schema trường. */
+    public function workflowFieldsSchema(): array
+    {
+        return [
+            ['key' => 'phone', 'type' => 'text', 'label' => 'Số điện thoại', 'description' => 'Số điện thoại khách hàng vừa cung cấp hoặc chỉnh sửa (chỉ điền nếu khách có nhắn rõ ràng, không tự bịa).'],
+            ['key' => 'display_name', 'type' => 'text', 'label' => 'Tên hiển thị', 'description' => 'Tên thật hoặc tên khách yêu cầu gọi (chỉ điền khi khách tự giới thiệu).'],
+            ['key' => 'address', 'type' => 'textarea', 'label' => 'Địa chỉ', 'description' => 'Địa chỉ nhận hàng hoặc địa chỉ liên hệ khách vừa nhắn (chỉ điền nếu khách cung cấp rõ ràng).'],
+            ['key' => 'email', 'type' => 'text', 'label' => 'Email', 'description' => 'Email khách hàng vừa nhắn (chỉ điền nếu hợp lệ và khách tự cung cấp).'],
+            ['key' => 'notes', 'type' => 'textarea', 'label' => 'Ghi chú', 'description' => 'Lưu ý giao hàng hoặc yêu cầu đặc biệt khách vừa dặn thêm (hệ thống tự nối vào ghi chú cũ).'],
+            ['key' => 'inbox_conversation_id', 'type' => 'integer', 'label' => 'ID cuộc hội thoại OmniInbox', 'description' => 'ID cuộc hội thoại OmniInbox (tùy chọn, mặc định lấy từ ngữ cảnh phiên chạy).'],
+        ];
+    }
+
     /**
      * CHỨC NĂNG: Chuyển đổi `UpdateContactInfoTool` sang `Laravel\Ai\Contracts\Tool`.
      * INPUT: AgentExecutionContextContract $context. OUTPUT: Tool.
@@ -105,41 +138,35 @@ class UpdateContactInfoTool implements StudioToolContract, HasToolMetadataContra
     {
         $self = $this;
 
+        /** CHỨC NĂNG: Adapter SDK cho Tool. INPUT: Tool và context. OUTPUT: schema, mô tả và kết quả thực thi. */
         return new class($self, $context) implements Tool
         {
+            /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $tool, $context. OUTPUT: void. */
             public function __construct(
                 private readonly UpdateContactInfoTool $tool,
                 private readonly AgentExecutionContextContract $context,
             ) {}
 
+            /** CHỨC NĂNG: Cung cấp mô tả Tool cho Admin và SDK. INPUT: không. OUTPUT: Stringable|string. */
             public function description(): Stringable|string
             {
                 return $this->tool->description();
             }
 
+            /** CHỨC NĂNG: Dựng schema SDK từ trường Workflow và giữ ràng buộc riêng. INPUT: $schema. OUTPUT: array. */
             public function schema(JsonSchema $schema): array
             {
-                return [
-                    'phone' => $schema->string()
-                        ->max(32)
-                        ->description('Số điện thoại khách hàng vừa cung cấp hoặc chỉnh sửa (chỉ điền nếu khách có nhắn rõ ràng, không tự bịa).'),
-                    'address' => $schema->string()
-                        ->max(500)
-                        ->description('Địa chỉ nhận hàng hoặc địa chỉ liên hệ khách vừa nhắn (chỉ điền nếu khách cung cấp rõ ràng).'),
-                    'email' => $schema->string()
-                        ->max(160)
-                        ->description('Email khách hàng vừa nhắn (chỉ điền nếu hợp lệ và khách tự cung cấp).'),
-                    'display_name' => $schema->string()
-                        ->max(160)
-                        ->description('Tên thật hoặc tên khách yêu cầu gọi (chỉ điền khi khách tự giới thiệu).'),
-                    'notes' => $schema->string()
-                        ->max(500)
-                        ->description('Lưu ý giao hàng hoặc yêu cầu đặc biệt khách vừa dặn thêm (hệ thống tự nối vào ghi chú cũ).'),
-                    'inbox_conversation_id' => $schema->integer()
-                        ->description('ID cuộc hội thoại OmniInbox (tùy chọn, mặc định lấy từ ngữ cảnh phiên chạy).'),
-                ];
+                $props = $this->tool->buildSdkSchemaFromWorkflowFields($schema);
+                $props['phone']->max(32);
+                $props['address']->max(500);
+                $props['email']->max(160);
+                $props['display_name']->max(160);
+                $props['notes']->max(500);
+
+                return $props;
             }
 
+            /** CHỨC NĂNG: Chuyển tham số SDK và ngữ cảnh sang Tool nghiệp vụ. INPUT: $request. OUTPUT: Stringable|string. */
             public function handle(Request $request): Stringable|string
             {
                 return $this->tool->execute($request->all(), $this->context);
