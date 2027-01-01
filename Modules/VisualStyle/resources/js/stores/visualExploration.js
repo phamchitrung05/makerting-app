@@ -9,6 +9,7 @@
  * - ID: `'visualExploration'`
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - loadPalettes(): Nạp riêng các bảng dùng chung đã phân tích, không đổi bộ lọc Kho.
  * - planPack(payload): Lập công thức bộ phương án mới và tick sẵn mẫu chưa có ảnh.
  * - loadPack(id, opts): Tải bộ phương án; hỗ trợ tải ngầm không làm mất tick.
  * - loadRecent(params): Tải danh sách 10 bộ phương án gần đây.
@@ -21,9 +22,49 @@
 /* eslint-disable camelcase */
 import { ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
+import { visualIngredientApi } from '../services/visualIngredientApi'
 import { visualExplorationApi } from '../services/visualExplorationApi'
 
 export const useVisualExplorationStore = defineStore('visualExploration', () => {
+  const palettes = shallowRef([])
+  const loadingPalettes = shallowRef(false)
+  const paletteError = shallowRef('')
+
+  /**
+   * CHỨC NĂNG: Nạp các trang bảng màu, giữ dữ liệu gọn cho ô chọn.
+   * INPUT: Không. OUTPUT: Cập nhật danh sách và lỗi. SIDE EFFECT: Đọc API Kho.
+   */
+  async function loadPalettes() {
+    if (loadingPalettes.value)
+      return
+
+    loadingPalettes.value = true
+    paletteError.value = ''
+    try {
+      const options = []
+      let lastPage = 1
+      for (let page = 1; page <= lastPage; page++) {
+        const data = await visualIngredientApi.list({
+          page, per_page: 100, ingredient_category: 'color_palette', analyzed: 1, include_style_images: 1,
+        })
+
+        lastPage = data.pagination?.last_page ?? 1
+        for (const item of data.items) {
+          const color = item.latest_analysis?.raw_dna_json?.color_mood
+          const hexes = color?.palette_hex?.length ? color.palette_hex : color?.color_roles?.map(row => row.hex)
+          if (item.usage_scope === 'library_shared' && !item.needs_reanalysis && hexes?.length)
+            options.push({ value: item.id, title: item.title || `Bảng màu #${item.id}`, hexes })
+        }
+      }
+      palettes.value = options
+    } catch {
+      palettes.value = []
+      paletteError.value = 'Không tải được bảng màu. Bạn vẫn có thể để hệ thống tự thử.'
+    } finally {
+      loadingPalettes.value = false
+    }
+  }
+
   const pack = ref(null)
   const recentPacks = ref([])
   const tasteProfile = ref(null)
@@ -319,6 +360,10 @@ export const useVisualExplorationStore = defineStore('visualExploration', () => 
   }
 
   return {
+    palettes,
+    loadingPalettes,
+    paletteError,
+    loadPalettes,
     pack,
     recentPacks,
     tasteProfile,

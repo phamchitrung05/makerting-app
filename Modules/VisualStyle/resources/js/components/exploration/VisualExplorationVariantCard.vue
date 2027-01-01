@@ -2,7 +2,7 @@
   =====================================================================
   CHỨC NĂNG FILE: Thẻ hiển thị từng phương án trong bộ phối mẫu
   (`VisualExplorationVariantCard`): ảnh theo tỷ lệ, khung chờ tạo ảnh,
-  checkbox chọn, tóm tắt, phong cách, lỗi, xem nội dung gửi AI và nút chốt.
+  checkbox chọn, bảng màu, tóm tắt, phong cách, lỗi, xem nội dung gửi AI và nút chốt.
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE: Trạng thái khóa, tạo lại, màu trạng thái, URL và tỷ lệ ảnh.
   INPUT/OUTPUT CỦA COMPONENT (tổng thể): Phương án và trạng thái bộ → hiển thị cảnh báo,
   phát toggleCheck, regenerate và select.
@@ -11,6 +11,7 @@
 <script setup>
 /* eslint-disable camelcase */
 import { computed, shallowRef } from 'vue'
+import VisualPaletteDots from '../VisualPaletteDots.vue'
 
 const props = defineProps({
   variant: { type: Object, required: true },
@@ -114,6 +115,7 @@ const parsedRatio = computed(() => {
         </span>
       </div>
 
+      <VisualPaletteDots :hexes="variant.palette_hex" />
       <div
         v-if="variant.rationale"
         class="text-body-2"

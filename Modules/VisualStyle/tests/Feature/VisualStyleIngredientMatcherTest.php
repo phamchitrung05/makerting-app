@@ -44,8 +44,8 @@ use Tests\TestCase;
  *   mẫu cũ thứ 130 trong cùng một ngăn vẫn tìm thấy (bỏ trần 120 toàn kho).
  * - test_falls_back_to_keyword_when_embedding_disabled_or_throws_exception():
  *   embedding tắt hoặc ném exception vẫn trả kết quả từ khóa an toàn.
- * - test_per_category_limit_caps_each_group_and_always_returns_four_keys():
- *   `perCategoryLimit = 2` trả tối đa 2 ứng viên/nhóm và luôn đủ 4 khóa DNA.
+ * - test_per_category_limit_caps_each_group_and_always_returns_five_keys():
+ *   `perCategoryLimit = 2` trả tối đa 2 ứng viên/nhóm và luôn đủ 5 khóa DNA.
  * - test_deduplicates_family_key_and_excludes_ineligible_references():
  *   khử trùng `duplicate_family_key` (giữ khóa rỗng) và loại `revoked`,
  *   `case_only`, `is_stale`, không có DNA, `full_design`.
@@ -113,7 +113,7 @@ class VisualStyleIngredientMatcherTest extends TestCase
         $matcher = $this->app->make(VisualIngredientMatcherService::class);
         $result = $matcher->matchCandidatesBySection('ấn phẩm ông đồ mùa xuân');
 
-        $this->assertSame(['typography', 'composition', 'environment', 'decoration'], array_keys($result));
+        $this->assertSame(['typography', 'composition', 'environment', 'decoration', 'color_mood'], array_keys($result));
         $this->assertCount(1, $result['typography']);
         $this->assertSame($calligraphyRef->id, $result['typography'][0]['reference_id']);
         $this->assertSame(0.0, $result['typography'][0]['channel_scores']['keyword']);
@@ -221,9 +221,9 @@ class VisualStyleIngredientMatcherTest extends TestCase
     }
 
     /**
-     * CHỨC NĂNG: `perCategoryLimit = 2` giới hạn tối đa 2 ứng viên mỗi nhóm và luôn trả đủ 4 khóa kể cả nhóm rỗng.
+     * CHỨC NĂNG: `perCategoryLimit = 2` giới hạn tối đa 2 ứng viên mỗi nhóm và luôn trả đủ 5 khóa kể cả nhóm rỗng.
      */
-    public function test_per_category_limit_caps_each_group_and_always_returns_four_keys(): void
+    public function test_per_category_limit_caps_each_group_and_always_returns_five_keys(): void
     {
         for ($i = 1; $i <= 3; $i++) {
             $this->createIngredient(
@@ -252,16 +252,16 @@ class VisualStyleIngredientMatcherTest extends TestCase
             perCategoryLimit: 2,
         );
 
-        $this->assertSame(['typography', 'composition', 'environment', 'decoration'], array_keys($result));
+        $this->assertSame(['typography', 'composition', 'environment', 'decoration', 'color_mood'], array_keys($result));
         $this->assertCount(2, $result['typography']);
         $this->assertCount(2, $result['environment']);
         $this->assertSame([], $result['composition']);
         $this->assertSame([], $result['decoration']);
 
-        // Truy vấn rỗng vẫn trả đủ 4 khóa rỗng.
+        // Truy vấn rỗng vẫn trả đủ 5 khóa rỗng.
         $emptyResult = $matcher->matchCandidatesBySection('');
         $this->assertSame(
-            ['typography' => [], 'composition' => [], 'environment' => [], 'decoration' => []],
+            ['typography' => [], 'composition' => [], 'environment' => [], 'decoration' => [], 'color_mood' => []],
             $emptyResult,
         );
     }
@@ -713,7 +713,7 @@ class VisualStyleIngredientMatcherTest extends TestCase
         $this->assertArrayHasKey('matched_ingredients', $payload);
         $this->assertArrayHasKey('ingredient_candidates_by_section', $payload);
         $this->assertSame(
-            ['typography', 'composition', 'environment', 'decoration'],
+            ['typography', 'composition', 'environment', 'decoration', 'color_mood'],
             array_keys($payload['ingredient_candidates_by_section']),
         );
         $this->assertCount(2, $payload['ingredient_candidates_by_section']['typography']);

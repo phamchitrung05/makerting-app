@@ -199,7 +199,8 @@ class VisualIngredientDnaPresenter
     }
 
     /**
-     * CHỨC NĂNG: Duyệt các trường theo đúng thứ tự danh mục, bỏ trường ngoài danh mục và trường không có giá trị.
+     * CHỨC NĂNG: Duyệt trường theo danh mục, hiển thị cả Có và Không cho trường boolean.
+     * INPUT : Danh mục và dữ liệu. OUTPUT: Các mục có giá trị theo thứ tự khai báo.
      *
      * @param  array<string, mixed>  $fieldCatalog
      * @param  array<string, mixed>  $data
@@ -236,7 +237,9 @@ class VisualIngredientDnaPresenter
             }
 
             $valueLabels = is_array($meta['value_labels'] ?? null) ? $meta['value_labels'] : [];
-            $values = $this->formatValue($data[$key], $valueLabels);
+            $values = $type === 'boolean' && is_bool($data[$key])
+                ? [$data[$key] ? 'Có' : 'Không']
+                : $this->formatValue($data[$key], $valueLabels);
             if ($values === []) {
                 continue;
             }

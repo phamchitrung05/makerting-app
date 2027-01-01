@@ -17,12 +17,16 @@ use Tests\TestCase;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - makeBridge(): khởi tạo cầu nối để kiểm thử.
  * - test_to_canonical_maps_typography_fields_and_metadata_correctly()
  * - test_to_canonical_skips_letter_effects_when_effect_types_is_empty()
  * - test_to_canonical_handles_empty_fields_with_all_sections_not_applicable()
  * - test_to_canonical_supports_single_enum_list_and_boolean_fields()
  * - test_apply_traits_respects_all_contribution_rules_and_edge_cases()
  * - test_companion_fields_returns_environment_frame_fields_only_for_layout_frame_composition()
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Các nhóm DNA và trường chất liệu thử nghiệm.
+ * - OUTPUT: Xác nhận ánh xạ và phạm vi thay thế trường.
  * =====================================================================
  */
 class VisualIngredientDnaBridgeTest extends TestCase
@@ -232,7 +236,7 @@ class VisualIngredientDnaBridgeTest extends TestCase
             ),
         );
 
-        // 3. layout_frame + environment: chỉ đụng 3 trường khung, giữ backdrop của current, bỏ trường khung cũ
+        // 3. layout_frame + environment: giữ nền, bỏ trường khung cũ
         $this->assertSame(
             [
                 'backdrop'    => 'giấy mỹ thuật kem',
@@ -246,6 +250,7 @@ class VisualIngredientDnaBridgeTest extends TestCase
                     'frame_style'  => 'thin_box',
                     'corner_style' => 'rounded',
                     'layout_split' => 'top_bottom',
+                    'frame_details' => ['viền ngoài'],
                 ],
                 [
                     'backdrop'    => 'nền gỗ tối',
@@ -254,7 +259,7 @@ class VisualIngredientDnaBridgeTest extends TestCase
             ),
         );
 
-        // 4. background_texture + environment: giữ 3 trường khung của current, thay các trường nền khác
+        // 4. background_texture + environment: giữ khung của current, thay các trường nền khác
         $this->assertSame(
             [
                 'frame_style'  => 'arched_frame',
@@ -303,9 +308,9 @@ class VisualIngredientDnaBridgeTest extends TestCase
             ),
         );
 
-        // 6. decoration_motif + illustration: thay trọn nhóm
+        // 6. decoration_motif + illustration: chỉ thay năm trường kỹ thuật vẽ.
         $this->assertSame(
-            ['line_style' => 'hand_inked'],
+            ['line_style' => 'flat_vector', 'shading' => 'cel'],
             $bridge->applyTraits(
                 VisualIngredientCategory::DecorationMotif->value,
                 'illustration',
@@ -397,7 +402,7 @@ class VisualIngredientDnaBridgeTest extends TestCase
     }
 
     /**
-     * CHỨC NĂNG: Kiểm tra `companionFields()` trả đúng 3 trường khung cho (`layout_frame`, `composition`)
+     * CHỨC NĂNG: Kiểm tra `companionFields()` trả đúng 4 trường khung cho (`layout_frame`, `composition`)
      * và trả mảng rỗng cho mọi cặp khác.
      */
     public function test_companion_fields_returns_environment_frame_fields_only_for_layout_frame_composition(): void
@@ -405,7 +410,7 @@ class VisualIngredientDnaBridgeTest extends TestCase
         $bridge = $this->makeBridge();
 
         $this->assertSame(
-            ['environment' => ['frame_style', 'corner_style', 'layout_split']],
+            ['environment' => ['frame_style', 'corner_style', 'layout_split', 'frame_details']],
             $bridge->companionFields(VisualIngredientCategory::LayoutFrame->value, 'composition'),
         );
 

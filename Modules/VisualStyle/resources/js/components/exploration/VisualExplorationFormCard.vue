@@ -4,7 +4,7 @@
   (`VisualExplorationFormCard`). Tự ẩn ô khách hàng nếu API trả 403 và
   tự sinh `case_id` ẩn cho mỗi yêu cầu mới.
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE: Danh mục thiết kế, tỷ lệ, mô hình, tìm và chọn khách,
-  generateCaseId, useVisualColorIntent và handleSubmit chờ xác nhận màu trước khi lập.
+  generateCaseId, chọn bảng màu, useVisualColorIntent và handleSubmit chờ xác nhận màu trước khi lập.
   INPUT/OUTPUT CỦA COMPONENT (tổng thể): Danh mục, trạng thái lập → phát customerChange và submit.
   =====================================================================
 -->
@@ -14,6 +14,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 
 import { customerApi } from '@modules/Customer/resources/js/services/customerApi'
 import { useVisualColorIntent } from '../../composables/useVisualColorIntent'
 import { visualStyleV2Api } from '../../services/visualStyleV2Api'
+import VisualExplorationPaletteSelect from './VisualExplorationPaletteSelect.vue'
 import VisualColorIntentCard from '../visual-color/VisualColorIntentCard.vue'
 
 const props = defineProps({
@@ -48,6 +49,7 @@ const form = reactive({
   strategy: 'balanced_4',
   aspect_ratio: null,
   image_model_id: null,
+  color_palette_reference_id: null,
 })
 
 const colorIntent = useVisualColorIntent(() => form.brief_text, visualStyleV2Api.readColorIntent)
@@ -157,6 +159,7 @@ async function handleSubmit() {
     strategy: form.strategy,
     aspect_ratio: form.aspect_ratio,
     image_model_id: form.image_model_id,
+    color_palette_reference_id: form.color_palette_reference_id,
     brief: Object.keys(brief).length ? brief : null,
     print_profile: Object.keys(printProfile).length ? printProfile : null,
   }))
@@ -200,6 +203,10 @@ onBeforeUnmount(() => {
           :role-labels="colorRoleLabels"
           @read="colorIntent.read(true)"
           @edit="colorIntent.edit"
+        />
+        <VisualExplorationPaletteSelect
+          v-model="form.color_palette_reference_id"
+          :customer-colors="Boolean(colorState.intent?.roles?.length)"
         />
         <AppSelect
           v-model="form.design_type"

@@ -26,6 +26,10 @@ use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
  * - fillMissing(): kiểm tra trên DB trong transaction có khóa dòng, điền
  *   cột trống hoặc thay bản máy từng viết qua resolver, đồng thời lưu
  *   `diagnostics_json['auto_metadata']` vào bản phân tích hiện tại.
+ * - describeAnalysis(): thêm dáng khung vào riêng văn bản tìm kiếm.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ảnh chất liệu và kết quả giải mã.
+ * - OUTPUT: Mô tả, thẻ tự sinh, giữ nội dung do nhân viên sửa.
  * =====================================================================
  */
 class VisualIngredientAutoDescribeService
@@ -96,19 +100,19 @@ class VisualIngredientAutoDescribeService
             $prevExclusions = [$prevDna['content_exclusions'] ?? null, $previous->content_exclusions_json ?? null];
 
             return [
-                'description' => $this->buildDescription($category, $prevDna, $prevExclusions),
+                'description' => $this->describeAnalysis($category, $previous, $prevExclusions),
                 'tags'        => $this->descriptionBuilder->cleanTags($prevDna, $prevExclusions),
             ];
         };
 
-        DB::transaction(function () use ($reference, $analysis, $rawDna, $exclusionSources, $cleanTags, $hasSearchDescColumn, $rebuild): void {
+        DB::transaction(function () use ($reference, $analysis, $exclusionSources, $cleanTags, $hasSearchDescColumn, $rebuild): void {
             $locked = VisualReference::query()->whereKey($reference->id)->lockForUpdate()->first();
             if ($locked === null) {
                 return;
             }
 
             $category = (string) ($locked->ingredient_category ?: VisualIngredientCategory::FullDesign->value);
-            $autoDesc = $hasSearchDescColumn ? $this->buildDescription($category, $rawDna, $exclusionSources) : '';
+            $autoDesc = $hasSearchDescColumn ? $this->describeAnalysis($category, $analysis, $exclusionSources) : '';
             $patch = $this->metadataResolver->resolvePatch($locked, $autoDesc, $cleanTags, $hasSearchDescColumn, $rebuild);
             if ($patch !== []) {
                 $locked->update($patch);
@@ -118,5 +122,17 @@ class VisualIngredientAutoDescribeService
         });
 
         return $reference->fresh(['mediaAsset', 'latestAnalysis']) ?? $reference;
+    }
+
+    /** CHỨC NĂNG: Dựng mô tả. INPUT: Ngăn, phân tích và cụm cấm. OUTPUT: Văn bản tìm kiếm, không đổi DNA lưu. */
+    private function describeAnalysis(string $category, VisualReferenceAnalysis $analysis, array $exclusions): string
+    {
+        $dna = is_array($analysis->raw_dna_json) ? $analysis->raw_dna_json : [];
+        $ratio = VisualIngredientDescriptionBuilder::frameRatioLabel($category, $analysis->ingredient_dna_json);
+        if ($ratio !== '') {
+            $dna['style_summary'] = $ratio.'. '.($dna['style_summary'] ?? '');
+        }
+
+        return $this->buildDescription($category, $dna, $exclusions);
     }
 }

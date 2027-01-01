@@ -3,6 +3,8 @@
   CHỨC NĂNG FILE: Dialog chọn nhanh Chất liệu Thiết kế từ Kho 6 Ngăn để
   gắn vào Visual Style (tab Ảnh tham chiếu & Crop) hoặc phối động 3 lớp
   (`dna_sources`) trong Playground 0đ (`VisualIngredientPickerDialog`).
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: paletteOnly, categoryLabelMap, loadItems, chooseItem, theo dõi mở hộp.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Ngăn, yêu cầu phân tích → select và update:modelValue.
   =====================================================================
 -->
 <script setup>
@@ -36,6 +38,8 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'select'])
 
+const paletteOnly = computed(() => props.requireAnalyzed && props.initialCategory === 'color_palette')
+let requestId = 0
 const snackbar = useSnackbar()
 const loading = shallowRef(false)
 const activeCategory = shallowRef('all')
@@ -63,7 +67,11 @@ const categoryLabelMap = computed(() => {
   return m
 })
 
+/** INPUT: Bộ lọc hiện hành. OUTPUT: Chất liệu hợp lệ của lượt mới nhất. SIDE EFFECT: Gọi API kho. */
 async function loadItems() {
+  const current = ++requestId
+
+  items.value = []
   loading.value = true
   try {
     const params = { per_page: 36, include_style_images: 1 }
@@ -76,16 +84,24 @@ async function loadItems() {
 
     const res = await visualIngredientApi.list(params)
 
-    items.value = Array.isArray(res?.items) ? res.items : []
+    if (current !== requestId)
+      return
+    const rows = Array.isArray(res?.items) ? res.items : []
+
+    items.value = paletteOnly.value
+      ? rows.filter(item => item.ingredient_category === 'color_palette' && item.usage_scope === 'library_shared' && !item.needs_reanalysis)
+      : rows
   }
   catch (e) {
     snackbar.error(firstErrorMessage(e))
   }
   finally {
-    loading.value = false
+    if (current === requestId)
+      loading.value = false
   }
 }
 
+/** INPUT: Chất liệu. OUTPUT: Phát mẫu và vai trò đã chọn, đóng hộp. */
 function chooseItem(item) {
   const role = chosenRole.value === 'auto'
     ? (item.default_role || 'overall')
@@ -117,7 +133,10 @@ watch(() => props.modelValue, isOpen => {
       @close="emit('update:modelValue', false)"
     >
       <VCardText class="d-flex flex-column gap-4 pt-3">
-        <div class="d-flex flex-wrap gap-2">
+        <div
+          v-if="!paletteOnly"
+          class="d-flex flex-wrap gap-2"
+        >
           <VBtn
             v-for="cat in INGREDIENT_CATEGORIES"
             :key="cat.value"
@@ -135,7 +154,7 @@ watch(() => props.modelValue, isOpen => {
         <VRow dense>
           <VCol
             cols="12"
-            md="5"
+            :md="paletteOnly ? 12 : 5"
           >
             <AppTextField
               v-model="searchText"
@@ -145,6 +164,7 @@ watch(() => props.modelValue, isOpen => {
             />
           </VCol>
           <VCol
+            v-if="!paletteOnly"
             cols="12"
             md="4"
           >
@@ -155,6 +175,7 @@ watch(() => props.modelValue, isOpen => {
             />
           </VCol>
           <VCol
+            v-if="!paletteOnly"
             cols="12"
             md="3"
             class="d-flex align-center"
@@ -198,6 +219,10 @@ watch(() => props.modelValue, isOpen => {
             <VCard
               variant="outlined"
               class="h-100 cursor-pointer picker-card"
+              role="button"
+              tabindex="0"
+              @keydown.enter.prevent="chooseItem(item)"
+              @keydown.space.prevent="chooseItem(item)"
               @click="chooseItem(item)"
             >
               <div class="picker-thumb overflow-hidden">

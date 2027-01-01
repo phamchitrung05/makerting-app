@@ -12,8 +12,9 @@ use Modules\VisualStyle\Enums\VisualExplorationStrategy;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): khởi tạo thông số case, brief, loại ấn phẩm, chiến lược
- *   số phương án, ghi đè, hồ sơ in và tỷ lệ ảnh.
+ *   số phương án, ghi đè, hồ sơ in, bảng màu chỉ định và tỷ lệ ảnh.
  * - fromArray(): chuẩn hóa mảng đầu vào khóa snake_case sang DTO bất biến.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Dữ liệu lập phương án → yêu cầu đã chuẩn hóa, gồm ID bảng màu tùy chọn.
  * =====================================================================
  */
 readonly class VisualExplorationPackRequestDto
@@ -24,7 +25,7 @@ readonly class VisualExplorationPackRequestDto
      * =====================================================================
      * INPUT : caseId, briefText, designType, customerId, conversationId,
      *         strategy, variantCount, brief, overrides, printProfile,
-     *         aspectRatio, imageModelId, userId.
+     *         aspectRatio, imageModelId, userId, colorPaletteReferenceId.
      * OUTPUT: Instance bất biến `VisualExplorationPackRequestDto`.
      * SIDE EFFECT: không.
      * =====================================================================
@@ -47,6 +48,7 @@ readonly class VisualExplorationPackRequestDto
         public ?string $aspectRatio = null,
         public ?int $imageModelId = null,
         public ?int $userId = null,
+        public ?int $colorPaletteReferenceId = null,
     ) {}
 
     /**
@@ -109,6 +111,7 @@ readonly class VisualExplorationPackRequestDto
             aspectRatio: $rawAspectRatio !== '' ? $rawAspectRatio : null,
             imageModelId: isset($input['image_model_id']) && is_numeric($input['image_model_id']) ? (int) $input['image_model_id'] : null,
             userId: $resolvedUserId,
+            colorPaletteReferenceId: isset($input['color_palette_reference_id']) ? (int) $input['color_palette_reference_id'] : null,
         );
     }
 }

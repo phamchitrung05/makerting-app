@@ -15,6 +15,7 @@ use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
 use Modules\VisualStyle\Services\Imaging\VisualPaletteRoleDetector;
 use Modules\VisualStyle\Services\Imaging\VisualReferenceImageProcessor;
 use Modules\VisualStyle\Services\Ingredients\VisualIngredientAutoDescribeService;
@@ -299,18 +300,12 @@ class VisualStyleV2AnalyzerService
         $base = 'Phân tích ảnh tham chiếu thành đúng 8 nhóm DNA V2 kèm section_states, content_exclusions tách biệt và gợi ý category_suggestions / tag_suggestions.';
 
         if ($isIsolatedIngredient && $category !== null) {
-            $focus = match ($category) {
-                VisualIngredientCategory::LayoutFrame => 'Đây là ảnh mẫu BỐ CỤC & KHUNG; tập trung mô tả cấu trúc phân vùng, khung viền, tỷ lệ khoảng âm, trục căn chỉnh, phân cấp thị giác và cách đóng khung; chữ hay chi tiết bên trong chỉ là phụ.',
-                VisualIngredientCategory::BackgroundTexture => 'Đây là ảnh mẫu CHẤT LIỆU NỀN; tập trung mô tả bề mặt chất liệu (giấy, vải, hạt, loang màu, chuyển sắc), hòa sắc chủ đạo, ánh sáng bề mặt và cảm giác xúc giác của nền; chữ hay hình đè lên chỉ là phụ.',
-                VisualIngredientCategory::DecorationMotif => 'Đây là ảnh mẫu HỌA TIẾT TRANG TRÍ; tập trung mô tả nét vẽ, kỹ thuật minh họa, hình thái motif, mật độ, vị trí điểm xuyết và phong cách cách điệu của họa tiết; nền và chữ xung quanh chỉ là phụ.',
-                VisualIngredientCategory::ColorPalette, VisualIngredientCategory::Typography, VisualIngredientCategory::FullDesign => '',
-            };
-
+            // Các ngăn có DNA riêng dùng `VisualIngredientDnaAnalyzerService`; chỉ ngăn đo trực tiếp (bảng màu) còn tới đây.
             return [
                 'task'                => 'analyze_reference_image_v2',
                 'ingredient_category' => $category->value,
                 'ingredient_label'    => $category->label(),
-                'ingredient_focus'    => $focus,
+                'ingredient_focus'    => '',
                 'crop_rect'           => $cropRect,
                 'python_palette'      => $pythonPalette,
                 'instructions'        => $base . ' Tự đặt tối đa 5 thẻ tiếng Việt mô tả đúng những gì nhìn thấy; không đoán ngành hàng hay sản phẩm khi ảnh không cho thấy rõ; style_summary nói về phong cách của chất liệu; không ghi lại nội dung chữ trong ảnh ngoài content_exclusions.',
@@ -377,7 +372,7 @@ class VisualStyleV2AnalyzerService
 
     /**
      * CHỨC NĂNG: Điền `color_roles` và `palette_hex` từ bảng màu Python khi AI chưa có `color_roles`,
-     *            nhận màu nền từ dải viền ảnh đã cắt và chọn màu chữ tương phản nhất cho `typography`.
+     *            bỏ mẫu thiếu mã hợp lệ, nhận nền từ viền ảnh và chọn chữ tương phản cho `typography`.
      *
      * @param  array<string, mixed>  $normalized
      * @param  array<string, mixed>|null  $pythonMetrics
@@ -389,18 +384,22 @@ class VisualStyleV2AnalyzerService
         ?string $preparedImageBinary = null,
         ?string $ingredientCategory = null,
     ): array {
-        if (! is_array($pythonMetrics['palette'] ?? null) || $pythonMetrics['palette'] === []) {
+        $metrics = new VisualColorMetrics();
+        $palette = [];
+        foreach ((array) ($pythonMetrics['palette'] ?? []) as $sw) {
+            if (($hex = $metrics->normalizeHex($sw['hex'] ?? null)) !== null) {
+                $palette[] = ['hex' => $hex] + $sw;
+            }
+        }
+        if ($palette === []) {
             return $normalized;
         }
 
         if (empty($normalized['color_mood']['color_roles'])) {
             $detector = new VisualPaletteRoleDetector();
-            $swatches = array_values(array_slice($pythonMetrics['palette'], 0, 5));
-            $hexList = array_map(static fn (array $sw): string => strtoupper((string) ($sw['hex'] ?? '#000000')), $swatches);
-
-            $borderHex = ($preparedImageBinary !== null && $preparedImageBinary !== '')
-                ? $detector->dominantBorderHex($preparedImageBinary, $hexList)
-                : null;
+            $swatches = array_slice($palette, 0, 5);
+            $hexList = array_column($swatches, 'hex');
+            $borderHex = $detector->dominantBorderHex($preparedImageBinary ?? '', $hexList);
 
             $bgIndex = $borderHex !== null ? array_search($borderHex, $hexList, true) : false;
             if ($bgIndex === false) {
@@ -435,10 +434,7 @@ class VisualStyleV2AnalyzerService
         }
 
         if (empty($normalized['color_mood']['palette_hex'])) {
-            $normalized['color_mood']['palette_hex'] = array_values(array_filter(array_map(
-                static fn (array $sw): string => strtoupper((string) ($sw['hex'] ?? '')),
-                array_slice($pythonMetrics['palette'], 0, 6),
-            )));
+            $normalized['color_mood']['palette_hex'] = array_column(array_slice($palette, 0, 6), 'hex');
         }
 
         return $normalized;

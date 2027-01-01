@@ -17,7 +17,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * - toCanonical(): đổi DNA ngăn chất liệu sang khuôn 8 nhóm chuẩn v2.
  * - applyTraits(): chồng đặc trưng chất liệu lên nhóm DNA hiện có theo quyền.
  * - companionFields(): trả trường ở nhóm khác kéo theo khi chọn ngăn cho nhóm.
- * - replaceFrameFields(): thay 3 trường khung của nhóm `environment` theo bố cục đi kèm.
+ * - replaceFrameFields(): thay các trường khung của nhóm `environment` theo bố cục đi kèm.
  * - groupFieldsByTarget() / resolveSingleSource() / resolveMultipleSources(): ánh xạ trường.
  * - normalizeStringList() / mapEnumListToLabels() / ownsField() / mergeExcludedMotifs(): hàm phụ trợ.
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -33,7 +33,7 @@ class VisualIngredientDnaBridge
      *
      * @var list<string>
      */
-    public const LAYOUT_FRAME_ENVIRONMENT_FIELDS = ['frame_style', 'corner_style', 'layout_split'];
+    public const LAYOUT_FRAME_ENVIRONMENT_FIELDS = ['frame_style', 'corner_style', 'layout_split', 'frame_details'];
 
     /**
      * Bảng quyền đóng góp của từng ngăn chất liệu theo từng nhóm DNA
@@ -58,7 +58,10 @@ class VisualIngredientDnaBridge
         ],
         VisualIngredientCategory::DecorationMotif->value => [
             'decoration'   => ['mode' => 'all'],
-            'illustration' => ['mode' => 'all'],
+            'illustration' => [
+                'mode' => 'only',
+                'fields' => ['technique', 'stroke_width', 'stroke_variation', 'fill_style', 'detail_level'],
+            ],
         ],
     ];
 
@@ -191,7 +194,7 @@ class VisualIngredientDnaBridge
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Thay 3 trường khung trong `environment` bằng khung của nguồn
+     * CHỨC NĂNG: Thay các trường khung trong `environment` bằng khung của nguồn
      *            cung cấp bố cục, giữ nguyên phần chất liệu nền.
      * =====================================================================
      * INPUT : array<string, mixed> $dna (DNA 8 nhóm cần sửa), array<string, mixed> $frameDna (DNA của nguồn bố cục).

@@ -1347,7 +1347,7 @@
       </section>
 
       <!-- SECTION 6 -->
-      <section id="sec-playground" class="doc-section" data-keywords="playground 0d tim kiem 3 kieu text image hybrid rrf phoi tron 3 lop chut phong thu dna lab">
+      <section id="sec-playground" class="doc-section" data-keywords="playground 0d tim kiem 3 kieu text image hybrid rrf phoi tron 3 lop chut phong thu dna lab muon bang mau he thong hieu mau chu mau nen">
         <div class="section-header">
           <span class="section-tag">PHẦN 6</span>
           <h2>Quy trình 3: Playground Tìm &amp; Phối Style (0đ) &amp; Phòng thử DNA</h2>
@@ -1368,7 +1368,7 @@
             <tbody>
               <tr>
                 <td><strong>Chi phí tạo ảnh AI</strong></td>
-                <td><span class="badge success">0 đồng</span> (chỉ chạy thuật toán tìm &amp; phối Prompt)</td>
+                <td><span class="badge success">0 đồng</span> cho bước phối thử vì chưa tạo ảnh. Đọc ý màu bằng AI và tìm theo nghĩa có thể phát sinh phí riêng.</td>
                 <td>Có gọi model sinh ảnh (<code>media.generate_image</code>)</td>
               </tr>
               <tr>
@@ -1378,8 +1378,8 @@
               </tr>
               <tr>
                 <td><strong>Tốc độ phản hồi</strong></td>
-                <td>Tức thì (~25–100 ms)</td>
-                <td>Chạy nền qua Queue + TaskCenter (10–30 giây/ảnh)</td>
+                <td>Trả kết quả sau khi đọc yêu cầu và tìm mẫu.</td>
+                <td>Chạy nền, theo dõi tiến độ trong TaskCenter.</td>
               </tr>
               <tr>
                 <td><strong>Điều kiện chạy</strong></td>
@@ -1396,7 +1396,7 @@
             <div class="card-title">3 Kiểu tìm kiếm thông minh (RRF 3 kênh)</div>
             <ul style="margin:6px 0 0; padding-left:18px; font-size:14px;">
               <li><strong>Tìm theo chữ (<code>text</code>):</strong> Chỉ nhập brief tiếng Việt (vd: <em>"tem nhãn trái cây màu nước dịu nhẹ, chữ viết tay, khổ 4×7cm"</em>).</li>
-              <li><strong>Tìm theo ảnh (<code>image</code>):</strong> Chỉ chọn ảnh khách gửi (tự cách ly <code>case_only</code>, Python đo CIE Lab + Vision AI đọc 8 DNA).</li>
+              <li><strong>Tìm theo ảnh (<code>image</code>):</strong> Ảnh khách gửi chỉ dùng trong ca hiện tại (<code>case_only</code>). Khi gắn ảnh, Playground không tự chạy giải mã AI. Nếu chưa có dữ liệu màu hoặc DNA, hãy nhập thêm mô tả để tìm mẫu.</li>
               <li><strong>Tìm kết hợp (<code>hybrid</code> — Mạnh nhất):</strong> Nhập cả ảnh khách gửi LẪN lời dặn đổi yêu cầu. Nếu khách nói <em>"đổi nền hồng sang nền be"</em>, hệ thống <strong>tự vô hiệu hóa kênh màu Lab của ảnh gốc</strong> để không xếp sai Style!</li>
             </ul>
             <p style="font-size:13px; color:var(--text-muted); margin:10px 0 0;">
@@ -1411,6 +1411,11 @@
               <li><span class="badge danger">no_match</span> Kho chưa có Style nào đạt ngưỡng → báo rõ để nhân viên chọn thủ công hoặc tạo Style mới.</li>
             </ul>
           </div>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-head">Mượn Bảng màu</span>
+          Trong phần <strong>Phối thêm chất liệu lẻ từ Kho &amp; Pinterest</strong>, bấm <strong>Chọn</strong> ở ô <strong>Mượn Bảng màu</strong>. Chọn bảng đã lưu rồi xem lại màu nền và màu chữ trong bản phối. Bấm <strong>Đổi</strong> để thử bảng khác. Màu khách đã yêu cầu được ưu tiên.
         </div>
 
         <h3>Mô phỏng tương tác: Ca xuyên suốt <em>CHÚT</em> (Phối trộn DNA 3 lớp &amp; Khóa <code>case_id</code>)</h3>
@@ -1433,13 +1438,13 @@
             <li><strong>Cấp 1 (Cao nhất — Cứng):</strong> Quyền riêng tư ảnh (<code>revoked</code> / <code>allow_image_gen_ref</code>), <strong>Print Profile</strong> (số màu mực, khổ mm, tự cắt camera cho 2D) &amp; nội dung khóa.</li>
             <li><strong>Cấp 2:</strong> Yêu cầu mới nhất của khách trong <code>briefText</code> &amp; <code>overrides</code>.</li>
             <li><strong>Cấp 3:</strong> Nguồn ảnh chỉ định cho từng nhóm DNA (<code>dna_sources</code>: lấy chữ từ ảnh A, màu từ ảnh B...).</li>
-            <li><strong>Cấp 4:</strong> Bộ 8 DNA từ phiên bản Style đã phát hành (<code>VisualStyleVersion</code>).</li>
+            <li><strong>Cấp 4:</strong> Bộ 8 DNA của Style gốc.</li>
           </ol>
         </div>
       </section>
 
       <!-- PHỐI NHIỀU MẪU & CHỐT GU -->
-      <section id="sec-exploration" class="doc-section" data-keywords="phoi nhieu mau da phuong an chot gu khach hang bat gu 2 vong 3 mau 4 mau 6 mau tao anh co phi ghep mau case_id ho so gu">
+      <section id="sec-exploration" class="doc-section" data-keywords="phoi nhieu mau da phuong an chot gu khach hang bat gu 2 vong 3 mau 4 mau 6 mau tao anh co phi ghep mau case_id ho so gu doi bang mau bang mau tuy chon he thong hieu doc lai mau can tranh doi hoa tiet nhan muon bang mau ghep mau">
         <div class="section-header">
           <span class="section-tag">MỚI · PHỐI NHIỀU MẪU</span>
           <h2>Phối Đa Phương Án &amp; Hồ sơ Gu Khách hàng (2 Vòng Bắt Gu)</h2>
@@ -1455,6 +1460,9 @@
               <h4>Nhập yêu cầu, bấm <em>Lập công thức</em> <span class="badge success">chưa tốn phí tạo ảnh</span></h4>
               <ul>
                 <li>Điền <strong>Yêu cầu của khách</strong>, <strong>Loại ấn phẩm</strong>, khổ in, tên thương hiệu và số điện thoại in trên tem.</li>
+                <li>Rời ô yêu cầu rồi xem <strong>Hệ thống hiểu</strong>. Ví dụ, với lời dặn <em>“nền kem, chữ nâu, tránh đỏ”</em>, hãy kiểm tra cả màu nền, màu chữ và màu cần tránh. Bấm vào màu để sửa vai trò hoặc mã màu rồi bấm <strong>Lưu</strong>, hoặc chọn <strong>Xóa</strong>. Dùng <strong>Thêm màu</strong> hay <strong>Thêm màu cần tránh</strong> nếu còn thiếu.</li>
+                <li>Nếu sửa lời dặn sau khi đã chỉnh màu bằng tay, hệ thống vẫn giữ phần chỉnh tay. Bấm <strong>Đọc lại</strong> khi muốn thay phần đó bằng kết quả đọc từ lời dặn mới.</li>
+                <li>Để trống <strong>Bảng màu (tùy chọn)</strong> để hệ thống tự thử bảng phù hợp. Nếu khách đã nêu màu cần dùng, hệ thống không tự thử bảng khác. Nếu bạn chọn một bảng, cả bộ dùng chung bảng đó và vẫn ưu tiên màu khách yêu cầu. Hãy chọn bảng dùng chung trong kho, còn hiệu lực và chưa bị thu hồi.</li>
                 <li>Chọn đúng <strong>Khách hàng</strong> nếu là khách cũ: hệ thống chỉ dùng và lưu gu khi có khách hàng.</li>
                 <li>Chọn số mẫu: <strong>3 mẫu nhanh</strong>, <strong>4 mẫu chuẩn (nên dùng)</strong> hoặc <strong>6 mẫu mở rộng</strong>. Kho ít mẫu thì số phương án có thể ít hơn, vì hệ thống không tạo hai công thức trùng nhau.</li>
               </ul>
@@ -1465,8 +1473,8 @@
             <div class="step-body">
               <h4>Bỏ tick mẫu không cần, bấm <em>Tạo ảnh … mẫu đã chọn (có phí)</em></h4>
               <ul>
-                <li>Mỗi mẫu được tick là <strong>1 ảnh tính phí</strong>. Đọc phần giải thích trên thẻ trước để bỏ bớt mẫu không hợp.</li>
-                <li>Hệ thống tạo tối đa 2 ảnh cùng lúc và <strong>không tự thử lại</strong> khi lỗi. Mẫu lỗi thì bấm <strong>Tạo lại ảnh</strong> trên riêng thẻ đó; các mẫu khác không bị ảnh hưởng.</li>
+                <li>Mỗi mẫu được chọn để tạo ảnh là <strong>1 ảnh tính phí</strong>. Đọc phần giải thích trên thẻ trước để bỏ bớt mẫu không hợp.</li>
+                <li>Theo cấu hình mặc định, hệ thống tạo tối đa 2 ảnh cùng lúc và <strong>không tự thử lại</strong> khi lỗi. Mẫu lỗi thì bấm <strong>Tạo lại ảnh</strong> trên riêng thẻ đó; các mẫu khác không bị ảnh hưởng.</li>
                 <li>Bấm <strong>Tạo lại ảnh</strong> trên mẫu đã có ảnh cũng tính thêm phí.</li>
               </ul>
             </div>
@@ -1478,14 +1486,15 @@
             <caption>Các phương án khác nhau ở điểm nào (khi kho đủ mẫu)</caption>
             <thead><tr><th scope="col">Mẫu</th><th scope="col">Hướng phối</th></tr></thead>
             <tbody>
-              <tr><td><strong>A</strong></td><td>Sát yêu cầu nhất</td></tr>
-              <tr><td><strong>B</strong></td><td>Giữ phong cách nền của A, đổi kiểu chữ và khung</td></tr>
-              <tr><td><strong>C</strong></td><td>Đổi phong cách nền và tông màu</td></tr>
-              <tr><td><strong>D</strong></td><td>Đổi họa tiết trang trí</td></tr>
-              <tr><td><strong>E, F</strong></td><td>Chỉ có khi chọn 6 mẫu: thêm tổ hợp khác. Khách cũ sẽ có 1 mẫu theo gu đã chốt lần trước nếu mẫu đó còn dùng được.</td></tr>
+              <tr><td><strong>A</strong></td><td><strong>Đúng sát yêu cầu nhất</strong>. Dùng mẫu này làm mốc so sánh.</td></tr>
+              <tr><td><strong>B</strong></td><td><strong>Đổi kiểu chữ &amp; khung</strong>. Giữ phong cách nền của A, thử chữ và khung khác.</td></tr>
+              <tr><td><strong>C</strong></td><td><strong>Đổi phong cách nền &amp; tông màu</strong>. Thử Style và chất liệu nền khác. Nếu có bảng màu thứ hai phù hợp, mẫu này có thể dùng bảng đó.</td></tr>
+              <tr><td><strong>D</strong></td><td>Trong bộ 4 mẫu, <strong>Đổi bảng màu</strong> thay cho <strong>Đổi họa tiết nhấn</strong> khi có bảng phù hợp để thử. Giữ chữ, khung, nền và họa tiết của A để so màu. Nếu chỉ có một bảng và có Style, hệ thống so với màu của Style. Khi không thử bảng màu, mẫu D đổi họa tiết nếu có họa tiết khác.</td></tr>
+              <tr><td><strong>E, F</strong></td><td>Bộ 6 mẫu có thể thêm hướng đổi họa tiết, <strong>Theo gu đã chốt của khách</strong> nếu còn dùng được, hoặc <strong>Ghép chéo tùy chọn</strong>.</td></tr>
             </tbody>
           </table>
         </div>
+        <p>Hệ thống bỏ công thức trùng rồi mới đánh chữ A, B, C… Nếu kho ít mẫu, hãy đọc tên hướng phối trên thẻ vì thứ tự có thể thay đổi.</p>
 
         <h3>Vòng 2: Chốt mẫu và sửa chi tiết</h3>
         <ol class="steps">
@@ -1494,7 +1503,7 @@
             <div class="step-body">
               <h4>Bấm <em>Chốt mẫu này</em> trên thẻ khách ưng</h4>
               <ul>
-                <li>Khách muốn ghép, ví dụ <em>"lấy mẫu B nhưng chữ của mẫu A"</em>: chốt mẫu B rồi ở phần <strong>Mượn từ mẫu khác</strong> chọn <strong>Kiểu chữ</strong> của mẫu A. Có thể mượn kiểu chữ, bố cục &amp; khung, chất liệu nền, họa tiết và màu sắc.</li>
+                <li>Ví dụ, khách thích mẫu B nhưng muốn dùng màu của A. Bấm <strong>Chốt mẫu này</strong> trên B. Trong <strong>Mượn từ mẫu khác (nếu khách muốn)</strong>, chọn mẫu A ở ô <strong>Bảng màu</strong> rồi bấm <strong>Xác nhận chốt mẫu</strong>. Bạn cũng có thể mượn <strong>Kiểu chữ</strong>, <strong>Bố cục &amp; khung</strong>, <strong>Chất liệu nền</strong> hoặc <strong>Họa tiết</strong>.</li>
                 <li>Khách đổi ý thì bấm <strong>Đổi sang mẫu này</strong> trên thẻ khác. Gu của khách được tính lại theo lần chốt mới.</li>
               </ul>
             </div>
@@ -1538,7 +1547,7 @@
             </tbody>
           </table>
         </div>
-        <p>Ảnh chỉ được tạo khi worker của hàng đợi <code>ai-media</code> đang chạy. Nếu máy có tin nhắn cũ tồn trong hàng đợi, chỉ chạy riêng hàng đợi này: <code>php artisan queue:work --queue=ai-media --tries=1 --timeout=360</code>.</p>
+        <p>Để tạo ảnh, cần chạy worker cho hàng đợi đã cấu hình (mặc định là <code>ai-media</code>). Nếu máy có tin nhắn cũ tồn trong hàng đợi, chỉ chạy riêng hàng đợi này: <code>php artisan queue:work --queue=ai-media --tries=1 --timeout=360</code>.</p>
       </section>
 
       <!-- SECTION 7 -->
@@ -1630,14 +1639,14 @@
       </section>
 
       <!-- SECTION INGREDIENTS & PINTEREST -->
-      <section id="sec-ingredients-pinterest" class="doc-section" data-keywords="kho chat lieu 5 ngan pinterest oauth secret board serper google lens mau khach chot ctrl v crop keo chuot dna_sources">
+      <section id="sec-ingredients-pinterest" class="doc-section" data-keywords="kho chat lieu 6 ngan pinterest oauth secret board serper google lens mau khach chot ctrl v crop keo chuot dna_sources dna rieng giai ma lai do lai mau tao bang mau lay bang mau dan ma mau color hunt go giay kraft chu khung hoa tiet">
         <div class="section-header">
           <span class="section-tag">MỚI · KHO CHẤT LIỆU &amp; PINTEREST</span>
           <h2>Kho Chất liệu Thiết kế 6 Ngăn, Mẫu Khách Đã Chốt &amp; Tích hợp Pinterest Cá nhân</h2>
         </div>
 
         <p style="color:var(--text-muted); font-size:15px;">
-          Màn hình <strong>Visual Styles › Kho Chất liệu &amp; Pinterest</strong> (<code>/admin/visual-style/ingredients</code>) giải quyết trọn vẹn bài toán thực tế tại xưởng in: <strong>không dùng Pinterest để tìm tem hoàn chỉnh</strong> (vì thiếu bố cục tem Việt Nam), mà tách rạch ròi 2 nguồn bổ trợ nhau với <strong>chi phí 0đ LLM khi lưu kho</strong>:
+          Trong <strong>Kho Chất liệu Thiết kế &amp; Pinterest</strong> (<code>/admin/visual-style/ingredients</code>), hãy lưu mẫu hoàn chỉnh và từng phần muốn mượn vào đúng ngăn. Hệ thống dựa vào ngăn để biết cần đọc gì từ ảnh.
         </p>
 
         <div class="grid-2" style="margin-bottom:18px;">
@@ -1646,8 +1655,8 @@
             <ul style="margin:6px 0 0; padding-left:18px; font-size:13.5px;">
               <li>Bấm <strong>Nạp mẫu khách đã chốt</strong> để đưa các file artwork 2D sạch nhân viên đã thiết kế và khách đã duyệt in vào ngăn <code>full_design</code>.</li>
               <li><strong>Chặn nạp lặp tự động:</strong> Python Engine đo <code>SHA-256</code> + <code>pHash / dHash</code> chặn các đơn bán lặp cùng 1 mẫu chỉ đổi SĐT/tên quán.</li>
-              <li><strong>Bảo vệ thương hiệu khách cũ 100%:</strong> Tự động khóa cứng <code>allow_image_gen_ref = false</code> và gột sạch tên quán, SĐT, email, logo riêng qua <code>content_exclusions</code>.</li>
-              <li><strong>Gợi ý thông minh:</strong> Nếu khớp <code>&ge; 82%</code> với Style sẵn có → gợi ý gắn bổ sung; nếu mới → 1 chạm <strong>Tạo Visual Style Nháp</strong> điền sẵn 8 DNA sạch.</li>
+              <li>Mẫu nạp từ đơn đã chốt không được đính kèm làm ảnh mẫu khi tạo ảnh mới. Luôn kiểm tra lại tên và thông tin in trước khi dùng cho đơn khác.</li>
+              <li>Hệ thống có thể gợi ý gắn mẫu vào Style gần giống. Bạn cũng có thể chọn <strong>Tạo Style nháp</strong> từ mẫu đã giải mã. Bước giải mã mẫu hoàn chỉnh bằng AI có phí.</li>
             </ul>
           </div>
 
@@ -1656,30 +1665,65 @@
             <ul style="margin:6px 0 0; padding-left:18px; font-size:13.5px;">
               <li><strong>Pinterest của tôi (API v5 OAuth 2.0):</strong> Đọc toàn bộ Board bạn đã tự tay pin (gồm cả <strong>Secret Board bí mật</strong>), ánh xạ từng Board cố định vào 1 ngăn chất liệu.</li>
               <li><strong>✨ Tìm ảnh tương tự (Serper Google Lens):</strong> Ngay trên mỗi tấm Pin của bạn có nút <strong>Tương tự</strong> dùng thị giác Google Lens tìm thêm hàng chục mẫu chữ/hoa lá cùng gu trên Pinterest.</li>
-              <li><strong>Dán nhanh <code>Ctrl + V</code> &amp; Kéo chuột Crop:</strong> Chụp màn hình 1 cụm chữ hoặc hoa văn → bấm <code>Ctrl + V</code> lưu thẳng vào ngăn đang mở; mở <strong>Crop</strong> kéo chuột khoanh trực tiếp trên ảnh.</li>
-              <li><strong>Chốt chặn 0đ LLM:</strong> Khi đồng bộ hàng trăm Pin về kho chỉ chạy Python đo màu CIE Lab &amp; <code>pHash</code> (0 tốn token AI). Chỉ giải mã 8 DNA khi bạn tick chọn dùng!</li>
+              <li><strong>Dán nhanh bằng Ctrl + V.</strong> Mở đúng ngăn rồi dán ảnh. Bấm <strong>Cắt ảnh</strong> để khoanh vùng muốn học.</li>
+              <li>Khi nhập Pin, hệ thống đo màu và kiểm tra trùng bằng Python. Giải mã đặc điểm chữ, khung, nền hoặc họa tiết bằng AI là bước riêng có phí.</li>
             </ul>
           </div>
         </div>
 
+        <h3>Mỗi ngăn đọc gì từ ảnh?</h3>
+        <p>DNA là những đặc điểm có thể dùng lại khi thiết kế. Mẫu hoàn chỉnh dùng chung tám nhóm DNA. Năm ngăn chất liệu lẻ có bộ DNA riêng.</p>
+        <div class="table-wrap">
+          <table>
+            <caption>Chọn ngăn theo phần bạn muốn mượn</caption>
+            <thead><tr><th scope="col">Ngăn</th><th scope="col">Hệ thống đọc gì từ ảnh?</th></tr></thead>
+            <tbody>
+              <tr><td>Mẫu khách đã chốt</td><td>Phong cách tổng thể của cả mẫu, từ cách chia bố cục tới chữ, hình, ánh sáng và màu.</td></tr>
+              <tr><td>Kiểu chữ (Typography)</td><td>Dáng chữ, độ đậm, khoảng cách, cách xếp dòng, đường uốn, viền, hiệu ứng và độ dễ đọc.</td></tr>
+              <tr><td>Bố cục &amp; Khung</td><td>Vị trí tiêu đề, hình chính và thông tin, khoảng trống, đường viền, góc và cách chia khung. Dáng khung mẫu không quyết định khổ in.</td></tr>
+              <tr><td>Chất liệu nền</td><td>Bề mặt, độ nhám, vân chìm, vùng dễ đặt chữ, khả năng lặp liền mạch và khả năng đổi màu nền.</td></tr>
+              <tr><td>Bảng màu</td><td>Các màu, tỷ lệ và vai trò từng màu. Python đo màu trên ảnh hoặc vùng đã cắt, không gọi AI để đo.</td></tr>
+              <tr><td>Họa tiết trang trí</td><td>Hình trang trí phụ, mật độ, kích thước tương đối, vị trí, cách lặp, nét vẽ và cách tô.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout warning">
+          <span class="callout-head">Ảnh đã giải mã trước đây</span>
+          Nếu kết quả còn hiệu lực, bạn vẫn dùng được ảnh cũ. Với chữ, khung, nền và họa tiết, nên bấm <strong>Giải mã lại</strong> để có DNA riêng của ngăn. Thao tác này <strong>tốn phí AI</strong>. Với bảng màu lấy từ ảnh, dùng <strong>Đo lại màu</strong> khi đổi vùng cắt.
+        </div>
+
+        <h3>Ba cách tạo bảng màu</h3>
+        <ul>
+          <li><strong>Từ ảnh mới.</strong> Mở ngăn <strong>Bảng màu</strong>, bấm <strong>Tạo bảng màu</strong> rồi chọn <strong>Từ ảnh</strong>. Chọn hoặc kéo thả một ảnh để đo màu.</li>
+          <li><strong>Từ chất liệu đã lưu.</strong> Mở menu trên thẻ chất liệu và chọn <strong>Lấy bảng màu</strong>. Nếu đã cắt ảnh, hệ thống đo trong vùng đã cắt.</li>
+          <li><strong>Từ mã màu hoặc liên kết Color Hunt.</strong> Bấm <strong>Tạo bảng màu</strong>, chọn <strong>Dán mã màu</strong>. Dán các mã cách nhau bằng dấu phẩy hoặc liên kết đến một bảng Color Hunt vào ô <strong>Mã màu hoặc liên kết</strong>. Bấm <strong>Đọc màu</strong>. Mỗi bảng có tối đa 8 màu khác nhau.</li>
+        </ul>
+        <p>Bấm vào từng ô màu để đổi vai trò hoặc bỏ màu. Kiểm tra vai trò <strong>Nền</strong>, <strong>Chữ</strong>, <strong>Chủ đạo</strong>, <strong>Phụ</strong> và <strong>Nhấn</strong>. Đặt <strong>Tên gợi nhớ</strong> rồi bấm <strong>Lưu bảng màu</strong>. Muốn chỉnh bảng đã lưu, chọn <strong>Sửa bảng màu</strong>.</p>
+
+        <div class="callout tip">
+          <span class="callout-head">Giữ màu gỗ và giấy kraft</span>
+          Nếu hệ thống nhận ra vật liệu khó đổi màu, hãy chỉ đổi màu chữ. Ví dụ, với giấy kraft và chữ nâu, chọn màu mới cho <strong>Chữ</strong> và để nguyên <strong>Nền</strong>. Khi mượn bảng màu hoặc chốt ghép, hệ thống giữ màu nền gốc đã đo và có thể đổi màu chữ để dễ đọc hơn. Nếu khách yêu cầu đổi hẳn màu nền, hệ thống vẫn áp dụng và cảnh báo để bạn kiểm tra trước khi in.
+        </div>
+
         <div class="table-wrap" style="margin-bottom:16px;">
           <table>
-            <caption>Bảng ánh xạ tự động 6 Ngăn Chất liệu sang Vai trò học DNA &amp; Phối động 3 lớp (<code>dna_sources</code>)</caption>
+            <caption>Phần nào được thay khi mượn chất liệu?</caption>
             <thead>
               <tr>
                 <th scope="col">Ngăn trong Kho</th>
                 <th scope="col">Mã ngăn</th>
                 <th scope="col">Vai trò mặc định khi gắn vào Style</th>
-                <th scope="col">Nhóm DNA được phép đóng góp (Cô lập an toàn)</th>
+                <th scope="col">Phần được thay khi phối</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td><strong>1. Mẫu khách đã chốt</strong></td><td><code>full_design</code></td><td><code>overall</code></td><td>Trọn 8 nhóm DNA (khóa <code>allow_image_gen_ref = false</code>, đã gột tên/SĐT khách cũ)</td></tr>
-              <tr><td><strong>2. Kiểu chữ (Typography)</strong></td><td><code>typography</code></td><td><code>typography_only</code></td><td>Chỉ nhóm <code>typography</code> (nhóm font, độ đậm, đường uốn chữ, viền chữ)</td></tr>
-              <tr><td><strong>3. Bố cục &amp; Khung</strong></td><td><code>layout_frame</code></td><td><code>layout_only</code></td><td>Chỉ nhóm <code>composition</code> (bố cục huy hiệu/cột, căn lề, thứ bậc nội dung)</td></tr>
-              <tr><td><strong>4. Chất liệu nền</strong></td><td><code>background_texture</code></td><td><code>background_only</code></td><td>Nhóm <code>environment</code> + 4 trường bề mặt của <code>camera</code> (<code>surface_texture</code>, <code>texture_intensity</code>... — <strong>không đè ống kính</strong>)</td></tr>
-              <tr><td><strong>5. Bảng màu</strong></td><td><code>color_palette</code></td><td><code>color_only</code></td><td>Chỉ nhóm <code>color_mood</code></td></tr>
-              <tr><td><strong>6. Họa tiết trang trí</strong></td><td><code>decoration_motif</code></td><td><code>decoration_only</code></td><td>Chỉ nhóm <code>decoration</code> (hoa lá, dễ thương, mật độ, vị trí đặt góc/viền)</td></tr>
+              <tr><td><strong>1. Mẫu khách đã chốt</strong></td><td><code>full_design</code></td><td><code>overall</code></td><td>Cả 8 nhóm DNA của mẫu hoàn chỉnh.</td></tr>
+              <tr><td><strong>2. Kiểu chữ (Typography)</strong></td><td><code>typography</code></td><td><code>typography_only</code></td><td>Chỉ kiểu chữ (<code>typography</code>).</td></tr>
+              <tr><td><strong>3. Bố cục &amp; Khung</strong></td><td><code>layout_frame</code></td><td><code>layout_only</code></td><td>Bố cục (<code>composition</code>) và cả kiểu khung, góc, cách chia vùng, chi tiết viền trong <code>environment</code>. Khung đi theo bố cục khi chốt ghép.</td></tr>
+              <tr><td><strong>4. Chất liệu nền</strong></td><td><code>background_texture</code></td><td><code>background_only</code></td><td>Nền trong <code>environment</code>, trừ phần khung. Nền có DNA riêng còn mang theo bề mặt và độ nhám trong <code>camera</code> khi chưa chọn nguồn riêng cho nhóm này. Màu đo từ nền chỉ góp màu nền.</td></tr>
+              <tr><td><strong>5. Bảng màu</strong></td><td><code>color_palette</code></td><td><code>color_only</code></td><td>Chỉ màu sắc và sắc thái (<code>color_mood</code>).</td></tr>
+              <tr><td><strong>6. Họa tiết trang trí</strong></td><td><code>decoration_motif</code></td><td><code>decoration_only</code></td><td>Họa tiết (<code>decoration</code>). Khi được chọn làm nguồn minh họa, DNA riêng còn có thể thay kỹ thuật vẽ, độ dày và biến thiên nét, cách tô, mức chi tiết trong <code>illustration</code>. Họa tiết bị cấm vẫn bị loại.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1774,7 +1818,7 @@
       </section>
 
       <!-- SECTION 9 -->
-      <section id="sec-rbac-api" class="doc-section" data-keywords="phan quyen rbac permission artisan cli benchmark backfill api endpoint rest">
+      <section id="sec-rbac-api" class="doc-section" data-keywords="phan quyen rbac permission artisan cli benchmark backfill api endpoint rest reanalyze-ingredients dry-run run limit category color-intent-eval batch-analyze palettes bang mau giai ma lai pinterest">
         <div class="section-header">
           <span class="section-tag">PHẦN 9</span>
           <h2>Phân quyền RBAC, Lệnh Artisan &amp; Tra cứu nhanh REST API</h2>
@@ -1784,13 +1828,13 @@
           <div class="card-flat">
             <div class="card-title"><span class="badge info">Xem</span> <code>visual.style.view</code></div>
             <p style="font-size:13.5px; color:var(--text-muted); margin:0;">
-              Xem danh sách &amp; chi tiết Style, xem lịch sử phiên bản, chạy <strong>Playground Tìm &amp; Phối (0đ)</strong>, xem KPI phản hồi và danh sách chính sách/đề xuất.
+              Xem Style, lịch sử, chỉ số phản hồi và chính sách. Tìm và phối thử, đọc ý màu, lập công thức nhiều mẫu và xem gu khách.
             </p>
           </div>
           <div class="card-flat">
             <div class="card-title"><span class="badge primary">Tạo &amp; Sửa</span> <code>visual.style.create</code></div>
             <p style="font-size:13.5px; color:var(--text-muted); margin:0;">
-              Tạo/cập nhật Style, chạy Vision AI giải mã, chạy Phòng thử DNA, thêm/gắn/crop/phân tích ảnh tham chiếu, khóa trường, tổng hợp nháp Diff, khóa bản phối &amp; gửi phản hồi.
+              Tạo và sửa Style, giải mã ảnh, quản lý chất liệu và bảng màu, chạy Phòng thử DNA, tổng hợp nháp, tạo ảnh phương án, chốt mẫu và gửi phản hồi.
             </p>
           </div>
           <div class="card-flat">
@@ -1802,20 +1846,35 @@
         </div>
 
         <h3>Lệnh Artisan dành cho Kỹ thuật &amp; Kiểm thử</h3>
-        <pre><code># 1. Nâng cấp &amp; đồng bộ an toàn toàn bộ Style V1 cũ sang cấu trúc V2 (chạy lại nhiều lần không trùng)
+        <pre><code># 1. Chuyển dữ liệu Style cũ sang V2.
 php artisan visual-style:backfill-v2
 
 # 2. Nạp bộ dữ liệu mẫu chuẩn 6 nhóm × 5 ảnh = 30 mẫu để thử nghiệm
 php artisan db:seed --class="Modules\VisualStyle\Database\Seeders\VisualStylePilotCorpusSeeder"
 
-# 3. Chạy đánh giá đối chứng A (5 DNA cũ) vs B (8 DNA mới) vs C (V2 đầy đủ + Mix 4 lớp) trên 30 brief độc lập
+# 3. Đánh giá ba chế độ trên bộ yêu cầu thử. Mặc định lệnh nạp dữ liệu mẫu.
+# Dùng --no-seed để bỏ bước nạp hoặc --no-embed để bỏ đồng bộ vector khi nạp.
 php artisan visual-style:benchmark --modes=A,B,C
 php artisan visual-style:benchmark --modes=A,B,C --json
 
-# 4. Đồng bộ vector cho chất liệu đã giải mã (chạy sau khi nạp nhiều mẫu hoặc đổi model embedding)
-php artisan visual-style:sync-ingredient-vectors</code></pre>
+# 4. Đồng bộ vector cho chất liệu đã giải mã. Dùng --category=typography để lọc ngăn.
+# Thêm --force để xử lý lại cả ảnh đã có chỉ mục. Bước tạo vector có thể tính phí.
+php artisan visual-style:sync-ingredient-vectors
+
+# 5. Kiểm tra cách đọc ý màu bằng từ khóa. Thêm --live để dùng bộ đọc có AI, có thể phát sinh phí.
+php artisan visual-style:color-intent-eval --limit=10
+
+# 6. Đếm ảnh cần giải mã lại theo ngăn, không gọi AI.
+php artisan visual-style:reanalyze-ingredients</code></pre>
+
+        <div class="callout warning">
+          <span class="callout-head">Phải hỏi chủ dự án trước khi chạy giải mã lại có phí</span>
+          <p>Lệnh <code>php artisan visual-style:reanalyze-ingredients</code> mặc định chỉ đếm. Có thể lọc bằng <code>--category=&lt;ngăn&gt;</code> hoặc dùng <code>--dry-run</code>. Lệnh bỏ qua ảnh đã có DNA riêng còn hiệu lực, ảnh đang chờ và ảnh đang giải mã. Không áp dụng cho Bảng màu và Mẫu khách đã chốt.</p>
+          <p>Chỉ khi chủ dự án đồng ý mới thêm <code>--run --limit=N</code> để gọi AI thật. Mỗi ảnh có một lần thử. N tối đa 100 (<code>VISUAL_STYLE_REANALYZE_MAX_BATCH</code>).</p>
+        </div>
 
         <h3>Bảng tra cứu REST API (Prefix: <code>/api/v1/admin/visual-style</code>)</h3>
+        <p>Quyền <code>view</code>, <code>create</code> và <code>manage</code> trong bảng có tiền tố <code>visual.style.</code>. Các quyền bắt đầu bằng <code>settings.</code> đã ghi đầy đủ.</p>
         <div class="pill-tabs" role="tablist" aria-label="Lọc nhóm REST API">
           <button type="button" class="pill-tab" role="tab" aria-selected="true" data-api-filter="all">Tất cả</button>
           <button type="button" class="pill-tab" role="tab" aria-selected="false" data-api-filter="core">CRUD &amp; DNA Lab</button>
@@ -1838,43 +1897,76 @@ php artisan visual-style:sync-ingredient-vectors</code></pre>
             </thead>
             <tbody>
               <tr data-group="core"><td><span class="badge info">GET</span></td><td><code>/styles/options</code></td><td><code>view</code></td><td>Lấy schema 5 DNA cũ + 8 DNA V2, 6 Preset &amp; tỷ lệ khung hình</td></tr>
-              <tr data-group="core"><td><span class="badge primary">CRUD</span></td><td><code>/styles</code> &amp; <code>/styles/{id}</code></td><td><code>view / create / manage</code></td><td>Danh sách, chi tiết, tạo mới, cập nhật, xóa Visual Style</td></tr>
-              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles/analyze</code> · <code>GET /styles/analyses/{taskRun}</code></td><td><code>create / view</code></td><td>Giải mã DNA từ 1 ảnh (Job nền 202 + poll trạng thái)</td></tr>
-              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles/{id}/dna-lab</code> · <code>GET /styles/dna-lab/{taskRun}</code></td><td><code>create / view</code></td><td>Chạy Phòng thử DNA sinh ảnh thật qua Agent Art Director</td></tr>
+              <tr data-group="core"><td><span class="badge info">GET</span></td><td><code>/styles</code> · <code>/styles/{visual_style}</code></td><td><code>view</code></td><td>Danh sách và chi tiết Style</td></tr>
+              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles</code></td><td><code>create</code></td><td>Tạo Style</td></tr>
+              <tr data-group="core"><td><span class="badge primary">PUT/PATCH</span></td><td><code>/styles/{visual_style}</code></td><td><code>create</code></td><td>Cập nhật Style</td></tr>
+              <tr data-group="core"><td><span class="badge danger">DELETE</span></td><td><code>/styles/{visual_style}</code></td><td><code>manage</code></td><td>Xóa Style</td></tr>
+              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles/analyze</code></td><td><code>create</code></td><td>Xếp hàng giải mã ảnh Style (202)</td></tr>
+              <tr data-group="core"><td><span class="badge info">GET</span></td><td><code>/styles/analyses/{taskRun}</code></td><td><code>view</code></td><td>Xem kết quả giải mã</td></tr>
+              <tr data-group="core"><td><span class="badge success">POST</span></td><td><code>/styles/{visual_style}/dna-lab</code></td><td><code>create</code></td><td>Chạy Phòng thử DNA</td></tr>
+              <tr data-group="core"><td><span class="badge info">GET</span></td><td><code>/styles/dna-lab/{taskRun}</code></td><td><code>view</code></td><td>Xem kết quả Phòng thử DNA</td></tr>
 
-              <tr data-group="refs"><td><span class="badge info">GET/POST</span></td><td><code>/visual-references</code></td><td><code>view / create</code></td><td>Danh sách &amp; tạo ảnh tham chiếu độc lập (hỗ trợ <code>customer/upload/pinterest</code>)</td></tr>
-              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/visual-references/{ref}/crop</code></td><td><code>create</code></td><td>Cập nhật vùng Crop (tăng <code>revision</code>, đánh dấu stale &amp; phân tích lại)</td></tr>
-              <tr data-group="refs"><td><span class="badge info">GET/POST</span></td><td><code>/visual-references/{ref}/duplicates</code> · <code>/analyze</code></td><td><code>view / create</code></td><td>Kiểm tra ảnh trùng (Python hash) &amp; chạy phân tích 8 DNA V2</td></tr>
-              <tr data-group="refs"><td><span class="badge danger">PATCH/POST</span></td><td><code>/visual-references/{ref}/permissions</code> · <code>/revoke</code></td><td><code>manage</code></td><td>Đổi quyền dùng ảnh / thu hồi ngay lập tức (tự xóa vector)</td></tr>
-              <tr data-group="refs"><td><span class="badge primary">GET/POST/DEL</span></td><td><code>/styles/{id}/references</code> · <code>/{ref}</code></td><td><code>view / create</code></td><td>Gắn/gỡ ảnh tham chiếu vào Style kèm vai trò học</td></tr>
-              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/styles/{id}/locks</code></td><td><code>create</code></td><td>Lưu khóa trường <code>field_locks_json</code> &amp; Preset loại thiết kế</td></tr>
-              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/styles/{id}/aggregate</code> · <code>/publish</code></td><td><code>create / manage</code></td><td>Tổng hợp bản nháp Diff &amp; Phát hành phiên bản bất biến mới</td></tr>
-              <tr data-group="refs"><td><span class="badge warning">GET/POST</span></td><td><code>/styles/{id}/versions</code> · <code>/rollback/{ver}</code></td><td><code>view / manage</code></td><td>Xem lịch sử phiên bản &amp; Hoàn tác 1 chạm</td></tr>
+              <tr data-group="refs"><td><span class="badge info">GET</span></td><td><code>/visual-references</code></td><td><code>view</code></td><td>Liệt kê ảnh tham chiếu</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/visual-references</code></td><td><code>create</code></td><td>Thêm ảnh tham chiếu</td></tr>
+              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/visual-references/{reference}/crop</code></td><td><code>create</code></td><td>Đổi vùng cắt</td></tr>
+              <tr data-group="refs"><td><span class="badge info">GET</span></td><td><code>/visual-references/{reference}/duplicates</code></td><td><code>view</code></td><td>Kiểm tra ảnh trùng</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/visual-references/{reference}/analyze</code></td><td><code>create</code></td><td>Giải mã ảnh hoặc đo lại bảng màu</td></tr>
+              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/visual-references/{reference}/permissions</code></td><td><code>manage</code></td><td>Sửa quyền dùng ảnh</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/visual-references/{reference}/revoke</code></td><td><code>manage</code></td><td>Thu hồi ảnh</td></tr>
+              <tr data-group="refs"><td><span class="badge info">GET</span></td><td><code>/styles/{visual_style}/references</code></td><td><code>view</code></td><td>Xem ảnh của Style</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/styles/{visual_style}/references</code></td><td><code>create</code></td><td>Gắn ảnh vào Style</td></tr>
+              <tr data-group="refs"><td><span class="badge danger">DELETE</span></td><td><code>/styles/{visual_style}/references/{reference}</code></td><td><code>create</code></td><td>Gỡ ảnh khỏi Style</td></tr>
+              <tr data-group="refs"><td><span class="badge warning">PATCH</span></td><td><code>/styles/{visual_style}/locks</code></td><td><code>create</code></td><td>Cập nhật khóa trường và loại thiết kế</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/styles/{visual_style}/aggregate</code></td><td><code>create</code></td><td>Tổng hợp nháp và xem thay đổi</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/styles/{visual_style}/publish</code></td><td><code>manage</code></td><td>Phát hành phiên bản</td></tr>
+              <tr data-group="refs"><td><span class="badge info">GET</span></td><td><code>/styles/{visual_style}/versions</code></td><td><code>view</code></td><td>Xem lịch sử</td></tr>
+              <tr data-group="refs"><td><span class="badge success">POST</span></td><td><code>/styles/{visual_style}/rollback/{version}</code></td><td><code>manage</code></td><td>Khôi phục phiên bản</td></tr>
 
-              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/match</code></td><td><code>view</code></td><td>Tìm Top 3 Style theo 3 kiểu (<code>text / image / hybrid</code>, 0đ)</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/match</code></td><td><code>view</code></td><td>Tìm Style theo chữ, ảnh hoặc cả hai</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/color-intent/read</code></td><td><code>view</code></td><td>Đọc ý màu của khách (30 lượt/phút)</td></tr>
               <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/mix/resolve</code></td><td><code>view</code></td><td>Phối trộn DNA 3 lớp theo <code>case_id</code>, xuất <code>prompt_payload</code> &amp; cảnh báo OCR</td></tr>
-              <tr data-group="playground"><td><span class="badge info">GET/POST</span></td><td><code>/styles/mixes/{caseId}</code> · <code>/mixes/{mix}/lock</code></td><td><code>view / create</code></td><td>Xem lịch sử phiên bản bản phối theo case &amp; khóa cứng bản phối</td></tr>
+              <tr data-group="playground"><td><span class="badge info">GET</span></td><td><code>/styles/mixes/{caseId}</code></td><td><code>view</code></td><td>Xem bản phối theo ca</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/styles/mixes/{mix}/lock</code></td><td><code>create</code></td><td>Khóa bản phối</td></tr>
               <tr data-group="playground"><td><span class="badge info">GET</span></td><td><code>/explorations</code> · <code>/explorations/{pack}</code></td><td><code>view</code></td><td>Danh sách bộ phương án gần đây &amp; chi tiết 1 bộ</td></tr>
-              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/plan</code></td><td><code>view</code></td><td>Lập công thức nhiều phương án (chưa tạo ảnh)</td></tr>
-              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/{pack}/generate</code> · <code>/select</code></td><td><code>create</code></td><td>Tạo ảnh cả bộ hoặc theo <code>variant_ids</code> (có phí, trả 202) &amp; chốt mẫu, ghép qua <code>hybrid_sections</code></td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/plan</code></td><td><code>view</code></td><td>Lập công thức, có thể chọn <code>color_palette_reference_id</code></td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/{pack}/generate</code></td><td><code>create</code></td><td>Tạo ảnh có phí, có thể chọn <code>variant_ids</code> (202)</td></tr>
+              <tr data-group="playground"><td><span class="badge success">POST</span></td><td><code>/explorations/{pack}/select</code></td><td><code>create</code></td><td>Chốt mẫu, có thể ghép qua <code>hybrid_sections</code></td></tr>
               <tr data-group="playground"><td><span class="badge info">GET</span></td><td><code>/customers/{customerId}/taste-profile</code></td><td><code>view</code></td><td>Gu đã nhớ của khách theo từng loại ấn phẩm</td></tr>
 
-              <tr data-group="ingredients"><td><span class="badge info">GET/POST/PATCH</span></td><td><code>/ingredients</code> · <code>/ingredients/batch</code> · <code>/ingredients/{ref}</code></td><td><code>view / create</code></td><td>Lọc Kho Chất liệu 6 ngăn, lưu lô ảnh dán <code>Ctrl+V</code> (0đ LLM) &amp; đổi ngăn/tiêu đề</td></tr>
-              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/approved-order</code> · <code>/ingredients/{ref}/draft-style</code></td><td><code>create</code></td><td>Nạp mẫu khách đã chốt (lọc trùng <code>pHash</code>, khóa riêng tư) &amp; tạo Style nháp 8 DNA sạch</td></tr>
-              <tr data-group="ingredients"><td><span class="badge primary">POST</span></td><td><code>/ingredients/discover/search</code> · <code>/similar</code> · <code>/import</code></td><td><code>view / create</code></td><td>Tìm chất liệu phẳng theo chủ đề, tìm ảnh tương tự Google Lens &amp; tải lưu chọn lọc (0đ LLM)</td></tr>
-              <tr data-group="ingredients"><td><span class="badge warning">GET/POST/PATCH</span></td><td><code>/pinterest/status</code> · <code>/test</code> · <code>/authorize-url</code> · <code>/boards</code> · <code>/boards/{id}/sync</code></td><td><code>view / create / manage</code></td><td>Kết nối OAuth 2.0 Pinterest API v5, đọc Secret Board, ánh xạ ngăn &amp; đồng bộ Pin nền</td></tr>
+              <tr data-group="ingredients"><td><span class="badge info">GET</span></td><td><code>/ingredients</code></td><td><code>view</code></td><td>Lọc kho chất liệu</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/batch</code></td><td><code>create</code></td><td>Nạp một lô ảnh</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/approved-order</code></td><td><code>create</code></td><td>Nạp mẫu khách đã chốt</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/batch-analyze</code></td><td><code>create</code></td><td>Xếp hàng giải mã từ 1 đến 20 ảnh theo <code>reference_ids</code> (202)</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/discover/search</code> · <code>/ingredients/discover/similar</code></td><td><code>view</code></td><td>Tìm theo chủ đề hoặc tìm ảnh tương tự</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/discover/import</code></td><td><code>create</code></td><td>Nhập ảnh đã chọn</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/palettes/preview</code></td><td><code>create</code></td><td>Xem trước màu từ mã, liên kết, ảnh hoặc chất liệu</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/palettes</code></td><td><code>create</code></td><td>Lưu bảng màu</td></tr>
+              <tr data-group="ingredients"><td><span class="badge warning">PUT</span></td><td><code>/ingredients/{reference}/palette</code></td><td><code>create</code></td><td>Sửa bảng màu</td></tr>
+              <tr data-group="ingredients"><td><span class="badge warning">PATCH</span></td><td><code>/ingredients/{reference}</code></td><td><code>create</code></td><td>Sửa thông tin chất liệu</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/ingredients/{reference}/draft-style</code></td><td><code>create</code></td><td>Tạo Style nháp từ chất liệu</td></tr>
+              <tr data-group="ingredients"><td><span class="badge info">GET</span></td><td><code>/pinterest/status</code> · <code>/pinterest/boards</code></td><td><code>view hoặc settings.pinterest.view</code></td><td>Xem kết nối hoặc danh sách bảng Pinterest</td></tr>
+              <tr data-group="ingredients"><td><span class="badge info">GET</span></td><td><code>/pinterest/authorize-url</code></td><td><code>manage hoặc settings.pinterest.manage</code></td><td>Lấy đường dẫn cấp quyền</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/pinterest/test</code> · <code>/pinterest/disconnect</code></td><td><code>manage hoặc settings.pinterest.manage</code></td><td>Thử kết nối hoặc ngắt kết nối</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/pinterest/boards/refresh</code></td><td><code>create hoặc settings.pinterest.manage</code></td><td>Làm mới danh sách bảng</td></tr>
+              <tr data-group="ingredients"><td><span class="badge warning">PATCH</span></td><td><code>/pinterest/boards/{board}</code></td><td><code>create</code></td><td>Ánh xạ bảng vào ngăn</td></tr>
+              <tr data-group="ingredients"><td><span class="badge info">GET</span></td><td><code>/pinterest/boards/{board}/pins</code></td><td><code>view</code></td><td>Xem Pin trong bảng</td></tr>
+              <tr data-group="ingredients"><td><span class="badge success">POST</span></td><td><code>/pinterest/boards/{board}/sync</code></td><td><code>create</code></td><td>Đồng bộ Pin về kho</td></tr>
 
               <tr data-group="gov"><td><span class="badge info">GET</span></td><td><code>/visual-matches</code> · <code>/visual-matches/metrics</code></td><td><code>view</code></td><td>Lịch sử tìm kiếm &amp; KPI tỷ lệ sai phong cách vs lỗi ngoài Style</td></tr>
-              <tr data-group="gov"><td><span class="badge success">POST</span></td><td><code>/visual-matches/{id}/feedback</code></td><td><code>create</code></td><td>Gửi phản hồi 5 lý do (<code>wrong_style</code>, <code>text_error</code>...)</td></tr>
-              <tr data-group="gov"><td><span class="badge warning">GET/PUT</span></td><td><code>/agent-policies</code> · <code>/agent-policies/{agentCode}</code></td><td><code>view / manage</code></td><td>Xem &amp; bật/tắt Công tắc tự chọn + ngưỡng điểm theo từng Agent</td></tr>
-              <tr data-group="gov"><td><span class="badge primary">GET/POST</span></td><td><code>/variant-proposals</code> · <code>/scan</code> · <code>/{id}/approve</code> · <code>/reject</code></td><td><code>view / manage</code></td><td>Quét (≥ 3 case <code>wrong_style</code>), duyệt tạo Style nháp hoặc từ chối</td></tr>
+              <tr data-group="gov"><td><span class="badge success">POST</span></td><td><code>/visual-matches/{visualMatch}/feedback</code></td><td><code>create</code></td><td>Gửi phản hồi</td></tr>
+              <tr data-group="gov"><td><span class="badge info">GET</span></td><td><code>/agent-policies</code></td><td><code>view</code></td><td>Xem chính sách tự chọn</td></tr>
+              <tr data-group="gov"><td><span class="badge warning">PUT</span></td><td><code>/agent-policies/{agentCode}</code></td><td><code>manage</code></td><td>Cập nhật chính sách theo Agent</td></tr>
+              <tr data-group="gov"><td><span class="badge info">GET</span></td><td><code>/variant-proposals</code></td><td><code>view</code></td><td>Xem đề xuất biến thể</td></tr>
+              <tr data-group="gov"><td><span class="badge success">POST</span></td><td><code>/variant-proposals/scan</code></td><td><code>manage</code></td><td>Quét đề xuất</td></tr>
+              <tr data-group="gov"><td><span class="badge success">POST</span></td><td><code>/variant-proposals/{proposal}/approve</code> · <code>/variant-proposals/{proposal}/reject</code></td><td><code>manage</code></td><td>Duyệt hoặc từ chối đề xuất</td></tr>
             </tbody>
           </table>
         </div>
+        <p>Hai đường dẫn GET ngoài nhóm đăng nhập, ghi đầy đủ cả tiền tố, gồm <code>/api/v1/admin/visual-style/pinterest/callback</code> để nhận kết quả kết nối Pinterest và <code>/api/v1/visual-style/reference-crops/{reference}/{revision}</code> để đọc vùng ảnh đã cắt qua liên kết có chữ ký.</p>
       </section>
 
       <!-- SECTION 10 -->
-      <section id="sec-checklist" class="doc-section" data-keywords="checklist loi thuong gap faq hoi dap ocr tieng viet dau camera 2d sua sdt">
+      <section id="sec-checklist" class="doc-section" data-keywords="checklist loi thuong gap faq hoi dap ocr tieng viet dau camera 2d sua sdt doi bang mau he thong hieu doc lai sua tay nen go giay kraft giai ma lai dna rieng do lai mau">
         <div class="section-header">
           <span class="section-tag">PHẦN 10</span>
           <h2>Checklist vận hành chuẩn &amp; Giải đáp lỗi thường gặp (FAQ)</h2>
@@ -1894,6 +1986,34 @@ php artisan visual-style:sync-ingredient-vectors</code></pre>
         <button type="button" class="btn" id="resetChecklistBtn" style="margin-bottom:24px;">Đặt lại Checklist</button>
 
         <h3>Hỏi đáp &amp; Xử lý sự cố thường gặp</h3>
+
+        <details class="faq-item">
+          <summary>Vì sao bộ 4 mẫu không có hướng Đổi bảng màu?</summary>
+          <div class="faq-body">
+            Nếu khách đã nêu màu cần dùng hoặc bạn đã chọn một bảng cho cả bộ, hệ thống không tự thử bảng khác. Hãy kiểm tra <strong>Hệ thống hiểu</strong> và <strong>Bảng màu (tùy chọn)</strong>. Kho cũng cần có màu phù hợp để so sánh. Bạn vẫn có thể xem hướng <strong>Đổi họa tiết nhấn</strong> nếu có họa tiết khác.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Tôi sửa yêu cầu rồi, vì sao hệ thống vẫn giữ màu cũ?</summary>
+          <div class="faq-body">
+            Màu đã sửa tay được giữ lại. Trong <strong>Hệ thống hiểu</strong>, bấm <strong>Đọc lại</strong> để thay phần sửa tay bằng kết quả mới. Kiểm tra lại màu nền, chữ và màu cần tránh trước khi lập công thức.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Vì sao mượn bảng màu khác mà nền giấy kraft vẫn nâu?</summary>
+          <div class="faq-body">
+            Hệ thống giữ màu gốc của vật liệu khó đổi màu. Hãy chọn màu chữ dễ đọc trên nền đó. Nếu khách muốn đổi cả nền, ghi rõ yêu cầu và kiểm tra cảnh báo trước khi in.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Có phải giải mã lại toàn bộ ảnh cũ không?</summary>
+          <div class="faq-body">
+            Không. Ảnh cũ còn hiệu lực vẫn dùng được. Ưu tiên <strong>Giải mã lại</strong> những ảnh chữ, khung, nền hoặc họa tiết sắp dùng để có DNA riêng. Mỗi lần giải mã bằng AI có phí. Với ảnh trong ngăn Bảng màu, chỉ cần <strong>Đo lại màu</strong> khi vùng ảnh thay đổi.
+          </div>
+        </details>
 
         <details class="faq-item">
           <summary>Tại sao trước đây sinh ảnh tem nhãn 2D hay bị ra kiểu ảnh chụp có bokeh / ánh sáng studio, giờ tránh bằng cách nào?</summary>

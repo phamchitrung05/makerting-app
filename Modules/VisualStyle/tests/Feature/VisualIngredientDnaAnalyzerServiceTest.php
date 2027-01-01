@@ -26,6 +26,13 @@ use Tests\TestCase;
  * (`VisualIngredientDnaAnalyzerService`): gọi đúng Agent + schema động,
  * kế thừa kết nối từ `visual_style.dna_analyzer`, bắt lỗi khi `fields` rỗng
  * và kiểm tra phạm vi hỗ trợ của `supports()`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - test_*(): kiểm tra agent, chuẩn hóa, ngăn hỗ trợ và lỗi dữ liệu.
+ * - bindFakeRunner(), createProviderAndModel(): dựng môi trường giả lập.
+ * - buildSampleTypographyPayload(), sampleValueForSchemaProperty(), onePixelPngAttachment(): tạo mẫu.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ảnh thử và phản hồi giả lập.
+ * - OUTPUT: Xác nhận dữ liệu chuẩn hóa và xử lý lỗi.
  * =====================================================================
  */
 class VisualIngredientDnaAnalyzerServiceTest extends TestCase
@@ -171,8 +178,7 @@ class VisualIngredientDnaAnalyzerServiceTest extends TestCase
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: `supports()` trả `true` với `Typography`, trả `false` với
-     *            `FullDesign`, `DecorationMotif` và `null`.
+     * CHỨC NĂNG: Hỗ trợ Kiểu chữ, Bố cục và Họa tiết, loại mẫu đầy đủ và ngăn rỗng.
      * =====================================================================
      */
     public function test_supports_checks_category_and_schema_availability(): void
@@ -181,7 +187,8 @@ class VisualIngredientDnaAnalyzerServiceTest extends TestCase
 
         $this->assertTrue($service->supports(VisualIngredientCategory::Typography));
         $this->assertFalse($service->supports(VisualIngredientCategory::FullDesign));
-        $this->assertFalse($service->supports(VisualIngredientCategory::DecorationMotif));
+        $this->assertTrue($service->supports(VisualIngredientCategory::DecorationMotif));
+        $this->assertTrue($service->supports(VisualIngredientCategory::LayoutFrame));
         $this->assertFalse($service->supports(null));
     }
 

@@ -5,6 +5,7 @@ namespace Modules\VisualStyle\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Modules\Media\Support\MediaMetadataHelper;
+use Modules\VisualStyle\DTOs\VisualColorIntentDto;
 use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualExplorationStrategy;
 use Modules\VisualStyle\Http\Requests\Concerns\ValidatesVisualColorIntent;
@@ -17,7 +18,8 @@ use Modules\VisualStyle\Http\Requests\Concerns\ValidatesVisualColorIntent;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - authorize(): cho phép (phân quyền Spatie xử lý ở middleware route).
- * - rules(): kiểm tra cả ý màu nhân viên xác nhận.
+ * - rules(): kiểm tra ý màu, màu ghi đè và mã bảng màu.
+ * - messages(): thông báo lỗi chọn bảng màu.
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Dữ liệu API.
  * - OUTPUT: Quy tắc kiểm tra brief, chiến lược, tỷ lệ ảnh, thông số in.
@@ -25,7 +27,18 @@ use Modules\VisualStyle\Http\Requests\Concerns\ValidatesVisualColorIntent;
  */
 class PlanVisualExplorationRequest extends FormRequest
 {
-    use ValidatesVisualColorIntent;
+    use ValidatesVisualColorIntent {
+        messages as private intentMessages;
+    }
+
+    /** INPUT: Không có. OUTPUT: Lỗi tiếng Việt cho mã bảng màu và ý màu. */
+    public function messages(): array
+    {
+        return $this->intentMessages() + [
+            'color_palette_reference_id.integer' => 'Mã bảng màu phải là số nguyên.',
+            'color_palette_reference_id.min' => 'Mã bảng màu phải lớn hơn 0.',
+        ];
+    }
 
     /**
      * CHỨC NĂNG: Cho phép request đi qua FormRequest (quyền kiểm tra tại middleware).
@@ -44,8 +57,20 @@ class PlanVisualExplorationRequest extends FormRequest
      */
     public function rules(): array
     {
+        $hex = ['string', 'regex:/^#[0-9a-fA-F]{6}$/D'];
+
         return [
             ...$this->colorIntentRules(onlyIntent: true),
+            'overrides' => ['nullable', 'array:color_intent,color_mood'],
+            'overrides.color_mood' => ['array:palette_hex,color_roles,background_color'],
+            'overrides.color_mood.palette_hex' => ['array', 'list', 'max:8'],
+            'overrides.color_mood.palette_hex.*' => $hex,
+            'overrides.color_mood.background_color' => $hex,
+            'overrides.color_mood.color_roles' => ['array', 'list', 'max:8'],
+            'overrides.color_mood.color_roles.*' => ['array:role,hex'],
+            'overrides.color_mood.color_roles.*.role' => ['required', Rule::in(VisualColorIntentDto::ROLES)],
+            'overrides.color_mood.color_roles.*.hex' => ['required', ...$hex],
+            'color_palette_reference_id' => ['nullable', 'integer', 'min:1'],
             'case_id'                  => ['required', 'string', 'max:120'],
             'brief_text'               => ['required', 'string', 'max:4000'],
             'design_type'              => ['nullable', 'string', Rule::in(VisualDesignType::values())],

@@ -33,12 +33,17 @@ use Tests\TestCase;
  * - test_select_variant_merges_hybrid_sections_and_removes_missing_donor_sources(): ghép typography & color_mood từ A.
  * - test_select_variant_scrubs_exclusions_from_style_and_references_without_mutating_branch_mix(): xóa tên khách cũ, giữ hex/số.
  * - test_hybrid_frame_fields_follow_composition_not_background(): kiểu khung đi theo mẫu cho bố cục, không theo mẫu cho nền.
+ * - test_variant_using_revoked_reference_cannot_be_selected(): chặn chốt ảnh thu hồi.
+ * - test_switching_between_hybrid_and_plain_formula_of_same_variant_relocks(): đổi cách ghép trên cùng mẫu.
  * - test_duplicate_selection_is_idempotent_and_switching_to_other_variant_relocks(): bấm trùng không tạo mix, đổi C tạo mix mới.
  * - test_invalid_inputs_throw_exception_and_leave_pack_and_mixes_unchanged(): mọi lỗi đầu vào đều ném ngoại lệ, không sửa DB.
  * - test_skips_taste_rebuild_without_customer_and_ignores_taste_rebuild_failure(): không có customer_id hoặc rebuild lỗi vẫn chốt.
  * - createStyle(): helper tạo VisualStyle test.
  * - createPack(): helper tạo VisualExplorationPack test.
  * - createVariantWithMix(): helper tạo biến thể kèm mix nhánh.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Phương án mẫu và các nhóm DNA được chọn.
+ * - OUTPUT: Kiểm tra bản phối đã chốt và dữ liệu liên quan.
  * =====================================================================
  */
 class VisualExplorationSelectionServiceTest extends TestCase
@@ -333,7 +338,8 @@ class VisualExplorationSelectionServiceTest extends TestCase
     }
 
     /**
-     * CHỨC NĂNG: Ảnh bị thu hồi quyền sau khi lập phương án thì không cho chốt; ghép nhóm đó từ mẫu khác thì được.
+     * CHỨC NĂNG: Chốt ghép chéo giữ đủ bốn trường khung theo bố cục, kể cả khi thay nền.
+     * INPUT : Ba mẫu có khung khác nhau. OUTPUT: Kiểm tra từng trường của bản đã khóa.
      */
     public function test_hybrid_frame_fields_follow_composition_not_background(): void
     {
@@ -345,7 +351,10 @@ class VisualExplorationSelectionServiceTest extends TestCase
         ], [], 1);
         [$variantB] = $this->createVariantWithMix($pack, 'B', $style, [
             'composition' => ['framing' => 'bo_cuc_b'],
-            'environment' => ['frame_style' => 'khung_b', 'corner_style' => 'goc_b', 'surface_texture' => 'nen_b'],
+            'environment' => [
+                'frame_style' => 'khung_b', 'corner_style' => 'goc_b', 'surface_texture' => 'nen_b',
+                'layout_split' => 'arch', 'frame_details' => ['viền kép'],
+            ],
         ], [], 2);
         $this->createVariantWithMix($pack, 'C', $style, ['composition' => ['framing' => 'bo_cuc_c']], [], 3);
 
@@ -368,10 +377,13 @@ class VisualExplorationSelectionServiceTest extends TestCase
             $this->assertSame($framing, $dna['composition']['framing'], $label);
             $this->assertSame($frame, $dna['environment']['frame_style'] ?? null, $label);
             $this->assertSame($corner, $dna['environment']['corner_style'] ?? null, $label);
+            $this->assertSame($framing === 'bo_cuc_b' ? 'arch' : null, $dna['environment']['layout_split'] ?? null, $label);
+            $this->assertSame($framing === 'bo_cuc_b' ? ['viền kép'] : null, $dna['environment']['frame_details'] ?? null, $label);
             $this->assertSame($surface, $dna['environment']['surface_texture'] ?? null, $label);
         }
     }
 
+    /** CHỨC NĂNG: Chặn chốt khi ảnh bị thu hồi. INPUT: Ảnh đã thu hồi. OUTPUT: Lỗi hoặc chốt bằng mẫu thay thế. */
     public function test_variant_using_revoked_reference_cannot_be_selected(): void
     {
         $style = $this->createStyle('Phong cách Thu Hồi');

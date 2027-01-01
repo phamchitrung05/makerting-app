@@ -124,12 +124,15 @@ class VisualReference extends Model
             ->orderByDesc('id');
     }
 
-    /** CHỨC NĂNG: Lần phân tích DNA mới nhất. */
+    /**
+     * CHỨC NĂNG: Lần phân tích DNA mới nhất còn hiệu lực.
+     * Lọc `is_stale` ngay khi chọn ID lớn nhất, để lần giải mã hỏng do đổi vùng cắt
+     * giữa chừng không che mất bản còn dùng được trước đó.
+     */
     public function latestAnalysis(): HasOne
     {
         return $this->hasOne(VisualReferenceAnalysis::class, 'visual_reference_id')
-            ->where('is_stale', false)
-            ->latestOfMany('id');
+            ->ofMany(['id' => 'max'], static fn (Builder $query) => $query->where('is_stale', false));
     }
 
     /** Các bản ghi chỉ mục vector ngữ nghĩa của ảnh tham chiếu này (Task 2.1). */

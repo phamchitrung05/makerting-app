@@ -5,6 +5,7 @@
  * =====================================================================
  *
  * CÁC HÀM/COMPUTED TRONG FILE:
+ * - setDesignatedIngredient() / clearDesignatedIngredient(): chọn hoặc gỡ từng nguồn kể cả bảng màu.
  * - handleMediaPicked(): tạo VisualReference `case_only` từ ảnh chọn trong MediaPicker.
  * - clearReference(): gỡ ảnh tham khảo hiện tại khỏi truy vấn.
  * - runMatch(): gọi `POST /styles/match` lấy Top 3 Style / `no_match` / `needs_clarification`.
@@ -46,12 +47,13 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
   const queryReferencePreview = shallowRef('')
   const referenceBusy = shallowRef(false)
 
-  // 4 khe Phối thêm chất liệu lẻ (`dna_sources`) từ Kho Chất liệu & Pinterest (0đ)
+  // 5 khe Phối thêm chất liệu lẻ (`dna_sources`) từ Kho Chất liệu & Pinterest (0đ)
   const designatedIngredients = ref({
     typography: null,
     composition: null,
     environment: null,
     decoration: null,
+    color_mood: null,
   })
 
   const matching = shallowRef(false)
@@ -131,8 +133,11 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     queryReferencePreview.value = ''
   }
 
+  /** INPUT: Nhóm và nguồn. OUTPUT: Cập nhật đúng khe, chỉ nhận bảng màu từ ngăn riêng. */
   function setDesignatedIngredient(section, reference) {
-    if (!['typography', 'composition', 'environment', 'decoration'].includes(section))
+    if (!Object.hasOwn(designatedIngredients.value, section))
+      return
+    if (section === 'color_mood' && reference && reference.ingredient_category !== 'color_palette')
       return
 
     designatedIngredients.value = {
@@ -329,12 +334,7 @@ export function useVisualStylePlayground({ mediaPickerRef } = {}) {
     phone.value = ''
     maxColors.value = null
     clearReference()
-    designatedIngredients.value = {
-      typography: null,
-      composition: null,
-      environment: null,
-      decoration: null,
-    }
+    Object.keys(designatedIngredients.value).forEach(clearDesignatedIngredient)
     matchResult.value = null
     mixResult.value = null
     mixHistory.value = []

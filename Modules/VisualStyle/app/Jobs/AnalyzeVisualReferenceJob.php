@@ -20,10 +20,10 @@ use Throwable;
  * (`AnalyzeVisualReferenceJob`) chạy tách khỏi HTTP request.
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): Chọn hàng đợi.
+ * - __construct(): Chọn hàng đợi và số lần thử tối đa.
  * - handle(): Phân tích và cập nhật tiến trình.
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Mã chất liệu, tùy chọn thiết kế, mã tác vụ và người tạo.
+ * - INPUT : Mã chất liệu, tùy chọn thiết kế, mã tác vụ, người tạo và giới hạn số lần thử.
  * - OUTPUT: Trạng thái tác vụ và kết quả phân tích trong kho.
  * =====================================================================
  */
@@ -35,13 +35,22 @@ class AnalyzeVisualReferenceJob implements ShouldQueue
 
     public int $timeout = 300;
 
-    /** CHỨC NĂNG: Nhận tham số tác vụ và chọn hàng đợi. */
+    /**
+     * CHỨC NĂNG: Chọn hàng đợi và giới hạn số lần thử cho từng job.
+     * INPUT: Thông tin ảnh, tác vụ và số lần thử tùy chọn.
+     * OUTPUT: Job mặc định thử tối đa hai lần, kể cả khi giải tuần tự job cũ.
+     */
     public function __construct(
         public readonly int $visualReferenceId,
         public readonly ?string $designType = null,
         public readonly ?string $taskRunId = null,
         public readonly ?int $initiatedBy = null,
+        ?int $maxAttempts = null,
     ) {
+        if ($maxAttempts !== null) {
+            $this->tries = $maxAttempts;
+        }
+
         $this->onQueue((string) config('visualstyle.analysis.queue', 'ai-agent'));
     }
 

@@ -1,7 +1,7 @@
 <!--
   =====================================================================
   CHỨC NĂNG FILE: Khối nhập liệu cho Playground Visual Style V2 — nhập
-  brief tiếng Việt, chọn ảnh tham khảo (case_only), chọn loại thiết kế,
+  brief tiếng Việt, chọn ảnh tham khảo (case_only), mượn bảng màu, chọn loại thiết kế,
   khổ in mm, giới hạn màu và thông tin in (tên thương hiệu / SĐT).
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE: designTypeOptions tạo danh sách loại thiết kế.
   INPUT/OUTPUT CỦA COMPONENT (tổng thể): thông tin mẫu, chất liệu và trạng thái xử lý
@@ -86,6 +86,7 @@ const ingredientSlots = [
   { section: 'composition', category: 'layout_frame', label: 'Mượn Bố cục / Khung', icon: 'tabler-frame' },
   { section: 'environment', category: 'background_texture', label: 'Mượn Chất liệu nền', icon: 'tabler-texture' },
   { section: 'decoration', category: 'decoration_motif', label: 'Mượn Họa tiết / Hoa lá', icon: 'tabler-flower' },
+  { section: 'color_mood', category: 'color_palette', label: 'Mượn Bảng màu', icon: 'tabler-palette' },
 ]
 </script>
 
@@ -192,7 +193,7 @@ const ingredientSlots = [
           Phối thêm chất liệu lẻ từ Kho &amp; Pinterest (<code>dna_sources</code> · 0đ)
         </div>
         <div class="text-caption text-medium-emphasis mb-3">
-          Ghép 1 Visual Style gốc của xưởng với Chữ, Khung, Nền hoặc Hoa lá đã giải mã trong Kho Chất liệu.
+          Ghép 1 Visual Style gốc của xưởng với Chữ, Khung, Nền, Hoa lá hoặc Bảng màu đã giải mã trong Kho Chất liệu.
         </div>
 
         <VRow dense>
@@ -247,6 +248,7 @@ const ingredientSlots = [
                   size="x-small"
                   variant="tonal"
                   color="primary"
+                  :aria-label="slot.label"
                   @click="emit('pickIngredientSlot', slot)"
                 >
                   {{ designatedIngredients?.[slot.section] ? 'Đổi' : 'Chọn' }}

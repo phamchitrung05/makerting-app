@@ -34,7 +34,7 @@ use Modules\VisualStyle\Services\Exploration\VisualExplorationSelectionService;
  * - generate(): yêu cầu sinh ảnh nền cho bộ phương án hoặc danh sách biến thể.
  * - select(): chốt 1 biến thể (kèm ghép nhóm DNA nếu có) vào `case_id` gốc.
  * - tasteProfile(): lấy hồ sơ gu thẩm mỹ tích lũy của 1 khách hàng.
- * INPUT/OUTPUT CỦA CLASS (tổng thể): Yêu cầu hợp lệ → dữ liệu bộ mẫu kèm cảnh báo từng bản phối hoặc hồ sơ gu.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Yêu cầu hợp lệ → dữ liệu bộ mẫu kèm bảng màu và cảnh báo từng bản phối hoặc hồ sơ gu.
  * =====================================================================
  */
 class VisualExplorationController extends Controller
@@ -42,7 +42,7 @@ class VisualExplorationController extends Controller
     /** @var list<string> Quan hệ cần eager load khi trả về bộ phương án. */
     private const PACK_RELATIONS = [
         'variants.style',
-        'variants.mix:id,warnings_json',
+        'variants.mix:id,warnings_json,resolved_dna_json',
         'variants.mediaAsset.media',
     ];
 

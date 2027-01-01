@@ -24,18 +24,20 @@ use Throwable;
  * =====================================================================
  * CHỨC NĂNG FILE: Dịch vụ lập bộ công thức nhiều phương án (0đ, chưa tạo ảnh)
  * (`VisualExplorationPackService`). Từ yêu cầu của khách, tìm Style nền và
- * chất liệu 4 nhóm, lập 3–7 công thức khác nhau có chủ đích rồi lưu trọn bộ
+ * chất liệu 5 nhóm, lập 3–7 công thức khác nhau có chủ đích rồi lưu trọn bộ
  * pack, bản phối nhánh (`branch_case_id`) và prompt đã biên dịch trong 1
  * transaction nguyên tử.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
- * - __construct(): nạp 6 dịch vụ matching, matrix, mixing, compiler và hồ sơ gu.
+ * - __construct(): nạp dịch vụ tìm mẫu, lập ma trận, phối, biên dịch, gu và bảng màu.
  * - planPack(): điều phối trọn luồng lập 1 bộ phương án chưa sinh ảnh.
  * - resolveCustomerTaste(): đọc điểm cộng chất liệu và công thức theo gu cũ (an toàn khi lỗi).
  * - validateRequest(): kiểm tra `caseId`, `briefText` và `aspectRatio`.
+ * - nearestAspectRatio(): tìm tỷ lệ gần khổ in nhất.
  * - resolveDesignType(): xác định `design_type` theo thứ tự ưu tiên chuẩn.
  * - extractStyleCandidates(): rút danh sách Style nền truyền cho MatrixBuilder.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Yêu cầu thiết kế → bộ phương án và bản phối từng nhánh.
  * =====================================================================
  */
 class VisualExplorationPackService
@@ -48,7 +50,7 @@ class VisualExplorationPackService
      * =====================================================================
      * INPUT : VisualStyleMatchService, VisualIngredientMatcherService,
      *         VisualStyleMixResolverService, VisualExplorationMatrixBuilder,
-     *         VisualExplorationPromptCompiler, CustomerVisualTasteService.
+     *         VisualExplorationPromptCompiler, CustomerVisualTasteService, VisualExplorationPaletteService.
      * OUTPUT: Instance `VisualExplorationPackService`.
      * SIDE EFFECT: không.
      * =====================================================================
@@ -60,6 +62,7 @@ class VisualExplorationPackService
         private readonly VisualExplorationMatrixBuilder $matrixBuilder,
         private readonly VisualExplorationPromptCompiler $promptCompiler,
         private readonly CustomerVisualTasteService $tasteService,
+        private readonly VisualExplorationPaletteService $palettes,
     ) {}
 
     /**
@@ -82,6 +85,7 @@ class VisualExplorationPackService
     public function planPack(VisualExplorationPackRequestDto $dto): VisualExplorationPack
     {
         [$caseId, $briefText, $aspectRatio] = $this->validateRequest($dto);
+        $selectedPalette = $this->palettes->selected($dto->colorPaletteReferenceId);
         $requestedDesignType = $dto->designType !== null && trim($dto->designType) !== ''
             ? trim($dto->designType)
             : null;
@@ -122,6 +126,11 @@ class VisualExplorationPackService
             parsedBrief: $matchResult->parsedBrief,
             perCategoryLimit: 2,
             tasteBoostByRefId: $tasteBoostByRefId,
+        );
+
+        [$ingredientsBySection['color_mood'], $historyFormula] = $this->palettes->resolve(
+            $selectedPalette, $dto, $matchResult->parsedBrief['color_intent'] ?? [],
+            $ingredientsBySection['color_mood'] ?? [], $historyFormula,
         );
 
         $targetCount = $dto->strategy->resolveVariantCount($dto->variantCount);

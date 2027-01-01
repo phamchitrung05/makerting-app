@@ -5,7 +5,10 @@
   =====================================================================
   - Dùng `AppDialogLayout` kết hợp `useId` + `<form>` để gửi biểu mẫu.
   - Cho phép mượn 5 nhóm yếu tố (kiểu chữ, bố cục & khung, chất liệu nền,
-  họa tiết, màu sắc) từ các mẫu còn lại và ghi nhận góp ý của khách.
+  họa tiết, bảng màu) từ các mẫu còn lại và ghi nhận góp ý của khách.
+  CÁC HÀM/COMPUTED/WATCHER TRONG FILE: baseCode, dialogTitle, borrowOptions, hasHybrid,
+  resetDraft khi mở, handleClose, handleDialogUpdate, handleSubmit.
+  INPUT/OUTPUT CỦA COMPONENT (tổng thể): Phương án và trạng thái → update:modelValue, confirm.
   =====================================================================
 -->
 <script setup>
@@ -28,7 +31,7 @@ const BORROW_FIELDS = [
   { key: 'composition', label: 'Bố cục & khung' },
   { key: 'environment', label: 'Chất liệu nền' },
   { key: 'decoration', label: 'Họa tiết' },
-  { key: 'color_mood', label: 'Màu sắc' },
+  { key: 'color_mood', label: 'Bảng màu' },
 ]
 
 const draft = reactive({

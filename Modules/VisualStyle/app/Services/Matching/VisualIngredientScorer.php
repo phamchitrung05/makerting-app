@@ -17,12 +17,12 @@ use Normalizer;
  * cộng điểm ưu tiên gu (`taste_boost`) và gột sạch thông tin khách cũ
  * cho Kho Chất liệu (`VisualIngredientScorer`).
  * =====================================================================
- *
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Ảnh và tín hiệu → điểm, thứ hạng và từ khóa khớp.
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nạp `VisualBriefSignalParser` và `VisualContentScrubber`.
  * - extractQueryTokens(): tách từ khóa truy vấn & tín hiệu DNA (giữ stopword chuẩn).
  * - resolveTargetPaletteLab(): rút bảng màu mục tiêu từ brief đã phân tích.
- * - scoreKeyword(): chấm khớp từ khóa theo ranh giới từ (có dấu & không dấu, bỏ khóa JSON).
+ * - scoreKeyword(): khớp theo ranh giới từ, chỉ ngăn bảng màu được tra thêm nhãn màu tiếng Việt.
  * - rankSectionCandidates(): hợp nhất điểm RRF theo ngăn, cộng `taste_boost`, khử trùng họ ảnh.
  * - formatCandidateItem() / buildChannelRanks() / resolveTasteBoost() / collectExclusionTerms() /
  *   buildHaystacks() / collectDnaLeafValues() / normalizeWordSequence() / normalizeUnicode().
@@ -41,7 +41,6 @@ class VisualIngredientScorer
 
     /** @var list<string> Các khóa DNA không đưa giá trị vào văn bản khớp từ khóa. */
     private const IGNORED_DNA_VALUE_KEYS = ['excluded_motifs', 'content_exclusions', 'palette_hex'];
-
     private readonly VisualContentScrubber $scrubber;
 
     /** CHỨC NĂNG: Khởi tạo bộ chấm điểm chất liệu với parser tín hiệu và bộ lọc PII. */
@@ -381,6 +380,9 @@ class VisualIngredientScorer
             if (is_scalar($tag)) {
                 $parts[] = $this->scrubber->scrub((string) $tag, $excludedTerms);
             }
+        }
+        if ($ref->ingredient_category === VisualIngredientCategory::ColorPalette->value) {
+            $parts[] = $this->scrubber->scrub(VisualPaletteKeywords::labels($rawDna), $excludedTerms);
         }
         foreach (self::SEARCHABLE_DNA_SECTIONS as $section) {
             if (isset($rawDna[$section])) {

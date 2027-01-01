@@ -11,6 +11,7 @@ use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Models\VisualStyleEmbedding;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Mixing\VisualColorRoleResolver;
 use Throwable;
 
 /**
@@ -22,12 +23,13 @@ use Throwable;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nạp dịch vụ embedding, parser brief và bộ chấm điểm chất liệu.
- * - matchCandidatesBySection(): tìm danh sách ứng viên chất liệu theo 4 nhóm DNA.
+ * - matchCandidatesBySection(): tìm danh sách ứng viên chất liệu theo 5 nhóm DNA.
  * - matchForBrief(): lớp mỏng tương thích ngược, trả tối đa 1 ứng viên đầu mỗi nhóm.
  * - extractTopPerSection(): rút ứng viên điểm cao nhất mỗi nhóm từ kết quả đã tính.
  * - collectVectorCandidatesByCategory(): lấy điểm vector theo từng ngăn (fail-safe).
  * - loadCandidatePool() / baseEligibleReferenceQuery() / loadLatestAnalysesByRefIds() /
  *   resolveReferenceSelectColumns() / emptySectionsTemplate(): nạp ứng viên tối ưu (0 N+1).
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Yêu cầu, điểm gu → ứng viên hợp lệ của từng ngăn.
  * =====================================================================
  */
 class VisualIngredientMatcherService
@@ -38,28 +40,30 @@ class VisualIngredientMatcherService
         VisualIngredientCategory::LayoutFrame->value       => 'composition',
         VisualIngredientCategory::BackgroundTexture->value => 'environment',
         VisualIngredientCategory::DecorationMotif->value   => 'decoration',
+        VisualIngredientCategory::ColorPalette->value      => 'color_mood',
     ];
 
     /**
      * CHỨC NĂNG: Khởi tạo dịch vụ tìm kiếm chất liệu thành phần đa kênh.
-     * INPUT : VisualStyleEmbeddingService $embeddingService, VisualBriefSignalParser $parser, VisualIngredientScorer $scorer.
+     * INPUT : VisualStyleEmbeddingService $embeddingService, VisualBriefSignalParser $parser, VisualIngredientScorer $scorer, VisualColorRoleResolver $colors.
      * OUTPUT: void. SIDE EFFECT: không.
      */
     public function __construct(
         private readonly VisualStyleEmbeddingService $embeddingService,
         private readonly VisualBriefSignalParser $parser,
         private readonly VisualIngredientScorer $scorer,
+        private readonly VisualColorRoleResolver $colors,
     ) {}
 
     /**
-     * CHỨC NĂNG: Tìm kiếm và xếp hạng nhiều ứng viên chất liệu cho đủ 4 nhóm DNA.
+     * CHỨC NĂNG: Tìm kiếm và xếp hạng nhiều ứng viên chất liệu cho đủ 5 nhóm DNA.
      * INPUT : ?string $queryText, array $parsedBrief, int $perCategoryLimit, array $tasteBoostByRefId.
-     * OUTPUT: array<string, list<array<string, mixed>>> đủ 4 khóa `typography`, `composition`, `environment`, `decoration`.
+     * OUTPUT: array<string, list<array<string, mixed>>> đủ 5 khóa `typography`, `composition`, `environment`, `decoration`, `color_mood`.
      * SIDE EFFECT: chỉ đọc DB và tùy chọn gọi 1 lượt API Embedding (fail-safe khi tắt/lỗi).
      *
      * @param  array<string, mixed>  $parsedBrief
      * @param  array<int|string, mixed>  $tasteBoostByRefId
-     * @return array{typography: list<array<string, mixed>>, composition: list<array<string, mixed>>, environment: list<array<string, mixed>>, decoration: list<array<string, mixed>>}
+     * @return array{typography: list<array<string, mixed>>, composition: list<array<string, mixed>>, environment: list<array<string, mixed>>, decoration: list<array<string, mixed>>, color_mood: list<array<string, mixed>>}
      */
     public function matchCandidatesBySection(
         ?string $queryText,
@@ -83,16 +87,17 @@ class VisualIngredientMatcherService
             : $parsedBrief;
 
         $queryTokens = $this->scorer->extractQueryTokens($cleanQuery, $effectiveBrief);
+        $paletteTokens = VisualPaletteKeywords::tokens($cleanQuery, $queryTokens);
         if ($cleanQuery === '' && $queryTokens === []) {
             return $sections;
         }
 
         [$vectorActive, $vectorScoresByCategory] = $this->collectVectorCandidatesByCategory($cleanQuery);
-        if (! $vectorActive && $queryTokens === []) {
+        if (! $vectorActive && $paletteTokens === []) {
             return $sections;
         }
 
-        [$refsByCategory, $analysesByRefId] = $this->loadCandidatePool($vectorScoresByCategory, $queryTokens !== []);
+        [$refsByCategory, $analysesByRefId] = $this->loadCandidatePool($vectorScoresByCategory, $paletteTokens !== []);
         if ($refsByCategory === [] || $analysesByRefId === []) {
             return $sections;
         }
@@ -101,6 +106,18 @@ class VisualIngredientMatcherService
 
         foreach (self::CATEGORY_TO_DNA_SECTION as $category => $dnaSection) {
             $categoryRefs = $refsByCategory[$category] ?? [];
+            // Lọc trước khi lấy hai hạng đầu để bảng bị cấm không chiếm chỗ bảng hợp lệ.
+            if ($dnaSection === 'color_mood') {
+                $avoid = $effectiveBrief['color_intent']['avoid'] ?? [];
+                foreach ($categoryRefs as $id => $ref) {
+                    $analysis = $analysesByRefId[$id] ?? null;
+                    $color = (array) ($analysis?->raw_dna_json['color_mood'] ?? []);
+                    if (($analysis?->ingredient_category ?: $category) !== $category
+                        || ! $this->colors->hexes($color) || $this->colors->containsAvoided($color, $avoid)) {
+                        unset($categoryRefs[$id]);
+                    }
+                }
+            }
             if ($categoryRefs === []) {
                 continue;
             }
@@ -111,7 +128,7 @@ class VisualIngredientMatcherService
                 references: $categoryRefs,
                 analysesByRefId: $analysesByRefId,
                 vectorScores: $vectorScoresByCategory[$category] ?? [],
-                queryTokens: $queryTokens,
+                queryTokens: $dnaSection === 'color_mood' ? $paletteTokens : $queryTokens,
                 targetPaletteLab: $targetPaletteLab,
                 vectorActive: $vectorActive,
                 tasteBoostByRefId: $tasteBoostByRefId,
@@ -131,7 +148,7 @@ class VisualIngredientMatcherService
      * @param  array<string, mixed>  $parsedBrief
      * @return list<array<string, mixed>>
      */
-    public function matchForBrief(?string $queryText, array $parsedBrief = [], int $limit = 4): array
+    public function matchForBrief(?string $queryText, array $parsedBrief = [], int $limit = 5): array
     {
         $candidatesBySection = $this->matchCandidatesBySection($queryText, $parsedBrief, perCategoryLimit: 1);
 
@@ -145,7 +162,7 @@ class VisualIngredientMatcherService
      * @param  array<string, list<array<string, mixed>>>  $candidatesBySection
      * @return list<array<string, mixed>>
      */
-    public function extractTopPerSection(array $candidatesBySection, int $limit = 4): array
+    public function extractTopPerSection(array $candidatesBySection, int $limit = 5): array
     {
         $topItems = [];
         foreach (self::CATEGORY_TO_DNA_SECTION as $dnaSection) {
@@ -308,7 +325,7 @@ class VisualIngredientMatcherService
     private function loadLatestAnalysesByRefIds(array $refIds): array
     {
         $rows = VisualReferenceAnalysis::query()
-            ->select(['id', 'visual_reference_id', 'raw_dna_json', 'content_exclusions_json', 'is_stale'])
+            ->select(['id', 'visual_reference_id', 'raw_dna_json', 'content_exclusions_json', 'is_stale', 'ingredient_category'])
             ->whereIn('visual_reference_id', $refIds)
             ->where('is_stale', false)
             ->orderByDesc('id')
@@ -337,9 +354,9 @@ class VisualIngredientMatcherService
         return $columns;
     }
 
-    /** @return array{typography: list<array<string, mixed>>, composition: list<array<string, mixed>>, environment: list<array<string, mixed>>, decoration: list<array<string, mixed>>} Khung kết quả mặc định đủ 4 nhóm DNA rỗng. */
+    /** @return array{typography: list<array<string, mixed>>, composition: list<array<string, mixed>>, environment: list<array<string, mixed>>, decoration: list<array<string, mixed>>, color_mood: list<array<string, mixed>>} Khung kết quả mặc định đủ 5 nhóm DNA rỗng. */
     private function emptySectionsTemplate(): array
     {
-        return ['typography' => [], 'composition' => [], 'environment' => [], 'decoration' => []];
+        return array_fill_keys(array_values(self::CATEGORY_TO_DNA_SECTION), []);
     }
 }

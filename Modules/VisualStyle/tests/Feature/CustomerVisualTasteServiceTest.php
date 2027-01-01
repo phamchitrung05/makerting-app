@@ -43,7 +43,7 @@ class CustomerVisualTasteServiceTest extends TestCase
 
     /**
      * CHỨC NĂNG: Tính hồ sơ gu từ nhiều pack thuộc 2 loại ấn phẩm (`print_label`, `poster`),
-     *            kiểm tra score, thứ tự, 4 ngăn chất liệu, palette viết hoa tối đa 6 màu,
+     *            kiểm tra score, thứ tự, 5 ngăn chất liệu, palette viết hoa tối đa 6 màu,
      *            câu tóm tắt tiếng Việt và giữ nguyên `disliked_traits_json`.
      * INPUT : không. OUTPUT: void. SIDE EFFECT: ghi/đọc DB test.
      */
@@ -125,10 +125,10 @@ class CustomerVisualTasteServiceTest extends TestCase
         $this->assertSame(0.5, (float) $styles[2]['score']);
         $this->assertSame($latestLabelPack->selected_at?->toIso8601String(), $styles[2]['last_selected_at']);
 
-        // Kiểm tra 4 khóa ngăn chất liệu và điểm chữ.
+        // Kiểm tra 5 khóa ngăn chất liệu và điểm chữ.
         $ingredients = $profile->preferred_ingredient_ids_json;
         $this->assertSame(
-            ['typography', 'layout_frame', 'background_texture', 'decoration_motif'],
+            ['typography', 'layout_frame', 'background_texture', 'decoration_motif', 'color_palette'],
             array_keys($ingredients),
         );
         $typoEntries = $ingredients['typography'];
@@ -273,7 +273,7 @@ class CustomerVisualTasteServiceTest extends TestCase
 
     /**
      * CHỨC NĂNG: `historyFormula()` lấy lần chốt mới nhất cùng loại ấn phẩm, loại bỏ ảnh
-     *            đã thu hồi / đã xóa / nhóm ngoài 4 ngăn và trả null khi Style không còn active.
+     *            đã thu hồi / đã xóa / nhóm ngoài 5 ngăn và trả null khi Style không còn active.
      * INPUT : không. OUTPUT: void. SIDE EFFECT: tạo/cập nhật/xóa bản ghi test.
      */
     public function test_history_formula_handles_inactive_style_revoked_and_deleted_references(): void

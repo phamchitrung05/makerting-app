@@ -16,7 +16,7 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - makePresenter(): khởi tạo presenter dùng `VisualIngredientDnaSchemaService`.
  * - test_presents_ingredient_dna_with_translated_labels_and_catalog_order(): kiểm tra nguồn riêng.
- * - test_formats_boolean_true_as_co_and_skips_false(): kiểm tra giá trị boolean.
+ * - test_formats_boolean_as_co_or_khong(): kiểm tra cả hai giá trị boolean.
  * - test_presents_general_dna_for_typography_with_upgrade_available(): nguồn chung cho ngăn `typography`.
  * - test_presents_general_dna_for_decoration_motif_and_skips_not_applicable(): nguồn chung cho `decoration_motif` và trạng thái `not_applicable`.
  * - test_presents_general_dna_sections_for_other_categories(): ánh xạ nhóm cho `layout_frame`, `background_texture` và ngăn khác.
@@ -24,6 +24,9 @@ use Tests\TestCase;
  * - test_handles_empty_and_malformed_inputs_without_error(): dữ liệu rỗng hoặc sai kiểu không ném lỗi.
  * - test_ignores_nested_arrays_numbers_and_non_string_list_items(): chặn mảng lồng nhau, số và phần tử không phải chuỗi.
  * - sampleField(): lấy một trường thật từ catalog 8 DNA để dựng dữ liệu kiểm thử.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : DNA riêng hoặc chung.
+ * - OUTPUT: Kiểm tra nhãn hiển thị và gợi ý giải mã lại.
  * =====================================================================
  */
 class VisualIngredientDnaPresenterTest extends TestCase
@@ -88,8 +91,8 @@ class VisualIngredientDnaPresenterTest extends TestCase
         $this->assertSame(['Khó đọc, chỉ hợp làm logo hoặc tiêu đề'], $itemsByKey['readability']['values']);
     }
 
-    /** CHỨC NĂNG: Kiểm tra boolean `true` đổi thành `Có` và `false` bị bỏ qua. */
-    public function test_formats_boolean_true_as_co_and_skips_false(): void
+    /** CHỨC NĂNG: Kiểm tra nhãn boolean. INPUT: Hai trường đúng và sai. OUTPUT: Hiển thị Có và Không. */
+    public function test_formats_boolean_as_co_or_khong(): void
     {
         config()->set('visualstyle.ingredient_dna.test_bool_category', [
             'label'  => 'Ngăn kiểm thử',
@@ -111,6 +114,7 @@ class VisualIngredientDnaPresenterTest extends TestCase
         $this->assertCount(1, $result['groups']);
         $this->assertSame([
             ['key' => 'has_border', 'label' => 'Có viền', 'values' => ['Có']],
+            ['key' => 'is_flat', 'label' => 'Phẳng', 'values' => ['Không']],
         ], $result['groups'][0]['items']);
     }
 
@@ -149,7 +153,7 @@ class VisualIngredientDnaPresenterTest extends TestCase
         ]], $result['groups'][0]['items']);
     }
 
-    /** CHỨC NĂNG: Kiểm tra nguồn chung với `decoration_motif` lấy decoration + illustration, `upgrade_available = false` và bỏ nhóm `not_applicable`. */
+    /** CHỨC NĂNG: Ảnh họa tiết cũ vẫn đọc hai nhóm, có gợi ý nâng cấp và bỏ nhóm không áp dụng. */
     public function test_presents_general_dna_for_decoration_motif_and_skips_not_applicable(): void
     {
         $catalog = VisualStyleDnaV2SchemaService::fieldCatalogV2();
@@ -173,7 +177,7 @@ class VisualIngredientDnaPresenterTest extends TestCase
         $result = $presenter->present('decoration_motif', $rawDna, null);
 
         $this->assertSame('general', $result['source']);
-        $this->assertFalse($result['upgrade_available']);
+        $this->assertTrue($result['upgrade_available']);
         $this->assertSame(['decoration', 'illustration'], array_column($result['groups'], 'key'));
 
         $rawDna['section_states']['illustration'] = 'not_applicable';

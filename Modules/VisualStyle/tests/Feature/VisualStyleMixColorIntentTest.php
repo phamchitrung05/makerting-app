@@ -348,6 +348,10 @@ class VisualStyleMixColorIntentTest extends TestCase
             $this->assertSame('Mã màu phải có dạng #RRGGBB.', $error['overrides.color_intent.roles.2.hex'][0]);
         }
         $input['overrides'] = ['color_mood' => ['palette_hex' => ['#123456']]];
+        $this->assertTrue(Validator::make($input, (new PlanVisualExplorationRequest())->rules())->passes());
+        $input['overrides']['color_mood']['palette_hex'] = ['sai'];
+        $this->postJson(self::API.'explorations/plan', $input)->assertUnprocessable()->assertJsonValidationErrors('overrides.color_mood.palette_hex.0');
+        $input['overrides'] = ['other' => []];
         $this->postJson(self::API.'explorations/plan', $input)->assertUnprocessable()->assertJsonValidationErrors('overrides');
         $input['overrides'] = ['color_intent' => ['roles' => array_slice(self::ROLES, -2)]];
         $this->postJson(self::API.'styles/mix/resolve', $input)->assertOk();

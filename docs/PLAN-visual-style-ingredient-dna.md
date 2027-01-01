@@ -1,7 +1,7 @@
 # Kế hoạch: DNA riêng cho từng ngăn chất liệu
 
 - **Ngày lập:** 30/12/2026
-- **Trạng thái:** Task 0.1 và 1.1–1.5 đã xong và lên VPS ngày 31/12/2026. Mốc 1.6 được chủ dự án tạm chấp nhận. Task 2.1, 2.2 và 2.3 đã code và qua test ngày 01/01/2027, chưa lên VPS. Tiếp theo là 2.4
+- **Trạng thái:** Task 0.1 và 1.1–1.5 đã xong và lên VPS ngày 31/12/2026. Mốc 1.6 được chủ dự án tạm chấp nhận. Task 2.1–2.4, 3.1–3.3, 4.1 và phần test, tài liệu của 4.2 đã xong ngày 01/01/2027, chưa lên VPS. Còn lại: sao lưu, đưa lên VPS và giải mã lại ảnh cũ (có phí, hỏi trước)
 - **Module:** `Modules/VisualStyle`
 - **Nối tiếp:** `PLAN-visual-style-ingredients.md`, `PLAN-visual-style-semantic-ingredients-and-taste-loop.md`
 - **Quy chuẩn:** `AGENTS.md`, `docs/architecture/`

@@ -8,29 +8,30 @@ use Modules\VisualStyle\Enums\VisualExplorationAngle;
  * =====================================================================
  * CHỨC NĂNG FILE: Bộ lập ma trận công thức đa phương án thuần tính toán
  * (`VisualExplorationMatrixBuilder`, không truy vấn DB). Từ danh sách
- * Style nền và 4 ngăn chất liệu đã xếp hạng, sinh ra các công thức khác
+ * Style nền và 5 ngăn chất liệu đã xếp hạng, sinh ra các công thức khác
  * nhau có chủ đích, khử trùng theo chữ ký và gắn giải thích tiếng Việt.
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - build(): tạo danh sách công thức khác nhau đôi một cho tới tối đa `$count`.
- * - buildCandidatePlans(): dựng danh sách bộ hạng ưu tiên và phần tổ hợp còn lại.
  * - normalizeStyles() / normalizeIngredientsBySection() / normalizeHistoryFormula():
  *   chuẩn hóa đầu vào Style, chất liệu theo hạng và công thức theo gu cũ.
  * - resolveFormulaFromRanks(): ánh xạ bộ hạng sang công thức có fallback hạng 1.
  * - makeSignature() / formatSlotCode() / buildRationale(): khử trùng, đánh mã và giải thích.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Style, chất liệu và gu → các công thức khác nhau, kể cả góc chỉ đổi màu.
  * =====================================================================
  */
 class VisualExplorationMatrixBuilder
 {
     private const LABEL_MAX_LENGTH = 120;
 
-    /** @var list<string> Thứ tự chuẩn 4 nhóm chất liệu DNA. */
+    /** @var list<string> Thứ tự chuẩn 5 nhóm chất liệu DNA. */
     private const SECTION_ORDER = [
         'typography',
         'composition',
         'environment',
         'decoration',
+        'color_mood',
     ];
 
     /** @var array<string, string> Nhãn hiển thị từng nhóm chất liệu trong rationale. */
@@ -39,6 +40,7 @@ class VisualExplorationMatrixBuilder
         'composition' => 'Khung',
         'environment' => 'Chất liệu nền',
         'decoration'  => 'Họa tiết',
+        'color_mood'  => 'Bảng màu',
     ];
 
     /** @var array<string, string> Cụm tên nhóm dùng trong câu so sánh khác biệt với phương án A. */
@@ -47,16 +49,17 @@ class VisualExplorationMatrixBuilder
         'composition' => 'khung',
         'environment' => 'chất liệu nền',
         'decoration'  => 'họa tiết',
+        'color_mood'  => 'bảng màu',
     ];
 
     /**
      * =====================================================================
      * CHỨC NĂNG: Lập danh sách tối đa `$count` công thức phối khác nhau có
-     *            chủ đích từ tập Style nền và 4 nhóm chất liệu đã xếp hạng.
+     *            chủ đích từ tập Style nền và 5 nhóm chất liệu đã xếp hạng.
      * =====================================================================
      * INPUT : array $styles (list `['style_id' => int, 'name' => string]`),
-     *         array $ingredientsBySection (4 khóa `typography`, `composition`,
-     *         `environment`, `decoration`),
+     *         array $ingredientsBySection (5 khóa `typography`, `composition`,
+     *         `environment`, `decoration`, `color_mood`),
      *         int $count (số công thức mục tiêu),
      *         ?array $historyFormula (công thức theo gu cũ, chèn ở vị trí 5 khi `$count >= 5`).
      * OUTPUT: list<array{slot_code: string, angle: VisualExplorationAngle,
@@ -102,7 +105,9 @@ class VisualExplorationMatrixBuilder
             return [];
         }
 
-        $plans = $this->buildCandidatePlans();
+        $plans = VisualExplorationRanks::plans(
+            $normalizedStyles, $normalizedSections, ! empty($ingredientsBySection['color_mood'][0]['fixed']),
+        );
         if ($normalizedHistory !== null) {
             array_splice($plans, 4, 0, [[
                 'angle'    => VisualExplorationAngle::CustomerHistory,
@@ -171,50 +176,6 @@ class VisualExplorationMatrixBuilder
     }
 
     /**
-     * CHỨC NĂNG: Sinh thứ tự duyệt các bộ hạng (9 công thức ưu tiên + tổ hợp còn lại 1..3 × 1..2^4).
-     *
-     * @return list<array{angle: VisualExplorationAngle, ranks: array{int, int, int, int, int}}>
-     */
-    private function buildCandidatePlans(): array
-    {
-        $plans = [
-            ['angle' => VisualExplorationAngle::BestFit,          'ranks' => [1, 1, 1, 1, 1]],
-            ['angle' => VisualExplorationAngle::AltTypography,    'ranks' => [1, 2, 2, 1, 1]],
-            ['angle' => VisualExplorationAngle::AltStylePalette,  'ranks' => [2, 1, 1, 2, 1]],
-            ['angle' => VisualExplorationAngle::AltMotifCreative, 'ranks' => [1, 1, 1, 1, 2]],
-            ['angle' => VisualExplorationAngle::CustomHybrid,     'ranks' => [2, 2, 1, 1, 2]],
-            ['angle' => VisualExplorationAngle::CustomHybrid,     'ranks' => [3, 1, 1, 1, 1]],
-            ['angle' => VisualExplorationAngle::CustomHybrid,     'ranks' => [3, 2, 2, 1, 1]],
-            ['angle' => VisualExplorationAngle::CustomHybrid,     'ranks' => [2, 1, 2, 1, 1]],
-            ['angle' => VisualExplorationAngle::CustomHybrid,     'ranks' => [1, 2, 1, 2, 1]],
-        ];
-
-        $queued = [];
-        foreach ($plans as $plan) {
-            $queued[implode('-', $plan['ranks'])] = true;
-        }
-
-        for ($s = 1; $s <= 3; $s++) {
-            for ($t = 1; $t <= 2; $t++) {
-                for ($c = 1; $c <= 2; $c++) {
-                    for ($e = 1; $e <= 2; $e++) {
-                        for ($d = 1; $d <= 2; $d++) {
-                            $ranks = [$s, $t, $c, $e, $d];
-                            $key = implode('-', $ranks);
-                            if (! isset($queued[$key])) {
-                                $queued[$key] = true;
-                                $plans[] = ['angle' => VisualExplorationAngle::CustomHybrid, 'ranks' => $ranks];
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        return $plans;
-    }
-
-    /**
      * CHỨC NĂNG: Chuẩn hóa danh sách Style nền hợp lệ theo thứ tự hạng.
      *
      * @param  list<array<string, mixed>>  $styles
@@ -242,7 +203,7 @@ class VisualExplorationMatrixBuilder
     }
 
     /**
-     * CHỨC NĂNG: Chuẩn hóa 4 ngăn chất liệu DNA theo thứ tự hạng.
+     * CHỨC NĂNG: Chuẩn hóa 5 ngăn chất liệu DNA theo thứ tự hạng.
      *
      * @param  array<string, mixed>  $ingredientsBySection
      * @return array<string, list<array{reference_id: ?int, dna_source_token: string, title: string}>>
@@ -258,6 +219,9 @@ class VisualExplorationMatrixBuilder
             }
             foreach ($bucket as $item) {
                 if (! is_array($item)) {
+                    continue;
+                }
+                if ($section === 'color_mood' && ($item['ingredient_category'] ?? 'color_palette') !== 'color_palette') {
                     continue;
                 }
                 $refId = isset($item['reference_id']) && is_numeric($item['reference_id']) ? (int) $item['reference_id'] : null;
@@ -296,7 +260,7 @@ class VisualExplorationMatrixBuilder
         }
 
         $resolved = $this->resolveFormulaFromRanks(
-            [1, 1, 1, 1, 1],
+            [1, 1, 1, 1, 1, 1],
             $this->normalizeStyles([$historyFormula ?? []]),
             $this->normalizeIngredientsBySection($sections),
         );
@@ -307,7 +271,7 @@ class VisualExplorationMatrixBuilder
     /**
      * CHỨC NĂNG: Ánh xạ bộ hạng sang Style và nguồn DNA cụ thể (thiếu hạng lùi về hạng 1).
      *
-     * @param  array{int, int, int, int, int}  $ranks
+     * @param  array{int, int, int, int, int, int}  $ranks
      * @param  list<array{style_id: int, name: string}>  $styles
      * @param  array<string, list<array{reference_id: ?int, dna_source_token: string, title: string}>>  $sections
      * @return array{
@@ -325,7 +289,7 @@ class VisualExplorationMatrixBuilder
 
         foreach (self::SECTION_ORDER as $offset => $section) {
             $candidates = $sections[$section] ?? [];
-            if ($candidates === []) {
+            if ($candidates === [] || $ranks[$offset + 1] === 0) {
                 continue;
             }
             $item = $candidates[$ranks[$offset + 1] - 1] ?? $candidates[0];

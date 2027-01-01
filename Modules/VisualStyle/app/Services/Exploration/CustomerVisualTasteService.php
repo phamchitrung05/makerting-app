@@ -18,8 +18,10 @@ use Throwable;
  * CHỨC NĂNG FILE: Dịch vụ tính hồ sơ gu thẩm mỹ khách hàng từ lịch sử pack đã chốt
  * (`CustomerVisualTasteService`): tính lại từ đầu, tính boost giảm dần theo thời gian,
  * lấy công thức gu cũ còn hiệu lực và nhận diện brief đổi phong cách mới.
- * CÁC HÀM/METHOD: rebuildProfile(), buildBoostMapForDesignType(), historyFormula(),
- * briefRequestsFreshStyle() và các hàm tổng hợp nội bộ.
+ * CÁC HÀM/METHOD TRONG FILE: rebuildProfile(), buildBoostMapForDesignType(), historyFormula(),
+ * briefRequestsFreshStyle(), accumulateStat(), buildRankedEntries(), extractPaletteHexes(),
+ * buildTasteSummary(), parseReferenceId().
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Lịch sử đã chốt → hồ sơ gu, điểm ưu tiên và công thức cũ.
  * =====================================================================
  */
 class CustomerVisualTasteService
@@ -32,10 +34,11 @@ class CustomerVisualTasteService
     private const DEFAULT_HALF_LIFE_DAYS = 90.0;
     private const MIN_BOOST_THRESHOLD = 0.005;
 
-    /** @var array<string, string> Ánh xạ nhóm DNA sang 4 ngăn chất liệu trong hồ sơ gu. */
+    /** @var array<string, string> Ánh xạ nhóm DNA sang 5 ngăn chất liệu trong hồ sơ gu. */
     private const DNA_SECTION_TO_CATEGORY = [
         'typography' => 'typography', 'composition' => 'layout_frame',
         'environment' => 'background_texture', 'decoration' => 'decoration_motif',
+        'color_mood' => 'color_palette',
     ];
 
     /** @var list<string> Các cụm từ không dấu biểu thị khách muốn đổi phong cách mới. */
@@ -62,6 +65,12 @@ class CustomerVisualTasteService
         $designTypeCounts = $styleBuckets = $styleNames = $paletteByType = [];
         $ingredientBuckets = array_fill_keys(array_values(self::DNA_SECTION_TO_CATEGORY), []);
 
+        // Đối chiếu theo lô vì các bản phối cũ có thể trỏ color_mood vào ảnh nền.
+        $paletteIds = $packs->map(fn ($pack) => $this->parseReferenceId($pack->lockedMix?->dna_sources_json['color_mood'] ?? null))
+            ->filter()->unique();
+        $palettes = VisualReference::query()->whereIn('id', $paletteIds)
+            ->where('ingredient_category', self::DNA_SECTION_TO_CATEGORY['color_mood'])->pluck('id', 'id');
+
         foreach ($packs as $pack) {
             $mix = $pack->lockedMix;
             $designType = trim((string) ($pack->design_type ?: ($mix?->design_type ?? '')));
@@ -82,6 +91,9 @@ class CustomerVisualTasteService
             $dnaSources = is_array($mix->dna_sources_json) ? $mix->dna_sources_json : [];
             foreach (self::DNA_SECTION_TO_CATEGORY as $section => $category) {
                 if (($refId = $this->parseReferenceId($dnaSources[$section] ?? null)) !== null) {
+                    if ($section === 'color_mood' && ! isset($palettes[$refId])) {
+                        continue;
+                    }
                     $this->accumulateStat($ingredientBuckets[$category], $designType, $refId, $selectedAt);
                 }
             }
@@ -196,13 +208,11 @@ class CustomerVisualTasteService
             }
         }
         if ($parsedRefs !== []) {
-            $validLookup = array_flip(
-                VisualReference::query()->whereIn('id', array_values(array_unique($parsedRefs)))
-                    ->where('status', '!=', VisualReference::STATUS_REVOKED)
-                    ->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all()
-            );
+            $validLookup = VisualReference::query()->whereIn('id', array_values(array_unique($parsedRefs)))
+                ->where('status', '!=', VisualReference::STATUS_REVOKED)
+                ->pluck('ingredient_category', 'id');
             foreach ($parsedRefs as $section => $refId) {
-                if (isset($validLookup[$refId])) {
+                if ($validLookup->has($refId) && ($section !== 'color_mood' || $validLookup[$refId] === self::DNA_SECTION_TO_CATEGORY[$section])) {
                     $dnaSources[$section] = 'ref:' . $refId;
                 }
             }

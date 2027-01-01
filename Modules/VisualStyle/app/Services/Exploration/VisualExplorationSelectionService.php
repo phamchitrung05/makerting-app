@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Modules\VisualStyle\Enums\VisualExplorationPackStatus;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Enums\VisualStyleMixStatus;
 use Modules\VisualStyle\Models\VisualExplorationPack;
 use Modules\VisualStyle\Models\VisualExplorationVariant;
@@ -29,10 +30,12 @@ use Throwable;
  * - resolveValidatedHybrids(): kiểm tra đầu vào ghép nhóm và ánh xạ sang variant nguồn.
  * - isAlreadyLocked() / assertSourcesNotRevoked(): nhận biết bấm trùng; chặn ảnh đã bị thu hồi quyền.
  * - mergeHybridFormula(): thay nhóm DNA, `section_states` và `dna_sources` từ slot nguồn; kiểu khung đi theo bố cục.
+ *   Giữ màu đã phối của gói cũ nhưng không gắn ảnh nền làm nguồn bảng màu.
  * - collectExclusionTerms(): gom cụm từ loại trừ từ Style nền và ảnh `ref:N` liên quan.
  * - scrubDnaSections(): gột sạch chuỗi trong 8 nhóm DNA mà không đụng số, bool, `section_states`.
  * - scrubArrayRecursive(): duyệt đệ quy mảng trong nhóm DNA để bỏ chuỗi rỗng sau scrub.
  * - parseReferenceId(): trích ID ảnh tham chiếu từ biểu thức `ref:N`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Mẫu gốc, nhóm mượn → bộ đã khóa và hồ sơ gu cập nhật.
  * =====================================================================
  */
 class VisualExplorationSelectionService
@@ -43,6 +46,7 @@ class VisualExplorationSelectionService
         private readonly VisualContentScrubber $scrubber,
         private readonly CustomerVisualTasteService $tasteService,
         private readonly VisualIngredientDnaBridge $dnaBridge,
+        private readonly VisualExplorationHybridMaterial $hybridMaterial,
     ) {}
 
     /**
@@ -91,6 +95,12 @@ class VisualExplorationSelectionService
 
             $effectiveHybrids = $this->resolveValidatedHybrids($packVariants, $lockedVariant, $hybridSections);
             [$finalDna, $finalSources] = $this->mergeHybridFormula($lockedVariant->mix, $effectiveHybrids);
+            if (isset($effectiveHybrids['environment']) || isset($effectiveHybrids['color_mood'])) {
+                $finalDna = $this->hybridMaterial->align(
+                    $finalDna, $finalSources, $lockedVariant->mix, ($effectiveHybrids['environment'] ?? null)?->mix,
+                    isset($effectiveHybrids['camera']), (string) $lockedPack->brief_text,
+                );
+            }
             if (($exclusionTerms = $this->collectExclusionTerms($lockedVariant, $effectiveHybrids)) !== []) {
                 $finalDna = $this->scrubDnaSections($finalDna, $exclusionTerms);
             }
@@ -188,6 +198,8 @@ class VisualExplorationSelectionService
     }
 
     /**
+     * INPUT: Bản phối gốc và các phương án cho mượn. OUTPUT: DNA và nguồn đã ghép.
+     * SIDE EFFECT: Đọc ngăn nguồn màu để bỏ liên kết nhầm sang ảnh nền cũ.
      * Thay từng nhóm DNA được ghép cùng `section_states` và `dna_sources` từ slot nguồn tương ứng.
      * Kiểu khung nằm trong `environment` nhưng luôn lấy theo mẫu cung cấp bố cục, không theo mẫu cung cấp nền.
      */
@@ -224,6 +236,12 @@ class VisualExplorationSelectionService
         if (isset($effectiveHybrids['composition']) || isset($effectiveHybrids['environment'])) {
             $frameDna = ($effectiveHybrids['composition']->mix ?? $baseMix)->resolved_dna_json;
             $finalDna = $this->dnaBridge->replaceFrameFields($finalDna, is_array($frameDna) ? $frameDna : []);
+        }
+
+        $colorId = $this->parseReferenceId($finalSources['color_mood'] ?? null);
+        if ($colorId && VisualReference::query()->whereKey($colorId)
+            ->where('ingredient_category', VisualIngredientCategory::BackgroundTexture->value)->exists()) {
+            unset($finalSources['color_mood']);
         }
 
         return [$finalDna, $finalSources];

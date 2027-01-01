@@ -12,8 +12,20 @@
  * - Khai báo 6 Preset loại thiết kế (`design_type_presets`) kiểm soát
  *   thứ tự tab & trường ẩn/hiện mà KHÔNG xóa dữ liệu đã nhập.
  * - Khai báo mẫu `subject_rule_roles` độc lập (không phải DNA thứ 9).
+ *
+ * CÁC HÀM/METHOD TRONG FILE: Không có.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Các vị trí dùng chung của khối trong bố cục.
+ * - OUTPUT: Danh mục DNA chuẩn dùng cho Style và các ngăn chất liệu.
  * =====================================================================
  */
+
+$positions = [
+    'top' => 'Phía trên', 'center' => 'Ở giữa', 'bottom' => 'Phía dưới',
+    'left' => 'Bên trái', 'right' => 'Bên phải',
+];
+$subjectPositions = $positions + ['full_background' => 'Phủ toàn nền', 'none' => 'Không có'];
+$infoPositions = $positions + ['none' => 'Không có'];
 
 return [
     'schema_version' => '2.0',
@@ -80,6 +92,37 @@ return [
                 ],
                 'hint' => 'Hướng căn chỉnh chính của khối chữ và hình.',
             ],
+            'symmetry' => [
+                'label' => 'Đối xứng',
+                'values' => ['symmetric', 'near_symmetric', 'asymmetric'],
+                'value_labels' => [
+                    'symmetric' => 'Đối xứng', 'near_symmetric' => 'Gần đối xứng', 'asymmetric' => 'Bất đối xứng',
+                ],
+                'hint' => 'So sánh vị trí và kích thước các khối hai bên trục chính.',
+            ],
+            'title_position' => [
+                'label' => 'Vị trí tiêu đề',
+                'values' => array_keys($positions),
+                'value_labels' => $positions,
+                'hint' => 'Vị trí khối tiêu đề, để null khi không thấy tiêu đề.',
+            ],
+            'subject_position' => [
+                'label' => 'Vị trí hình chính',
+                'values' => array_keys($subjectPositions),
+                'value_labels' => $subjectPositions,
+                'hint' => 'Vị trí khối hình chính, chọn full_background nếu hình phủ toàn nền hoặc none nếu không có.',
+            ],
+            'info_position' => [
+                'label' => 'Vị trí thông tin',
+                'values' => array_keys($infoPositions),
+                'value_labels' => $infoPositions,
+                'hint' => 'Vị trí khối thông tin phụ, chọn none nếu không có.',
+            ],
+            'zone_plan' => [
+                'label' => 'Chia vùng',
+                'values' => [],
+                'hint' => 'Một câu ngắn tả thứ tự và tỷ lệ tương đối các vùng, không ghi khổ mẫu, màu hay nội dung chữ.',
+            ],
             'hierarchy' => [
                 'label'  => 'Thứ bậc nội dung',
                 'values' => [],
@@ -113,7 +156,7 @@ return [
             ],
             'surface_texture' => [
                 'label'        => 'Bề mặt thị giác',
-                'values'       => ['smooth', 'paper', 'kraft', 'subtle_grain', 'matte', 'glossy'],
+                'values'       => ['smooth', 'paper', 'kraft', 'subtle_grain', 'matte', 'glossy', 'wood', 'fabric', 'stone', 'metal_foil'],
                 'value_labels' => [
                     'smooth'       => 'Mịn phẳng',
                     'paper'        => 'Giấy mỹ thuật',
@@ -121,6 +164,10 @@ return [
                     'subtle_grain' => 'Hạt nhẹ (Grain)',
                     'matte'        => 'Mờ (Matte)',
                     'glossy'       => 'Bóng nhẹ',
+                    'wood'         => 'Gỗ',
+                    'fabric'       => 'Vải',
+                    'stone'        => 'Đá',
+                    'metal_foil'   => 'Lá kim loại',
                 ],
                 'hint' => 'Mô tả hiệu ứng thị giác bề mặt (vật liệu in thật do đơn hàng quy định).',
             ],
@@ -227,6 +274,27 @@ return [
                 ],
                 'hint' => 'Loại nền chuẩn của artwork (tách riêng với đường bế).',
             ],
+            'texture_pattern' => [
+                'label'  => 'Hoa văn chìm',
+                'values' => [],
+                'hint'   => 'Mô tả ngắn hoa văn chìm trong bề mặt, hướng và mật độ vân. Bỏ qua họa tiết rời, không ghi màu.',
+            ],
+            'gradient_style' => [
+                'label'        => 'Chuyển màu',
+                'values'       => ['none', 'linear', 'radial', 'vignette'],
+                'value_labels' => [
+                    'none'     => 'Không chuyển màu',
+                    'linear'   => 'Tuyến tính',
+                    'radial'   => 'Tỏa tròn',
+                    'vignette' => 'Tối dần ở rìa',
+                ],
+                'hint' => 'Chọn kiểu chuyển sắc của nền, không mô tả màu cụ thể.',
+            ],
+            'text_safe_area' => [
+                'label'  => 'Vùng trống đặt chữ',
+                'values' => [],
+                'hint'   => 'Nêu vị trí và độ rộng tương đối của vùng nền ít chi tiết, thuận tiện đặt chữ. Không chép chữ mẫu.',
+            ],
             'layout_split' => [
                 'label'        => 'Cách chia mảng nền',
                 'values'       => ['none', 'horizontal_two_tone', 'vertical_two_tone', 'diagonal', 'arch', 'inset_box'],
@@ -265,6 +333,13 @@ return [
                     'none'             => 'Không áp dụng',
                 ],
                 'hint' => 'Áp dụng cho đúng khung trang trí, không áp đặt lên đường bế.',
+            ],
+            'frame_details' => [
+                'label' => 'Chi tiết viền',
+                'values' => [],
+                'type' => 'string_list',
+                'max_items' => 4,
+                'hint' => 'Tối đa 4 chi tiết cấu trúc viền như nét đôi cách đều, ngắt ở giữa cạnh trên. Không ghi màu hay chữ.',
             ],
             'subject_separation' => [
                 'label'        => 'Mức tách chủ thể khỏi nền',
@@ -609,6 +684,18 @@ return [
                         'scattered'          => 'Rải nhẹ ngẫu nhiên',
                     ],
                     'hint' => 'Khu vực phân bổ họa tiết phụ.',
+                ],
+                'repeat_mode' => [
+                    'label' => 'Cách lặp',
+                    'values' => ['single', 'scattered', 'border_repeat', 'tile_pattern', 'mirrored'],
+                    'value_labels' => [
+                        'single' => 'Đơn lẻ',
+                        'scattered' => 'Rải rác',
+                        'border_repeat' => 'Lặp dọc viền',
+                        'tile_pattern' => 'Lặp theo ô',
+                        'mirrored' => 'Đối xứng qua gương',
+                    ],
+                    'hint' => 'Cách một họa tiết phụ được lặp lại, chọn single khi chỉ xuất hiện một lần.',
                 ],
                 'motif_groups' => [
                     'label'  => 'Nhóm họa tiết',

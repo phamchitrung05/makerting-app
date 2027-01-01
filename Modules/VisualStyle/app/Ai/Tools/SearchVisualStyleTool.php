@@ -29,6 +29,7 @@ use Stringable;
  * `HasToolMetadataContract` (`TYPE_SPECIFIC`, `IMPACT_READ`, quyền `visual.style.view`).
  * - Nhận brief, ảnh tham khảo (`query_reference_id`), loại thiết kế & ràng buộc in.
  * - Tự vô hiệu tiêu chí ảnh mẫu đã bị khách ghi đè, khử trùng họ ảnh.
+ * - Gợi ý tối đa một chất liệu mỗi nhóm trong năm nhóm DNA, kể cả bảng màu.
  * - Trả tối đa 3 ứng viên + lý do & phần cần chỉnh, hoặc `no_match` / `needs_clarification`.
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -227,7 +228,7 @@ class SearchVisualStyleTool implements StudioToolContract, HasToolMetadataContra
             queryText: $dto->queryText,
             parsedBrief: $result->parsedBrief,
         );
-        $matchedIngredients = $ingredientMatcher->extractTopPerSection($ingredientCandidatesBySection, 4);
+        $matchedIngredients = $ingredientMatcher->extractTopPerSection($ingredientCandidatesBySection);
 
         return (string) json_encode(
             array_merge(

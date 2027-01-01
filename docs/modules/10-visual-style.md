@@ -1,192 +1,252 @@
-# Module Specification: VisualStyle (`Modules/VisualStyle`)
+# VisualStyle — Giải mã ảnh và phối mẫu thiết kế
 
-## 1. Tổng quan Module (Overview)
-- **Tên Module:** `VisualStyle`
-- **Namespace:** `Modules\VisualStyle`
-- **Vị trí tầng:** Tầng 2 (Domain Engines)
-- **Mục đích:** Hệ thống phân tích thị giác, trích xuất cấu trúc DNA hình ảnh và tái sinh hình ảnh chuẩn DNA nhất quán theo thương hiệu. Cho phép tải lên bất kỳ ảnh tham chiếu nào để AI Vision "mổ xẻ" ra 5 phần tử DNA cốt lõi. Cung cấp bộ biên dịch Prompt 7 lớp (7-Layer Prompt Engine) để tạo ảnh thumbnail, hero banner hoặc cảnh quay video với độ đồng nhất cao, sau đó tự động lưu vào kho `MediaAsset`.
+## Vai trò và phụ thuộc
 
----
+`Modules/VisualStyle` thuộc tầng 2 (giải mã DNA và sản xuất sáng tạo).
+Module tách phong cách khỏi nội dung của từng đơn. Nhân viên có thể phối lại chữ, khung, nền, họa tiết và màu, rồi chốt mẫu theo khách.
 
-## 2. Cấu trúc thư mục (Directory Structure)
-```
+- `Core` cung cấp `PythonEngineClientContract` để đo ảnh. `Media` quản lý ảnh nguồn và ảnh tạo ra.
+- `AiAgentStudio` chạy agent. `CoreAi` cung cấp cổng đọc ý màu, tạo ảnh và tạo vector. `TaskCenter` theo dõi tác vụ nền.
+- `Identity` đăng ký quyền, `Settings` quản lý cấu hình Pinterest, `Taxonomy` quản lý danh mục và thẻ.
+
+## Cây thư mục
+
+```text
 Modules/VisualStyle/
-├── app/
-│   ├── Actions/
-│   │   ├── AnalyzeImageDnaAction.php
-│   │   ├── CompileSevenLayerPromptAction.php
-│   │   └── GenerateImageFromDnaAction.php
-│   ├── Contracts/
-│   │   └── VisualStyleCompilerContract.php
-│   ├── DTOs/
-│   │   ├── ImageDnaDto.php
-│   │   ├── CompiledImagePromptDto.php
-│   │   └── GenerationResultDto.php
-│   ├── Enums/
-│   │   ├── ShotType.php             // thumbnail, hero_banner, portrait, b_roll, texture
-│   │   ├── AspectRatio.php          // 16_9, 9_16, 1_1, 4_5
-│   │   └── LightingTone.php         // warm_golden, moody_cinematic, neon_cyberpunk, studio_clean
-│   ├── Http/
-│   │   ├── Controllers/
-│   │   │   ├── VisualStyleController.php
-│   │   │   ├── VisualShotController.php
-│   │   │   └── ImageDnaAnalyzeController.php
-│   │   └── Requests/
-│   │       ├── StoreVisualStyleRequest.php
-│   │       └── GenerateDnaImageRequest.php
-│   ├── Models/
-│   │   ├── VisualStyle.php
-│   │   ├── VisualStyleShot.php
-│   │   └── ImageDnaAnalysis.php
-│   ├── Services/
-│   │   ├── VisualDnaExtractor.php
-│   │   ├── SevenLayerPromptBuilder.php
-│   │   └── DnaImageGenerator.php
-│   └── Providers/
-│       ├── VisualStyleServiceProvider.php
-│       └── RouteServiceProvider.php
-├── config/
-│   └── visual-style.php
-├── database/
-│   ├── migrations/
-│   │   ├── 2026_10_29_000020_create_visual_styles_table.php
-│   │   ├── 2026_10_29_000021_create_visual_style_shots_table.php
-│   │   └── 2026_10_29_000022_create_image_dna_analyses_table.php
-│   └── seeders/
-│       └── DefaultVisualStylesSeeder.php
-├── resources/
-│   └── js/
-│       ├── components/
-│       │   ├── VisualDnaCard.vue
-│       │   ├── PromptLayerPreview.vue
-│       │   ├── ImageDnaUploader.vue
-│       │   └── DnaImageGeneratorDialog.vue
-│       ├── views/
-│       │   ├── VisualStyleList.vue
-│       │   └── VisualStyleEdit.vue
-│       └── routes.js
-└── module.json
+├── app/                         Chứa nghiệp vụ của module.
+│   ├── Adapters/                Chuyển trạng thái tác vụ cho TaskCenter.
+│   ├── Ai/                      Khai báo agent, kỹ năng, công cụ và thực thể truy vấn.
+│   ├── Console/Commands/        Khai báo lệnh Artisan.
+│   ├── Drivers/Pinterest/       Giao tiếp với Pinterest.
+│   ├── DTOs/                    Đóng gói đầu vào và kết quả xử lý.
+│   ├── Enums/                   Định nghĩa ngăn, vai trò, trạng thái và chiến lược phối.
+│   ├── Http/                    Kiểm tra yêu cầu, điều phối và trả dữ liệu API.
+│   ├── Jobs/                    Chạy giải mã, tạo ảnh và đồng bộ nền.
+│   ├── Models/                  Ánh xạ bảng và quan hệ dữ liệu.
+│   ├── Providers/               Nạp dịch vụ, lệnh và route.
+│   ├── Register/                Đăng ký tích hợp với các module khác.
+│   ├── Services/                Quản lý Style, ảnh tham chiếu, bản nháp và phiên bản.
+│   │   ├── Benchmark/           Đánh giá kết quả trên bộ mẫu thử.
+│   │   ├── Dna/                 Giải mã, chuẩn hóa và trình bày DNA.
+│   │   ├── Embedding/           Lọc nội dung và lập chỉ mục vector.
+│   │   ├── Exploration/         Lập bộ phương án, tạo ảnh, chốt và nhớ gu.
+│   │   ├── Feedback/            Ghi nhận phản hồi về kết quả tìm kiếm.
+│   │   ├── Governance/          Quản lý tự chọn Style và đề xuất biến thể.
+│   │   ├── Imaging/             Cắt ảnh, đo tương phản và gán vai trò màu.
+│   │   ├── Ingredients/         Nạp và quản lý chất liệu, bảng màu và Pin.
+│   │   ├── Matching/            Đọc yêu cầu và xếp hạng Style, chất liệu.
+│   │   └── Mixing/              Ghép DNA và áp ràng buộc của bản in.
+│   ├── Settings/                Quản lý thiết lập tích hợp.
+│   └── Support/                 Chuẩn bị dữ liệu cho công cụ AI.
+├── config/                      Định nghĩa DNA chung và giới hạn vận hành.
+│   └── ingredient_dna/          Định nghĩa DNA riêng theo ngăn.
+├── database/                    Chứa migration, dữ liệu mẫu và thiết lập.
+├── resources/                   Chứa bộ mẫu đánh giá và giao diện.
+│   └── js/                      Chứa trang Vue, thành phần, store và dịch vụ API.
+├── routes/                      Khai báo các đường dẫn HTTP.
+└── tests/                       Kiểm tra nghiệp vụ và tích hợp.
 ```
 
----
+## Dữ liệu chính
 
-## 3. Database Schema (Bảng dữ liệu & Quan hệ)
+| Bảng | Vai trò | Cột đáng chú ý |
+| --- | --- | --- |
+| `visual_styles` | Hồ sơ Style và bản nháp | `design_type`, `dna_json`, `draft_dna_json`, `field_locks_json`, `active_version_number` |
+| `visual_style_shots` | Biến thể góc chụp theo Style | `visual_style_id`, `code`, `composition_override_json`, `camera_override_json` |
+| `visual_references` | Ảnh và chất liệu trong kho | `media_asset_id`, `ingredient_category`, `usage_scope`, `allow_image_gen_ref`, `crop_rect_json`, `revision`, `search_description`, `indexed_at` |
+| `visual_style_references` | Liên kết ảnh với Style | `visual_reference_id`, `visual_style_id`, `role`, `allowed_traits_json`, `review_state` |
+| `visual_reference_analyses` | Kết quả từng lần giải mã | `reference_revision`, `ingredient_category`, `ingredient_dna_json`, `raw_dna_json`, `content_exclusions_json`, `is_stale` |
+| `visual_style_versions` | Bản đã phát hành | `visual_style_id`, `version_number`, `dna_json`, `subject_rules_json`, `source_reference_ids_json` |
+| `visual_style_embeddings` | Chỉ mục tìm theo nghĩa | `entity_type`, `entity_id`, `profile_key`, `content_hash`, `vector_blob` |
+| `visual_matches` | Kết quả tìm và phản hồi | `case_id`, `decision`, `candidates_json`, `feedback_reason` |
+| `visual_style_mixes` | Công thức theo ca và lần sửa | `case_id`, `brief_version`, `dna_sources_json`, `overrides_json`, `print_profile_json`, `resolved_dna_json`, `locked_by_user` |
+| `visual_style_agent_policies` | Điều kiện tự chọn | `agent_code`, `auto_select_enabled`, `min_top1_score`, `min_score_gap` |
+| `visual_style_variant_proposals` | Đề xuất biến thể | `base_style_id`, `distinct_case_count`, `proposed_dna_diff_json`, `status` |
+| `visual_pinterest_connections` | Kết nối Pinterest | `status`, `connected_by`, `last_synced_at` |
+| `visual_pinterest_boards` | Ánh xạ bảng Pinterest vào kho | `connection_id`, `mapped_category`, `default_role`, `last_sync_cursor` |
+| `visual_exploration_packs` | Bộ phương án của một ca | `case_id`, `customer_id`, `strategy`, `selected_variant_id`, `locked_case_mix_id` |
+| `visual_exploration_variants` | Công thức và ảnh mỗi phương án | `pack_id`, `slot_code`, `branch_case_id`, `angle_key`, `visual_style_mix_id`, `media_asset_id` |
+| `visual_customer_taste_profiles` | Gu đã chốt của từng khách | `customer_id`, `preferred_style_ids_json`, `preferred_ingredient_ids_json`, `preferred_palette_hex_json`, `selection_count` |
 
-### `visual_styles`
-Bảng lưu trữ hồ sơ phong cách thị giác (Image DNA):
-| Column | Type | Nullable | Mô tả |
-| :--- | :--- | :--- | :--- |
-| `id` | bigIncrements | No | Khóa chính |
-| `name` | string(100) | No | Tên phong cách (vd: "Cinematic Neo-Noir", "Clean Minimalist Tech") |
-| `slug` | string(100) | No | Unique slug |
-| `description` | text | Yes | Mô tả tổng quan phong cách |
-| `dna_sections` | json | No | Cấu trúc 5 phần tử DNA thị giác (xem chi tiết mục 4) |
-| `negative_prompt_master` | text | Yes | Negative prompt mặc định chống biến dạng/xấu |
-| `is_active` | boolean | No | Bật / Tắt phong cách |
-| `is_default` | boolean | No | Phong cách mặc định khi tạo mới |
+## DNA chung và DNA riêng
 
-### `visual_style_shots`
-Các góc chụp hoặc mẫu prompt chuẩn theo từng mục đích:
-| Column | Type | Nullable | Mô tả |
-| :--- | :--- | :--- | :--- |
-| `id` | bigIncrements | No | Khóa chính |
-| `visual_style_id` | foreignId | No | FK `visual_styles.id` cascade |
-| `name` | string(100) | No | Tên shot (vd: "YouTube Viral Thumbnail", "Blog Hero Header") |
-| `shot_type` | string(50) | No | Enum: `thumbnail`, `hero_banner`, `portrait`, `b_roll` |
-| `aspect_ratio` | string(20) | No | Enum: `16:9`, `9:16`, `1:1`, `4:5` |
-| `prompt_template` | text | No | Mẫu prompt chứa placeholder như `{subject}`, `{action}`, `{context}` |
-| `negative_prompt` | text | Yes | Override negative prompt riêng cho shot này |
+`config/config.php` khai báo tám nhóm V2 trong `dna_sections_v2`.
 
-### `image_dna_analyses`
-Lịch sử phân tích giải mã DNA từ ảnh tham khảo tải lên:
-- `id`
-- `media_asset_id` (FK tới ảnh đã upload trong `media_assets`)
-- `extracted_dna` (JSON chứa 5 phân vùng trích xuất)
-- `confidence_score` (Độ tin cậy của AI Vision, 0-100)
-- `analyzed_at` (datetime)
+- `composition` mô tả bố cục. `camera` mô tả cách thể hiện, máy ảnh và bề mặt.
+- `lighting` mô tả ánh sáng. `environment` mô tả nền và khung.
+- `color_mood` mô tả bảng màu và sắc thái. `typography` mô tả chữ.
+- `illustration` mô tả nét vẽ và tạo hình. `decoration` mô tả họa tiết.
 
----
+`VisualStyleDnaAdapter` chuyển dữ liệu V1 năm nhóm sang V2.
+`section_states` ghi trạng thái từng nhóm. `subject_rules` và `content_exclusions` nằm ngoài tám nhóm.
 
-## 4. Cấu trúc 5 Phân vùng DNA Thị Giác (5 Core DNA Sections)
+Kho có sáu ngăn. `full_design` dùng DNA chung. Năm ngăn còn lại có tệp riêng dưới `config/ingredient_dna/`.
+`ingredient_dna_json` giữ đặc điểm riêng. `VisualIngredientDnaBridge::toCanonical()` đọc `maps_to` để tạo tám nhóm trong `raw_dna_json`.
+Trường có `maps_to = null` chỉ nằm trong DNA riêng. Ví dụ, `frame_ratio` mô tả dáng khung mẫu, không đặt khổ in.
 
-1. **`color_palette`**: Mã màu chủ đạo (Hex codes), màu tương phản, tông nhiệt độ màu (`warm_3200k`, `daylight_5600k`, `cyber_magenta`).
-2. **`composition`**: Góc đặt máy (`low_angle`, `drone_overhead`, `macro`), quy tắc bố cục (Rule of Thirds, Golden Ratio), độ sâu trường ảnh (`shallow_dof`, `bokeh_f1.4`).
-3. **`subject_styling`**: Tạo hình nhân vật hoặc sản phẩm, trang phục, biểu cảm khuôn mặt, chất liệu bề mặt (`matte`, `metallic_gloss`, `fabric_texture`).
-4. **`mood_atmosphere`**: Không khí điện ảnh, hiệu ứng ánh sáng môi trường (`volumetric_fog`, `lens_flare`, `rim_light`, `dramatic_shadows`).
-5. **`negative_prompt_rules`**: Quy tắc loại trừ tuyệt đối: bàn tay biến dạng, chữ ký watermark, hiệu ứng 3D CGI giả tạo, bố cục lệch trọng tâm.
+| Ngăn và tệp cấu hình | Nhóm hoặc trường được thay khi phối |
+| --- | --- |
+| Mẫu khách đã chốt (`full_design`) | Vai trò `overall` có thể học cả tám nhóm. Luồng nạp mẫu đã chốt đặt `allow_image_gen_ref = false`. |
+| Kiểu chữ (`typography.php`) | Toàn bộ `typography`. |
+| Bố cục & Khung (`layout_frame.php`) | Toàn bộ `composition`. Khung đi kèm ở `environment` gồm `frame_style`, `corner_style`, `layout_split`, `frame_details`. |
+| Chất liệu nền (`background_texture.php`) | `environment` trừ bốn trường khung. Chọn nền có DNA riêng hợp lệ kéo theo `camera.surface_texture` và `camera.texture_intensity` nếu chưa chỉ định nguồn `camera`. Chỉ định trực tiếp `camera` còn cho phép `render_mode` và `detail_level`. |
+| Bảng màu (`color_palette.php`) | `color_mood`. Bộ ghép giải quyết từng vai trò màu. |
+| Họa tiết trang trí (`decoration_motif.php`) | `decoration`. Khi chỉ định nguồn `illustration`, DNA riêng chỉ thay `technique`, `stroke_width`, `stroke_variation`, `fill_style`, `detail_level`. |
 
----
+Bảng mô tả nguồn đúng ngăn. `CONTRIBUTION_RULES` giới hạn trường khi có quy tắc cho cặp ngăn và nhóm.
+Nếu thiếu quy tắc, `applyTraits()` ghép trực tiếp. Không dùng hàm này để kiểm tra quyền.
+`VisualStyleMixLegacyIllustration` xử lý riêng họa tiết cũ chưa có DNA riêng và giữ `stylization`, `head_body_ratio` của Style.
 
-## 5. Động cơ Biên dịch Prompt 7 Lớp (7-Layer Prompt Engine)
+### Thêm DNA cho một ngăn
 
-Khi chuẩn bị sinh ảnh, `SevenLayerPromptBuilder` ghép nối theo thứ tự chuẩn mực:
-- **Lớp 1 (Medium & Camera):** `35mm cinematic photograph, shot on Hasselblad H6D-100c, prime lens...`
-- **Lớp 2 (Subject & Action):** Biến số người dùng đưa vào: `{subject} engaged in {action}...`
-- **Lớp 3 (Environment & Setting):** Không gian bối cảnh: `{setting}, architectural details...`
-- **Lớp 4 (Lighting & Shadow):** Ánh sáng từ DNA: `dramatic rim light, golden hour backlight, soft diffusion...`
-- **Lớp 5 (Color Grading):** Bảng màu từ DNA: `teal and orange color grade, muted earth tones...`
-- **Lớp 6 (Texture & Micro-details):** Chi tiết bề mặt: `intricate skin pores, fabric weave texture, ultra-high resolution...`
-- **Lớp 7 (Render Parameters):** Tham số động: `--ar 16:9 --style raw --v 6.1`
+1. Nếu thêm mã ngăn, cập nhật `VisualIngredientCategory`, nhãn, vai trò mặc định và nhóm học trong `VisualReferenceRole`.
+2. Tạo `config/ingredient_dna/<mã_ngăn>.php`. Khai báo `schema_version`, `label`, `analysis_focus` và `fields`. Gán `type`, `maps_to` cho từng trường.
+3. `VisualIngredientDnaSchemaService` nhận ngăn có `fields`. Với `analysis_mode = measured`, phải nối thêm luồng đo riêng trước khi gọi Vision.
+4. Khai báo `CONTRIBUTION_RULES` và cập nhật `companionFields()` nếu có trường đi kèm. Kiểm tra cả lúc chốt ghép.
+5. Nếu cần tự gợi ý, cập nhật `VisualIngredientMatcherService`, `VisualExplorationMatrixBuilder`, `VisualExplorationRanks` và `CustomerVisualTasteService`. Bổ sung lựa chọn trên giao diện.
+6. Viết test cho dữ liệu đúng, trường bị loại, kết quả cũ, ảnh đổi ngăn hoặc đổi vùng cắt và nguồn đã thu hồi.
 
----
+## Giải mã và phát hành
 
-## 6. Flow Sequence Diagram (Phân tích DNA & Sinh ảnh lưu vào Media)
+1. `POST /styles/analyze` xếp `AnalyzeVisualStyleJob`. Job dùng V2 khi phiên bản là `2.0` hoặc có loại thiết kế. Nhánh V1 vẫn còn.
+2. Giải mã ảnh tham chiếu dùng `AnalyzeVisualReferenceJob`. `VisualStyleAnalyzerService` tách Bảng màu sang `VisualColorPaletteService::remeasure()` trước khi gọi Vision.
+3. Với ảnh thường, `VisualStyleV2AnalyzerService` đo ảnh bằng Python và chuẩn bị vùng cắt. Agent `visual_style.dna_analyzer` đọc ảnh tổng thể. Agent `visual_style.ingredient_analyzer` đọc riêng chữ, khung, nền hoặc họa tiết qua `VisualDnaVisionRunner`.
+4. Bảng màu từ ảnh hoặc chất liệu dùng `VisualColorPaletteMeasurer` và Python. Mã màu và liên kết Color Hunt được phân tích tại chỗ. Bước đo màu không gọi AI.
+5. Nếu `revision` đổi trong lúc giải mã, hệ thống đánh dấu kết quả `is_stale`. Ảnh cũ còn hiệu lực vẫn dùng được qua DNA chung. Giải mã lại bằng Vision có phí.
+6. `VisualStyleAggregationService` tổng hợp ảnh đã duyệt theo quyền học và khóa trường vào `draft_dna_json`. `VisualStyleVersionService` phát hành hoặc khôi phục phiên bản và cập nhật `visual_styles.dna_json`.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant User as Người dùng / UI
-    participant Visual as Modules\VisualStyle
-    participant CoreAi as Modules\CoreAi\Gateway
-    participant Media as Modules\Media\MediaAssetManager
+## Phối một mẫu
 
-    Note over User,Visual: Bước 1: Trích xuất DNA từ ảnh mẫu
-    User->>Visual: analyzeImageDna(media_asset_id)
-    Visual->>CoreAi: generateJson(VisionPrompt + ImageUrl)
-    CoreAi-->>Visual: Extracted 5-Section DNA JSON
-    Visual->>Visual: saveToVisualStyle(dna_sections)
-    Visual-->>User: VisualDnaCard hiển thị bảng màu & tham số
+1. **Style.** `VisualStyleMixResolverService` lấy DNA nền qua `VisualStyleMixLayerMerger` và chuẩn hóa V2.
+2. **Chất liệu.** `dna_sources` chỉ định nguồn cho từng nhóm, ví dụ `{"composition":"ref:12"}`. Ảnh thu hồi bị loại. Ảnh có `allow_image_gen_ref = false` có thể góp DNA nhưng không được đính kèm khi tạo ảnh.
+3. **Yêu cầu khách.** Áp lời dặn và `overrides`. `VisualStyleMixGuard` áp giới hạn mực và khổ in. Dịch vụ kiểm tra độ tương phản và cảnh báo khi cần soát chữ. In một màu tắt chuyển sắc.
+4. Bộ phối tạo `prompt_payload`. Khi lưu, hệ thống phân biệt công thức theo `case_id`, `brief_version`. Sửa chi tiết nhỏ trên cùng ca có thể dùng lại bố cục đã chốt.
 
-    Note over User,Media: Bước 2: Tạo ảnh mới từ DNA
-    User->>Visual: generateShot(visual_style_id, shot_type, subject_text)
-    Visual->>Visual: compileSevenLayers(dna, shot_type, subject_text)
-    Visual->>CoreAi: generateImage(CompiledImagePromptDto)
-    CoreAi-->>Visual: AiImageResponseDto(binary_stream / image_url)
-    Visual->>Media: storeAsset(file_stream, collection='library', alt_text=subject_text)
-    Media-->>Visual: MediaAsset(id=105, url='...')
-    Visual-->>User: GenerationResultDto(media_asset_id=105, preview_url='...')
-```
+> Điểm cần kiểm tra khi phối phiên bản cũ. `resolveBaseStyleSnapshot()` đọc `dna_snapshot_json`, trong khi migration và luồng phát hành dùng `dna_json`. Nếu không có giá trị đó, bộ phối giữ DNA hiện tại của Style.
 
----
+### Màu và họa tiết
 
-## 7. API Endpoints
+- `VisualBriefColorReader` đọc màu muốn dùng (`roles`), màu cần tránh (`avoid`) và câu hỏi (`questions`). Khi tắt AI hoặc gặp lỗi đọc, hệ thống dùng từ khóa. `VisualBriefSignalParser` ưu tiên `overrides.color_intent` do nhân viên gửi.
+- Năm vai trò là nền (`background`), chữ (`text`), chủ đạo (`primary`), phụ (`secondary`) và nhấn (`accent`). `VisualStyleMixColorLayer` ghép màu nền từ `environment`, rồi bảng màu, ý khách và cuối cùng là `overrides.color_mood`.
+- `VisualBackgroundMaterialRule` giữ màu nền đo được khi DNA riêng còn hiệu lực và `recolorable = false`. Khi mượn bảng màu, nếu độ tương phản của chữ dưới 4,5, bộ phối chọn màu tương phản nhất trong bảng cho chữ. Yêu cầu đổi nền rõ ràng vẫn được áp dụng kèm cảnh báo `background_material_recolored`.
+- Khi chốt ghép, `VisualExplorationHybridMaterial` căn lại bề mặt và màu nền. Nếu phải giữ lại màu nền, dịch vụ kiểm tra lại giới hạn mực.
+- `VisualStyleMixMotifFilter` gộp `excluded_motifs` từ Style, chất liệu và yêu cầu khách. Khi khách yêu cầu bỏ nhân vật, bộ lọc thêm cả linh vật vào danh sách cấm. Bộ lọc loại họa tiết cấm khỏi `motif_groups`, `allowed_motifs` và `required_motifs`. Nếu lọc hết, bộ lọc bỏ cả mật độ, tỷ lệ, vị trí và cách lặp.
 
-| Method | Endpoint | Quyền hạn | Mô tả |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/visual-styles` | `visual.style.view` | Danh sách phong cách thị giác DNA |
-| `POST` | `/api/v1/visual-styles` | `visual.style.create` | Tạo mới bộ DNA phong cách |
-| `POST` | `/api/v1/visual-styles/analyze-dna` | `visual.style.create` | Upload ảnh tham khảo để AI mổ xẻ trích xuất DNA |
-| `POST` | `/api/v1/visual-styles/{id}/generate` | `visual.generate` | Sinh ảnh từ DNA shot và nạp thẳng vào Media |
-| `GET` | `/api/v1/visual-styles/{id}/shots` | `visual.style.view` | Danh sách góc chụp/khung hình dựng sẵn của style |
+## Phối nhiều mẫu, chốt và nhớ gu
 
----
+1. `VisualExplorationPackService` tìm tối đa ba Style và hai ứng viên mỗi ngăn. Nếu yêu cầu mâu thuẫn, phải làm rõ trước khi lập bộ.
+2. `color_palette_reference_id` cố định bảng màu cho cả bộ. Bảng phải dùng chung, chưa thu hồi và có phân tích màu còn hiệu lực. Nếu không chọn bảng và khách đã nêu màu cần dùng, `VisualExplorationPaletteService` bỏ bảng tự chọn và bảng trong gu cũ. Nếu khách chỉ nêu màu cần tránh, bộ tìm loại bảng vi phạm.
+3. `VisualExplorationRanks` xếp hướng phối. Khi đủ nguồn, bộ bốn ưu tiên “Đổi bảng màu” trước “Đổi họa tiết nhấn”. Có thể so bảng thứ hai với bảng đầu, hoặc so một bảng với màu Style.
+4. `VisualExplorationMatrixBuilder` bỏ công thức trùng theo Style và nguồn. Từ năm phương án trở lên, bộ ghép có thể thêm công thức cũ. Mỗi phương án có `branch_case_id` riêng. Lập công thức chưa tạo ảnh.
+5. Khi yêu cầu tạo ảnh, `GenerateVisualExplorationVariantJob` chạy một lần cho mỗi phương án được chọn. `VisualExplorationGenerationService` gọi `CoreAiGatewayContract`.
+6. `VisualExplorationSelectionService` nhận `hybrid_sections` để mượn từng nhóm trong cùng bộ. Khung đi theo bố cục. Dịch vụ khóa công thức vào `case_id` gốc. Ảnh cũ chưa thể hiện phần vừa ghép.
+7. Khi có `customer_id` và lựa chọn thay đổi, `CustomerVisualTasteService` tính lại gu theo loại ấn phẩm. Điểm cộng chất liệu tối đa mặc định 0,15 và giảm một nửa sau 90 ngày. Yêu cầu đổi phong cách mới sẽ bỏ qua gu cũ.
 
-## 8. Frontend UI Specs (Vuetify 3 / Vuexy)
-- **`VisualDnaCard.vue`**: Thẻ giao diện hiển thị 5 phân vùng DNA: dải màu sắc (Color Swatches), góc máy đại diện, thanh trượt tương phản và badge phong cách.
-- **`PromptLayerPreview.vue`**: Cho phép xem trước chuỗi prompt hoàn chỉnh được tách màu theo 7 lớp để người dùng hiểu vì sao ảnh được tạo ra với phong cách như vậy.
-- **`DnaImageGeneratorDialog.vue`**: Dialog tạo ảnh nhanh theo chuẩn `AppDialogLayout`: chọn Style -> chọn Shot (16:9 Thumbnail / 1:1 Square) -> nhập Subject -> bấm "Tạo ảnh với AI". Khi hoàn thành, ảnh tự động xuất hiện trong Popup Media Picker để chèn vào bài viết.
+## API
 
----
+Tiền tố `/api/v1/admin/visual-style`. Các route trong bảng dùng `auth:sanctum`.
+Quyền viết tắt `view`, `create`, `manage` có tiền tố `visual.style.`. Quyền Pinterest sau chữ “hoặc” là tên đầy đủ.
 
-## 9. Chuẩn Comment & Quy ước Code
-```php
-/**
- * CHỨC NĂNG FILE: Biên dịch chuỗi Prompt 7 lớp và thực hiện sinh ảnh từ DNA phong cách thị giác.
- *
- * INPUT: GenerateImageFromDnaAction nhận VisualStyle, ShotType, và các biến số ngữ cảnh.
- * OUTPUT: GenerationResultDto chứa MediaAsset instance đã được lưu trữ trong thư viện media trung tâm.
- * SIDE EFFECT: Gọi CoreAi gateway, lưu file ảnh trả về vào disk và gắn polymorphic tag vào MediaAsset.
- * EXCEPTION/TRANSACTION: Chạy trong DB Transaction để đảm bảo tính toàn vẹn bản ghi media asset.
- */
-```
-Path: [10-visual-style.md](file:///e:/Web/makerting-app/docs/modules/10-visual-style.md)
+| HTTP | Đường dẫn sau tiền tố | Quyền | Tác dụng |
+| --- | --- | --- | --- |
+| GET | `/styles`, `/styles/{visual_style}` | view | Danh sách và chi tiết Style |
+| POST | `/styles` | create | Tạo Style |
+| PUT/PATCH | `/styles/{visual_style}` | create | Sửa Style |
+| DELETE | `/styles/{visual_style}` | manage | Xóa Style |
+| GET | `/styles/options` | view | Lấy tùy chọn và cấu trúc DNA |
+| POST | `/styles/analyze` | create | Xếp hàng giải mã ảnh Style |
+| GET | `/styles/analyses/{taskRun}` | view | Xem kết quả giải mã |
+| POST | `/styles/{visual_style}/dna-lab` | create | Chạy Phòng thử DNA |
+| GET | `/styles/dna-lab/{taskRun}` | view | Xem kết quả Phòng thử DNA |
+| GET | `/visual-references` | view | Liệt kê ảnh tham chiếu |
+| POST | `/visual-references` | create | Thêm ảnh tham chiếu |
+| PATCH | `/visual-references/{reference}/crop` | create | Đổi vùng cắt |
+| GET | `/visual-references/{reference}/duplicates` | view | Kiểm tra ảnh trùng |
+| POST | `/visual-references/{reference}/analyze` | create | Giải mã ảnh hoặc đo lại bảng màu |
+| PATCH | `/visual-references/{reference}/permissions` | manage | Sửa quyền dùng ảnh |
+| POST | `/visual-references/{reference}/revoke` | manage | Thu hồi ảnh |
+| GET | `/styles/{visual_style}/references` | view | Xem ảnh của Style |
+| POST | `/styles/{visual_style}/references` | create | Gắn ảnh vào Style |
+| DELETE | `/styles/{visual_style}/references/{reference}` | create | Gỡ ảnh khỏi Style |
+| PATCH | `/styles/{visual_style}/locks` | create | Cập nhật khóa trường và loại thiết kế |
+| POST | `/styles/{visual_style}/aggregate` | create | Tổng hợp nháp và xem thay đổi |
+| POST | `/styles/{visual_style}/publish` | manage | Phát hành phiên bản |
+| GET | `/styles/{visual_style}/versions` | view | Xem lịch sử |
+| POST | `/styles/{visual_style}/rollback/{version}` | manage | Khôi phục phiên bản |
+| POST | `/styles/match` | view | Tìm Style theo chữ, ảnh hoặc cả hai |
+| POST | `/styles/color-intent/read` | view | Đọc ý màu của khách (30 lượt/phút) |
+| POST | `/styles/mix/resolve` | view | Phối DNA theo yêu cầu và giới hạn in |
+| GET | `/styles/mixes/{caseId}` | view | Xem bản phối theo ca |
+| POST | `/styles/mixes/{mix}/lock` | create | Khóa bản phối |
+| GET | `/explorations`, `/explorations/{pack}` | view | Xem danh sách hoặc chi tiết bộ phương án |
+| POST | `/explorations/plan` | view | Lập công thức, có thể chọn `color_palette_reference_id` |
+| POST | `/explorations/{pack}/generate` | create | Tạo ảnh có phí, có thể chọn `variant_ids` (202) |
+| POST | `/explorations/{pack}/select` | create | Chốt mẫu, có thể ghép qua `hybrid_sections` |
+| GET | `/customers/{customerId}/taste-profile` | view | Xem gu theo loại ấn phẩm |
+| GET | `/ingredients` | view | Lọc kho chất liệu |
+| POST | `/ingredients/batch` | create | Nạp một lô ảnh |
+| POST | `/ingredients/approved-order` | create | Nạp mẫu khách đã chốt |
+| POST | `/ingredients/batch-analyze` | create | Xếp hàng giải mã từ 1 đến 20 ảnh theo `reference_ids` (202) |
+| POST | `/ingredients/discover/search`, `/ingredients/discover/similar` | view | Tìm theo chủ đề hoặc tìm ảnh tương tự |
+| POST | `/ingredients/discover/import` | create | Nhập ảnh đã chọn |
+| POST | `/ingredients/palettes/preview` | create | Xem trước màu từ mã, liên kết, ảnh hoặc chất liệu |
+| POST | `/ingredients/palettes` | create | Lưu bảng màu |
+| PUT | `/ingredients/{reference}/palette` | create | Sửa bảng màu |
+| PATCH | `/ingredients/{reference}` | create | Sửa thông tin chất liệu |
+| POST | `/ingredients/{reference}/draft-style` | create | Tạo Style nháp từ chất liệu |
+| GET | `/pinterest/status`, `/pinterest/boards` | view hoặc settings.pinterest.view | Xem kết nối hoặc danh sách bảng Pinterest |
+| GET | `/pinterest/authorize-url` | manage hoặc settings.pinterest.manage | Lấy đường dẫn cấp quyền |
+| POST | `/pinterest/test`, `/pinterest/disconnect` | manage hoặc settings.pinterest.manage | Thử kết nối hoặc ngắt kết nối |
+| POST | `/pinterest/boards/refresh` | create hoặc settings.pinterest.manage | Làm mới danh sách bảng |
+| PATCH | `/pinterest/boards/{board}` | create | Ánh xạ bảng vào ngăn |
+| GET | `/pinterest/boards/{board}/pins` | view | Xem Pin trong bảng |
+| POST | `/pinterest/boards/{board}/sync` | create | Đồng bộ Pin về kho |
+| GET | `/visual-matches`, `/visual-matches/metrics` | view | Xem lịch sử tìm kiếm hoặc chỉ số phản hồi |
+| POST | `/visual-matches/{visualMatch}/feedback` | create | Gửi phản hồi |
+| GET | `/agent-policies` | view | Xem chính sách tự chọn |
+| PUT | `/agent-policies/{agentCode}` | manage | Cập nhật chính sách theo agent |
+| GET | `/variant-proposals` | view | Xem đề xuất biến thể |
+| POST | `/variant-proposals/scan` | manage | Quét đề xuất |
+| POST | `/variant-proposals/{proposal}/approve`, `/variant-proposals/{proposal}/reject` | manage | Duyệt hoặc từ chối đề xuất |
+
+Hai route GET ngoài nhóm xác thực trên dùng đường dẫn đầy đủ.
+
+- `/api/v1/admin/visual-style/pinterest/callback` nhận kết quả cấp quyền Pinterest.
+- `/api/v1/visual-style/reference-crops/{reference}/{revision}` trả ảnh đã cắt qua URL ký, giới hạn 60 lượt/phút.
+
+## Lệnh, cấu hình và chi phí
+
+Chạy lệnh với tiền tố `php artisan`.
+
+| Lệnh | Tác dụng |
+| --- | --- |
+| `visual-style:backfill-v2` | Chuyển dữ liệu Style cũ sang V2. |
+| `visual-style:benchmark` | So sánh các chế độ. Có `--modes=A,B,C`, `--json`, `--no-seed` và `--no-embed`. Mặc định có nạp dữ liệu thử. |
+| `visual-style:sync-ingredient-vectors` | Đồng bộ vector. Lọc bằng `--category=typography`. Thêm `--force` để xử lý cả mẫu đã lập chỉ mục. |
+| `visual-style:color-intent-eval` | Đánh giá cách đọc màu. Giới hạn bằng `--limit=N`. Thêm `--live` để dùng bộ đọc có AI. |
+
+**Giải mã lại hàng loạt.** `php artisan visual-style:reanalyze-ingredients` chỉ đếm ảnh cần giải mã lại theo ngăn, không gọi AI. Có `--category=<ngăn>` và `--dry-run`.
+Chỉ thêm `--run --limit=N` sau khi hỏi và được chủ dự án đồng ý. Mỗi ảnh có một lần thử AI. N tối đa 100 (`VISUAL_STYLE_REANALYZE_MAX_BATCH`). Luật chọn ảnh nằm ở `VisualIngredientReanalysisService`.
+Bỏ qua ảnh có DNA riêng còn hiệu lực, ảnh đang chờ hoặc đang giải mã. Không áp dụng cho Bảng màu và Mẫu khách đã chốt.
+
+| Biến trong `config/config.php` | Mặc định hoặc tác dụng |
+| --- | --- |
+| `VISUAL_STYLE_QUEUE` | Hàng đợi giải mã `ai-agent`. |
+| `VISUAL_STYLE_IMAGE_QUEUE`, `VISUAL_STYLE_IMAGE_CONCURRENCY` | Hàng đợi tạo ảnh `ai-media`, mặc định hai tác vụ song song. |
+| `VISUAL_STYLE_MAX_VARIANTS` | Tối đa bảy phương án. Giao diện cho chọn 3, 4 hoặc 6. |
+| `VISUAL_STYLE_COLOR_INTENT_ENABLED`, `VISUAL_STYLE_COLOR_INTENT_CACHE_MINUTES` | Bật đọc ý màu bằng AI, lưu kết quả thành công 1.440 phút. |
+| `VISUAL_STYLE_COLOR_INTENT_PROVIDER`, `VISUAL_STYLE_COLOR_INTENT_MODEL` | Chọn nhà cung cấp và mô hình đọc màu. |
+| `VISUAL_STYLE_EMBEDDING_ENABLED`, `VISUAL_STYLE_EMBEDDING_MODEL` | Bật tìm theo nghĩa và chọn mô hình vector. |
+
+**Chi phí AI.** Giải mã Vision, Phòng thử DNA (`visual_style.art_director`) và mỗi lần tạo hoặc tạo lại ảnh đều có thể tính phí.
+Đọc ý màu khi chưa có kết quả lưu và tạo vector cho dữ liệu hoặc truy vấn cũng có thể tính phí.
+Ghép DNA và chốt công thức không tự tạo ảnh. Đo bảng màu bằng Python không tính phí Vision. Với bảng dùng chung, hệ thống xếp hàng đồng bộ vector sau khi lưu.
+
+## Giao diện
+
+| Route | Tab hoặc chức năng |
+| --- | --- |
+| `/admin/visual-style/list` | Thư viện Visual Styles · Phối nhiều mẫu & chốt gu · Playground Tìm & Phối Style (0đ) · Vận hành & Tự chọn |
+| `/admin/visual-style/create` | Tạo hồ sơ thủ công hoặc giải mã ảnh. |
+| `/admin/visual-style/edit/:id` | Hồ sơ & 8 DNA · Ảnh tham chiếu & Crop · Tổng hợp Diff & Duyệt · Lịch sử & Rollback |
+| `/admin/visual-style/ingredients` | Kho Chất liệu đã lưu · Pinterest của tôi · Tìm & Khám phá mới |

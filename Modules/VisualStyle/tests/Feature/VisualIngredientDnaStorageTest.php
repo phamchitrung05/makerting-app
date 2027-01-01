@@ -25,9 +25,11 @@ use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Services\Dna\VisualDnaVisionRunner;
 use Modules\VisualStyle\Services\Dna\VisualIngredientDnaAnalyzerService;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaSchemaService;
 use Modules\VisualStyle\Services\Dna\VisualStyleV2AnalyzerService;
 use Modules\VisualStyle\Services\Matching\VisualIngredientMatcherService;
 use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingService;
+use Modules\VisualStyle\Services\Embedding\VisualStyleEmbeddingTextBuilder;
 use Modules\VisualStyle\Services\VisualStylePythonClient;
 use RuntimeException;
 use Tests\TestCase;
@@ -37,11 +39,106 @@ use Tests\TestCase;
  * CHỨC NĂNG FILE: Kiểm thử lưu DNA riêng của chất liệu (`ingredient_dna_json`,
  * `ingredient_category`), rẽ nhánh Agent theo ngăn, bảo vệ dữ liệu cũ khi AI
  * trả `fields` rỗng và cờ `needs_reanalysis` trên `VisualReferenceResource`.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - test_background_catalog_and_normalization(), test_background_analysis_and_search(),
+ *   test_background_without_measurement(): kiểm tra nền từ danh mục đến tìm kiếm.
+ * - test_typography_calls_ingredient_analyzer_and_stores_ingredient_dna_with_canonical_bridge(),
+ *   test_motif_and_frame_use_ingredient_analyzer_while_full_design_keeps_general_dna(): phân nhánh giải mã.
+ * - test_empty_ingredient_fields_throws_without_staling_previous_analysis_or_changing_description(),
+ *   test_resource_reports_needs_reanalysis_on_category_change_and_keeps_legacy_null_category_valid(),
+ *   test_brief_mentioning_hidden_shape_and_effect_finds_matching_lettering_first(): kiểm tra dữ liệu sau giải mã.
+ * - makeReference(), onePixelPngAttachment(), sampleTypographyIngredientPayload(),
+ *   sampleLegacyDnaPayload(), bindFakePipeline(): dựng dữ liệu giả lập.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ảnh mẫu, phản hồi AI và số đo giả lập.
+ * - OUTPUT: Kết quả kiểm tra bản lưu, hiển thị và tìm kiếm.
  * =====================================================================
  */
 class VisualIngredientDnaStorageTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const BACKGROUND = [
+        'background_type' => 'textured', 'surface_type' => 'wood', 'roughness' => 'strong',
+        'embedded_pattern' => 'vân sóng dọc', 'gradient_style' => 'radial', 'text_safe_area' => 'trống ở giữa',
+        'tone_level' => 'medium', 'seamless' => true, 'recolorable' => false,
+    ];
+
+    /** CHỨC NĂNG: Kiểm tra danh mục. INPUT: Trường hợp lệ và sai kiểu. OUTPUT: Schema chặt, lọc đúng trường. */
+    public function test_background_catalog_and_normalization(): void
+    {
+        $service = app(VisualIngredientDnaSchemaService::class);
+        $fields = $service->schema('background_texture')['properties']['fields'];
+        $this->assertFalse($fields['additionalProperties']);
+        $this->assertSame(array_keys(self::BACKGROUND), $fields['required']);
+        $this->assertSame(['boolean', 'null'], $fields['properties']['recolorable']['type']);
+        foreach (['wood', 'fabric', 'stone', 'metal_foil', 'kraft'] as $surface) {
+            $this->assertContains($surface, $fields['properties']['surface_type']['enum']);
+        }
+        $normalized = $service->normalize('background_texture', ['fields' => [
+            'surface_type' => 'invalid', 'tone_level' => null, 'seamless' => 'true', 'recolorable' => false,
+            'gradient_style' => 'spiral', 'embedded_pattern' => '  vân nổi  ', 'text_safe_area' => [], 'font_group' => 'brush_script',
+        ]]);
+        $this->assertSame(['embedded_pattern' => 'vân nổi', 'recolorable' => false], $normalized['fields']);
+    }
+
+    /**
+     * CHỨC NĂNG: Kiểm tra cầu nối, màu đo, mô tả, thẻ, tìm kiếm và đổi ngăn.
+     * INPUT : Ảnh nền gỗ có số đo Python giả lập. OUTPUT: Bản chuẩn và dữ liệu kho chất liệu.
+     */
+    public function test_background_analysis_and_search(): void
+    {
+        $this->bindFakePipeline(
+            ['fields' => self::BACKGROUND, 'tag_suggestions' => ['thớ gỗ', 'vân sóng']],
+            [['hex' => '#c49a6c', 'ratio' => 1.0]],
+            function (AgentRunInputDto $input): void {
+                $this->assertSame(VisualIngredientAnalyzerPreset::CODE, $input->agentCodeOrId);
+                $this->assertStringContainsString('KHÔNG ghi tên màu hay mã màu', json_decode($input->prompt, true)['ingredient_focus']);
+                $this->assertStringNotContainsString('python_palette', $input->prompt);
+            },
+        );
+        $reference = $this->makeReference('background_texture');
+        $analysis = app(VisualStyleV2AnalyzerService::class)->analyzeReferenceV2($reference, $this->onePixelPngAttachment())->refresh();
+        $this->assertSame(self::BACKGROUND, $analysis->ingredient_dna_json['fields']);
+        $dna = $analysis->raw_dna_json;
+        $this->assertSame(['surface_texture' => 'wood', 'texture_intensity' => 'strong'], $dna['camera']);
+        $this->assertSame([
+            'background_type' => 'textured', 'texture_pattern' => 'vân sóng dọc',
+            'gradient_style' => 'radial', 'text_safe_area' => 'trống ở giữa',
+        ], $dna['environment']);
+        $this->assertSame('applicable', $analysis->section_states_json['color_mood']);
+        $this->assertSame(['#C49A6C'], $dna['color_mood']['palette_hex']);
+        $this->assertSame(['background' => '#C49A6C'], array_column($dna['color_mood']['color_roles'], 'hex', 'role'));
+        $reference = $reference->fresh('latestAnalysis');
+        $items = VisualReferenceResource::make($reference)->resolve()['latest_analysis']['dna_view']['groups'][0]['items'];
+        $this->assertSame(array_keys(self::BACKGROUND), array_column($items, 'key'));
+        $this->assertSame([['Trung bình'], ['Có'], ['Không']], array_slice(array_column($items, 'values'), -3));
+        $this->assertContains('thớ gỗ', $reference->tags_json);
+        foreach (['Gỗ', 'Rõ rệt', 'vân sóng dọc', 'Tỏa tròn', 'trống ở giữa'] as $part) {
+            $this->assertStringContainsString($part, $reference->search_description);
+        }
+        $indexed = app(VisualStyleEmbeddingTextBuilder::class)->buildForReference($reference)->indexedText;
+        foreach (['surface_texture=wood', 'texture_pattern=vân sóng dọc', 'thớ gỗ'] as $part) {
+            $this->assertStringContainsString($part, $indexed);
+        }
+        $matches = app(VisualIngredientMatcherService::class)->matchCandidatesBySection('nền gỗ vân sóng dọc');
+        $this->assertSame($reference->id, $matches['environment'][0]['reference_id'] ?? null);
+        $reference->update(['ingredient_category' => 'full_design']);
+        $this->assertTrue(VisualReferenceResource::make($reference->fresh('latestAnalysis'))->resolve()['needs_reanalysis']);
+    }
+
+    /** CHỨC NĂNG: Kiểm tra thiếu số đo. INPUT: Bảng rỗng hoặc mã lỗi. OUTPUT: Không tự tạo màu nền. */
+    public function test_background_without_measurement(): void
+    {
+        foreach ([[], [['ratio' => 1.0]], [['hex' => 'invalid']]] as $palette) {
+            $this->bindFakePipeline(['fields' => self::BACKGROUND], $palette);
+            $result = app(VisualStyleV2AnalyzerService::class)->analyzeAttachmentV2(
+                $this->onePixelPngAttachment(), ingredientCategory: 'background_texture',
+            );
+            $this->assertSame([], $result['dna']['color_mood']);
+            $this->assertSame('not_applicable', $result['dna']['section_states']['color_mood']);
+        }
+    }
 
     /**
      * CHỨC NĂNG: Ngăn `typography` gọi Agent `visual_style.ingredient_analyzer`,
@@ -98,15 +195,22 @@ class VisualIngredientDnaStorageTest extends TestCase
     }
 
     /**
-     * CHỨC NĂNG: Ngăn `decoration_motif` và `full_design` chạy Agent `visual_style.dna_analyzer`,
-     *            để `ingredient_dna_json` null; `design_type` null với `decoration_motif` và giữ
-     *            `print_label` với `full_design`.
+     * CHỨC NĂNG: Chọn đúng agent, lưu DNA riêng và tạo mô tả, thẻ, chỉ mục theo ngăn.
+     * INPUT : Phản hồi giả lập cho ba loại ảnh. OUTPUT: Kiểm tra dữ liệu lưu và tìm kiếm.
      */
-    public function test_decoration_motif_and_full_design_use_legacy_analyzer_and_null_ingredient_dna(): void
+    public function test_motif_and_frame_use_ingredient_analyzer_while_full_design_keeps_general_dna(): void
     {
         $calledAgents = [];
         $this->bindFakePipeline(
-            dnaPayload: $this->sampleLegacyDnaPayload(),
+            dnaPayload: [
+                'fields' => [
+                    'motif_themes' => ['sao bốn cánh'], 'repeat_mode' => 'mirrored', 'technique' => 'woodcut',
+                    'layout_mode' => 'grid', 'frame_details' => ['viền lượn sóng'], 'frame_ratio' => 'square',
+                ],
+                'tag_suggestions' => ['trang trí cách điệu', 'Chữ mẫu'],
+                'content_exclusions' => ['sample_text' => ['Chữ mẫu']],
+                'style_summary' => 'Nét đều.',
+            ] + $this->sampleLegacyDnaPayload(),
             palette: [
                 ['hex' => '#F5E6D3', 'ratio' => 0.60, 'lab' => [91.5, 2.5, 11.2]],
                 ['hex' => '#2E4057', 'ratio' => 0.40, 'lab' => [27.0, 2.0, -16.0]],
@@ -117,6 +221,7 @@ class VisualIngredientDnaStorageTest extends TestCase
         );
 
         $motifRef = $this->makeReference(VisualIngredientCategory::DecorationMotif->value);
+        $frameRef = $this->makeReference(VisualIngredientCategory::LayoutFrame->value);
         $fullRef = $this->makeReference(VisualIngredientCategory::FullDesign->value);
 
         $analyzer = app(VisualStyleV2AnalyzerService::class);
@@ -125,6 +230,7 @@ class VisualIngredientDnaStorageTest extends TestCase
             attachment: $this->onePixelPngAttachment(),
             designType: VisualDesignType::PrintLabel->value,
         );
+        $frameAnalysis = $analyzer->analyzeReferenceV2($frameRef, $this->onePixelPngAttachment());
         $fullAnalysis = $analyzer->analyzeReferenceV2(
             reference: $fullRef,
             attachment: $this->onePixelPngAttachment(),
@@ -132,13 +238,44 @@ class VisualIngredientDnaStorageTest extends TestCase
         );
 
         $this->assertSame([
-            VisualStyleDnaAnalyzerPreset::CODE,
+            VisualIngredientAnalyzerPreset::CODE,
+            VisualIngredientAnalyzerPreset::CODE,
             VisualStyleDnaAnalyzerPreset::CODE,
         ], $calledAgents);
 
         $this->assertSame(VisualIngredientCategory::DecorationMotif->value, $motifAnalysis->ingredient_category);
-        $this->assertNull($motifAnalysis->ingredient_dna_json);
+        $this->assertSame(['sao bốn cánh'], $motifAnalysis->ingredient_dna_json['fields']['motif_themes']);
+        $this->assertSame(['sao bốn cánh'], $motifAnalysis->raw_dna_json['decoration']['motif_groups']);
         $this->assertNull($motifAnalysis->raw_dna_json['design_type'] ?? null);
+        $this->assertSame('square', $frameAnalysis->ingredient_dna_json['fields']['frame_ratio']);
+        $this->assertSame(['viền lượn sóng'], $frameAnalysis->raw_dna_json['environment']['frame_details']);
+        $this->assertStringNotContainsString('frame_ratio', json_encode($frameAnalysis->raw_dna_json));
+
+        $builder = app(VisualStyleEmbeddingTextBuilder::class);
+        $motif = $motifRef->fresh();
+        $frame = $frameRef->fresh();
+        $this->assertStringContainsString('sao bốn cánh', $motif->search_description);
+        $this->assertStringContainsString('Khắc gỗ cổ điển', $motif->search_description);
+        $this->assertStringContainsString('viền lượn sóng', $frame->search_description);
+        $this->assertStringContainsString('Khung vuông', $frame->search_description);
+        $this->assertStringContainsString('repeat_mode=mirrored', $builder->buildForReference($motif)->indexedText);
+        $matches = app(VisualIngredientMatcherService::class)->matchCandidatesBySection('khung vuông, sao bốn cánh');
+        $this->assertSame($frame->id, $matches['composition'][0]['reference_id']);
+        $this->assertContains('vuông', $matches['composition'][0]['matched_keywords']);
+        $this->assertSame($motif->id, $matches['decoration'][0]['reference_id']);
+        $this->assertContains('cánh', $matches['decoration'][0]['matched_keywords']);
+        $frame->search_description = 'Mô tả riêng của nhân viên';
+        $this->assertStringContainsString('Khung vuông', $builder->buildForReference($frame)->indexedText);
+        $this->assertStringContainsString('frame_details=viền lượn sóng', $builder->buildForReference($frame)->indexedText);
+        foreach ([$motif, $frame] as $ref) {
+            $this->assertSame(['trang trí cách điệu'], $ref->tags_json);
+            $view = VisualReferenceResource::make($ref->fresh('latestAnalysis'))->resolve();
+            $this->assertSame('ingredient', $view['latest_analysis']['dna_view']['source']);
+            $items = array_column($view['latest_analysis']['dna_view']['groups'][0]['items'], 'values', 'key');
+            $this->assertSame($ref->is($motif) ? ['Đối xứng qua gương'] : ['Khung vuông'], $items[$ref->is($motif) ? 'repeat_mode' : 'frame_ratio']);
+            $ref->update(['ingredient_category' => $ref->is($motif) ? 'layout_frame' : 'decoration_motif']);
+            $this->assertTrue(VisualReferenceResource::make($ref->fresh('latestAnalysis'))->resolve()['needs_reanalysis']);
+        }
 
         $this->assertSame(VisualIngredientCategory::FullDesign->value, $fullAnalysis->ingredient_category);
         $this->assertNull($fullAnalysis->ingredient_dna_json);

@@ -12,6 +12,7 @@ use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleEmbedding;
 use Modules\VisualStyle\Models\VisualStyleReference;
+use Modules\VisualStyle\Services\Ingredients\VisualIngredientDescriptionBuilder;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
 
 /**
@@ -30,9 +31,13 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - buildForStyle(): dựng `StyleEmbeddingDocumentDto` cho 1 `VisualStyle`.
- * - buildForReference(): dựng `StyleEmbeddingDocumentDto` cho 1 `VisualReference`.
+ * - buildForReference(): lập chỉ mục ảnh, kể cả dáng khung khi mô tả đã sửa tay.
+ * - __construct() / primarySectionsForCategory(): nhận bộ lọc và xác định nhóm chính.
  * - scrubWithExclusions(): ủy quyền gột sạch văn bản sang `VisualContentScrubber`.
  * - formatDnaSections() / renderFieldValue() / extractPaletteMeta(): helper nội bộ.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Style hoặc ảnh tham khảo và các nguồn cần loại trừ.
+ * - OUTPUT: Văn bản tìm kiếm sạch và dữ liệu lập chỉ mục.
  * =====================================================================
  */
 class VisualStyleEmbeddingTextBuilder
@@ -257,6 +262,10 @@ class VisualStyleEmbeddingTextBuilder
         $cleanSearchDescription = $this->scrubber->scrub((string) ($reference->search_description ?? ''), $excludedTerms);
         if ($cleanSearchDescription !== '') {
             $lines[] = 'search_description: ' . $cleanSearchDescription;
+        }
+        $ratio = VisualIngredientDescriptionBuilder::frameRatioLabel($categoryCode, $hasFreshAnalysis ? $analysis->ingredient_dna_json : null);
+        if ($ratio !== '' && ! str_contains($cleanSearchDescription, $ratio)) {
+            $lines[] = $this->scrubber->scrub($ratio, $excludedTerms);
         }
         $cleanSummary = $this->scrubber->scrub((string) ($dnaForIndex['style_summary'] ?? ''), $excludedTerms);
         if ($cleanSummary !== '') {

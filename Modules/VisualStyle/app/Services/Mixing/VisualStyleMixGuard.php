@@ -3,6 +3,7 @@
 namespace Modules\VisualStyle\Services\Mixing;
 
 use Illuminate\Support\Str;
+use Modules\VisualStyle\Enums\VisualIngredientCategory;
 use Modules\VisualStyle\Models\VisualReference;
 use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
 use Modules\VisualStyle\Services\Matching\VisualColorPhraseParser;
@@ -20,7 +21,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * - isMinorDetailEdit(): nhận diện yêu cầu giữ nguyên phong cách/bố cục
  *   và chỉ sửa chi tiết nhỏ (vd: *"giữ nguyên, chỉ sửa số điện thoại"*).
  * - extractContactPatch(): bóc số điện thoại/chữ sửa nhỏ từ brief ngắn.
- * - inspectReferencePermission(): kiểm tra quyền dùng ảnh cho DNA và image-gen.
+ * - inspectReferencePermission(): kiểm tra quyền dùng ảnh, chặn nguồn nền cũ ở nhóm bảng màu.
  * - enforcePrintProfile(): áp đặt ràng buộc kỹ thuật in (1–3 màu, kích thước mm,
  *   tự cắt trường ống kính/camera đối với thiết kế 2D).
  * - collectWarnings(): sinh danh sách cảnh báo xung đột họa tiết, OCR dấu
@@ -142,6 +143,14 @@ class VisualStyleMixGuard
                     'message'  => "Ảnh tham khảo #{$ref->id} (nhóm '{$section}') đã bị thu hồi quyền nên bị chặn hoàn toàn ở Lớp 1.",
                 ],
                 'exclusion'       => "Chặn ảnh #{$ref->id} đã thu hồi khỏi nhóm {$section}",
+            ];
+        }
+
+        // Ảnh nền cũ chỉ được góp màu nền qua environment, kể cả khi tạo ảnh từ gói cũ.
+        if ($section === 'color_mood' && $ref->ingredient_category === VisualIngredientCategory::BackgroundTexture->value) {
+            return [
+                'allow_dna' => false, 'allow_image_gen' => false, 'warning' => null,
+                'exclusion' => "Bỏ qua chất liệu nền #{$ref->id} ở nhóm bảng màu.",
             ];
         }
 

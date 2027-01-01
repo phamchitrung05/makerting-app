@@ -56,6 +56,14 @@ use Tests\TestCase;
  * API `PATCH /ingredients/{reference}`, `SyncVisualReferenceVectorJob`,
  * tự sinh mô tả/thẻ tiếng Việt sạch (`VisualIngredientAutoDescribeService`)
  * và đồng bộ vector tự động sau khi giải mã 8 DNA (`analyzeReferenceV2`).
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - test_*(): kiểm tra tìm kiếm, lọc nội dung, mô tả, thẻ và vector.
+ * - authHeaders(), makeAsset(), makeReference(): tạo dữ liệu thử.
+ * - sampleOnePixelPngAttachment(), sampleV2DnaPayload(): tạo ảnh và DNA mẫu.
+ * - bindDeterministicEmbeddingGateway(), bindFakeVisionAndPythonPipeline(): giả lập dịch vụ ngoài.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ảnh, DNA và phản hồi giả lập.
+ * - OUTPUT: Xác nhận dữ liệu tìm kiếm và hành vi đồng bộ.
  * =====================================================================
  */
 class VisualStyleSemanticIngredientsTest extends TestCase
@@ -605,8 +613,12 @@ class VisualStyleSemanticIngredientsTest extends TestCase
     private function sampleV2DnaPayload(array $overrides = []): array
     {
         $base = [
-            // Ngăn có danh mục DNA riêng (Kiểu chữ) đọc khóa này, luồng 8 DNA bỏ qua.
-            'fields'      => ['font_group' => 'brush_script', 'weight' => 'bold'],
+            // Mỗi ngăn chỉ đọc các trường thuộc danh mục của mình, luồng 8 DNA bỏ qua.
+            'fields' => [
+                'font_group' => 'brush_script', 'weight' => 'bold',
+                'layout_mode' => 'badge', 'frame_ratio' => 'round',
+                'density' => 'sparse', 'placement' => 'corners', 'motif_themes' => ['hoa sen', 'lá trà'],
+            ],
             'composition' => [
                 'layout_mode'    => 'badge',
                 'framing_rule'   => 'centered',

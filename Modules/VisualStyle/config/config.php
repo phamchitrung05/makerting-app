@@ -17,7 +17,7 @@
  * CÁC HÀM/METHOD TRONG FILE: Không có.
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Biến môi trường và giá trị mặc định.
- * - OUTPUT: Cấu hình VisualStyle, gồm giới hạn đọc màu và bộ nhớ đệm.
+ * - OUTPUT: Cấu hình VisualStyle, gồm giới hạn giải mã lại mỗi lô, đọc màu và bộ nhớ đệm.
  * =====================================================================
  */
 
@@ -97,6 +97,7 @@ return [
     /* Giới hạn kích thước ảnh tham chiếu và context nạp vào Vision Agent. */
     'analysis' => [
         'queue'               => env('VISUAL_STYLE_QUEUE', 'ai-agent'),
+        'reanalyze_max_batch' => (int) env('VISUAL_STYLE_REANALYZE_MAX_BATCH', 100),
         'max_reference_bytes' => 8 * 1024 * 1024, // 8 MB
         'max_context_chars'   => 40000,           // giới hạn ký tự đầu vào Agent
         'retention_days'      => 0,               // dna lưu vĩnh viễn trên visual_styles

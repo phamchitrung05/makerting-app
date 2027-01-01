@@ -2,7 +2,7 @@
   =====================================================================
   CHỨC NĂNG FILE: Panel hiển thị kết quả Playground Visual Style V2 —
   Top 3 Style đề xuất (RRF + lý do + mục cần chỉnh), trạng thái
-  `no_match` / `needs_clarification` và bản phối DNA 3 lớp rõ 4 khối:
+  `no_match` / `needs_clarification` và dải màu bản phối DNA 3 lớp cùng 4 khối:
   Giữ lại / Ghi đè / Loại trừ / Cảnh báo kỹ thuật & OCR tiếng Việt.
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE: decisionMeta, disabledChannelEntries,
   promptPayloadFormatted, warningColor phân loại cảnh báo theo mức độ.
@@ -11,6 +11,7 @@
 -->
 <script setup>
 import { computed, shallowRef } from 'vue'
+import VisualPaletteDots from '../VisualPaletteDots.vue'
 import VisualStyleMatchFeedbackCard from './VisualStyleMatchFeedbackCard.vue'
 
 const props = defineProps({
@@ -286,6 +287,7 @@ function warningColor(severity) {
       <VDivider />
 
       <VCardText class="d-flex flex-column gap-4">
+        <VisualPaletteDots :hexes="mixResult.resolved_dna?.color_mood?.palette_hex" />
         <VRow dense>
           <VCol
             cols="12"

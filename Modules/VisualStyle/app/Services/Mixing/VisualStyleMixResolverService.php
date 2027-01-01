@@ -50,7 +50,7 @@ class VisualStyleMixResolverService
     ) {}
 
     /**
-     * CHỨC NĂNG: Hợp nhất DNA 3 lớp theo đúng thứ tự ưu tiên (1→4) và lưu bản phối mới.
+     * CHỨC NĂNG: Hợp nhất DNA, giữ màu vật liệu khó đổi, lọc họa tiết bị cấm rồi dựng prompt và lưu bản phối mới.
      * INPUT : VisualStyleMixRequestDto $request.
      * OUTPUT: VisualStyleMixResultDto.
      * SIDE EFFECT: Ghi 1 phiên bản `brief_version` mới vào `visual_style_mixes` khi `persist = true`.
@@ -69,7 +69,9 @@ class VisualStyleMixResolverService
             printProfile: $request->printProfile,
         );
 
-        if ($previousMix !== null && $this->guard->isMinorDetailEdit($request->briefText, $request->overrides, $parsedBrief['color_intent'])) {
+        $removeCharacter = ! empty($parsedBrief['overrides']['remove_character']);
+        if ($previousMix !== null && ! $removeCharacter
+            && $this->guard->isMinorDetailEdit($request->briefText, $request->overrides, $parsedBrief['color_intent'])) {
             return $this->resolvePreservedMinorEdit($request, $previousMix);
         }
 
@@ -118,13 +120,11 @@ class VisualStyleMixResolverService
                 ? $previousMix->resolved_dna_json
                 : [];
 
-        [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy, $colorSourceRoles] = $this->merger->applyDesignatedDnaSources(
-            resolvedDna: $resolvedDna,
-            dnaSources: $dnaSources,
-            provenance: $provenance,
-            keptSummary: $keptSummary,
-            excludedSummary: $excludedSummary,
-            warnings: $warnings,
+        $overrides = $request->overrides;
+        [$resolvedDna, $provenance, $keptSummary, $excludedSummary, $warnings, $allowedImgRefs, $refDoNotCopy, $colorSourceRoles] = $this->merger->applySourcesWithMaterial(
+            $resolvedDna, $dnaSources, $provenance, $keptSummary, $excludedSummary, $warnings,
+            colorIntent: $parsedBrief['color_intent'],
+            overrides: $overrides,
         );
 
         if ($lockedDna !== []) {
@@ -134,6 +134,10 @@ class VisualStyleMixResolverService
             foreach (VisualStyleDnaAdapter::allSections() as $sec) {
                 $provenance[$sec] = "locked_mix_v{$previousMix->brief_version}";
             }
+        } elseif (isset($dnaSources['illustration'])) {
+            [$resolvedDna, $provenance, $keptSummary] = (new VisualStyleMixLegacyIllustration())->apply(
+                $dnaSources['illustration'], $resolvedDna, $provenance, $keptSummary,
+            );
         }
 
         // Lớp 2: Yêu cầu mới nhất của khách theo từng trường
@@ -148,10 +152,15 @@ class VisualStyleMixResolverService
             $mergedBrief['subject'] = $parsedBrief['overrides']['subject_swap'];
         }
 
+        // Khách có thể ghi đè cả danh sách, giữ riêng lệnh cấm của Style và nguồn ảnh.
+        $priorExclusions = array_merge(
+            (array) ($baseDna['decoration']['excluded_motifs'] ?? []),
+            (array) ($resolvedDna['decoration']['excluded_motifs'] ?? []),
+        );
         [$resolvedDna, $provenance, $overriddenSummary, $excludedSummary, $missingColors] = $this->merger->applyCustomerOverrides(
             resolvedDna: $resolvedDna,
             parsedBrief: $parsedBrief,
-            explicitOverrides: $request->overrides,
+            explicitOverrides: $overrides,
             provenance: $provenance,
             overriddenSummary: $overriddenSummary,
             sourceRoles: $colorSourceRoles,
@@ -174,6 +183,12 @@ class VisualStyleMixResolverService
         $excludedSummary = array_merge($excludedSummary, $enforced['exclusions']);
         foreach ($enforced['applied_rules'] as $rule) {
             $provenance['print_profile:' . $rule] = 'layer_1_print_policy';
+        }
+
+        if ($lockedDna === [] || $removeCharacter || ! empty($request->overrides['decoration']['excluded_motifs'])) {
+            [$resolvedDna, $excludedSummary] = (new VisualStyleMixMotifFilter())->apply(
+                $resolvedDna, $priorExclusions, $removeCharacter, $excludedSummary,
+            );
         }
 
         $promptPayload = $this->merger->buildPromptPayload(

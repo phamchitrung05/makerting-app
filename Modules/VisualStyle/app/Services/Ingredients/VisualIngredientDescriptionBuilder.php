@@ -3,6 +3,7 @@
 namespace Modules\VisualStyle\Services\Ingredients;
 
 use Modules\VisualStyle\Enums\VisualIngredientCategory;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaBridge;
 use Modules\VisualStyle\Services\Dna\VisualStyleDnaV2SchemaService;
 use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
 use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
@@ -14,11 +15,16 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  * ưu tiên đặc điểm nổi bật nhóm `typography` và cắt gọn theo từng ý nguyên vẹn.
  * =====================================================================
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(): nhận bộ làm sạch văn bản.
+ * - frameRatioLabel(): lấy dáng khung mẫu dành riêng cho tìm kiếm.
  * - build(): dựng mô tả của một chất liệu.
  * - cleanTags(): lọc sạch thẻ gợi ý.
  * - sectionsForCategory(), buildSectionClause(), renderCatalogFieldValue(): dựng từng ý từ nhóm DNA.
  * - ensureSentenceEnding(), truncateAtWordBoundary(): kết câu và giới hạn độ dài.
  * Phần làm sạch chữ nằm ở `VisualIngredientTextCleaner`.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Ngăn, DNA và các cụm cần loại trừ.
+ * - OUTPUT: Mô tả và thẻ tìm kiếm tiếng Việt.
  * =====================================================================
  */
 class VisualIngredientDescriptionBuilder
@@ -30,6 +36,7 @@ class VisualIngredientDescriptionBuilder
         'typography'  => 'Kiểu chữ',
         'composition' => 'Bố cục',
         'environment' => 'Nền & không gian',
+        'camera'      => 'Bề mặt',
         'color_mood'  => 'Bảng màu & sắc thái',
         'decoration'  => 'Họa tiết & trang trí',
     ];
@@ -56,6 +63,19 @@ class VisualIngredientDescriptionBuilder
     public function __construct(?VisualContentScrubber $scrubber = null)
     {
         $this->cleaner = new VisualIngredientTextCleaner($scrubber ?? new VisualContentScrubber());
+    }
+
+    /** CHỨC NĂNG: Tra nhãn khung. INPUT: Ngăn và DNA riêng. OUTPUT: Nhãn hợp lệ hoặc chuỗi rỗng khi sai ngăn. */
+    public static function frameRatioLabel(string $category, mixed $ingredientDna): string
+    {
+        if ($category !== VisualIngredientCategory::LayoutFrame->value || ($ingredientDna['category'] ?? null) !== $category) {
+            return '';
+        }
+
+        $ratio = $ingredientDna['fields']['frame_ratio'] ?? null;
+        $labels = config('visualstyle.ingredient_dna.layout_frame.fields.frame_ratio.value_labels', []);
+
+        return is_string($ratio) ? ($labels[$ratio] ?? '') : '';
     }
 
     /**
@@ -93,6 +113,11 @@ class VisualIngredientDescriptionBuilder
             $clauses = [];
             $limitReached = false;
             foreach ($targetSections as $section) {
+                // Với DNA chung cũ, chỉ mô tả phần khung hoặc kỹ thuật vẽ thuộc ngăn.
+                $rule = VisualIngredientDnaBridge::CONTRIBUTION_RULES[$ingredientCategory][$section] ?? null;
+                if (($rule['mode'] ?? null) === 'only' && is_array($rawDna[$section] ?? null)) {
+                    $rawDna[$section] = array_intersect_key($rawDna[$section], array_flip($rule['fields']));
+                }
                 $joined = $clauses !== [] ? (implode('; ', $clauses) . '; ') : '';
                 $prefix = $summarySentence !== '' ? ($summarySentence . ' ' . $joined) : $joined;
                 $clause = $this->buildSectionClause($section, $rawDna, $catalog, $excludedTerms, $prefix, $limitReached);
@@ -134,24 +159,30 @@ class VisualIngredientDescriptionBuilder
         return $rawDna === [] ? [] : $this->cleaner->tags($rawDna, $this->cleaner->excludedTerms($rawDna, $excludedSources));
     }
 
-    /** CHỨC NĂNG: Ánh xạ ngăn chất liệu sang danh sách nhóm DNA chính. */
+    /** CHỨC NĂNG: Chọn nhóm mô tả. INPUT: Mã ngăn. OUTPUT: Danh sách nhóm theo thứ tự ưu tiên. */
     private function sectionsForCategory(string $ingredientCategory): array
     {
         return match ($ingredientCategory) {
             VisualIngredientCategory::Typography->value        => ['typography'],
-            VisualIngredientCategory::LayoutFrame->value       => ['composition'],
-            VisualIngredientCategory::BackgroundTexture->value => ['environment', 'color_mood'],
+            VisualIngredientCategory::LayoutFrame->value       => ['composition', 'environment'],
+            VisualIngredientCategory::BackgroundTexture->value => ['camera', 'environment', 'color_mood'],
             VisualIngredientCategory::ColorPalette->value      => ['color_mood'],
-            VisualIngredientCategory::DecorationMotif->value   => ['decoration'],
+            VisualIngredientCategory::DecorationMotif->value   => ['decoration', 'illustration'],
             default                                            => [],
         };
     }
 
-    /** CHỨC NĂNG: Dựng mệnh đề cho 1 nhóm DNA theo thứ tự ưu tiên, thêm từng ý nguyên vẹn trong hạn mức 600 ký tự. */
+    /**
+     * CHỨC NĂNG: Dựng từng ý trong hạn mức 600 ký tự, nhóm camera chỉ lấy hai trường bề mặt.
+     * INPUT : Nhóm DNA, danh mục, từ loại trừ và phần đã viết. OUTPUT: Mệnh đề và cờ chạm giới hạn.
+     */
     private function buildSectionClause(string $section, array $rawDna, array $catalog, array $excludedTerms, string $existingPrefix = '', bool &$limitReached = false): string
     {
         $states = is_array($rawDna['section_states'] ?? null) ? $rawDna['section_states'] : [];
         $group = is_array($rawDna[$section] ?? null) ? $rawDna[$section] : [];
+        if ($section === 'camera') {
+            $group = array_intersect_key($group, array_flip(['surface_texture', 'texture_intensity']));
+        }
         if (($states[$section] ?? null) === VisualStyleDnaAdapter::STATE_NOT_APPLICABLE || $group === []) {
             return '';
         }

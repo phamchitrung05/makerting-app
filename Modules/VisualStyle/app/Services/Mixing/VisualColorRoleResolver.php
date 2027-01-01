@@ -17,7 +17,7 @@ use Modules\VisualStyle\Services\Matching\VisualBriefSignalParser;
  * - replaceRole(): giữ tỷ lệ khi thay mã.
  * - roles() / synchronize(): suy vai trò và đồng bộ lại mã màu.
  * - backgroundHex(): lấy màu nền mà chất liệu đóng góp.
- * - avoided(): so tên và khoảng cách Lab theo phạm vi cấm.
+ * - containsAvoided() / avoided(): so tên và khoảng cách Lab theo phạm vi cấm.
  * - hexes() / refresh(): nhận diện thay đổi và cập nhật đặc tính màu.
  * - limitInks() / limitToSingleInk(): áp dụng giới hạn màu mực.
  * - roleHex() / sameHex(): đọc và so sánh mã màu.
@@ -164,11 +164,25 @@ class VisualColorRoleResolver
             ?? $this->metrics->normalizeHex(((array) ($color['palette_hex'] ?? []))[0] ?? null);
     }
 
+    /** INPUT: Nhóm màu và danh sách cấm. OUTPUT: Có màu trùng theo vai trò, tên hoặc khoảng cách Lab. */
+    public function containsAvoided(array $color, array $avoid): bool
+    {
+        if ($avoid) {
+            foreach ($this->roles($color) as $row) {
+                if ($this->avoided($row, $avoid)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /** CHỨC NĂNG: Lọc màu cùng tên hoặc ΔE ≤ 25. INPUT: Vai trò kế thừa, danh sách tránh. OUTPUT: Có loại hay không. */
     private function avoided(array $row, array $avoid): bool
     {
         foreach ($avoid as $ban) {
-            if ($ban['role'] !== null && $ban['role'] !== $row['role']) {
+            if (($ban['role'] ?? null) !== null && $ban['role'] !== $row['role']) {
                 continue;
             }
             if ($this->metrics->colorName($row['hex']) === $this->metrics->colorName($ban['hex'])) {
