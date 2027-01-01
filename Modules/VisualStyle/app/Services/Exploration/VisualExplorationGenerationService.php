@@ -34,12 +34,15 @@ use Throwable;
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct()         : nhận gateway, Media, TaskCenter, collector và bộ điều phối làn.
  * - requestGeneration()    : kiểm tra điều kiện, giải phóng lượt kẹt, xếp hàng & mở làn.
  * - generateVariant()      : gọi AI tạo 1 ảnh, lưu Media, chốt kết quả có điều kiện, cộng chi phí.
  * - handleJobFailure()     : xử lý job chết/timeout bằng `settleVariant` và đi tiếp làn.
  * - resolveTargetVariants(): chọn và kiểm tra danh sách biến thể hợp lệ.
  * - recordVariantCost()    : cộng chi phí nguyên tử từ `AiUsageLog` (chỉ ghi log khi lỗi).
  * - truncateErrorMessage() : chuẩn hóa thông báo lỗi tối đa 500 ký tự UTF-8.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT: pack/variant và task. OUTPUT: ảnh lưu qua Media, trạng thái và chi phí tạo ảnh.
  * =====================================================================
  */
 class VisualExplorationGenerationService
@@ -49,7 +52,7 @@ class VisualExplorationGenerationService
     /** Có nhà cung cấp dùng chế độ sửa ảnh khi có ảnh tham chiếu, nên phải dặn rõ để không chép nguyên ảnh mẫu. */
     private const REFERENCE_NOTICE = 'ATTACHED IMAGES: style references only. Create a new design; do not reproduce their text, logos, people or full layout.';
 
-    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
+    /** CHỨC NĂNG: Nhận phụ thuộc DI. INPUT: các dịch vụ tạo ảnh. OUTPUT: service điều phối. */
     public function __construct(
         private readonly CoreAiGatewayContract $gateway,
         private readonly GenerateAiPreviewImagesAction $imageModelResolver,
@@ -158,7 +161,7 @@ class VisualExplorationGenerationService
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Sinh đúng 1 ảnh cho 1 biến thể (được gọi từ Queue Job).
+     * CHỨC NĂNG: Sinh 1 ảnh cho biến thể, chỉ dẫn vai trò từng ảnh mẫu (gọi từ Queue Job).
      * =====================================================================
      * INPUT : int $variantId, string $taskRunId. OUTPUT: void.
      * SIDE EFFECT: tăng attempts, gọi AI, lưu MediaAsset, chốt variant có điều kiện,
@@ -207,9 +210,15 @@ class VisualExplorationGenerationService
             $remoteModelId = $aiModel?->remote_model_id;
             $negativePrompt = trim((string) ($variant->negative_prompt_text ?? ''));
 
-            $referenceImages = $this->referenceCollector->collect($variant);
-            if ($referenceImages !== []) {
+            $collectedRefs = $this->referenceCollector->collectWithRoles($variant);
+            $referenceImages = array_map(static fn (array $ref): array => [
+                'mime' => $ref['mime'], 'data' => $ref['data'],
+            ], $collectedRefs);
+            if ($collectedRefs !== []) {
                 $prompt .= "\n\n" . self::REFERENCE_NOTICE;
+                foreach ($collectedRefs as $index => $ref) {
+                    $prompt .= sprintf("\n- Image %d [%s]: %s", $index + 1, $ref['role'], $ref['instruction']);
+                }
             }
 
             $response = $this->gateway->generateImage(new AiImageRequest(

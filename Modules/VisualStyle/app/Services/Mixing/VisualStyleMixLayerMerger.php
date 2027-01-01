@@ -20,7 +20,7 @@ use Modules\VisualStyle\Services\VisualStyleDnaAdapter;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nhận dịch vụ kiểm quyền, ghép màu và ánh xạ DNA.
- * - resolveBaseStyleSnapshot(): đọc DNA bản phát hành của Style (không đọc nháp).
+ * - resolveBaseStyleSnapshot(): ưu tiên DNA phiên bản, dùng DNA Style khi bản chụp thiếu hoặc rỗng.
  * - revertRevokedSections(): trả nhóm lấy từ ảnh đã thu hồi quyền trong bản đã chốt về DNA nền.
  * - applyDesignatedDnaSources() / applySourcesWithMaterial(): ghép nguồn và xét màu nền theo yêu cầu khách.
  * - applyCustomerOverrides(): áp dụng ghi đè từ brief tiếng Việt & mảng `overrides`.
@@ -46,7 +46,7 @@ class VisualStyleMixLayerMerger
     }
 
     /**
-     * CHỨC NĂNG: Nạp bản DNA đã phát hành của Style (ưu tiên snapshot `VisualStyleVersion`).
+     * CHỨC NĂNG: Ưu tiên `VisualStyleVersion::dna_json`, fallback DNA Style khi phiên bản thiếu hoặc rỗng.
      * INPUT : ?int $styleId, ?int $requestedVersion.
      * OUTPUT: array{0: ?VisualStyle, 1: ?int, 2: array<string, mixed>, 3: list<string>}. SIDE EFFECT: không.
      *
@@ -71,8 +71,8 @@ class VisualStyleMixLayerMerger
                 ->where('visual_style_id', $style->id)
                 ->where('version_number', $versionNumber)
                 ->first();
-            if ($ver !== null && is_array($ver->dna_snapshot_json) && $ver->dna_snapshot_json !== []) {
-                $dna = $ver->dna_snapshot_json;
+            if ($ver !== null && is_array($ver->dna_json) && $ver->dna_json !== []) {
+                $dna = $ver->dna_json;
             }
         }
 

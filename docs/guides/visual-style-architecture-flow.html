@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Kiến trúc Luồng Phối trộn VisualStyle, Xây dựng Prompt & Bản đồ Skill/Tool | Malibu Print</title>
+  <script>
+    try {
+      const saved = localStorage.getItem('vs-arch-color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#f5f7fc, #0d1020);
+      --surface: light-dark(#ffffff, #151a2e);
+      --surface-alt: light-dark(#eff2fa, #1d233d);
+      --surface-code: light-dark(#15192b, #090c17);
+      --border: light-dark(#dfe4f2, #2b3354);
+      --text: light-dark(#1a2036, #edf1fb);
+      --text-muted: light-dark(#5b6582, #9aa5c7);
+      --primary: light-dark(#635bff, #8a83ff);
+      --primary-soft: light-dark(rgba(99, 91, 255, 0.11), rgba(138, 131, 255, 0.18));
+      --success: light-dark(#15803d, #4ade80);
+      --success-soft: light-dark(rgba(21, 128, 61, 0.11), rgba(74, 222, 128, 0.17));
+      --warning: light-dark(#b45309, #fbbf24);
+      --warning-soft: light-dark(rgba(180, 83, 9, 0.11), rgba(251, 191, 36, 0.16));
+      --danger: light-dark(#be123c, #fb7185);
+      --danger-soft: light-dark(rgba(190, 18, 60, 0.11), rgba(251, 113, 133, 0.16));
+      --info: light-dark(#0369a1, #38bdf8);
+      --info-soft: light-dark(rgba(3, 105, 161, 0.11), rgba(56, 189, 248, 0.16));
+      --purple: light-dark(#7e22ce, #c084fc);
+      --purple-soft: light-dark(rgba(126, 34, 206, 0.11), rgba(192, 132, 252, 0.17));
+      --shadow: light-dark(0 8px 28px rgba(17, 24, 39, 0.06), 0 10px 30px rgba(0, 0, 0, 0.4));
+      --radius: 16px;
+      --radius-sm: 10px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #635bff, #0ea5e9);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.03em;
+      box-shadow: 0 4px 14px rgba(99, 91, 255, 0.35);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 13px;
+      padding: 8px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn.primary:hover { filter: brightness(1.08); color: #fff; }
+
+    /* Container */
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 24px 64px;
+    }
+
+    .panel-section { display: none; }
+    .panel-section.active { display: block; animation: fadeIn 0.22s ease; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Section Header */
+    .sec-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .sec-head h2 {
+      margin: 0 0 4px;
+      font-size: 22px;
+      letter-spacing: -0.02em;
+    }
+
+    .sec-head p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-muted);
+      max-width: 780px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+    .badge.done { background: var(--success-soft); color: var(--success); }
+    .badge.new { background: var(--primary-soft); color: var(--primary); }
+    .badge.warn { background: var(--warning-soft); color: var(--warning); }
+    .badge.info { background: var(--info-soft); color: var(--info); }
+    .badge.danger { background: var(--danger-soft); color: var(--danger); }
+    .badge.purple { background: var(--purple-soft); color: var(--purple); }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .flow-workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    /* SVG Diagram Canvas */
+    .diagram-card {
+      padding: 16px;
+      overflow-x: auto;
+    }
+
+    .diagram-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      display: inline-block;
+      margin-right: 4px;
+    }
+
+    svg.flow-svg {
+      width: 100%;
+      min-width: 820px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+
+    .svg-node {
+      cursor: pointer;
+      transition: transform 0.16s ease, filter 0.16s ease;
+    }
+
+    .svg-node:hover rect.node-box {
+      stroke-width: 2.5;
+      filter: drop-shadow(0 6px 14px rgba(99, 91, 255, 0.22));
+    }
+
+    .svg-node.selected rect.node-box {
+      stroke: var(--primary) !important;
+      stroke-width: 3;
+      filter: drop-shadow(0 0 0 3px rgba(99, 91, 255, 0.2));
+    }
+
+    .svg-node.trace-active rect.node-box {
+      stroke: #10b981 !important;
+      stroke-width: 3;
+      filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.45));
+    }
+
+    .flow-edge {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 2;
+      transition: stroke 0.2s ease, stroke-width 0.2s ease;
+    }
+
+    .flow-edge.primary-edge { stroke: color-mix(in srgb, var(--primary) 55%, var(--border)); }
+    .flow-edge.trace-lit {
+      stroke: #10b981;
+      stroke-width: 3;
+      stroke-dasharray: 7 4;
+      animation: dashMove 0.7s linear infinite;
+    }
+
+    @keyframes dashMove {
+      to { stroke-dashoffset: -22; }
+    }
+
+    /* Inspector Sidebar */
+    .inspector {
+      position: sticky;
+      top: 84px;
+    }
+
+    .inspector h3 {
+      margin: 8px 0 6px;
+      font-size: 16.5px;
+    }
+
+    .inspector .desc {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin: 0 0 14px;
+    }
+
+    .kv-block {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 13px;
+      margin-bottom: 10px;
+    }
+
+    .kv-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .kv-val {
+      font-size: 13px;
+      margin: 0;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: var(--primary);
+    }
+
+    /* 4-Layer Priority Stack */
+    .priority-stack {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    .layer-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--primary);
+      border-radius: var(--radius-sm);
+      padding: 15px;
+    }
+
+    .layer-card.l1 { border-top-color: var(--danger); }
+    .layer-card.l2 { border-top-color: var(--warning); }
+    .layer-card.l3 { border-top-color: var(--info); }
+    .layer-card.l4 { border-top-color: var(--purple); }
+
+    .layer-card h4 { margin: 6px 0; font-size: 14.5px; }
+    .layer-card ul {
+      margin: 8px 0 0;
+      padding-left: 16px;
+      font-size: 12.8px;
+      color: var(--text-muted);
+    }
+    .layer-card li { margin-bottom: 4px; }
+
+    /* Prompt Builder Section */
+    .prompt-blocks {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .pblock {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .pblock:hover, .pblock.active {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary-soft) 45%, var(--surface));
+      transform: translateY(-2px);
+    }
+
+    .pblock-num {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--primary);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .pblock h4 { margin: 0 0 6px; font-size: 14px; }
+    .pblock p { margin: 0; font-size: 12.3px; color: var(--text-muted); }
+
+    .code-viewer {
+      background: var(--surface-code);
+      color: #e6ecff;
+      border-radius: var(--radius-sm);
+      padding: 16px 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.6;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .code-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .subtab {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .subtab.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .swatch-strip {
+      display: flex;
+      gap: 10px;
+      margin: 12px 0;
+      flex-wrap: wrap;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .swatch-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+    }
+
+    /* Reference Matrix Table */
+    table.matrix {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    table.matrix th, table.matrix td {
+      text-align: left;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    table.matrix th {
+      background: var(--surface-alt);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    /* Agent Skills & Tools Map */
+    .stage-rail {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .stage-box {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      transition: all 0.2s ease;
+    }
+
+    .stage-box.lit {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface));
+      box-shadow: 0 6px 18px rgba(99, 91, 255, 0.18);
+      transform: translateY(-2px);
+    }
+
+    .stage-box.dimmed { opacity: 0.42; }
+
+    .stage-step {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--primary);
+      margin-bottom: 3px;
+    }
+
+    .stage-box h4 { margin: 0 0 6px; font-size: 13.5px; }
+    .stage-box p { margin: 0; font-size: 12px; color: var(--text-muted); }
+
+    .item-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .item-card:hover, .item-card.selected {
+      border-color: var(--primary);
+      box-shadow: 0 6px 18px rgba(99, 91, 255, 0.14);
+    }
+
+    .item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .item-card h4 { margin: 0; font-size: 14.5px; }
+    .item-card p { margin: 6px 0 8px; font-size: 12.8px; color: var(--text-muted); }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    @media (max-width: 1120px) {
+      .flow-workspace { grid-template-columns: 1fr; }
+      .inspector { position: static; }
+      .priority-stack, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .prompt-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stage-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 720px) {
+      .grid-2, .grid-3, .priority-stack, .prompt-blocks, .stage-rail { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">VS</div>
+        <div>
+          <h1>Kiến trúc VisualStyle · Prompt Pipeline &amp; Agent Skills/Tools</h1>
+          <p>Malibu Print — Đối chiếu 100% mã nguồn hiện có + 3 mũi nâng cấp (Bố cục chặt, Color Harmony Tool, Bộ Skill Thiết kế)</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="flow">1. Luồng Phối trộn 6 Tầng</button>
+        <button class="tab-btn" data-tab="prompt">2. Xây dựng Prompt &amp; Ảnh mẫu</button>
+        <button class="tab-btn" data-tab="agent">3. Skill &amp; Tool của Agent</button>
+      </nav>
+
+      <div class="actions">
+        <button class="btn" id="themeToggle" title="Chuyển chế độ Sáng / Tối">🌓 Sáng / Tối</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ================================================================
+         TAB 1: LUỒNG PHỐI TRỘN QUA CÁC TẦNG
+    ================================================================ -->
+    <section id="tab-flow" class="panel-section active">
+      <div class="sec-head">
+        <div>
+          <h2>1. Toàn bộ Luồng Phối trộn VisualStyle qua các tầng</h2>
+          <p>Bấm vào từng khối trên sơ đồ để xem class PHP thật, đầu vào/đầu ra và quy tắc ưu tiên. Bấm <strong>Chạy mô phỏng luồng</strong> để theo dõi đường đi của một yêu cầu thiết kế.</p>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="traceSingleBtn">▶ Mô phỏng: Luồng 1 mẫu nhanh</button>
+          <button class="btn" id="traceMultiBtn">▶ Mô phỏng: Luồng 3–6 phương án</button>
+          <button class="btn" id="traceStopBtn">↺ Đặt lại</button>
+        </div>
+      </div>
+
+      <div class="flow-workspace">
+        <div class="card diagram-card">
+          <div class="diagram-toolbar">
+            <div class="legend-row">
+              <span><i class="legend-dot" style="background:#15803d"></i>Đã có trong codebase</span>
+              <span><i class="legend-dot" style="background:#635bff"></i>Đề xuất nâng cấp</span>
+              <span><i class="legend-dot" style="background:#0369a1"></i>Thuần PHP (0 token)</span>
+              <span><i class="legend-dot" style="background:#b45309"></i>Gọi AI (Fast / Image)</span>
+            </div>
+            <span class="badge info" id="traceStatus">Đang xem: Toàn cảnh kiến trúc</span>
+          </div>
+
+          <svg class="flow-svg" viewBox="0 0 980 760" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor"/>
+              </marker>
+            </defs>
+
+            <!-- Background Layer Bands -->
+            <g opacity="0.55">
+              <rect x="12" y="14" width="956" height="102" rx="12" fill="var(--surface-alt)" stroke="var(--border)" stroke-dasharray="4 4"/>
+              <text x="26" y="34" font-size="11" font-weight="700" fill="var(--text-muted)">TẦNG 1 · ĐẦU VÀO &amp; PHÂN TÍCH BRIEF (KHÁCH HÀNG / NHÂN VIÊN)</text>
+
+              <rect x="12" y="132" width="956" height="122" rx="12" fill="var(--surface-alt)" stroke="var(--border)" stroke-dasharray="4 4"/>
+              <text x="26" y="152" font-size="11" font-weight="700" fill="var(--text-muted)">TẦNG 2 · KHO 6 NGĂN CHẤT LIỆU (DNA RIÊNG) &amp; ĐỘNG CƠ PHỐI MÀU OKLCH</text>
+
+              <rect x="12" y="270" width="956" height="114" rx="12" fill="var(--surface-alt)" stroke="var(--border)" stroke-dasharray="4 4"/>
+              <text x="26" y="290" font-size="11" font-weight="700" fill="var(--text-muted)">TẦNG 3 · TÌM KIẾM ĐA KÊNH &amp; LẬP CÔNG THỨC (SEARCH / EXPLORATION)</text>
+
+              <rect x="12" y="400" width="956" height="118" rx="12" fill="var(--surface-alt)" stroke="var(--border)" stroke-dasharray="4 4"/>
+              <text x="26" y="420" font-size="11" font-weight="700" fill="var(--text-muted)">TẦNG 4 · PHỐI TRỘN DNA 3+1 LỚP &amp; CÁC BỘ LỌC AN TOÀN IN ẤN</text>
+
+              <rect x="12" y="534" width="956" height="104" rx="12" fill="var(--surface-alt)" stroke="var(--border)" stroke-dasharray="4 4"/>
+              <text x="26" y="554" font-size="11" font-weight="700" fill="var(--text-muted)">TẦNG 5 · BIÊN DỊCH PROMPT 5 KHỐI &amp; CHỌN ẢNH THAM CHIẾU CÓ CHỌN LỌC</text>
+
+              <rect x="12" y="652" width="956" height="96" rx="12" fill="var(--surface-alt)" stroke="var(--border)" stroke-dasharray="4 4"/>
+              <text x="26" y="672" font-size="11" font-weight="700" fill="var(--text-muted)">TẦNG 6 · SINH ẢNH AI, CHỐT MẪU GHÉP CHÉO &amp; GHI NHỚ GU KHÁCH</text>
+            </g>
+
+            <!-- Connectors -->
+            <g style="color: var(--text-muted);">
+              <path id="e-brief-color" class="flow-edge primary-edge" d="M 276 76 L 336 76" marker-end="url(#arrow)"/>
+              <path id="e-color-search" class="flow-edge primary-edge" d="M 480 104 L 480 138 L 210 138 L 210 298" marker-end="url(#arrow)"/>
+              <path id="e-brief-search" class="flow-edge primary-edge" d="M 150 104 L 150 298" marker-end="url(#arrow)"/>
+              <path id="e-dna-search" class="flow-edge" d="M 250 242 L 250 298" marker-end="url(#arrow)"/>
+              <path id="e-harmony-mix" class="flow-edge primary-edge" d="M 760 242 L 760 390 L 660 390 L 660 432" marker-end="url(#arrow)"/>
+              <path id="e-search-mix" class="flow-edge primary-edge" d="M 210 370 L 210 432" marker-end="url(#arrow)"/>
+              <path id="e-search-pack" class="flow-edge" d="M 320 335 L 410 335" marker-end="url(#arrow)"/>
+              <path id="e-pack-mix" class="flow-edge" d="M 540 370 L 540 432" marker-end="url(#arrow)"/>
+              <path id="e-mix-guard" class="flow-edge primary-edge" d="M 370 468 L 415 468" marker-end="url(#arrow)"/>
+              <path id="e-guard-prompt" class="flow-edge primary-edge" d="M 540 506 L 540 564 L 270 564" marker-end="url(#arrow)"/>
+              <path id="e-guard-ref" class="flow-edge primary-edge" d="M 650 506 L 650 564" marker-end="url(#arrow)"/>
+              <path id="e-prompt-gen" class="flow-edge primary-edge" d="M 260 626 L 260 682" marker-end="url(#arrow)"/>
+              <path id="e-ref-gen" class="flow-edge primary-edge" d="M 650 626 L 650 658 L 360 658 L 360 682" marker-end="url(#arrow)"/>
+              <path id="e-gen-taste" class="flow-edge primary-edge" d="M 410 710 L 495 710" marker-end="url(#arrow)"/>
+            </g>
+
+            <!-- Tầng 1 Nodes -->
+            <g class="svg-node selected" data-node="brief">
+              <rect class="node-box" x="28" y="46" width="248" height="58" rx="10" fill="var(--surface)" stroke="#15803d" stroke-width="1.8"/>
+              <text x="42" y="69" font-size="13" font-weight="700" fill="var(--text)">Brief Khách &amp; Print Profile</text>
+              <text x="42" y="88" font-size="11" fill="var(--text-muted)">VisualBriefSignalParser · chữ in, khổ mm</text>
+            </g>
+
+            <g class="svg-node" data-node="color_reader">
+              <rect class="node-box" x="336" y="46" width="276" height="58" rx="10" fill="var(--surface)" stroke="#b45309" stroke-width="1.8"/>
+              <text x="350" y="69" font-size="13" font-weight="700" fill="var(--text)">Đọc Ý Màu (LLM Fast Tier)</text>
+              <text x="350" y="88" font-size="11" fill="var(--text-muted)">VisualBriefColorReader · roles / avoid / ask</text>
+            </g>
+
+            <g class="svg-node" data-node="art_director">
+              <rect class="node-box" x="646" y="46" width="304" height="58" rx="10" fill="var(--surface)" stroke="#635bff" stroke-width="2"/>
+              <text x="660" y="69" font-size="13" font-weight="700" fill="var(--text)">Agent Thiết kế (Art Director)</text>
+              <text x="660" y="88" font-size="11" fill="var(--text-muted)">Điều phối 6 Tool + nạp 4 Skill theo nhu cầu</text>
+            </g>
+
+            <!-- Tầng 2 Nodes -->
+            <g class="svg-node" data-node="ingredients">
+              <rect class="node-box" x="28" y="164" width="468" height="78" rx="10" fill="var(--surface)" stroke="#15803d" stroke-width="1.8"/>
+              <text x="42" y="187" font-size="13" font-weight="700" fill="var(--text)">Kho 6 Ngăn Chất liệu &amp; Cầu nối DNA (VisualIngredientDnaBridge)</text>
+              <text x="42" y="206" font-size="11" fill="var(--text-muted)">Kiểu chữ · Bố cục &amp; Khung (+focal/hierarchy/density) · Chất liệu nền</text>
+              <text x="42" y="224" font-size="11" fill="var(--text-muted)">Bảng màu (≤5 màu) · Họa tiết (chỉ nét/tô) · Mẫu khách chốt (8 DNA)</text>
+            </g>
+
+            <g class="svg-node" data-node="harmony">
+              <rect class="node-box" x="524" y="164" width="426" height="78" rx="10" fill="var(--surface)" stroke="#635bff" stroke-width="2"/>
+              <text x="538" y="187" font-size="13" font-weight="700" fill="var(--text)">Động cơ Color Harmonies OKLCH (9 Kiểu Phối)</text>
+              <text x="538" y="206" font-size="11" fill="var(--text-muted)">VisualColorHarmonyService · detect() + build() + WCAG ≥ 4.5</text>
+              <text x="538" y="224" font-size="11" fill="var(--primary)">+ Tool mới: visual_style.suggest_color_harmony (0 token)</text>
+            </g>
+
+            <!-- Tầng 3 Nodes -->
+            <g class="svg-node" data-node="search">
+              <rect class="node-box" x="28" y="300" width="320" height="70" rx="10" fill="var(--surface)" stroke="#0369a1" stroke-width="1.8"/>
+              <text x="42" y="324" font-size="13" font-weight="700" fill="var(--text)">Tìm kiếm Style &amp; 5 Ngăn (RRF)</text>
+              <text x="42" y="342" font-size="11" fill="var(--text-muted)">visual_style.search (Top 3 + matched_ingredients)</text>
+              <text x="42" y="358" font-size="11" fill="var(--primary)">+ Tool mới: visual_style.search_ingredients (lục riêng từng ngăn)</text>
+            </g>
+
+            <g class="svg-node" data-node="exploration">
+              <rect class="node-box" x="410" y="300" width="310" height="70" rx="10" fill="var(--surface)" stroke="#15803d" stroke-width="1.8"/>
+              <text x="424" y="324" font-size="13" font-weight="700" fill="var(--text)">Lập Bộ 3 / 4 / 6 Phương án Đa góc</text>
+              <text x="424" y="342" font-size="11" fill="var(--text-muted)">visual_style.propose_exploration_pack</text>
+              <text x="424" y="358" font-size="11" fill="var(--text-muted)">Đổi Style / Chữ / Nền / Bảng màu · ưu tiên gu khách</text>
+            </g>
+
+            <g class="svg-node" data-node="layout_think">
+              <rect class="node-box" x="742" y="300" width="208" height="70" rx="10" fill="var(--surface)" stroke="#635bff" stroke-width="2"/>
+              <text x="756" y="324" font-size="13" font-weight="700" fill="var(--text)">Tư duy Bố cục 4 Bước</text>
+              <text x="756" y="342" font-size="11" fill="var(--text-muted)">Skill: layout_and_composition</text>
+              <text x="756" y="358" font-size="11" fill="var(--text-muted)">Khối chữ → Vai chính → Cụm</text>
+            </g>
+
+            <!-- Tầng 4 Nodes -->
+            <g class="svg-node" data-node="mix_resolver">
+              <rect class="node-box" x="28" y="434" width="342" height="72" rx="10" fill="var(--surface)" stroke="#15803d" stroke-width="1.8"/>
+              <text x="42" y="458" font-size="13" font-weight="700" fill="var(--text)">Phối trộn DNA 3+1 Lớp (Mix Resolver)</text>
+              <text x="42" y="476" font-size="11" fill="var(--text-muted)">VisualStyleMixResolverService · case_id + brief_version</text>
+              <text x="42" y="492" font-size="11" fill="var(--text-muted)">Style nền → Nguồn 5 ngăn → Ý màu khách → Khóa sửa nhỏ</text>
+            </g>
+
+            <g class="svg-node" data-node="mix_guards">
+              <rect class="node-box" x="415" y="434" width="535" height="72" rx="10" fill="var(--surface)" stroke="#be123c" stroke-width="1.8"/>
+              <text x="429" y="458" font-size="13" font-weight="700" fill="var(--text)">Hàng rào An toàn Kỹ thuật &amp; Chất liệu (4 Guard PHP)</text>
+              <text x="429" y="476" font-size="11" fill="var(--text-muted)">① PrintProfile (in 1 màu, lọc camera 2D) · ② BackgroundMaterialRule (gỗ/kraft giữ nền)</text>
+              <text x="429" y="492" font-size="11" fill="var(--text-muted)">③ MotifFilter (lọc họa tiết cấm) · ④ ContentScrubber (gột sạch tên/SĐT khách cũ)</text>
+            </g>
+
+            <!-- Tầng 5 Nodes -->
+            <g class="svg-node" data-node="prompt_compiler">
+              <rect class="node-box" x="28" y="566" width="460" height="60" rx="10" fill="var(--surface)" stroke="#635bff" stroke-width="2"/>
+              <text x="42" y="590" font-size="13" font-weight="700" fill="var(--text)">Biên dịch Prompt 5 Khối Cô đọng (1.200–2.200 ký tự)</text>
+              <text x="42" y="608" font-size="11" fill="var(--text-muted)">VisualExplorationPromptCompiler · Format → Exact Text → Layout Map → Colors → Style</text>
+            </g>
+
+            <g class="svg-node" data-node="ref_collector">
+              <rect class="node-box" x="518" y="566" width="432" height="60" rx="10" fill="var(--surface)" stroke="#0369a1" stroke-width="1.8"/>
+              <text x="532" y="590" font-size="13" font-weight="700" fill="var(--text)">Chọn lọc 0–2 Ảnh Tham chiếu Đã cắt (crop_rect)</text>
+              <text x="532" y="608" font-size="11" fill="var(--text-muted)">VisualExplorationReferenceImageCollector · chỉ gửi cho chất vẽ/chữ, bỏ khi đổi bố cục mạnh</text>
+            </g>
+
+            <!-- Tầng 6 Nodes -->
+            <g class="svg-node" data-node="image_gen">
+              <rect class="node-box" x="28" y="682" width="382" height="54" rx="10" fill="var(--surface)" stroke="#b45309" stroke-width="1.8"/>
+              <text x="42" y="704" font-size="13" font-weight="700" fill="var(--text)">Sinh ảnh AI &amp; Lưu Thư viện Media</text>
+              <text x="42" y="722" font-size="11" fill="var(--text-muted)">media.generate_image / ExplorationGenerationService (1 ảnh/job, tối đa 2 song song)</text>
+            </g>
+
+            <g class="svg-node" data-node="taste_loop">
+              <rect class="node-box" x="495" y="682" width="455" height="54" rx="10" fill="var(--surface)" stroke="#15803d" stroke-width="1.8"/>
+              <text x="509" y="704" font-size="13" font-weight="700" fill="var(--text)">Chốt Mẫu · Ghép Chéo (Hybrid) &amp; Lưu Gu Khách</text>
+              <text x="509" y="722" font-size="11" fill="var(--text-muted)">visual_style.select_taste_variant · khóa công thức + lưu CustomerVisualTaste</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Inspector Panel -->
+        <aside class="card inspector" id="nodeInspector">
+          <span class="badge done" id="insBadge">Đã có trong code</span>
+          <h3 id="insTitle">Brief Khách &amp; Print Profile</h3>
+          <p class="desc" id="insDesc">Phân tích câu nói tự nhiên của khách hàng, tách riêng phần chữ cần in thật (brand_name, product_name, phone) với yêu cầu thẩm mỹ và ràng buộc kỹ thuật in.</p>
+
+          <div class="kv-block">
+            <div class="kv-label">Class / File nguồn thật</div>
+            <p class="kv-val" id="insFiles"><code>VisualBriefSignalParser.php</code></p>
+          </div>
+          <div class="kv-block">
+            <div class="kv-label">Đầu vào → Đầu ra</div>
+            <p class="kv-val" id="insIo">Tin nhắn khách + <code>print_profile</code> → tín hiệu DNA, loại ấn phẩm suy luận, ghi đè tường minh.</p>
+          </div>
+          <div class="kv-block">
+            <div class="kv-label">Quy tắc quan trọng</div>
+            <p class="kv-val" id="insRules">Mọi sửa đổi chi tiết nhỏ (vd "chỉ đổi SĐT") được <code>VisualStyleMixGuard::isMinorDetailEdit()</code> nhận diện để khóa nguyên Style &amp; bố cục cũ.</p>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 4-Layer Priority Stack -->
+      <div class="priority-stack">
+        <div class="layer-card l1">
+          <span class="badge danger">Ưu tiên 1 · Cao nhất</span>
+          <h4>Ràng buộc Kỹ thuật &amp; An toàn</h4>
+          <ul>
+            <li>Quyền dùng ảnh tham chiếu (<code>allow_image_gen</code>).</li>
+            <li><code>PrintProfile</code>: in 1 màu (xóa <code>color_roles</code> cũ), lọc thông số ống kính cho 2D.</li>
+            <li><code>recolorable = false</code>: gỗ/kraft giữ nền gốc.</li>
+            <li><code>MotifFilter</code> &amp; <code>ContentScrubber</code>: chặn họa tiết cấm &amp; tên khách cũ.</li>
+          </ul>
+        </div>
+        <div class="layer-card l2">
+          <span class="badge warn">Ưu tiên 2 · Yêu cầu khách</span>
+          <h4>Ý Màu &amp; Ghi đè Mới nhất</h4>
+          <ul>
+            <li><code>VisualBriefColorReader</code> đọc ý màu bằng làn <strong>Fast Tier</strong>.</li>
+            <li><code>VisualColorHarmonyService</code> giữ mã logo khóa, tự sinh nền/chữ đạt WCAG ≥ 4.5.</li>
+            <li>Mơ hồ (<em>"màu xanh"</em>) hoặc xung đột khóa → dừng hỏi lại 1 câu.</li>
+          </ul>
+        </div>
+        <div class="layer-card l3">
+          <span class="badge info">Ưu tiên 3 · 5 Ngăn Chất liệu</span>
+          <h4>Nguồn Ảnh Theo Nhóm (<code>dna_sources</code>)</h4>
+          <ul>
+            <li>Mỗi ngăn chỉ chi phối đúng nhóm DNA qua <code>VisualIngredientDnaBridge</code>.</li>
+            <li>Nền chỉ đổi nền; Bảng màu trong kho chỉ góp tối đa 5 màu.</li>
+            <li>Họa tiết chỉ đổi nét vẽ/tô, không làm méo tỷ lệ nhân vật.</li>
+          </ul>
+        </div>
+        <div class="layer-card l4">
+          <span class="badge purple">Ưu tiên 4 · Nền tảng</span>
+          <h4>Style Đã Phát hành / Bản Đã Khóa</h4>
+          <ul>
+            <li>Lấy làm khung nền ban đầu từ <code>VisualStyleVersion</code>.</li>
+            <li>Khi khách đã chốt mẫu (<code>locked_dna</code>), các vòng sửa sau bám nguyên công thức đã chốt, không tính lại từ đầu.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 2: XÂY DỰNG PROMPT & ẢNH THAM CHIẾU
+    ================================================================ -->
+    <section id="tab-prompt" class="panel-section">
+      <div class="sec-head">
+        <div>
+          <h2>2. Cách xây dựng Prompt 5 Khối Cô đọng &amp; Chiến lược Ảnh Tham chiếu</h2>
+          <p>Model tạo ảnh bị <strong>loãng chú ý</strong> nếu nhồi prompt dài 5.000–6.000 ký tự. Công thức chuẩn dưới đây cô đọng vào <strong>1.200–2.200 ký tự</strong> chia đúng 5 khối rõ ràng + gắn vai trò minh bạch cho từng ảnh tham chiếu.</p>
+        </div>
+      </div>
+
+      <!-- 5 Prompt Blocks -->
+      <div class="prompt-blocks" id="promptBlocks">
+        <div class="pblock active" data-pblock="0">
+          <div class="pblock-num">Khối 1 · ~150 ký tự</div>
+          <h4>Format &amp; Kỹ thuật In</h4>
+          <p>Khóa phẳng 2D (cấm mockup/ảnh chụp), aspect ratio, chừa safe-zone 2–3mm cho bế tem, giới hạn số màu mực.</p>
+        </div>
+        <div class="pblock" data-pblock="1">
+          <div class="pblock-num">Khối 2 · ~250 ký tự</div>
+          <h4>EXACT TEXT (Chữ in thật)</h4>
+          <p>Đặt đúng từng dòng chữ tiếng Việt có dấu + SĐT trong ngoặc kép. Tách riêng <code>DESIGN DETAILS</code> (chỉ dẫn, không in ra chữ).</p>
+        </div>
+        <div class="pblock" data-pblock="2">
+          <div class="pblock-num">Khối 3 · ~450 ký tự</div>
+          <h4>LAYOUT MAP (Bản đồ Bố cục)</h4>
+          <p>Dịch từ tư duy 4 bước: đối tượng nào là vai chính, vị trí từng cụm, tỷ lệ cỡ chữ 1→2→3, tương tác hình–chữ và khoảng thở.</p>
+        </div>
+        <div class="pblock" data-pblock="3">
+          <div class="pblock-num">Khối 4 · ~350 ký tự</div>
+          <h4>COLOR ROLES (Vai trò Màu)</h4>
+          <p>Chỉ rõ mã HEX + tên màu + vai trò + tỷ lệ (70/20/10) đã qua kiểm tra tương phản WCAG ≥ 4.5, ghi rõ màu cấm.</p>
+        </div>
+        <div class="pblock" data-pblock="4">
+          <div class="pblock-num">Khối 5 · ~500 ký tự</div>
+          <h4>ART STYLE + REF + NEGATIVE</h4>
+          <p>Nét vẽ, chất liệu bề mặt, chỉ dẫn vai trò ảnh tham chiếu (chỉ học nét/chữ) và <code>negative_prompt</code> từ <code>do_not_copy_from_samples</code>.</p>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom: 20px;">
+        <!-- Interactive Example Walkthrough -->
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <h3 style="margin:0;font-size:16px;">Ví dụ thực tế: Tem nước ép 7×4cm (giữ 2 màu logo)</h3>
+            <span class="badge new">Tổng ~1.480 ký tự</span>
+          </div>
+          <p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">
+            Khách nhắn: <em>"Tem nước ép 7×4cm tên <strong>VƯỜN XANH</strong>, món <strong>Nước Ép Cam Tươi</strong>, SĐT 0909 123 456, giữ xanh <code>#2E7D32</code> và cam <code>#F57C00</code> của logo, nhìn sạch, tên món nổi nhất."</em>
+          </p>
+
+          <div class="swatch-strip">
+            <span class="swatch"><i class="swatch-dot" style="background:#FFF8E7"></i>Nền kem #FFF8E7 · 70%</span>
+            <span class="swatch"><i class="swatch-dot" style="background:#2E7D32"></i>Chữ &amp; Logo #2E7D32 · 22% (WCAG 4.84)</span>
+            <span class="swatch"><i class="swatch-dot" style="background:#F57C00"></i>Điểm nhấn #F57C00 · 8%</span>
+          </div>
+
+          <div class="code-tabs" id="exampleTabs">
+            <button class="subtab active" data-ex="prompt">Prompt gửi Model Ảnh</button>
+            <button class="subtab" data-ex="payload">prompt_payload (từ resolve_mix)</button>
+            <button class="subtab" data-ex="negative">Negative &amp; Scrubber</button>
+          </div>
+          <div class="code-viewer" id="exampleCode"></div>
+        </div>
+
+        <!-- Reference Image Decision Matrix -->
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:16px;">Khi nào gửi Ảnh Tham chiếu · Khi nào chỉ gửi Prompt?</h3>
+          <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Ảnh tham chiếu giúp giữ "chất vẽ" gấp 10 lần văn bản, nhưng gửi sai lúc sẽ kéo ngược AI về bố cục cũ hoặc lộ tên quán cũ.</p>
+
+          <table class="matrix">
+            <thead>
+              <tr>
+                <th>Tình huống thiết kế</th>
+                <th>Ảnh tham chiếu?</th>
+                <th>Chỉ dẫn bắt buộc trong Prompt</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Học nét vẽ / họa tiết / chất nền</strong> (màu nước, vân giấy kraft, nét in lụa)</td>
+                <td><span class="badge done">NÊN gửi (1–2 ảnh đã cắt)</span></td>
+                <td>Ghi rõ: <em>"Use reference ONLY for brush texture &amp; surface grain; do NOT copy objects or text."</em></td>
+              </tr>
+              <tr>
+                <td><strong>Học kiểu chữ nghệ thuật</strong> (chữ có hình ẩn, chân chữ cách điệu)</td>
+                <td><span class="badge done">NÊN gửi (ảnh cắt từ ngăn Typography)</span></td>
+                <td>Khóa chặt <code>EXACT TEXT</code> tiếng Việt mới, chặn <code>sample_text</code> cũ trong negative.</td>
+              </tr>
+              <tr>
+                <td><strong>Giữ gần nguyên bố cục mẫu</strong>, chỉ đổi tên món / màu sắc</td>
+                <td><span class="badge info">Gửi 1 ảnh bố cục sạch</span></td>
+                <td>Giữ cấu trúc vùng, mô tả rõ phần thay thế để không dính sản phẩm cũ.</td>
+              </tr>
+              <tr>
+                <td><strong>Khách đổi bố cục mạnh</strong> (mẫu cũ 1 chữ, khách mới 6 dòng SĐT + thành phần)</td>
+                <td><span class="badge danger">KHÔNG gửi ảnh mẫu tổng</span></td>
+                <td>Chỉ gửi ảnh cắt chất vẽ (nếu cần), để <strong>LAYOUT MAP bằng chữ</strong> kiểm soát toàn bộ vị trí mới.</td>
+              </tr>
+              <tr>
+                <td><strong>Logo chuẩn của khách</strong> (cần khớp tuyệt đối 100%)</td>
+                <td><span class="badge warn">Dán hậu kỳ / Dàn trang</span></td>
+                <td>AI sinh khoảng trống đặt logo; không dựa vào prompt ảnh để cam kết khớp mã màu in tuyệt đối.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="kv-block" style="margin-top:14px;margin-bottom:0;">
+            <div class="kv-label">Điểm cần lưu ý trong code hiện tại</div>
+            <p class="kv-val">
+              Luồng <code>VisualExplorationReferenceImageCollector</code> đã hỗ trợ tới <strong>3 ảnh cắt</strong> theo <code>crop_rect_json</code> + lọc <code>allow_image_gen</code>. Còn tool <code>media.generate_image</code> hiện nhận 1 <code>reference_media_id</code> — ở giai đoạn nâng cấp, có thể mở thêm danh sách ảnh kèm vai trò (vd <code>style_ref</code>, <code>typography_ref</code>).
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 3: BẢN ĐỒ SKILL & TOOL TÁC ĐỘNG VÀO AGENT
+    ================================================================ -->
+    <section id="tab-agent" class="panel-section">
+      <div class="sec-head">
+        <div>
+          <h2>3. Bản đồ Skill &amp; Tool tác động vào Agent Thiết kế (<code>visual_style.art_director</code>)</h2>
+          <p>Bấm chọn bất kỳ <strong>Tool</strong> hoặc <strong>Skill</strong> nào bên dưới để thấy rõ nó tác động vào những chặng nào trong quy trình làm việc của Agent Thiết kế.</p>
+        </div>
+        <button class="btn" id="clearFilterBtn">Hiện tất cả chặng</button>
+      </div>
+
+      <!-- 6-Stage Lifecycle Rail -->
+      <div class="stage-rail" id="stageRail">
+        <div class="stage-box" data-stage="s1">
+          <div class="stage-step">CHẶNG 1</div>
+          <h4>Hiểu Brief &amp; Hỏi làm rõ</h4>
+          <p>Tách chữ in, khổ mm, nhận diện màu mơ hồ hoặc xung đột ràng buộc.</p>
+        </div>
+        <div class="stage-box" data-stage="s2">
+          <div class="stage-step">CHẶNG 2</div>
+          <h4>Tìm Style &amp; 5 Ngăn</h4>
+          <p>Chọn Style nền + lục riêng Kiểu chữ, Bố cục, Nền, Bảng màu, Họa tiết.</p>
+        </div>
+        <div class="stage-box" data-stage="s3">
+          <div class="stage-step">CHẶNG 3</div>
+          <h4>Phối Màu &amp; Bố cục</h4>
+          <p>Tính 9 kiểu hòa sắc OKLCH, kiểm WCAG ≥ 4.5, dựng bản đồ bố cục 4 bước.</p>
+        </div>
+        <div class="stage-box" data-stage="s4">
+          <div class="stage-step">CHẶNG 4</div>
+          <h4>Chốt Công thức / Bộ Mẫu</h4>
+          <p>Phối 3+1 lớp (<code>resolve_mix</code>) hoặc lập bộ 3–6 phương án đa góc.</p>
+        </div>
+        <div class="stage-box" data-stage="s5">
+          <div class="stage-step">CHẶNG 5</div>
+          <h4>Viết Prompt &amp; Sinh Ảnh</h4>
+          <p>Biên soạn Prompt 5 khối cô đọng, chọn 0–2 ảnh cắt sạch, sinh ảnh.</p>
+        </div>
+        <div class="stage-box" data-stage="s6">
+          <div class="stage-step">CHẶNG 6</div>
+          <h4>Chốt Mẫu &amp; Sửa Nhỏ</h4>
+          <p>Chốt/ghép chéo (nền B chữ A), khóa công thức, sửa SĐT không vỡ bố cục.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Tools Column -->
+        <div>
+          <h3 style="margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px;">
+            Bộ 6 Tool chuyên biệt <span class="badge info">4 Đã có · 2 Đề xuất mới</span>
+          </h3>
+          <div style="display:flex;flex-direction:column;gap:12px;" id="toolsList">
+            <div class="item-card" data-stages="s1,s2">
+              <div class="item-head">
+                <h4><code>visual_style.search</code></h4>
+                <span class="badge done">Đã có · PHP 0 token</span>
+              </div>
+              <p>Tìm Top 3 Visual Style theo Text / Image / Hybrid (RRF), trả kèm gợi ý 5 ngăn <code>matched_ingredients</code> và câu hỏi làm rõ nếu chưa đủ chắc.</p>
+              <div class="chips"><span class="chip">Chặng 1–2</span><span class="chip">IMPACT_READ</span><span class="chip">Workflow PHP Tool</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s2,s6">
+              <div class="item-head">
+                <h4><code>visual_style.search_ingredients</code></h4>
+                <span class="badge new">Đề xuất mới · PHP 0 token</span>
+              </div>
+              <p>Lục riêng 1 hoặc vài ngăn chất liệu (<code>typography</code>, <code>layout_frame</code>, <code>background_texture</code>, <code>color_palette</code>, <code>decoration_motif</code>) theo từ khóa &amp; màu tránh, không cần tìm lại Style gốc.</p>
+              <div class="chips"><span class="chip">Chặng 2 &amp; 6</span><span class="chip">Tái dùng VisualIngredientMatcherService</span><span class="chip">Workflow PHP Tool</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s1,s3">
+              <div class="item-head">
+                <h4><code>visual_style.suggest_color_harmony</code></h4>
+                <span class="badge new">Đề xuất mới · PHP 0 token</span>
+              </div>
+              <p>Nhận 1–3 mã HEX + chế độ khóa màu + màu cấm → tính 9 kiểu phối OKLCH, đo WCAG ≥ 4.5, trả mảng chuẩn đổ thẳng vào <code>color_intent</code> (không bao giờ tự bịa HEX).</p>
+              <div class="chips"><span class="chip">Chặng 1 &amp; 3</span><span class="chip">Tái dùng VisualColorHarmonyService</span><span class="chip">Workflow PHP Tool</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s4,s6">
+              <div class="item-head">
+                <h4><code>visual_style.resolve_mix</code></h4>
+                <span class="badge done">Đã có · PHP 0 token</span>
+              </div>
+              <p>Hợp nhất DNA 3+1 lớp theo <code>case_id</code> + <code>brief_version</code>, áp 4 hàng rào an toàn in ấn, khóa bố cục khi sửa SĐT, xuất <code>prompt_payload</code> sạch.</p>
+              <div class="chips"><span class="chip">Chặng 4 &amp; 6</span><span class="chip">IMPACT_WRITE</span><span class="chip">Workflow PHP Tool</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s3,s4,s5">
+              <div class="item-head">
+                <h4><code>visual_style.propose_exploration_pack</code></h4>
+                <span class="badge done">Đã có · AI Tool</span>
+              </div>
+              <p>Lập 3 / 4 / 6 phương án khác nhau (đổi Style, Chữ, Nền, Bảng màu) ưu tiên gu khách; chỉ tốn phí vẽ ảnh khi bật <code>generate_images = true</code>.</p>
+              <div class="chips"><span class="chip">Chặng 3–5</span><span class="chip">Workflow AI Tool</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s6">
+              <div class="item-head">
+                <h4><code>visual_style.select_taste_variant</code> + <code>media.generate_image</code></h4>
+                <span class="badge done">Đã có</span>
+              </div>
+              <p>Chốt mẫu khách chọn hoặc ghép chéo (<em>"nền mẫu B, chữ mẫu A"</em> qua <code>hybrid_sections_json</code>), khóa công thức, lưu gu khách và gọi <code>media.generate_image</code> sinh bản cuối.</p>
+              <div class="chips"><span class="chip">Chặng 5–6</span><span class="chip">Lưu CustomerVisualTaste</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Skills Column -->
+        <div>
+          <h3 style="margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px;">
+            Bộ 4 Skill Chuyên môn (nạp theo nhu cầu qua <code>LoadSkill</code>) <span class="badge new">2 Mới · 1 Nâng cấp · 1 Giữ</span>
+          </h3>
+          <div style="display:flex;flex-direction:column;gap:12px;" id="skillsList">
+            <div class="item-card" data-stages="s1,s3,s4">
+              <div class="item-head">
+                <h4><code>visual_style.color_harmony</code> — Phối màu &amp; 9 Kiểu Hòa sắc</h4>
+                <span class="badge new">Skill mới</span>
+              </div>
+              <p><strong>Tác động lên Agent:</strong> Dạy Agent biết khi nào gọi <code>suggest_color_harmony</code> vs mượn ngăn <code>color_palette</code>; chọn đúng kiểu trong 9 kiểu OKLCH theo sản phẩm; 6 chế độ khóa màu (<code>strict_palette</code>, <code>brand_preservation</code>...); tỷ lệ 70/20/10; hỏi xác nhận khi xung đột và cảnh báo in 1–2 màu mực.</p>
+              <div class="chips"><span class="chip">Chặng 1, 3, 4</span><span class="chip">Phụ thuộc suggest_color_harmony</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s2,s3,s4,s5,s6">
+              <div class="item-head">
+                <h4><code>visual_style.layout_and_composition</code> — Tư duy Bố cục &amp; Ghép 5 Ngăn</h4>
+                <span class="badge new">Skill mới</span>
+              </div>
+              <p><strong>Tác động lên Agent:</strong> Ép Agent chạy tư duy bố cục 4 bước (đếm khối chữ → chọn 1 vai chính <code>focal_role</code> → gom cụm <em>Proximity</em> &amp; thứ bậc 1→2→3 → khoảng thở); luật tiết chế khi ghép 5 ngăn (chỉ 1–2 ngăn làm điểm nhấn); cách chọn ảnh tham chiếu thông minh và viết khối <code>LAYOUT MAP</code> sắc nét.</p>
+              <div class="chips"><span class="chip">Chặng 2–6</span><span class="chip">Phụ thuộc search_ingredients</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s1,s4,s5">
+              <div class="item-head">
+                <h4><code>visual_style.print_2d_design</code> — Kỹ thuật In 2D &amp; Biên soạn Prompt</h4>
+                <span class="badge warn">Nâng cấp</span>
+              </div>
+              <p><strong>Tác động lên Agent:</strong> Chuẩn hóa quy trình 3 bước, quy tắc khóa phẳng 2D (loại từ khóa ống kính/mockup), cấu trúc Prompt 5 khối cô đọng (~1.200–2.200 ký tự), bảo vệ chính tả dấu tiếng Việt + SĐT, chừa lề bế 2–3mm và tuân thủ <code>do_not_copy_from_samples</code>.</p>
+              <div class="chips"><span class="chip">Chặng 1, 4, 5</span><span class="chip">Print Profile 2D</span></div>
+            </div>
+
+            <div class="item-card" data-stages="s5">
+              <div class="item-head">
+                <h4><code>visual_style.landscape_photography</code> (+ tùy chọn <code>product_photography</code>)</h4>
+                <span class="badge done">Đã có / Mở rộng sau</span>
+              </div>
+              <p><strong>Tác động lên Agent:</strong> Chỉ nạp khi <code>design_type = product_photo</code> hoặc ảnh phong cảnh — điều khiển góc chụp, ánh sáng tự nhiên/studio, chiều sâu trường ảnh và vùng trống đặt tiêu đề mà không làm lẫn sang thiết kế 2D phẳng.</p>
+              <div class="chips"><span class="chip">Chặng 5</span><span class="chip">Pure Instruction</span></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:14px;padding:15px;border-left:4px solid var(--primary);">
+            <div class="kv-label" style="color:var(--primary);">Vì sao tách Skill thay vì nhồi hết vào System Prompt?</div>
+            <p style="margin:4px 0 0;font-size:12.8px;color:var(--text-muted);">
+              <code>VisualStyleArtDirectorPreset</code> giữ System Prompt ngắn gọn (~30–40 dòng) chỉ đóng vai trò <strong>nhạc trưởng điều phối</strong>. Khi gặp bài toán khó về màu → Agent nạp <code>color_harmony</code>; khi cần sắp xếp nhiều chữ hoặc ghép 5 ngăn → nạp <code>layout_and_composition</code>; khi xuất prompt in 2D → nạp <code>print_2d_design</code>. Nhờ đó giảm mạnh token thừa, không bị xung đột chỉ dẫn và dễ tinh chỉnh từng mảng độc lập.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /* =====================================================================
+     * CHỨC NĂNG SCRIPT: Điều khiển 3 tab trực quan, Inspector sơ đồ SVG,
+     * chạy mô phỏng trace luồng, chuyển đổi ví dụ Prompt 5 khối và highlight
+     * mối liên hệ giữa Skill/Tool với 6 chặng của Agent Thiết kế.
+     * ===================================================================== */
+
+    // 1. Theme Toggle
+    const themeBtn = document.getElementById('themeToggle');
+    themeBtn.addEventListener('click', () => {
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      const next = meta.content === 'dark' ? 'light' : 'dark';
+      meta.content = next;
+      try { localStorage.setItem('vs-arch-color-scheme', next); } catch (_) {}
+    });
+
+    // 2. Main Tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.panel-section').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // 3. Node Inspector Data
+    const NODE_INFO = {
+      brief: {
+        badge: ['Đã có trong code', 'done'],
+        title: 'Brief Khách & Print Profile',
+        desc: 'Phân tích câu nói tự nhiên của khách, tách bạch phần chữ in thật (tên quán, tên món, SĐT) với yêu cầu thẩm mỹ và thông số kỹ thuật in.',
+        files: '<code>VisualBriefSignalParser.php</code>, <code>VisualStyleMixGuard.php</code>',
+        io: 'Brief tiếng Việt + <code>print_profile_json</code> → <code>parsedBrief</code> (inferred_design_type, overrides, print_profile).',
+        rules: 'Phát hiện yêu cầu sửa nhỏ (<em>"chỉ sửa SĐT"</em>) để khóa nguyên Style &amp; bố cục cũ mà không chạy tìm lại.'
+      },
+      color_reader: {
+        badge: ['Đã có · Fast Tier', 'warn'],
+        title: 'Đọc Ý Màu Khách Hàng (LLM Nhanh)',
+        desc: 'Đọc hiểu yêu cầu màu sắc tinh tế từ câu tự nhiên của khách qua làn <code>AiModelTier::Fast</code> (chi phí thấp, độ trễ nhỏ), có fallback từ khóa khi tắt AI.',
+        files: '<code>VisualBriefColorReader.php</code>, <code>VisualColorPhraseParser.php</code>',
+        io: 'Câu khách nhắn → <code>VisualColorIntentDto</code> gồm <code>roles</code> (background/primary/secondary/accent/text), <code>avoid</code> và <code>questions</code>.',
+        rules: 'Che SĐT/liên hệ trước khi gửi AI. Nếu khách chỉ nói mơ hồ (<em>"màu xanh"</em>), trả <code>questions</code> để hỏi lại, tuyệt đối không tự đoán.'
+      },
+      art_director: {
+        badge: ['Đề xuất nâng cấp Preset', 'new'],
+        title: 'Agent Thiết kế (visual_style.art_director)',
+        desc: 'Nhạc trưởng điều phối toàn bộ quy trình thiết kế cho nhân viên xưởng in: biết khi nào tìm Style, khi nào tìm lẻ 5 ngăn, khi nào tính 9 kiểu hòa sắc và khi nào lập 3–6 phương án.',
+        files: '<code>VisualStyleArtDirectorPreset.php</code>',
+        io: 'Yêu cầu từ nhân viên / Agent tư vấn → Bộ phương án hoặc ảnh Media hoàn chỉnh kèm cảnh báo in ấn.',
+        rules: 'System Prompt giữ gọn; kiến thức chuyên sâu tách thành 4 Skill nạp theo nhu cầu qua <code>LoadSkill</code>.'
+      },
+      ingredients: {
+        badge: ['Đã có + Siết Bố cục', 'done'],
+        title: 'Kho 6 Ngăn Chất liệu & Cầu nối DNA',
+        desc: 'Lưu trữ và giải mã DNA riêng cho từng ngăn (<code>ingredient_dna_json</code>), rồi tự đổi sang 8 nhóm chuẩn qua cầu nối <code>VisualIngredientDnaBridge</code>.',
+        files: '<code>config/ingredient_dna/*.php</code>, <code>VisualIngredientDnaBridge.php</code>',
+        io: 'Ảnh cắt theo ngăn → DNA riêng + <code>raw_dna_json</code> chuẩn hóa (bảo toàn <code>content_exclusions</code>).',
+        rules: 'Đề xuất siết chặt <code>layout_frame.php</code>: thêm <code>focal_role</code>, <code>hierarchy</code>, <code>text_density</code>, <code>image_text_relation</code>.'
+      },
+      harmony: {
+        badge: ['Engine đã có + Tool mới', 'new'],
+        title: 'Động cơ Color Harmonies OKLCH (9 Kiểu Phối)',
+        desc: 'Nhận diện góc lệch trên vòng màu OKLCH, giữ nguyên 2 mã chính, tự sinh màu nền + màu chữ đạt tương phản WCAG ≥ 4.5 và tối đa 4 màu nhấn đủ độ tách biệt.',
+        files: '<code>VisualColorHarmony.php</code>, <code>VisualColorHarmonyService.php</code>, <code>VisualPaletteHarmonySuggestionService.php</code>',
+        io: '1–2 mã HEX (+ màu cấm, chế độ khóa) → 9 bảng màu hoàn chỉnh kèm tỷ lệ tổng 100% và chỉ số tương phản.',
+        rules: 'Bọc thêm Tool <code>visual_style.suggest_color_harmony</code> (0 token PHP) để Art Director gọi trực tiếp không cần bịa HEX.'
+      },
+      search: {
+        badge: ['Đã có + Tool tìm ngăn mới', 'info'],
+        title: 'Tìm kiếm Đa kênh Style & 5 Ngăn (RRF)',
+        desc: 'Kết hợp vector embedding + từ khóa sạch + so màu Lab, tự vô hiệu tiêu chí ảnh mẫu đã bị khách ghi đè và tách riêng bảng màu sạch với bảng chứa màu cần tránh.',
+        files: '<code>SearchVisualStyleTool.php</code>, <code>VisualStyleMatchService.php</code>, <code>VisualIngredientMatcherService.php</code>',
+        io: 'Brief + ảnh mẫu (tùy chọn) → Top 3 Style + <code>matched_ingredients</code> + <code>ingredient_candidates_by_section</code>.',
+        rules: 'Bổ sung Tool <code>visual_style.search_ingredients</code> giúp Agent lục riêng 1 ngăn khi khách muốn giữ Style cũ và chỉ thay Chữ / Nền / Bảng màu.'
+      },
+      exploration: {
+        badge: ['Đã có trong code', 'done'],
+        title: 'Lập Bộ 3 / 4 / 6 Phương án Đa góc',
+        desc: 'Tạo ma trận 3–6 hướng phối khác nhau rõ rệt (đổi Style, đổi Chữ, đổi Nền, đổi Bảng màu), ưu tiên gu khách cũ. Chỉ tạo ảnh khi <code>generate_images = true</code>.',
+        files: '<code>ProposeVisualExplorationPackTool.php</code>, <code>VisualExplorationPackService.php</code>, <code>VisualExplorationMatrixBuilder.php</code>',
+        io: '<code>case_id</code>, <code>brief_text</code>, <code>strategy</code>, <code>color_intent_json</code> → Danh sách mẫu A, B, C... cùng công thức và cảnh báo.',
+        rules: 'Nếu khách đã chốt rõ màu thì không thử góc Đổi bảng màu; kiểm tra phí tạo ảnh trước khi chạy.'
+      },
+      layout_think: {
+        badge: ['Skill mới đề xuất', 'new'],
+        title: 'Tư duy Bố cục 4 Bước (Layout Blueprint)',
+        desc: 'Không ép bố cục cứng theo ngang/dọc mà linh hoạt sắp đặt đối tượng dựa trên khối lượng chữ thật của khách: Đếm khối → 1 Vai chính → Gom cụm Proximity → Khoảng thở.',
+        files: 'Đề xuất: <code>VisualLayoutCompositionSkill.php</code>',
+        io: 'Danh sách nội dung khách + DNA ngăn Bố cục → Bản đồ vị trí không gian <code>LAYOUT MAP</code> đưa vào prompt.',
+        rules: 'Luật tiết chế 5 ngăn: chỉ 1–2 ngăn làm điểm nhấn nổi bật để bản thiết kế sạch và dễ đọc ở khổ nhỏ.'
+      },
+      mix_resolver: {
+        badge: ['Đã có trong code', 'done'],
+        title: 'Phối trộn DNA 3+1 Lớp (Mix Resolver)',
+        desc: 'Hợp nhất Style nền + nguồn ảnh 5 ngăn (<code>dna_sources</code>) + ý màu &amp; ghi đè của khách, lưu lịch sử phiên bản theo <code>(case_id, brief_version)</code> mà không đụng Style gốc.',
+        files: '<code>VisualStyleMixResolverService.php</code>, <code>VisualStyleMixLayerMerger.php</code>, <code>VisualStyleMixColorLayer.php</code>',
+        io: '<code>VisualStyleMixRequestDto</code> → <code>VisualStyleMixResultDto</code> chứa <code>prompt_payload</code> sạch + <code>provenance</code> + <code>warnings</code>.',
+        rules: 'Nên vá kèm lỗi nhỏ ở <code>resolveBaseStyleSnapshot()</code> (đọc đúng cột <code>dna_json</code> thay vì <code>dna_snapshot_json</code>).'
+      },
+      mix_guards: {
+        badge: ['Đã có · 4 Guard PHP', 'danger'],
+        title: 'Hàng rào An toàn Kỹ thuật &amp; Chất liệu',
+        desc: '4 lớp bảo vệ thuần PHP chạy bắt buộc trước khi xuất <code>prompt_payload</code> để chống lỗi in ấn và chống rò rỉ dữ liệu khách cũ.',
+        files: '<code>VisualStyleMixGuard.php</code>, <code>VisualBackgroundMaterialRule.php</code>, <code>VisualStyleMixMotifFilter.php</code>, <code>VisualContentScrubber.php</code>',
+        io: 'DNA đã ghép → DNA sạch đã kiểm duyệt + danh sách <code>warnings</code> và <code>do_not_copy_from_samples</code>.',
+        rules: 'In 1 màu tự bỏ <code>color_roles</code>; gỗ/kraft giữ nền gốc và tự chọn màu chữ dễ đọc; lọc tuyệt đối tên/SĐT/nhân vật khách cũ.'
+      },
+      prompt_compiler: {
+        badge: ['Đã có + Tối ưu 5 khối', 'new'],
+        title: 'Biên dịch Prompt 5 Khối Cô đọng',
+        desc: 'Chuyển <code>prompt_payload</code> thành Prompt tiếng Anh cấu trúc rõ ràng (~1.200–2.200 ký tự) và <code>negative_prompt</code> đã gột sạch nội dung mẫu cũ.',
+        files: '<code>VisualExplorationPromptCompiler.php</code> + Skill <code>print_2d_design</code>',
+        io: '<code>prompt_payload</code> + <code>briefText</code> + <code>aspectRatio</code> → <code>{ prompt, negative_prompt }</code>.',
+        rules: 'Chỉ khóa chữ in thật mới vào <code>EXACT TEXT TO RENDER</code> trong ngoặc kép; tránh nhồi dài 6.000 ký tự làm loãng chú ý của model ảnh.'
+      },
+      ref_collector: {
+        badge: ['Đã có · Cắt crop_rect', 'info'],
+        title: 'Chọn lọc 0–2 Ảnh Tham chiếu Đã cắt',
+        desc: 'Kiểm tra lại quyền <code>allow_image_gen</code>, cắt đúng vùng <code>crop_rect_json</code> sang JPEG để không lộ tên thương hiệu ngoài vùng cắt, chống trùng theo asset+crop.',
+        files: '<code>VisualExplorationReferenceImageCollector.php</code>, <code>VisualReferenceImageProcessor.php</code>',
+        io: '<code>dna_sources_json</code> → tối đa 1–3 ảnh base64 hợp lệ (nên ưu tiên 1–2 ảnh cho nét vẽ/kiểu chữ).',
+        rules: 'Không gửi ảnh nguyên mẫu cũ khi khách đổi mạnh bố cục hoặc tăng nhiều dòng chữ.'
+      },
+      image_gen: {
+        badge: ['Đã có · Media AI', 'warn'],
+        title: 'Sinh ảnh AI &amp; Lưu Thư viện Media',
+        desc: 'Gọi <code>CoreAiGatewayContract::generateImage()</code> qua hàng đợi <code>ai-media</code>, lưu thẳng vào Media Library và gắn metadata <code>visual_style_id</code>.',
+        files: '<code>GenerateDirectAiImageTool.php</code>, <code>VisualExplorationGenerationService.php</code>',
+        io: 'Prompt + Negative + Aspect Ratio + Ảnh tham chiếu → <code>media_asset_id</code> &amp; <code>url</code>.',
+        rules: 'Mỗi job chỉ tạo 1 ảnh, tối đa 2 job song song, không tự retry vì mỗi ảnh tốn phí thật.'
+      },
+      taste_loop: {
+        badge: ['Đã có trong code', 'done'],
+        title: 'Chốt Mẫu · Ghép Chéo &amp; Lưu Gu Khách',
+        desc: 'Khi khách nói <em>"chốt mẫu B"</em> hoặc <em>"nền mẫu B, chữ mẫu A"</em>, sao chép nguyên công thức đã xem vào <code>case_id</code>, khóa cố định và lưu gu khách theo loại ấn phẩm.',
+        files: '<code>SelectVisualTasteVariantTool.php</code>, <code>VisualExplorationSelectionService.php</code>, <code>CustomerVisualTasteService.php</code>',
+        io: '<code>slot_code</code> + <code>hybrid_sections_json</code> + <code>feedback</code> → Bản phối đã khóa + cập nhật <code>CustomerVisualTaste</code>.',
+        rules: 'Chốt mẫu sao chép nguyên công thức đã xem, không tính lại; các lần sửa nhỏ sau giữ nguyên công thức đó.'
+      }
+    };
+
+    function selectNode(id) {
+      const info = NODE_INFO[id];
+      if (!info) return;
+      document.querySelectorAll('.svg-node').forEach(n => n.classList.toggle('selected', n.dataset.node === id));
+      const badgeEl = document.getElementById('insBadge');
+      badgeEl.textContent = info.badge[0];
+      badgeEl.className = 'badge ' + info.badge[1];
+      document.getElementById('insTitle').textContent = info.title;
+      document.getElementById('insDesc').innerHTML = info.desc;
+      document.getElementById('insFiles').innerHTML = info.files;
+      document.getElementById('insIo').innerHTML = info.io;
+      document.getElementById('insRules').innerHTML = info.rules;
+    }
+
+    document.querySelectorAll('.svg-node').forEach(node => {
+      node.addEventListener('click', () => selectNode(node.dataset.node));
+    });
+
+    // 4. Trace Animation
+    let traceTimer = null;
+    function clearTrace() {
+      if (traceTimer) clearInterval(traceTimer);
+      traceTimer = null;
+      document.querySelectorAll('.svg-node').forEach(n => n.classList.remove('trace-active'));
+      document.querySelectorAll('.flow-edge').forEach(e => e.classList.remove('trace-lit'));
+      document.getElementById('traceStatus').textContent = 'Đang xem: Toàn cảnh kiến trúc';
+    }
+
+    function runTrace(steps, label) {
+      clearTrace();
+      let idx = 0;
+      const tick = () => {
+        if (idx >= steps.length) {
+          document.getElementById('traceStatus').textContent = 'Hoàn tất mô phỏng: ' + label;
+          clearInterval(traceTimer);
+          traceTimer = null;
+          return;
+        }
+        const s = steps[idx];
+        document.querySelectorAll('.svg-node').forEach(n => n.classList.remove('trace-active'));
+        document.querySelectorAll('.flow-edge').forEach(e => e.classList.remove('trace-lit'));
+        s.nodes.forEach(nid => {
+          const el = document.querySelector(`.svg-node[data-node="${nid}"]`);
+          if (el) el.classList.add('trace-active');
+        });
+        s.edges.forEach(eid => {
+          const el = document.getElementById(eid);
+          if (el) el.classList.add('trace-lit');
+        });
+        selectNode(s.nodes[0]);
+        document.getElementById('traceStatus').textContent = `${label} · Bước ${idx + 1}/${steps.length}: ${s.note}`;
+        idx++;
+      };
+      tick();
+      traceTimer = setInterval(tick, 1800);
+    }
+
+    document.getElementById('traceSingleBtn').addEventListener('click', () => {
+      runTrace([
+        { nodes: ['brief', 'color_reader'], edges: ['e-brief-color'], note: 'Tách chữ in + đọc ý màu (Fast Tier)' },
+        { nodes: ['search', 'ingredients'], edges: ['e-brief-search', 'e-dna-search'], note: 'Tìm Style nền + lục ngăn chất liệu' },
+        { nodes: ['harmony', 'layout_think'], edges: ['e-harmony-mix'], note: 'Tính 9 kiểu hòa sắc WCAG + dựng bố cục 4 bước' },
+        { nodes: ['mix_resolver', 'mix_guards'], edges: ['e-search-mix', 'e-mix-guard'], note: 'Phối DNA 3+1 lớp + chạy 4 Guard an toàn' },
+        { nodes: ['prompt_compiler', 'ref_collector'], edges: ['e-guard-prompt', 'e-guard-ref'], note: 'Biên dịch Prompt 5 khối + chọn 1–2 ảnh cắt' },
+        { nodes: ['image_gen'], edges: ['e-prompt-gen', 'e-ref-gen'], note: 'Sinh ảnh AI và lưu Media Library' }
+      ], 'Luồng 1 mẫu nhanh');
+    });
+
+    document.getElementById('traceMultiBtn').addEventListener('click', () => {
+      runTrace([
+        { nodes: ['brief', 'color_reader'], edges: ['e-brief-color'], note: 'Đọc brief & ý màu chung' },
+        { nodes: ['search', 'exploration'], edges: ['e-brief-search', 'e-search-pack'], note: 'Lập bộ 3–6 phương án đa góc (Style/Chữ/Nền/Màu)' },
+        { nodes: ['mix_resolver', 'mix_guards'], edges: ['e-pack-mix', 'e-mix-guard'], note: 'Kiểm duyệt từng phương án theo 4 Guard' },
+        { nodes: ['prompt_compiler', 'ref_collector'], edges: ['e-guard-prompt', 'e-guard-ref'], note: 'Biên dịch prompt + cắt ảnh tham chiếu hợp lệ' },
+        { nodes: ['image_gen'], edges: ['e-prompt-gen', 'e-ref-gen'], note: 'Chỉ vẽ ảnh khi xác nhận chi phí (generate_images=true)' },
+        { nodes: ['taste_loop'], edges: ['e-gen-taste'], note: 'Chốt mẫu / ghép chéo (nền B, chữ A) & lưu gu khách' }
+      ], 'Luồng 3–6 phương án');
+    });
+
+    document.getElementById('traceStopBtn').addEventListener('click', clearTrace);
+
+    // 5. Tab 2 Prompt Examples
+    const EXAMPLES = {
+      prompt: `1. FORMAT & PRINT SPEC
+DESIGN TYPE: print label — flat 2D print-ready vector-style artwork ONLY, NOT a photo, NOT a 3D bottle mockup.
+Aspect ratio: 7:4 (landscape 70x40mm label). Keep 3mm clean safe margin on all sides for die-cutting.
+
+2. EXACT TEXT TO RENDER (Vietnamese diacritics strictly preserved)
+- Brand title (top): "VƯỜN XANH"
+- Hero product name (largest, focal): "Nước Ép Cam Tươi"
+- Contact line (bottom, small clean): "0909 123 456"
+
+3. LAYOUT MAP (Object-Arrangement Blueprint)
+- Density: moderate (4 elements). Focal role: product_name ("Nước Ép Cam Tươi") at ~45% visual weight.
+- Structure: asymmetric balanced two-zone layout over generous clean cream negative space.
+- Left zone (~32% width): fresh watercolor sliced orange & green leaf illustration, crisp edges, slightly tilted inward to lead the eye right.
+- Right zone (~68% width, left-aligned stack): small uppercase "VƯỜN XANH" anchored at top -> bold large "Nước Ép Cam Tươi" centered vertically as hero -> hairline divider -> compact single-line "0909 123 456" anchored at bottom.
+- Zero text overlapping the fruit artwork; keep background behind all typography completely clean.
+
+4. COLOR ROLES & HARMONY (Brand Preservation · 70/20/10)
+- Background (70%): warm soft cream #FFF8E7 (clean, matte paper feel).
+- Primary text & brand (22%): deep leaf green #2E7D32 (WCAG contrast 4.84:1 on cream — strictly locked).
+- Accent & fruit illustration (8%): vibrant citrus orange #F57C00 (strictly locked; NEVER use orange for small text).
+
+5. ART STYLE & REFERENCE ROLES
+- Flat editorial botanical watercolor illustration paired with clean rounded Vietnamese serif display lettering.
+- REFERENCE IMAGE #1 (cropped brush sample): use ONLY for soft botanical watercolor stroke texture; follow the new layout and exact Vietnamese text above.`,
+
+      payload: `{
+  "design_type": "print_label",
+  "customer_brief": {
+    "brand_name": "VƯỜN XANH",
+    "product_name": "Nước Ép Cam Tươi",
+    "phone": "0909 123 456"
+  },
+  "print_profile": {
+    "width_mm": 70, "height_mm": 40, "bleed_mm": 2, "safe_zone_mm": 3
+  },
+  "dna": {
+    "composition": {
+      "layout_mode": "asymmetric",
+      "focal_role": "product_name",
+      "hierarchy": ["product_name", "hero_artwork", "brand", "phone"],
+      "text_density": "moderate",
+      "image_text_relation": "separate_zones",
+      "negative_space": "generous"
+    },
+    "color_mood": {
+      "harmony": "brand_preservation",
+      "color_roles": [
+        { "role": "background", "hex": "#FFF8E7", "ratio": 0.70 },
+        { "role": "primary",    "hex": "#2E7D32", "ratio": 0.22 },
+        { "role": "accent",     "hex": "#F57C00", "ratio": 0.08 }
+      ]
+    },
+    "camera": { "render_mode": "flat_2d" },
+    "lighting": { "lighting_mode": "flat" }
+  },
+  "allowed_reference_ids": [18],
+  "do_not_copy_from_samples": ["TRÀ SỮA CHÚT", "0908 777 666", "boba mascot"]
+}`,
+
+      negative: `NEGATIVE PROMPT (tự động tổng hợp bởi VisualExplorationPromptCompiler + VisualContentScrubber):
+
+watermark, misspelled text, garbled Vietnamese diacritics, extra unrelated text,
+logos of other brands, 3d bottle mockup, photograph, studio lighting, camera bokeh,
+table surface, harsh drop shadow, orange small text on cream, crowded cluttered background,
+"TRÀ SỮA CHÚT", "0908 777 666", boba mascot.
+
+---
+CƠ CHẾ AN TOÀN ĐÃ CHẠY TRƯỚC KHI SINH ẢNH:
+1. VisualContentScrubber: gột sạch 100% chuỗi trong do_not_copy_from_samples khỏi mọi dòng DNA.
+2. VisualStyleMixGuard: loại bỏ toàn bộ từ khóa ống kính/máy ảnh vì design_type = print_label (2D).
+3. VisualColorMetrics: xác minh độ tương phản #2E7D32 trên #FFF8E7 đạt 4.84 (>= 4.5).
+4. print_status = "unverified": nhắc nhân viên đối chiếu ICC profile/mực in thực tế trước khi in hàng loạt.`
+    };
+
+    const codeBox = document.getElementById('exampleCode');
+    codeBox.textContent = EXAMPLES.prompt;
+
+    document.querySelectorAll('#exampleTabs .subtab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#exampleTabs .subtab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        codeBox.textContent = EXAMPLES[btn.dataset.ex];
+      });
+    });
+
+    document.querySelectorAll('#promptBlocks .pblock').forEach(blk => {
+      blk.addEventListener('click', () => {
+        document.querySelectorAll('#promptBlocks .pblock').forEach(b => b.classList.remove('active'));
+        blk.classList.add('active');
+        document.querySelectorAll('#exampleTabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.ex === 'prompt'));
+        codeBox.textContent = EXAMPLES.prompt;
+      });
+    });
+
+    // 6. Tab 3 Interactive Stage Highlighting
+    function clearStageFilter() {
+      document.querySelectorAll('.item-card').forEach(c => c.classList.remove('selected'));
+      document.querySelectorAll('.stage-box').forEach(s => s.classList.remove('lit', 'dimmed'));
+    }
+
+    document.querySelectorAll('.item-card').forEach(card => {
+      card.addEventListener('click', () => {
+        const wasSelected = card.classList.contains('selected');
+        clearStageFilter();
+        if (wasSelected) return;
+        card.classList.add('selected');
+        const targets = (card.dataset.stages || '').split(',').filter(Boolean);
+        document.querySelectorAll('.stage-box').forEach(box => {
+          if (targets.includes(box.dataset.stage)) {
+            box.classList.add('lit');
+          } else {
+            box.classList.add('dimmed');
+          }
+        });
+      });
+    });
+
+    document.getElementById('clearFilterBtn').addEventListener('click', clearStageFilter);
+  </script>
+</body>
+</html>

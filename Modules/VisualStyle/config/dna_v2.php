@@ -7,7 +7,7 @@
  * =====================================================================
  *
  * Bảo toàn 100% 5 nhóm DNA gốc trong `config/dna_field.php`. File này chỉ:
- * - Bổ sung trường thiết kế 2D tùy chọn cho 5 nhóm cũ (`extended_fields`).
+ * - Bổ sung trường thiết kế 2D tùy chọn, gồm sức chứa chữ và quan hệ hình–chữ, cho 5 nhóm cũ (`extended_fields`).
  * - Định nghĩa 3 nhóm DNA mới: `typography`, `illustration`, `decoration`.
  * - Khai báo 6 Preset loại thiết kế (`design_type_presets`) kiểm soát
  *   thứ tự tab & trường ẩn/hiện mà KHÔNG xóa dữ liệu đã nhập.
@@ -128,6 +128,28 @@ return [
                 'values' => [],
                 'type'   => 'string_list',
                 'hint'   => 'Danh sách vai trò sắp theo ưu tiên từ lớn tới nhỏ (vd: product_name, hero_artwork, brand, hotline).',
+            ],
+            'text_density' => [
+                'label' => 'Mật độ chữ phù hợp',
+                'values' => ['minimal', 'moderate', 'dense'],
+                'value_labels' => [
+                    'minimal' => 'Ít chữ (thoáng, 1–2 dòng ngắn)',
+                    'moderate' => 'Chữ vừa phải (3–4 khối thông tin)',
+                    'dense' => 'Nhiều chữ (nhiều dòng thành phần / liên hệ)',
+                ],
+                'hint' => 'Lượng chữ mà cấu trúc bố cục này chứa tốt nhất mà vẫn dễ đọc và thoáng mắt.',
+            ],
+            'image_text_relation' => [
+                'label' => 'Quan hệ hình và chữ',
+                'values' => ['separate_zones', 'framed_badge', 'curved_around', 'overlapping_frame', 'text_over_clean_area'],
+                'value_labels' => [
+                    'separate_zones' => 'Tách vùng hình và chữ riêng biệt',
+                    'framed_badge' => 'Gom gọn trong khung / huy hiệu',
+                    'curved_around' => 'Chữ uốn cong quanh hình',
+                    'overlapping_frame' => 'Hình chạm hoặc tràn nhẹ qua viền',
+                    'text_over_clean_area' => 'Chữ đặt trên khoảng trống của hình/nền',
+                ],
+                'hint' => 'Cách khối chữ và hình minh họa/chủ thể tương tác hoặc tách lớp trong bố cục.',
             ],
             'aspect_variants' => [
                 'label'  => 'Biến thể theo tỷ lệ',

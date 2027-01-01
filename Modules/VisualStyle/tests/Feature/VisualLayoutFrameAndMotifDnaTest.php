@@ -12,7 +12,9 @@ use Modules\VisualStyle\Models\VisualReferenceAnalysis;
 use Modules\VisualStyle\Models\VisualStyle;
 use Modules\VisualStyle\Models\VisualStyleMix;
 use Modules\VisualStyle\Services\Dna\VisualIngredientDnaBridge;
+use Modules\VisualStyle\Services\Dna\VisualIngredientDnaPresenter;
 use Modules\VisualStyle\Services\Dna\VisualIngredientDnaSchemaService;
+use Modules\VisualStyle\Services\Dna\VisualStyleDnaV2SchemaService;
 use Modules\VisualStyle\Services\Exploration\VisualExplorationPromptCompiler;
 use Modules\VisualStyle\Services\Mixing\VisualStyleMixResolverService;
 use Tests\TestCase;
@@ -24,6 +26,8 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - reference(), mix(): lập dữ liệu và phối thử trên SQLite.
  * - test_layout_schema_and_bridge(), test_motif_schema_and_bridge(): kiểm tra hai danh mục.
+ * - test_layout_thinking_survives_mix_and_presenter(): giữ tư duy bố cục qua phối và nhãn hiển thị.
+ * - test_legacy_layout_without_thinking_fields_still_works(): giữ tương thích DNA cũ.
  * - test_frame_follows_composition_in_both_orders(): kiểm tra quyền khung và khổ in.
  * - test_illustration_is_opt_in_and_protects_characters(): kiểm tra quyền minh họa.
  * - test_legacy_motifs_keep_old_traits_except_character(): kiểm tra ảnh cũ và quyền ảnh.
@@ -72,26 +76,45 @@ class VisualLayoutFrameAndMotifDnaTest extends TestCase
         ));
     }
 
-    /** CHỨC NĂNG: Kiểm tra khung. INPUT: Vị trí, danh sách quá dài và sai kiểu. OUTPUT: Đúng hai nhóm DNA. */
+    /** CHỨC NĂNG: Kiểm tra khung và tư duy bố cục. INPUT: Enum, danh sách quá dài và sai kiểu. OUTPUT: Schema strict và hai nhóm DNA đúng. */
     public function test_layout_schema_and_bridge(): void
     {
         $schema = app(VisualIngredientDnaSchemaService::class);
-        $fields = $schema->schema('layout_frame')['properties']['fields']['properties'];
+        $fieldSchema = $schema->schema('layout_frame')['properties']['fields'];
+        $fields = $fieldSchema['properties'];
         $composition = [
             'layout_mode' => 'grid', 'alignment' => 'center', 'symmetry' => 'near_symmetric',
             'title_position' => 'top', 'subject_position' => 'full_background', 'info_position' => 'none',
             'zone_plan' => 'Hai cột bằng nhau', 'negative_space' => 'generous',
+            'focal_role' => 'product_name',
+            'hierarchy' => ['product_name', 'brand', 'hero_artwork', 'slogan', 'info', 'hotline'],
+            'text_density' => 'moderate', 'image_text_relation' => 'separate_zones',
         ];
         $frame = [
             'frame_style' => 'double_line', 'corner_style' => 'rounded', 'layout_split' => 'arch',
             'frame_details' => ['viền trong', 'viền ngoài', 'ngắt cạnh', 'nét chấm'],
         ];
         $this->assertSame([...array_keys($composition), ...array_keys($frame), 'frame_ratio'], array_keys($fields));
+        $this->assertSame(array_keys($fields), $fieldSchema['required']);
+        $this->assertFalse($fieldSchema['additionalProperties']);
+        $this->assertSame(['brand', 'product_name', 'hero_artwork', 'slogan', null], $fields['focal_role']['enum']);
+        $this->assertSame(['minimal', 'moderate', 'dense', null], $fields['text_density']['enum']);
+        $this->assertSame([
+            'separate_zones', 'framed_badge', 'curved_around', 'overlapping_frame', 'text_over_clean_area', null,
+        ], $fields['image_text_relation']['enum']);
+        $this->assertSame(['array', 'null'], $fields['hierarchy']['type']);
+        $this->assertSame(['type' => 'string'], $fields['hierarchy']['items']);
+        $v2Fields = VisualStyleDnaV2SchemaService::schemaV2()['properties']['composition']['properties'];
+        foreach (['focal_role', 'text_density', 'image_text_relation'] as $key) {
+            $this->assertSame($fields[$key]['enum'], $v2Fields[$key]['enum']);
+        }
+        $this->assertSame($fields['hierarchy']['type'], $v2Fields['hierarchy']['type']);
         $this->assertSame(['square', 'portrait', 'landscape', 'round', null], $fields['frame_ratio']['enum']);
         $this->assertNotContains('none', $fields['title_position']['enum']);
         $this->assertNotContains('full_background', $fields['info_position']['enum']);
         $input = $composition + $frame + ['frame_ratio' => 'portrait', 'palette_hex' => ['#CCCCCC']];
         $input['frame_details'] = [false, ' ', ' viền trong ', ...$frame['frame_details'], 'thừa'];
+        $input['hierarchy'] = [null, false, 42, [], ' ', ' product_name ', ...$composition['hierarchy'], 'extra'];
         $normalized = $schema->normalize('layout_frame', ['fields' => $input]);
         $this->assertSame($composition + $frame + ['frame_ratio' => 'portrait'], $normalized['fields']);
         $dna = app(VisualIngredientDnaBridge::class)->toCanonical('layout_frame', $normalized);
@@ -99,7 +122,84 @@ class VisualLayoutFrameAndMotifDnaTest extends TestCase
         $this->assertSame($frame, $dna['environment']);
         $this->assertSame([], $schema->normalize('layout_frame', ['fields' => [
             'symmetry' => 'wrong', 'zone_plan' => [], 'frame_details' => 'viền', 'frame_ratio' => '40x70',
+            'focal_role' => 'unknown', 'hierarchy' => 'product_name',
+            'text_density' => 'crowded', 'image_text_relation' => 'unknown',
         ]])['fields']);
+        $this->assertSame([], $schema->normalize('layout_frame', ['fields' => [
+            'focal_role' => [], 'hierarchy' => [null, false, 42, [], ' '],
+            'text_density' => false, 'image_text_relation' => 42,
+        ]])['fields']);
+    }
+
+    /**
+     * CHỨC NĂNG: Giữ đủ tư duy bố cục qua cầu nối, phối trộn và hiển thị DNA riêng/chung.
+     * INPUT : Ngăn khung có bốn trường mới và Style có bố cục khác.
+     * OUTPUT: DNA và prompt ưu tiên ngăn khung; nhãn tiếng Việt và thứ tự danh sách giữ nguyên.
+     */
+    public function test_layout_thinking_survives_mix_and_presenter(): void
+    {
+        $thinking = [
+            'focal_role' => 'product_name',
+            'hierarchy' => ['product_name', 'hero_artwork', 'brand', 'hotline'],
+            'text_density' => 'moderate',
+            'image_text_relation' => 'framed_badge',
+        ];
+        $ingredient = app(VisualIngredientDnaSchemaService::class)->normalize('layout_frame', ['fields' => $thinking]);
+        $raw = app(VisualIngredientDnaBridge::class)->toCanonical('layout_frame', $ingredient);
+        $ref = $this->reference('layout_frame', $raw, $ingredient);
+        $result = $this->mix(['composition' => [
+            'focal_role' => 'brand', 'hierarchy' => ['brand'],
+            'text_density' => 'minimal', 'image_text_relation' => 'separate_zones',
+        ]], ['dnaSources' => ['composition' => $ref->id]]);
+        $this->assertSame($thinking, $result->resolvedDna['composition']);
+        $this->assertSame($thinking, $result->promptPayload['dna']['composition']);
+        $this->assertSame([], VisualStyleDnaV2SchemaService::validateDnaV2($raw));
+
+        $presenter = app(VisualIngredientDnaPresenter::class);
+        foreach (['ingredient' => $ingredient, 'general' => null] as $source => $data) {
+            $view = $presenter->present('layout_frame', $raw, $data);
+            $this->assertSame($source, $view['source']);
+            $items = array_column($view['groups'][0]['items'], null, 'key');
+            $this->assertSame('Điểm nhấn ưu tiên', $items['focal_role']['label']);
+            $this->assertSame(['Tên món / sản phẩm'], $items['focal_role']['values']);
+            $this->assertSame('Thứ bậc nội dung', $items['hierarchy']['label']);
+            $this->assertSame($thinking['hierarchy'], $items['hierarchy']['values']);
+            $this->assertSame('Mật độ chữ phù hợp', $items['text_density']['label']);
+            $this->assertSame(['Chữ vừa phải (3–4 khối thông tin)'], $items['text_density']['values']);
+            $this->assertSame('Quan hệ hình và chữ', $items['image_text_relation']['label']);
+            $this->assertSame(['Gom gọn trong khung / huy hiệu'], $items['image_text_relation']['values']);
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Đọc DNA cũ không có bốn trường tư duy bố cục.
+     * INPUT : DNA riêng đời cũ hoặc chỉ DNA chung, cùng Style cũ.
+     * OUTPUT: Chuẩn hóa, phối, prompt và presenter giữ dữ liệu cũ, không tự thêm trường mới.
+     */
+    public function test_legacy_layout_without_thinking_fields_still_works(): void
+    {
+        $legacy = ['layout_mode' => 'badge', 'alignment' => 'center'];
+        $schema = app(VisualIngredientDnaSchemaService::class);
+        $ingredient = $schema->normalize('layout_frame', ['fields' => $legacy]);
+        $this->assertSame($legacy, $ingredient['fields']);
+        $raw = app(VisualIngredientDnaBridge::class)->toCanonical('layout_frame', $ingredient);
+        $this->assertSame($legacy, $raw['composition']);
+        $this->assertSame([], VisualStyleDnaV2SchemaService::validateDnaV2($raw));
+        $base = $this->mix($raw, []);
+        $this->assertSame($legacy, $base->resolvedDna['composition']);
+        $this->assertSame($legacy, $base->promptPayload['dna']['composition']);
+
+        foreach (['ingredient' => $ingredient, 'general' => null] as $source => $data) {
+            $ref = $this->reference('layout_frame', $raw, $data);
+            $result = $this->mix([], ['dnaSources' => ['composition' => $ref->id]]);
+            $this->assertSame($legacy, $result->resolvedDna['composition']);
+            $this->assertSame($legacy, $result->promptPayload['dna']['composition']);
+            $view = app(VisualIngredientDnaPresenter::class)->present('layout_frame', $raw, $data);
+            $this->assertSame($source, $view['source']);
+            $items = $view['groups'][0]['items'];
+            $this->assertSame(array_keys($legacy), array_column($items, 'key'));
+            $this->assertSame([['Huy hiệu / Nhãn tròn'], ['Căn giữa']], array_column($items, 'values'));
+        }
     }
 
     /** CHỨC NĂNG: Kiểm tra họa tiết. INPUT: Chủ đề và nét vẽ. OUTPUT: Danh sách sáu mục, không nhận tạo hình. */

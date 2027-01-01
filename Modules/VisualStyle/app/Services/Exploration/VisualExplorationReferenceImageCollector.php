@@ -23,15 +23,22 @@ use Throwable;
  * bỏ qua an toàn nếu đọc stream lỗi để không làm gián đoạn việc tạo ảnh.
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct()        : nhận dịch vụ Media, guard và bộ xử lý ảnh.
  * - collect()            : trả danh sách `['mime' => ..., 'data' => base64]`.
+ * - collectWithRoles()   : gắn vai trò và chỉ dẫn riêng cho ảnh hợp lệ.
+ * - referenceRole()      : xác định vai trò theo nhóm DNA/ngăn chất liệu.
+ * - shouldSkipLayoutReference(): bỏ bố cục mẫu lệch mật độ chữ của brief mới.
+ * - countPrintableLines(): đếm dòng chữ thật theo danh sách khóa của compiler.
  * - extractRefSections() : trích map `refId => section` không trùng.
  * - buildDedupeKey()     : tạo khóa chống trùng gồm `media_asset_id` và vùng cắt hiệu lực.
  * - readImageAttachment(): đọc stream ảnh, cắt sang JPEG nếu có vùng cắt hoặc giữ nguyên byte gốc.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT: variant. OUTPUT: ảnh base64 có/không kèm vai trò; đọc DB và stream Media.
  * =====================================================================
  */
 class VisualExplorationReferenceImageCollector
 {
-    /** CHỨC NĂNG: Nhận các dịch vụ phụ thuộc qua DI. */
+    /** CHỨC NĂNG: Nhận phụ thuộc DI. INPUT: Media, guard, processor. OUTPUT: collector. */
     public function __construct(
         private readonly MediaUsageServiceContract $mediaUsage,
         private readonly VisualStyleMixGuard $mixGuard,
@@ -51,6 +58,19 @@ class VisualExplorationReferenceImageCollector
      */
     public function collect(VisualExplorationVariant $variant): array
     {
+        return array_map(static fn (array $image): array => [
+            'mime' => $image['mime'], 'data' => $image['data'],
+        ], $this->collectWithRoles($variant));
+    }
+
+    /**
+     * CHỨC NĂNG: Thu ảnh hợp lệ, loại bố cục lệch mật độ chữ và gắn chỉ dẫn học mẫu.
+     * INPUT: variant. OUTPUT: danh sách ảnh kèm role, section và instruction.
+     * SIDE EFFECT: nạp quan hệ theo lô, đọc Media; ghi log nếu stream lỗi.
+     * @return list<array{mime: string, data: string, role: string, section: string, instruction: string}>
+     */
+    public function collectWithRoles(VisualExplorationVariant $variant): array
+    {
         $maxImages = max(0, (int) config('visualstyle.exploration.max_reference_images', 3));
         $maxBytes = max(1, (int) config('visualstyle.analysis.max_reference_bytes', 8 * 1024 * 1024));
         $refSectionMap = $this->extractRefSections($variant->dna_sources_json);
@@ -60,10 +80,11 @@ class VisualExplorationReferenceImageCollector
         }
 
         $references = VisualReference::query()
-            ->with('mediaAsset.media')
+            ->with(['mediaAsset.media', 'latestAnalysis'])
             ->whereIn('id', array_keys($refSectionMap))
             ->get()
             ->keyBy('id');
+        $variant->loadMissing(['pack', 'mix']);
 
         $images = [];
         $seenKeys = [];
@@ -78,6 +99,10 @@ class VisualExplorationReferenceImageCollector
             $ref = $references->get($refId);
             $permission = $this->mixGuard->inspectReferencePermission($ref, $section);
             if (($permission['allow_image_gen'] ?? false) !== true || $ref === null) {
+                continue;
+            }
+            $role = $this->referenceRole($section, $ref);
+            if ($role === 'layout_structure' && $this->shouldSkipLayoutReference($ref, $variant)) {
                 continue;
             }
 
@@ -105,14 +130,70 @@ class VisualExplorationReferenceImageCollector
             $attachment = $this->readImageAttachment($variant->id, $ref, $mediaAssetId, $maxBytes, $effectiveCrop, $processor);
             if ($attachment !== null) {
                 $seenKeys[$dedupeKey] = true;
-                $images[] = $attachment;
+                $images[] = $attachment + [
+                    'role' => $role,
+                    'section' => $section,
+                    'instruction' => match ($role) {
+                        'typography_style' => 'lettering stroke and typography feel only; render the new EXACT TEXT instead of sample text',
+                        'layout_structure' => 'framing and zone balance only; adapt cleanly to the new LAYOUT MAP',
+                        default => 'brush style, surface texture and motif rendering only; do not copy sample objects, logos or text',
+                    },
+                ];
             }
         }
 
         return $images;
     }
 
-    /** Trích map `refId => section` duy nhất theo thứ tự từ `dna_sources_json`. */
+    /** CHỨC NĂNG: Gán vai trò ảnh. INPUT: section, reference. OUTPUT: một trong ba vai trò. */
+    private function referenceRole(string $section, VisualReference $ref): string
+    {
+        if (in_array($section, ['composition', 'layout_frame'], true) || $ref->ingredient_category === 'layout_frame') {
+            return 'layout_structure';
+        }
+
+        return $section === 'typography' || $ref->ingredient_category === 'typography'
+            ? 'typography_style' : 'style_texture';
+    }
+
+    /**
+     * CHỨC NĂNG: Chặn ảnh bố cục mẫu có mật độ chữ đối nghịch yêu cầu mới.
+     * INPUT: reference và variant đã nạp quan hệ. OUTPUT: bool; không truy vấn thêm.
+     */
+    private function shouldSkipLayoutReference(VisualReference $ref, VisualExplorationVariant $variant): bool
+    {
+        $analysis = $ref->latestAnalysis;
+        $sampleDensity = $analysis?->ingredient_dna_json['fields']['text_density']
+            ?? $analysis?->raw_dna_json['composition']['text_density'] ?? null;
+        $targetDensity = $variant->mix?->resolved_dna_json['composition']['text_density'] ?? null;
+        $brief = $variant->mix?->brief_json ?? $variant->pack?->brief_json ?? [];
+
+        return ($sampleDensity === 'minimal' && ($targetDensity === 'dense' || $this->countPrintableLines($brief) >= 4))
+            || ($sampleDensity === 'dense' && $targetDensity === 'minimal');
+    }
+
+    /** CHỨC NĂNG: Đếm dòng in, bỏ hướng dẫn và boolean. INPUT: brief. OUTPUT: số dòng không rỗng. */
+    private function countPrintableLines(mixed $brief): int
+    {
+        $count = 0;
+        foreach (is_array($brief) ? $brief : [] as $key => $value) {
+            $key = is_string($key) ? strtolower(trim($key)) : '';
+            if (! in_array($key, VisualExplorationPromptCompiler::PRINTABLE_BRIEF_KEYS, true)) {
+                continue;
+            }
+            $items = $key === 'extra_texts' && is_array($value) ? $value : [$value];
+            foreach ($items as $item) {
+                if (is_scalar($item) && ! is_bool($item)) {
+                    $count += count(array_filter(preg_split('/\R/u', (string) $item) ?: [],
+                        static fn (string $line): bool => trim($line) !== ''));
+                }
+            }
+        }
+
+        return $count;
+    }
+
+    /** CHỨC NĂNG: Trích map refId => section theo thứ tự. INPUT: dnaSources. OUTPUT: map duy nhất. */
     private function extractRefSections(mixed $dnaSources): array
     {
         if (! is_array($dnaSources) || $dnaSources === []) {
@@ -136,6 +217,7 @@ class VisualExplorationReferenceImageCollector
 
     /**
      * CHỨC NĂNG: Tạo khóa chống trùng gồm `media_asset_id` và vùng cắt hiệu lực.
+     * INPUT: ID media, crop hiệu lực. OUTPUT: khóa chuỗi duy nhất theo ảnh/vùng.
      *
      * @param  array<string, mixed>|null  $effectiveCrop
      */
@@ -158,6 +240,8 @@ class VisualExplorationReferenceImageCollector
     /**
      * CHỨC NĂNG: Mở stream đọc ảnh tham chiếu, kiểm tra dung lượng, cắt sang JPEG nếu có vùng cắt
      *            (bỏ qua nếu cắt thất bại) hoặc giữ nguyên byte gốc khi không cắt.
+     * INPUT: variant/reference, ID media, giới hạn byte, crop, processor. OUTPUT: ảnh hoặc null.
+     * SIDE EFFECT: đọc stream, ghi log khi lỗi; luôn đóng stream đã mở.
      *
      * @param  array<string, mixed>|null  $effectiveCrop
      * @return array{mime: string, data: string}|null

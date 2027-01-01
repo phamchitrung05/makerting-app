@@ -22,12 +22,25 @@ use Tests\TestCase;
  * CHỨC NĂNG FILE: Feature test Task 2.3 — `VisualStyleMixResolverService`
  * (phối trộn DNA 3 lớp theo ưu tiên 1→4, tự cắt camera cho 2D, khóa bố
  * cục khi sửa SĐT, kiểm tra quyền ảnh & cảnh báo OCR tiếng Việt có dấu).
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - makeAsset(), makeRefWithDna(): tạo ảnh và DNA giả lập.
+ * - test_four_layer_priority_merge_strips_2d_camera_and_never_mutates_base_style(): kiểm tra thứ tự phối.
+ * - test_resolve_reads_published_version_dna_json_instead_of_current_style_draft(): kiểm tra phiên bản và fallback.
+ * - test_minor_phone_edit_preserves_style_and_layout_from_previous_mix(): giữ bố cục khi sửa liên hệ.
+ * - test_ignore_previous_mix_resolves_independently_without_superseding(): phối độc lập với bản cũ.
+ * - test_adopted_locked_mix_is_kept_when_customer_changes_only_color(): giữ bản chốt khi đổi màu.
+ * - test_locked_mix_drops_section_of_reference_revoked_after_locking(): bỏ nguồn đã thu hồi.
+ * - test_layer1_enforces_revoked_reference_block_image_gen_permission_single_color_and_decoration_conflict(): kiểm tra ràng buộc.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể):
+ * - INPUT : Style, phiên bản, nguồn ảnh và yêu cầu khách giả lập.
+ * - OUTPUT: Xác nhận DNA và prompt trên SQLite trong bộ nhớ, không gọi dịch vụ ngoài.
  * =====================================================================
  */
 class VisualStyleMixResolverServiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** CHỨC NĂNG: Tạo ảnh giả lập. INPUT: Tiêu đề. OUTPUT: MediaAsset được lưu trong CSDL test. */
     private function makeAsset(string $title): MediaAsset
     {
         return MediaAsset::query()->create([
@@ -39,6 +52,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
         ]);
     }
 
+    /** CHỨC NĂNG: Tạo nguồn DNA. INPUT: Tiêu đề, DNA, quyền và trạng thái. OUTPUT: Ảnh kèm phân tích trong CSDL test. */
     private function makeRefWithDna(string $title, array $dna, bool $allowImageGen = true, string $status = VisualReference::STATUS_READY): VisualReference
     {
         $asset = $this->makeAsset($title);
@@ -59,6 +73,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
         return $ref;
     }
 
+    /** CHỨC NĂNG: Kiểm tra ưu tiên bốn lớp. INPUT: Style, nguồn và brief giả lập. OUTPUT: DNA đúng, Style gốc giữ nguyên. */
     public function test_four_layer_priority_merge_strips_2d_camera_and_never_mutates_base_style(): void
     {
         $baseStyle = VisualStyle::query()->create([
@@ -83,7 +98,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
         VisualStyleVersion::query()->create([
             'visual_style_id'   => $baseStyle->id,
             'version_number'    => 2,
-            'dna_snapshot_json' => $baseStyle->dna_json,
+            'dna_json'          => $baseStyle->dna_json,
             'change_note'       => 'Bản phát hành v2',
         ]);
 
@@ -146,6 +161,67 @@ class VisualStyleMixResolverServiceTest extends TestCase
         $this->assertSame($originalDna, $baseStyle->fresh()->dna_json);
     }
 
+    /**
+     * CHỨC NĂNG: Đọc đúng DNA phiên bản yêu cầu và fallback an toàn khi bản chụp rỗng hoặc thiếu.
+     * INPUT : Style nháp v2 và phiên bản phát hành v1 khác nhau.
+     * OUTPUT: DNA, prompt và nội dung loại trừ thuộc đúng nguồn; không sửa DNA gốc.
+     */
+    public function test_resolve_reads_published_version_dna_json_instead_of_current_style_draft(): void
+    {
+        $draft = [
+            'composition' => ['layout_mode' => 'grid', 'focal_role' => 'brand'],
+            'content_exclusions' => ['brand_names' => ['Nhãn nháp']],
+        ];
+        $published = [
+            'composition' => ['layout_mode' => 'badge', 'focal_role' => 'product_name'],
+            'content_exclusions' => ['brand_names' => ['Nhãn phát hành']],
+        ];
+        $style = VisualStyle::query()->create([
+            'name' => 'Style kiểm thử phiên bản',
+            'schema_version' => '2.0',
+            'design_type' => VisualDesignType::PrintLabel->value,
+            'status' => VisualStyleStatus::Active->value,
+            'is_enabled' => true,
+            'active_version_number' => 2,
+            'dna_json' => $draft,
+        ]);
+        $version = VisualStyleVersion::query()->create([
+            'visual_style_id' => $style->id,
+            'version_number' => 1,
+            'status' => 'published',
+            'dna_json' => $published,
+        ]);
+        $request = new VisualStyleMixRequestDto(
+            caseId: 'case-phien-ban-dna',
+            styleId: $style->id,
+            styleVersion: 1,
+            designType: VisualDesignType::PrintLabel->value,
+            persist: false,
+        );
+        $resolver = app(VisualStyleMixResolverService::class);
+        $result = $resolver->resolve($request);
+        $this->assertSame(1, $result->styleVersion);
+        $this->assertSame(1, $result->promptPayload['base_style']['version']);
+        $this->assertSame($published['composition'], $result->resolvedDna['composition']);
+        $this->assertSame($published['composition'], $result->promptPayload['dna']['composition']);
+        $this->assertContains('Nhãn phát hành', $result->promptPayload['do_not_copy_from_samples']);
+        $this->assertNotContains('Nhãn nháp', $result->promptPayload['do_not_copy_from_samples']);
+
+        $version->update(['dna_json' => []]);
+        $empty = $resolver->resolve($request);
+        $version->delete();
+        $missing = $resolver->resolve($request);
+        foreach ([$empty, $missing] as $fallback) {
+            $this->assertSame(1, $fallback->styleVersion);
+            $this->assertSame($draft['composition'], $fallback->resolvedDna['composition']);
+            $this->assertSame($draft['composition'], $fallback->promptPayload['dna']['composition']);
+            $this->assertContains('Nhãn nháp', $fallback->promptPayload['do_not_copy_from_samples']);
+            $this->assertNotContains('Nhãn phát hành', $fallback->promptPayload['do_not_copy_from_samples']);
+        }
+        $this->assertSame($draft, $style->fresh()->dna_json);
+    }
+
+    /** CHỨC NĂNG: Giữ Style và bố cục khi sửa SĐT. INPUT: Bản phối đã khóa. OUTPUT: Chỉ thông tin liên hệ đổi. */
     public function test_minor_phone_edit_preserves_style_and_layout_from_previous_mix(): void
     {
         $style = VisualStyle::query()->create([
@@ -205,6 +281,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
     /**
      * CHỨC NĂNG: `ignorePreviousMix = true` phối độc lập — không kế thừa bản cũ, không thay thế bản cũ
      * và vẫn nối tiếp `brief_version` để không trùng khóa duy nhất.
+     * INPUT: Yêu cầu bỏ qua bản cũ. OUTPUT: Bản cũ không bị thay thế.
      */
     public function test_ignore_previous_mix_resolves_independently_without_superseding(): void
     {
@@ -254,6 +331,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
     /**
      * CHỨC NĂNG: Sau khi chốt phương án ghép chéo, yêu cầu đổi màu vẫn giữ chữ/khung đã chốt
      * dù Style gốc bị sửa; bản cũ của case thành `superseded`.
+     * INPUT: Bản phối ghép chéo đã khóa. OUTPUT: Giữ chữ và khung, chỉ đổi màu theo yêu cầu.
      */
     public function test_adopted_locked_mix_is_kept_when_customer_changes_only_color(): void
     {
@@ -303,7 +381,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
         }
     }
 
-    /** CHỨC NĂNG: Ảnh bị thu hồi quyền sau khi khóa thì lần phối sau dùng lại DNA của Style nền cho nhóm đó. */
+    /** CHỨC NĂNG: Bỏ nguồn thu hồi sau khóa. INPUT: Bản chốt có ảnh mất quyền. OUTPUT: Nhóm đó dùng DNA Style nền. */
     public function test_locked_mix_drops_section_of_reference_revoked_after_locking(): void
     {
         $style = VisualStyle::query()->create([
@@ -327,6 +405,7 @@ class VisualStyleMixResolverServiceTest extends TestCase
         $this->assertSame('oval', $next->resolvedDna['composition']['framing']);
     }
 
+    /** CHỨC NĂNG: Áp dụng ràng buộc lớp 1. INPUT: Nguồn mất quyền, in một màu và họa tiết xung đột. OUTPUT: DNA và cảnh báo đúng. */
     public function test_layer1_enforces_revoked_reference_block_image_gen_permission_single_color_and_decoration_conflict(): void
     {
         $style = VisualStyle::query()->create([

@@ -19,16 +19,22 @@ use Modules\AiAgentStudio\Tools\AuthorizedSdkToolWrapper;
 use Modules\AiAgentStudio\Tools\ToolTraceCollector;
 use Modules\Core\Contracts\AgentSkillRegistryContract;
 use Modules\Core\Contracts\AgentToolRegistryContract;
+use Modules\Core\Contracts\HasSkillDependenciesContract;
 use Modules\Core\Contracts\QueryableEntityRegistryContract;
 use Modules\Identity\Models\User;
 use Modules\VisualStyle\Ai\Presets\VisualStyleArtDirectorPreset;
 use Modules\VisualStyle\Ai\Presets\VisualStyleDnaAnalyzerPreset;
+use Modules\VisualStyle\Ai\Skills\ColorHarmonySkill;
 use Modules\VisualStyle\Ai\Skills\LandscapePhotographySkill;
+use Modules\VisualStyle\Ai\Skills\LayoutAndCompositionSkill;
 use Modules\VisualStyle\Ai\Skills\PrintAnd2dDesignSkill;
 use Modules\VisualStyle\Ai\Tools\ProposeVisualExplorationPackTool;
 use Modules\VisualStyle\Ai\Tools\ResolveVisualStyleMixTool;
+use Modules\VisualStyle\Ai\Tools\SearchVisualIngredientsTool;
 use Modules\VisualStyle\Ai\Tools\SearchVisualStyleTool;
 use Modules\VisualStyle\Ai\Tools\SelectVisualTasteVariantTool;
+use Modules\VisualStyle\Ai\Tools\SuggestColorHarmonyTool;
+use Modules\VisualStyle\Enums\VisualColorHarmony;
 use Modules\VisualStyle\Enums\VisualDesignType;
 use Modules\VisualStyle\Enums\VisualStyleStatus;
 use Modules\VisualStyle\Models\VisualStyle;
@@ -39,24 +45,33 @@ use Tests\TestCase;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Feature test cấu trúc Agent & Tools cho module VisualStyle.
+ * CHỨC NĂNG FILE: Kiểm chứng 6 Tool, 4 Skill và 3 Preset của VisualStyle.
  * =====================================================================
  *
- * Kiểm chứng:
- * - `VisualStyleServiceProvider` đăng ký đủ 2 Tools (`list_active`, `get_dna`)
- *   vào `AgentToolRegistryContract` và 2 Agent Presets vào `AgentPresetRegistry`.
- * - `AgentPresetSyncService::syncAll()` tạo được hồ sơ `ai_agents` hoàn chỉnh;
- *   `visual_style.art_director` dùng tool `media.generate_image` thống nhất
- *   từ `Modules/Media`, và `output_schema_json` của `visual_style.dna_analyzer`
- *   dựng sạch qua `DynamicJsonSchemaBuilder::build()`.
- * - Các Tool `list_active`, `get_dna` trả JSON đúng hợp đồng và bị chặn an toàn
- *   bởi `AuthorizedSdkToolWrapper` khi user thiếu quyền Spatie tương ứng.
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - setUp(), makeUser(), sampleDna(): chuẩn bị quyền, người dùng và DNA giả lập.
+ * - test_visual_style_tools_and_presets_are_registered_and_syncable(): registry và sync.
+ * - test_visual_style_skills_declare_valid_dependencies_and_core_instructions(): phụ thuộc và cẩm nang.
+ * - test_list_get_dna_and_preview_tools_work_and_respect_permissions(): schema, truy vấn và quyền.
+ * - test_search_and_resolve_mix_tools_enforce_permissions_and_execute_end_to_end(): tìm và chốt bản phối.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): Fixture thử nghiệm → assertion; ghi DB test qua RefreshDatabase.
  * =====================================================================
  */
 class VisualStyleAgentStructureTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const TOOL_KEYS = [
+        SearchVisualStyleTool::KEY, SearchVisualIngredientsTool::KEY, SuggestColorHarmonyTool::KEY,
+        ResolveVisualStyleMixTool::KEY, ProposeVisualExplorationPackTool::KEY, SelectVisualTasteVariantTool::KEY,
+    ];
+
+    private const SKILL_CODES = [
+        LandscapePhotographySkill::CODE, PrintAnd2dDesignSkill::CODE,
+        ColorHarmonySkill::CODE, LayoutAndCompositionSkill::CODE,
+    ];
+
+    /** CHỨC NĂNG: Chuẩn bị quyền. INPUT: Không. OUTPUT: Quyền trong DB test, xóa cache quyền. */
     protected function setUp(): void
     {
         parent::setUp();
@@ -72,6 +87,7 @@ class VisualStyleAgentStructureTest extends TestCase
         }
     }
 
+    /** CHỨC NĂNG: Tạo người dùng giả. INPUT: Quyền cần gán. OUTPUT: User được lưu trong DB test. */
     private function makeUser(array $perms = []): User
     {
         static $seq = 0;
@@ -90,6 +106,7 @@ class VisualStyleAgentStructureTest extends TestCase
         return $user;
     }
 
+    /** CHỨC NĂNG: Cung cấp DNA mẫu. INPUT: Không. OUTPUT: Mảng DNA dùng cho test. */
     private function sampleDna(): array
     {
         return [
@@ -130,6 +147,7 @@ class VisualStyleAgentStructureTest extends TestCase
         ];
     }
 
+    /** CHỨC NĂNG: Kiểm tra registry và sync. INPUT: Fixture. OUTPUT: Assertion, ghi DB test. */
     public function test_visual_style_tools_and_presets_are_registered_and_syncable(): void
     {
         /** @var AgentToolRegistryContract $toolRegistry */
@@ -139,10 +157,9 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertFalse($toolRegistry->has('visual_style.get_dna'));
         $this->assertFalse($toolRegistry->has('visual_style.preview_prompt'));
         $this->assertFalse($toolRegistry->has('visual_style.generate_image'));
-        $this->assertTrue($toolRegistry->has(SearchVisualStyleTool::KEY));
-        $this->assertTrue($toolRegistry->has(ResolveVisualStyleMixTool::KEY));
-        $this->assertTrue($toolRegistry->has(ProposeVisualExplorationPackTool::KEY));
-        $this->assertTrue($toolRegistry->has(SelectVisualTasteVariantTool::KEY));
+        foreach (self::TOOL_KEYS as $toolKey) {
+            $this->assertTrue($toolRegistry->has($toolKey), $toolKey);
+        }
 
         /** @var QueryableEntityRegistryContract $entityRegistry */
         $entityRegistry = app(QueryableEntityRegistryContract::class);
@@ -151,36 +168,29 @@ class VisualStyleAgentStructureTest extends TestCase
 
         /** @var AgentSkillRegistryContract $skillRegistry */
         $skillRegistry = app(AgentSkillRegistryContract::class);
-        $this->assertTrue($skillRegistry->has(LandscapePhotographySkill::CODE));
-        $this->assertTrue($skillRegistry->has(PrintAnd2dDesignSkill::CODE));
-        $landscapeSkill = $skillRegistry->get(LandscapePhotographySkill::CODE);
-        $this->assertSame('visualstyle', $landscapeSkill->module());
-        $print2dSkill = $skillRegistry->get(PrintAnd2dDesignSkill::CODE);
-        $this->assertSame('visualstyle', $print2dSkill->module());
+        foreach (self::SKILL_CODES as $skillCode) {
+            $this->assertTrue($skillRegistry->has($skillCode), $skillCode);
+            $this->assertSame('visualstyle', $skillRegistry->get($skillCode)->module());
+        }
 
         /** @var AgentSkillSyncService $skillSync */
         $skillSync = app(AgentSkillSyncService::class);
         $skillSummary = $skillSync->syncAll();
-        $this->assertGreaterThanOrEqual(2, $skillSummary['created']);
+        $this->assertGreaterThanOrEqual(4, $skillSummary['created']);
         $this->assertSame(
-            2,
+            4,
             AiAgentSkill::query()
                 ->where('module_scope', AiAgent::SCOPE_VISUAL_STYLE)
                 ->where('is_system', true)
                 ->count()
         );
-        $this->assertDatabaseHas('ai_agent_skills', [
-            'code' => LandscapePhotographySkill::CODE,
-            'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
-            'is_system' => true,
-            'is_active' => true,
-        ]);
-        $this->assertDatabaseHas('ai_agent_skills', [
-            'code' => PrintAnd2dDesignSkill::CODE,
-            'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
-            'is_system' => true,
-            'is_active' => true,
-        ]);
+        foreach (self::SKILL_CODES as $skillCode) {
+            $this->assertDatabaseHas('ai_agent_skills', [
+                'code' => $skillCode, 'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
+                'is_system' => true, 'is_active' => true,
+            ]);
+            $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', $skillCode)->first());
+        }
 
         /** @var AgentPresetRegistry $presetRegistry */
         $presetRegistry = app(AgentPresetRegistry::class);
@@ -204,32 +214,25 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertDatabaseMissing('ai_agents', [
             'code' => 'visual_style.dna_analyzer_v2',
         ]);
-        $this->assertDatabaseHas('ai_agents', [
-            'code' => VisualStyleDnaAnalyzerPreset::CODE,
-            'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
-            'is_system' => true,
-            'is_active' => true,
-        ]);
-        $this->assertDatabaseHas('ai_agents', [
-            'code' => VisualStyleArtDirectorPreset::CODE,
-            'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
-            'is_system' => true,
-            'is_active' => true,
-        ]);
+        foreach ([VisualStyleDnaAnalyzerPreset::CODE, VisualStyleArtDirectorPreset::CODE] as $presetCode) {
+            $this->assertDatabaseHas('ai_agents', [
+                'code' => $presetCode,
+                'module_scope' => AiAgent::SCOPE_VISUAL_STYLE,
+                'is_system' => true,
+                'is_active' => true,
+            ]);
+        }
 
         $artDirector = AiAgent::query()->where('code', VisualStyleArtDirectorPreset::CODE)->firstOrFail();
-        $this->assertContains(LandscapePhotographySkill::CODE, $artDirector->enabledSkills());
-        $this->assertContains(PrintAnd2dDesignSkill::CODE, $artDirector->enabledSkills());
-        $this->assertContains(SearchVisualStyleTool::KEY, $artDirector->enabledTools());
-        $this->assertContains(ResolveVisualStyleMixTool::KEY, $artDirector->enabledTools());
-        $this->assertContains(QuerySystemDataTool::KEY, $artDirector->enabledTools());
-        $this->assertContains('media.generate_image', $artDirector->enabledTools());
+        $this->assertEqualsCanonicalizing(self::SKILL_CODES, $artDirector->enabledSkills());
+        $this->assertEqualsCanonicalizing(
+            [...self::TOOL_KEYS, QuerySystemDataTool::KEY, 'media.generate_image', 'studio.search_knowledge'],
+            $artDirector->enabledTools(),
+        );
         $this->assertContains('visual_style', $artDirector->allowedQueryEntities());
         $this->assertContains('media', $artDirector->allowedQueryEntities());
         $this->assertNotContains('visual_style.generate_image', $artDirector->enabledTools());
         $this->assertNotContains('visual_style.preview_prompt', $artDirector->enabledTools());
-        $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', LandscapePhotographySkill::CODE)->first());
-        $this->assertInstanceOf(AiAgentSkill::class, AiAgentSkill::query()->where('code', PrintAnd2dDesignSkill::CODE)->first());
 
         $analyzer = AiAgent::query()->where('code', VisualStyleDnaAnalyzerPreset::CODE)->firstOrFail();
         $schemaFields = DynamicJsonSchemaBuilder::build(new JsonSchemaTypeFactory(), $analyzer->output_schema_json ?? []);
@@ -259,6 +262,49 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertSame('^#[0-9A-Fa-f]{6}$', $colorProps['palette_hex']['items']['pattern'] ?? null);
     }
 
+    /** CHỨC NĂNG: Kiểm tra phụ thuộc và hướng dẫn. INPUT: Registry. OUTPUT: Assertion cấu trúc và ràng buộc lỗi. */
+    public function test_visual_style_skills_declare_valid_dependencies_and_core_instructions(): void
+    {
+        $tools = app(AgentToolRegistryContract::class);
+        $skills = app(AgentSkillRegistryContract::class);
+        $expected = [
+            LandscapePhotographySkill::CODE => [[], []],
+            PrintAnd2dDesignSkill::CODE => [[SearchVisualStyleTool::KEY, ResolveVisualStyleMixTool::KEY], ['media.generate_image', ProposeVisualExplorationPackTool::KEY, SelectVisualTasteVariantTool::KEY]],
+            ColorHarmonySkill::CODE => [[SuggestColorHarmonyTool::KEY, ResolveVisualStyleMixTool::KEY], [SearchVisualIngredientsTool::KEY, ProposeVisualExplorationPackTool::KEY]],
+            LayoutAndCompositionSkill::CODE => [[SearchVisualIngredientsTool::KEY, ResolveVisualStyleMixTool::KEY], [SearchVisualStyleTool::KEY, ProposeVisualExplorationPackTool::KEY]],
+        ];
+        foreach ($expected as $code => [$required, $optional]) {
+            $skill = $skills->get($code);
+            $this->assertInstanceOf(HasSkillDependenciesContract::class, $skill);
+            $this->assertSame($code, $skill->code());
+            $this->assertSame([], $skill->files());
+            $dependencies = $skill->dependencies();
+            $this->assertSame($required, $dependencies->requiredTools);
+            $this->assertSame($optional, $dependencies->optionalTools);
+            foreach ([...$dependencies->requiredTools, ...$dependencies->optionalTools] as $key) {
+                $this->assertTrue($tools->has($key), "$code: $key");
+            }
+        }
+        $color = $skills->get(ColorHarmonySkill::CODE)->instructions();
+        foreach (VisualColorHarmony::cases() as $harmony) {
+            $this->assertStringContainsString('`'.$harmony->value.'`', $color);
+        }
+        foreach (['WCAG', '4.5', 'recolorable = false', SuggestColorHarmonyTool::KEY, 'recommended_color_intent', 'strict_palette', 'brand_preservation', 'expand_neutral', 'anchor_conflicts_with_avoid', 'dừng lại hỏi xác nhận 1 câu ngắn'] as $rule) {
+            $this->assertStringContainsString($rule, $color);
+        }
+        $layout = $skills->get(LayoutAndCompositionSkill::CODE)->instructions();
+        foreach (['Bước 1', 'Bước 2', 'Bước 3', 'Bước 4', 'text_density', 'focal_role', 'hierarchy', 'image_text_relation', SearchVisualIngredientsTool::KEY, 'allow_image_gen', 'Tải chữ thay đổi mạnh', 'KHÔNG dùng ảnh mẫu bố cục gốc', '`LAYOUT MAP` bằng chữ kiểm soát hoàn toàn bố cục mới'] as $rule) {
+            $this->assertStringContainsString($rule, $layout);
+        }
+        $print = $skills->get(PrintAnd2dDesignSkill::CODE)->instructions();
+        foreach (['FORMAT & PRINT', 'EXACT TEXT TO RENDER', 'LAYOUT MAP', 'COLOR ROLES', 'ART STYLE & SURFACE', 'DESIGN DETAILS (do not print)', 'do_not_copy_from_samples', 'vietnamese_diacritics_ocr_check', 'phone_number_verification_required'] as $rule) {
+            $this->assertStringContainsString($rule, $print);
+        }
+        $this->assertLessThan(130, count(explode("\n", $color)));
+        $this->assertLessThan(140, count(explode("\n", $layout)));
+    }
+
+    /** CHỨC NĂNG: Kiểm tra schema và quyền truy vấn. INPUT: Fixture. OUTPUT: Assertion, ghi DB test. */
     public function test_list_get_dna_and_preview_tools_work_and_respect_permissions(): void
     {
         $activeStyle = VisualStyle::query()->create([
@@ -306,7 +352,7 @@ class VisualStyleAgentStructureTest extends TestCase
 
         // Kiểm chứng mọi tool khả dụng của Art Director dựng được JSON Schema an toàn qua SDK wrapper.
         $schemaFactory = new JsonSchemaTypeFactory();
-        foreach ([SearchVisualStyleTool::KEY, ResolveVisualStyleMixTool::KEY, ProposeVisualExplorationPackTool::KEY, SelectVisualTasteVariantTool::KEY, QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
+        foreach ([...self::TOOL_KEYS, QuerySystemDataTool::KEY, 'media.generate_image'] as $toolKey) {
             $wrapper = new AuthorizedSdkToolWrapper($registry->get($toolKey), $viewerCtx, new ToolTraceCollector());
             $this->assertIsArray($wrapper->schema($schemaFactory));
         }
@@ -332,6 +378,7 @@ class VisualStyleAgentStructureTest extends TestCase
         $this->assertSame('blurry, watermark', $dnaOut['items'][0]['negative_prompt']);
     }
 
+    /** CHỨC NĂNG: Kiểm tra tìm/chốt bản phối và chặn thiếu quyền. INPUT: Fixture. OUTPUT: Assertion, ghi DB test. */
     public function test_search_and_resolve_mix_tools_enforce_permissions_and_execute_end_to_end(): void
     {
         $labelStyle = VisualStyle::query()->create([
