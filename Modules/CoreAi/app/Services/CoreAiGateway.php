@@ -15,6 +15,7 @@ use Modules\CoreAi\DTOs\AiStructuredRequest;
 use Modules\CoreAi\DTOs\AiStructuredResponse;
 use Modules\CoreAi\DTOs\AiTranscribeRequest;
 use Modules\CoreAi\DTOs\AiTranscribeResponse;
+use Modules\CoreAi\Enums\AiModelTier;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\CoreAi\Exceptions\AiValidationException;
 use Modules\CoreAi\Models\AiRun;
@@ -29,7 +30,7 @@ use Modules\TaskCenter\Models\AiUsageLog;
  *
  * Luồng của MỌI lệnh AI (structured/image/speech/transcribe):
  *   1. Tạo `AiRun` (status=queued) kèm connection_snapshot an toàn.
- *   2. ModelResolver chọn provider+model theo capability (+hint).
+ *   2. ModelResolver chọn provider+model theo capability, tier (+hint).
  *   3. Driver (AiDriverRegistry) gọi HTTP — key rotation/SSRF/timeout.
  *   4. markRunning → gọi → markReady(output)/markFailed(code,msg).
  *   5. Ghi 1 `AiRunStep` (step_key=operation) + `AiUsageLog` (token/cost).
@@ -42,15 +43,19 @@ use Modules\TaskCenter\Models\AiUsageLog;
  * liên kết `ai_provenances` / `ai_run_id` trên domain model.
  *
  * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct()       : nhận resolver và registry driver.
  * - executeStructured() : text/JSON/Vision.
  * - generateImage()     : sinh ảnh.
  * - synthesizeSpeech()  : TTS.
  * - transcribeAudio()   : STT.
+ * - embed()             : tạo vector embedding.
  * - lastRun()           : AiRun của lệnh vừa chạy.
  * - run()               : pipeline chung (resolve→driver→step→usage→ready).
+ * - recordUsage(), usageCapability(): ghi và phân loại chi phí AI.
+ * - handleFailure(), currentUserId(): ghi lỗi và xác định người khởi tạo.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : Request DTO (có module/operation/providerKey/modelId).
+ * - INPUT : Request DTO (có module/operation/providerKey/modelId, tier với structured).
  * - OUTPUT: Response DTO; side effect = ai_runs/ai_run_steps/ai_usage_logs.
  * =====================================================================
  */
@@ -59,6 +64,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
     /** AiRun của lệnh gọi gần nhất — cho caller liên kết provenance/audit. */
     protected ?AiRun $lastRun = null;
 
+    /** INPUT: Resolver và registry driver. OUTPUT: Gateway dùng chung cho các capability/tier. */
     public function __construct(
         protected readonly ModelResolver $resolver,
         protected readonly AiDriverRegistry $drivers,
@@ -73,6 +79,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
     /**
      * =====================================================================
      * CHỨC NĂNG: Lệnh text/structured/vision qua capability resolve.
+     * INPUT: Request structured và tier. OUTPUT: Response; SIDE EFFECT: gọi driver, ghi run/step/usage.
      * =====================================================================
      */
     public function executeStructured(AiStructuredRequest $req): AiStructuredResponse
@@ -89,6 +96,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
     /**
      * =====================================================================
      * CHỨC NĂNG: Lệnh sinh ảnh (image_generation capability).
+     * INPUT: Request ảnh. OUTPUT: Response; SIDE EFFECT: gọi driver, ghi run/step/usage.
      * =====================================================================
      */
     public function generateImage(AiImageRequest $req): AiImageResponse
@@ -105,6 +113,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
     /**
      * =====================================================================
      * CHỨC NĂNG: Lệnh TTS (tts capability).
+     * INPUT: Request giọng nói. OUTPUT: Response; SIDE EFFECT: gọi driver, ghi run/step/usage.
      * =====================================================================
      */
     public function synthesizeSpeech(AiSpeechRequest $req): AiSpeechResponse
@@ -121,6 +130,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
     /**
      * =====================================================================
      * CHỨC NĂNG: Lệnh STT (stt capability).
+     * INPUT: Request phiên âm. OUTPUT: Response; SIDE EFFECT: gọi driver, ghi run/step/usage.
      * =====================================================================
      */
     public function transcribeAudio(AiTranscribeRequest $req): AiTranscribeResponse
@@ -137,6 +147,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
     /**
      * =====================================================================
      * CHỨC NĂNG: Lệnh tạo vector Embedding theo lô (embedding capability).
+     * INPUT: Request embedding. OUTPUT: Response; SIDE EFFECT: gọi driver, ghi run/step/usage.
      * =====================================================================
      */
     public function embed(AiEmbeddingRequest $req): AiEmbeddingResponse
@@ -166,7 +177,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
      * =====================================================================
      * INPUT :
      *   - object $req            — Request DTO (có ->module/->operation/
-     *                              ->providerKey/->modelId/->toRunInput()).
+     *                              ->providerKey/->modelId/->toRunInput(), resolvedTier() nếu có).
      *   - string $capability     — AiModel::CAP_* cần thiết.
      *   - string $stepKey        — key bước ghi vào ai_run_steps.
      *   - callable $call         — fn(driver, AiResolvedModelDto):Response DTO.
@@ -187,6 +198,7 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
         $module = (string) ($req->module ?? 'core');
         $operation = (string) ($req->operation ?? $stepKey);
         $runInput = method_exists($req, 'toRunInput') ? $req->toRunInput() : [];
+        $tier = method_exists($req, 'resolvedTier') ? $req->resolvedTier() : AiModelTier::Default;
 
         // 1. Tạo AiRun queued — connection_snapshot bổ sung sau khi resolve.
         $run = AiRun::create([
@@ -210,11 +222,12 @@ class CoreAiGateway implements CoreAiGatewayContract, CoreAiEmbeddingContract
             $run->markRunning();
             $step->markRunning();
 
-            // 2. Resolve provider+model theo capability (+ hint).
+            // 2. Resolve provider+model theo capability và tier (+ hint).
             $resolved = $this->resolver->resolve(
                 $capability,
                 $req->providerKey ?? null,
                 $req->modelId ?? null,
+                $tier,
             );
 
             // 3. Cập nhật connection snapshot (an toàn — không chứa key).

@@ -15,7 +15,7 @@
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
   - INPUT : `useAiConfigStore` (`loadingProviders`, `loadingAiSettings`, `modelsReady`) +
   props `syncingAll`, `defaults`, `defaultsSaving`, `defaultsConflict`,
-  `textModelOptions`, `imageModelOptions`, `videoModelOptions`, `staleDefaultLabels`.
+  `textModelOptions`, `fastModelOptions`, `imageModelOptions`, `videoModelOptions`, `staleDefaultLabels`.
   - OUTPUT: emits `openAddProvider`, `configureProvider`, `testPing`, `syncProviderModels`,
   `syncAllProviders`, `openCapabilities`, `testModelPing`, `saveDefaults`,
   `updateDefault`, `dismissConflict`, `goToTab`.
@@ -50,6 +50,10 @@ defineProps({
     default: false,
   },
   textModelOptions: {
+    type: Array,
+    default: () => [],
+  },
+  fastModelOptions: {
     type: Array,
     default: () => [],
   },
@@ -216,6 +220,27 @@ function updateDefaultField(key, value) {
                 hide-details
                 @update:model-value="v => updateDefaultField('textModel', v)"
               />
+            </div>
+
+            <div class="mb-4">
+              <div class="text-body-2 font-weight-medium mb-2">
+                Mô hình nhanh / nhẹ (Fast)
+              </div>
+              <AppSelect
+                :model-value="defaults.fastModel"
+                :items="fastModelOptions"
+                item-title="title"
+                item-value="value"
+                clearable
+                placeholder="Chọn mô hình nhanh (bỏ trống = dùng Văn bản mặc định)"
+                :loading="ai.loadingProviders || ai.loadingAiSettings"
+                prepend-inner-icon="tabler-bolt"
+                hide-details
+                @update:model-value="v => updateDefaultField('fastModel', v)"
+              />
+              <div class="text-caption text-medium-emphasis mt-1">
+                Dùng cho các tác vụ LLM nhỏ (phân loại ý định, rẽ nhánh, đọc màu, khớp sản phẩm).
+              </div>
             </div>
 
             <div class="mb-4">

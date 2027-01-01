@@ -13,7 +13,7 @@
  *
  * CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
  * - initAiModelsTab()      : nạp providers+models, form meta và aiSettings.
- * - applyAiSettings()      : đổ `ai.aiSettings.values` vào form `defaults`.
+ * - applyAiSettings()      : đổ `ai.aiSettings.values` vào form `defaults`, gồm tầng Fast.
  * - saveDefaults()         : lưu `PUT /settings/ai`, dọn id mồ côi & bắt 409 conflict.
  * - testPing() / syncProviderModels() / testModelPing() / syncAllProviders().
  * - openCreateProviderDialog / openEditProviderDialog / openCapabilitiesDialog / openModelDialog.
@@ -30,6 +30,7 @@ import { useAiConfigStore } from '@modules/CoreAi/resources/js/stores/aiConfig'
 import { firstErrorMessage, isConflictError } from '@/utils/api'
 import { createDefaultModelCatalog } from '../data/aiModelsStaticData'
 
+/** INPUT: Store AI. OUTPUT: State UI, options Văn bản/Fast và các thao tác cấu hình. */
 export function useAiModelsTab() {
   const ai = useAiConfigStore()
 
@@ -50,6 +51,7 @@ export function useAiModelsTab() {
 
   const defaults = reactive({
     textModel: null,
+    fastModel: null,
     imageModel: null,
     videoModel: null,
     language: 'vi',
@@ -61,6 +63,10 @@ export function useAiModelsTab() {
 
   const imageModelOptions = computed(() =>
     ai.buildOptionsByCaps(['image_generation'], defaults.imageModel),
+  )
+
+  const fastModelOptions = computed(() =>
+    ai.buildOptionsByCaps(['text_generation', 'structured_output'], defaults.fastModel),
   )
 
   const videoModelOptions = computed(() =>
@@ -87,13 +93,14 @@ export function useAiModelsTab() {
   }
 
   /**
-   * CHỨC NĂNG: Đổ giá trị `ai.aiSettings.values` vào form `defaults`.
+   * CHỨC NĂNG: Đổ cài đặt AI vào form, giữ Fast trống khi dùng Văn bản mặc định.
    * INPUT: không. OUTPUT: void.
    */
   function applyAiSettings() {
     const v = ai.aiSettings.values || {}
 
     defaults.textModel = v.default_text_model_id != null && v.default_text_model_id !== '' ? Number(v.default_text_model_id) : null
+    defaults.fastModel = v.default_fast_model_id != null && v.default_fast_model_id !== '' ? Number(v.default_fast_model_id) : null
     defaults.imageModel = v.default_image_model_id != null && v.default_image_model_id !== '' ? Number(v.default_image_model_id) : null
     defaults.videoModel = v.default_video_model_id != null && v.default_video_model_id !== '' ? Number(v.default_video_model_id) : null
     defaults.language = v.default_language || 'vi'
@@ -101,7 +108,7 @@ export function useAiModelsTab() {
 
   /**
    * =====================================================================
-   * CHỨC NĂNG: Lưu card Cài đặt mặc định qua `PUT /settings/ai` (khóa version).
+   * CHỨC NĂNG: Lưu card Cài đặt mặc định, gồm Fast, qua `PUT /settings/ai` (khóa version).
    * =====================================================================
    * INPUT: không (đọc từ `defaults`).
    * OUTPUT: Promise<boolean> (true nếu lưu thành công).
@@ -124,6 +131,7 @@ export function useAiModelsTab() {
 
       await ai.saveAiSettings({
         'default_text_model_id': clean(defaults.textModel),
+        'default_fast_model_id': clean(defaults.fastModel),
         'default_image_model_id': clean(defaults.imageModel),
         'default_video_model_id': clean(defaults.videoModel),
         'default_language': defaults.language || 'vi',
@@ -283,6 +291,7 @@ export function useAiModelsTab() {
     defaultsSaving,
     defaultsConflict,
     textModelOptions,
+    fastModelOptions,
     imageModelOptions,
     videoModelOptions,
     staleDefaultLabels,

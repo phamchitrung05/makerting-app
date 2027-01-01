@@ -8,7 +8,7 @@ use Spatie\LaravelSettings\Settings;
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: Nhóm cài đặt AI (group 'ai') — mô hình mặc định theo
- * từng loại tác vụ, ngôn ngữ mặc định và cấu hình Web/Image Search (`Serper`).
+ * từng loại tác vụ/tầng Fast, ngôn ngữ mặc định và cấu hình Web/Image Search (`Serper`).
  * =====================================================================
  *
  * CÁC HÀM/METHOD TRONG FILE:
@@ -18,6 +18,7 @@ use Spatie\LaravelSettings\Settings;
  * - secretProperties()  : che `serper_api_key` thành `serper_api_key_configured`.
  * - encrypted()         : mã hóa `serper_api_key` khi lưu xuống bảng `settings`.
  * - permission()        : tiền tố 'settings.ai'.
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): giá trị cấu hình → cài đặt AI đã kiểm định.
  * =====================================================================
  */
 class AiSettings extends Settings implements ModularSettingsContract
@@ -27,6 +28,9 @@ class AiSettings extends Settings implements ModularSettingsContract
 
     /** @var int|null ai_models.id mặc định cho tác vụ sinh văn bản (LLM). */
     public ?int $default_text_model_id;
+
+    /** @var int|null ai_models.id cho LLM nhanh/nhẹ; null dùng model văn bản mặc định. */
+    public ?int $default_fast_model_id;
 
     /** @var int|null ai_models.id mặc định cho tác vụ sinh hình ảnh. */
     public ?int $default_image_model_id;
@@ -46,15 +50,18 @@ class AiSettings extends Settings implements ModularSettingsContract
     /** @var string Endpoint gốc của Serper API. */
     public string $serper_base_url;
 
+    /** INPUT: Không. OUTPUT: Mã nhóm cài đặt AI. */
     public static function group(): string
     {
         return 'ai';
     }
 
+    /** INPUT: Không. OUTPUT: Giá trị khởi tạo, Fast chưa cấu hình dùng Văn bản. */
     public static function defaults(): array
     {
         return [
             'default_text_model_id'  => null,
+            'default_fast_model_id'  => null,
             'default_image_model_id' => null,
             'default_video_model_id' => null,
             'default_language'       => 'vi',
@@ -64,10 +71,12 @@ class AiSettings extends Settings implements ModularSettingsContract
         ];
     }
 
+    /** INPUT: Không. OUTPUT: Rule kiểm định giá trị model và cấu hình AI khi PUT. */
     public static function validationRules(): array
     {
         return [
             'default_text_model_id'  => ['nullable', 'integer', 'exists:ai_models,id'],
+            'default_fast_model_id'  => ['nullable', 'integer', 'exists:ai_models,id'],
             'default_image_model_id' => ['nullable', 'integer', 'exists:ai_models,id'],
             'default_video_model_id' => ['nullable', 'integer', 'exists:ai_models,id'],
             'default_language'       => ['sometimes', 'required', 'string', 'in:vi,en,ja'],
@@ -77,6 +86,7 @@ class AiSettings extends Settings implements ModularSettingsContract
         ];
     }
 
+    /** INPUT: Không. OUTPUT: Các thuộc tính bí mật cần che khi trả API. */
     public static function secretProperties(): array
     {
         return ['serper_api_key'];
@@ -84,6 +94,7 @@ class AiSettings extends Settings implements ModularSettingsContract
 
     /**
      * CHỨC NĂNG: Mã hóa `serper_api_key` trong bảng `settings` qua Spatie Settings.
+     * INPUT: Không. OUTPUT: Danh sách thuộc tính được mã hóa.
      *
      * @return list<string>
      */
@@ -92,6 +103,7 @@ class AiSettings extends Settings implements ModularSettingsContract
         return ['serper_api_key'];
     }
 
+    /** INPUT: Không. OUTPUT: Tiền tố quyền cho nhóm AI. */
     public static function permission(): string
     {
         return 'settings.ai';

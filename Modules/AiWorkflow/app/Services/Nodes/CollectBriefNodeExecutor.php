@@ -13,6 +13,7 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Throwable;
 
 /**
@@ -295,7 +296,7 @@ class CollectBriefNodeExecutor extends AbstractFlowPauseNode
      * @param  list<string>  $unconfirmedInferred
      * @param  list<array{title: string, content: string}>  $knowledgeHits
      * @return array{extracted_slots: array<string, mixed>, inferred_slots: list<string>, intent: string, reply_text: string, ai_run_id: ?string}
-     * INPUT: Slot, ngữ cảnh và tùy chọn AI. OUTPUT: Thông số/câu hỏi; SIDE EFFECT: gọi gateway; EXCEPTION: lỗi AI.
+     * INPUT: Slot, ngữ cảnh và tùy chọn AI. OUTPUT: Thông số/câu hỏi; SIDE EFFECT: gọi tầng Fast; EXCEPTION: lỗi AI.
      */
     private function extractAndComposeWithLlm(
         array $slotSpecs,
@@ -424,7 +425,7 @@ class CollectBriefNodeExecutor extends AbstractFlowPauseNode
             providerKey: $providerKey,
             modelId: $modelId,
             module: 'aiworkflow',
-            operation: 'workflow.collect_brief',
+            operation: 'workflow.collect_brief', tier: AiModelTier::Fast,
         ));
 
         $aiRunId = method_exists($this->aiGateway, 'lastRun') ? $this->aiGateway->lastRun()?->id : null;

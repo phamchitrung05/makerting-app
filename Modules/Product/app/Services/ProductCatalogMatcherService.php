@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Cache;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Modules\Product\Enums\ProductStatus;
 use Modules\Product\Models\Product;
 use Throwable;
@@ -26,6 +27,8 @@ use Throwable;
  *      `cốc` <-> `ly`, `phiếu` <-> `voucher`/`thẻ`, `sticker`/`nhãn` <-> `tem`/`decal`).
  * 3. `matchWithLlm()`: nạp danh mục sản phẩm rút gọn (có cache 5 phút) để LLM chọn
  *    `matched_product_id` / `candidate_ids` theo cấu trúc JSON và kiểm tra lại ID thật trong DB.
+ * CÁC HÀM/METHOD TRONG FILE: normalizeQuery(), isHardSpecToken(), searchRanked(),
+ * buildCompactCatalog(), forgetCache(), matchWithLlm(), scoreProduct().
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Query Builder hoặc chuỗi mô tả nhu cầu sản phẩm từ chat.
@@ -132,6 +135,7 @@ class ProductCatalogMatcherService
 
     /**
      * CHỨC NĂNG: Nhận diện token thông số cứng bắt buộc khớp (`500ml`, `16oz`, `4x6cm`, `a4`, `m95`...).
+     * INPUT: Token. OUTPUT: Có phải thông số cứng không.
      */
     public function isHardSpecToken(string $token): bool
     {
@@ -240,7 +244,7 @@ class ProductCatalogMatcherService
 
     /**
      * CHỨC NĂNG: Dựng danh mục sản phẩm đang bán rút gọn (có cache) phục vụ LLM chọn `product_id`.
-     *
+     * INPUT: Giới hạn sản phẩm. OUTPUT: Danh mục rút gọn; SIDE EFFECT: đọc DB, lưu cache.
      * @return list<array<string, mixed>>
      */
     public function buildCompactCatalog(int $limit = self::MAX_COMPACT_PRODUCTS_FOR_LLM): array
@@ -283,6 +287,7 @@ class ProductCatalogMatcherService
 
     /**
      * CHỨC NĂNG: Xóa cache danh mục gọn khi sản phẩm được tạo/cập nhật/xóa.
+     * INPUT: Không. OUTPUT: void; SIDE EFFECT: xóa cache danh mục.
      */
     public static function forgetCache(): void
     {
@@ -290,9 +295,9 @@ class ProductCatalogMatcherService
     }
 
     /**
-     * CHỨC NĂNG: Để LLM chọn đúng `product_id` từ danh mục rút gọn, luôn xác thực ID thật trong DB.
+     * CHỨC NĂNG: Để LLM tầng Fast chọn `product_id` từ danh mục rút gọn, luôn xác thực ID thật trong DB.
      * Tự fallback sang `searchRanked()` thuần PHP nếu AI Gateway không khả dụng hoặc lỗi.
-     *
+     * INPUT: Mô tả, kích thước, giới hạn, model. OUTPUT: Kết quả khớp; SIDE EFFECT: đọc DB/cache, gọi CoreAi.
      * @return array{
      *     ok: bool,
      *     source: string,
@@ -398,6 +403,7 @@ class ProductCatalogMatcherService
                     modelId: $modelId,
                     module: 'product',
                     operation: 'product.match_catalog',
+                    tier: AiModelTier::Fast,
                 ));
 
                 $parsed = is_array($response->data) ? $response->data : (json_decode($response->text, true) ?: []);
@@ -470,7 +476,7 @@ class ProductCatalogMatcherService
 
     /**
      * CHỨC NĂNG: Chấm điểm độ khớp 1 sản phẩm theo token sạch, thông số cứng và từ đồng nghĩa.
-     *
+     * INPUT: Sản phẩm, token, thông số cứng, cờ thông dụng. OUTPUT: Điểm khớp nguyên.
      * @param  list<string>  $tokens
      * @param  list<string>  $hardSpecs
      */

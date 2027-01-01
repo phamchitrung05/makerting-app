@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use JsonException;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\VisualStyle\DTOs\VisualBriefColorReadingDto;
 use Modules\VisualStyle\DTOs\VisualColorIntentDto;
@@ -52,7 +53,7 @@ PROMPT;
     /**
      * CHỨC NĂNG: Chỉ gọi AI khi có dấu hiệu màu và chưa có kết quả trong bộ nhớ đệm.
      * INPUT : Câu gốc. OUTPUT: Kết quả đọc hoặc dự phòng bằng từ khóa.
-     * SIDE EFFECT: Tối đa một lần gọi gateway, chỉ lưu kết quả thành công.
+     * SIDE EFFECT: Tối đa một lần gọi gateway tầng Fast, chỉ lưu kết quả thành công.
      * EXCEPTION/TRANSACTION: Chỉ xử lý lỗi gateway và lỗi JSON của lệnh gọi.
      */
     public function read(string $text): VisualBriefColorReadingDto
@@ -87,6 +88,7 @@ PROMPT;
             schema: $this->schema(),
             options: ['temperature' => 0, 'timeout' => (int) $config['timeout'], 'max_tokens' => (int) $config['max_tokens']],
             providerKey: $provider, modelId: $model, module: 'visual_style', operation: 'brief_color_intent',
+            tier: AiModelTier::Fast,
         );
         try {
             $response = $this->gateway->executeStructured($request);

@@ -7,6 +7,7 @@ use Modules\AiWorkflow\Models\AiWorkflow;
 use Modules\Core\Contracts\WorkflowTurnClassifierContract;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use RuntimeException;
 use Throwable;
 
@@ -19,7 +20,7 @@ use Throwable;
  * - classifyDirectiveFallback(): phân tích mệnh đề và phủ định khi AI không khả dụng.
  * - isNegatedAction(): kiểm tra bốn từ trước hành động cùng mệnh đề.
  * - classifyEntryIntent(): đối chiếu nhu cầu với mục tiêu từng Workflow.
- * - executeStructured(): dùng cấu hình model nhẹ và kiểm tra JSON trả về.
+ * - executeStructured(): dùng tầng Fast (ưu tiên model chỉ định) và kiểm tra JSON trả về.
  * INPUT/OUTPUT CỦA CLASS (tổng thể): văn bản + ngữ cảnh → quyết định và lý do.
  * SIDE EFFECT: Gọi CoreAi nếu có; lỗi được chuyển thành fallback an toàn.
  * =====================================================================
@@ -143,7 +144,7 @@ class WorkflowIntentClassifierService implements WorkflowTurnClassifierContract
         }
     }
 
-    /** INPUT: Prompt, schema và operation. OUTPUT: JSON đã parse; EXCEPTION: gateway thiếu/lỗi hoặc JSON sai. */
+    /** INPUT: Prompt, schema và operation. OUTPUT: JSON từ tầng Fast; EXCEPTION: gateway thiếu/lỗi hoặc JSON sai. */
     private function executeStructured(string $system, string $user, array $properties, string $operation): array
     {
         if ($this->aiGateway === null) {
@@ -157,6 +158,7 @@ class WorkflowIntentClassifierService implements WorkflowTurnClassifierContract
             modelId: trim((string) config('aiworkflow.intent_classifier.model_id')) ?: null,
             module: 'aiworkflow',
             operation: $operation,
+            tier: AiModelTier::Fast,
         ));
 
         return is_array($response->data) ? $response->data : json_decode($response->text, true, flags: JSON_THROW_ON_ERROR);

@@ -11,6 +11,7 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Throwable;
 
 /**
@@ -257,7 +258,7 @@ class FollowupWaitNodeExecutor extends AbstractFlowPauseNode
     /**
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $state
-     * INPUT: Cấu hình, state, sự kiện và slot thiếu. OUTPUT: Lời nhắc/mã AI; SIDE EFFECT: có thể gọi gateway.
+     * INPUT: Cấu hình, state, sự kiện và slot thiếu. OUTPUT: Lời nhắc/mã AI; SIDE EFFECT: có thể gọi gateway tầng Fast.
      */
     private function composeReminderMessage(
         array $data,
@@ -307,6 +308,7 @@ class FollowupWaitNodeExecutor extends AbstractFlowPauseNode
                 options: ['temperature' => 0.35, 'max_tokens' => 250],
                 module: 'aiworkflow',
                 operation: 'workflow.followup_wait',
+                tier: AiModelTier::Fast,
             ));
 
             $aiRunId = method_exists($this->aiGateway, 'lastRun') ? $this->aiGateway->lastRun()?->id : null;

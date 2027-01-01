@@ -7,6 +7,7 @@ use Modules\AiWorkflow\Services\Intent\TechnicalNoiseFilter;
 use Modules\AiWorkflow\Services\Nodes\AiRouterNodeExecutor;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 
 /**
  * =====================================================================
@@ -185,7 +186,7 @@ class AgentStepResumeClassifier
     }
 
     /**
-     * CHỨC NĂNG: Gọi 1 lượt LLM structured duy nhất để vừa phát hiện đổi thông số `watched_slots`
+     * CHỨC NĂNG: Gọi 1 lượt LLM structured tầng Fast để vừa phát hiện đổi thông số `watched_slots`
      * vừa phân nhánh `response_routes` có khóa `confirmation_context`.
      * INPUT: Tin, các nhánh, watched_slots và model. OUTPUT: Thay đổi slot/nhánh; EXCEPTION: lỗi gateway được ném lại.
      *
@@ -273,6 +274,7 @@ class AgentStepResumeClassifier
             modelId: $modelId,
             module: 'aiworkflow',
             operation: 'workflow.agent_step_resume',
+            tier: AiModelTier::Fast,
         ));
 
         $aiRunId = method_exists($this->aiGateway, 'lastRun') ? $this->aiGateway->lastRun()?->id : null;

@@ -92,13 +92,14 @@ function removeColor(index) {
       <div v-if="preview.primary || preview.text">
         <div
           v-if="preview.primary"
-          class="text-h6 font-weight-medium"
+          class="text-h4 font-weight-bold mb-1"
           :style="{ color: preview.primary }"
         >
           Hương trà mùa xuân
         </div>
         <div
           v-if="preview.text"
+          class="text-body-2"
           :style="{ color: preview.text }"
         >
           Trà xanh hái sớm từ đồi cao

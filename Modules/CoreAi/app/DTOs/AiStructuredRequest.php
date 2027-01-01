@@ -2,6 +2,8 @@
 
 namespace Modules\CoreAi\DTOs;
 
+use Modules\CoreAi\Enums\AiModelTier;
+
 /**
  * =====================================================================
  * CHỨC NĂNG FILE: DTO đầu vào cho lệnh AI Text/Structured/Vision.
@@ -16,10 +18,16 @@ namespace Modules\CoreAi\DTOs;
  * `options` chứa tham số riêng driver (temperature, max_tokens, top_p...).
  *
  * `providerKey`/`modelId` cho phép caller chỉ định rõ; để null →
- * ModelResolver tự chọn theo capability cần thiết.
+ * ModelResolver tự chọn theo capability và tier (mặc định giữ hành vi cũ).
+ *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), fromPrompt(): tạo request bất biến.
+ * - resolvedTier(): chuẩn hóa tầng model.
+ * - requiresStructuredOutput(), hasAttachments(), requiredCapability(): xác định capability.
+ * - toRunInput(): lưu đầu vào và tier để truy vết.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : messages/prompt, schema?, attachments?, options?, provider/model?
+ * - INPUT : messages/prompt, schema?, attachments?, options?, provider/model?, tier.
  * - OUTPUT: readonly object → driver chuyển thành request HTTP.
  * =====================================================================
  */
@@ -28,7 +36,7 @@ final readonly class AiStructuredRequest
     /**
      * CHỨC NĂNG: khởi tạo request structured/vision.
      * INPUT: messages (array<array{role,content}>), prompt?, schema?,
-     *        attachments?, options?, providerKey?, modelId?, module, operation.
+     *        attachments?, options?, providerKey?, modelId?, module, operation, tier.
      * OUTPUT: instance bất biến.
      */
     public function __construct(
@@ -41,12 +49,13 @@ final readonly class AiStructuredRequest
         public ?string $modelId = null,
         public string $module = 'core',
         public string $operation = 'structured',
+        public AiModelTier|string $tier = AiModelTier::Default,
     ) {}
 
     /**
      * =====================================================================
      * CHỨC NĂNG: Tạo request từ prompt đơn giản (system+user tùy chọn).
-     * INPUT: string prompt, ?system, ?schema, ?options.
+     * INPUT: prompt, ?system, ?schema, options, module, operation, tier.
      * OUTPUT: AiStructuredRequest.
      * =====================================================================
      */
@@ -57,6 +66,7 @@ final readonly class AiStructuredRequest
         array $options = [],
         string $module = 'core',
         string $operation = 'structured',
+        AiModelTier|string $tier = AiModelTier::Default,
     ): self {
         $messages = [];
         if ($system !== null && $system !== '') {
@@ -70,7 +80,14 @@ final readonly class AiStructuredRequest
             options: $options,
             module: $module,
             operation: $operation,
+            tier: $tier,
         );
+    }
+
+    /** CHỨC NĂNG: Chuẩn hóa tầng model. INPUT: tier enum/chuỗi. OUTPUT: AiModelTier hợp lệ. */
+    public function resolvedTier(): AiModelTier
+    {
+        return AiModelTier::fromMixed($this->tier);
     }
 
     /**
@@ -116,7 +133,7 @@ final readonly class AiStructuredRequest
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Serialize thành mảng lưu vào ai_runs.input_json.
+     * CHỨC NĂNG: Serialize đầu vào cùng tầng model vào ai_runs.input_json.
      * INPUT: không. OUTPUT: array — không chứa binary/blob.
      * =====================================================================
      */
@@ -132,6 +149,7 @@ final readonly class AiStructuredRequest
             'model_id' => $this->modelId,
             'module' => $this->module,
             'operation' => $this->operation,
+            'tier' => $this->resolvedTier()->value,
         ];
     }
 }

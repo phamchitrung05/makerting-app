@@ -1,6 +1,6 @@
 /*
  * =====================================================================
- * CHỨC NĂNG FILE: Pinia store cấu hình AI (providers + models).
+ * CHỨC NĂNG FILE: Pinia store cấu hình AI (providers + models + mặc định Văn bản/Fast).
  * =====================================================================
  * Chia sẻ state cho các tab trong Settings › AI & Mô hình và trang CoreAi:
  * - providers[]  : danh sách ai_providers (kèm models_count, test_status).
@@ -80,6 +80,7 @@ export const useAiConfigStore = defineStore('aiConfig', {
       /* eslint-disable camelcase -- key phải khớp property của AiSettings backend */
       values: {                   // khớp key của AiSettings backend
         default_text_model_id: null,
+        default_fast_model_id: null,
         default_image_model_id: null,
         default_video_model_id: null,
         default_language: 'vi',
@@ -289,7 +290,7 @@ export const useAiConfigStore = defineStore('aiConfig', {
       }
     },
 
-    /* Trả danh sách nhãn trường mặc định đang trỏ tới model đã bị xóa khỏi hệ thống. */
+    /* INPUT: defaults gồm cả Fast. OUTPUT: nhãn trường mặc định trỏ tới model đã bị xóa. */
     getStaleDefaultLabels() {
       return defaults => {
         if (!this.modelsReady)
@@ -297,6 +298,7 @@ export const useAiConfigStore = defineStore('aiConfig', {
 
         const checks = [
           ['Văn bản', defaults?.textModel],
+          ['Nhanh / Nhẹ (Fast)', defaults?.fastModel],
           ['Hình ảnh', defaults?.imageModel],
           ['Video', defaults?.videoModel],
         ]

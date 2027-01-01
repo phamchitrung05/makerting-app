@@ -6,6 +6,7 @@ use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 
 /**
@@ -19,6 +20,10 @@ use Modules\CoreAi\Exceptions\AiGatewayException;
  * PrepareAiReferenceImageAction rồi gọi `CoreAiGatewayContract::executeStructured()`
  * để sinh prompt chi tiết tối ưu cho mô hình tạo ảnh ở Bước 2.
  *
+ * CÁC HÀM/METHOD TRONG FILE:
+ * - __construct(), execute(): nhận dịch vụ và gợi ý prompt theo Văn bản Fast/Vision.
+ * - systemPrompt(), userPrompt(), extractPrompt(): dựng đầu vào, chuẩn hóa kết quả.
+ *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : ?string $description, ?UploadedFile $referenceImage, ?string $style, ?string $aspectRatio.
  * - OUTPUT: array{prompt:string, model:?string, provider:?string, has_reference_image:bool}.
@@ -26,6 +31,7 @@ use Modules\CoreAi\Exceptions\AiGatewayException;
  */
 class SuggestAiImagePromptAction
 {
+    /** INPUT: Gateway và bộ chuẩn bị ảnh. OUTPUT: Action gợi ý prompt. */
     public function __construct(
         private readonly CoreAiGatewayContract $gateway,
         private readonly PrepareAiReferenceImageAction $prepareReference,
@@ -33,7 +39,7 @@ class SuggestAiImagePromptAction
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Phân tích mô tả + ảnh tham chiếu qua AI văn bản để lấy prompt.
+     * CHỨC NĂNG: Gợi ý prompt qua tầng Fast khi chỉ có chữ, tầng Default/Vision khi có ảnh.
      * =====================================================================
      * INPUT: ?string $description, ?UploadedFile $referenceImage, ?string $style, ?string $aspectRatio.
      * OUTPUT: array{prompt:string, model:?string, provider:?string, has_reference_image:bool}.
@@ -108,6 +114,7 @@ class SuggestAiImagePromptAction
             ],
             module: 'media',
             operation: 'ai_image_prompt_suggest',
+            tier: $attachments === [] ? AiModelTier::Fast : AiModelTier::Default,
         ));
 
         $suggestedPrompt = $this->extractPrompt($response->data['prompt'] ?? null, $response->text);
@@ -172,6 +179,7 @@ class SuggestAiImagePromptAction
         return json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
     }
 
+    /** INPUT: Prompt structured và text dự phòng. OUTPUT: Prompt đã gộp khoảng trắng. */
     private function extractPrompt(mixed $structuredPrompt, string $fallbackText): string
     {
         $candidate = is_string($structuredPrompt) ? trim($structuredPrompt) : '';

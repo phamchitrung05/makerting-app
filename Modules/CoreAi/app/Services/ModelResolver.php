@@ -3,6 +3,7 @@
 namespace Modules\CoreAi\Services;
 
 use Modules\CoreAi\DTOs\AiResolvedModelDto;
+use Modules\CoreAi\Enums\AiModelTier;
 use Modules\CoreAi\Exceptions\AiGatewayException;
 use Modules\CoreAi\Models\AiModel;
 use Modules\CoreAi\Models\AiProvider;
@@ -28,9 +29,11 @@ use Modules\CoreAi\Models\AiProvider;
  * - resolveMany()    : trả danh sách ứng viên (dùng khi cần fallback thủ công).
  * - candidates()     : query AiModel usable + capability (+ hint lọc).
  * - pickFirst()      : lấy ứng viên đầu theo thứ tự ưu tiên.
+ * - resolveDefaultModel(): thử model Fast rồi Văn bản khi không có hint.
+ * - resolveForAgent(): ưu tiên các capability phù hợp Agent.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
- * - INPUT : capability (CAP_*) + ?providerKey + ?modelId.
+ * - INPUT : capability (CAP_*) + ?providerKey + ?modelId + tier.
  * - OUTPUT: AiResolvedModelDto (provider+model+apiKey+keyIndex) hoặc ném
  *           AiGatewayException::unsupported khi không có cặp nào khả dụng.
  * =====================================================================
@@ -45,6 +48,7 @@ class ModelResolver
      *   - string $capability  — một trong AiModel::CAP_*.
      *   - ?string $providerKey — chỉ định rõ provider (null = tự chọn).
      *   - ?string $modelId     — chỉ định rõ remote_model_id (null = tự chọn).
+     *   - AiModelTier|string $tier — tầng mặc định hoặc nhanh/nhẹ, chỉ dùng khi không có hint.
      *
      * OUTPUT: AiResolvedModelDto — provider+model+apiKey(index 0).
      * EXCEPTION:
@@ -57,8 +61,9 @@ class ModelResolver
         string $capability,
         ?string $providerKey = null,
         ?string $modelId = null,
+        AiModelTier|string $tier = AiModelTier::Default,
     ): AiResolvedModelDto {
-        $model = $this->pickFirst($capability, $providerKey, $modelId);
+        $model = $this->pickFirst($capability, $providerKey, $modelId, $tier);
 
         if ($model === null) {
             throw AiGatewayException::unsupported(
@@ -176,9 +181,9 @@ class ModelResolver
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Ứng viên đầu tiên theo thứ tự ưu tiên (rẻ trước).
+     * CHỨC NĂNG: Ưu tiên hint rõ ràng, rồi model theo tier, cuối cùng danh sách ứng viên.
      * =====================================================================
-     * INPUT: capability + ?providerKey + ?modelId.
+     * INPUT: capability + ?providerKey + ?modelId + tier; null/chuỗi rỗng là không có hint.
      * OUTPUT: ?AiModel (đã eager-load provider).
      * =====================================================================
      */
@@ -186,9 +191,10 @@ class ModelResolver
         string $capability,
         ?string $providerKey,
         ?string $modelId,
+        AiModelTier|string $tier = AiModelTier::Default,
     ): ?AiModel {
-        if ($providerKey === null && $modelId === null) {
-            $defaultModel = $this->resolveDefaultModel($capability);
+        if (($providerKey === null || $providerKey === '') && ($modelId === null || $modelId === '')) {
+            $defaultModel = $this->resolveDefaultModel($capability, $tier);
             if ($defaultModel !== null) {
                 return $defaultModel;
             }
@@ -199,24 +205,31 @@ class ModelResolver
 
     /**
      * =====================================================================
-     * CHỨC NĂNG: Thử lấy model mặc định từ AiSettings khi caller không chỉ định.
+     * CHỨC NĂNG: Thử model theo tier từ AiSettings; Fast không hợp lệ lùi về Văn bản.
      * =====================================================================
-     * INPUT: capability. OUTPUT: ?AiModel (nếu đã cấu hình, usable và đúng capability).
+     * INPUT: capability, tier. OUTPUT: ?AiModel usable và đúng capability; Vision dùng candidates().
      * =====================================================================
      */
-    protected function resolveDefaultModel(string $capability): ?AiModel
+    protected function resolveDefaultModel(string $capability, AiModelTier|string $tier = AiModelTier::Default): ?AiModel
     {
+        $resolvedTier = AiModelTier::fromMixed($tier);
         try {
             $settings = app(\Modules\CoreAi\Settings\AiSettings::class);
-            $defaultId = match ($capability) {
+            $defaultIds = match ($capability) {
                 AiModel::CAP_TEXT_GENERATION,
                 AiModel::CAP_STRUCTURED_OUTPUT,
-                AiModel::CAP_TOOL_CALLING => $settings->default_text_model_id,
-                AiModel::CAP_IMAGE_GENERATION => $settings->default_image_model_id,
-                default => null,
+                AiModel::CAP_TOOL_CALLING => $resolvedTier === AiModelTier::Fast
+                    ? [$settings->default_fast_model_id, $settings->default_text_model_id]
+                    : [$settings->default_text_model_id],
+                AiModel::CAP_IMAGE_GENERATION => [$settings->default_image_model_id],
+                AiModel::CAP_VISION => [],
+                default => [],
             };
 
-            if ($defaultId !== null) {
+            foreach ($defaultIds as $defaultId) {
+                if ($defaultId === null) {
+                    continue;
+                }
                 $model = AiModel::query()->usable()->with('provider')->find($defaultId);
                 if ($model !== null && $model->hasCapability($capability)) {
                     return $model;

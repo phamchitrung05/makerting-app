@@ -12,7 +12,7 @@
   `AiProviderEditorDialog`, `AiModelCapabilitiesDialog`).
 
   CÁC HÀM/COMPUTED/WATCHER TRONG FILE:
-  - onUpdateDefault({ key, value }): cập nhật 1 trường trong form `defaults`.
+  - onUpdateDefault({ key, value }): cập nhật 1 trường trong form `defaults`, gồm model Fast.
   - saveSettings()                 : expose cho `pages/general/index.vue` gọi khi bấm Lưu trên header.
 
   INPUT/OUTPUT CỦA COMPONENT (tổng thể):
@@ -41,6 +41,7 @@ const {
   defaultsSaving,
   defaultsConflict,
   textModelOptions,
+  fastModelOptions,
   imageModelOptions,
   videoModelOptions,
   staleDefaultLabels,
@@ -125,6 +126,7 @@ defineExpose({
           :defaults-saving="defaultsSaving"
           :defaults-conflict="defaultsConflict"
           :text-model-options="textModelOptions"
+          :fast-model-options="fastModelOptions"
           :image-model-options="imageModelOptions"
           :video-model-options="videoModelOptions"
           :stale-default-labels="staleDefaultLabels"

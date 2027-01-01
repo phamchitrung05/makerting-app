@@ -34,22 +34,23 @@ Theo `docs/PLAN-visual-style-ingredient-dna.md`:
 
 - Task 0.1 và 1.1–1.5 xong, đã gộp và đưa lên VPS ngày 31/12/2026 (có 1 migration thêm 2 cột). Từ task 3.1–3.3, cả 5 ngăn chất liệu đều có DNA riêng; ảnh đã giải mã trước đó vẫn dùng 8 DNA chung cho tới khi giải mã lại.
 - **Mốc 1.6: chủ dự án tạm chấp nhận.** Agent `visual_style.ingredient_analyzer` trên VPS đã đổi sang `gpt-6.3-astra`. Ảnh chữ #5 vẫn khó; chủ dự án dự định nối model mạnh hơn sau.
-- **Task 2.1 và 2.2 (ngăn Bảng màu) đã code xong ngày 01/01/2027**, do Codex viết, Claude review; chưa lên VPS. Không có migration. Bảng màu tạo từ ảnh, từ chất liệu có sẵn hoặc từ mã màu/liên kết Color Hunt, không gọi AI. Đã thử giao diện với số đo giả lập; **chưa thử với Python engine thật và MySQL**.
+- **Task 2.1 và 2.2 (ngăn Bảng màu) đã code xong ngày 01/01/2027**, do Codex viết, Claude review; đã lên VPS cùng ngày (bản `0f2d303`). Không có migration. Bảng màu tạo từ ảnh, từ chất liệu có sẵn hoặc từ mã màu/liên kết Color Hunt, không gọi AI. Đã thử giao diện với số đo giả lập; **chưa thử với Python engine thật và MySQL**.
 - Bấm "Đo lại màu" sẽ ghi đè vai trò màu đã sửa tay.
-- **Task 2.3 (ghép màu theo vai trò, đọc ý màu của khách, ô "Hệ thống hiểu") đã code xong ngày 01/01/2027**, do Codex viết, Claude review; chưa lên VPS. Không có migration. Đã thử giao diện với AI giả lập; **chưa thử với AI thật**.
+- **Task 2.3 (ghép màu theo vai trò, đọc ý màu của khách, ô "Hệ thống hiểu") đã code xong ngày 01/01/2027**, do Codex viết, Claude review; đã lên VPS cùng ngày (bản `0f2d303`). Không có migration. Đã thử giao diện với AI giả lập; **chưa thử với AI thật**.
   - Đo bằng 30 câu mẫu: `php artisan visual-style:color-intent-eval` (miễn phí, từ khóa đúng 26/30). Thêm `--live` thì gọi AI thật, **có phí**, phải hỏi chủ dự án trước.
   - Chọn model bằng `VISUAL_STYLE_COLOR_INTENT_PROVIDER` và `VISUAL_STYLE_COLOR_INTENT_MODEL`; để trống là mặc định hệ thống.
   - Khi lên VPS: Art Director và skill 2D đang có **không tự nhận** hướng dẫn mới về màu, vì đồng bộ mặc định giữ nội dung cũ. Phải cập nhật riêng, và xem trước kẻo ghi đè phần đã sửa tay.
-- **Task 2.4 và 3.1–3.3 đã code xong ngày 01/01/2027**, do Codex viết, Claude review; chưa lên VPS. Không có migration. Đã thử giao diện với dữ liệu mẫu; **chưa giải mã thử 3 ngăn mới bằng AI thật, chưa chạy trên MySQL**.
+- **Task 2.4 và 3.1–3.3 đã code xong ngày 01/01/2027**, do Codex viết, Claude review; đã lên VPS cùng ngày (bản `0f2d303`). Không có migration. Đã thử giao diện với dữ liệu mẫu; **chưa giải mã thử 3 ngăn mới bằng AI thật, chưa chạy trên MySQL**.
   - Phối nhiều mẫu có góc "Đổi bảng màu" khi kho có bảng màu hợp yêu cầu; trong bộ 4 mẫu, góc này thay "Đổi họa tiết nhấn". Khách đã nêu màu thì không thử bảng màu nào. Nhân viên có thể chọn sẵn một bảng màu.
   - Chất liệu nền có `recolorable = false` (gỗ, kraft) giữ màu nền gốc, chữ lấy màu dễ đọc nhất trong bảng. Khách yêu cầu màu nền thì theo khách, kèm cảnh báo. Luật ở `VisualBackgroundMaterialRule`; lúc chốt ghép chéo thì qua `VisualExplorationHybridMaterial`.
   - Họa tiết bị cấm được lọc khỏi bản phối bằng `VisualStyleMixMotifFilter`. Bản đã chốt chỉ lọc lại khi khách có lệnh cấm mới.
   - Ngăn Họa tiết chỉ đổi kỹ thuật vẽ, nét, cách tô; không đổi kiểu tạo hình và tỷ lệ đầu/thân của nhân vật.
-- **Task 4.1 và phần test, tài liệu của 4.2 xong ngày 01/01/2027**, do Codex viết, Claude review; chưa lên VPS. Không có migration.
+- **Task 4.1 và phần test, tài liệu của 4.2 xong ngày 01/01/2027**, do Codex viết, Claude review; đã lên VPS cùng ngày (bản `0f2d303`). Không có migration.
   - `php artisan visual-style:reanalyze-ingredients` chỉ đếm ảnh chưa có DNA riêng. Thêm `--run --limit=N` mới gọi AI, **có phí, phải hỏi chủ dự án trước**. Nên chạy thử vài ảnh mỗi ngăn rồi mới chạy nhiều.
   - `VisualIngredientDnaFullFlowTest` chạy trọn luồng giải mã 5 ngăn → phối → chốt → sửa màu, chỉ giả lập AI và Python.
   - Đã sửa `VisualReference::latestAnalysis()`: đổi vùng cắt trong lúc đang giải mã không còn làm mất bản DNA đang dùng.
-- **Còn lại của plan:** sao lưu, đưa lên VPS, chạy lệnh giải mã lại ở chế độ xem trước để biết số ảnh và hỏi chủ dự án về chi phí.
+- **Còn lại của plan:** đã sao lưu và đưa lên VPS ngày 01/01/2027. Lệnh xem trước báo 1 ảnh Kiểu chữ (#8) cần giải mã lại, chưa chạy. Prompt Art Director trên VPS vẫn là bản cũ, chưa có hướng dẫn màu và "Mượn Bảng màu"; phải cho chủ dự án xem trước khi cập nhật.
+- Test toàn bộ module ngày 01/01/2027: 224/230 file đạt. 6 file lỗi có từ trước: 4 file AiAgentStudio, `InventoryApiTest` và `OrderApiTest` (test còn đòi xóa đơn trong khi chức năng xóa đơn đã tắt).
 - **Lỗi có từ trước, chưa sửa:** `VisualStyleMixLayerMerger::resolveBaseStyleSnapshot()` đọc cột `dna_snapshot_json` không tồn tại (cột thật là `dna_json`), nên phối theo một phiên bản Style cũ vẫn lấy DNA hiện tại.
 - Kết quả thử ảnh #5 ngày 31/12/2026: **chưa đạt**. `claude-opus-5-5` (model cũ, qua dịch vụ trung gian) đọc sai chữ mọi lần và hay bỏ sót hình ẩn, quầng sáng. `gpt-6.3-astra` nhận đúng mái cổng, đốm lửa, quầng sáng, dòng lồng nhau, nhưng vẫn hay đọc sai chữ và sót ngôi sao.
 - Đề xuất, chưa làm: cho nhân viên sửa "Chữ trên ảnh mẫu" khi AI đọc sai.

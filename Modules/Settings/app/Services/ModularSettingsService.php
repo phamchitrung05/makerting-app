@@ -259,6 +259,7 @@ class ModularSettingsService
             $settings->save();
 
             unset($this->requestCache[$group]);
+            app()->forgetInstance($this->contractOf($group));
 
             $values = $settings->toArray();
             $maskedAfter = $this->maskSecrets($values, $secrets);

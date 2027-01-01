@@ -10,32 +10,35 @@ use Modules\AiAgentStudio\Enums\KnowledgeDomain;
 use Modules\AiAgentStudio\Models\AiAgentKnowledgeItem;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Modules\CoreAi\Exceptions\AiValidationException;
 use Throwable;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Bộ phân tích ý định tự nhiên & chắt lọc/biên tập tri
- * thức bằng LLM dùng chung trong `AiAgentStudio` (`StudioKnowledgeExtractor`).
+ * CHỨC NĂNG FILE: Phân tích ý định, chắt lọc/biên tập tri thức bằng LLM cho AiAgentStudio.
  * =====================================================================
- *
+ * CÁC HÀM/METHOD TRONG FILE: __construct(), analyzeNaturalMessage(), extractKnowledge(), rewriteExisting(),
+ * callStructuredSafe(), executeStructuredRaw(), fallbackExtract(), formatTranscript(), formatKnowledgeHints(), formatPendingDraft().
  * Tách khỏi mọi phụ thuộc bảng tin nhắn của `OmniInbox`: chỉ làm việc với
  * transcript thuần (`list<array{role: string, text: string}>`), phục vụ cả:
  * - Luồng hội thoại tự nhiên (`analyzeNaturalMessage`): phân biệt hỏi thử,
  *   dạy/sửa nháp và hỏi đáp giải thích trong 1 lượt gọi LLM gọn nhẹ.
  * - Các lệnh tường minh (`extractKnowledge`, `rewriteExisting`).
+ * INPUT/OUTPUT CỦA CLASS (tổng thể): chỉ dẫn/transcript → JSON tri thức qua tầng Fast hoặc model chỉ định.
  * =====================================================================
  */
 class StudioKnowledgeExtractor
 {
+    /** INPUT: Gateway AI. OUTPUT: Bộ phân tích tri thức. */
     public function __construct(
         protected readonly CoreAiGatewayContract $aiGateway,
     ) {}
 
     /**
      * CHỨC NĂNG: Phân loại ý định tin nhắn tự nhiên + trả sẵn câu giải thích (nếu `chat_explain`)
-     * hoặc trích câu hỏi thử (nếu `simulate_consult`) trong 1 lần gọi LLM.
-     *
+     * hoặc trích câu hỏi thử (nếu `simulate_consult`) trong 1 lần gọi LLM tầng Fast.
+     * INPUT: Tin nhắn, nháp và tri thức liên quan. OUTPUT: Ý định và câu giải thích; SIDE EFFECT: gọi CoreAi.
      * @param  list<array<string, mixed>>  $relatedKnowledge
      * @return array{
      *     intent: string,
@@ -151,7 +154,7 @@ PROMPT;
 
     /**
      * CHỨC NĂNG: Chắt lọc chỉ dẫn dạy thành cấu trúc Q&A / Guideline / Rule sạch sẽ.
-     *
+     * INPUT: Loại, chỉ dẫn, transcript, model tùy chọn. OUTPUT: Tri thức chuẩn hóa; SIDE EFFECT: gọi CoreAi.
      * @param  list<array{role: string, text: string}>  $transcript
      * @return array{title_or_question: string, condition_text: ?string, content_or_answer: string, category: ?string, tags: list<string>}
      */
@@ -219,7 +222,7 @@ PROMPT;
 
     /**
      * CHỨC NĂNG: Cập nhật nội dung một mục tri thức hiện có theo yêu cầu sửa mới.
-     *
+     * INPUT: Mục tri thức, yêu cầu sửa và model. OUTPUT: Nội dung đã sửa; SIDE EFFECT: gọi CoreAi.
      * @return array{title_or_question: string, condition_text: ?string, content_or_answer: string}
      */
     public function rewriteExisting(
@@ -277,7 +280,7 @@ PROMPT;
         ];
     }
 
-    /**
+    /** INPUT: Prompt, schema, operation và model. OUTPUT: JSON hoặc mảng rỗng; SIDE EFFECT: gọi CoreAi tầng Fast.
      * @param  array<string, mixed>  $schema
      * @return array<string, mixed>
      */
@@ -295,9 +298,9 @@ PROMPT;
     }
 
     /**
-     * CHỨC NĂNG: Gọi `CoreAiGatewayContract::executeStructured()` có dự phòng fallback về model mặc định CoreAi
+     * CHỨC NĂNG: Gọi `CoreAiGatewayContract::executeStructured()` có dự phòng fallback về tầng Fast của CoreAi
      * khi model chỉ định lỗi và phân biệt rõ lỗi định dạng JSON (`validation`) với lỗi kết nối (`gateway`).
-     *
+     * INPUT: Prompt, schema, operation, model, giới hạn token. OUTPUT: JSON/text hoặc trạng thái lỗi; SIDE EFFECT: gọi CoreAi.
      * @param  array<string, mixed>  $schema
      * @return array{data: array<string, mixed>, text: string, failed: bool, failure_kind: ?string}
      */
@@ -314,7 +317,6 @@ PROMPT;
         if ($providerKey !== null || $modelId !== null) {
             $targets[] = ['provider_key' => null, 'model_id' => null];
         }
-
         $lastError = null;
         foreach ($targets as $target) {
             try {
@@ -329,6 +331,7 @@ PROMPT;
                     modelId: $target['model_id'],
                     module: 'aiagentstudio',
                     operation: $operation,
+                    tier: AiModelTier::Fast,
                 ));
 
                 return [
@@ -359,7 +362,7 @@ PROMPT;
         ];
     }
 
-    /**
+    /** INPUT: Loại và chỉ dẫn thô. OUTPUT: Tri thức dự phòng cục bộ khi AI lỗi.
      * @return array{title_or_question: string, condition_text: ?string, content_or_answer: string, category: ?string, tags: list<string>}
      */
     protected function fallbackExtract(string $type, string $instruction): array
@@ -386,7 +389,7 @@ PROMPT;
         ];
     }
 
-    /**
+    /** INPUT: Danh sách lượt trao đổi. OUTPUT: Văn bản transcript không có dòng rỗng.
      * @param  list<array{role: string, text: string}>  $transcript
      */
     protected function formatTranscript(array $transcript): string
@@ -408,7 +411,7 @@ PROMPT;
         return implode("\n", $lines);
     }
 
-    /**
+    /** INPUT: Các mục tri thức liên quan. OUTPUT: Gợi ý rút gọn đưa vào prompt.
      * @param  list<array<string, mixed>>  $items
      */
     protected function formatKnowledgeHints(array $items): string
@@ -430,6 +433,7 @@ PROMPT;
         return implode("\n", $lines);
     }
 
+    /** INPUT: Nháp tùy chọn. OUTPUT: Văn bản mô tả nháp hoặc chuỗi rỗng. */
     protected function formatPendingDraft(?AiAgentKnowledgeItem $draft): string
     {
         if ($draft === null) {

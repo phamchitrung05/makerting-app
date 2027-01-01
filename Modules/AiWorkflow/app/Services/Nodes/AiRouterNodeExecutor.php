@@ -9,6 +9,7 @@ use Modules\Core\DTOs\WorkflowDispatchInputDto;
 use Modules\Core\DTOs\WorkflowStepResultDto;
 use Modules\CoreAi\Contracts\CoreAiGatewayContract;
 use Modules\CoreAi\DTOs\AiStructuredRequest;
+use Modules\CoreAi\Enums\AiModelTier;
 use Throwable;
 
 /**
@@ -168,7 +169,7 @@ class AiRouterNodeExecutor extends AbstractAiNode
      * @param  list<array{key: string, label: string, description: string, keywords: list<string>}>  $branches
      * @param  array<string, mixed>  $stateSummary
      * @return array{branch: string, mode: string, confidence: float, reason: string, ai_run_id: ?string}
-     * INPUT: Tin nhắn, nhánh và tùy chọn AI. OUTPUT: Nhánh và mã lượt AI; SIDE EFFECT: có thể gọi gateway.
+     * INPUT: Tin nhắn, nhánh và tùy chọn AI. OUTPUT: Nhánh và mã lượt AI; SIDE EFFECT: có thể gọi gateway tầng Fast.
      */
     public function classifyMessage(
         string $message,
@@ -251,6 +252,7 @@ class AiRouterNodeExecutor extends AbstractAiNode
             modelId: $modelId,
             module: 'aiworkflow',
             operation: 'workflow.ai_router',
+            tier: AiModelTier::Fast,
         ));
 
         $aiRunId = $this->resolveGatewayLastRunId($this->aiGateway);
