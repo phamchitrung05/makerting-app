@@ -264,6 +264,7 @@ class AiProviderController extends Controller
         }
 
         $remoteIds = is_array($result['models'] ?? null) ? $result['models'] : [];
+        $modelMeta = is_array($result['model_meta'] ?? null) ? $result['model_meta'] : [];
         $created = 0;
         $updated = 0;
         $synced = [];
@@ -284,10 +285,15 @@ class AiProviderController extends Controller
                 $model->is_available = true;
                 $updated++;
             } else {
-                // Model mới: capabilities = [] (mảng rỗng) — admin gán tay qua
-                // dialog Capabilities, không đoán để tránh gán sai ngầm.
-                $model->label = $remoteId;
-                $model->capabilities_json = [];
+                // Nếu driver trả metadata tường minh (vd Wokey architecture/supported_parameters)
+                // thì dùng luôn; ngược lại để capabilities rỗng cho admin gán tay.
+                $metaEntry = is_array($modelMeta[$remoteId] ?? null) ? $modelMeta[$remoteId] : null;
+                $model->label = is_string($metaEntry['label'] ?? null) && $metaEntry['label'] !== ''
+                    ? $metaEntry['label']
+                    : $remoteId;
+                $model->capabilities_json = is_array($metaEntry['capabilities'] ?? null)
+                    ? array_values(array_intersect($metaEntry['capabilities'], AiModel::CAPABILITIES))
+                    : [];
                 $model->is_enabled = true;
                 $model->is_available = true;
                 $created++;
