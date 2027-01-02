@@ -21,7 +21,8 @@ use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
  *
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nhận bộ scrubber và khởi tạo formatter thuần.
- * - compile(): biên dịch năm khối, giữ nguyên chữ in của khách.
+ * - compile(): biên dịch năm khối, giữ nguyên chữ in và khóa tỷ lệ hình học vật lý.
+ * - buildGeometricRatioLockDirective(): khóa tỷ lệ khổ in khi lệch canvas quá 1.25 lần.
  * - extractExclusionTerms(): gom từ loại trừ.
  * - buildCustomerBriefBlocks(): tách chữ in và hướng dẫn.
  * - buildPrintBlock(): định dạng thông số in.
@@ -69,6 +70,7 @@ class VisualExplorationPromptCompiler
      * =====================================================================
      * CHỨC NĂNG: Biên dịch `promptPayload` + `briefText` + `aspectRatio` sang
      *            `prompt` (≤ 6000 ký tự) và `negative_prompt` sạch tên khách cũ.
+     *            Khóa tỷ lệ khổ in trong FORMAT & PRINT khi lệch canvas quá 1.25 lần.
      * =====================================================================
      * INPUT : array<string, mixed> $promptPayload, string $briefText, string $aspectRatio.
      * OUTPUT: array{prompt: string, negative_prompt: ?string}. SIDE EFFECT: không.
@@ -90,6 +92,10 @@ class VisualExplorationPromptCompiler
         $formatBlock = $designType !== 'product_photo'
             ? sprintf('DESIGN TYPE: %s — flat 2D print artwork only, print-ready graphic layout, NOT a mockup and NOT a photograph. Aspect ratio: %s.', $humanType, $ratio)
             : sprintf('DESIGN TYPE: %s. Aspect ratio: %s.', $humanType, $ratio);
+        $ratioLock = $this->buildGeometricRatioLockDirective($promptPayload['print_profile'] ?? null, $aspectRatio, $designType);
+        if ($ratioLock !== null) {
+            $formatBlock .= "\n" . $ratioLock;
+        }
         $customerRequestBlock = trim($briefText) !== '' ? "CUSTOMER REQUEST (highest priority):\n" . trim($briefText) : null;
         [$exactTextBlock, $designDetailsBlock] = $this->buildCustomerBriefBlocks($promptPayload['customer_brief'] ?? []);
         $dna = is_array($promptPayload['dna'] ?? null) ? $promptPayload['dna'] : [];
@@ -111,6 +117,51 @@ class VisualExplorationPromptCompiler
             ),
             'negative_prompt' => $this->buildNegativePrompt($subjectRules['forbidden'] ?? [], $terms),
         ];
+    }
+
+    /**
+     * =====================================================================
+     * CHỨC NĂNG: Giữ tỷ lệ hình học vật lý, chừa lề trắng theo chiều lệch so với canvas.
+     * INPUT: Khổ in có width_mm/height_mm, tỷ lệ canvas W:H và loại thiết kế.
+     * OUTPUT: Chỉ dẫn tiếng Anh khi lệch > 1.25; null nếu khớp, dữ liệu lỗi hoặc ảnh sản phẩm.
+     * SIDE EFFECT: Không; không đổi kích thước canvas hay dữ liệu khổ in.
+     * =====================================================================
+     */
+    private function buildGeometricRatioLockDirective(mixed $printProfile, string $aspectRatio, string $designType): ?string
+    {
+        if ($designType === 'product_photo' || ! is_array($printProfile)) {
+            return null;
+        }
+
+        $canvasDimensions = explode(':', $aspectRatio);
+        if (count($canvasDimensions) !== 2) {
+            return null;
+        }
+        $widthMm = $printProfile['width_mm'] ?? null;
+        $heightMm = $printProfile['height_mm'] ?? null;
+        foreach ([$widthMm, $heightMm, ...$canvasDimensions] as $dimension) {
+            if (! is_numeric($dimension) || ! is_finite((float) $dimension) || (float) $dimension <= 0) {
+                return null;
+            }
+        }
+
+        [$canvasW, $canvasH] = array_map('floatval', $canvasDimensions);
+        $printRatio = (float) $widthMm / (float) $heightMm;
+        $canvasRatio = $canvasW / $canvasH;
+        if (! is_finite($printRatio) || ! is_finite($canvasRatio) || $printRatio <= 0 || $canvasRatio <= 0) {
+            return null;
+        }
+        $distortion = max($printRatio / $canvasRatio, $canvasRatio / $printRatio);
+        if ($distortion <= 1.25) {
+            return null;
+        }
+
+        $size = sprintf('%s×%s mm', (string) (float) $widthMm, (string) (float) $heightMm);
+        if ($printRatio < $canvasRatio) {
+            return sprintf('GEOMETRIC RATIO LOCK: Preserve the exact physical geometry of the %s artwork (1:%.6g slender vertical proportion), centered on the canvas with wide clean white margins on left and right; do NOT stretch horizontally or widen to fill the frame.', $size, 1 / $printRatio);
+        }
+
+        return sprintf('GEOMETRIC RATIO LOCK: Preserve the exact physical geometry of the %s artwork (%.6g:1 wide horizontal proportion), centered on the canvas with wide clean white margins on top and bottom; do NOT stretch vertically to fill the frame.', $size, $printRatio);
     }
 
     /** CHỨC NĂNG: Gom từ loại trừ. INPUT: list phẳng hoặc 5 khóa. OUTPUT: danh sách từ duy nhất. */

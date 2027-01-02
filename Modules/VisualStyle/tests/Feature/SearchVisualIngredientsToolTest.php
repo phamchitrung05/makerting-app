@@ -31,6 +31,8 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - setUp(), runTool(), ingredient(): thiết lập dữ liệu giả và gọi công cụ.
  * - test_categories_and_highlights_are_compact_and_correct(): một/nhiều ngăn, đủ đặc trưng.
+ * - test_layout_highlights_include_patterns_frame_and_utf8_zone_summary(): ruột và vỏ trong payload gọn.
+ * - test_legacy_layout_highlights_do_not_gain_empty_keys(): giữ nguyên khóa của mẫu cũ.
  * - test_density_reorders_before_limit_and_keeps_unlabelled_layouts(): ưu tiên mật độ chữ.
  * - test_avoid_colors_rejects_palette_with_forbidden_primary(): quy tắc tránh màu thật.
  * - test_matcher_excludes_revoked_private_and_stale_references(): bảo vệ lớp matcher.
@@ -116,6 +118,56 @@ class SearchVisualIngredientsToolTest extends TestCase
                     $this->assertFalse($item['highlights']['recolorable']);
                 }
             }
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Xuất mã ruột, vỏ khung và tóm tắt bố trí đúng UTF-8.
+     * INPUT: Mẫu có vỏ trong raw/DNA riêng, zone_plan ngắn, đúng 200 và dài hơn 200 ký tự.
+     * OUTPUT: Hai mã giữ nguyên, vỏ có fallback khi raw rỗng và zone_plan tối đa 200 ký tự.
+     */
+    public function test_layout_highlights_include_patterns_frame_and_utf8_zone_summary(): void
+    {
+        $cases = [
+            ['Hình chiếm 40%, chữ xếp dọc và ôm contour.', 'double_line', 'dashed', 'double_line'],
+            [str_repeat('ế', 200), null, 'dashed', 'dashed'],
+            [str_repeat('Bố trí thoáng, chữ ôm hình. ', 20), '   ', 'double_line', 'double_line'],
+        ];
+        $expected = [];
+        foreach ($cases as [$zonePlan, $rawFrame, $ingredientFrame, $frame]) {
+            $composition = ['layout_mode' => 'asymmetric', 'primary_pattern' => 'C12', 'secondary_pattern' => 'C08', 'zone_plan' => $zonePlan];
+            $ref = $this->ingredient('layout_frame', $composition,
+                extraRaw: ['environment' => ['frame_style' => $rawFrame]],
+                ingredientFields: ['frame_style' => $ingredientFrame],
+            );
+            $expected[$ref->id] = array_replace($composition, ['zone_plan' => mb_substr($zonePlan, 0, 200, 'UTF-8')]) + ['frame_style' => $frame];
+        }
+        $items = $this->runTool(['categories' => ['layout_frame'], 'limit' => 5])['ingredients_by_category']['layout_frame'];
+        $this->assertCount(count($expected), $items);
+        foreach ($items as $item) {
+            $this->assertSame($expected[$item['ref_id']], $item['highlights']);
+            $this->assertTrue(mb_check_encoding($item['highlights']['zone_plan'], 'UTF-8'));
+            $this->assertLessThanOrEqual(200, mb_strlen($item['highlights']['zone_plan'], 'UTF-8'));
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Giữ nguyên payload bố cục đời cũ, không thêm khóa mới rỗng.
+     * INPUT: Mẫu chỉ có layout_mode và dữ liệu vỏ thiếu, rỗng hoặc sai kiểu.
+     * OUTPUT: Highlights chỉ chứa trường cũ đã tồn tại.
+     */
+    public function test_legacy_layout_highlights_do_not_gain_empty_keys(): void
+    {
+        foreach ([[null, null], [' ', []], [false, '']] as [$rawFrame, $ingredientFrame]) {
+            $this->ingredient('layout_frame', ['layout_mode' => 'badge'],
+                extraRaw: ['environment' => ['frame_style' => $rawFrame]],
+                ingredientFields: ['frame_style' => $ingredientFrame],
+            );
+        }
+        $items = $this->runTool(['categories' => ['layout_frame'], 'limit' => 5])['ingredients_by_category']['layout_frame'];
+        $this->assertCount(3, $items);
+        foreach ($items as $item) {
+            $this->assertSame(['layout_mode' => 'badge'], $item['highlights']);
         }
     }
 

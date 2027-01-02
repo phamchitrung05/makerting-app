@@ -23,6 +23,7 @@ use Modules\Media\DTOs\MediaItemDto;
 use Modules\Media\DTOs\StoreGeneratedMediaDto;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Services\AiImagePreviewStore;
+use Modules\Media\Services\MediaReferenceImageLoader;
 use Modules\Media\Support\MediaMetadataHelper;
 use Stringable;
 use Throwable;
@@ -31,13 +32,14 @@ use Throwable;
  * =====================================================================
  * CHỨC NĂNG FILE: Tool media.generate_image sinh ảnh qua CoreAi và lưu vào Media.
  * =====================================================================
- * Kiểm tra tham số, quyền nhóm kênh của ảnh mẫu, lưu ảnh và truy vết AI.
+ * Kiểm tra tham số, nạp đa ảnh mẫu đã cắt crop_rect kèm vai trò hoặc ảnh Media
+ * đơn lẻ, lưu ảnh và ghi truy vết AI.
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nhận các dịch vụ; key() / module() / label() / description(): metadata.
  * - requiredPermission() / toolType() / impactLevel(): quyền và tác động.
  * - workflowExecutionKind() / workflowCategoryLabel() / workflowFieldsSchema(): schema Workflow.
  * - toSdkTool(): adapter SDK với __construct() / description() / handle() / schema().
- * - executeGenerate(): sinh và lưu ảnh; loadReferenceImages(): đọc ảnh mẫu hợp lệ.
+ * - executeGenerate(): sinh và lưu ảnh; referenceLoader(): bộ nạp ảnh tham chiếu.
  * - recordProvenance(): ghi truy vết; resolveTitle(): chọn tiêu đề.
  * - gateway() / storeGeneratedMedia() / mediaUsage() / previewStore(): phân giải dịch vụ.
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
@@ -49,14 +51,13 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
 {
     use ExposesWorkflowToolSchema;
 
-    private const MAX_REFERENCE_BYTES = 8 * 1024 * 1024;
-
-    /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc và ngữ cảnh được truyền vào. INPUT: $gateway, $storeGeneratedMedia, $mediaUsage, $previewStore. OUTPUT: void. */
+    /** CHỨC NĂNG: Khởi tạo Tool với các phụ thuộc được truyền vào. INPUT: $gateway, $storeGeneratedMedia, $mediaUsage, $previewStore, $referenceLoader. OUTPUT: void. */
     public function __construct(
         protected ?CoreAiGatewayContract $gateway = null,
         protected ?StoreGeneratedMediaAction $storeGeneratedMedia = null,
         protected ?MediaUsageServiceContract $mediaUsage = null,
         protected ?AiImagePreviewStore $previewStore = null,
+        protected ?MediaReferenceImageLoader $referenceLoader = null,
     ) {}
 
     /** INPUT: không. OUTPUT: string mã Tool duy nhất. */
@@ -80,7 +81,7 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
     /** INPUT: không. OUTPUT: string mô tả chức năng cho Admin & LLM. */
     public function description(): string
     {
-        return 'Sinh mới 1 ảnh AI từ prompt và lưu thẳng vào thư viện Media (không dùng Visual Style DNA), hỗ trợ chọn tỉ lệ khung hình và ảnh tham chiếu có sẵn từ studio.query_data (entity="media").';
+        return 'Sinh mới 1 ảnh AI từ prompt và lưu thẳng vào thư viện Media, hỗ trợ chọn tỉ lệ khung hình, truyền 1–3 mẫu tham chiếu cắt sạch gắn vai trò qua visual_reference_ids (lấy từ allowed_reference_ids của visual_style.resolve_mix) hoặc 1 ảnh Media trực tiếp qua reference_media_id.';
     }
 
     /** INPUT: không. OUTPUT: string quyền Spatie bắt buộc (`media.manage`). */
@@ -122,7 +123,8 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
             ['key' => 'prompt', 'type' => 'textarea', 'label' => 'Mô tả ảnh cần tạo', 'required' => true, 'description' => 'Mô tả chi tiết hình ảnh cần tạo (chủ thể, bố cục, phong cách, ánh sáng, màu sắc).'],
             ['key' => 'negative_prompt', 'type' => 'textarea', 'label' => 'Chi tiết cần tránh', 'description' => 'Các chi tiết cần tránh xuất hiện trong ảnh bằng tiếng Anh (tùy chọn, vd: lấy từ negative_prompt của Visual Style).'],
             ['key' => 'aspect_ratio', 'type' => 'select', 'label' => 'Tỉ lệ khung hình', 'options' => $aspectRatios, 'default' => $defaultRatio, 'description' => 'Tỉ lệ khung hình: ' . implode(', ', $aspectRatios) . " (mặc định {$defaultRatio})."],
-            ['key' => 'reference_media_id', 'type' => 'integer', 'label' => 'ID ảnh tham chiếu trong Media', 'description' => 'ID ảnh mẫu có sẵn trong Media (tìm qua studio.query_data với entity="media") để AI tham chiếu khi vẽ.'],
+            ['key' => 'reference_media_id', 'type' => 'integer', 'label' => 'ID ảnh tham chiếu trong Media', 'description' => 'ID 1 ảnh mẫu có sẵn trong Media (tìm qua studio.query_data với entity="media") để AI tham chiếu trực tiếp.'],
+            ['key' => 'visual_reference_ids', 'type' => 'json', 'label' => 'Danh sách ID mẫu tham chiếu VisualStyle', 'description' => 'Mảng JSON chứa 1–3 ID mẫu thiết kế được phép (lấy từ allowed_reference_ids của visual_style.resolve_mix, vd: [11, 25]) để tự động cắt vùng crop_rect và gắn vai trò học chữ/bố cục/chất liệu.'],
             ['key' => 'visual_style_id', 'type' => 'integer', 'label' => 'ID Visual Style', 'description' => 'ID Visual Style được áp dụng (tùy chọn, dùng gắn metadata truy vết).'],
             ['key' => 'shot_code', 'type' => 'text', 'label' => 'Mã góc chụp', 'description' => 'Mã góc chụp shot của Visual Style (tùy chọn, dùng gắn metadata truy vết).'],
             ['key' => 'title', 'type' => 'text', 'label' => 'Tiêu đề ảnh', 'description' => 'Tiêu đề ngắn gọn để lưu vào thư viện Media (mặc định rút gọn từ prompt).'],
@@ -228,18 +230,18 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
         $referenceMediaId = isset($args['reference_media_id']) && is_numeric($args['reference_media_id'])
             ? (int) $args['reference_media_id']
             : null;
-
-        $referenceImages = $referenceMediaId !== null
-            ? $this->loadReferenceImages($referenceMediaId, $context)
-            : [];
+        $loader = $this->referenceLoader();
+        $visualReferenceIds = $loader->parseReferenceIds($args['visual_reference_ids'] ?? null);
+        $loadedReferences = $loader->load($referenceMediaId, $visualReferenceIds, $context->channelGroupId());
+        $effectivePrompt = $loader->appendRoleNotice($prompt, $loadedReferences['role_directives']);
 
         $gateway = $this->gateway();
 
         $response = $gateway->generateImage(new AiImageRequest(
-            prompt: $prompt,
+            prompt: $effectivePrompt,
             negativePrompt: $negativePrompt !== '' ? $negativePrompt : null,
             aspectRatio: $aspectRatio,
-            referenceImages: $referenceImages,
+            referenceImages: $loadedReferences['images'],
             options: [],
             providerKey: $providerKey !== '' ? $providerKey : null,
             modelId: $modelId !== '' ? $modelId : null,
@@ -285,9 +287,12 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
             'model' => $response->remoteModelId,
             'ai_run_id' => $aiRunId,
             'reference_media_id' => $referenceMediaId,
+            'visual_reference_ids' => $loadedReferences['resolved_visual_reference_ids'] !== []
+                ? $loadedReferences['resolved_visual_reference_ids']
+                : null,
             'visual_style_id' => $visualStyleId,
             'shot_code' => $shotCode !== '' ? $shotCode : null,
-        ], static fn ($value): bool => $value !== null && $value !== '');
+        ], static fn ($value): bool => $value !== null && $value !== '' && $value !== []);
 
         $asset = $this->storeGeneratedMedia()->executeContent($binary, new StoreGeneratedMediaDto(
             tmpPath: '',
@@ -325,55 +330,17 @@ class GenerateDirectAiImageTool implements StudioToolContract, HasToolMetadataCo
             'height' => $dto->height,
             'mime' => $dto->mime,
             'aspect_ratio' => $aspectRatio,
-            'final_prompt' => $response->revisedPrompt ?: $prompt,
+            'final_prompt' => $response->revisedPrompt ?: $effectivePrompt,
             'provider' => $response->providerKey,
             'model' => $response->remoteModelId,
             'ai_run_id' => $aiRunId,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
-    /**
-     * CHỨC NĂNG: Đọc ảnh mẫu qua Media. INPUT: $mediaAssetId, $context. OUTPUT: list<array<string, string>>.
-     * EXCEPTION: InvalidArgumentException nếu ảnh không hợp lệ, sai quyền nhóm kênh hoặc vượt 8MB.
-     */
-    protected function loadReferenceImages(int $mediaAssetId, AgentExecutionContextContract $context): array
+    /** CHỨC NĂNG: Lấy bộ nạp ảnh tham chiếu đã tiêm hoặc tạo từ Container. INPUT: không. OUTPUT: MediaReferenceImageLoader. */
+    protected function referenceLoader(): MediaReferenceImageLoader
     {
-        $asset = MediaAsset::query()->find($mediaAssetId);
-        if ($asset === null || ! $asset->isImage()) {
-            throw new InvalidArgumentException("Ảnh tham chiếu #{$mediaAssetId} không tồn tại hoặc không phải định dạng ảnh.");
-        }
-
-        $channelGroupId = $context->channelGroupId();
-        if ($channelGroupId !== null && $asset->channel_group_id !== null && $asset->channel_group_id !== $channelGroupId) {
-            throw new InvalidArgumentException("Không có quyền sử dụng ảnh tham chiếu #{$mediaAssetId} thuộc nhóm kênh khác.");
-        }
-
-        $stream = $this->mediaUsage()->openReadStream($asset->id);
-
-        try {
-            $binary = (string) stream_get_contents($stream);
-        } finally {
-            fclose($stream);
-        }
-
-        if ($binary === '' || strlen($binary) > self::MAX_REFERENCE_BYTES) {
-            throw new InvalidArgumentException("Ảnh tham chiếu #{$mediaAssetId} rỗng hoặc vượt quá giới hạn 8MB.");
-        }
-
-        $mediaFile = $asset->mediaFile();
-        $mime = ($mediaFile !== null && ! empty($mediaFile->mime_type)) ? $mediaFile->mime_type : 'image/png';
-
-        $item = [
-            'mime' => $mime,
-            'data' => base64_encode($binary),
-        ];
-
-        $url = MediaItemDto::fromModel($asset)->url;
-        if (is_string($url) && $url !== '') {
-            $item['url'] = $url;
-        }
-
-        return [$item];
+        return $this->referenceLoader ?? new MediaReferenceImageLoader($this->mediaUsage());
     }
 
     /** CHỨC NĂNG: Ghi truy vết nguồn gốc AI vào `ai_provenances` (best-effort). INPUT: MediaAsset, string $prompt, ?string $aiRunId, ?int $userId. OUTPUT: void. */

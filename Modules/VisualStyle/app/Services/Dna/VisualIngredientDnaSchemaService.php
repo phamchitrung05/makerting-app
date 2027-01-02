@@ -18,7 +18,7 @@ use Modules\VisualStyle\Services\Imaging\VisualColorMetrics;
  * - catalog(): trả toàn bộ mảng config của ngăn chất liệu (rỗng nếu chưa có).
  * - fields(): trả mảng định nghĩa trường của ngăn chất liệu.
  * - schema(): dựng JSON Schema strict (additionalProperties=false) cho ngăn.
- * - normalize(): làm sạch dữ liệu đo hoặc kết quả AI, không ném lỗi.
+ * - normalize(): làm sạch dữ liệu đo hoặc kết quả AI, giữ giới hạn text theo từng trường, không ném lỗi.
  * - isMeasured(): nhận biết ngăn đo trực tiếp.
  * - cleanColors(): lọc danh sách mã hoặc vai trò theo danh mục.
  * - buildFieldSchema(), normalizeFieldValue(), cleanEnumList(), objectSchema(),
@@ -211,7 +211,10 @@ class VisualIngredientDnaSchemaService
         return $fieldSchema;
     }
 
-    /** CHỨC NĂNG: Chuẩn hóa giá trị một trường theo kiểu khai báo trong danh mục. */
+    /**
+     * CHỨC NĂNG: Chuẩn hóa theo kiểu và max_chars riêng; text mặc định tối đa 300 ký tự.
+     * INPUT: Metadata trường và giá trị thô. OUTPUT: Giá trị chuẩn hoặc null khi không hợp lệ.
+     */
     private function normalizeFieldValue(array $meta, mixed $value): mixed
     {
         $type = (string) ($meta['type'] ?? 'text');
@@ -222,6 +225,9 @@ class VisualIngredientDnaSchemaService
         $maxItems = is_int($meta['max_items'] ?? null) && $meta['max_items'] > 0
             ? $meta['max_items']
             : self::DEFAULT_MAX_LIST_ITEMS;
+        $maxChars = (is_int($meta['max_chars'] ?? null) && $meta['max_chars'] > 0)
+            ? $meta['max_chars']
+            : self::MAX_TEXT_CHARS;
 
         return match ($type) {
             'hex_list'    => $this->cleanColors($value, $maxItems),
@@ -229,7 +235,7 @@ class VisualIngredientDnaSchemaService
             'enum'        => is_string($value) && in_array($value, $allowed, true) ? $value : null,
             'enum_list'   => $this->cleanEnumList($value, $allowed, $maxItems),
             'string_list' => ($list = $this->cleanStringList($value, $maxItems)) === [] ? null : $list,
-            'text'        => ($text = $this->cleanString($value, self::MAX_TEXT_CHARS)) === '' ? null : $text,
+            'text'        => ($text = $this->cleanString($value, $maxChars)) === '' ? null : $text,
             'boolean'     => is_bool($value) ? $value : null,
             default       => null,
         };

@@ -9,7 +9,7 @@ use Modules\VisualStyle\Services\Embedding\VisualContentScrubber;
  * CHỨC NĂNG FILE: Định dạng DNA thành bố cục, vai trò màu và chất liệu sạch.
  * CÁC HÀM/METHOD TRONG FILE:
  * - __construct(): nhận bộ lọc nội dung mẫu.
- * - buildLayoutMapBlock(): sắp thứ tự thông tin bố cục.
+ * - buildLayoutMapBlock(): dịch C01–C17, sắp thứ tự bố cục trong tối đa 1000 ký tự.
  * - buildColorRolesBlock(): ghép vai trò, mã màu và tỷ lệ.
  * - buildArtStyleLines(): định dạng các nhóm DNA còn lại.
  * - flattenAssociativePairs(): làm phẳng giá trị DNA.
@@ -23,23 +23,35 @@ class VisualPromptSectionFormatter
 {
     private const MAX_SECTION_LENGTH = 650;
 
+    private const MAX_LAYOUT_SECTION_LENGTH = 1000;
+
     /** CHỨC NĂNG: Nhận bộ lọc. INPUT: scrubber. OUTPUT: helper thuần tính toán. */
     public function __construct(private readonly VisualContentScrubber $scrubber) {}
 
     /**
-     * CHỨC NĂNG: Ghép bố cục theo vai chính, thứ bậc và vị trí từng vùng.
-     * INPUT: composition, từ loại trừ. OUTPUT: khối LAYOUT MAP hoặc null.
+     * CHỨC NĂNG: Dịch C01–C17 sang chỉ dẫn không gian; đọc file dự phòng khi chưa có config Laravel.
+     * INPUT: composition, từ loại trừ. OUTPUT: khối LAYOUT MAP tối đa 1000 ký tự hoặc null.
      */
     public function buildLayoutMapBlock(mixed $composition, array $exclusionTerms): ?string
     {
         if (! is_array($composition)) {
             $pairs = $this->flattenAssociativePairs($composition, '', $exclusionTerms);
         } else {
-            $keys = ['layout_mode', 'focal_role', 'hierarchy', 'text_density', 'image_text_relation',
+            $patterns = app()->bound('config') ? config('visualstyle.composition_patterns') : null;
+            if (! is_array($patterns)) {
+                $patterns = require __DIR__.'/../../../config/composition_patterns.php';
+            }
+            $keys = ['layout_mode', 'primary_pattern', 'secondary_pattern', 'focal_role', 'hierarchy', 'text_density', 'image_text_relation',
                 'alignment', 'symmetry', 'negative_space', 'title_position', 'subject_position', 'info_position', 'zone_plan'];
             $ordered = array_replace(array_fill_keys($keys, null), $composition);
             $pairs = [];
             foreach ($ordered as $key => $value) {
+                if (in_array($key, ['primary_pattern', 'secondary_pattern'], true) && is_string($value)) {
+                    $directive = $patterns[$value]['prompt_directive'] ?? null;
+                    if (is_string($directive) && trim($directive) !== '') {
+                        $value .= ' (' . $directive . ')';
+                    }
+                }
                 if ($key === 'hierarchy' && is_array($value)) {
                     $items = [];
                     foreach ($value as $item) {
@@ -56,7 +68,7 @@ class VisualPromptSectionFormatter
             }
         }
 
-        return $pairs === [] ? null : $this->truncateText('LAYOUT MAP: ' . implode('; ', $pairs), self::MAX_SECTION_LENGTH);
+        return $pairs === [] ? null : $this->truncateText('LAYOUT MAP: ' . implode('; ', $pairs), self::MAX_LAYOUT_SECTION_LENGTH);
     }
 
     /**

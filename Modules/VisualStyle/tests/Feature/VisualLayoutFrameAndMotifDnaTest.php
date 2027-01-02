@@ -26,6 +26,8 @@ use Tests\TestCase;
  * CÁC HÀM/METHOD TRONG FILE:
  * - reference(), mix(): lập dữ liệu và phối thử trên SQLite.
  * - test_layout_schema_and_bridge(), test_motif_schema_and_bridge(): kiểm tra hai danh mục.
+ * - test_zone_plan_preserves_460_characters_and_caps_at_500(): giới hạn riêng của bố trí ruột.
+ * - test_text_limits_fall_back_for_invalid_metadata(): giữ trần text mặc định khi metadata lỗi.
  * - test_layout_thinking_survives_mix_and_presenter(): giữ tư duy bố cục qua phối và nhãn hiển thị.
  * - test_legacy_layout_without_thinking_fields_still_works(): giữ tương thích DNA cũ.
  * - test_frame_follows_composition_in_both_orders(): kiểm tra quyền khung và khổ in.
@@ -76,14 +78,15 @@ class VisualLayoutFrameAndMotifDnaTest extends TestCase
         ));
     }
 
-    /** CHỨC NĂNG: Kiểm tra khung và tư duy bố cục. INPUT: Enum, danh sách quá dài và sai kiểu. OUTPUT: Schema strict và hai nhóm DNA đúng. */
+    /** CHỨC NĂNG: Kiểm tra vỏ khung và 17 mã bố cục ruột. INPUT: Enum, danh sách quá dài và sai kiểu. OUTPUT: Schema strict và cầu nối giữ đủ hai nhóm DNA. */
     public function test_layout_schema_and_bridge(): void
     {
         $schema = app(VisualIngredientDnaSchemaService::class);
         $fieldSchema = $schema->schema('layout_frame')['properties']['fields'];
         $fields = $fieldSchema['properties'];
         $composition = [
-            'layout_mode' => 'grid', 'alignment' => 'center', 'symmetry' => 'near_symmetric',
+            'layout_mode' => 'grid', 'primary_pattern' => 'C10', 'secondary_pattern' => 'C03',
+            'alignment' => 'center', 'symmetry' => 'near_symmetric',
             'title_position' => 'top', 'subject_position' => 'full_background', 'info_position' => 'none',
             'zone_plan' => 'Hai cột bằng nhau', 'negative_space' => 'generous',
             'focal_role' => 'product_name',
@@ -97,6 +100,22 @@ class VisualLayoutFrameAndMotifDnaTest extends TestCase
         $this->assertSame([...array_keys($composition), ...array_keys($frame), 'frame_ratio'], array_keys($fields));
         $this->assertSame(array_keys($fields), $fieldSchema['required']);
         $this->assertFalse($fieldSchema['additionalProperties']);
+        $patternCodes = array_map(static fn (int $number): string => sprintf('C%02d', $number), range(1, 17));
+        $catalog = config('visualstyle.composition_patterns');
+        $this->assertSame($patternCodes, array_keys($catalog));
+        foreach ($catalog as $code => $pattern) {
+            $this->assertSame(['label', 'when_to_use', 'prompt_directive', 'adaptation'], array_keys($pattern));
+            $this->assertStringStartsWith($code.' · ', $pattern['label']);
+            foreach ($pattern as $text) {
+                $this->assertIsString($text);
+                $this->assertNotSame('', trim($text));
+            }
+        }
+        foreach (['primary_pattern', 'secondary_pattern'] as $key) {
+            $this->assertSame([...$patternCodes, null], $fields[$key]['enum']);
+            $this->assertSame(['string', 'null'], $fields[$key]['type']);
+            $this->assertSame(array_column($catalog, 'label'), array_values($schema->fields('layout_frame')[$key]['value_labels']));
+        }
         $this->assertSame(['brand', 'product_name', 'hero_artwork', 'slogan', null], $fields['focal_role']['enum']);
         $this->assertSame(['minimal', 'moderate', 'dense', null], $fields['text_density']['enum']);
         $this->assertSame([
@@ -105,7 +124,7 @@ class VisualLayoutFrameAndMotifDnaTest extends TestCase
         $this->assertSame(['array', 'null'], $fields['hierarchy']['type']);
         $this->assertSame(['type' => 'string'], $fields['hierarchy']['items']);
         $v2Fields = VisualStyleDnaV2SchemaService::schemaV2()['properties']['composition']['properties'];
-        foreach (['focal_role', 'text_density', 'image_text_relation'] as $key) {
+        foreach (['primary_pattern', 'secondary_pattern', 'focal_role', 'text_density', 'image_text_relation'] as $key) {
             $this->assertSame($fields[$key]['enum'], $v2Fields[$key]['enum']);
         }
         $this->assertSame($fields['hierarchy']['type'], $v2Fields['hierarchy']['type']);
@@ -122,13 +141,55 @@ class VisualLayoutFrameAndMotifDnaTest extends TestCase
         $this->assertSame($frame, $dna['environment']);
         $this->assertSame([], $schema->normalize('layout_frame', ['fields' => [
             'symmetry' => 'wrong', 'zone_plan' => [], 'frame_details' => 'viền', 'frame_ratio' => '40x70',
+            'primary_pattern' => 'C18', 'secondary_pattern' => 'c01',
             'focal_role' => 'unknown', 'hierarchy' => 'product_name',
             'text_density' => 'crowded', 'image_text_relation' => 'unknown',
         ]])['fields']);
         $this->assertSame([], $schema->normalize('layout_frame', ['fields' => [
             'focal_role' => [], 'hierarchy' => [null, false, 42, [], ' '],
+            'primary_pattern' => [], 'secondary_pattern' => null,
             'text_density' => false, 'image_text_relation' => 42,
         ]])['fields']);
+    }
+
+    /**
+     * CHỨC NĂNG: Giữ đủ bố trí ruột 460 ký tự, cắt đúng 500 và giữ trần 300 cho text khác.
+     * INPUT: Ba câu đủ bốn ý, chuỗi UTF-8 500/600 ký tự và trường text mặc định giả lập.
+     * OUTPUT: DNA chuẩn hóa và cầu nối không cắt zone_plan ở 300 ký tự.
+     */
+    public function test_zone_plan_preserves_460_characters_and_caps_at_500(): void
+    {
+        $zonePlan = 'Hình chính chiếm 40% diện tích, brand 10% ở đầu theo hàng ngang, product_name 25% giữa bên trái xếp dọc, slogan 10% uốn cong sát hình và info 5% chia hai cột ở chân. '
+            .'Cỡ chữ chính lớn gấp 2,2 lần chữ phụ và 3,3 lần thông tin liên hệ, giữ cùng trục đọc từ trên xuống. '
+            .'Nền phủ liền nối các khối, không kẻ viền đóng hộp cứng; chi tiết overlapping nhẹ với hình, chữ ôm contour và 10% khoảng thở nằm quanh tiêu đề, giữa các cụm chữ để dấu tiếng Việt luôn thoáng, rõ.';
+        $this->assertSame(460, mb_strlen($zonePlan, 'UTF-8'));
+        config(['visualstyle.ingredient_dna.layout_frame.fields.other_text' => ['type' => 'text']]);
+        $schema = app(VisualIngredientDnaSchemaService::class);
+        foreach ([460, 500, 600] as $length) {
+            $input = $zonePlan.str_repeat('đ', $length - 460);
+            $normalized = $schema->normalize('layout_frame', ['fields' => ['zone_plan' => $input, 'other_text' => $input]]);
+            $this->assertSame(mb_substr($input, 0, 500, 'UTF-8'), $normalized['fields']['zone_plan']);
+            $this->assertSame(min($length, 500), mb_strlen($normalized['fields']['zone_plan'], 'UTF-8'));
+            $this->assertSame(mb_substr($input, 0, 300, 'UTF-8'), $normalized['fields']['other_text']);
+            $canonical = app(VisualIngredientDnaBridge::class)->toCanonical('layout_frame', $normalized);
+            $this->assertSame($normalized['fields']['zone_plan'], $canonical['composition']['zone_plan']);
+        }
+    }
+
+    /**
+     * CHỨC NĂNG: Chỉ chấp nhận max_chars là số nguyên dương.
+     * INPUT: Metadata thiếu hoặc sai kiểu, số âm/không và giới hạn hợp lệ.
+     * OUTPUT: Text mặc định cắt 300 ký tự; giới hạn riêng hợp lệ được áp dụng.
+     */
+    public function test_text_limits_fall_back_for_invalid_metadata(): void
+    {
+        $text = str_repeat('ế', 600);
+        foreach ([null, 0, -1, '500', 500.0, false, [], 40, 500] as $maxChars) {
+            config(['visualstyle.ingredient_dna.text_limits.fields.note' => ['type' => 'text', 'max_chars' => $maxChars]]);
+            $fields = app(VisualIngredientDnaSchemaService::class)->normalize('text_limits', ['fields' => ['note' => $text]])['fields'];
+            $expectedLength = is_int($maxChars) && $maxChars > 0 ? $maxChars : 300;
+            $this->assertSame(str_repeat('ế', $expectedLength), $fields['note']);
+        }
     }
 
     /**

@@ -4,36 +4,43 @@ namespace Modules\VisualStyle\Register;
 
 use Illuminate\Contracts\Container\Container;
 use Modules\Core\Contracts\ModuleRegistrarContract;
+use Modules\Media\Contracts\VisualReferenceImageResolverContract;
 use Modules\Media\Models\MediaAsset;
 use Modules\Media\Registries\MediaSlotRegistry;
+use Modules\VisualStyle\Services\Imaging\VisualReferenceGenerationResolver;
 
 /**
  * =====================================================================
- * CHỨC NĂNG FILE: Đăng ký các slot Media của VisualStyle vào MediaSlotRegistry.
+ * CHỨC NĂNG FILE: Đăng ký tích hợp của VisualStyle (Tầng 2) vào Media (Tầng 1):
+ * - Gắn `VisualReferenceGenerationResolver` cho `VisualReferenceImageResolverContract`
+ *   để `media.generate_image` nạp đa ảnh cắt `crop_rect` kèm vai trò đúng chiều kiến trúc.
+ * - Khai báo slot `'visual_style.reference'` vào `MediaSlotRegistry`.
  * =====================================================================
  *
- * Khai báo slot `'visual_style.reference'` (1 ảnh tham chiếu public) để
- * kiểm soát loại tệp, số lượng và quyền hiển thị khi gắn ảnh mẫu DNA.
- *
  * CÁC HÀM/METHOD TRONG FILE:
- * - register(Container $app): kiểm tra an toàn và đăng ký slot media.
+ * - register(Container $app): đăng ký resolver ảnh tham chiếu và slot media.
  *
  * INPUT/OUTPUT CỦA CLASS (tổng thể):
  * - INPUT : Container $app.
- * - OUTPUT: void (ghi slot 'visual_style.reference' vào MediaSlotRegistry).
+ * - OUTPUT: void (đăng ký contract resolver và slot 'visual_style.reference').
  * =====================================================================
  */
 class RegisterMedia implements ModuleRegistrarContract
 {
     /**
      * =====================================================================
-     * CHỨC NĂNG: Đăng ký slot 'visual_style.reference' vào MediaSlotRegistry.
+     * CHỨC NĂNG: Đăng ký `VisualReferenceImageResolverContract` và slot
+     *            `'visual_style.reference'` vào module Media.
      * =====================================================================
      * INPUT: Container $app. OUTPUT: void.
-     * SIDE EFFECT: cập nhật MediaSlotRegistry nếu module Media đang bật.
+     * SIDE EFFECT: đăng ký singleton resolver và cập nhật MediaSlotRegistry nếu Media đang bật.
      */
     public function register(Container $app): void
     {
+        if (interface_exists(VisualReferenceImageResolverContract::class)) {
+            $app->singleton(VisualReferenceImageResolverContract::class, VisualReferenceGenerationResolver::class);
+        }
+
         if (! class_exists(MediaSlotRegistry::class) || ! $app->bound(MediaSlotRegistry::class)) {
             return;
         }

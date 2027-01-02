@@ -31,7 +31,7 @@ use Stringable;
  * - toSdkTool(): adapter SDK (__construct, description, handle, schema).
  * - execute(), search(): kiểm tra dữ liệu, gọi matcher không embedding và lọc kết quả.
  * - candidates(): nạp metadata theo lô, áp guard, rút gọn và sắp theo mật độ chữ.
- * - highlights(): lấy các đặc trưng cho từng ngăn.
+ * - highlights(): lấy đặc trưng từng ngăn, gồm mã ruột, vỏ khung và zone_plan tối đa 200 ký tự.
  * INPUT/OUTPUT CỦA CLASS (tổng thể): Brief và bộ lọc → ứng viên an toàn; chỉ đọc DB.
  * =====================================================================
  */
@@ -253,11 +253,14 @@ class SearchVisualIngredientsTool implements StudioToolContract, HasToolMetadata
         return $result;
     }
 
-    /** CHỨC NĂNG: Chọn đặc trưng từ preview đã lọc và bổ sung trường companion/ngăn riêng. INPUT: Ứng viên, nguồn, ngăn. OUTPUT: Đặc trưng gọn. */
+    /**
+     * CHỨC NĂNG: Chọn đặc trưng bố cục ruột, vỏ khung và companion; rút zone_plan còn 200 ký tự UTF-8.
+     * INPUT: Ứng viên, nguồn, ngăn. OUTPUT: Đặc trưng gọn, không thêm khóa rỗng cho mẫu cũ.
+     */
     private function highlights(array $item, VisualReference $ref, string $category): array
     {
         $keys = match ($category) {
-            'layout_frame' => ['layout_mode', 'focal_role', 'text_density', 'image_text_relation', 'hierarchy'],
+            'layout_frame' => ['layout_mode', 'primary_pattern', 'secondary_pattern', 'focal_role', 'text_density', 'image_text_relation', 'hierarchy', 'zone_plan'],
             'background_texture' => ['recolorable', 'surface_texture', 'background_type'],
             'color_palette' => ['palette_hex', 'temperature', 'contrast'],
             'typography' => ['font_group', 'weight', 'readability', 'lettering_mood'],
@@ -267,7 +270,17 @@ class SearchVisualIngredientsTool implements StudioToolContract, HasToolMetadata
         $result = array_intersect_key($preview, array_flip($keys));
         $dna = is_array($ref->latestAnalysis->ingredient_dna_json ?? null) ? $ref->latestAnalysis->ingredient_dna_json : [];
         $raw = is_array($ref->latestAnalysis->raw_dna_json ?? null) ? $ref->latestAnalysis->raw_dna_json : [];
-        if ($category === 'background_texture') {
+        if ($category === 'layout_frame') {
+            if (is_string($result['zone_plan'] ?? null)) {
+                $result['zone_plan'] = mb_substr($result['zone_plan'], 0, 200, 'UTF-8');
+            }
+            foreach ([$raw['environment']['frame_style'] ?? null, $dna['fields']['frame_style'] ?? null] as $frameStyle) {
+                if (is_string($frameStyle) && trim($frameStyle) !== '') {
+                    $result['frame_style'] = $frameStyle;
+                    break;
+                }
+            }
+        } elseif ($category === 'background_texture') {
             $recolorable = $dna['fields']['recolorable'] ?? $dna['recolorable'] ?? $raw['environment']['recolorable'] ?? $raw['recolorable'] ?? null;
             if (is_bool($recolorable)) {
                 $result['recolorable'] = $recolorable;

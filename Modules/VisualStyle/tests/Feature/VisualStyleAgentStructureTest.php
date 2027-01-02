@@ -277,7 +277,16 @@ class VisualStyleAgentStructureTest extends TestCase
             $skill = $skills->get($code);
             $this->assertInstanceOf(HasSkillDependenciesContract::class, $skill);
             $this->assertSame($code, $skill->code());
-            $this->assertSame([], $skill->files());
+            if ($code === LayoutAndCompositionSkill::CODE) {
+                $this->assertSame(['composition-patterns.md'], array_keys($skill->files()));
+                $patternDoc = $skill->files()['composition-patterns.md'];
+                foreach (range(1, 17) as $number) {
+                    $this->assertStringContainsString(sprintf('`C%02d`', $number), $patternDoc);
+                }
+                $this->assertStringContainsString('Đường bế tròn', $patternDoc);
+            } else {
+                $this->assertSame([], $skill->files());
+            }
             $dependencies = $skill->dependencies();
             $this->assertSame($required, $dependencies->requiredTools);
             $this->assertSame($optional, $dependencies->optionalTools);
@@ -293,7 +302,7 @@ class VisualStyleAgentStructureTest extends TestCase
             $this->assertStringContainsString($rule, $color);
         }
         $layout = $skills->get(LayoutAndCompositionSkill::CODE)->instructions();
-        foreach (['Bước 1', 'Bước 2', 'Bước 3', 'Bước 4', 'text_density', 'focal_role', 'hierarchy', 'image_text_relation', SearchVisualIngredientsTool::KEY, 'allow_image_gen', 'Tải chữ thay đổi mạnh', 'KHÔNG dùng ảnh mẫu bố cục gốc', '`LAYOUT MAP` bằng chữ kiểm soát hoàn toàn bố cục mới'] as $rule) {
+        foreach (['Bước 1', 'Bước 2', 'Bước 3', 'Bước 4', 'text_density', 'focal_role', 'hierarchy', 'image_text_relation', 'composition-patterns.md', 'primary_pattern', 'secondary_pattern', '1 : 0.45 : 0.3', 'đóng hộp', 'render_mode = mixed', SearchVisualIngredientsTool::KEY, 'allow_image_gen', 'Tải chữ thay đổi mạnh', 'KHÔNG dùng ảnh mẫu bố cục gốc', '`LAYOUT MAP` bằng chữ kiểm soát hoàn toàn bố cục mới'] as $rule) {
             $this->assertStringContainsString($rule, $layout);
         }
         $print = $skills->get(PrintAnd2dDesignSkill::CODE)->instructions();

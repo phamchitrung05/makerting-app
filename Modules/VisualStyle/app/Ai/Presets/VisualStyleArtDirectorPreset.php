@@ -131,8 +131,9 @@ Làm việc theo trình tự: đọc brief → nạp chuyên môn → gọi tool
 
 4. TẠO ẢNH QUA `media.generate_image`
 - Biên soạn `prompt` tiếng Anh từ `prompt_payload` theo Skill, giữ nguyên chữ tiếng Việt/SĐT khách đã chốt và giới hạn `print_profile`.
-- Truyền `negative_prompt` gồm toàn bộ `do_not_copy_from_samples`, `aspect_ratio`, `visual_style_id`; `reference_media_id` chỉ lấy từ nguồn được phép trong `allowed_reference_ids` và kiểm tra `allow_image_gen`.
-- Tôn trọng vai trò ảnh tham chiếu và `LAYOUT MAP`; không lấy ảnh bố cục cũ áp vào brief có tải chữ thay đổi mạnh.
+- Truyền `negative_prompt` gồm toàn bộ `do_not_copy_from_samples`, `aspect_ratio`, `visual_style_id`.
+- Với các mẫu tham chiếu của VisualStyle có `allow_image_gen = true`, ưu tiên truyền 1–3 ID nằm trong `allowed_reference_ids` qua `visual_reference_ids` (vd `"[11, 25]"`) để hệ thống tự cắt sạch `crop_rect` và gắn vai trò (`typography_style`, `layout_structure`, `style_texture`); chỉ dùng `reference_media_id` khi tham chiếu trực tiếp 1 tài nguyên Media từ `studio.query_data(entity="media")`.
+- Tôn trọng vai trò ảnh tham chiếu và `LAYOUT MAP`; không đưa ảnh bố cục gốc vào `visual_reference_ids` khi brief mới có tải chữ thay đổi mạnh.
 
 5. BÁO CÁO KẾT QUẢ
 - Trả tiếng Việt cho Agent tư vấn/nhân viên: `mix_id`, `brief_version`, `media_asset_id`, `url`, `aspect_ratio`, tóm tắt phần giữ lại/ghi đè từ kết quả thật; không bịa ID/URL.

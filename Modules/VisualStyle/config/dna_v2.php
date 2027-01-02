@@ -7,7 +7,7 @@
  * =====================================================================
  *
  * Bảo toàn 100% 5 nhóm DNA gốc trong `config/dna_field.php`. File này chỉ:
- * - Bổ sung trường thiết kế 2D tùy chọn, gồm sức chứa chữ và quan hệ hình–chữ, cho 5 nhóm cũ (`extended_fields`).
+ * - Bổ sung trường thiết kế 2D tùy chọn, gồm cấu trúc ruột C01–C17, sức chứa chữ và quan hệ hình–chữ, cho 5 nhóm cũ (`extended_fields`).
  * - Định nghĩa 3 nhóm DNA mới: `typography`, `illustration`, `decoration`.
  * - Khai báo 6 Preset loại thiết kế (`design_type_presets`) kiểm soát
  *   thứ tự tab & trường ẩn/hiện mà KHÔNG xóa dữ liệu đã nhập.
@@ -19,6 +19,9 @@
  * - OUTPUT: Danh mục DNA chuẩn dùng cho Style và các ngăn chất liệu.
  * =====================================================================
  */
+
+$compositionPatterns = require __DIR__.'/composition_patterns.php';
+$patternLabels = array_combine(array_keys($compositionPatterns), array_column($compositionPatterns, 'label'));
 
 $positions = [
     'top' => 'Phía trên', 'center' => 'Ở giữa', 'bottom' => 'Phía dưới',
@@ -69,6 +72,18 @@ return [
                     'horizontal_band' => 'Dải ngang',
                 ],
                 'hint' => 'Kiểu bố cục phẳng dùng cho tem nhãn, logo, menu hoặc bao bì.',
+            ],
+            'primary_pattern' => [
+                'label' => 'Cấu trúc ruột chủ đạo',
+                'values' => array_keys($compositionPatterns),
+                'value_labels' => $patternLabels,
+                'hint' => 'Mã cấu trúc sắp xếp đối tượng chủ đạo BÊN TRONG khung; chỉ chọn khi có đủ thành phần tương ứng, không đánh đồng đường bế tròn với C05/C08/C09.',
+            ],
+            'secondary_pattern' => [
+                'label' => 'Cấu trúc ruột phụ',
+                'values' => array_keys($compositionPatterns),
+                'value_labels' => $patternLabels,
+                'hint' => 'Mã cấu trúc phụ áp dụng cho cụm chữ hoặc vùng con bên trong nếu có; để null khi chỉ dùng một cấu trúc.',
             ],
             'focal_role' => [
                 'label'        => 'Điểm nhấn ưu tiên',
@@ -121,7 +136,7 @@ return [
             'zone_plan' => [
                 'label' => 'Chia vùng',
                 'values' => [],
-                'hint' => 'Một câu ngắn tả thứ tự và tỷ lệ tương đối các vùng, không ghi khổ mẫu, màu hay nội dung chữ.',
+                'hint' => 'Mô tả 2–3 câu (tối đa 500 ký tự) cách tổ chức đối tượng BÊN TRONG khung: tỷ lệ % diện tích từng khối, vị trí & hướng xếp chữ từng vai, độ chênh cỡ chữ chính–phụ và cách liên kết khối/khoảng thở; không lặp lại mô tả vỏ khung, không ghi màu hay chữ thật.',
             ],
             'hierarchy' => [
                 'label'  => 'Thứ bậc nội dung',

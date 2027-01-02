@@ -247,6 +247,29 @@ class VisualColorReaderTest extends TestCase
         $this->assertSame('nâu đậm', $intent->roles[1]['name']);
     }
 
+    /** CHỨC NĂNG: Cấm suy màu tránh từ tên vật thể hoặc hoa quả. INPUT: Nền vàng kem ấm, không vẽ ớt hay chanh. OUTPUT: System prompt đủ luật mới và avoid rỗng. */
+    public function test_system_prompt_forbids_inferring_avoid_colors_from_objects_or_fruits(): void
+    {
+        $this->gateway->shouldReceive('executeStructured')->once()->andReturnUsing(function (AiStructuredRequest $request) {
+            $system = $request->messages[0]['content'];
+            $this->assertStringContainsString(
+                'Không suy màu chọn hay màu tránh từ tên sản phẩm, vật thể, hoa quả hay thương hiệu; chỉ đưa vào avoid khi khách nêu rõ tên màu hoặc mã màu.',
+                $system,
+            );
+
+            return $this->response(
+                roles: [['role' => 'background', 'color_name' => 'vàng kem ấm', 'hex' => '#F6E3A1']],
+                avoid: [],
+            );
+        });
+
+        $result = $this->reader->read('Tem nước chấm nền vàng kem ấm, không vẽ ớt hay chanh');
+
+        $this->assertFalse($result->fallback);
+        $this->assertSame('#F6E3A1', $result->intent->hex('background'));
+        $this->assertSame([], $result->intent->avoid);
+    }
+
     /** CHỨC NĂNG: Lệnh miễn phí. INPUT: Giới hạn hợp lệ và sai. OUTPUT: Không gọi AI. */
     public function test_evaluation(): void
     {

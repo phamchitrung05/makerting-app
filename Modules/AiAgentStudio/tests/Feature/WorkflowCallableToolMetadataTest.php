@@ -82,7 +82,7 @@ class WorkflowCallableToolMetadataTest extends TestCase
             [new SearchWebTool(), 'studio.search_web', 'ai', 'Báo cáo & Tìm kiếm AI', ['query', 'site_filter', 'limit', 'country', 'language']],
             [new SearchWebImagesTool(), 'studio.search_web_images', 'ai', 'Báo cáo & Tìm kiếm AI', ['mode', 'query', 'reference_image_url', 'site_filter', 'exclude_terms', 'limit']],
             [new AttachLibraryImageTool(), 'media.attach_library_image', 'php', 'Thư viện Media', ['media_asset_id', 'media_asset_ids', 'reason']],
-            [new GenerateDirectAiImageTool(), 'media.generate_image', 'ai', 'Sinh ảnh & Media AI', ['prompt', 'negative_prompt', 'aspect_ratio', 'reference_media_id', 'visual_style_id', 'shot_code', 'title', 'folder', 'visibility', 'alt_text', 'description', 'tags', 'provider_key', 'model_id']],
+            [new GenerateDirectAiImageTool(), 'media.generate_image', 'ai', 'Sinh ảnh & Media AI', ['prompt', 'negative_prompt', 'aspect_ratio', 'reference_media_id', 'visual_reference_ids', 'visual_style_id', 'shot_code', 'title', 'folder', 'visibility', 'alt_text', 'description', 'tags', 'provider_key', 'model_id']],
             [new UpdateContactInfoTool(), 'omni_inbox.update_contact_info', 'php', 'Khách hàng & Hội thoại', ['phone', 'display_name', 'address', 'email', 'notes', 'inbox_conversation_id']],
             [new MatchProductCatalogTool(), 'product.match_catalog', 'ai', 'Sản phẩm & Báo giá AI', ['query', 'size', 'limit']],
         ];
